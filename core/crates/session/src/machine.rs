@@ -1,8 +1,8 @@
 use std::{collections::VecDeque, time::Duration};
 
 use openscl4_models::{
-    AutoPowerOff, DeviceState, EqualizerSetting, IDENTITY_COMMAND, ModelDriver, ModelError,
-    STATE_COMMAND, registry,
+    AutoPowerOff, DeviceState, EqualizerChannels, EqualizerSetting, IDENTITY_COMMAND, ModelDriver,
+    ModelError, STATE_COMMAND, registry,
 };
 use openscl4_protocol::{Direction, Frame};
 use openscl4_transport::TransportError;
@@ -201,6 +201,8 @@ struct ActiveWrite {
     id: Option<CommandId>,
     /// The setting this write changes.
     target: WriteTarget,
+    /// The wire command for this write, selected by the driver when it resolves.
+    command: [u8; 2],
     /// The preset fields still to apply after this one, or none outside a
     /// preset. The preset's last field carries the marker with every field
     /// consumed.
@@ -211,6 +213,8 @@ struct ActiveWrite {
     may_have_written: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
+    /// The curve each equalizer channel must report, resolved from the fresh state.
+    expected_equalizer: Option<EqualizerChannels>,
 }
 
 impl ActiveWrite {
@@ -337,7 +341,7 @@ impl SessionMachine {
             Input::Command(command) => {
                 if command.command.replaces_pending_equalizer()
                     && let ConnectionState::Ready(device) = self.view.connection
-                    && command.command.validate(device.model).is_ok()
+                    && command.command.validate(device).is_ok()
                     && now < command.expires_at()
                 {
                     self.last_eq_preset = command.id;
@@ -357,6 +361,7 @@ impl SessionMachine {
             } => {
                 if after_command >= self.last_eq_preset
                     && let ConnectionState::Ready(device) = self.view.connection
+                    && device.equalizer_write_available()
                     && device.model.equalizer_is_writable(setting)
                 {
                     // Rapid values coalesce: the latest curve keeps the interval
@@ -410,7 +415,7 @@ impl SessionMachine {
             && let ConnectionState::Ready(device) = self.view.connection
             && let Some(command) = self.queue.pop_front()
         {
-            if let Err(error) = command.command.validate(device.model) {
+            if let Err(error) = command.command.validate(device) {
                 return Effect::Complete(command.id, Err(error.into()));
             }
             let (target, preset) = match command.command {
@@ -420,9 +425,7 @@ impl SessionMachine {
                 SessionCommand::SetAutoPowerOff(setting) => {
                     (WriteTarget::AutoPowerOff(setting), None)
                 }
-                SessionCommand::SetSpatialAudio(setting) => {
-                    (WriteTarget::SpatialAudio(setting), None)
-                }
+                SessionCommand::SetSpatialAudio(write) => (WriteTarget::SpatialAudio(write), None),
                 SessionCommand::SetPressSensitivity(value) => {
                     (WriteTarget::PressSensitivity(value), None)
                 }
@@ -437,12 +440,14 @@ impl SessionMachine {
             self.active = Some(ActiveWrite {
                 id: Some(command.id),
                 target,
+                command: device.model.state_command(),
                 preset,
                 confirmed_preset: None,
                 model: device.model,
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
                 expected_auto_power_off: None,
+                expected_equalizer: None,
             });
             return Effect::read(now, device.model.state_command());
         }
@@ -471,12 +476,14 @@ impl SessionMachine {
                 self.active = Some(ActiveWrite {
                     id: None,
                     target: WriteTarget::Equalizer(pending.setting),
+                    command: device.model.state_command(),
                     preset: None,
                     confirmed_preset: None,
                     model: device.model,
                     stage: WriteStage::ReadCurrent,
                     may_have_written: false,
                     expected_auto_power_off: None,
+                    expected_equalizer: None,
                 });
                 return Effect::read(now, device.model.state_command());
             }
@@ -525,10 +532,7 @@ impl SessionMachine {
                 WriteStage::ReadCurrent if frame.command == write.model.state_command() => {
                     self.send_write(now, write, &frame.body)
                 }
-                WriteStage::Ack
-                    if frame.command == write.target.command(write.model)
-                        && frame.body.is_empty() =>
-                {
+                WriteStage::Ack if frame.command == write.command && frame.body.is_empty() => {
                     self.read_back(now, write, None, None)
                 }
                 WriteStage::ReadBack {
@@ -628,14 +632,25 @@ impl SessionMachine {
             self.transition(ConnectionState::Ready(state));
         }
 
+        // The availability is checked again on the fresh state: a pairing
+        // change between acceptance and the write must not send a frame.
+        if write.target.requires_equalizer() && !state.equalizer_write_available() {
+            return self.reject_write(now, write, ModelError::EqualizerUnavailable);
+        }
+
         match write.target.write_body(state, body) {
             Ok(resolved) => {
+                let command = resolved
+                    .command
+                    .unwrap_or_else(|| write.target.command(write.model));
                 self.active = Some(ActiveWrite {
+                    command,
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
+                    expected_equalizer: resolved.expected_equalizer,
                     ..write
                 });
-                Effect::request(now, write.target.command(write.model), resolved.body)
+                Effect::request(now, command, resolved.body)
             }
             Err(error) => self.reject_write(now, write, error),
         }
@@ -686,7 +701,11 @@ impl SessionMachine {
             // Keep the confirmed state and the original deadline for a valid reply.
             return self.next_effect(now);
         };
-        if write.target.matches(state, write.expected_auto_power_off) {
+        if write.target.matches(
+            state,
+            write.expected_auto_power_off,
+            write.expected_equalizer,
+        ) {
             return self.finish_write(now, write, state);
         }
 
@@ -705,7 +724,11 @@ impl SessionMachine {
     fn finish_write(&mut self, now: Duration, write: ActiveWrite, state: DeviceState) -> Effect {
         self.transition(ConnectionState::Ready(state));
 
-        if !write.target.matches(state, write.expected_auto_power_off) {
+        if !write.target.matches(
+            state,
+            write.expected_auto_power_off,
+            write.expected_equalizer,
+        ) {
             self.active = None;
             return match write.id {
                 Some(id) => Effect::Complete(id, Err(write_failure(write, state))),
@@ -915,13 +938,22 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 }
             }
         }
-        WriteTarget::Equalizer(requested) => CommandError::PresetMismatch {
-            field: PresetFieldMismatch::Equalizer {
-                requested,
-                observed: state.equalizer,
-            },
-            confirmed: state,
-        },
+        WriteTarget::Equalizer(requested) => {
+            let expected = write.expected_equalizer.unwrap_or(EqualizerChannels {
+                left: None,
+                right: None,
+            });
+            CommandError::PresetMismatch {
+                field: PresetFieldMismatch::Equalizer {
+                    requested: requested.preset_id,
+                    left: state.equalizer_left.map(|curve| curve.preset_id),
+                    right: state.equalizer_right.map(|curve| curve.preset_id),
+                    left_matched: expected.left_matches(state),
+                    right_matched: expected.right_matches(state),
+                },
+                confirmed: state,
+            }
+        }
         WriteTarget::GamingMode(requested) => CommandError::GamingModeMismatch {
             requested,
             observed: state.gaming_mode,
@@ -1139,6 +1171,7 @@ mod tests {
         machine.active = Some(ActiveWrite {
             id: Some(id),
             target: WriteTarget::SoundMode(requested),
+            command: SOUND_MODE_COMMAND,
             preset: None,
             confirmed_preset: None,
             model,
@@ -1148,6 +1181,7 @@ mod tests {
             },
             may_have_written: true,
             expected_auto_power_off: None,
+            expected_equalizer: None,
         });
         machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
         let retry = machine.input(Duration::ZERO, inbound(model.state_command(), &original));
@@ -1436,12 +1470,14 @@ mod tests {
             machine.active = Some(ActiveWrite {
                 id: Some(attempted),
                 target: WriteTarget::SoundMode(SoundModeSetting::NORMAL),
+                command: SOUND_MODE_COMMAND,
                 preset: None,
                 confirmed_preset: None,
                 model: ModelDriver::A3954,
                 stage: WriteStage::Ack,
                 may_have_written: false,
                 expected_auto_power_off: None,
+                expected_equalizer: None,
             });
             let effect = machine.input(
                 Duration::ZERO,
@@ -1773,21 +1809,22 @@ mod tests {
                         field:
                             PresetFieldMismatch::Equalizer {
                                 requested,
-                                observed,
+                                left,
+                                right,
+                                left_matched,
+                                right_matched,
                             },
                         confirmed,
                     }),
                 ) => {
                     assert_eq!(completed_id, id);
-                    assert_eq!(requested, preset_curve);
-                    // The fixture reports the Soundcore Signature curve.
-                    assert_eq!(
-                        observed,
-                        Some(EqualizerSetting {
-                            preset_id: 0,
-                            volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, -120],
-                        })
-                    );
+                    assert_eq!(requested, preset_curve.preset_id);
+                    // The fixture reports the Soundcore Signature preset.
+                    assert_eq!(left, Some(0));
+                    assert!(!left_matched, "the first channel did not confirm");
+                    // This model writes one equalizer channel.
+                    assert_eq!(right, None);
+                    assert!(right_matched, "no second channel was expected");
                     // The sound-mode field confirmed before the failure stays applied.
                     assert_eq!(confirmed.sound_mode, Some(SoundMode::Transparency));
                     break;

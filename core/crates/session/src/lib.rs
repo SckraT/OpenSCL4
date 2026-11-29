@@ -19,8 +19,9 @@ pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
 };
 pub use openscl4_models::{
-    AutoPowerOff, AutoPowerOffSetting, DeviceState, EqualizerSetting, ModelDriver, SoundMode,
-    SoundModeSetting, SpatialAudioContentMode, SpatialAudioMode, SpatialAudioState, registry,
+    AutoPowerOff, AutoPowerOffSetting, DeviceState, EqualizerChannels, EqualizerSetting,
+    ModelDriver, SoundMode, SoundModeSetting, SpatialAudioContentMode, SpatialAudioMode,
+    SpatialAudioState, SpatialAudioWrite, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;

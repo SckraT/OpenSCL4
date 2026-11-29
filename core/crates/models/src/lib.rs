@@ -18,11 +18,12 @@ pub use a3028::{
 pub use a3062::{A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS};
 pub use a3949::A3949_GAMING_MODE;
 pub use a3953::{
-    A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET, A3953_PRESS_SENSITIVITY,
-    A3953_SOUND_MODE_FIELDS, A3953_SPATIAL_AUDIO,
+    A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET, A3953_EQUALIZER_RIGHT_BANDS,
+    A3953_PRESS_SENSITIVITY, A3953_SOUND_MODE_FIELDS, A3953_SPATIAL_AUDIO, SPATIAL_AUDIO_COMMAND,
 };
 pub use a3957::{
-    A3957_EQUALIZER_BANDS, A3957_EQUALIZER_PRESET, A3957_GAMING_MODE, A3957_SOUND_MODE_FIELDS,
+    A3957_EQUALIZER_BANDS, A3957_EQUALIZER_PRESET, A3957_EQUALIZER_RIGHT_BANDS, A3957_GAMING_MODE,
+    A3957_SOUND_MODE_FIELDS,
 };
 
 /// Probe for the firmware versions and the device identifier.
@@ -45,9 +46,6 @@ pub const A3957_GAMING_MODE_COMMAND: [u8; 2] = [0x10, 0x85];
 
 /// Write the auto power off value of a model that reports its extra fields.
 pub const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
-
-/// Write the A3953 spatial-audio controls.
-pub const SPATIAL_AUDIO_COMMAND: [u8; 2] = [0x10, 0x81];
 
 /// Write the A3953 press sensitivity value.
 pub const PRESS_SENSITIVITY_COMMAND: [u8; 2] = [0x04, 0x85];
@@ -87,7 +85,7 @@ impl ModelDriver {
             positioned_sound_mode_write: matches!(self, Self::A3954),
             ambient_sound_mode_write: matches!(
                 self,
-                Self::A3028 | Self::A3029 | Self::A3062 | Self::A3953
+                Self::A3028 | Self::A3029 | Self::A3062 | Self::A3953 | Self::A3957
             ),
             equalizer_write: matches!(
                 self,
@@ -142,6 +140,18 @@ impl ModelDriver {
         match self {
             Self::A3957 => A3957_GAMING_MODE_COMMAND,
             _ => GAMING_MODE_COMMAND,
+        }
+    }
+
+    /// Number of equalizer channels the model's write format carries.
+    ///
+    /// Every channel of a stereo format receives the requested curve, so a
+    /// confirmation must compare them separately.
+    pub const fn equalizer_write_channels(self) -> usize {
+        match self {
+            Self::A3953 | Self::A3957 => 2,
+            Self::A3028 | Self::A3029 | Self::A3062 => 1,
+            Self::A3949 | Self::A3954 => 0,
         }
     }
 
@@ -218,6 +228,9 @@ impl ModelDriver {
             })),
             firmware_device: None,
             equalizer: None,
+            equalizer_left: None,
+            equalizer_right: None,
+            tws_connected: None,
             gaming_mode: None,
             auto_power_off: None,
             spatial_audio: None,
@@ -292,8 +305,18 @@ pub struct DeviceState {
     /// Current sound mode, if the device reports one for the pilot.
     pub sound_mode: Option<SoundMode>,
     sound_mode_controls: Option<SoundModeControls>,
-    /// The reported equalizer curve, if the model's state response carries one.
+    /// The reported equalizer curve of the first channel, if the model's state
+    /// response carries one. This stays the single public curve for clients.
     pub equalizer: Option<EqualizerSetting>,
+    /// The reported curve of the first equalizer channel.
+    ///
+    /// A model with a stereo write format reports one curve per channel, and a
+    /// write is confirmed only when every expected channel matches its field.
+    pub equalizer_left: Option<EqualizerSetting>,
+    /// The reported curve of the second equalizer channel, when the model has one.
+    pub equalizer_right: Option<EqualizerSetting>,
+    /// Whether both earbuds are paired, when the model reports its TWS status.
+    pub tws_connected: Option<bool>,
     /// Whether gaming mode is on, when the device reports a recognized flag.
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
@@ -334,7 +357,13 @@ impl DeviceState {
         )
     }
 
-    /// Builds an ambient-mode write from the latest measured A3062 controls.
+    /// Builds an ambient-mode write from the latest measured controls.
+    ///
+    /// The A3957 sound-mode write is the legacy `06 81` step for an ambient
+    /// transition: the acoustic controls are preserved from the confirmed state
+    /// and only the ambient byte changes. The legacy migration planner treats an
+    /// ambient change as a root transition, so a single step reaches the target
+    /// (see `lib/src/devices/soundcore/common/modules/sound_modes_v2`).
     pub fn ambient_sound_mode_write(self, mode: SoundMode) -> Result<Vec<u8>, ModelError> {
         match self.sound_mode_controls {
             Some(SoundModeControls::A3028(controls)) => {
@@ -346,17 +375,70 @@ impl DeviceState {
             Some(SoundModeControls::A3953(controls)) => {
                 Ok(a3953::ambient_sound_mode_write(mode, controls)?.to_vec())
             }
-            Some(SoundModeControls::A3957(_)) => Err(ModelError::InvalidSoundModeWrite),
+            Some(SoundModeControls::A3957(controls)) => {
+                Ok(a3957::ambient_sound_mode_write(mode, controls)?.to_vec())
+            }
             Some(SoundModeControls::A3954(_)) | None => Err(ModelError::InvalidSoundModeWrite),
         }
     }
 
-    /// Builds a spatial-audio write from the controls the device reported.
-    pub fn spatial_audio_write(self, setting: SpatialAudioState) -> Result<[u8; 3], ModelError> {
-        if !self.model.capabilities().spatial_audio_write || self.spatial_audio.is_none() {
+    /// Builds a spatial-audio write, with the driver selecting the command and body.
+    ///
+    /// The shared request carries only the enabled flag and the mode; the driver
+    /// preserves the model's content mode from the confirmed state.
+    pub fn spatial_audio_write(
+        self,
+        write: SpatialAudioWrite,
+    ) -> Result<SpatialAudioWriteBody, ModelError> {
+        if !self.model.capabilities().spatial_audio_write {
             return Err(ModelError::InvalidSpatialAudioWrite);
         }
-        Ok(a3953::spatial_audio_write(setting))
+        let current = self
+            .spatial_audio
+            .ok_or(ModelError::InvalidSpatialAudioWrite)?;
+        let body = match self.model {
+            ModelDriver::A3953 => a3953::spatial_audio_write(write, current).to_vec(),
+            _ => return Err(ModelError::InvalidSpatialAudioWrite),
+        };
+        Ok(SpatialAudioWriteBody {
+            command: a3953::SPATIAL_AUDIO_COMMAND,
+            body,
+        })
+    }
+
+    /// Whether a confirmed equalizer write is available in this state.
+    ///
+    /// The legacy `*_tws` equalizer registration makes the setting unavailable
+    /// while the earbuds are not paired with each other.
+    pub fn equalizer_write_available(self) -> bool {
+        self.model.capabilities().equalizer_write && self.tws_connected != Some(false)
+    }
+
+    /// Builds an equalizer write and the curve each channel must confirm.
+    ///
+    /// The write format of a stereo model repeats the requested curve for both
+    /// channels, so both of them are expected in the read-back.
+    pub fn equalizer_write_body(
+        self,
+        setting: EqualizerSetting,
+        state: &[u8],
+    ) -> Result<EqualizerWriteBody, ModelError> {
+        if !self.equalizer_write_available() {
+            return Err(ModelError::EqualizerUnavailable);
+        }
+        let body = self.model.equalizer_write_body(setting, state)?;
+        let expected = if self.model.equalizer_write_channels() > 1 {
+            EqualizerChannels {
+                left: Some(setting),
+                right: Some(setting),
+            }
+        } else {
+            EqualizerChannels {
+                left: Some(setting),
+                right: None,
+            }
+        };
+        Ok(EqualizerWriteBody { body, expected })
     }
 
     /// Builds a press-sensitivity write for a device that reports the value.
@@ -601,6 +683,37 @@ impl SpatialAudioState {
     }
 }
 
+/// Shared spatial-audio request accepted by the session for every model.
+///
+/// The driver keeps the model's own mode values and its content mode: it
+/// preserves the confirmed content mode and encodes the command body itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpatialAudioWrite {
+    /// Whether spatial audio is enabled.
+    pub enabled: bool,
+    /// The requested spatial-audio mode of the model.
+    pub mode: SpatialAudioMode,
+}
+
+/// A resolved spatial-audio write: the command and body chosen by the driver.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpatialAudioWriteBody {
+    command: [u8; 2],
+    body: Vec<u8>,
+}
+
+impl SpatialAudioWriteBody {
+    /// The wire command the driver selected for this write.
+    pub const fn command(&self) -> [u8; 2] {
+        self.command
+    }
+
+    /// The command body the driver encoded.
+    pub fn body(&self) -> &[u8] {
+        &self.body
+    }
+}
+
 /// Four-byte A3954 sound-mode write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SoundModeWrite {
@@ -698,6 +811,55 @@ impl EqualizerSetting {
     /// Decodes one band gain from the measured wire scale.
     pub(crate) fn band_gain(byte: u8) -> i16 {
         i16::from(byte) + EQUALIZER_MIN_GAIN
+    }
+}
+
+/// The curve each equalizer channel must report after a confirmed write.
+///
+/// A `None` entry means the model's write format does not carry that channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EqualizerChannels {
+    /// Expected curve of the first channel.
+    pub left: Option<EqualizerSetting>,
+    /// Expected curve of the second channel, when the format carries one.
+    pub right: Option<EqualizerSetting>,
+}
+
+impl EqualizerChannels {
+    /// Whether the first channel reported its expected curve.
+    pub fn left_matches(self, state: DeviceState) -> bool {
+        self.left
+            .is_none_or(|curve| state.equalizer_left == Some(curve))
+    }
+
+    /// Whether the second channel reported its expected curve.
+    pub fn right_matches(self, state: DeviceState) -> bool {
+        self.right
+            .is_none_or(|curve| state.equalizer_right == Some(curve))
+    }
+
+    /// Whether the confirmed state reports every expected channel curve.
+    pub fn matches(self, state: DeviceState) -> bool {
+        self.left_matches(state) && self.right_matches(state)
+    }
+}
+
+/// A resolved equalizer write and the curves its read-back must report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EqualizerWriteBody {
+    body: Vec<u8>,
+    expected: EqualizerChannels,
+}
+
+impl EqualizerWriteBody {
+    /// The command body the driver encoded.
+    pub fn body(&self) -> &[u8] {
+        &self.body
+    }
+
+    /// The curves the read-back must report.
+    pub const fn expected(&self) -> EqualizerChannels {
+        self.expected
     }
 }
 
@@ -932,6 +1094,9 @@ pub enum ModelError {
     /// The selected curve does not match the measured equalizer write format.
     #[error("unsupported device equalizer write")]
     InvalidEqualizerWrite,
+    /// The confirmed state makes the equalizer write unavailable.
+    #[error("device equalizer is unavailable in the reported connection state")]
+    EqualizerUnavailable,
     /// The device does not report a writable gaming-mode flag.
     #[error("unsupported device gaming mode write")]
     InvalidGamingModeWrite,

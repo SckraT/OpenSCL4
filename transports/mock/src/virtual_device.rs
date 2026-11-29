@@ -6,10 +6,12 @@ use openscl4_models::{
     A3028_AUTO_POWER_OFF, A3028_EQUALIZER_BANDS, A3028_EQUALIZER_COMMAND, A3028_EQUALIZER_PRESET,
     A3028_SOUND_MODE_FIELDS, A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET,
     A3062_SOUND_MODE_FIELDS, A3949_GAMING_MODE, A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET,
-    A3953_PRESS_SENSITIVITY, A3953_SOUND_MODE_FIELDS, A3953_SPATIAL_AUDIO, A3957_EQUALIZER_BANDS,
-    A3957_EQUALIZER_PRESET, A3957_GAMING_MODE, AUTO_POWER_OFF_COMMAND, EQUALIZER_COMMAND,
-    IDENTITY_COMMAND, ModelDriver, PRESS_SENSITIVITY_COMMAND, SOUND_MODE_COMMAND,
-    SPATIAL_AUDIO_COMMAND, STATE_COMMAND, SoundModeWrite,
+    A3953_EQUALIZER_RIGHT_BANDS, A3953_PRESS_SENSITIVITY, A3953_SOUND_MODE_FIELDS,
+    A3953_SPATIAL_AUDIO, A3957_EQUALIZER_BANDS, A3957_EQUALIZER_PRESET,
+    A3957_EQUALIZER_RIGHT_BANDS, A3957_GAMING_MODE, A3957_SOUND_MODE_FIELDS,
+    AUTO_POWER_OFF_COMMAND, EQUALIZER_COMMAND, IDENTITY_COMMAND, ModelDriver,
+    PRESS_SENSITIVITY_COMMAND, SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, STATE_COMMAND,
+    SoundModeWrite,
 };
 use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
 use openscl4_transport::{ConnectTarget, TransportError, TransportLink, TransportProvider};
@@ -513,7 +515,15 @@ impl DeviceResponder {
                 state[A3953_SOUND_MODE_FIELDS].copy_from_slice(body);
                 true
             }
-            ModelDriver::A3949 | ModelDriver::A3957 => false,
+            ModelDriver::A3957 => {
+                // The legacy sound-mode step is the seven-byte control block.
+                let [_mode @ 0..=2, _, _, _, _, _, _] = body else {
+                    return false;
+                };
+                state[A3957_SOUND_MODE_FIELDS.clone()].copy_from_slice(body);
+                true
+            }
+            ModelDriver::A3949 => false,
         }
     }
 
@@ -539,7 +549,8 @@ impl DeviceResponder {
                     return false;
                 };
                 state[A3953_EQUALIZER_PRESET].copy_from_slice(preset);
-                state[A3953_EQUALIZER_BANDS].copy_from_slice(bands);
+                state[A3953_EQUALIZER_BANDS].copy_from_slice(&bands[..10]);
+                state[A3953_EQUALIZER_RIGHT_BANDS].copy_from_slice(&bands[10..]);
                 true
             }
             ModelDriver::A3957 => {
@@ -547,7 +558,8 @@ impl DeviceResponder {
                     return false;
                 };
                 state[A3957_EQUALIZER_PRESET].copy_from_slice(preset);
-                state[A3957_EQUALIZER_BANDS].copy_from_slice(bands);
+                state[A3957_EQUALIZER_BANDS].copy_from_slice(&bands[..10]);
+                state[A3957_EQUALIZER_RIGHT_BANDS].copy_from_slice(&bands[10..]);
                 true
             }
             ModelDriver::A3028 | ModelDriver::A3029 => {

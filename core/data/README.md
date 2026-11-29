@@ -228,16 +228,35 @@ The session reference test sends these frames and compares them byte for byte
 | Ambient normal   | `02 30 00 00 01 01` on `06 81`                  | `9d00bfe83541450e4679f680ced1d770355b2d48de66cfd741f2b0412d475dc0` |
 | Ambient ANC      | `00 30 00 00 01 01` on `06 81`                  | `dd8dd1f47843e2a4ed2b9977c0d0f73217bb88b2ec9e2806223840b635b17f33` |
 | Spatial on       | `01 01 00` on `10 81`                           | `8b4a1389ad7d8908f3d75b7dd3c93c287e6b4cb883d4149ff3fe651313a03d87` |
+| Spatial off      | `00 01 00` on `10 81`                           | `be785201701d6c0217184b00a4bbac0e00a47d8fe048b743285b8bd9b18a7254` |
 | Press 3          | `03` on `04 85`                                 | `d004fdd2fa867321b6400a052ce0d0a75537effe97691c13aed6eb76e6d371db` |
 | Custom equalizer | preset `FE FE`, captured hear-id, 8 bands twice | `eed04c12b628ec81f365e1d8eaeb839e0d1ffe9e4a1624c5ded28a5946255c98` |
 
-The two after-state replies apply only the documented effect: the sound-mode
-block, the three spatial controls, the press-sensitivity byte, or the preset and
+The after-state replies apply only the documented effect: the sound-mode block,
+the three spatial controls, the press-sensitivity byte, or the preset and
 ten-band curve at body offsets 32–53. The custom curve is
 `[60, -60, 60, -60, 60, -60, 60, -60, 0, 0]` with preset id `FEFE`, the sixteen
 bands of the legacy `sets_custom_equalizer` test. The resulting state reply has
 frame SHA-256
 `ee1431c67c6a2503faf4ee3dfad7ef5a1a8b21b559b332512b346cee2ab0f2ba`.
+
+The session request for spatial audio is `SpatialAudioWrite { enabled, mode }`,
+the same shape for every model. The driver keeps the content mode from the fresh
+state and selects the `10 81` command; the disabled pilot capture answers an
+enable with the fixed/music controls it reports. Both directions are confirmed
+by a fresh state reply: a reply that still reports the previous enabled flag is a
+typed mismatch, not `Applied`. Press sensitivity is confirmed the same way; a
+value outside the documented 0–4 scale is rejected before any frame is sent.
+
+The state carries two equalizer channel slots at body offsets 34–53. The capture
+reports the first channel (`120` raw for the eight exposed bands) and leaves the
+second absent. The `03 87` body repeats the requested curve for both channels, so
+a confirmed write requires **both** channels in the read-back: a reply that
+changed only the first channel is a typed mismatch, not `Applied`. Equalizer
+writes are also unavailable while the earbuds are not paired
+(`tws_connected == Some(false)`, state body offset 1, legacy `*_tws`
+registration). The check runs when the command is accepted and again on the
+fresh state before the write; an unavailable state sends no `03 87` frame.
 
 The ambient sound prompt flag and the remaining shared flag modules are not
 exposed by the session yet, so their single-byte `10 83` write is not part of
@@ -267,25 +286,51 @@ The identity response follows the shared dual-firmware layout; its 36-byte frame
 SHA-256 is
 `64c88a0e230256973f12a348e4061a798af3807bdb4cb8706f653faf3766d19e`.
 
-## A3957 gaming mode and equalizer writes
+## A3957 gaming mode, ambient mode and equalizer writes
 
 The gaming flag is the shared one-byte flag on `10 85`
-([module](../../lib/src/devices/soundcore/a3957/modules/flag.rs)) and the
-equalizer builder is the A3957-specific `03 87` body
+([module](../../lib/src/devices/soundcore/a3957/modules/flag.rs)), the sound
+mode step is the legacy seven-byte `06 81` body
+([structures](../../lib/src/devices/soundcore/a3957/structures/sound_modes.rs)),
+and the equalizer builder is the A3957-specific `03 87` body
 ([outbound](../../lib/src/devices/soundcore/a3957/packets/outbound.rs)).
 
-| Operation        | Outbound body                                   | Frame SHA-256                                                      |
-| ---------------- | ----------------------------------------------- | ------------------------------------------------------------------ |
-| Gaming on        | `01` on `10 85`                                 | `2b2973815f577b2405710499937dfaa2b519cf65b14e4323c58a621f5e0ec007` |
-| Custom equalizer | preset `FE FE`, captured hear-id, 8 bands twice | `c436dc495c1bb32ca2f8a8aa79dc9e8cb5e6b5090188e9647c79c166b1a0a741` |
+| Operation            | Outbound body                                   | Frame SHA-256                                                      |
+| -------------------- | ----------------------------------------------- | ------------------------------------------------------------------ |
+| Gaming on            | `01` on `10 85`                                 | `2b2973815f577b2405710499937dfaa2b519cf65b14e4323c58a621f5e0ec007` |
+| Ambient transparency | `01 50 00 00 00 00 00` on `06 81`               | `380f30f474f16eb82364aa719a13d39c95ce19ec6b3ec0be9f273d0cf6494826` |
+| Ambient noise cancel | `00 50 00 00 00 00 00` on `06 81`               | `78aa18fc417802642f0714a864c61ad635562a24935521144be76b1af3c95b39` |
+| Custom equalizer     | preset `FE FE`, captured hear-id, 8 bands twice | `c436dc495c1bb32ca2f8a8aa79dc9e8cb5e6b5090188e9647c79c166b1a0a741` |
 
 The gaming after-state sets offset 146 to one; its frame SHA-256 is
 `47fff677fbaac9be4fb83c20af547a829e9cabb1bf068d5147416faf91bc4e63`. The
+ambient after-state sets offset 119 to one (transparency); its frame SHA-256 is
+`a994ed0bee76dc5cc4441a516dc2586dc84cbc6e205c17b4e4da89b6ec85bbfa`. The
 equalizer after-state sets offsets 38–59 and has frame SHA-256
 `f98848da355607750ca198c9f1692ffaf52d39a95204023f782eb42a3b48724b`.
 
-The legacy A3957 sound-mode writer plans a multi-step migration for transitions
-between ambient modes and their sub-controls
+The seven-byte ambient body is the legacy `SoundModes::bytes()` serialization:
+the acoustic controls (manual/adaptive strength, transparency, noise-canceling
+mode, wind, sensitivity, transportation) keep their confirmed values with the
+legacy clamps, and only the ambient byte changes. The legacy migration planner
+treats an ambient change as a root transition, so it plans exactly one step
 ([planner](../../lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_planner.rs)).
-The session accepts one confirmed write at a time, so sound-mode writes stay out
-of the pilot until a planned sequence and its replies are recorded.
+The session confirms the step by a fresh state reply that reports the requested
+ambient mode.
+
+Multi-step sequences remain outside the session and are a concrete blocker:
+the legacy planner needs intermediate steps only for the sub-settings that are
+not exposed as session commands (noise-canceling mode, manual strength,
+transparency mode, transportation mode, wind suppression and adaptive
+sensitivity). No reference for those transitions exists: there is no recorded
+sequence of `06 81` bodies or of their per-step replies — the legacy tests only
+property-test the generic planner with an unrelated test-local structure. Those
+operations stay pending parity (`a3957_sound_modes` in the matrix) and the
+session emits no sequence for them.
+
+The equalizer state also carries two channels, at body offsets 40–59, and the
+capture reports only the first one. As for A3953, a confirmed `03 87` write
+requires both channels in the read-back, and equalizer writes are unavailable
+while the earbuds are not paired (state body offset 1); the check runs at
+command acceptance and again on the fresh state before the write, and no
+`03 87` frame is sent in that case.

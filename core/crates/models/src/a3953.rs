@@ -6,8 +6,8 @@
 
 use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError,
-    RedactedSerial, SoundMode, SoundModeControls, SpatialAudioState, battery_percent,
-    canonical_band_bytes, drc_band_bytes,
+    RedactedSerial, SoundMode, SoundModeControls, SpatialAudioState, SpatialAudioWrite,
+    battery_percent, canonical_band_bytes, drc_band_bytes,
 };
 /// Body length of the measured A3953 pilot state.
 pub const STATE_LENGTH: usize = 158;
@@ -19,8 +19,12 @@ pub const A3953_SPATIAL_AUDIO: std::ops::Range<usize> = 146..149;
 pub const A3953_PRESS_SENSITIVITY: usize = 155;
 /// Body offsets of the equalizer preset id in the measured layout.
 pub const A3953_EQUALIZER_PRESET: std::ops::Range<usize> = 32..34;
-/// Body offsets of the equalizer band gains in the measured layout.
+/// Body offsets of the first equalizer channel in the measured layout.
 pub const A3953_EQUALIZER_BANDS: std::ops::Range<usize> = 34..44;
+/// Body offsets of the second equalizer channel in the measured layout.
+pub const A3953_EQUALIZER_RIGHT_BANDS: std::ops::Range<usize> = 44..54;
+/// Write the measured spatial-audio controls.
+pub const SPATIAL_AUDIO_COMMAND: [u8; 2] = [0x10, 0x81];
 /// Number of equalizer bands the driver exposes from the ten-band curve.
 pub const VISIBLE_EQUALIZER_BANDS: usize = 8;
 
@@ -66,6 +70,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     let controls: [u8; 6] = body[A3953_SOUND_MODE_FIELDS.clone()]
         .try_into()
         .map_err(|_| ModelError::IncompleteState)?;
+    let (equalizer_left, equalizer_right) = equalizer_channels(body);
     Ok(DeviceState {
         model: ModelDriver::A3953,
         battery: BatteryLevels {
@@ -76,7 +81,10 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         },
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::A3953(controls)),
-        equalizer: equalizer_setting(body),
+        equalizer: equalizer_left,
+        equalizer_left,
+        equalizer_right,
+        tws_connected: Some(body[1] == 1),
         gaming_mode: None,
         auto_power_off: None,
         spatial_audio: spatial_audio(body),
@@ -101,12 +109,31 @@ fn press_sensitivity(body: &[u8]) -> Option<u8> {
     }
 }
 
-/// Reads the eight exposed bands of the ten-band curve. A channel that starts
-/// with the absent marker reports no curve.
-fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
-    let preset_id: [u8; 2] = body.get(A3953_EQUALIZER_PRESET)?.try_into().ok()?;
+/// Reads both equalizer channels of the measured stereo curve.
+///
+/// A channel that starts with the absent marker reports no curve, so the
+/// confirmation of a write can tell a partial response from a full one.
+fn equalizer_channels(body: &[u8]) -> (Option<EqualizerSetting>, Option<EqualizerSetting>) {
+    let Some(preset_id) = body
+        .get(A3953_EQUALIZER_PRESET)
+        .and_then(|bytes| <[u8; 2]>::try_from(bytes).ok())
+    else {
+        return (None, None);
+    };
+    (
+        equalizer_channel(body, preset_id, &A3953_EQUALIZER_BANDS),
+        equalizer_channel(body, preset_id, &A3953_EQUALIZER_RIGHT_BANDS),
+    )
+}
+
+/// Reads the eight exposed bands of one channel of the ten-band curve.
+fn equalizer_channel(
+    body: &[u8],
+    preset_id: [u8; 2],
+    offsets: &std::ops::Range<usize>,
+) -> Option<EqualizerSetting> {
     let bands: [u8; VISIBLE_EQUALIZER_BANDS] = body
-        .get(A3953_EQUALIZER_BANDS)?
+        .get(offsets.clone())?
         .get(..VISIBLE_EQUALIZER_BANDS)?
         .try_into()
         .ok()?;
@@ -153,8 +180,17 @@ pub fn ambient_sound_mode_write(mode: SoundMode, controls: [u8; 6]) -> Result<[u
 }
 
 /// Encodes the documented `10 81` spatial-audio body.
-pub fn spatial_audio_write(setting: SpatialAudioState) -> [u8; 3] {
-    setting.bytes()
+///
+/// The shared request carries the enabled flag and the stage mode; the content
+/// mode is a model setting the session does not change, so it is preserved from
+/// the confirmed state exactly as the legacy state modifier does.
+pub fn spatial_audio_write(write: SpatialAudioWrite, current: SpatialAudioState) -> [u8; 3] {
+    SpatialAudioState {
+        enabled: write.enabled,
+        mode: write.mode,
+        content: current.content,
+    }
+    .bytes()
 }
 
 /// Encodes the documented one-byte `04 85` press-sensitivity body.
@@ -269,13 +305,15 @@ mod tests {
             })
         );
         assert_eq!(state.press_sensitivity, Some(0));
-        assert_eq!(
-            state.equalizer,
-            Some(EqualizerSetting {
-                preset_id: 0,
-                volume_adjustments: [0; crate::EQUALIZER_BANDS],
-            })
-        );
+        assert_eq!(state.tws_connected, Some(true));
+        // The capture reports the first channel and leaves the second absent.
+        let expected = Some(EqualizerSetting {
+            preset_id: 0,
+            volume_adjustments: [0; crate::EQUALIZER_BANDS],
+        });
+        assert_eq!(state.equalizer, expected);
+        assert_eq!(state.equalizer_left, expected);
+        assert_eq!(state.equalizer_right, None);
     }
 
     #[test]
@@ -321,17 +359,47 @@ mod tests {
 
     #[test]
     fn spatial_and_press_writes_match_the_documented_formats() {
-        let setting = SpatialAudioState {
-            enabled: true,
-            mode: SpatialAudioMode::HeadTracking,
+        let current = SpatialAudioState {
+            enabled: false,
+            mode: SpatialAudioMode::Fixed,
             content: SpatialAudioContentMode::Movie,
         };
-        assert_eq!(spatial_audio_write(setting), [1, 2, 1]);
+        // The disabled capture is fixed/music; the content mode stays as the
+        // state reported it and only the shared enabled/mode fields change.
+        assert_eq!(
+            spatial_audio_write(
+                SpatialAudioWrite {
+                    enabled: true,
+                    mode: SpatialAudioMode::HeadTracking,
+                },
+                current
+            ),
+            [1, 2, 1]
+        );
+        assert_eq!(
+            spatial_audio_write(
+                SpatialAudioWrite {
+                    enabled: false,
+                    mode: SpatialAudioMode::HeadTracking,
+                },
+                current
+            ),
+            [0, 2, 1]
+        );
         assert_eq!(press_sensitivity_write(3), Ok([3]));
         assert_eq!(
             press_sensitivity_write(5),
             Err(ModelError::InvalidPressSensitivityWrite)
         );
+    }
+
+    #[test]
+    fn a_tws_disconnected_state_still_reports_its_controls() {
+        let mut body = state_body(STATE).to_vec();
+        body[1] = 0;
+        let state = decode_state(&body).expect("documented one-earbud state");
+        assert_eq!(state.tws_connected, Some(false));
+        assert!(state.equalizer_left.is_some());
     }
 
     #[test]

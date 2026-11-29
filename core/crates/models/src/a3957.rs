@@ -15,8 +15,10 @@ pub const A3957_SOUND_MODE_FIELDS: std::ops::Range<usize> = 119..126;
 pub const A3957_GAMING_MODE: usize = 146;
 /// Body offsets of the equalizer preset id in the measured layout.
 pub const A3957_EQUALIZER_PRESET: std::ops::Range<usize> = 38..40;
-/// Body offsets of the equalizer band gains in the measured layout.
+/// Body offsets of the first equalizer channel in the measured layout.
 pub const A3957_EQUALIZER_BANDS: std::ops::Range<usize> = 40..50;
+/// Body offsets of the second equalizer channel in the measured layout.
+pub const A3957_EQUALIZER_RIGHT_BANDS: std::ops::Range<usize> = 50..60;
 /// Number of equalizer bands the driver exposes from the ten-band curve.
 pub const VISIBLE_EQUALIZER_BANDS: usize = 8;
 
@@ -59,6 +61,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     if sound_mode == SoundMode::AirplaneMode {
         return Err(ModelError::UnknownSoundMode);
     }
+    let (equalizer_left, equalizer_right) = equalizer_channels(body);
     Ok(DeviceState {
         model: ModelDriver::A3957,
         battery: BatteryLevels {
@@ -73,7 +76,10 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
                 .try_into()
                 .map_err(|_| ModelError::IncompleteState)?,
         )),
-        equalizer: equalizer_setting(body),
+        equalizer: equalizer_left,
+        equalizer_left,
+        equalizer_right,
+        tws_connected: Some(body[1] == 1),
         gaming_mode: gaming_mode(body),
         auto_power_off: None,
         spatial_audio: None,
@@ -93,12 +99,29 @@ fn gaming_mode(body: &[u8]) -> Option<bool> {
     }
 }
 
-/// Reads the eight exposed bands of the ten-band curve. A channel that starts
-/// with the absent marker reports no curve.
-fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
-    let preset_id: [u8; 2] = body.get(A3957_EQUALIZER_PRESET)?.try_into().ok()?;
+/// Reads both equalizer channels of the measured stereo curve.
+fn equalizer_channels(body: &[u8]) -> (Option<EqualizerSetting>, Option<EqualizerSetting>) {
+    let Some(preset_id) = body
+        .get(A3957_EQUALIZER_PRESET)
+        .and_then(|bytes| <[u8; 2]>::try_from(bytes).ok())
+    else {
+        return (None, None);
+    };
+    (
+        equalizer_channel(body, preset_id, &A3957_EQUALIZER_BANDS),
+        equalizer_channel(body, preset_id, &A3957_EQUALIZER_RIGHT_BANDS),
+    )
+}
+
+/// Reads the eight exposed bands of one channel of the ten-band curve. A
+/// channel that starts with the absent marker reports no curve.
+fn equalizer_channel(
+    body: &[u8],
+    preset_id: [u8; 2],
+    offsets: &std::ops::Range<usize>,
+) -> Option<EqualizerSetting> {
     let bands: [u8; VISIBLE_EQUALIZER_BANDS] = body
-        .get(A3957_EQUALIZER_BANDS)?
+        .get(offsets.clone())?
         .get(..VISIBLE_EQUALIZER_BANDS)?
         .try_into()
         .ok()?;
@@ -113,6 +136,53 @@ fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
         preset_id: u16::from_le_bytes(preset_id),
         volume_adjustments,
     })
+}
+
+/// Builds the legacy `06 81` step for an ambient-mode transition.
+///
+/// The seven-byte body is re-encoded from the confirmed state the way the
+/// legacy `SoundModes` structure serializes: the acoustic controls keep their
+/// measured values (with the model's documented clamps) and only the ambient
+/// byte changes. The legacy migration planner treats this as a root transition,
+/// so one step reaches the target.
+pub fn ambient_sound_mode_write(mode: SoundMode, controls: [u8; 7]) -> Result<[u8; 7], ModelError> {
+    if mode == SoundMode::AirplaneMode {
+        return Err(ModelError::InvalidSoundModeWrite);
+    }
+    let [
+        _,
+        manual_adaptive,
+        transparency,
+        noise_canceling,
+        wind,
+        sensitivity,
+        transportation,
+    ] = controls;
+    // The legacy structures clamp every decoded control back to a documented
+    // value when they serialize, so an unknown byte is written as its default.
+    let manual = ((manual_adaptive >> 4).clamp(1, 5)) << 4;
+    let adaptive = match manual_adaptive & 0x0f {
+        0..=2 => manual_adaptive & 0x0f,
+        _ => 0,
+    };
+    Ok([
+        mode.wire(),
+        manual | adaptive,
+        match transparency {
+            0 | 1 => transparency,
+            _ => 0,
+        },
+        match noise_canceling {
+            0..=2 => noise_canceling,
+            _ => 0,
+        },
+        wind & 0b11,
+        sensitivity,
+        match transportation {
+            0 | 3 => transportation,
+            _ => 0,
+        },
+    ])
 }
 
 /// Builds the documented `03 87` equalizer write from a fresh state response.
@@ -212,13 +282,62 @@ mod tests {
         );
         assert_eq!(state.sound_mode, Some(SoundMode::NoiseCanceling));
         assert_eq!(state.gaming_mode, Some(false));
-        // The capture reports the Soundcore Signature preset: a flat curve.
+        assert_eq!(state.tws_connected, Some(true));
+        // The capture reports the first channel and leaves the second absent.
+        let expected = Some(EqualizerSetting {
+            preset_id: 0,
+            volume_adjustments: [0; crate::EQUALIZER_BANDS],
+        });
+        assert_eq!(state.equalizer, expected);
+        assert_eq!(state.equalizer_left, expected);
+        assert_eq!(state.equalizer_right, None);
+    }
+
+    #[test]
+    fn charging_formats_use_the_ten_level_offset() {
+        let mut body = state_body(STATE).to_vec();
+        body[2] = 0;
+        body[3] = 9;
+        body[37] = u8::MAX;
+        let state = decode_state(&body).expect("documented charging values");
+        assert_eq!(state.battery.left, Some(10));
+        assert_eq!(state.battery.right, Some(100));
+        assert_eq!(state.battery.case, None);
+
+        // One level above the ten-level scale before the offset is not a
+        // documented level, so the state must not be accepted for writes.
+        body[2] = 10;
+        body[37] = 2;
+        assert_eq!(decode_state(&body), Err(ModelError::InvalidBattery));
+    }
+
+    #[test]
+    fn ambient_write_is_the_legacy_single_step() {
+        let controls: [u8; 7] = state_body(STATE)[A3957_SOUND_MODE_FIELDS.clone()]
+            .try_into()
+            .unwrap();
+        assert_eq!(controls, [0, 0x50, 0, 0, 0, 0, 0]);
         assert_eq!(
-            state.equalizer,
-            Some(EqualizerSetting {
-                preset_id: 0,
-                volume_adjustments: [0; crate::EQUALIZER_BANDS],
-            })
+            ambient_sound_mode_write(SoundMode::Transparency, controls),
+            Ok([1, 0x50, 0, 0, 0, 0, 0])
+        );
+        assert_eq!(
+            ambient_sound_mode_write(SoundMode::Normal, controls),
+            Ok([2, 0x50, 0, 0, 0, 0, 0])
+        );
+        assert_eq!(
+            ambient_sound_mode_write(SoundMode::AirplaneMode, controls),
+            Err(ModelError::InvalidSoundModeWrite)
+        );
+        // The legacy serializer clamps every control it decoded back to a
+        // documented value; only the ambient byte is the requested one.
+        assert_eq!(
+            ambient_sound_mode_write(SoundMode::Transparency, [0, 0x07, 5, 4, u8::MAX, 3, 7]),
+            Ok([1, 0x10, 0, 0, 0b11, 3, 0])
+        );
+        assert_eq!(
+            ambient_sound_mode_write(SoundMode::Transparency, [0, 0x53, 1, 2, 1, 3, 3]),
+            Ok([1, 0x50, 1, 2, 1, 3, 3])
         );
     }
 

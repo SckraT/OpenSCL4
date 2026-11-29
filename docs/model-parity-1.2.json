@@ -1648,7 +1648,7 @@
             "availabilitySource": "lib/src/devices/soundcore/a3957/modules/sound_modes.rs",
             "evidence": "legacy",
             "result": "parityPending",
-            "missing": "The legacy driver plans a multi-step migration for sound-mode transitions. The session confirms one write at a time, so the planned sequence and its replies are not recorded yet.",
+            "missing": "A single ambient-mode change is a root transition in the legacy migration planner and is confirmed as one 06 81 step. Multi-step sequences are needed only for the sub-settings that the session does not expose (noise-canceling mode, manual strength, transparency mode, transportation, wind, adaptive sensitivity); no recorded reference for such a sequence or its per-step replies exists, so none is emitted.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3617,7 +3617,7 @@
                     "outbound": "lib/src/devices/soundcore/a3953/modules/spatial_audio/state_modifier.rs",
                     "inbound": "core/crates/session/tests/a3953_a3957.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3953_a3957.rs::confirms_the_a3953_spatial_audio_write"
+                    "test": "core/crates/session/tests/a3953_a3957.rs::confirms_both_a3953_spatial_audio_directions"
                 },
                 {
                     "operation": "writePressSensitivity",
@@ -3966,6 +3966,14 @@
                     "inbound": "core/data/a3957-pilot-state.bin",
                     "result": "confirmedState",
                     "test": "core/crates/models/src/a3957.rs::tests::reads_the_documented_sound_settings"
+                },
+                {
+                    "operation": "writeSoundMode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/a3957/structures/sound_modes.rs",
+                    "inbound": "core/crates/session/tests/a3953_a3957.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3953_a3957.rs::confirms_and_restores_the_a3957_ambient_mode"
                 },
                 {
                     "operation": "writeGamingMode",
