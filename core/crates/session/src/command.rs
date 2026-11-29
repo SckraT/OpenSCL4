@@ -225,7 +225,8 @@ impl WriteTarget {
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
             // An acknowledgement-only write never reaches read-back confirmation.
             Self::ImmersiveExperience(_) => false,
-            Self::Equalizer(setting) => state.equalizer == Some(setting),
+            // A stereo write needs both channels to report the requested curve.
+            Self::Equalizer(setting) => state.equalizer_matches(setting),
         }
     }
 }
@@ -298,7 +299,7 @@ pub enum PresetFieldMismatch {
 }
 
 /// Failure of an accepted command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CommandError {
     /// The device reported a different gaming-mode flag at the confirmation deadline.
     #[error(
@@ -353,7 +354,7 @@ pub enum CommandError {
         /// The field that did not confirm, with the requested and observed values.
         field: PresetFieldMismatch,
         /// The snapshot with every field confirmed before the failure.
-        confirmed: DeviceState,
+        confirmed: Box<DeviceState>,
     },
     /// A preset stopped after confirming at least one field.
     #[error("quick preset interrupted: {error}")]
@@ -364,7 +365,7 @@ pub enum CommandError {
         /// Whether the unfinished write may have reached the device.
         may_have_written: bool,
         /// The snapshot from the confirmation of the last completed field.
-        confirmed: DeviceState,
+        confirmed: Box<DeviceState>,
     },
     /// The device link was lost before the command could be confirmed.
     #[error("device disconnected")]

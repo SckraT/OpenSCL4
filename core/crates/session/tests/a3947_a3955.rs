@@ -16,13 +16,13 @@ mod tests {
 
     use bytes::Bytes;
     use openscl4_models::{
-        A3947_GAMING_MODE_COMMAND, AutoPowerOff, EqualizerSetting, ImmersiveExperience, ModelError,
-        SoundMode,
+        A3947_EQUALIZER_BANDS, A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND, A3955_EQUALIZER_BANDS,
+        AutoPowerOff, EqualizerSetting, ImmersiveExperience, ModelError, SoundMode,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, SessionCommand,
-        SessionHandle, SessionRunner,
+        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError,
+        PresetFieldMismatch, SessionCommand, SessionHandle, SessionRunner,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
@@ -193,7 +193,66 @@ mod tests {
             .expect("confirm the equalizer curve"),
         );
         assert_eq!(eq_state.equalizer, Some(A3947_CURVE));
+        assert_eq!(eq_state.equalizer_left, Some(A3947_CURVE));
+        assert_eq!(eq_state.equalizer_right, Some(A3947_CURVE));
         assert_eq!(ready(&handle).await.equalizer, Some(A3947_CURVE));
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// Regression: the review found that a read-back which changes only the
+    /// first equalizer channel was reported as `Applied` for the stereo write.
+    /// This reply keeps the second channel at the fresh state's curve.
+    #[tokio::test(start_paused = true)]
+    async fn a_liberty_equalizer_read_back_of_one_channel_is_not_applied() {
+        let initial = fixture_body(A3947_STATE);
+        let first_channel_only = with_first_channel(&initial, A3947_EQ_WRITE);
+        let mut exchanges = VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            // The fresh state the write is resolved against.
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(EQUALIZER_COMMAND, A3947_EQ_WRITE),
+                Some(ack(EQUALIZER_COMMAND)),
+            ),
+        ]);
+        // Every read-back up to the deadline reports the partial update: the
+        // first channel carries the requested curve while the second keeps the
+        // fresh state's curve. The session reads again on its read-back interval
+        // until the reply deadline expires.
+        for _ in 0..15 {
+            exchanges.push_back((
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &first_channel_only)),
+            ));
+        }
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(
+                    openscl4_session::QuickPresetValues {
+                        equalizer: Some(A3947_CURVE),
+                        ..openscl4_session::QuickPresetValues::default()
+                    },
+                ))
+                .expect("queue the equalizer curve"),
+        )
+        .await;
+        let Err(CommandError::PresetMismatch {
+            field: PresetFieldMismatch::Equalizer { .. },
+            ..
+        }) = result
+        else {
+            panic!("a one-channel read-back must not confirm the stereo write: {result:?}");
+        };
         handle.close().await.expect("close virtual link");
     }
 
@@ -307,6 +366,8 @@ mod tests {
             .expect("confirm the equalizer curve"),
         );
         assert_eq!(eq_state.equalizer, Some(A3955_CURVE));
+        assert_eq!(eq_state.equalizer_left, Some(A3955_CURVE));
+        assert_eq!(eq_state.equalizer_right, Some(A3955_CURVE));
         handle.close().await.expect("close virtual link");
     }
 
@@ -421,6 +482,273 @@ mod tests {
         handle.close().await.expect("close virtual link");
     }
 
+    /// Regression: like the Liberty read-back above, a P40i reply that updates
+    /// only the first channel leaves the second channel of the stereo write
+    /// unconfirmed.
+    #[tokio::test(start_paused = true)]
+    async fn a_p40i_equalizer_read_back_of_one_channel_is_not_applied() {
+        let initial = fixture_body(A3955_STATE);
+        let first_channel_only = with_p40i_first_channel(&initial, A3955_EQ_WRITE);
+        let mut exchanges = VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            // The fresh state the write is resolved against.
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(EQUALIZER_COMMAND, A3955_EQ_WRITE),
+                Some(ack(EQUALIZER_COMMAND)),
+            ),
+        ]);
+        for _ in 0..15 {
+            exchanges.push_back((
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &first_channel_only)),
+            ));
+        }
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(
+                    openscl4_session::QuickPresetValues {
+                        equalizer: Some(A3955_CURVE),
+                        ..openscl4_session::QuickPresetValues::default()
+                    },
+                ))
+                .expect("queue the equalizer curve"),
+        )
+        .await;
+        let Err(CommandError::PresetMismatch {
+            field: PresetFieldMismatch::Equalizer { .. },
+            ..
+        }) = result
+        else {
+            panic!("a one-channel read-back must not confirm the stereo write: {result:?}");
+        };
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// The TWS gate is checked again on the fresh state before the write frame:
+    /// the state accepted the command while both earbuds were connected, and the
+    /// earbuds disconnected before the write was encoded.
+    #[tokio::test(start_paused = true)]
+    async fn a_liberty_equalizer_write_is_rejected_when_tws_disconnects_before_the_frame() {
+        let initial = fixture_body(A3947_STATE);
+        let disconnected = with_byte(&initial, 1, 0);
+        // The replay holds no equalizer frame: a rejected write must not transmit.
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            // The fresh state the write is resolved against reports one earbud.
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &disconnected)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(
+                    openscl4_session::QuickPresetValues {
+                        equalizer: Some(A3947_CURVE),
+                        ..openscl4_session::QuickPresetValues::default()
+                    },
+                ))
+                .expect("queue the equalizer curve"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::InvalidEqualizerWrite))
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// §7: an unrecognized TWS status byte is unknown, not a confirmed
+    /// disconnected link, and it still does not admit the equalizer write.
+    #[tokio::test(start_paused = true)]
+    async fn an_unrecognized_tws_status_is_not_a_confirmed_disconnected_link() {
+        let initial = fixture_body(A3947_STATE);
+        let unknown = with_byte(&initial, 1, 0x02);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &unknown)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        let baseline = ready(&handle).await;
+        assert_eq!(baseline.tws_connected, None);
+        assert!(!baseline.equalizer_write_available());
+        assert_eq!(
+            handle.set_eq_live(A3947_CURVE),
+            Err(DispatchError::UnavailableEqualizer)
+        );
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(
+                    openscl4_session::QuickPresetValues {
+                        equalizer: Some(A3947_CURVE),
+                        ..openscl4_session::QuickPresetValues::default()
+                    },
+                ))
+                .expect("queue the rejected curve"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::InvalidEqualizerWrite))
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// §7: an unrecognized gaming-mode byte is unknown, not a confirmed `false`,
+    /// and the write is refused before its frame.
+    #[tokio::test(start_paused = true)]
+    async fn an_unrecognized_gaming_flag_is_not_confirmed_off() {
+        let initial = fixture_body(A3947_STATE);
+        let unknown = with_byte(&initial, A3947_GAMING_MODE, 0x02);
+        // The fresh state read is the only request after the queued command.
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &unknown)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &unknown)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        let baseline = ready(&handle).await;
+        assert_eq!(baseline.gaming_mode, None);
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetGamingMode(true))
+                .expect("queue the gaming mode"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::InvalidGamingModeWrite))
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// The allowed TWS scenario: both earbuds connected, the live curve is
+    /// written and confirmed by a fresh state on both channels.
+    #[tokio::test(start_paused = true)]
+    async fn a_connected_liberty_state_admits_a_live_equalizer_write() {
+        let initial = fixture_body(A3947_STATE);
+        let custom = with_equalizer(&initial, A3947_EQ_WRITE, 37..39, 39..59);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            // The fresh state the write is resolved against.
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(EQUALIZER_COMMAND, A3947_EQ_WRITE),
+                Some(ack(EQUALIZER_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &custom)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        let baseline = ready(&handle).await;
+        assert!(baseline.equalizer_write_available());
+        handle
+            .set_eq_live(A3947_CURVE)
+            .expect("queue the live curve");
+
+        let mut view = handle.subscribe();
+        let confirmed = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            view.wait_for(|view| {
+                matches!(
+                    view.connection,
+                    ConnectionState::Ready(state) if state.equalizer == Some(A3947_CURVE)
+                )
+            }),
+        )
+        .await
+        .expect("read-back deadline")
+        .expect("confirmed curve");
+        let ConnectionState::Ready(state) = confirmed.connection else {
+            panic!("expected a confirmed state");
+        };
+        // The snapshot guard holds the watch read lock; drop it before the
+        // session publishes the closed view.
+        drop(confirmed);
+        assert_eq!(state.equalizer_left, Some(A3947_CURVE));
+        assert_eq!(state.equalizer_right, Some(A3947_CURVE));
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// The same TWS re-check applies to a coalesced live curve: the value was
+    /// accepted while both earbuds were connected, and the fresh state before
+    /// the write drops it without transmitting the frame.
+    #[tokio::test(start_paused = true)]
+    async fn a_live_equalizer_write_is_dropped_when_tws_disconnects_before_the_frame() {
+        let initial = fixture_body(A3947_STATE);
+        let disconnected = with_byte(&initial, 1, 0);
+        // No equalizer frame is queued: the rejected write must not transmit.
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &disconnected)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+        handle
+            .set_eq_live(A3947_CURVE)
+            .expect("queue the live curve");
+
+        // Let the deferred write run, read the fresh state, and reject it.
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let view = handle.subscribe();
+        let view = view.borrow();
+        assert!(
+            matches!(
+                view.connection,
+                ConnectionState::Ready(state)
+                    if state.tws_connected == Some(false)
+                        && state.equalizer != Some(A3947_CURVE)
+            ),
+            "the fresh disconnected state is published without the live curve"
+        );
+        drop(view);
+        handle.close().await.expect("close virtual link");
+    }
+
     fn applied(outcome: CommandOutcome) -> DeviceState {
         match outcome {
             CommandOutcome::Applied(state) => state,
@@ -478,6 +806,23 @@ mod tests {
     fn with_byte(initial: &[u8], offset: usize, value: u8) -> Vec<u8> {
         let mut body = initial.to_vec();
         body[offset] = value;
+        body
+    }
+
+    /// Applies the documented equalizer write effect to the first channel only.
+    fn with_first_channel(initial: &[u8], write: &[u8]) -> Vec<u8> {
+        let mut body = initial.to_vec();
+        let bands = A3947_EQUALIZER_BANDS.start;
+        body[bands..bands + 10].copy_from_slice(&write[4..14]);
+        body
+    }
+
+    /// Applies the documented P40i equalizer write effect to the first channel
+    /// only; the measured second channel block stays absent.
+    fn with_p40i_first_channel(initial: &[u8], write: &[u8]) -> Vec<u8> {
+        let mut body = initial.to_vec();
+        let bands = A3955_EQUALIZER_BANDS.start;
+        body[bands..bands + 10].copy_from_slice(&write[4..14]);
         body
     }
 

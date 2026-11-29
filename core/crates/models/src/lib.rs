@@ -153,6 +153,18 @@ impl ModelDriver {
         matches!(self, Self::A3947 | Self::A3955)
     }
 
+    /// Number of equalizer channels in the model's measured write format.
+    ///
+    /// The Liberty 4 NC and P40i write both curves of a stereo pair, so a
+    /// read-back must report the requested curve on both. The other measured
+    /// formats carry one curve.
+    pub const fn equalizer_channels(self) -> usize {
+        match self {
+            Self::A3947 | Self::A3955 => 2,
+            Self::A3028 | Self::A3029 | Self::A3062 | Self::A3949 | Self::A3954 => 1,
+        }
+    }
+
     /// Whether the shared curve fits this model's wire and write format.
     pub fn equalizer_is_writable(self, setting: EqualizerSetting) -> bool {
         self.capabilities().equalizer_write
@@ -226,6 +238,8 @@ impl ModelDriver {
             })),
             firmware_device: None,
             equalizer: None,
+            equalizer_left: None,
+            equalizer_right: None,
             gaming_mode: None,
             auto_power_off: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
@@ -300,7 +314,18 @@ pub struct DeviceState {
     pub sound_mode: Option<SoundMode>,
     sound_mode_controls: Option<SoundModeControls>,
     /// The reported equalizer curve, if the model's state response carries one.
+    ///
+    /// For a stereo format this is the first confirmed channel, kept as the
+    /// single-channel view clients already use. The write comparison uses
+    /// [`Self::equalizer_left`] and [`Self::equalizer_right`].
     pub equalizer: Option<EqualizerSetting>,
+    /// The curve of the first equalizer channel, when reported.
+    pub equalizer_left: Option<EqualizerSetting>,
+    /// The curve of the second equalizer channel, when the device reports one.
+    ///
+    /// A stereo write cannot be confirmed unless this channel reports the
+    /// requested curve as well.
+    pub equalizer_right: Option<EqualizerSetting>,
     /// Whether gaming mode is on, when the device reports a recognized flag.
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
@@ -320,10 +345,25 @@ impl DeviceState {
     /// Whether the current state permits an equalizer write.
     ///
     /// The measured Liberty 4 NC and P40i equalizer modules are unavailable while
-    /// the earbuds are not both connected. The other models report no TWS status
-    /// for this gate.
+    /// the earbuds are not both connected. An unrecognized TWS status byte is not
+    /// a confirmed connected link, so only an explicit connected value admits the
+    /// write. The other models report no TWS status for this gate.
     pub const fn equalizer_write_available(self) -> bool {
-        !self.model.equalizer_requires_connected_tws() || !matches!(self.tws_connected, Some(false))
+        !self.model.equalizer_requires_connected_tws() || matches!(self.tws_connected, Some(true))
+    }
+
+    /// Whether the reported equalizer matches the requested curve on every
+    /// channel the model writes.
+    ///
+    /// The Liberty 4 NC and P40i write both stereo channels, so a read-back must
+    /// report the requested curve on both; a channel the device does not report
+    /// never confirms the write. Formats with one curve keep comparing that one
+    /// reported channel.
+    pub fn equalizer_matches(self, setting: EqualizerSetting) -> bool {
+        if self.model.equalizer_channels() == 1 {
+            return self.equalizer == Some(setting);
+        }
+        self.equalizer_left == Some(setting) && self.equalizer_right == Some(setting)
     }
 
     /// Returns the reported setting for a model with a measured position scale.

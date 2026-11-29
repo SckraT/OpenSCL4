@@ -249,6 +249,30 @@ and the P40i immersive-experience write is the one-byte `12 81` body from
 The state does not report the current immersive experience, so no read-back
 fixture exists for it.
 
+Only the ambient-mode variant of `06 81` is ported. The legacy drivers write the
+other ANC sub-modes (A3947: transparency, noise-canceling mode
+Manual/Adaptive/Transportation, manual level, transportation mode, wind-noise
+suppression and environment detection; A3955: transparency, noise-canceling mode
+Manual/Adaptive/MultiScene, manual level, multi-scene mode, wind-noise
+suppression, plus the separate `03 90` ear-canal write) through the shared
+multi-step migration, and a parent change needs an ordered sequence of `06 81`
+frames. Neither a legacy golden frame nor a hardware capture records a sub-mode
+step body or its reply, so those variants stay `parityPending` in
+[the parity matrix](../../docs/model-parity-1.2.json) instead of being imitated.
+The button configuration of both models has the shared `04 81`/`04 83`/`04 82`
+commands, but no legacy golden frame or captured acknowledgement exists for
+either model, so gesture writes are pending for the same reason.
+
+Both measured states report only the first equalizer channel: the second channel
+block at body offsets 49–58 (A3947) and 50–59 (A3955) begins with the absent
+marker. The `03 87` write still carries the requested curve twice, and the
+session confirms it only when the fresh reply reports the requested curve on
+both channels. The both-channel reply in
+[the session tests](../../core/crates/session/tests/a3947_a3955.rs) is assembled
+by applying the documented write effect to the captured state, not a separate
+capture; a reply that updates only the first channel leaves the write
+unconfirmed.
+
 ## A3947 and A3955 equalizer write reference
 
 [a3947-eq-write.bin](a3947-eq-write.bin) and
@@ -275,4 +299,3 @@ state used by the session tests is derived from the same body by applying the
 documented effect: the preset id and both channel curves take the written
 values, and every other field stays unchanged, with the checksum recomputed by
 the frame encoder. Those derived bodies are not separate fixtures.
-

@@ -512,8 +512,8 @@ impl SessionRunner {
         interrupted_preset: Option<(CommandId, CommandError)>,
     ) {
         for (id, reply) in std::mem::take(&mut self.replies) {
-            let error = match interrupted_preset {
-                Some((preset_id, error)) if id == preset_id => error,
+            let error = match &interrupted_preset {
+                Some((preset_id, error)) if id == *preset_id => error.clone(),
                 _ => CommandError::Disconnected,
             };
             Self::complete(&self.events, id, reply, Err(error));
@@ -539,7 +539,7 @@ impl SessionRunner {
             _slot: slot,
         } = reply;
         drop(slot);
-        let _ = sender.send(result);
+        let _ = sender.send(result.clone());
         let _ = events.send(SessionEvent::CommandCompleted { id, result });
     }
 

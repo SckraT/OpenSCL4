@@ -78,6 +78,10 @@ mod tests {
                 volume_adjustments: [0; 10],
             })
         );
+        // The measured state reports only the first channel; the second channel
+        // block is the absent marker, so it is unknown rather than a flat curve.
+        assert_eq!(state.equalizer_left, state.equalizer);
+        assert_eq!(state.equalizer_right, None);
         assert_eq!(state.tws_connected, Some(true));
         assert!(state.equalizer_write_available());
         assert_eq!(
@@ -116,6 +120,10 @@ mod tests {
                 volume_adjustments: [30, 20, -20, 20, 10, 20, 30, 30, 0, -120],
             })
         );
+        // The measured state reports only the first channel; the second channel
+        // block is the absent marker, so it is unknown rather than a flat curve.
+        assert_eq!(state.equalizer_left, state.equalizer);
+        assert_eq!(state.equalizer_right, None);
         assert_eq!(state.tws_connected, Some(true));
         assert_eq!(
             state.auto_power_off,
@@ -316,6 +324,92 @@ mod tests {
                 Err(ModelError::InvalidEqualizerWrite)
             );
         }
+    }
+
+    /// Regression: the review found that a read-back which changes only the
+    /// first equalizer channel was treated as a confirmed stereo write. Both
+    /// reported channels must carry the requested curve.
+    #[test]
+    fn a_stereo_equalizer_write_needs_both_channels() {
+        for (frame, model, write, preset, bands, curve) in [
+            (
+                A3947_STATE,
+                ModelDriver::A3947,
+                A3947_EQ_WRITE,
+                A3947_EQUALIZER_PRESET,
+                A3947_EQUALIZER_BANDS,
+                A3947_CURVE,
+            ),
+            (
+                A3955_STATE,
+                ModelDriver::A3955,
+                A3955_EQ_WRITE,
+                A3955_EQUALIZER_PRESET,
+                A3955_EQUALIZER_BANDS,
+                A3955_CURVE,
+            ),
+        ] {
+            let state = model
+                .decode_confirmed_state(body(frame))
+                .expect("measured state");
+            assert!(
+                !state.equalizer_matches(curve),
+                "{model:?} confirmed a curve the measured state does not report"
+            );
+
+            // Updating only the first channel is not a confirmed stereo write.
+            let mut first_channel = body(frame).to_vec();
+            first_channel[preset].copy_from_slice(&write[0..2]);
+            first_channel[bands.start..bands.start + 10].copy_from_slice(&write[4..14]);
+            let state = model
+                .decode_confirmed_state(&first_channel)
+                .expect("derived state");
+            assert_eq!(state.equalizer_left, Some(curve), "{model:?}");
+            assert!(
+                !state.equalizer_matches(curve),
+                "{model:?} confirmed a one-channel update"
+            );
+
+            // Both channels carrying the requested curve confirm it.
+            let mut both_channels = first_channel;
+            both_channels[bands.start + 10..bands.end].copy_from_slice(&write[14..24]);
+            let state = model
+                .decode_confirmed_state(&both_channels)
+                .expect("derived state");
+            assert_eq!(state.equalizer_right, Some(curve), "{model:?}");
+            assert!(state.equalizer_matches(curve), "{model:?}");
+        }
+    }
+
+    /// §7: an unrecognized status byte is unknown, not a confirmed `false`.
+    #[test]
+    fn unrecognized_tws_and_gaming_bytes_are_unknown() {
+        let mut unknown_tws = body(A3947_STATE).to_vec();
+        unknown_tws[1] = 0x02;
+        let state = ModelDriver::A3947
+            .decode_confirmed_state(&unknown_tws)
+            .expect("confirmed layout");
+        assert_eq!(state.tws_connected, None);
+        assert!(!state.equalizer_write_available());
+
+        let mut unknown_gaming = body(A3947_STATE).to_vec();
+        unknown_gaming[A3947_GAMING_MODE] = 0x02;
+        let state = ModelDriver::A3947
+            .decode_confirmed_state(&unknown_gaming)
+            .expect("confirmed layout");
+        assert_eq!(state.gaming_mode, None);
+        assert_eq!(
+            state.gaming_mode_write(true),
+            Err(ModelError::InvalidGamingModeWrite)
+        );
+
+        let mut p40i_unknown_tws = body(A3955_STATE).to_vec();
+        p40i_unknown_tws[1] = 0x02;
+        let state = ModelDriver::A3955
+            .decode_confirmed_state(&p40i_unknown_tws)
+            .expect("confirmed layout");
+        assert_eq!(state.tws_connected, None);
+        assert!(!state.equalizer_write_available());
     }
 
     #[test]

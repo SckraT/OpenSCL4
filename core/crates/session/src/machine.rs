@@ -218,7 +218,7 @@ impl ActiveWrite {
         Some(CommandError::PresetInterrupted {
             error,
             may_have_written: self.may_have_written,
-            confirmed: self.confirmed_preset?,
+            confirmed: Box::new(self.confirmed_preset?),
         })
     }
 }
@@ -925,7 +925,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         requested,
                         observed,
                     },
-                    confirmed: state,
+                    confirmed: Box::new(state),
                 }
             } else {
                 CommandError::ModeMismatch {
@@ -944,7 +944,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         requested,
                         observed,
                     },
-                    confirmed: state,
+                    confirmed: Box::new(state),
                 }
             } else {
                 CommandError::AmbientModeMismatch {
@@ -958,7 +958,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 requested,
                 observed: state.equalizer,
             },
-            confirmed: state,
+            confirmed: Box::new(state),
         },
         WriteTarget::GamingMode(requested) => CommandError::GamingModeMismatch {
             requested,

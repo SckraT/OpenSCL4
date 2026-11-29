@@ -440,7 +440,8 @@
             "evidence": "legacyFixture",
             "reference": "core/data/a3947-eq-write.bin",
             "result": "confirmedReadBack",
-            "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies"
+            "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies",
+            "missing": "The measured state reports only the first equalizer channel; a stereo write is confirmed only when the fresh reply reports the requested curve on both channels. The both-channel reply used by the session test is derived by applying the documented write effect to the captured state, not a separate capture."
         },
         "a3947_gaming_mode": {
             "registration": "lib/src/devices/soundcore/a3947/modules.rs::a3947_gaming_mode",
@@ -476,7 +477,7 @@
             "reference": "core/data/a3947-pilot-state.bin",
             "result": "confirmedReadBack",
             "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies",
-            "missing": "Only the ambient mode is written; the remaining six extended sound-mode fields are echoed from the state. Sub-mode transitions that need the legacy migration sequence are not replayed.",
+            "missing": "Only the ambient mode is written; the remaining six extended sound-mode fields are echoed from the state. The ANC sub-mode variants that need the legacy multi-step migration have no golden frames or captures and are recorded as parityPending in operationVariants.",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
             ]
@@ -686,7 +687,8 @@
             "evidence": "legacyFixture",
             "reference": "core/data/a3955-eq-write.bin",
             "result": "confirmedReadBack",
-            "test": "core/crates/session/tests/a3947_a3955.rs::confirms_p40i_sound_mode_and_equalizer_from_preset_replies"
+            "test": "core/crates/session/tests/a3947_a3955.rs::confirms_p40i_sound_mode_and_equalizer_from_preset_replies",
+            "missing": "The measured state reports only the first equalizer channel; a stereo write is confirmed only when the fresh reply reports the requested curve on both channels. The both-channel reply used by the session test is derived by applying the documented write effect to the captured state, not a separate capture."
         },
         "a3955_immersive_experience": {
             "registration": "lib/src/devices/soundcore/a3955/modules.rs::a3955_immersive_experience",
@@ -719,7 +721,7 @@
             "reference": "core/data/a3955-pilot-state.bin",
             "result": "confirmedReadBack",
             "test": "core/crates/session/tests/a3947_a3955.rs::confirms_p40i_sound_mode_and_equalizer_from_preset_replies",
-            "missing": "Only the ambient mode is written; the remaining six extended sound-mode fields are echoed from the state. Sub-mode transitions that need the legacy migration sequence are not replayed.",
+            "missing": "Only the ambient mode is written; the remaining six extended sound-mode fields are echoed from the state. The ANC sub-mode variants that need the legacy multi-step migration have no golden frames or captures and are recorded as parityPending in operationVariants.",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
             ]
@@ -1652,6 +1654,54 @@
             "reference": "lib/src/devices/soundcore/d1301/packets/inbound/state_update.rs",
             "result": "parityPending",
             "missing": "Replay the captured PostSleepAudio variants with the three FF timer sentinels in the outgoing body and verify the selected action."
+        },
+        {
+            "models": [
+                "A3947"
+            ],
+            "operation": "a3947_sound_modes",
+            "inbound": "lib/src/devices/soundcore/a3947/packets/state_update.rs::A3947StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
+            "evidence": "legacy",
+            "reference": "lib/src/devices/soundcore/a3947/structures.rs",
+            "result": "parityPending",
+            "missing": "The legacy driver writes the ANC sub-modes through the shared multi-step migration: transparencyMode, noiseCancelingMode (Manual/Adaptive/Transportation), manualNoiseCanceling, transportationMode, windNoiseSuppression and environmentDetection; adaptiveNoiseCanceling is read-only. No legacy golden frame or hardware capture exists for a 06 81 sub-mode step, and a parent change needs an ordered sequence of 06 81 frames. The core decoder exposes only the ambient byte, so a sub-mode read-back cannot be confirmed yet. Port after capturing each 06 81 step body and its state reply."
+        },
+        {
+            "models": [
+                "A3955"
+            ],
+            "operation": "a3955_sound_modes",
+            "inbound": "lib/src/devices/soundcore/a3955/packets/inbound/state_update.rs::A3955StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
+            "evidence": "legacy",
+            "reference": "lib/src/devices/soundcore/a3955/structures/sound_modes.rs",
+            "result": "parityPending",
+            "missing": "The legacy driver writes transparencyMode, noiseCancelingMode (Manual/Adaptive/MultiScene), manualNoiseCanceling, multiSceneNoiseCanceling, windNoiseSuppression and the separate ancPersonalizedToEarCanal 03 90 write through the shared multi-step migration; adaptiveNoiseCanceling and the parsed adaptive sensitivity level are read-only. No legacy golden frame or hardware capture exists for a 06 81 sub-mode step or the 03 90 write, and a parent change needs an ordered sequence of 06 81 frames. The core decoder exposes only the ambient byte, so a sub-mode read-back cannot be confirmed yet. Port after capturing the step bodies and their state replies."
+        },
+        {
+            "models": [
+                "A3947"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3947/packets/state_update.rs::A3947StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/button_configuration/state_modifier.rs",
+            "evidence": "legacy",
+            "reference": "lib/src/devices/soundcore/a3947.rs::BUTTON_CONFIGURATION_SETTINGS",
+            "result": "parityPending",
+            "missing": "The legacy driver registers eight button actions and four press kinds and writes the shared 04 81 action frame (04 83 where the model reports an enabled flag, 04 82 to reset), confirmed only by the matching inbound acknowledgement. No legacy golden frame or hardware capture exists for an A3947 04 81 body, and no acknowledgement or post-write state reply is recorded, so the model-specific side and button mapping cannot be verified. Port after capturing the action frame, its acknowledgement and the updated button block."
+        },
+        {
+            "models": [
+                "A3955"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3955/packets/inbound/state_update.rs::A3955StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/button_configuration/state_modifier.rs",
+            "evidence": "legacy",
+            "reference": "lib/src/devices/soundcore/a3955.rs::BUTTON_CONFIGURATION_SETTINGS",
+            "result": "parityPending",
+            "missing": "The legacy driver registers eight button actions and four press kinds and writes the shared 04 81 action frame (04 82 to reset), confirmed only by the matching inbound acknowledgement. No legacy golden frame or hardware capture exists for an A3955 04 81 body, and no acknowledgement or post-write state reply is recorded, so the action encoding and its per-side disable behaviour cannot be verified. Port after capturing the action frame, its acknowledgement and the updated button block."
         }
     ],
     "models": [

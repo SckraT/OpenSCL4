@@ -55,6 +55,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     if !state_serial(body)?.identifies(ModelDriver::A3955) {
         return Err(ModelError::UnknownModel);
     }
+    let (equalizer_left, equalizer_right) = equalizer_settings(body);
     Ok(DeviceState {
         model: ModelDriver::A3955,
         battery: BatteryLevels {
@@ -68,30 +69,51 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             .get(A3955_SOUND_MODE_FIELDS)
             .and_then(|controls| controls.try_into().ok())
             .map(SoundModeControls::Extended),
-        equalizer: equalizer_setting(body),
+        equalizer: equalizer_left.or(equalizer_right),
+        equalizer_left,
+        equalizer_right,
         // The legacy P40i state does not report a gaming-mode flag.
         gaming_mode: None,
         auto_power_off: auto_power_off(body),
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE_LEFT])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?,
-        tws_connected: Some(body[1] == 1),
+        // An unrecognized status byte is not a confirmed disconnected link.
+        tws_connected: match body[1] {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        },
     })
 }
 
-/// Reads the equalizer curve of the first channel. A band block that starts
-/// with the absent marker reports no curve.
-fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
-    let preset_id: [u8; 2] = body.get(A3955_EQUALIZER_PRESET)?.try_into().ok()?;
-    let bands: [u8; 10] = body
-        .get(A3955_EQUALIZER_BANDS.start..A3955_EQUALIZER_BANDS.start + 10)?
-        .try_into()
-        .ok()?;
+/// Reads both equalizer channels. A band block that starts with the absent
+/// marker reports no curve for that channel.
+fn equalizer_settings(body: &[u8]) -> (Option<EqualizerSetting>, Option<EqualizerSetting>) {
+    let Some(preset) = body
+        .get(A3955_EQUALIZER_PRESET)
+        .and_then(|preset| <[u8; 2]>::try_from(preset).ok())
+    else {
+        return (None, None);
+    };
+    let Some(blocks) = body.get(A3955_EQUALIZER_BANDS) else {
+        return (None, None);
+    };
+    (
+        equalizer_channel(preset, blocks.get(..crate::EQUALIZER_BANDS)),
+        equalizer_channel(preset, blocks.get(crate::EQUALIZER_BANDS..)),
+    )
+}
+
+/// Reads one channel's band block. A block that starts with the absent marker
+/// reports no curve.
+fn equalizer_channel(preset: [u8; 2], block: Option<&[u8]>) -> Option<EqualizerSetting> {
+    let bands: [u8; crate::EQUALIZER_BANDS] = block?.try_into().ok()?;
     if bands[0] == u8::MAX {
         return None;
     }
     Some(EqualizerSetting {
-        preset_id: u16::from_le_bytes(preset_id),
+        preset_id: u16::from_le_bytes(preset),
         volume_adjustments: bands.map(EqualizerSetting::band_gain),
     })
 }
