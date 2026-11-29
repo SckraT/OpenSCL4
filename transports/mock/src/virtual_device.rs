@@ -509,11 +509,14 @@ impl DeviceResponder {
             }
             ModelDriver::D1202 | ModelDriver::D1202C => {
                 // The write is the preset, the hear-id genre, then both channels.
-                let (Some(preset), Some(bands)) = (body.get(0..2), body.get(4..14)) else {
+                let (Some(preset), Some(left), Some(right)) =
+                    (body.get(0..2), body.get(4..14), body.get(14..24))
+                else {
                     return false;
                 };
                 state[D1202_EQUALIZER_PRESET].copy_from_slice(preset);
-                state[D1202_EQUALIZER_BANDS].copy_from_slice(bands);
+                state[D1202_EQUALIZER_BANDS].copy_from_slice(left);
+                state[openscl4_models::D1202_EQUALIZER_RIGHT_BANDS].copy_from_slice(right);
                 // The legacy path disables spatial audio with the equalizer write.
                 state[D1202_SPATIAL_AUDIO.start] = 0;
                 true

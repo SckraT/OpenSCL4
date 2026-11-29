@@ -14,7 +14,8 @@ use std::ops::Range;
 use crate::{
     AutoPowerOff, BatteryLevels, ConnectionSettings, DecibelReadingRefreshRate, DeviceState,
     EqualizerSetting, FirmwareVersion, HostDevice, LimitHighVolume, ModelDriver, ModelError,
-    RedactedSerial, SoundMode, SoundModeControls, SpatialAudio, SpatialAudioMode, battery_percent,
+    RedactedSerial, SoundMode, SoundModeControls, SpatialAudio, SpatialAudioMode,
+    SpatialAudioWrite, battery_percent,
 };
 
 /// Body length of both measured state layouts.
@@ -30,6 +31,11 @@ pub const SERIAL: Range<usize> = 16..32;
 pub const EQUALIZER_PRESET: Range<usize> = 38..40;
 /// Body offsets of the first equalizer channel in the measured state layout.
 pub const EQUALIZER_BANDS: Range<usize> = 40..50;
+/// Body offsets of the second equalizer channel in the measured state layout.
+///
+/// Both measured captures report only the first channel; the second block is
+/// the absent marker. The equalizer write still fills both blocks.
+pub const EQUALIZER_RIGHT_BANDS: Range<usize> = 50..60;
 /// Body offset of the ambient sound mode.
 pub const SOUND_MODE: usize = 119;
 /// Body offsets of the remaining sound-mode controls.
@@ -143,6 +149,13 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
     let controls: [u8; 7] = body[SOUND_MODE_CONTROLS]
         .try_into()
         .map_err(|_| ModelError::IncompleteState)?;
+    let tws_connected = match body[TWS_CONNECTED] {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    };
+    let equalizer_left = equalizer_setting(body, EQUALIZER_BANDS.clone());
+    let equalizer_right = equalizer_setting(body, EQUALIZER_RIGHT_BANDS.clone());
     Ok(DeviceState {
         model,
         battery: BatteryLevels {
@@ -157,7 +170,10 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         },
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::D1202(controls)),
-        equalizer: equalizer_setting(body),
+        equalizer: equalizer_left.or(equalizer_right),
+        equalizer_left,
+        equalizer_right,
+        tws_connected,
         gaming_mode: None,
         auto_power_off: auto_power_off(body),
         firmware_device: None,
@@ -165,7 +181,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?,
         spatial_audio: Some(spatial_audio(body)),
         connection: Some(ConnectionSettings {
-            tws_connected: body[TWS_CONNECTED] == 1,
+            tws_connected: tws_connected == Some(true),
             host_device,
             dual_connections_enabled: body[DUAL_CONNECTIONS] == 1,
             ldac: body[LDAC] == 1,
@@ -176,11 +192,11 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
     })
 }
 
-/// Reads the first equalizer channel. A block that starts with the absent
-/// marker reports no curve.
-fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
+/// Reads one equalizer channel. A block that starts with the absent marker
+/// reports no curve.
+fn equalizer_setting(body: &[u8], bands: Range<usize>) -> Option<EqualizerSetting> {
     let preset_id: [u8; 2] = body.get(EQUALIZER_PRESET)?.try_into().ok()?;
-    let bands: [u8; 10] = body.get(EQUALIZER_BANDS)?.try_into().ok()?;
+    let bands: [u8; 10] = body.get(bands)?.try_into().ok()?;
     if bands[0] == u8::MAX {
         return None;
     }
@@ -274,15 +290,15 @@ pub fn equalizer_write_body(
     Ok(body)
 }
 
-/// The wire command, body and expected value of a spatial audio change.
+/// The encoded wire command, body and expected value of a spatial audio change.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SpatialAudioWrite {
+pub struct SpatialAudioFrame {
     command: [u8; 2],
     body: Vec<u8>,
     expected: SpatialAudio,
 }
 
-impl SpatialAudioWrite {
+impl SpatialAudioFrame {
     /// The command that carries the change.
     pub const fn command(&self) -> [u8; 2] {
         self.command
@@ -304,31 +320,41 @@ impl SpatialAudioWrite {
 /// Enabling uses the family's `10 81` command. Disabling follows the legacy
 /// state modifier and the official app: it sends the current equalizer
 /// configuration with the spatial setting cleared rather than a `10 81` with
-/// the enable flag unset.
+/// the enable flag unset. The legacy path forces the two invisible equalizer
+/// bands to their fixed values, so the same body is built here.
 pub fn spatial_audio_write(
-    setting: SpatialAudio,
+    write: SpatialAudioWrite,
     state: &DeviceState,
     raw_state: &[u8],
-) -> Result<SpatialAudioWrite, ModelError> {
-    if setting.enabled {
+) -> Result<SpatialAudioFrame, ModelError> {
+    if write.enabled {
         let mut body = Vec::with_capacity(3);
-        body.extend_from_slice(&[1, 0, setting.mode.wire()]);
-        return Ok(SpatialAudioWrite {
+        body.extend_from_slice(&[1, 0, write.mode.wire()]);
+        return Ok(SpatialAudioFrame {
             command: SPATIAL_AUDIO_COMMAND,
             body,
             expected: SpatialAudio {
                 enabled: true,
-                mode: setting.mode,
+                mode: write.mode,
             },
         });
     }
     let current = state
         .spatial_audio
         .ok_or(ModelError::InvalidSpatialAudioWrite)?;
-    let equalizer = state
+    if write.mode != current.mode {
+        // The legacy path can only keep or change the mode with a second
+        // enabling frame, which this one-frame write cannot express.
+        return Err(ModelError::InvalidSpatialAudioWrite);
+    }
+    let mut equalizer = state
         .equalizer
         .ok_or(ModelError::InvalidSpatialAudioWrite)?;
-    Ok(SpatialAudioWrite {
+    // The legacy state modifier forces the two invisible bands before sending
+    // the equalizer configuration that disables spatial audio.
+    equalizer.volume_adjustments[8] = 0;
+    equalizer.volume_adjustments[9] = crate::EQUALIZER_MIN_GAIN;
+    Ok(SpatialAudioFrame {
         command: EQUALIZER_COMMAND,
         body: equalizer_write_body(equalizer, raw_state)?,
         expected: SpatialAudio {

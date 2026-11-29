@@ -19,7 +19,8 @@ pub use a3949::A3949_GAMING_MODE;
 pub use d1202::{
     AUTO_POWER_OFF as D1202_AUTO_POWER_OFF, D1202_SERVICE_ID, D1202C_SERVICE_ID,
     EQUALIZER_BANDS as D1202_EQUALIZER_BANDS, EQUALIZER_COMMAND as D1202_EQUALIZER_COMMAND,
-    EQUALIZER_PRESET as D1202_EQUALIZER_PRESET, SOUND_MODE as D1202_SOUND_MODE,
+    EQUALIZER_PRESET as D1202_EQUALIZER_PRESET,
+    EQUALIZER_RIGHT_BANDS as D1202_EQUALIZER_RIGHT_BANDS, SOUND_MODE as D1202_SOUND_MODE,
     SOUND_MODE_FIELDS as D1202_SOUND_MODE_FIELDS, SPATIAL_AUDIO as D1202_SPATIAL_AUDIO,
     SPATIAL_AUDIO_COMMAND,
 };
@@ -41,6 +42,9 @@ pub const GAMING_MODE_COMMAND: [u8; 2] = [0x01, 0x87];
 
 /// Write the auto power off value of a model that reports its extra fields.
 pub const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
+
+/// Write the multipoint (dual connections) enabled flag of a supporting model.
+pub const DUAL_CONNECTIONS_WRITE_COMMAND: [u8; 2] = [0x0b, 0x84];
 
 const A3954_STATE_LENGTH: usize = 165;
 const A3954_CASE_BATTERY: usize = 37;
@@ -89,6 +93,7 @@ impl ModelDriver {
                 Self::A3028 | Self::A3029 | Self::D1202 | Self::D1202C
             ),
             spatial_audio_write: matches!(self, Self::D1202 | Self::D1202C),
+            dual_connections_write: matches!(self, Self::D1202 | Self::D1202C),
         }
     }
 
@@ -142,6 +147,26 @@ impl ModelDriver {
             && setting.volume_adjustments[self.equalizer_bands()..]
                 .iter()
                 .all(|gain| *gain == 0)
+    }
+
+    /// The equalizer channels a fresh read-back must report after writing `setting`.
+    ///
+    /// The D1202 family writes the requested curve into both channel blocks of
+    /// its equalizer command, so a confirmation needs both channels. Every other
+    /// pilot compares the single curve its state response decodes.
+    pub const fn equalizer_expected_state(self, setting: EqualizerSetting) -> StereoEqualizer {
+        match self {
+            Self::D1202 | Self::D1202C => StereoEqualizer {
+                left: Some(setting),
+                right: Some(setting),
+            },
+            Self::A3028 | Self::A3029 | Self::A3062 | Self::A3949 | Self::A3954 => {
+                StereoEqualizer {
+                    left: Some(setting),
+                    right: None,
+                }
+            }
+        }
     }
 
     /// Decodes the state response for the selected model.
@@ -211,6 +236,9 @@ impl ModelDriver {
             })),
             firmware_device: None,
             equalizer: None,
+            equalizer_left: None,
+            equalizer_right: None,
+            tws_connected: None,
             gaming_mode: None,
             auto_power_off: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
@@ -241,12 +269,12 @@ impl ModelDriver {
     /// Builds the driver's spatial audio change from a fresh state response.
     pub fn spatial_audio_write(
         self,
-        setting: SpatialAudio,
+        write: SpatialAudioWrite,
         state: &DeviceState,
         raw_state: &[u8],
-    ) -> Result<d1202::SpatialAudioWrite, ModelError> {
+    ) -> Result<d1202::SpatialAudioFrame, ModelError> {
         match self {
-            Self::D1202 | Self::D1202C => d1202::spatial_audio_write(setting, state, raw_state),
+            Self::D1202 | Self::D1202C => d1202::spatial_audio_write(write, state, raw_state),
             Self::A3028 | Self::A3029 | Self::A3062 | Self::A3949 | Self::A3954 => {
                 Err(ModelError::InvalidSpatialAudioWrite)
             }
@@ -269,6 +297,8 @@ pub struct Capabilities {
     pub auto_power_off_write: bool,
     /// The session can confirm writes of the spatial audio setting.
     pub spatial_audio_write: bool,
+    /// The session can confirm writes of the multipoint enabled flag.
+    pub dual_connections_write: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -297,7 +327,23 @@ pub struct DeviceState {
     pub sound_mode: Option<SoundMode>,
     sound_mode_controls: Option<SoundModeControls>,
     /// The reported equalizer curve, if the model's state response carries one.
+    ///
+    /// This is the first confirmed channel, kept as the single public curve for
+    /// clients. A write is confirmed against [`Self::equalizer_left`] and
+    /// [`Self::equalizer_right`] instead of this snapshot.
     pub equalizer: Option<EqualizerSetting>,
+    /// The curve reported for the first equalizer channel, if any.
+    pub equalizer_left: Option<EqualizerSetting>,
+    /// The curve reported for the second equalizer channel, if any.
+    ///
+    /// `None` means the state response did not report a second channel, so a
+    /// stereo equalizer write must not be confirmed from the first channel alone.
+    pub equalizer_right: Option<EqualizerSetting>,
+    /// Whether the earbuds report that they are connected to each other.
+    ///
+    /// `None` when the model does not report a TWS status. Settings that need
+    /// both earbuds are unavailable while this is `Some(false)`.
+    pub tws_connected: Option<bool>,
     /// Whether gaming mode is on, when the device reports a recognized flag.
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
@@ -365,17 +411,47 @@ impl DeviceState {
     /// Builds a spatial audio change from the fresh state response.
     pub fn spatial_audio_write(
         self,
-        enabled: bool,
+        write: SpatialAudioWrite,
         raw_state: &[u8],
-    ) -> Result<d1202::SpatialAudioWrite, ModelError> {
+    ) -> Result<d1202::SpatialAudioFrame, ModelError> {
         if !self.model.capabilities().spatial_audio_write {
             return Err(ModelError::InvalidSpatialAudioWrite);
         }
-        let current = self
-            .spatial_audio
+        self.spatial_audio
             .ok_or(ModelError::InvalidSpatialAudioWrite)?;
-        self.model
-            .spatial_audio_write(SpatialAudio { enabled, ..current }, &self, raw_state)
+        self.model.spatial_audio_write(write, &self, raw_state)
+    }
+
+    /// Whether a fresh read-back can confirm an equalizer write.
+    ///
+    /// The legacy `*_tws` registration exposes the equalizer only while both
+    /// earbuds are connected. A model that does not report its TWS status is
+    /// always available.
+    pub fn equalizer_write_available(self) -> bool {
+        self.model.capabilities().equalizer_write && self.tws_connected != Some(false)
+    }
+
+    /// Whether a fresh read-back reports the requested curve on every channel
+    /// the model's equalizer write changes.
+    pub fn equalizer_matches(self, setting: EqualizerSetting) -> bool {
+        let expected = self.model.equalizer_expected_state(setting);
+        match expected.right {
+            Some(right) => {
+                self.equalizer_left == expected.left && self.equalizer_right == Some(right)
+            }
+            None => match expected.left {
+                Some(left) => self.equalizer_left == Some(left) || self.equalizer == Some(left),
+                None => false,
+            },
+        }
+    }
+
+    /// Builds the multipoint enabled write of a model that reports the setting.
+    pub fn dual_connections_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().dual_connections_write || self.connection.is_none() {
+            return Err(ModelError::InvalidDualConnectionsWrite);
+        }
+        Ok([u8::from(enabled)])
     }
 
     /// Builds a gaming-mode write for a device that reports the measured flag.
@@ -466,6 +542,20 @@ pub struct SpatialAudio {
     pub mode: SpatialAudioMode,
 }
 
+/// A spatial audio change requested at the session level.
+///
+/// The driver owns the wire encoding: enabling uses the model's spatial audio
+/// command, while disabling follows the model's legacy path. The requested mode
+/// keeps the model-specific mode values so the same command shape works for
+/// every model that reports spatial audio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpatialAudioWrite {
+    /// Whether spatial audio should be enabled.
+    pub enabled: bool,
+    /// The mode the device should report after the write.
+    pub mode: SpatialAudioMode,
+}
+
 /// Spatial audio modes of the D1202 family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpatialAudioMode {
@@ -549,7 +639,10 @@ impl DecibelReadingRefreshRate {
     }
 }
 
-/// Read-only connection settings reported by the D1202 family.
+/// Connection settings reported by the D1202 family.
+///
+/// The multipoint enabled flag has a confirmed write; the remaining fields are
+/// read-only until their legacy command sequences gain checked-in responses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConnectionSettings {
     /// Whether the earbuds are connected to each other.
@@ -743,6 +836,20 @@ impl EqualizerSetting {
     }
 }
 
+/// The equalizer channels a write is confirmed against.
+///
+/// A driver that writes two channel blocks requires every channel to report the
+/// requested curve; a driver with one decoded curve leaves the second channel
+/// `None` and confirms through [`DeviceState::equalizer_left`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StereoEqualizer {
+    /// The curve the first equalizer channel must report.
+    pub left: Option<EqualizerSetting>,
+    /// The curve the second equalizer channel must report, when the write
+    /// changes it.
+    pub right: Option<EqualizerSetting>,
+}
+
 /// Auto power off value reported by the optional extra fields of the A3028 family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AutoPowerOff {
@@ -847,6 +954,18 @@ pub enum ModelError {
     /// The device does not report a writable spatial audio setting.
     #[error("unsupported device spatial audio write")]
     InvalidSpatialAudioWrite,
+    /// The device does not report a writable multipoint enabled flag.
+    #[error("unsupported device dual connections write")]
+    InvalidDualConnectionsWrite,
+    /// The confirmed state cannot support an equalizer write: the earbuds are
+    /// not connected to each other, so the legacy registration hides the
+    /// equalizer.
+    #[error("device equalizer state is unavailable for a write")]
+    EqualizerUnavailable,
+    /// The serial names a model family whose public code needs a discriminating
+    /// identification feature that this probe does not carry.
+    #[error("ambiguous device model")]
+    AmbiguousModel,
     /// A state field carries an unrecognized value.
     #[error("invalid device state value")]
     InvalidStateValue,

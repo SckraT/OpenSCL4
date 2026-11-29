@@ -167,6 +167,7 @@ fn unidentified_json(state: UnidentifiedState) -> Value {
         "readOnly": true,
         "reason": match state.reason {
             UnidentifiedReason::UnknownIdentity => "unknownIdentity",
+            UnidentifiedReason::AmbiguousModel => "ambiguousModel",
             UnidentifiedReason::IncompatibleState => "incompatibleState",
         },
     })

@@ -1,7 +1,7 @@
 use openscl4_models::{
     AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, AutoPowerOffSetting,
-    Capabilities, EqualizerSetting, GAMING_MODE_COMMAND, ModelError, SOUND_MODE_COMMAND,
-    SPATIAL_AUDIO_COMMAND, SpatialAudio,
+    Capabilities, DUAL_CONNECTIONS_WRITE_COMMAND, EqualizerSetting, GAMING_MODE_COMMAND,
+    ModelError, SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, SpatialAudio, SpatialAudioWrite,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -75,7 +75,9 @@ pub enum SessionCommand {
     /// Set the auto power off value on a device that reports it.
     SetAutoPowerOff(AutoPowerOffSetting),
     /// Enable or disable spatial audio on a device that reports it.
-    SetSpatialAudio(bool),
+    SetSpatialAudio(SpatialAudioWrite),
+    /// Enable or disable multipoint connections on a device that reports it.
+    SetDualConnections(bool),
     /// Apply the enabled fields of one quick preset, one write at a time.
     ApplyQuickPreset(QuickPresetValues),
 }
@@ -104,6 +106,9 @@ impl SessionCommand {
             Self::SetSpatialAudio(_) if !capabilities.spatial_audio_write => {
                 Err(ModelError::InvalidSpatialAudioWrite)
             }
+            Self::SetDualConnections(_) if !capabilities.dual_connections_write => {
+                Err(ModelError::InvalidDualConnectionsWrite)
+            }
             Self::ApplyQuickPreset(preset) if preset.mode_unsupported(capabilities) => {
                 Err(ModelError::InvalidSoundModeWrite)
             }
@@ -116,6 +121,22 @@ impl SessionCommand {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Whether the fresh state can support this command's writes.
+    ///
+    /// The equalizer is unavailable while the earbuds are not connected to each
+    /// other, so the check runs when the command is accepted and again on the
+    /// fresh state read before the frame is sent.
+    pub(crate) fn validate_state(self, state: DeviceState) -> Result<(), ModelError> {
+        let writes_equalizer = match self {
+            Self::ApplyQuickPreset(preset) => preset.equalizer.is_some(),
+            _ => false,
+        };
+        if writes_equalizer && !state.equalizer_write_available() {
+            return Err(ModelError::EqualizerUnavailable);
+        }
+        Ok(())
     }
 
     /// Whether accepting this command replaces a deferred live-equalizer value.
@@ -147,7 +168,9 @@ pub enum WriteTarget {
     /// An auto power off value change.
     AutoPowerOff(AutoPowerOffSetting),
     /// A spatial audio change.
-    SpatialAudio(bool),
+    SpatialAudio(SpatialAudioWrite),
+    /// A multipoint enabled-flag change.
+    DualConnections(bool),
     /// An equalizer curve change.
     Equalizer(EqualizerSetting),
 }
@@ -160,6 +183,7 @@ impl WriteTarget {
             Self::GamingMode(_) => GAMING_MODE_COMMAND,
             Self::AutoPowerOff(_) => AUTO_POWER_OFF_COMMAND,
             Self::SpatialAudio(_) => SPATIAL_AUDIO_COMMAND,
+            Self::DualConnections(_) => DUAL_CONNECTIONS_WRITE_COMMAND,
             Self::Equalizer(_) => model.equalizer_command(),
         }
     }
@@ -197,12 +221,18 @@ impl WriteTarget {
                 resolved.expected_auto_power_off = Some(write.expected());
                 write.body().to_vec()
             }
-            Self::SpatialAudio(enabled) => {
-                let write = state.spatial_audio_write(enabled, raw_state)?;
-                resolved.command = Some(write.command());
-                write.body().to_vec()
+            Self::SpatialAudio(write) => {
+                let frame = state.spatial_audio_write(write, raw_state)?;
+                resolved.command = Some(frame.command());
+                frame.body().to_vec()
             }
-            Self::Equalizer(setting) => state.model.equalizer_write_body(setting, raw_state)?,
+            Self::DualConnections(enabled) => state.dual_connections_write(enabled)?.to_vec(),
+            Self::Equalizer(setting) => {
+                if !state.equalizer_write_available() {
+                    return Err(ModelError::EqualizerUnavailable);
+                }
+                state.model.equalizer_write_body(setting, raw_state)?
+            }
         };
         Ok(resolved)
     }
@@ -219,10 +249,20 @@ impl WriteTarget {
             Self::GamingMode(enabled) => state.gaming_mode == Some(enabled),
             Self::AutoPowerOff(_) => expected_auto_power_off
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
-            Self::SpatialAudio(enabled) => {
-                state.spatial_audio.map(|setting| setting.enabled) == Some(enabled)
+            Self::SpatialAudio(write) => {
+                state.spatial_audio
+                    == Some(SpatialAudio {
+                        enabled: write.enabled,
+                        mode: write.mode,
+                    })
             }
-            Self::Equalizer(setting) => state.equalizer == Some(setting),
+            Self::DualConnections(enabled) => {
+                state
+                    .connection
+                    .map(|settings| settings.dual_connections_enabled)
+                    == Some(enabled)
+            }
+            Self::Equalizer(setting) => state.equalizer_matches(setting),
         }
     }
 }
@@ -252,6 +292,9 @@ pub enum DispatchError {
     /// The connected model does not support equalizer writes.
     #[error("the connected model does not support equalizer writes")]
     UnsupportedEqualizer,
+    /// The equalizer is unavailable while the earbuds are not paired to each other.
+    #[error("the equalizer is unavailable while both earbuds are not connected")]
+    EqualizerUnavailable,
     /// A gain in the live-equalizer curve is outside the writable range.
     #[error("equalizer gain is outside the writable range")]
     InvalidEqualizer,
@@ -287,7 +330,7 @@ pub enum PresetFieldMismatch {
 }
 
 /// Failure of an accepted command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CommandError {
     /// The device reported a different gaming-mode flag at the confirmation deadline.
     #[error(
@@ -315,15 +358,25 @@ pub enum CommandError {
         /// The value reported by the device, if it reported a recognized one.
         observed: Option<AutoPowerOff>,
     },
-    /// The read-back did not match the requested spatial audio flag.
+    /// The read-back did not match the requested spatial audio setting.
     #[error(
-        "spatial audio did not match the device read-back (requested {requested}, observed {observed:?})"
+        "spatial audio did not match the device read-back (requested {requested:?}, observed {observed:?})"
     )]
     SpatialAudioMismatch {
-        /// The requested flag.
-        requested: bool,
+        /// The setting requested by the command.
+        requested: SpatialAudioWrite,
         /// The spatial audio reported by the device.
         observed: Option<SpatialAudio>,
+    },
+    /// The read-back did not match the requested multipoint flag.
+    #[error(
+        "multipoint did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    DualConnectionsMismatch {
+        /// The requested multipoint enabled flag.
+        requested: bool,
+        /// The multipoint flag reported by the device, if it reported one.
+        observed: Option<bool>,
     },
     /// The read-back did not match the requested mode or position.
     #[error(
@@ -352,7 +405,7 @@ pub enum CommandError {
         /// The field that did not confirm, with the requested and observed values.
         field: PresetFieldMismatch,
         /// The snapshot with every field confirmed before the failure.
-        confirmed: DeviceState,
+        confirmed: Box<DeviceState>,
     },
     /// A preset stopped after confirming at least one field.
     #[error("quick preset interrupted: {error}")]
@@ -363,7 +416,7 @@ pub enum CommandError {
         /// Whether the unfinished write may have reached the device.
         may_have_written: bool,
         /// The snapshot from the confirmation of the last completed field.
-        confirmed: DeviceState,
+        confirmed: Box<DeviceState>,
     },
     /// The device link was lost before the command could be confirmed.
     #[error("device disconnected")]

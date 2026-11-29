@@ -1640,6 +1640,106 @@
             "reference": "lib/src/devices/soundcore/d1301/packets/inbound/state_update.rs",
             "result": "parityPending",
             "missing": "Replay the captured PostSleepAudio variants with the three FF timer sentinels in the outgoing body and verify the selected action."
+        },
+        {
+            "models": [
+                "D1202",
+                "D1202C"
+            ],
+            "operation": "d1202_equalizer",
+            "availability": "Available while the earbuds report that they are connected to each other.",
+            "availabilitySource": "core/crates/models/src/lib.rs::equalizer_write_available",
+            "inbound": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_equalizer_configuration",
+            "command": "0387",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/d1202_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "The legacy state vectors and the expected 03 87 body are checked in from the legacy unit tests. A post-write two-channel device capture is still missing: the measured captures report only the first channel block."
+        },
+        {
+            "models": [
+                "D1202",
+                "D1202C"
+            ],
+            "operation": "d1202_spatial_audio",
+            "availability": "Available when the state response carries a spatial audio setting.",
+            "availabilitySource": "lib/src/devices/soundcore/d1202/modules/spatial_audio/setting_handler.rs",
+            "inbound": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_spatial_audio",
+            "command": "1081",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/d1202_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "Enabling and mode selection use 10 81 from the legacy test vectors. Disabling uses the legacy 03 87 equalizer body; the one-frame write cannot also change the mode."
+        },
+        {
+            "models": [
+                "D1202",
+                "D1202C"
+            ],
+            "operation": "dual_connections",
+            "availability": "Available when the state response reports the multipoint flag.",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/dual_connections/setting_handler.rs",
+            "inbound": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::set_dual_connections_enabled",
+            "command": "0B84",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/d1202_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "Only the enabled flag (0B 84) is transferred. The peer list (0B 01) and connect/disconnect/forget (0B 81..83) stay pending: no captured paginated replies, no identifier-masking scheme, and no captured acknowledgements for the peer actions."
+        },
+        {
+            "models": [
+                "D1202",
+                "D1202C"
+            ],
+            "operation": "ldac",
+            "inbound": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs::flag!",
+            "command": "01FF",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The legacy flag write is fire-and-forget (01 FF) and is only verified through a targeted 01 7F read. The session write contract needs a captured acknowledgement frame and the targeted-read consistency decision from #210/#218."
+        },
+        {
+            "models": [
+                "D1202",
+                "D1202C"
+            ],
+            "operation": "touch_tone",
+            "inbound": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/device.rs::flag!(TouchTone)",
+            "command": "0183",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The legacy flag write is fire-and-forget (01 83) and the session write contract confirms only an acknowledged frame followed by a fresh state. No captured acknowledgement for this command exists."
+        },
+        {
+            "models": [
+                "D1202",
+                "D1202C"
+            ],
+            "operation": "low_battery_prompt",
+            "inbound": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/device.rs::flag!(LowBatteryPrompt)",
+            "command": "1082",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The legacy flag write is fire-and-forget (10 82) and the session write contract confirms only an acknowledged frame followed by a fresh state. No captured acknowledgement for this command exists."
+        },
+        {
+            "models": [
+                "D1202",
+                "D1202C"
+            ],
+            "operation": "limit_high_volume",
+            "inbound": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs::set_limit_high_volume",
+            "command": "2082",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The legacy modifier sends two separate frames (20 82 for enabled/db limit, 20 81 for the refresh rate) and needs two read-backs. The session applies one acknowledged write per command and no captured acknowledgements exist for either body."
         }
     ],
     "models": [
@@ -4151,26 +4251,38 @@
             },
             "variants": [
                 "sharedDriverWithD1202C",
-                "sharedFamilySerial"
+                "sharedFamilySerial",
+                "ambiguousWithoutConnectionMetadata",
+                "p31iMeasuredState"
             ],
             "stateParserSource": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
             "coreCoverage": [
                 {
                     "operation": "identify",
                     "core": "legacyFixture",
-                    "firmware": "01.83",
                     "outbound": "core/data/d1202-pilot-state.bin",
                     "inbound": "core/data/d1202-pilot-state.bin",
                     "result": "confirmedState",
-                    "metadata": "core/data/README.md#d1202-and-d1202c-pilot-states"
+                    "metadata": "core/data/README.md#d1202-and-d1202c-pilot-states",
+                    "firmware": "01.83"
+                },
+                {
+                    "operation": "identifyWithoutMetadata",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/d1202-pilot-state.bin",
+                    "inbound": "core/data/d1202-pilot-state.bin",
+                    "result": "readOnlyAmbiguous",
+                    "test": "core/crates/session/tests/d1202_family.rs::identification_uses_only_the_recorded_connection_metadata",
+                    "metadata": "core/data/README.md#d1202-and-d1202c-pilot-states",
+                    "firmware": "01.83"
                 },
                 {
                     "operation": "readState",
                     "core": "legacyFixture",
-                    "firmware": "01.83",
                     "outbound": "core/data/d1202-pilot-state.bin",
                     "inbound": "core/data/d1202-pilot-state.bin",
-                    "result": "confirmedState"
+                    "result": "confirmedState",
+                    "firmware": "01.83"
                 },
                 {
                     "operation": "writeAmbientSoundMode",
@@ -4178,7 +4290,7 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs",
                     "inbound": "core/crates/session/tests/d1202_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_ambient_mode_write_for_both_codes"
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_ambient_mode_write_from_fixed_states"
                 },
                 {
                     "operation": "writeEqualizer",
@@ -4186,7 +4298,23 @@
                     "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_equalizer_configuration",
                     "inbound": "core/crates/session/tests/d1202_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_equalizer_write_for_both_codes"
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_equalizer_write_when_both_channels_match"
+                },
+                {
+                    "operation": "writeEqualizerSingleChannel",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_equalizer_configuration",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "rejectedSingleChannelConfirmation",
+                    "test": "core/crates/session/tests/d1202_family.rs::does_not_confirm_an_equalizer_write_from_one_changed_channel"
+                },
+                {
+                    "operation": "writeEqualizerDisconnected",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/equalizer/setting_handler.rs",
+                    "inbound": "core/data/README.md",
+                    "result": "typedRefusalBeforeFrame",
+                    "test": "core/crates/session/tests/d1202_family.rs::refuses_an_equalizer_write_while_the_earbuds_are_disconnected"
                 },
                 {
                     "operation": "writeSpatialAudio",
@@ -4194,7 +4322,23 @@
                     "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_spatial_audio",
                     "inbound": "core/crates/session/tests/d1202_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/d1202_family.rs::confirms_spatial_audio_enable_and_disable"
+                    "test": "core/crates/session/tests/d1202_family.rs::spatial_audio_enable_and_mode_selection_use_the_legacy_frames"
+                },
+                {
+                    "operation": "writeSpatialAudioDisable",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/d1202/modules/equalizer/state_modifier.rs",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::spatial_audio_disable_uses_the_legacy_equalizer_path"
+                },
+                {
+                    "operation": "writeDualConnections",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::set_dual_connections_enabled",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_dual_connections_from_a_fresh_read_back"
                 },
                 {
                     "operation": "writeAutoPowerOff",
@@ -4288,26 +4432,38 @@
                 ]
             },
             "variants": [
-                "recordedServiceMetadata"
+                "recordedServiceMetadata",
+                "ambiguousWithoutConnectionMetadata",
+                "r60iNcMeasuredState"
             ],
             "stateParserSource": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
             "coreCoverage": [
                 {
                     "operation": "identify",
                     "core": "legacyFixture",
-                    "firmware": "04.89",
                     "outbound": "core/data/d1202c-pilot-state.bin",
                     "inbound": "core/data/d1202c-pilot-state.bin",
                     "result": "confirmedState",
-                    "metadata": "core/data/README.md#d1202-and-d1202c-pilot-states"
+                    "metadata": "core/data/README.md#d1202-and-d1202c-pilot-states",
+                    "firmware": "04.89"
+                },
+                {
+                    "operation": "identifyWithoutMetadata",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/d1202c-pilot-state.bin",
+                    "inbound": "core/data/d1202c-pilot-state.bin",
+                    "result": "readOnlyAmbiguous",
+                    "test": "core/crates/session/tests/d1202_family.rs::identification_uses_only_the_recorded_connection_metadata",
+                    "metadata": "core/data/README.md#d1202-and-d1202c-pilot-states",
+                    "firmware": "04.89"
                 },
                 {
                     "operation": "readState",
                     "core": "legacyFixture",
-                    "firmware": "04.89",
                     "outbound": "core/data/d1202c-pilot-state.bin",
                     "inbound": "core/data/d1202c-pilot-state.bin",
-                    "result": "confirmedState"
+                    "result": "confirmedState",
+                    "firmware": "04.89"
                 },
                 {
                     "operation": "writeAmbientSoundMode",
@@ -4315,7 +4471,7 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs",
                     "inbound": "core/crates/session/tests/d1202_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_ambient_mode_write_for_both_codes"
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_ambient_mode_write_from_fixed_states"
                 },
                 {
                     "operation": "writeEqualizer",
@@ -4323,7 +4479,23 @@
                     "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_equalizer_configuration",
                     "inbound": "core/crates/session/tests/d1202_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_equalizer_write_for_both_codes"
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_equalizer_write_when_both_channels_match"
+                },
+                {
+                    "operation": "writeEqualizerSingleChannel",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_equalizer_configuration",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "rejectedSingleChannelConfirmation",
+                    "test": "core/crates/session/tests/d1202_family.rs::does_not_confirm_an_equalizer_write_from_one_changed_channel"
+                },
+                {
+                    "operation": "writeEqualizerDisconnected",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/equalizer/setting_handler.rs",
+                    "inbound": "core/data/README.md",
+                    "result": "typedRefusalBeforeFrame",
+                    "test": "core/crates/session/tests/d1202_family.rs::refuses_an_equalizer_write_while_the_earbuds_are_disconnected"
                 },
                 {
                     "operation": "writeSpatialAudio",
@@ -4331,7 +4503,23 @@
                     "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_spatial_audio",
                     "inbound": "core/crates/session/tests/d1202_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/d1202_family.rs::confirms_spatial_audio_enable_and_disable"
+                    "test": "core/crates/session/tests/d1202_family.rs::spatial_audio_enable_and_mode_selection_use_the_legacy_frames"
+                },
+                {
+                    "operation": "writeSpatialAudioDisable",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/d1202/modules/equalizer/state_modifier.rs",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::spatial_audio_disable_uses_the_legacy_equalizer_path"
+                },
+                {
+                    "operation": "writeDualConnections",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::set_dual_connections_enabled",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_dual_connections_from_a_fresh_read_back"
                 },
                 {
                     "operation": "writeAutoPowerOff",

@@ -21,7 +21,7 @@ pub use machine::{
 pub use openscl4_models::{
     AutoPowerOff, AutoPowerOffSetting, ConnectionSettings, DecibelReadingRefreshRate, DeviceState,
     EqualizerSetting, HostDevice, LimitHighVolume, ModelDriver, SoundMode, SoundModeSetting,
-    SpatialAudio, SpatialAudioMode, registry,
+    SpatialAudio, SpatialAudioMode, SpatialAudioWrite, StereoEqualizer, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;

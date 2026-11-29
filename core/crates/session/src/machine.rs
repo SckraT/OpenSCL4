@@ -82,6 +82,9 @@ pub enum UnidentifiedReason {
     /// An explicit identity names no registered model, or the probed state
     /// selects none after an unavailable identity response.
     UnknownIdentity,
+    /// The serial names a model family whose public code needs a
+    /// discriminating feature the connection did not provide.
+    AmbiguousModel,
     /// The registered model's state did not match its measured format.
     IncompatibleState,
 }
@@ -220,7 +223,7 @@ impl ActiveWrite {
         Some(CommandError::PresetInterrupted {
             error,
             may_have_written: self.may_have_written,
-            confirmed: self.confirmed_preset?,
+            confirmed: Box::new(self.confirmed_preset?),
         })
     }
 }
@@ -424,7 +427,11 @@ impl SessionMachine {
             && let ConnectionState::Ready(device) = self.view.connection
             && let Some(command) = self.queue.pop_front()
         {
-            if let Err(error) = command.command.validate(device.model) {
+            if let Err(error) = command
+                .command
+                .validate(device.model)
+                .and_then(|()| command.command.validate_state(device))
+            {
                 return Effect::Complete(command.id, Err(error.into()));
             }
             let (target, preset) = match command.command {
@@ -434,8 +441,9 @@ impl SessionMachine {
                 SessionCommand::SetAutoPowerOff(setting) => {
                     (WriteTarget::AutoPowerOff(setting), None)
                 }
-                SessionCommand::SetSpatialAudio(enabled) => {
-                    (WriteTarget::SpatialAudio(enabled), None)
+                SessionCommand::SetSpatialAudio(write) => (WriteTarget::SpatialAudio(write), None),
+                SessionCommand::SetDualConnections(enabled) => {
+                    (WriteTarget::DualConnections(enabled), None)
                 }
                 SessionCommand::ApplyQuickPreset(preset) => match preset.first_field() {
                     Some((target, rest)) => (target, Some(rest)),
@@ -566,6 +574,15 @@ impl SessionMachine {
                         self.transition(ConnectionState::SyncingState(model));
                         Effect::read(now, model.state_command())
                     }
+                    // The serial names a family but the connection metadata does
+                    // not select one of its public codes: stay read-only.
+                    Err(ModelError::AmbiguousModel) => self.unidentified(
+                        now,
+                        UnidentifiedState {
+                            model: None,
+                            reason: UnidentifiedReason::AmbiguousModel,
+                        },
+                    ),
                     // A received identity naming no registered model is final:
                     // the state layout must not select a driver for it.
                     Err(ModelError::UnknownModel) => self.unidentified(
@@ -583,6 +600,13 @@ impl SessionMachine {
             {
                 match registry::identify_state_hinted(&frame.body, self.model_hint) {
                     Ok(model) => self.confirm_state(now, model, &frame.body),
+                    Err(ModelError::AmbiguousModel) => self.unidentified(
+                        now,
+                        UnidentifiedState {
+                            model: None,
+                            reason: UnidentifiedReason::AmbiguousModel,
+                        },
+                    ),
                     // The requested safe read was answered but selects no pilot.
                     Err(_) => self.unidentified(
                         now,
@@ -910,7 +934,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         requested,
                         observed,
                     },
-                    confirmed: state,
+                    confirmed: Box::new(state),
                 }
             } else {
                 CommandError::ModeMismatch {
@@ -929,7 +953,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         requested,
                         observed,
                     },
-                    confirmed: state,
+                    confirmed: Box::new(state),
                 }
             } else {
                 CommandError::AmbientModeMismatch {
@@ -943,7 +967,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 requested,
                 observed: state.equalizer,
             },
-            confirmed: state,
+            confirmed: Box::new(state),
         },
         WriteTarget::GamingMode(requested) => CommandError::GamingModeMismatch {
             requested,
@@ -956,6 +980,12 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::SpatialAudio(requested) => CommandError::SpatialAudioMismatch {
             requested,
             observed: state.spatial_audio,
+        },
+        WriteTarget::DualConnections(requested) => CommandError::DualConnectionsMismatch {
+            requested,
+            observed: state
+                .connection
+                .map(|settings| settings.dual_connections_enabled),
         },
     }
 }

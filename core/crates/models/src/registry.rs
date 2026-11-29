@@ -36,6 +36,11 @@ pub(crate) fn identify_identity(body: &[u8]) -> Result<ModelDriver, ModelError> 
 }
 
 /// Selects a driver from a validated identity response and connection metadata.
+///
+/// The serial of the D1202 family names the family but not the public code, so
+/// the recorded RFCOMM service UUID is required to choose between `D1202` and
+/// `D1202C`. Without a discriminating feature the result stays ambiguous and
+/// the caller must keep the connection read-only.
 pub fn identify_identity_hinted(
     body: &[u8],
     hint: Option<ModelDriver>,
@@ -51,6 +56,9 @@ pub fn identify_identity_hinted(
 }
 
 /// Identifies a model from the serial at the offset in its measured state layout.
+///
+/// A D1202 family serial is ambiguous without connection metadata, so this
+/// discriminator-free entry point rejects it instead of choosing a code.
 pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
     identify_state_hinted(body, None)
 }
@@ -58,8 +66,8 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
 /// Identifies a model from a measured state body and connection metadata.
 ///
 /// The D1202 family reports one state serial for both public codes, so the
-/// recorded connection metadata selects the code; without it the family
-/// resolves to its canonical `D1202` code.
+/// recorded connection metadata selects the code. Without it the family is
+/// reported as [`ModelError::AmbiguousModel`] and the session stays read-only.
 pub fn identify_state_hinted(
     body: &[u8],
     hint: Option<ModelDriver>,
@@ -73,7 +81,7 @@ pub fn identify_state_hinted(
     if d1202::has_confirmed_layout(body)
         && d1202::state_serial(body).is_ok_and(|serial| d1202::serial_is_family(&serial))
     {
-        return Ok(family_code(hint));
+        return family_code(hint);
     }
     match a3062::state_serial(body).and_then(|serial| from_serial(&serial, hint)) {
         Ok(ModelDriver::A3062) => Ok(ModelDriver::A3062),
@@ -92,7 +100,7 @@ fn from_serial(
     hint: Option<ModelDriver>,
 ) -> Result<ModelDriver, ModelError> {
     if d1202::serial_is_family(serial) {
-        return Ok(family_code(hint));
+        return family_code(hint);
     }
     DRIVERS
         .into_iter()
@@ -101,10 +109,15 @@ fn from_serial(
 }
 
 /// The public code of the D1202 family selected by the connection metadata.
-fn family_code(hint: Option<ModelDriver>) -> ModelDriver {
+///
+/// Only the two recorded service UUIDs are confirmed discriminators. A missing
+/// or unrelated hint leaves the family ambiguous instead of defaulting to the
+/// canonical code.
+fn family_code(hint: Option<ModelDriver>) -> Result<ModelDriver, ModelError> {
     match hint {
-        Some(ModelDriver::D1202C) => ModelDriver::D1202C,
-        _ => ModelDriver::D1202,
+        Some(ModelDriver::D1202) => Ok(ModelDriver::D1202),
+        Some(ModelDriver::D1202C) => Ok(ModelDriver::D1202C),
+        _ => Err(ModelError::AmbiguousModel),
     }
 }
 
@@ -120,17 +133,21 @@ mod tests {
     }
 
     #[test]
-    fn overlapping_serials_select_the_family_without_metadata() {
+    fn overlapping_serials_need_a_discriminator() {
         let serial = RedactedSerial::parse(b"1202TEST00000000").expect("family serial");
-        assert_eq!(from_serial(&serial, None), Ok(ModelDriver::D1202));
+        assert_eq!(
+            from_serial(&serial, None),
+            Err(ModelError::AmbiguousModel),
+            "the shared serial alone must not select a public code"
+        );
         assert_eq!(
             from_serial(&serial, Some(ModelDriver::D1202C)),
             Ok(ModelDriver::D1202C)
         );
-        // A hint for another model cannot move a family serial out of the family.
+        // A hint for another model is not a family discriminator.
         assert_eq!(
             from_serial(&serial, Some(ModelDriver::A3949)),
-            Ok(ModelDriver::D1202)
+            Err(ModelError::AmbiguousModel)
         );
     }
 

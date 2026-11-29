@@ -63,11 +63,14 @@ same state serial: its four-digit model number is `1202` for the whole family.
 The session selects the public code from the recorded Soundcore RFCOMM service
 UUID, which the Windows and BlueZ transports read during discovery; the virtual
 pilot passes the recorded value for `--mock-model`. Without that connection
-metadata the family resolves to its canonical `D1202` code, and the read-only
-fallback still applies. Both fixtures report two earbud batteries, the charging
-case, both firmware versions, the noise-canceling mode, spatial audio and auto
-power off. Add `--cycle-mode` to write the Normal → ANC → Normal sequence, each
-confirmed by a fresh state response.
+metadata, or with a UUID outside the two recorded values, the family is reported
+as ambiguous and the session stays read-only instead of guessing a public code.
+Both fixtures report two earbud batteries, the charging case, both firmware
+versions, the noise-canceling mode, spatial audio and auto power off. The
+equalizer is available only while both earbuds report a TWS connection, and a
+write is confirmed only when a fresh state reports the requested curve on both
+channel blocks. Add `--cycle-mode` to write the Normal → ANC → Normal sequence,
+each confirmed by a fresh state response.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model D1202

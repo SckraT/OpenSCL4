@@ -6,43 +6,121 @@ mod tests {
         AutoPowerOff, AutoPowerOffSetting, ConnectionSettings, D1202_EQUALIZER_COMMAND,
         D1202_SERVICE_ID, D1202C_SERVICE_ID, DecibelReadingRefreshRate, EqualizerSetting,
         HostDevice, LimitHighVolume, ModelDriver, ModelError, SpatialAudio, SpatialAudioMode,
-        registry,
+        SpatialAudioWrite, registry,
     };
 
     /// The measured P31i state from `core/data/d1202-pilot-state.bin`.
     const D1202_STATE: &[u8] = include_bytes!("../../../data/d1202-pilot-state.bin");
     /// The measured R60i NC state from `core/data/d1202c-pilot-state.bin`.
     const D1202C_STATE: &[u8] = include_bytes!("../../../data/d1202c-pilot-state.bin");
+
+    /// The legacy `set_preset_eq` state body from
+    /// `lib/src/devices/soundcore/d1202.rs`, with the serial replaced by the
+    /// synthetic `1202TEST00000000` value. The legacy test vector is checked in
+    /// with a fabricated serial, so no device identifier is committed.
+    const LEGACY_EQ_STATE: [u8; 152] = [
+        1, 1, 9, 9, 0, 0, 48, 49, 46, 56, 51, 48, 49, 46, 56, 51, 49, 50, 48, 50, 84, 69, 83, 84,
+        48, 48, 48, 48, 48, 48, 48, 48, 48, 49, 46, 56, 51, 3, 0, 0, 120, 120, 120, 120, 120, 120,
+        120, 120, 120, 120, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 120, 120, 120,
+        120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 0, 0,
+        0, 0, 2, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120,
+        120, 120, 120, 120, 0, 0, 10, 255, 255, 99, 102, 255, 255, 68, 68, 51, 0, 80, 0, 2, 0, 0,
+        0, 0, 50, 1, 1, 0, 1, 1, 2, 0, 90, 0, 1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255,
+        255,
+    ];
+    /// The legacy `enable_spatial_audio` state body, masked like
+    /// [`LEGACY_EQ_STATE`]. Spatial audio is disabled in this vector.
+    const LEGACY_SPATIAL_OFF_STATE: [u8; 152] = [
+        1, 1, 9, 9, 0, 0, 48, 49, 46, 56, 51, 48, 49, 46, 56, 51, 49, 50, 48, 50, 84, 69, 83, 84,
+        48, 48, 48, 48, 48, 48, 48, 48, 48, 49, 46, 56, 51, 3, 0, 0, 120, 120, 120, 120, 120, 120,
+        120, 120, 120, 120, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 120, 120, 120,
+        120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 0, 0,
+        0, 0, 2, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120,
+        120, 120, 120, 120, 0, 0, 10, 255, 255, 99, 102, 255, 255, 68, 68, 51, 0, 80, 0, 2, 0, 0,
+        0, 0, 50, 1, 1, 0, 1, 1, 2, 0, 90, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255,
+        255,
+    ];
+    /// The `set_preset_eq` expected `03 87` body from the legacy unit test.
+    const LEGACY_EQ_WRITE: [u8; 114] = [
+        1, 0, 0, 0, 160, 130, 140, 140, 160, 160, 160, 140, 120, 0, 160, 130, 140, 140, 160, 160,
+        160, 140, 120, 0, 0, 0, 0, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120,
+        120, 120, 120, 120, 120, 120, 120, 0, 0, 0, 0, 2, 120, 120, 120, 120, 120, 120, 120, 120,
+        120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 160, 0, 130, 0, 140, 0, 140, 0,
+        160, 0, 160, 0, 160, 0, 140, 0, 120, 0, 0, 0, 160, 0, 130, 0, 140, 0, 140, 0, 160, 0, 160,
+        0, 160, 0, 140, 0, 120, 0, 0, 0, 0, 0,
+    ];
+    /// The `disable_spatial_audio` expected `03 87` body from the legacy test.
+    const LEGACY_SPATIAL_DISABLE_WRITE: [u8; 114] = [
+        0, 0, 0, 0, 120, 120, 120, 120, 120, 120, 120, 120, 120, 0, 120, 120, 120, 120, 120, 120,
+        120, 120, 120, 0, 0, 0, 0, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120,
+        120, 120, 120, 120, 120, 120, 120, 0, 0, 0, 0, 2, 120, 120, 120, 120, 120, 120, 120, 120,
+        120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 0, 120, 0, 120, 0, 120, 0,
+        120, 0, 120, 0, 120, 0, 120, 0, 120, 0, 0, 0, 120, 0, 120, 0, 120, 0, 120, 0, 120, 0, 120,
+        0, 120, 0, 120, 0, 120, 0, 0, 0, 0, 0,
+    ];
     /// The legacy builder example curve of the `set_preset_eq` test.
     const LEGACY_CURVE: [i16; 10] = [40, 10, 20, 20, 40, 40, 40, 20, 0, -120];
-    const LEGACY_BANDS: [u8; 10] = [160, 130, 140, 140, 160, 160, 160, 140, 120, 0];
 
     fn body(fixture: &[u8]) -> &[u8] {
         &fixture[9..fixture.len() - 1]
     }
 
+    fn identity_body(serial: &[u8; 16]) -> [u8; 26] {
+        let mut identity = [0u8; 26];
+        identity[10..26].copy_from_slice(serial);
+        identity
+    }
+
     #[test]
-    fn identifies_each_public_code_from_the_recorded_connection_metadata() {
-        for (state, model) in [
-            (D1202_STATE, ModelDriver::D1202),
-            (D1202C_STATE, ModelDriver::D1202C),
-        ] {
-            let state = body(state);
+    fn identifies_each_public_code_only_with_the_recorded_metadata() {
+        let family_serial = *b"1202TEST00000000";
+        let ambiguous_identity = identity_body(&family_serial);
+        for state in [body(D1202_STATE), body(D1202C_STATE), &LEGACY_EQ_STATE] {
             assert_eq!(
-                registry::identify_state(state),
-                Ok(ModelDriver::D1202),
-                "the shared serial alone names the canonical code"
+                registry::identify_state_hinted(state, Some(ModelDriver::D1202)),
+                Ok(ModelDriver::D1202)
             );
             assert_eq!(
-                registry::identify_state_hinted(state, Some(model)),
-                Ok(model)
+                registry::identify_state_hinted(state, Some(ModelDriver::D1202C)),
+                Ok(ModelDriver::D1202C)
+            );
+            assert_eq!(
+                registry::identify_state(state),
+                Err(ModelError::AmbiguousModel),
+                "the shared serial alone must stay ambiguous"
             );
             assert_eq!(
                 registry::identify_state_hinted(state, Some(ModelDriver::A3949)),
-                Ok(ModelDriver::D1202),
-                "an unrelated hint cannot move the family"
+                Err(ModelError::AmbiguousModel),
+                "an unrelated hint is not a discriminator"
             );
         }
+        assert_eq!(
+            registry::identify_identity_hinted(&ambiguous_identity, None),
+            Err(ModelError::AmbiguousModel)
+        );
+        assert_eq!(
+            registry::identify_identity_hinted(&ambiguous_identity, Some(ModelDriver::D1202C)),
+            Ok(ModelDriver::D1202C)
+        );
+        assert_eq!(
+            ModelDriver::identify(&ambiguous_identity),
+            Err(ModelError::AmbiguousModel)
+        );
+    }
+
+    #[test]
+    fn unknown_connection_metadata_stays_ambiguous() {
+        for service in [[0u8; 16], [0xaa; 16]] {
+            assert_eq!(registry::identify_service(&service), None);
+        }
+        assert_eq!(
+            registry::identify_identity_hinted(
+                &identity_body(b"1202TEST00000000"),
+                registry::identify_service(&[0xaa; 16])
+            ),
+            Err(ModelError::AmbiguousModel)
+        );
     }
 
     #[test]
@@ -55,6 +133,7 @@ mod tests {
             registry::identify_service(&D1202C_SERVICE_ID),
             Some(ModelDriver::D1202C)
         );
+        assert_eq!(registry::identify_service(&[0; 16]), None);
         assert_eq!(
             ModelDriver::service_id(ModelDriver::D1202),
             Some(D1202_SERVICE_ID)
@@ -108,6 +187,11 @@ mod tests {
                 volume_adjustments: [0; 10],
             })
         );
+        // The measured state reports only the first equalizer channel. The
+        // second block is the absent marker and must stay unknown.
+        assert_eq!(state.equalizer, state.equalizer_left);
+        assert_eq!(state.equalizer_right, None);
+        assert_eq!(state.tws_connected, Some(true));
         assert_eq!(
             state.spatial_audio,
             Some(SpatialAudio {
@@ -161,6 +245,8 @@ mod tests {
                 volume_adjustments: [11, 20, 16, 8, 1, 3, 16, 31, 0, 0],
             })
         );
+        assert_eq!(state.equalizer_right, None);
+        assert_eq!(state.tws_connected, Some(true));
         assert_eq!(
             state.auto_power_off,
             Some(AutoPowerOff {
@@ -218,6 +304,7 @@ mod tests {
             assert!(capabilities.equalizer_write);
             assert!(capabilities.auto_power_off_write);
             assert!(capabilities.spatial_audio_write);
+            assert!(capabilities.dual_connections_write);
             assert!(!capabilities.positioned_sound_mode_write);
             assert!(!capabilities.gaming_mode_write);
             assert_eq!(model.equalizer_bands(), 10);
@@ -225,6 +312,7 @@ mod tests {
         }
         assert!(!ModelDriver::A3028.capabilities().spatial_audio_write);
         assert!(!ModelDriver::A3062.capabilities().spatial_audio_write);
+        assert!(!ModelDriver::A3028.capabilities().dual_connections_write);
     }
 
     #[test]
@@ -247,38 +335,172 @@ mod tests {
     }
 
     #[test]
-    fn writes_the_measured_equalizer_body_and_reads_it_back() {
-        let raw = body(D1202_STATE);
+    fn writes_the_equalizer_body_from_the_legacy_golden() {
+        let state = ModelDriver::D1202
+            .decode_confirmed_state(&LEGACY_EQ_STATE)
+            .expect("legacy equalizer state");
         let setting = EqualizerSetting {
             preset_id: 1,
             volume_adjustments: LEGACY_CURVE,
         };
-        let write = ModelDriver::D1202
-            .equalizer_write_body(setting, raw)
-            .expect("measured write");
-        assert_eq!(write.len(), 114);
-        assert_eq!(&write[0..2], &1_u16.to_le_bytes());
-        assert_eq!(&write[2..4], &[0, 0]);
-        assert_eq!(&write[4..24], &[LEGACY_BANDS, LEGACY_BANDS].concat()[..]);
-        assert_eq!(&write[24..27], &[0, 0, 0]);
-        assert_eq!(&write[27..47], &raw[62..82]);
-        assert_eq!(&write[47..51], &raw[82..86]);
-        assert_eq!(write[51], raw[86]);
-        assert_eq!(&write[52..72], &raw[87..107]);
-        assert_eq!(&write[72..92], &interleaved(&LEGACY_BANDS)[..]);
-        assert_eq!(&write[92..112], &interleaved(&LEGACY_BANDS)[..]);
-        assert_eq!(&write[112..114], &[0, 0]);
-
-        // A reply carrying the requested preset and first channel confirms it.
-        let mut applied = raw.to_vec();
-        applied[38..40].copy_from_slice(&1_u16.to_le_bytes());
-        applied[40..50].copy_from_slice(&LEGACY_BANDS);
         assert_eq!(
+            ModelDriver::D1202
+                .equalizer_write_body(setting, &LEGACY_EQ_STATE)
+                .expect("measured write"),
+            LEGACY_EQ_WRITE
+        );
+        // The state before the write still reports the old curve.
+        assert!(!state.equalizer_matches(setting));
+    }
+
+    #[test]
+    fn equalizer_confirmation_requires_every_written_channel() {
+        let setting = EqualizerSetting {
+            preset_id: 1,
+            volume_adjustments: LEGACY_CURVE,
+        };
+        let mut applied = LEGACY_EQ_STATE.to_vec();
+        applied[38..40].copy_from_slice(&1_u16.to_le_bytes());
+        applied[40..50].copy_from_slice(&[160, 130, 140, 140, 160, 160, 160, 140, 120, 0]);
+        applied[50..60].copy_from_slice(&[160, 130, 140, 140, 160, 160, 160, 140, 120, 0]);
+        assert!(
             ModelDriver::D1202
                 .decode_confirmed_state(&applied)
                 .expect("applied state")
-                .equalizer,
-            Some(setting)
+                .equalizer_matches(setting)
+        );
+
+        // Only the first channel changed: the second channel still carries the
+        // absent marker, so a single-channel match is not a confirmation.
+        let mut first_only = LEGACY_EQ_STATE.to_vec();
+        first_only[38..40].copy_from_slice(&1_u16.to_le_bytes());
+        first_only[40..50].copy_from_slice(&[160, 130, 140, 140, 160, 160, 160, 140, 120, 0]);
+        let first_only = ModelDriver::D1202
+            .decode_confirmed_state(&first_only)
+            .expect("partial state");
+        assert_eq!(first_only.equalizer, Some(setting));
+        assert!(!first_only.equalizer_matches(setting));
+
+        // The second channel changed while the first one did not.
+        let mut second_only = LEGACY_EQ_STATE.to_vec();
+        second_only[50..60].copy_from_slice(&[160, 130, 140, 140, 160, 160, 160, 140, 120, 0]);
+        let second_only = ModelDriver::D1202
+            .decode_confirmed_state(&second_only)
+            .expect("partial state");
+        assert!(!second_only.equalizer_matches(setting));
+
+        // The measured capture reports one channel; it is not a confirmation.
+        assert!(
+            !ModelDriver::D1202
+                .decode_confirmed_state(body(D1202_STATE))
+                .expect("measured state")
+                .equalizer_matches(setting)
+        );
+    }
+
+    #[test]
+    fn equalizer_write_availability_follows_the_tws_status() {
+        let mut disconnected = body(D1202_STATE).to_vec();
+        disconnected[1] = 0;
+        assert!(
+            !ModelDriver::D1202
+                .decode_confirmed_state(&disconnected)
+                .expect("disconnected state")
+                .equalizer_write_available()
+        );
+        assert!(
+            ModelDriver::D1202
+                .decode_confirmed_state(body(D1202_STATE))
+                .expect("connected state")
+                .equalizer_write_available()
+        );
+    }
+
+    #[test]
+    fn spatial_audio_encoding_matches_the_legacy_golden() {
+        let off_state = ModelDriver::D1202
+            .decode_confirmed_state(&LEGACY_SPATIAL_OFF_STATE)
+            .expect("legacy spatial audio off state");
+        let enable = off_state
+            .spatial_audio_write(
+                SpatialAudioWrite {
+                    enabled: true,
+                    mode: SpatialAudioMode::Music,
+                },
+                &LEGACY_SPATIAL_OFF_STATE,
+            )
+            .expect("enable spatial audio");
+        assert_eq!(enable.command(), [0x10, 0x81]);
+        assert_eq!(enable.body(), [1, 0, 0]);
+        assert_eq!(
+            enable.expected(),
+            SpatialAudio {
+                enabled: true,
+                mode: SpatialAudioMode::Music,
+            }
+        );
+
+        // Selecting a mode uses the same enabling frame with the model's mode.
+        let movie = off_state
+            .spatial_audio_write(
+                SpatialAudioWrite {
+                    enabled: true,
+                    mode: SpatialAudioMode::Movie,
+                },
+                &LEGACY_SPATIAL_OFF_STATE,
+            )
+            .expect("enable the movie mode");
+        assert_eq!(movie.command(), [0x10, 0x81]);
+        assert_eq!(movie.body(), [1, 0, 2]);
+
+        // Disabling follows the legacy state modifier's equalizer write.
+        let enabled_state = ModelDriver::D1202
+            .decode_confirmed_state(&LEGACY_EQ_STATE)
+            .expect("legacy spatial audio on state");
+        let disable = enabled_state
+            .spatial_audio_write(
+                SpatialAudioWrite {
+                    enabled: false,
+                    mode: SpatialAudioMode::Gaming,
+                },
+                &LEGACY_EQ_STATE,
+            )
+            .expect("disable spatial audio");
+        assert_eq!(disable.command(), D1202_EQUALIZER_COMMAND);
+        assert_eq!(disable.body(), LEGACY_SPATIAL_DISABLE_WRITE);
+        assert_eq!(
+            disable.expected(),
+            SpatialAudio {
+                enabled: false,
+                mode: SpatialAudioMode::Gaming,
+            }
+        );
+        // The one-frame legacy disable cannot also change the mode.
+        assert_eq!(
+            enabled_state.spatial_audio_write(
+                SpatialAudioWrite {
+                    enabled: false,
+                    mode: SpatialAudioMode::Movie,
+                },
+                &LEGACY_EQ_STATE,
+            ),
+            Err(ModelError::InvalidSpatialAudioWrite)
+        );
+    }
+
+    #[test]
+    fn writes_dual_connections_only_when_the_state_reports_it() {
+        let state = ModelDriver::D1202
+            .decode_confirmed_state(body(D1202_STATE))
+            .expect("measured P31i state");
+        assert_eq!(state.dual_connections_write(true), Ok([1]));
+        assert_eq!(state.dual_connections_write(false), Ok([0]));
+        // Only the D1202 family reports the multipoint flag in the pilot.
+        let mut other_model = state;
+        other_model.model = ModelDriver::A3028;
+        assert_eq!(
+            other_model.dual_connections_write(true),
+            Err(ModelError::InvalidDualConnectionsWrite)
         );
     }
 
@@ -308,47 +530,5 @@ mod tests {
                 Err(ModelError::InvalidAutoPowerOffWrite)
             );
         }
-    }
-
-    #[test]
-    fn writes_spatial_audio_through_the_legacy_commands() {
-        let raw = body(D1202_STATE);
-        let state = ModelDriver::D1202
-            .decode_confirmed_state(raw)
-            .expect("measured P31i state");
-        let enable = state
-            .spatial_audio_write(true, raw)
-            .expect("enable spatial audio");
-        assert_eq!(enable.command(), [0x10, 0x81]);
-        assert_eq!(enable.body(), [1, 0, 0]);
-        assert_eq!(
-            enable.expected(),
-            SpatialAudio {
-                enabled: true,
-                mode: SpatialAudioMode::Music,
-            }
-        );
-
-        // Disabling follows the legacy state modifier's equalizer write.
-        let disable = state
-            .spatial_audio_write(false, raw)
-            .expect("disable spatial audio");
-        assert_eq!(disable.command(), D1202_EQUALIZER_COMMAND);
-        assert_eq!(disable.body().len(), 114);
-        assert_eq!(
-            disable.expected(),
-            SpatialAudio {
-                enabled: false,
-                mode: SpatialAudioMode::Music,
-            }
-        );
-    }
-
-    fn interleaved(bands: &[u8; 10]) -> [u8; 20] {
-        let mut out = [0; 20];
-        for (index, band) in bands.iter().enumerate() {
-            out[index * 2] = *band;
-        }
-        out
     }
 }

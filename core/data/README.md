@@ -233,3 +233,16 @@ therefore share the synthetic serial and differ only in the
 recorded service metadata. The synthetic serial deliberately keeps the family
 prefix so tests cover the overlapping identification strings. No real serial,
 MAC address or pairing data is committed.
+
+The measured bodies report only the first equalizer channel (the second 10-byte
+block starts with the `FF` absent marker) and report `0xFF` for the absent
+hear-id fields. The session write tests compare their outgoing `03 87` body
+against a 114-byte golden body taken from the legacy `set_preset_eq` and
+`disable_spatial_audio` unit tests in
+[`lib/src/devices/soundcore/d1202.rs`](../../lib/src/devices/soundcore/d1202.rs).
+Those legacy state vectors are checked in with a fabricated serial and are
+masked again with `1202TEST00000000` for the new tests; no device identifier is
+added by this change. The equalizer golden bodies therefore echo the legacy
+vector's hear-id fields, while the measured-capture bodies keep the `FF` fields.
+The "after" states for read-back are assembled by editing the documented
+offsets of the same fixed bodies, never by the codec under test.
