@@ -244,9 +244,12 @@ pub fn equalizer_write_body(
 /// Splits a multiple-packet `0B 01` response into one page.
 ///
 /// Each device entry starts with its total length (including the length byte),
-/// a connected flag, the six Bluetooth address bytes and the padded name.
-/// Names are padded with zeroes and can end in the middle of a UTF-8
-/// character; the valid prefix is kept, as the legacy parser does.
+/// a connected flag, the six Bluetooth address bytes and the padded name. The
+/// address and the name identify the peer, so the parser keeps only the
+/// connection flag; the entry's position in the decoded page and in the
+/// published list is its opaque identifier. A record without a recognized
+/// connection flag, or whose length byte does not leave room for the header, is
+/// rejected rather than reported as a confirmed peer.
 pub fn decode_peers_page(body: &[u8]) -> Result<PeersPage, ModelError> {
     let Some((&total_packets, rest)) = body.split_first() else {
         return Err(ModelError::InvalidPeers);
@@ -261,24 +264,12 @@ pub fn decode_peers_page(body: &[u8]) -> Result<PeersPage, ModelError> {
         if length < 8 || rest.len() < length - 1 {
             return Err(ModelError::InvalidPeers);
         }
-        let connected = rest[0] == 1;
-        let mac: [u8; 6] = rest[1..7]
-            .try_into()
-            .map_err(|_| ModelError::InvalidPeers)?;
-        let name_field = &rest[7..length - 1];
-        let name_bytes = name_field
-            .iter()
-            .position(|byte| *byte == 0)
-            .map_or(name_field, |end| &name_field[..end]);
-        let name = match std::str::from_utf8(name_bytes) {
-            Ok(name) => name.to_owned(),
-            Err(error) => String::from_utf8_lossy(&name_bytes[..error.valid_up_to()]).into_owned(),
+        let connected = match rest[0] {
+            0 => false,
+            1 => true,
+            _ => return Err(ModelError::InvalidPeers),
         };
-        devices.push(PeerDevice {
-            connected,
-            mac,
-            name,
-        });
+        devices.push(PeerDevice { connected });
         input = &rest[length - 1..];
     }
     Ok(PeersPage {
@@ -509,18 +500,16 @@ mod tests {
         assert_eq!(
             page.devices,
             vec![
-                PeerDevice {
-                    connected: true,
-                    mac: [0x02, 0, 0, 0, 0, 0x01],
-                    name: "Desktop".to_owned(),
-                },
-                PeerDevice {
-                    connected: false,
-                    mac: [0x02, 0, 0, 0, 0, 0x02],
-                    name: "Phone model".to_owned(),
-                },
+                PeerDevice { connected: true },
+                PeerDevice { connected: false },
             ]
         );
+        // The parsed page carries no address or name at all, so no formatted
+        // or serialized representation can contain the captured identifiers.
+        let debug = format!("{page:?}");
+        assert!(!debug.contains("Desktop"));
+        assert!(!debug.contains("Phone model"));
+        assert!(!debug.to_ascii_lowercase().contains("mac"));
     }
 
     #[test]
@@ -537,5 +526,10 @@ mod tests {
                 "body {body:?}"
             );
         }
+        // A connection flag that is neither false nor true is not a confirmed
+        // peer state.
+        let mut body = peers_body(PEERS).to_vec();
+        body[3] = 2;
+        assert_eq!(decode_peers_page(&body), Err(ModelError::InvalidPeers));
     }
 }

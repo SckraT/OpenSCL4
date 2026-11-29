@@ -178,20 +178,60 @@ mod tests {
             view.peers.as_deref(),
             Some(
                 [
-                    PeerDevice {
-                        connected: true,
-                        mac: [0x02, 0, 0, 0, 0, 0x01],
-                        name: "Desktop".to_owned(),
-                    },
-                    PeerDevice {
-                        connected: false,
-                        mac: [0x02, 0, 0, 0, 0, 0x02],
-                        name: "Phone model".to_owned(),
-                    },
+                    PeerDevice { connected: true },
+                    PeerDevice { connected: false },
                 ]
                 .as_slice()
             )
         );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn does_not_expose_peer_addresses_or_names_on_the_session_boundary() {
+        let plan = ReplayPlan::new();
+        let handle = start(plan.exchanges);
+        let view = handle.confirmed_view().await.expect("confirmed state");
+
+        // The capture lists the connected desktop first and the remembered
+        // phone second. Both struct literals are also a compile-time check:
+        // the published entry has exactly the `connected` field, so an added
+        // address or name cannot be published without breaking this test.
+        assert_eq!(
+            view.peers.as_deref(),
+            Some(
+                [
+                    PeerDevice { connected: true },
+                    PeerDevice { connected: false },
+                ]
+                .as_slice()
+            )
+        );
+        let peers = view.peers.as_deref().expect("peer list");
+        assert!(peers[0].connected);
+        assert!(!peers[1].connected);
+
+        // The published entry stores exactly the connection flag: there is no
+        // room for a six-byte address or a name inside the public type.
+        assert_eq!(std::mem::size_of::<PeerDevice>(), 1);
+
+        // The Debug form is the only representation of the snapshot outside
+        // the typed accessors. It carries the connection flags and the order
+        // and nothing else: the captured names and the six address bytes never
+        // reach it.
+        let debug = format!("{:?}", view.peers);
+        assert_eq!(
+            debug,
+            "Some([PeerDevice { connected: true }, PeerDevice { connected: false }])"
+        );
+        assert!(!debug.contains("Desktop"));
+        assert!(!debug.contains("Phone model"));
+        assert!(!debug.to_ascii_lowercase().contains("mac"));
+        let whole_view = format!("{view:?}");
+        assert!(!whole_view.contains("Desktop"));
+        assert!(!whole_view.contains("Phone model"));
+        assert!(!whole_view.to_ascii_lowercase().contains("mac"));
+
         handle.close().await.expect("release the link");
     }
 

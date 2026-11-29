@@ -149,12 +149,15 @@ the body SHA-256 is
 The 82-byte body starts with `01 01` (one page, page one) and then one entry per
 remembered peer: a length byte (`0x28`, including itself), the connected flag,
 the six address bytes and a 32-byte zero-padded name. The session reads this list
-after the `01 01` state when the reported multipoint flag is enabled and
-publishes the peers in its snapshot. A multi-page response is published only
-after every advertised page arrived with a consistent page count and within one
-deadline. Diagnostics keep only the metadata of
-`0B 01` responses, never the address-bearing payload. The virtual transport
-replays this fixture for the first A3062 connection.
+after the `01 01` state when the reported multipoint flag is enabled. Both
+identifiers are dropped while decoding, so the published snapshot carries only
+each peer's connection state in device order; a peer's position in the list is
+its opaque identifier, and the address and name reach neither the session type
+nor its `Debug` form. A multi-page response is published only after every
+advertised page arrived with a consistent page count and within one deadline.
+Diagnostics keep only the metadata of `0B 01` responses, never the
+address-bearing payload. The virtual transport replays this fixture for the
+first A3062 connection.
 
 ## A3062 parity settings
 

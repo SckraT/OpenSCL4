@@ -741,28 +741,17 @@ pub struct SettingsSnapshot {
     pub voice_prompt: Option<bool>,
 }
 
-/// One remembered multipoint peer from a `0B 01` response.
+/// One remembered multipoint peer from a `0B 01` response, with its identifiers
+/// removed.
 ///
-/// The Bluetooth address and name are device data. The `Debug` form hides the
-/// address so a peer list in a log or test message does not expose it.
-#[derive(Clone, PartialEq, Eq)]
+/// Each record carries a Bluetooth address and an advertised name. Both are
+/// identifiers, so the parser keeps only the connection state: a peer's
+/// position in the published list is its opaque identifier, and no address or
+/// name can reach the session snapshot, its `Debug` form or the diagnostics.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeerDevice {
     /// Whether the peer is currently connected.
     pub connected: bool,
-    /// The peer's Bluetooth address, as captured.
-    pub mac: [u8; 6],
-    /// The peer's advertised name, without the trailing padding.
-    pub name: String,
-}
-
-impl fmt::Debug for PeerDevice {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("PeerDevice")
-            .field("connected", &self.connected)
-            .field("mac", &"<redacted-mac>")
-            .field("name", &self.name)
-            .finish()
-    }
 }
 
 /// One page of a multiple-packet `0B 01` peer list response.
@@ -772,7 +761,7 @@ pub struct PeersPage {
     pub total_packets: u8,
     /// One-based index of this page.
     pub current_packet_index: u8,
-    /// Peers carried by this page, in response order.
+    /// Masked peers carried by this page, in response order.
     pub devices: Vec<PeerDevice>,
 }
 

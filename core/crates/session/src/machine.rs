@@ -101,7 +101,9 @@ pub struct SessionView {
     /// The most recent confirmed device snapshot, retained through link loss.
     pub last_confirmed: Option<DeviceState>,
     /// The remembered multipoint peers read for this connection, when the
-    /// model reports them.
+    /// model reports them. Entries keep only their connection state, in device
+    /// order; a peer's position in the list is its opaque identifier, and the
+    /// addresses and names never leave the parser.
     pub peers: Option<Vec<openscl4_models::PeerDevice>>,
 }
 
@@ -1922,16 +1924,8 @@ mod tests {
 
     fn captured_a3062_peers() -> Vec<openscl4_models::PeerDevice> {
         vec![
-            openscl4_models::PeerDevice {
-                connected: true,
-                mac: [0x02, 0, 0, 0, 0, 0x01],
-                name: "Desktop".to_owned(),
-            },
-            openscl4_models::PeerDevice {
-                connected: false,
-                mac: [0x02, 0, 0, 0, 0, 0x02],
-                name: "Phone model".to_owned(),
-            },
+            openscl4_models::PeerDevice { connected: true },
+            openscl4_models::PeerDevice { connected: false },
         ]
     }
 
@@ -1958,8 +1952,12 @@ mod tests {
         ));
         assert_eq!(machine.view().peers, Some(captured_a3062_peers()));
         let debug = format!("{:?}", machine.view().peers);
-        assert!(debug.contains("<redacted-mac>"));
-        assert!(!debug.contains("mac: ["));
+        assert_eq!(
+            debug,
+            "Some([PeerDevice { connected: true }, PeerDevice { connected: false }])"
+        );
+        assert!(!debug.contains("Desktop"));
+        assert!(!debug.contains("Phone model"));
     }
 
     #[test]
