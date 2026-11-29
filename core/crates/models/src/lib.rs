@@ -611,12 +611,36 @@ impl ButtonAction {
         }
     }
 
-    /// Reads an action from its wire value; unrecognized values mean disabled,
-    /// as the legacy parser does.
+    /// Reads a recognized action from its wire value. An unrecognized value is
+    /// not an action; the button configuration decoder distinguishes the
+    /// explicit disabled marker from it.
     pub fn decode(byte: u8) -> Option<Self> {
         match byte {
             7 => Some(Self::BassUp),
             _ => None,
+        }
+    }
+}
+
+/// The reported double-press button configuration.
+///
+/// The measured state distinguishes the explicit disabled marker from an
+/// unrecognized byte: an unknown value reports no configuration, so it cannot
+/// confirm a requested change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonConfiguration {
+    /// The double-press action is explicitly disabled with the `0x0F` marker.
+    Disabled,
+    /// The double-press action is set to a recognized action.
+    Action(ButtonAction),
+}
+
+impl ButtonConfiguration {
+    /// Reads the configuration from the model's wire value.
+    pub fn decode(byte: u8) -> Option<Self> {
+        match byte {
+            0x0f => Some(Self::Disabled),
+            _ => ButtonAction::decode(byte).map(Self::Action),
         }
     }
 }
@@ -696,8 +720,9 @@ pub struct LimitHighVolume {
 /// write is admitted only for values the device can confirm.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SettingsSnapshot {
-    /// The double-press button action, when the state reports one.
-    pub button_double_press: Option<ButtonAction>,
+    /// The double-press button configuration, when the state reports a
+    /// recognized one.
+    pub button_double_press: Option<ButtonConfiguration>,
     /// The ambient sound mode cycle flags, when the state reports them.
     pub ambient_sound_mode_cycle: Option<AmbientSoundModeCycle>,
     /// The high-volume limiter, when the state reports it.

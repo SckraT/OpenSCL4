@@ -1,8 +1,8 @@
 use openscl4_models::{
     AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle, AutoPowerOff,
-    AutoPowerOffSetting, BUTTON_CONFIGURATION_COMMAND, ButtonAction, Capabilities,
-    DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND, EqualizerSetting, GAMING_MODE_COMMAND,
-    LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
+    AutoPowerOffSetting, BUTTON_CONFIGURATION_COMMAND, ButtonAction, ButtonConfiguration,
+    Capabilities, DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND, EqualizerSetting,
+    GAMING_MODE_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
     LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
     ModelError, SIDE_TONE_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
     VOICE_PROMPT_COMMAND, VolumeLimitRefreshRate, button_configuration_write,
@@ -312,7 +312,9 @@ impl WriteTarget {
                 write.body().to_vec()
             }
             Self::ButtonConfiguration(action) => {
-                if !state.model.capabilities().button_configuration_write {
+                if !state.model.capabilities().button_configuration_write
+                    || state.settings.button_double_press.is_none()
+                {
                     return Err(ModelError::InvalidButtonConfigurationWrite);
                 }
                 button_configuration_write(action).to_vec()
@@ -401,7 +403,13 @@ impl WriteTarget {
             Self::GamingMode(enabled) => state.gaming_mode == Some(enabled),
             Self::AutoPowerOff(_) => expected_auto_power_off
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
-            Self::ButtonConfiguration(action) => state.settings.button_double_press == action,
+            Self::ButtonConfiguration(action) => {
+                state.settings.button_double_press
+                    == Some(match action {
+                        Some(action) => ButtonConfiguration::Action(action),
+                        None => ButtonConfiguration::Disabled,
+                    })
+            }
             Self::AmbientSoundModeCycle(cycle) => {
                 state.settings.ambient_sound_mode_cycle == Some(cycle)
             }
@@ -518,15 +526,15 @@ pub enum CommandError {
         /// The value reported by the device, if it reported one.
         observed: Option<LimitHighVolume>,
     },
-    /// The read-back did not match the requested double-press button action.
+    /// The read-back did not match the requested double-press button configuration.
     #[error(
         "button configuration did not match the device read-back (requested {requested:?}, observed {observed:?})"
     )]
     ButtonConfigurationMismatch {
         /// The action requested by the command.
         requested: Option<ButtonAction>,
-        /// The action reported by the device, if it reported one.
-        observed: Option<ButtonAction>,
+        /// The configuration reported by the device, if it reported a recognized one.
+        observed: Option<ButtonConfiguration>,
     },
     /// The read-back did not match the requested ambient sound mode cycle.
     #[error(

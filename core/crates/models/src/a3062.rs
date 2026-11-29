@@ -1,7 +1,7 @@
 use crate::{
-    AmbientSoundModeCycle, AutoPowerOff, BatteryLevels, ButtonAction, DeviceState,
-    EqualizerSetting, FirmwareVersion, LimitHighVolume, ModelDriver, ModelError, PeerDevice,
-    PeersPage, RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls,
+    AmbientSoundModeCycle, AutoPowerOff, BatteryLevels, ButtonAction, ButtonConfiguration,
+    DeviceState, EqualizerSetting, FirmwareVersion, LimitHighVolume, ModelDriver, ModelError,
+    PeerDevice, PeersPage, RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls,
     VolumeLimitRefreshRate, battery_percent,
 };
 
@@ -121,25 +121,41 @@ fn auto_power_off(body: &[u8]) -> Option<AutoPowerOff> {
     Some(AutoPowerOff { enabled, duration })
 }
 
+/// Reads one confirmed boolean flag. The measured layouts use `0` and `1`;
+/// any other byte is an unrecognized value and is not reported as a flag.
+fn decode_flag(byte: u8) -> Option<bool> {
+    match byte {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+/// Reads the high-volume limiter. The enable flag must be a recognized boolean
+/// and the state must carry the full three-byte block.
+fn limit_high_volume(body: &[u8]) -> Option<LimitHighVolume> {
+    let [enabled, db_limit, refresh_rate] = body.get(A3062_LIMIT_HIGH_VOLUME)?.try_into().ok()?;
+    Some(LimitHighVolume {
+        enabled: decode_flag(enabled)?,
+        db_limit,
+        refresh_rate: VolumeLimitRefreshRate::decode(refresh_rate),
+    })
+}
+
 /// Reads the confirmed flags and button configuration the legacy driver exposes.
 fn settings(body: &[u8]) -> SettingsSnapshot {
-    let enabled = |offset: usize| body.get(offset).map(|byte| *byte == 1);
-    let limit_high_volume = body
-        .get(A3062_LIMIT_HIGH_VOLUME)
-        .and_then(|fields| <[u8; 3]>::try_from(fields).ok())
-        .map(|[enabled, db_limit, refresh_rate]| LimitHighVolume {
-            enabled: enabled == 1,
-            db_limit,
-            refresh_rate: VolumeLimitRefreshRate::decode(refresh_rate),
-        });
+    let enabled = |offset: usize| {
+        let byte = body.get(offset)?;
+        decode_flag(*byte)
+    };
     SettingsSnapshot {
         button_double_press: body
             .get(A3062_BUTTON_CONFIGURATION)
-            .and_then(|byte| ButtonAction::decode(*byte)),
+            .and_then(|byte| ButtonConfiguration::decode(*byte)),
         ambient_sound_mode_cycle: body
             .get(A3062_SOUND_MODE_CYCLE)
             .map(|byte| AmbientSoundModeCycle::decode(*byte)),
-        limit_high_volume,
+        limit_high_volume: limit_high_volume(body),
         dual_connections: enabled(A3062_DUAL_CONNECTIONS),
         ldac: enabled(A3062_LDAC),
         low_battery_prompt: enabled(A3062_LOW_BATTERY_PROMPT),
@@ -315,7 +331,7 @@ mod tests {
         assert_eq!(
             state.settings,
             SettingsSnapshot {
-                button_double_press: None,
+                button_double_press: Some(ButtonConfiguration::Disabled),
                 ambient_sound_mode_cycle: Some(AmbientSoundModeCycle {
                     noise_canceling: true,
                     transparency: true,
@@ -334,6 +350,44 @@ mod tests {
                 voice_prompt: Some(true),
             }
         );
+    }
+
+    #[test]
+    fn button_configuration_distinguishes_disabled_from_unknown_values() {
+        assert_eq!(
+            ButtonConfiguration::decode(0x0f),
+            Some(ButtonConfiguration::Disabled)
+        );
+        assert_eq!(
+            ButtonConfiguration::decode(7),
+            Some(ButtonConfiguration::Action(ButtonAction::BassUp))
+        );
+        assert_eq!(ButtonConfiguration::decode(0xfe), None);
+        assert_eq!(ButtonConfiguration::decode(0), None);
+    }
+
+    #[test]
+    fn unknown_flag_bytes_are_not_confirmed_values() {
+        let mut body = state_body(STATE).to_vec();
+        for offset in [
+            A3062_DUAL_CONNECTIONS,
+            A3062_LDAC,
+            A3062_LOW_BATTERY_PROMPT,
+            A3062_DOLBY_AUDIO,
+            A3062_SIDE_TONE,
+            A3062_VOICE_PROMPT,
+        ] {
+            body[offset] = 0xfe;
+        }
+        body[A3062_LIMIT_HIGH_VOLUME.start] = 0xfe;
+        let state = decode_state(&body).expect("state with unrecognized flags");
+        assert_eq!(state.settings.dual_connections, None);
+        assert_eq!(state.settings.ldac, None);
+        assert_eq!(state.settings.low_battery_prompt, None);
+        assert_eq!(state.settings.dolby_audio, None);
+        assert_eq!(state.settings.side_tone, None);
+        assert_eq!(state.settings.voice_prompt, None);
+        assert_eq!(state.settings.limit_high_volume, None);
     }
 
     #[test]

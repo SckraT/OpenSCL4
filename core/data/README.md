@@ -150,7 +150,9 @@ The 82-byte body starts with `01 01` (one page, page one) and then one entry per
 remembered peer: a length byte (`0x28`, including itself), the connected flag,
 the six address bytes and a 32-byte zero-padded name. The session reads this list
 after the `01 01` state when the reported multipoint flag is enabled and
-publishes the peers in its snapshot. Diagnostics keep only the metadata of
+publishes the peers in its snapshot. A multi-page response is published only
+after every advertised page arrived with a consistent page count and within one
+deadline. Diagnostics keep only the metadata of
 `0B 01` responses, never the address-bearing payload. The virtual transport
 replays this fixture for the first A3062 connection.
 
@@ -159,29 +161,31 @@ replays this fixture for the first A3062 connection.
 The legacy driver reports the confirmed flags and button configuration of the
 A3062 in the same 95-byte `01 01` state at body offsets 67–86. The setters are
 the legacy builders; each write is confirmed by a fresh `01 01` response, and
-the `01 FF` LDAC write is confirmed by the dedicated `01 7F` request. The
+the `01 FF` LDAC write is confirmed by the dedicated `01 7F` request, whose
+following `01 01` snapshot must report the same flag. The
 read-back fixtures in the session tests derive the expected body from
 [a3062-pilot-state.bin](a3062-pilot-state.bin) by changing the documented offset,
 independently of the new codec. No new physical run was made for these writes.
 
-| Setting                         | Body offset | Write command | Wire body              |
-| ------------------------------- | ----------- | ------------- | ---------------------- |
-| Double-press button action      | 67          | `04 81`       | `00 00 07` or `00 00 0F` |
-| Ambient sound mode cycle        | 68          | `06 82`       | cycle flags byte       |
-| Low battery prompt              | 76          | `10 82`       | enabled flag           |
-| Dolby Audio                     | 77          | `02 86`       | enabled flag           |
-| LDAC                            | 78          | `01 FF`       | enabled flag           |
-| Dual connections (multipoint)   | 79          | `0B 84`       | enabled flag           |
-| Auto power off                  | 80–81       | `01 86`       | flag, duration index   |
+| Setting                         | Body offset | Write command    | Wire body                       |
+| ------------------------------- | ----------- | ---------------- | ------------------------------- |
+| Double-press button action      | 67          | `04 81`          | `00 00 07` or `00 00 0F`        |
+| Ambient sound mode cycle        | 68          | `06 82`          | cycle flags byte                |
+| Low battery prompt              | 76          | `10 82`          | enabled flag                    |
+| Dolby Audio                     | 77          | `02 86`          | enabled flag                    |
+| LDAC                            | 78          | `01 FF`          | enabled flag                    |
+| Dual connections (multipoint)   | 79          | `0B 84`          | enabled flag                    |
+| Auto power off                  | 80–81       | `01 86`          | flag, duration index            |
 | High-volume limiter             | 82–84       | `20 82`, `20 81` | flag and dB limit; refresh rate |
-| Side tone                       | 85          | `01 84`       | enabled flag           |
-| Ambient sound mode voice prompt | 86          | `01 AE`       | enabled flag           |
+| Side tone                       | 85          | `01 84`          | enabled flag                    |
+| Ambient sound mode voice prompt | 86          | `01 AE`          | enabled flag                    |
 
 The auto power off duration index selects 30, 60, 90 or 120 minutes, as in the
 legacy half-hour table. The side tone, Dolby Audio and voice prompt writes are
 flags the legacy driver sends without a response and then verifies through the
 state. The button configuration carries only the BassUp action (`07`) or the
-disabled marker (`0F`).
+disabled marker (`0F`). Any other byte is an unrecognized value and is not
+reported as a confirmed configuration.
 
 ## A3028 and A3029 state reference
 

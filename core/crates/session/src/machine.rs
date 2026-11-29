@@ -2,7 +2,7 @@ use std::{collections::VecDeque, time::Duration};
 
 use openscl4_models::{
     AutoPowerOff, DeviceState, EqualizerSetting, IDENTITY_COMMAND, LimitHighVolume, ModelDriver,
-    ModelError, PEERS_COMMAND, STATE_COMMAND, registry,
+    ModelError, PEERS_COMMAND, PeersPage, STATE_COMMAND, registry,
 };
 use openscl4_protocol::{Direction, Frame};
 use openscl4_transport::TransportError;
@@ -185,8 +185,12 @@ enum WriteStage {
     TargetedRead {
         deadline: Option<Duration>,
     },
-    /// The flag is confirmed; a fresh state response supplies the snapshot.
-    TargetedSnapshot,
+    /// The dedicated flag request confirmed the target. A fresh state response
+    /// must agree with it until this deadline.
+    TargetedSnapshot {
+        deadline: Duration,
+        observed: Option<DeviceState>,
+    },
     ReadBack {
         deadline: Option<Duration>,
         observed: Option<DeviceState>,
@@ -200,7 +204,53 @@ enum WriteStage {
 /// A peer list read in progress for the state that is waiting for it.
 struct PendingPeers {
     state: DeviceState,
-    devices: Vec<openscl4_models::PeerDevice>,
+    /// Absolute deadline for the whole list, set when the state enabled it.
+    deadline: Duration,
+    /// One slot per advertised page, filled as the pages arrive.
+    pages: Vec<Option<Vec<openscl4_models::PeerDevice>>>,
+    /// Whether the device answered with an explicit empty list.
+    empty: bool,
+}
+
+impl PendingPeers {
+    /// Records one page. Returns whether every advertised page has arrived.
+    ///
+    /// A page whose index or page count disagrees with the first page, or a
+    /// repeated page, is ignored: it neither confirms the list nor extends its
+    /// deadline.
+    fn accept(&mut self, page: PeersPage) -> bool {
+        if page.total_packets == 0 {
+            if self.pages.is_empty() && page.devices.is_empty() && page.current_packet_index <= 1 {
+                self.empty = true;
+                return true;
+            }
+            return false;
+        }
+        let total = usize::from(page.total_packets);
+        let index = usize::from(page.current_packet_index);
+        if index == 0 || index > total {
+            return false;
+        }
+        if self.pages.is_empty() {
+            self.pages = vec![None; total];
+        } else if self.pages.len() != total {
+            return false;
+        }
+        let slot = &mut self.pages[index - 1];
+        if slot.is_some() {
+            return false;
+        }
+        *slot = Some(page.devices);
+        self.pages.iter().all(Option::is_some)
+    }
+
+    /// The confirmed list in page order.
+    fn devices(self) -> Vec<openscl4_models::PeerDevice> {
+        if self.empty {
+            return Vec::new();
+        }
+        self.pages.into_iter().flatten().flatten().collect()
+    }
 }
 
 /// A deferred live-equalizer curve waiting for its write interval.
@@ -372,6 +422,15 @@ impl SessionMachine {
                         stage: WriteStage::ReadBack { deadline, .. },
                         ..
                     }) => *deadline.get_or_insert(timeout),
+                    // The targeted confirmation window also caps the snapshot
+                    // reads that resolve a contradicting state response.
+                    Some(ActiveWrite {
+                        stage:
+                            WriteStage::TargetedSnapshot {
+                                deadline: overall, ..
+                            },
+                        ..
+                    }) => timeout.min(*overall),
                     _ => timeout,
                 };
                 self.reply_deadline = Some(deadline);
@@ -577,6 +636,13 @@ impl SessionMachine {
                     self.reply_deadline = None;
                     return self.limit_to_recovery(Effect::read(now, command));
                 }
+                WriteStage::TargetedSnapshot { deadline, observed } if now >= deadline => {
+                    return self.reject_targeted_snapshot(now, write, observed);
+                }
+                WriteStage::TargetedSnapshot { .. } => {
+                    self.reply_deadline = None;
+                    return self.limit_to_recovery(Effect::read(now, write.model.state_command()));
+                }
                 WriteStage::WaitForReadBack { deadline, observed } if now < deadline => {
                     return self.read_back(now, write, Some(deadline), Some(observed));
                 }
@@ -627,8 +693,10 @@ impl SessionMachine {
                 {
                     self.observe_targeted(now, write, &frame.body)
                 }
-                WriteStage::TargetedSnapshot if frame.command == write.model.state_command() => {
-                    self.finish_targeted(now, write, &frame.body)
+                WriteStage::TargetedSnapshot { .. }
+                    if frame.command == write.model.state_command() =>
+                {
+                    self.observe_targeted_snapshot(now, write, &frame.body)
                 }
                 WriteStage::ReadBack {
                     deadline: Some(deadline),
@@ -705,7 +773,9 @@ impl SessionMachine {
                 {
                     self.pending_peers = Some(PendingPeers {
                         state,
-                        devices: Vec::new(),
+                        deadline: now + REPLY_TIMEOUT,
+                        pages: Vec::new(),
+                        empty: false,
                     });
                     return Effect::read(now, PEERS_COMMAND);
                 }
@@ -723,28 +793,20 @@ impl SessionMachine {
         }
     }
 
-    /// Collects one `0B 01` page and publishes the state once the last page
-    /// arrived. A malformed page is ignored; the read deadline stays armed.
+    /// Collects one `0B 01` page and publishes the state once every advertised
+    /// page arrived with a consistent page count. Malformed, repeated and
+    /// out-of-sequence pages are ignored; the shared deadline is not extended.
     fn observe_peers(&mut self, now: Duration, mut pending: PendingPeers, body: &[u8]) -> Effect {
-        let Ok(page) = openscl4_models::decode_peers_page(body) else {
-            self.pending_peers = Some(pending);
-            return self.next_effect(now);
-        };
-        pending.devices.extend(page.devices);
-        let complete = page.total_packets == 0
-            || (page.current_packet_index != 0
-                && page.current_packet_index <= page.total_packets
-                && page.current_packet_index == page.total_packets);
+        let complete =
+            openscl4_models::decode_peers_page(body).is_ok_and(|page| pending.accept(page));
         if complete {
-            if page.total_packets == 0 {
-                pending.devices.clear();
-            }
-            self.view.peers = Some(pending.devices);
+            let state = pending.state;
+            self.view.peers = Some(pending.devices());
             self.recovery = None;
-            self.transition(ConnectionState::Ready(pending.state));
+            self.transition(ConnectionState::Ready(state));
             return self.next_effect(now);
         }
-        self.reply_deadline = Some(now + REPLY_TIMEOUT);
+        self.reply_deadline = Some(pending.deadline);
         self.pending_peers = Some(pending);
         self.next_effect(now)
     }
@@ -870,13 +932,20 @@ impl SessionMachine {
     /// Reads the dedicated flag request's reply and either retries or moves on
     /// to the state snapshot that completes the write.
     fn observe_targeted(&mut self, now: Duration, write: ActiveWrite, body: &[u8]) -> Effect {
+        let WriteStage::TargetedRead { deadline } = write.stage else {
+            return self.next_effect(now);
+        };
         let Some(observed) = parse_flag_body(body) else {
             return self.next_effect(now);
         };
         if write.target.targeted_expected() == Some(observed) {
             self.reply_deadline = None;
+            let deadline = deadline.unwrap_or(now + TARGETED_CONFIRMATION_TIMEOUT);
             self.active = Some(ActiveWrite {
-                stage: WriteStage::TargetedSnapshot,
+                stage: WriteStage::TargetedSnapshot {
+                    deadline,
+                    observed: None,
+                },
                 ..write
             });
             return Effect::read(now, write.model.state_command());
@@ -889,14 +958,66 @@ impl SessionMachine {
         self.next_effect(now)
     }
 
-    /// Completes a flag write once the dedicated request confirmed it and a
-    /// fresh state response supplies the snapshot.
-    fn finish_targeted(&mut self, now: Duration, write: ActiveWrite, body: &[u8]) -> Effect {
+    /// Accepts a flag write once the dedicated request confirmed it and a fresh
+    /// state response agrees with it.
+    ///
+    /// The fresh state is the source of truth for the published snapshot. When
+    /// it contradicts the confirmed flag, the session keeps reading until the
+    /// targeted deadline and then reports an unconfirmed write instead of
+    /// publishing a contradictory `Applied` snapshot.
+    fn observe_targeted_snapshot(
+        &mut self,
+        now: Duration,
+        write: ActiveWrite,
+        body: &[u8],
+    ) -> Effect {
+        let WriteStage::TargetedSnapshot { deadline, .. } = write.stage else {
+            return self.next_effect(now);
+        };
         let Some(state) = write.model.decode_confirmed_state(body) else {
             return self.next_effect(now);
         };
-        self.transition(ConnectionState::Ready(state));
-        self.finish_confirmed(now, write, state)
+        if write.target.matches(
+            state,
+            write.expected_auto_power_off,
+            write.expected_limit_high_volume,
+        ) {
+            self.transition(ConnectionState::Ready(state));
+            return self.finish_confirmed(now, write, state);
+        }
+        self.active = Some(ActiveWrite {
+            stage: WriteStage::TargetedSnapshot {
+                deadline,
+                observed: Some(state),
+            },
+            ..write
+        });
+        self.reply_deadline = Some((now + READ_BACK_INTERVAL).min(deadline));
+        self.next_effect(now)
+    }
+
+    /// Reports a flag write as unconfirmed once its snapshot kept contradicting
+    /// the dedicated confirmation until the targeted deadline.
+    fn reject_targeted_snapshot(
+        &mut self,
+        now: Duration,
+        write: ActiveWrite,
+        observed: Option<DeviceState>,
+    ) -> Effect {
+        if let Some(state) = observed {
+            self.transition(ConnectionState::Ready(state));
+        }
+        self.active = None;
+        self.reply_deadline = None;
+        match write.id {
+            Some(id) => Effect::Complete(
+                id,
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                ))),
+            ),
+            None => self.next_effect(now),
+        }
     }
 
     fn reject_targeted(&mut self, write: ActiveWrite) -> Effect {
@@ -1186,17 +1307,22 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
     }
 }
 
-/// Reads the one-byte flag body of the dedicated LDAC request.
+/// Reads the one-byte flag body of the dedicated LDAC request. Only the
+/// confirmed `0` and `1` values are flags; an unrecognized byte reports none.
 fn parse_flag_body(body: &[u8]) -> Option<bool> {
     match body {
-        [value] => Some(*value == 1),
+        [0] => Some(false),
+        [1] => Some(true),
         _ => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use openscl4_models::{EQUALIZER_COMMAND, SOUND_MODE_COMMAND, SoundMode, SoundModeSetting};
+    use openscl4_models::{
+        A3062_LDAC, EQUALIZER_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND, SOUND_MODE_COMMAND,
+        SoundMode, SoundModeSetting,
+    };
     use openscl4_protocol::encode_frame;
 
     use super::*;
@@ -1762,6 +1888,283 @@ mod tests {
 
     fn a3062_peers_body() -> bytes::Bytes {
         frame_body(A3062_PEERS, PEERS_COMMAND)
+    }
+
+    /// The captured peer list split into its two entries: page one carries the
+    /// connected desktop, page two the remembered phone.
+    fn a3062_peer_pages() -> (bytes::Bytes, bytes::Bytes) {
+        let body = a3062_peers_body();
+        assert_eq!(body.len(), 82);
+        let mut first = vec![2, 1];
+        first.extend_from_slice(&body[2..42]);
+        let mut second = vec![2, 2];
+        second.extend_from_slice(&body[42..82]);
+        (first.into(), second.into())
+    }
+
+    /// A machine that answered the measured A3062 identity and state with
+    /// multipoint enabled and is now waiting for the peer list pages.
+    fn machine_awaiting_a3062_peers() -> SessionMachine {
+        let now = Duration::ZERO;
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let mut machine = SessionMachine::new(ReconnectPolicy::External);
+        machine.input(now, Input::Opened);
+        machine.input(now, sent());
+        machine.input(
+            now,
+            inbound(IDENTITY_COMMAND, b"04.3004.30A3062DEMO0000000"),
+        );
+        machine.input(now, sent());
+        machine.input(now, inbound(STATE_COMMAND, &state_body(A3062_STATE)));
+        machine.input(now, sent());
+        machine
+    }
+
+    fn captured_a3062_peers() -> Vec<openscl4_models::PeerDevice> {
+        vec![
+            openscl4_models::PeerDevice {
+                connected: true,
+                mac: [0x02, 0, 0, 0, 0, 0x01],
+                name: "Desktop".to_owned(),
+            },
+            openscl4_models::PeerDevice {
+                connected: false,
+                mac: [0x02, 0, 0, 0, 0, 0x02],
+                name: "Phone model".to_owned(),
+            },
+        ]
+    }
+
+    #[test]
+    fn a3062_peer_list_is_confirmed_only_after_every_page_in_any_order() {
+        let (first, second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+
+        let waiting = machine.input(Duration::ZERO, inbound(PEERS_COMMAND, &second));
+        assert!(
+            matches!(waiting, Effect::Receive(Some(at)) if at == REPLY_TIMEOUT),
+            "the last page must not confirm a list without the first page"
+        );
+        assert!(
+            matches!(machine.view().connection, ConnectionState::SyncingState(_)),
+            "unexpected connection: {:?}",
+            machine.view().connection
+        );
+
+        machine.input(Duration::ZERO, inbound(PEERS_COMMAND, &first));
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+        assert_eq!(machine.view().peers, Some(captured_a3062_peers()));
+        let debug = format!("{:?}", machine.view().peers);
+        assert!(debug.contains("<redacted-mac>"));
+        assert!(!debug.contains("mac: ["));
+    }
+
+    #[test]
+    fn a3062_peer_page_duplicate_does_not_extend_the_read_deadline() {
+        let (first, _second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+        let waiting = machine.input(Duration::ZERO, inbound(PEERS_COMMAND, &first));
+        assert!(matches!(waiting, Effect::Receive(Some(at)) if at == REPLY_TIMEOUT));
+
+        let duplicate = machine.input(Duration::from_millis(500), inbound(PEERS_COMMAND, &first));
+        assert!(
+            matches!(duplicate, Effect::Receive(Some(at)) if at == REPLY_TIMEOUT),
+            "a duplicate page must not push the shared peer-list deadline"
+        );
+        let stopped = machine.input(REPLY_TIMEOUT, Input::TimerElapsed);
+        assert!(matches!(stopped, Effect::Stop));
+        assert_eq!(
+            machine.view().connection,
+            ConnectionState::Failed(SessionError::Timeout(IoStage::Receive))
+        );
+        assert_eq!(machine.view().peers, None);
+    }
+
+    #[test]
+    fn an_incomplete_peer_list_times_out_at_the_shared_deadline() {
+        let (_first, second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+        let waiting = machine.input(Duration::ZERO, inbound(PEERS_COMMAND, &second));
+        assert!(matches!(waiting, Effect::Receive(Some(at)) if at == REPLY_TIMEOUT));
+
+        let stopped = machine.input(REPLY_TIMEOUT, Input::TimerElapsed);
+        assert!(matches!(stopped, Effect::Stop));
+        assert_eq!(
+            machine.view().connection,
+            ConnectionState::Failed(SessionError::Timeout(IoStage::Receive))
+        );
+        assert_eq!(machine.view().peers, None);
+    }
+
+    #[test]
+    fn a_peer_page_with_a_different_page_count_does_not_complete_the_list() {
+        let (first, second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+        machine.input(Duration::ZERO, inbound(PEERS_COMMAND, &first));
+
+        // The second response advertises a different number of pages than the
+        // first one, so it cannot complete the captured two-page list.
+        let mut inconsistent = second.to_vec();
+        inconsistent[0] = 3;
+        inconsistent[1] = 3;
+        let waiting = machine.input(Duration::ZERO, inbound(PEERS_COMMAND, &inconsistent));
+        assert!(
+            matches!(waiting, Effect::Receive(Some(at)) if at == REPLY_TIMEOUT),
+            "a page count mismatch must not confirm the list"
+        );
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::SyncingState(_)
+        ));
+
+        // The consistent page still completes the list.
+        machine.input(Duration::ZERO, inbound(PEERS_COMMAND, &second));
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+        assert_eq!(machine.view().peers, Some(captured_a3062_peers()));
+    }
+
+    #[test]
+    fn an_invalid_peer_page_index_neither_completes_nor_blocks_the_list() {
+        let (first, second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+
+        let mut invalid = first.to_vec();
+        invalid[1] = 3;
+        let ignored = machine.input(Duration::ZERO, inbound(PEERS_COMMAND, &invalid));
+        assert!(matches!(ignored, Effect::Receive(Some(at)) if at == REPLY_TIMEOUT));
+
+        machine.input(Duration::ZERO, inbound(PEERS_COMMAND, &first));
+        machine.input(Duration::ZERO, inbound(PEERS_COMMAND, &second));
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+        assert_eq!(machine.view().peers, Some(captured_a3062_peers()));
+    }
+
+    fn a3062_state_with_ldac(enabled: bool) -> Vec<u8> {
+        let mut body = state_body(A3062_STATE).to_vec();
+        body[A3062_LDAC] = u8::from(enabled);
+        body
+    }
+
+    /// Drives an accepted LDAC write to the dedicated `01 7F` confirmation and
+    /// leaves the machine waiting for the state snapshot after it.
+    fn ldac_write_awaiting_snapshot(machine: &mut SessionMachine, requested: bool) -> CommandId {
+        let now = Duration::ZERO;
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let id = CommandId(1);
+        let refresh = machine.input(
+            now,
+            Input::Command(QueuedCommand {
+                id,
+                command: SessionCommand::SetLdac(requested),
+                submitted_at: now,
+            }),
+        );
+        assert!(
+            matches!(refresh, Effect::Request { command: STATE_COMMAND, body, .. } if body.is_empty())
+        );
+        machine.input(now, sent());
+        let write = machine.input(now, inbound(STATE_COMMAND, &state_body(A3062_STATE)));
+        assert!(
+            matches!(write, Effect::Request { command: LDAC_COMMAND, ref body, .. }
+                if body.as_slice() == [u8::from(requested)]),
+            "the LDAC write body must carry the requested flag"
+        );
+        machine.input(now, sent());
+        // Sending the LDAC write immediately requests the dedicated flag read;
+        // sending that request arms its reply deadline.
+        machine.input(now, sent());
+        let targeted = machine.input(now, inbound(LDAC_STATE_COMMAND, &[u8::from(requested)]));
+        assert!(
+            matches!(targeted, Effect::Request { command: STATE_COMMAND, body, .. } if body.is_empty()),
+            "a matching dedicated flag request must be followed by a snapshot read"
+        );
+        machine.input(now, sent());
+        id
+    }
+
+    #[test]
+    fn a3062_ldac_snapshot_must_agree_with_the_confirmed_flag() {
+        let mut machine = ready_a3062(ReconnectPolicy::External);
+        // The captured state reports LDAC disabled and the request enables it,
+        // but the first snapshot contradicts the `01 7F` confirmation.
+        let id = ldac_write_awaiting_snapshot(&mut machine, true);
+        let waiting = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &a3062_state_with_ldac(false)),
+        );
+        assert!(
+            matches!(waiting, Effect::Receive(Some(at)) if at == READ_BACK_INTERVAL),
+            "a contradicting snapshot must not complete the LDAC write"
+        );
+
+        let retry = machine.input(READ_BACK_INTERVAL, Input::TimerElapsed);
+        assert!(
+            matches!(retry, Effect::Request { command: STATE_COMMAND, body, .. } if body.is_empty())
+        );
+        machine.input(READ_BACK_INTERVAL, Input::RequestSent { receive_cutoff: 0 });
+        let completed = machine.input(
+            READ_BACK_INTERVAL,
+            inbound(STATE_COMMAND, &a3062_state_with_ldac(true)),
+        );
+        assert!(matches!(
+            completed,
+            Effect::Complete(completed, Ok(CommandOutcome::Applied(state)))
+                if completed == id && state.settings.ldac == Some(true)
+        ));
+    }
+
+    #[test]
+    fn a3062_ldac_snapshot_that_never_agrees_is_unconfirmed() {
+        let mut machine = ready_a3062(ReconnectPolicy::External);
+        let id = ldac_write_awaiting_snapshot(&mut machine, true);
+        let waiting = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &a3062_state_with_ldac(false)),
+        );
+        assert!(matches!(waiting, Effect::Receive(Some(at)) if at == READ_BACK_INTERVAL));
+
+        let contradictory = a3062_state_with_ldac(false);
+        let mut now = READ_BACK_INTERVAL;
+        loop {
+            match machine.input(now, Input::TimerElapsed) {
+                Effect::Request {
+                    command: STATE_COMMAND,
+                    body,
+                    ..
+                } if body.is_empty() => {
+                    machine.input(now, Input::RequestSent { receive_cutoff: 0 });
+                    match machine.input(now, inbound(STATE_COMMAND, &contradictory)) {
+                        Effect::Receive(Some(at)) => now = at,
+                        _ => panic!("unexpected effect after a snapshot"),
+                    }
+                }
+                Effect::Receive(Some(at)) => now = at,
+                Effect::Complete(completed, Err(error)) => {
+                    assert_eq!(completed, id);
+                    assert_eq!(
+                        error,
+                        CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))
+                    );
+                    break;
+                }
+                _ => panic!("unexpected effect while waiting for the LDAC deadline"),
+            }
+        }
+
+        // The published snapshot is the device's actual value, not the request.
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(state) if state.settings.ldac == Some(false)
+        ));
     }
 
     /// One band byte in the measured A3062 wire scale.

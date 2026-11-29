@@ -16,9 +16,9 @@ mod tests {
 
     use bytes::Bytes;
     use openscl4_models::{
-        AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, ButtonAction, IDENTITY_COMMAND,
-        LimitHighVolume, ModelDriver, PEERS_COMMAND, PeerDevice, STATE_COMMAND,
-        VolumeLimitRefreshRate,
+        A3062_BUTTON_CONFIGURATION, A3062_LDAC, AmbientSoundModeCycle, AutoPowerOff,
+        AutoPowerOffSetting, ButtonAction, ButtonConfiguration, IDENTITY_COMMAND, LimitHighVolume,
+        ModelDriver, PEERS_COMMAND, PeerDevice, STATE_COMMAND, VolumeLimitRefreshRate,
     };
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
@@ -64,6 +64,15 @@ mod tests {
         frame.body
     }
 
+    /// The measured state with the double-press action byte replaced at its
+    /// documented offset. `0x0F` is the explicit disabled marker; any other
+    /// unrecognized byte is not a confirmed configuration.
+    fn state_with_button_action(action: u8) -> Vec<u8> {
+        let mut body = frame_body(STATE_FRAME).to_vec();
+        body[A3062_BUTTON_CONFIGURATION] = action;
+        body
+    }
+
     fn start(exchanges: VecDeque<Exchange>) -> SessionHandle {
         SessionRunner::start(
             Replay(exchanges),
@@ -92,7 +101,11 @@ mod tests {
 
     impl ReplayPlan {
         fn new() -> Self {
-            let body = frame_body(STATE_FRAME).to_vec();
+            Self::with_body(frame_body(STATE_FRAME).to_vec())
+        }
+
+        /// A replay whose initial state carries the given measured body.
+        fn with_body(body: Vec<u8>) -> Self {
             let exchanges = VecDeque::from([
                 (request(IDENTITY_COMMAND, &[]), None),
                 (
@@ -183,6 +196,129 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn does_not_confirm_disabling_the_button_from_an_unknown_read_back() {
+        let mut plan = ReplayPlan::with_body(state_with_button_action(7));
+        plan.exchanges.push_back(plan.state());
+        plan.exchanges.push_back((
+            request(BUTTON_CONFIGURATION_COMMAND, &[0, 0, 0x0f]),
+            Some(reply(BUTTON_CONFIGURATION_COMMAND, &[])),
+        ));
+        // The unknown action byte never confirms the disable. The session keeps
+        // reading back until its deadline, so replay the same fixed snapshot.
+        let unknown = state_with_button_action(0xfe);
+        for _ in 0..15 {
+            plan.exchanges.push_back((
+                request(STATE_COMMAND, &[]),
+                Some(reply(STATE_COMMAND, &unknown)),
+            ));
+        }
+
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let completion = handle
+            .dispatch(SessionCommand::SetButtonDoublePress(None))
+            .expect("queue the button disable")
+            .wait()
+            .await;
+        assert_eq!(
+            completion,
+            Err(CommandError::ButtonConfigurationMismatch {
+                requested: None,
+                observed: None,
+            })
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn disables_and_re_enables_the_button_from_the_explicit_markers() {
+        let mut plan = ReplayPlan::with_body(state_with_button_action(7));
+        plan.acknowledged(BUTTON_CONFIGURATION_COMMAND, &[0, 0, 0x0f], |body| {
+            body[A3062_BUTTON_CONFIGURATION] = 0x0f;
+        });
+        plan.acknowledged(BUTTON_CONFIGURATION_COMMAND, &[0, 0, 7], |body| {
+            body[A3062_BUTTON_CONFIGURATION] = 7;
+        });
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+
+        let disabled = apply(&handle, SessionCommand::SetButtonDoublePress(None)).await;
+        assert_eq!(
+            disabled.settings.button_double_press,
+            Some(ButtonConfiguration::Disabled)
+        );
+
+        // The explicit disabled marker is a confirmed setting, so the button
+        // can be configured again after it was disabled.
+        let enabled = apply(
+            &handle,
+            SessionCommand::SetButtonDoublePress(Some(ButtonAction::BassUp)),
+        )
+        .await;
+        assert_eq!(
+            enabled.settings.button_double_press,
+            Some(ButtonConfiguration::Action(ButtonAction::BassUp))
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_button_write_when_the_current_action_is_unknown() {
+        let mut plan = ReplayPlan::with_body(state_with_button_action(0xfe));
+        // The fresh state read before the write is the only exchange: an
+        // unknown current configuration is rejected before transmission.
+        plan.exchanges.push_back(plan.state());
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+
+        let rejected = handle
+            .dispatch(SessionCommand::SetButtonDoublePress(None))
+            .expect("queue the button disable")
+            .wait()
+            .await;
+        assert_eq!(
+            rejected,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::InvalidButtonConfigurationWrite
+            ))
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_ldac_after_a_contradicting_snapshot_is_reread() {
+        let mut plan = ReplayPlan::new();
+        plan.exchanges.push_back(plan.state());
+        plan.exchanges
+            .push_back((request(LDAC_COMMAND, &[1]), None));
+        plan.exchanges.push_back((
+            request(LDAC_STATE_COMMAND, &[]),
+            Some(reply(LDAC_STATE_COMMAND, &[1])),
+        ));
+        // The first snapshot after the dedicated `01 7F` confirmation still
+        // reports LDAC off, so it must not become an `Applied` snapshot.
+        let mut contradictory = plan.body.clone();
+        contradictory[A3062_LDAC] = 0;
+        plan.exchanges.push_back((
+            request(STATE_COMMAND, &[]),
+            Some(reply(STATE_COMMAND, &contradictory)),
+        ));
+        // A fresh read of the same offset reports the confirmed flag.
+        let mut confirmed = plan.body.clone();
+        confirmed[A3062_LDAC] = 1;
+        plan.exchanges.push_back((
+            request(STATE_COMMAND, &[]),
+            Some(reply(STATE_COMMAND, &confirmed)),
+        ));
+
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let state = apply(&handle, SessionCommand::SetLdac(true)).await;
+        assert_eq!(state.settings.ldac, Some(true));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn confirms_every_legacy_a3062_setting_from_capture_derived_read_back() {
         let mut plan = ReplayPlan::new();
         plan.acknowledged(BUTTON_CONFIGURATION_COMMAND, &[0, 0, 7], |body| {
@@ -218,7 +354,7 @@ mod tests {
         .await;
         assert_eq!(
             state.settings.button_double_press,
-            Some(ButtonAction::BassUp)
+            Some(ButtonConfiguration::Action(ButtonAction::BassUp))
         );
 
         let state = apply(
