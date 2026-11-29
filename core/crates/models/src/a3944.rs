@@ -1,6 +1,7 @@
 use crate::{
-    BatteryLevels, DeviceState, EQUALIZER_BANDS, EqualizerSetting, FirmwareVersion, ModelDriver,
-    ModelError, RedactedSerial, battery_percent, drc,
+    BatteryLevels, Button, ButtonConfiguration, ButtonStatus, DeviceState, EQUALIZER_BANDS,
+    EqualizerSetting, FirmwareVersion, ModelDriver, ModelError, RedactedSerial, battery_percent,
+    drc,
 };
 
 /// Body bytes the A3944 state parser documents; it consumes this prefix.
@@ -16,6 +17,25 @@ pub const STATE_LENGTH: usize = 88;
 pub const A3944_EQUALIZER_PRESET: std::ops::Range<usize> = 32..34;
 /// Body offsets of the ten equalizer band gains in the measured layout.
 pub const A3944_EQUALIZER_BANDS: std::ops::Range<usize> = 34..44;
+/// Body offsets of the six button entries in the measured layout.
+pub const A3944_BUTTONS: std::ops::Range<usize> = 55..67;
+/// Number of button entries in the measured layout.
+pub const A3944_BUTTON_COUNT: usize = 6;
+/// Body offset of the touch-tone flag in the measured layout.
+pub const A3944_TOUCH_TONE: usize = 72;
+
+/// Parse order of the button entries in the measured state.
+const BUTTON_ORDER: [Button; A3944_BUTTON_COUNT] = [
+    Button::LeftSinglePress,
+    Button::RightSinglePress,
+    Button::LeftDoublePress,
+    Button::RightDoublePress,
+    Button::LeftLongPress,
+    Button::RightLongPress,
+];
+const BUTTON_ENTRY_LENGTH: usize = 2;
+/// Body offset of the TWS-connected flag shared by the family's state layout.
+const TWS_CONNECTED: usize = 1;
 
 const SERIAL: std::ops::Range<usize> = 16..32;
 const FIRMWARE_LEFT: std::ops::Range<usize> = 6..11;
@@ -57,12 +77,41 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         sound_mode: None,
         sound_mode_controls: None,
         equalizer: equalizer_setting(body),
+        equalizer_left: equalizer_setting(body),
+        equalizer_right: None,
+        tws_connected: Some(body[TWS_CONNECTED] == 1),
+        buttons: buttons(body),
+        touch_tone: touch_tone(body),
         gaming_mode: None,
         auto_power_off: None,
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE_LEFT])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?,
     })
+}
+
+/// Reads the six button entries in their measured parse order.
+fn buttons(body: &[u8]) -> Option<ButtonConfiguration> {
+    let entries: [u8; A3944_BUTTON_COUNT * BUTTON_ENTRY_LENGTH] =
+        body.get(A3944_BUTTONS)?.try_into().ok()?;
+    let mut configuration = ButtonConfiguration::new();
+    for (index, button) in BUTTON_ORDER.iter().enumerate() {
+        let enabled = entries[index * BUTTON_ENTRY_LENGTH] == 1;
+        configuration.set(
+            *button,
+            ButtonStatus::tws_low_bits(Some(enabled), entries[index * BUTTON_ENTRY_LENGTH + 1]),
+        );
+    }
+    Some(configuration)
+}
+
+/// Reads the touch-tone flag; an unrecognized byte is not a confirmed value.
+fn touch_tone(body: &[u8]) -> Option<bool> {
+    match body.get(A3944_TOUCH_TONE)? {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
 }
 
 /// Reads the single-channel curve. A band block that starts with the absent

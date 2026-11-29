@@ -1650,7 +1650,9 @@
             "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
             "result": "confirmedReadBack",
             "missing": "Only the derived legacy state and the legacy write body are replayed; no physical A3944 capture exists.",
-            "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3944_acoustic_curve_from_a_preset_reply"
+            "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3944_acoustic_curve_from_a_preset_reply",
+            "availability": "Refused while the TWS status at body offset 1 reports one earbud, following the legacy *_tws registration or the shared client rule.",
+            "availabilitySource": "lib/src/client/availability.rs"
         },
         {
             "models": [
@@ -1664,7 +1666,9 @@
             "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
             "result": "confirmedReadBack",
             "missing": "The two channel curves are confirmed from a derived legacy state; no physical A3945 capture exists.",
-            "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3945_two_channel_curve_from_preset_replies"
+            "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3945_two_channel_curve_from_preset_replies",
+            "availability": "Refused while the TWS status at body offset 1 reports one earbud, following the legacy *_tws registration or the shared client rule.",
+            "availabilitySource": "lib/src/client/availability.rs"
         },
         {
             "models": [
@@ -1693,7 +1697,9 @@
             "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
             "result": "confirmedReadBack",
             "missing": "The DRC write body is derived from the shared legacy builder; no legacy or physical A3948 equalizer example is recorded.",
-            "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3948_drc_curve_from_preset_replies"
+            "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3948_drc_curve_from_preset_replies",
+            "availability": "Refused while the TWS status at body offset 1 reports one earbud, following the legacy *_tws registration or the shared client rule.",
+            "availabilitySource": "lib/src/client/availability.rs"
         },
         {
             "models": [
@@ -1706,7 +1712,9 @@
             "evidence": "legacyFixture",
             "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
             "result": "confirmedReadBack",
-            "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3959_drc_curve_from_preset_replies"
+            "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3959_drc_curve_from_preset_replies",
+            "availability": "Refused while the TWS status at body offset 1 reports one earbud, following the legacy *_tws registration or the shared client rule.",
+            "availabilitySource": "lib/src/client/availability.rs"
         },
         {
             "models": [
@@ -1754,6 +1762,116 @@
             "result": "confirmedReadBack",
             "missing": "The captured 01.59 and 01.64 states bracket the boundary; no physical P30i write run is recorded.",
             "test": "core/crates/session/tests/a3944_family.rs::a3959_gaming_mode_follows_the_firmware_boundary"
+        },
+        {
+            "models": [
+                "A3944"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3944/packets/inbound/state_update.rs::A3944StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "command": "0481",
+            "evidence": "legacyFixture",
+            "reference": "lib/src/devices/soundcore/a3948.rs",
+            "result": "confirmedReadBack",
+            "missing": "The A3944 registration shares the A3948 button settings and state order, so the fixed outgoing body comes from the A3948 legacy test; no A3944-specific legacy write test is recorded.",
+            "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3944_button_action"
+        },
+        {
+            "models": [
+                "A3945"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3945/packets/state_update_packet.rs::A3945StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "command": "0481",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The A3945 registration is the enabled-flag variant: an action change can need a second `04 83` frame that the one-write session contract cannot confirm, and no A3945 legacy write test is recorded."
+        },
+        {
+            "models": [
+                "A3948"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3948/packets/inbound/state_update.rs::A3948StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "command": "0481",
+            "evidence": "legacyFixture",
+            "reference": "lib/src/devices/soundcore/a3948.rs",
+            "result": "confirmedReadBack",
+            "missing": "The legacy A3948 test records the outgoing bodies; the read-back patches the fixed state at the documented button offsets. Enabling a button whose flag is clear would need a second `04 83` frame and stays rejected.",
+            "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3948_button_and_touch_tone_writes"
+        },
+        {
+            "models": [
+                "A3959"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3959/packets/inbound/state_update.rs::A3959StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "command": "0481",
+            "evidence": "legacyFixture",
+            "reference": "lib/src/devices/soundcore/a3959.rs",
+            "result": "confirmedReadBack",
+            "missing": "The legacy A3959 test records the action and disabled action bodies; the eight one-byte entries come from the measured state layout.",
+            "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3959_button_action_and_disabled_values"
+        },
+        {
+            "models": [
+                "A3944"
+            ],
+            "operation": "touch_tone",
+            "inbound": "lib/src/devices/soundcore/a3944/packets/inbound/state_update.rs::A3944StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/write.rs",
+            "command": "0183",
+            "evidence": "legacyFixture",
+            "reference": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "result": "confirmedReadBack",
+            "missing": "The shared legacy flag module carries the one-byte body and each parser documents the state byte; no physical capture of this model exists.",
+            "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
+        },
+        {
+            "models": [
+                "A3945"
+            ],
+            "operation": "touch_tone",
+            "inbound": "lib/src/devices/soundcore/a3945/packets/state_update_packet.rs::A3945StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/write.rs",
+            "command": "0183",
+            "evidence": "legacyFixture",
+            "reference": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "result": "confirmedReadBack",
+            "missing": "The shared legacy flag module carries the one-byte body and each parser documents the state byte; no physical capture of this model exists.",
+            "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
+        },
+        {
+            "models": [
+                "A3948"
+            ],
+            "operation": "touch_tone",
+            "inbound": "lib/src/devices/soundcore/a3948/packets/inbound/state_update.rs::A3948StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/write.rs",
+            "command": "0183",
+            "evidence": "legacyFixture",
+            "reference": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "result": "confirmedReadBack",
+            "missing": "The shared legacy flag module carries the one-byte body and each parser documents the state byte; no physical capture of this model exists.",
+            "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
+        },
+        {
+            "models": [
+                "A3959"
+            ],
+            "operation": "touch_tone",
+            "inbound": "lib/src/devices/soundcore/a3959/packets/inbound/state_update.rs::A3959StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/write.rs",
+            "command": "0183",
+            "evidence": "legacyFixture",
+            "reference": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "result": "confirmedReadBack",
+            "missing": "The shared legacy flag module carries the one-byte body and each parser documents the state byte; no physical capture of this model exists.",
+            "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
         }
     ],
     "models": [
@@ -3193,7 +3311,8 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs",
                     "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3944_acoustic_curve_from_a_preset_reply"
+                    "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3944_acoustic_curve_from_a_preset_reply",
+                    "availability": "Refused while the TWS status at body offset 1 reports one earbud, following the legacy *_tws registration or the shared client rule."
                 },
                 {
                     "operation": "writeGamingMode",
@@ -3202,6 +3321,22 @@
                     "inbound": "core/data/a3959-gaming-unavailable-state.bin",
                     "result": "rejectedBeforeTransmission",
                     "test": "core/crates/session/tests/a3944_family.rs::a3944_rejects_gaming_and_ambient_writes_before_transmission"
+                },
+                {
+                    "operation": "writeButton",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/data/a3944-pilot-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3944_button_action"
+                },
+                {
+                    "operation": "writeTouchTone",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/write.rs",
+                    "inbound": "core/data/a3944-pilot-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
                 }
             ]
         },
@@ -3283,7 +3418,8 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
                     "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3945_two_channel_curve_from_preset_replies"
+                    "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3945_two_channel_curve_from_preset_replies",
+                    "availability": "Refused while the TWS status at body offset 1 reports one earbud, following the legacy *_tws registration or the shared client rule."
                 },
                 {
                     "operation": "writeGamingMode",
@@ -3292,6 +3428,14 @@
                     "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3945_gaming_mode_cycle_from_preset_replies"
+                },
+                {
+                    "operation": "writeTouchTone",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/write.rs",
+                    "inbound": "core/data/a3945-pilot-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
                 }
             ]
         },
@@ -3450,7 +3594,24 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs",
                     "inbound": "core/crates/session/tests/a3944_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3948_drc_curve_from_preset_replies"
+                    "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3948_drc_curve_from_preset_replies",
+                    "availability": "Refused while the TWS status at body offset 1 reports one earbud, following the legacy *_tws registration or the shared client rule."
+                },
+                {
+                    "operation": "writeButton",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/data/a3948-pilot-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3948_button_and_touch_tone_writes"
+                },
+                {
+                    "operation": "writeTouchTone",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/write.rs",
+                    "inbound": "core/data/a3948-pilot-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
                 }
             ]
         },
@@ -4176,7 +4337,8 @@
                     "outbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
                     "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3959_drc_curve_from_preset_replies"
+                    "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3959_drc_curve_from_preset_replies",
+                    "availability": "Refused while the TWS status at body offset 1 reports one earbud, following the legacy *_tws registration or the shared client rule."
                 },
                 {
                     "operation": "writeGamingMode",
@@ -4194,6 +4356,22 @@
                     "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3959_auto_power_off_values_from_preset_replies"
+                },
+                {
+                    "operation": "writeButton",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/data/a3959-pilot-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3959_button_action_and_disabled_values"
+                },
+                {
+                    "operation": "writeTouchTone",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/write.rs",
+                    "inbound": "core/data/a3959-pilot-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
                 }
             ]
         },

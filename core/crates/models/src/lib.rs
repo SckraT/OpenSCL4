@@ -19,16 +19,19 @@ pub use a3028::{
     A3028_SOUND_MODE_FIELDS, AUTO_POWER_OFF_DURATION_COUNT,
 };
 pub use a3062::{A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS};
-pub use a3944::{A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET};
-pub use a3945::{
-    A3945_EQUALIZER_LEFT_BANDS, A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS,
-    A3945_GAMING_MODE,
+pub use a3944::{
+    A3944_BUTTON_COUNT, A3944_BUTTONS, A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET,
+    A3944_TOUCH_TONE,
 };
-pub use a3948::{A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET};
+pub use a3945::{
+    A3945_BUTTONS, A3945_EQUALIZER_LEFT_BANDS, A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS,
+    A3945_GAMING_MODE, A3945_TOUCH_TONE,
+};
+pub use a3948::{A3948_BUTTONS, A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3948_TOUCH_TONE};
 pub use a3949::A3949_GAMING_MODE;
 pub use a3959::{
-    A3959_AUTO_POWER_OFF, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET, A3959_GAMING_MODE,
-    A3959_SOUND_MODE_FIELDS,
+    A3959_AUTO_POWER_OFF, A3959_BUTTONS, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET,
+    A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3959_TOUCH_TONE,
 };
 
 /// Probe for the firmware versions and the device identifier.
@@ -48,6 +51,15 @@ pub const GAMING_MODE_COMMAND: [u8; 2] = [0x01, 0x87];
 
 /// Write the auto power off value of a model that reports its extra fields.
 pub const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
+
+/// Write the touch-tone flag of the family's shared layout.
+pub const TOUCH_TONE_COMMAND: [u8; 2] = [0x01, 0x83];
+
+/// Write one button action byte of the family's shared layout.
+pub const BUTTON_COMMAND: [u8; 2] = [0x04, 0x81];
+
+/// Action byte of a disabled button in the TWS low-bits encoding.
+pub const DISABLED_ACTION: u8 = 0x0F;
 
 const A3954_STATE_LENGTH: usize = 165;
 const A3954_CASE_BATTERY: usize = 37;
@@ -102,6 +114,10 @@ impl ModelDriver {
             ),
             gaming_mode_write: matches!(self, Self::A3945 | Self::A3949 | Self::A3959),
             auto_power_off_write: matches!(self, Self::A3028 | Self::A3029 | Self::A3959),
+            touch_tone_write: matches!(self, Self::A3944 | Self::A3945 | Self::A3948 | Self::A3959),
+            // The A3945 legacy registration is the enabled-flag variant that can
+            // need a second `04 83` frame; its button write stays blocked.
+            button_configuration_write: matches!(self, Self::A3944 | Self::A3948 | Self::A3959),
         }
     }
 
@@ -164,6 +180,74 @@ impl ModelDriver {
             && setting.volume_adjustments[self.equalizer_bands()..]
                 .iter()
                 .all(|gain| *gain == 0)
+    }
+
+    /// The equalizer channels a fresh read-back must report after writing `setting`.
+    ///
+    /// The A3945 register writes the curve into two channels and its state
+    /// reports both separately. The A3944, A3948 and A3959 layouts report one
+    /// curve that the driver writes once. Every other driver confirms through
+    /// the single decoded curve.
+    pub fn equalizer_expected_state(self, setting: EqualizerSetting) -> StereoEqualizer {
+        match self {
+            Self::A3945 => StereoEqualizer {
+                left: Some(setting),
+                right: Some(setting),
+            },
+            Self::A3944 | Self::A3948 | Self::A3959 => StereoEqualizer {
+                left: Some(setting),
+                right: None,
+            },
+            _ => StereoEqualizer {
+                left: None,
+                right: None,
+            },
+        }
+    }
+
+    /// Whether the model's state reports the button, so a write can be confirmed.
+    pub const fn button_supported(self, button: Button) -> bool {
+        match self {
+            Self::A3944 | Self::A3945 | Self::A3948 => matches!(
+                button,
+                Button::LeftSinglePress
+                    | Button::RightSinglePress
+                    | Button::LeftDoublePress
+                    | Button::RightDoublePress
+                    | Button::LeftLongPress
+                    | Button::RightLongPress
+            ),
+            Self::A3959 => true,
+            _ => false,
+        }
+    }
+
+    /// The wire button id of this press kind for a model that writes buttons.
+    pub const fn button_wire_id(self, button: Button) -> Option<u8> {
+        if !self.button_supported(button) {
+            return None;
+        }
+        match button {
+            Button::LeftDoublePress | Button::RightDoublePress => Some(0),
+            Button::LeftLongPress | Button::RightLongPress => Some(1),
+            Button::LeftSinglePress | Button::RightSinglePress => Some(2),
+            Button::LeftTriplePress | Button::RightTriplePress => Some(5),
+        }
+    }
+
+    /// The action ids the model's legacy registration offers for this button.
+    ///
+    /// The A3944 and A3948 register `COMMON_ACTIONS_WITHOUT_SOUND_MODES`; the
+    /// A3959 registers `COMMON_ACTIONS`, which also offers the ambient mode.
+    pub fn button_actions(self, button: Button) -> Option<&'static [u8]> {
+        if !self.button_supported(button) {
+            return None;
+        }
+        match self {
+            Self::A3959 => Some(&[0, 1, 2, 3, 4, 5, 6]),
+            Self::A3944 | Self::A3948 => Some(&[0, 1, 2, 3, 5, 6]),
+            _ => None,
+        }
     }
 
     /// Decodes the state response for the selected model.
@@ -236,6 +320,11 @@ impl ModelDriver {
             })),
             firmware_device: None,
             equalizer: None,
+            equalizer_left: None,
+            equalizer_right: None,
+            tws_connected: None,
+            buttons: None,
+            touch_tone: None,
             gaming_mode: None,
             auto_power_off: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
@@ -282,6 +371,10 @@ pub struct Capabilities {
     pub gaming_mode_write: bool,
     /// The session can confirm writes of the auto power off value.
     pub auto_power_off_write: bool,
+    /// The session can confirm writes of the touch-tone flag.
+    pub touch_tone_write: bool,
+    /// The session can confirm writes of one button's action.
+    pub button_configuration_write: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -310,7 +403,24 @@ pub struct DeviceState {
     pub sound_mode: Option<SoundMode>,
     sound_mode_controls: Option<SoundModeControls>,
     /// The reported equalizer curve, if the model's state response carries one.
+    ///
+    /// This is the first confirmed channel, kept as the single public curve for
+    /// clients. A write is confirmed against [`Self::equalizer_left`] and
+    /// [`Self::equalizer_right`].
     pub equalizer: Option<EqualizerSetting>,
+    /// The first equalizer channel, when the driver reports its channels.
+    pub equalizer_left: Option<EqualizerSetting>,
+    /// The second equalizer channel, when the driver reports it separately.
+    pub equalizer_right: Option<EqualizerSetting>,
+    /// Whether the earbuds report that they are connected to each other.
+    ///
+    /// `None` when the model does not report a TWS status. The shared client
+    /// availability rules hide the equalizer while this is `Some(false)`.
+    pub tws_connected: Option<bool>,
+    /// The reported button entries, when the model's state carries them.
+    pub buttons: Option<ButtonConfiguration>,
+    /// Whether the touch-tone flag is on, when the model reports it.
+    pub touch_tone: Option<bool>,
     /// Whether gaming mode is on, when the device reports a recognized flag.
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
@@ -375,6 +485,111 @@ impl DeviceState {
     pub fn gaming_mode_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
         if !self.model.capabilities().gaming_mode_write || self.gaming_mode.is_none() {
             return Err(ModelError::InvalidGamingModeWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Whether a fresh read-back can confirm an equalizer write.
+    ///
+    /// The shared client availability rules hide the equalizer while only one
+    /// earbud is connected, so the session refuses the write rather than sending
+    /// a curve the device ignores. A model that does not report its TWS status is
+    /// always available.
+    pub fn equalizer_write_available(self) -> bool {
+        self.model.capabilities().equalizer_write && self.tws_connected != Some(false)
+    }
+
+    /// Whether the state reports every equalizer channel a write expects.
+    ///
+    /// A stereo write cannot be confirmed by a state that omits one of the
+    /// channels it changes.
+    pub fn reports_equalizer_channels(self, expected: StereoEqualizer) -> bool {
+        expected.left.is_none_or(|_| self.equalizer_left.is_some())
+            && expected
+                .right
+                .is_none_or(|_| self.equalizer_right.is_some())
+    }
+
+    /// Builds one-button write for a model whose registration uses the disabled
+    /// action byte, once the state can confirm it.
+    ///
+    /// The legacy state modifier updates the half of the action byte that the
+    /// current TWS status selects and keeps the other half. A button whose
+    /// enabled flag would also change needs a second `04 83` frame, which the
+    /// one-write session contract cannot confirm; that case stays typed.
+    pub fn button_write(
+        self,
+        button: Button,
+        action: Option<u8>,
+    ) -> Result<ButtonWrite, ModelError> {
+        if !self.model.capabilities().button_configuration_write {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        let tws_connected = self.tws_connected.ok_or(ModelError::InvalidButtonWrite)?;
+        let Some(actions) = self.model.button_actions(button) else {
+            return Err(ModelError::InvalidButtonWrite);
+        };
+        if action.is_some_and(|action| !actions.contains(&action)) {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        let status = self
+            .buttons
+            .and_then(|buttons| buttons.status(button))
+            .ok_or(ModelError::InvalidButtonWrite)?;
+        if status.enabled == Some(false) {
+            // Enabling the button additionally changes its enabled flag, which
+            // needs a second `04 83` frame.
+            return Err(ModelError::ButtonUnavailable);
+        }
+        let requested = action.unwrap_or(DISABLED_ACTION);
+        let (connected_action, disconnected_action) = if tws_connected {
+            (requested, status.disconnected_action)
+        } else {
+            (status.connected_action, requested)
+        };
+        let wire_id = self
+            .model
+            .button_wire_id(button)
+            .ok_or(ModelError::InvalidButtonWrite)?;
+        Ok(ButtonWrite {
+            body: vec![
+                button.side(),
+                wire_id,
+                (disconnected_action << 4) | connected_action,
+            ],
+            expected: ButtonExpectation {
+                button,
+                action: Some(requested),
+            },
+        })
+    }
+
+    /// Whether a fresh state reports the button's expected action.
+    ///
+    /// A state that does not report its TWS status cannot select the action half
+    /// the write changed.
+    pub fn button_write_matches(self, expected: ButtonExpectation) -> bool {
+        let Some(tws_connected) = self.tws_connected else {
+            return false;
+        };
+        let Some(status) = self
+            .buttons
+            .and_then(|buttons| buttons.status(expected.button))
+        else {
+            return false;
+        };
+        let observed = if tws_connected {
+            status.connected_action
+        } else {
+            status.disconnected_action
+        };
+        expected.action.is_none_or(|action| observed == action)
+    }
+
+    /// Builds a touch-tone write for a device that reports the measured flag.
+    pub fn touch_tone_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().touch_tone_write || self.touch_tone.is_none() {
+            return Err(ModelError::InvalidTouchToneWrite);
         }
         Ok([u8::from(enabled)])
     }
@@ -605,6 +820,159 @@ impl EqualizerSetting {
     }
 }
 
+/// The equalizer channels a write is confirmed against.
+///
+/// A driver that reports its channels separately requires every channel to match
+/// the requested curve; a driver with one reported curve leaves the second
+/// channel `None` and confirms through [`DeviceState::equalizer`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StereoEqualizer {
+    /// The curve the first equalizer channel must report, when it is confirmed.
+    pub left: Option<EqualizerSetting>,
+    /// The curve the second equalizer channel must report, when it is confirmed.
+    pub right: Option<EqualizerSetting>,
+}
+
+/// One physical button whose action can be reassigned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    /// Left single press.
+    LeftSinglePress,
+    /// Right single press.
+    RightSinglePress,
+    /// Left double press.
+    LeftDoublePress,
+    /// Right double press.
+    RightDoublePress,
+    /// Left triple press.
+    LeftTriplePress,
+    /// Right triple press.
+    RightTriplePress,
+    /// Left long press.
+    LeftLongPress,
+    /// Right long press.
+    RightLongPress,
+}
+
+impl Button {
+    /// Position of this button in the canonical state order.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::LeftSinglePress => 0,
+            Self::RightSinglePress => 1,
+            Self::LeftDoublePress => 2,
+            Self::RightDoublePress => 3,
+            Self::LeftTriplePress => 4,
+            Self::RightTriplePress => 5,
+            Self::LeftLongPress => 6,
+            Self::RightLongPress => 7,
+        }
+    }
+
+    /// The wire side byte: left is zero and right is one.
+    pub const fn side(self) -> u8 {
+        match self {
+            Self::LeftSinglePress
+            | Self::LeftDoublePress
+            | Self::LeftTriplePress
+            | Self::LeftLongPress => 0,
+            Self::RightSinglePress
+            | Self::RightDoublePress
+            | Self::RightTriplePress
+            | Self::RightLongPress => 1,
+        }
+    }
+
+    /// The stable CLI identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::LeftSinglePress => "LeftSinglePress",
+            Self::RightSinglePress => "RightSinglePress",
+            Self::LeftDoublePress => "LeftDoublePress",
+            Self::RightDoublePress => "RightDoublePress",
+            Self::LeftTriplePress => "LeftTriplePress",
+            Self::RightTriplePress => "RightTriplePress",
+            Self::LeftLongPress => "LeftLongPress",
+            Self::RightLongPress => "RightLongPress",
+        }
+    }
+}
+
+/// One button entry reported by a model's state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonStatus {
+    /// The reported enabled flag, when the layout carries one.
+    pub enabled: Option<bool>,
+    /// The action id used while both earbuds are connected.
+    pub connected_action: u8,
+    /// The action id used while the earbuds are not connected together.
+    pub disconnected_action: u8,
+}
+
+impl ButtonStatus {
+    /// Splits a TWS low-bits action byte into its two halves.
+    pub(crate) const fn tws_low_bits(enabled: Option<bool>, byte: u8) -> Self {
+        Self {
+            enabled,
+            connected_action: byte & 0x0F,
+            disconnected_action: byte >> 4,
+        }
+    }
+}
+
+/// The button entries a model's state reports, in canonical [`Button`] order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonConfiguration {
+    statuses: [Option<ButtonStatus>; 8],
+}
+
+impl ButtonConfiguration {
+    /// An empty configuration; a model's decoder fills the entries it reports.
+    pub(crate) fn new() -> Self {
+        Self {
+            statuses: [None; 8],
+        }
+    }
+
+    /// Records one reported button entry.
+    pub(crate) fn set(&mut self, button: Button, status: ButtonStatus) {
+        self.statuses[button.index()] = Some(status);
+    }
+
+    /// The reported status of one button.
+    pub const fn status(self, button: Button) -> Option<ButtonStatus> {
+        self.statuses[button.index()]
+    }
+}
+
+/// The value a fresh read-back must report for a button write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonExpectation {
+    /// The button the write changed.
+    pub button: Button,
+    /// The expected action id in the TWS half selected at write time.
+    pub action: Option<u8>,
+}
+
+/// A resolved button write: its wire body and the value that confirms it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ButtonWrite {
+    body: Vec<u8>,
+    expected: ButtonExpectation,
+}
+
+impl ButtonWrite {
+    /// The `04 81` body.
+    pub fn body(&self) -> &[u8] {
+        &self.body
+    }
+
+    /// The value a fresh state response must report for this write.
+    pub const fn expected(&self) -> ButtonExpectation {
+        self.expected
+    }
+}
+
 /// Auto power off value reported by the optional extra fields of the A3028 family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AutoPowerOff {
@@ -705,6 +1073,20 @@ pub enum ModelError {
     /// The selected curve does not match the measured equalizer write format.
     #[error("unsupported device equalizer write")]
     InvalidEqualizerWrite,
+    /// The confirmed state cannot confirm an equalizer write: one earbud is
+    /// missing, or a channel the write changes is not reported.
+    #[error("device equalizer state is unavailable for a write")]
+    EqualizerUnavailable,
+    /// The device does not report a writable touch-tone flag.
+    #[error("unsupported device touch tone write")]
+    InvalidTouchToneWrite,
+    /// The selected button or action does not match the measured write format.
+    #[error("unsupported device button write")]
+    InvalidButtonWrite,
+    /// The button's confirmed state needs a second frame the one-write session
+    /// contract cannot confirm.
+    #[error("device button state is unavailable for a one-write change")]
+    ButtonUnavailable,
     /// The device does not report a writable gaming-mode flag.
     #[error("unsupported device gaming mode write")]
     InvalidGamingModeWrite,

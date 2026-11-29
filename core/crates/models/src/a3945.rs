@@ -1,6 +1,6 @@
 use crate::{
-    BatteryLevels, DeviceState, EQUALIZER_BANDS, EqualizerSetting, FirmwareVersion, ModelDriver,
-    ModelError, RedactedSerial, battery_percent,
+    BatteryLevels, Button, ButtonConfiguration, ButtonStatus, DeviceState, EQUALIZER_BANDS,
+    EqualizerSetting, FirmwareVersion, ModelDriver, ModelError, RedactedSerial, battery_percent,
 };
 
 /// Body bytes documented by the A3945 state parser.
@@ -11,6 +11,24 @@ pub const A3945_EQUALIZER_PRESET: std::ops::Range<usize> = 32..34;
 pub const A3945_EQUALIZER_LEFT_BANDS: std::ops::Range<usize> = 34..44;
 /// Body offsets of the second equalizer channel in the measured layout.
 pub const A3945_EQUALIZER_RIGHT_BANDS: std::ops::Range<usize> = 44..54;
+/// Body offsets of the six button entries in the measured layout.
+pub const A3945_BUTTONS: std::ops::Range<usize> = 54..66;
+/// Body offset of the touch-tone flag in the measured layout.
+pub const A3945_TOUCH_TONE: usize = 66;
+
+/// Parse order of the button entries in the measured state.
+const BUTTON_ORDER: [Button; 6] = [
+    Button::LeftDoublePress,
+    Button::LeftLongPress,
+    Button::RightDoublePress,
+    Button::RightLongPress,
+    Button::LeftSinglePress,
+    Button::RightSinglePress,
+];
+/// Entry positions whose press kind uses a single action id instead of the
+/// TWS low-bits pair. The legacy registration lists the single presses last.
+const SINGLE_PRESS_ENTRIES: std::ops::Range<usize> = 4..6;
+const BUTTON_ENTRY_LENGTH: usize = 2;
 
 /// Body offset of the TWS-connected flag shared by the family's state layout.
 const TWS_CONNECTED: usize = 1;
@@ -49,6 +67,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     if !state_serial(body)?.identifies(ModelDriver::A3945) {
         return Err(ModelError::UnknownModel);
     }
+    let (equalizer_left, equalizer_right) = equalizer_settings(body);
     Ok(DeviceState {
         model: ModelDriver::A3945,
         battery: BatteryLevels {
@@ -59,7 +78,12 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         },
         sound_mode: None,
         sound_mode_controls: None,
-        equalizer: equalizer_setting(body),
+        equalizer: equalizer_left.or(equalizer_right),
+        equalizer_left,
+        equalizer_right,
+        tws_connected: Some(body[TWS_CONNECTED] == 1),
+        buttons: buttons(body),
+        touch_tone: touch_tone(body),
         gaming_mode: match body[A3945_GAMING_MODE] {
             0 => Some(false),
             1 => Some(true),
@@ -72,19 +96,69 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     })
 }
 
-/// Reads the shared two-channel curve. The new state carries one curve, so a
-/// state whose two channels carry different curves is reported as no curve.
-fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
-    let preset_id: [u8; 2] = body.get(A3945_EQUALIZER_PRESET)?.try_into().ok()?;
-    let left: [u8; EQUALIZER_BANDS] = body.get(A3945_EQUALIZER_LEFT_BANDS)?.try_into().ok()?;
-    let right: [u8; EQUALIZER_BANDS] = body.get(A3945_EQUALIZER_RIGHT_BANDS)?.try_into().ok()?;
-    if left[0] == u8::MAX || right[0] == u8::MAX || left != right {
+/// Reads the two channel curves the measured state carries separately.
+///
+/// A channel whose band block starts with the absent marker reports no curve.
+/// The public [`DeviceState::equalizer`] keeps the first confirmed channel.
+fn equalizer_settings(body: &[u8]) -> (Option<EqualizerSetting>, Option<EqualizerSetting>) {
+    let Some(preset_id) = body
+        .get(A3945_EQUALIZER_PRESET)
+        .and_then(|preset| preset.try_into().ok())
+    else {
+        return (None, None);
+    };
+    let preset_id = u16::from_le_bytes(preset_id);
+    let left = body
+        .get(A3945_EQUALIZER_LEFT_BANDS)
+        .and_then(|bands| equalizer_channel(preset_id, bands));
+    let right = body
+        .get(A3945_EQUALIZER_RIGHT_BANDS)
+        .and_then(|bands| equalizer_channel(preset_id, bands));
+    (left, right)
+}
+
+fn equalizer_channel(preset_id: u16, bands: &[u8]) -> Option<EqualizerSetting> {
+    let bands: [u8; EQUALIZER_BANDS] = bands.try_into().ok()?;
+    if bands[0] == u8::MAX {
         return None;
     }
     Some(EqualizerSetting {
-        preset_id: u16::from_le_bytes(preset_id),
-        volume_adjustments: left.map(EqualizerSetting::band_gain),
+        preset_id,
+        volume_adjustments: bands.map(EqualizerSetting::band_gain),
     })
+}
+
+/// Reads the six button entries in their measured parse order.
+///
+/// The double and long presses use the TWS low-bits action pair; the two single
+/// presses use one action id, matching the legacy registration.
+fn buttons(body: &[u8]) -> Option<ButtonConfiguration> {
+    let entries: [u8; 6 * BUTTON_ENTRY_LENGTH] = body.get(A3945_BUTTONS)?.try_into().ok()?;
+    let mut configuration = ButtonConfiguration::new();
+    for (index, button) in BUTTON_ORDER.iter().enumerate() {
+        let enabled = entries[index * BUTTON_ENTRY_LENGTH] == 1;
+        let action = entries[index * BUTTON_ENTRY_LENGTH + 1];
+        let status = if SINGLE_PRESS_ENTRIES.contains(&index) {
+            ButtonStatus {
+                enabled: Some(enabled),
+                connected_action: action,
+                disconnected_action: action,
+            }
+        } else {
+            ButtonStatus::tws_low_bits(Some(enabled), action)
+        };
+        configuration.set(*button, status);
+    }
+    Some(configuration)
+}
+
+/// Reads the touch-tone flag; an unrecognized byte is not a confirmed value.
+fn touch_tone(body: &[u8]) -> Option<bool> {
+    match body.get(A3945_TOUCH_TONE)? {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
 }
 
 /// Builds the legacy `02 81` equalizer write: the preset followed by the

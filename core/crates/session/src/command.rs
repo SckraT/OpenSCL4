@@ -1,6 +1,7 @@
 use openscl4_models::{
-    AUTO_POWER_OFF_COMMAND, AutoPowerOff, AutoPowerOffSetting, Capabilities, EqualizerSetting,
-    GAMING_MODE_COMMAND, ModelError, SOUND_MODE_COMMAND,
+    AUTO_POWER_OFF_COMMAND, AutoPowerOff, AutoPowerOffSetting, BUTTON_COMMAND, Button,
+    ButtonExpectation, Capabilities, EqualizerSetting, GAMING_MODE_COMMAND, ModelError,
+    SOUND_MODE_COMMAND, StereoEqualizer, TOUCH_TONE_COMMAND,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -24,7 +25,7 @@ pub struct QuickPresetValues {
 
 impl QuickPresetValues {
     /// The first enabled field in application order, with this field consumed.
-    pub(crate) fn first_field(self) -> Option<(WriteTarget, Self)> {
+    pub(crate) fn first_field(self, model: ModelDriver) -> Option<(WriteTarget, Self)> {
         if let Some(setting) = self.sound_mode {
             return Some((
                 WriteTarget::SoundMode(setting),
@@ -43,9 +44,12 @@ impl QuickPresetValues {
                 },
             ));
         }
-        if let Some(setting) = self.equalizer {
+        if let Some(requested) = self.equalizer {
             return Some((
-                WriteTarget::Equalizer(setting),
+                WriteTarget::Equalizer {
+                    requested,
+                    expected: model.equalizer_expected_state(requested),
+                },
                 Self {
                     equalizer: None,
                     ..self
@@ -71,6 +75,17 @@ pub enum SessionCommand {
     SetAmbientSoundMode(SoundMode),
     /// Enable or disable gaming mode on a supported device.
     SetGamingMode(bool),
+    /// Enable or disable touch tones on a supported device.
+    SetTouchTone(bool),
+    /// Change one button's action for the earbuds currently in use.
+    ///
+    /// `None` disables the button, matching the measured disabled action.
+    SetButtonAction {
+        /// The button whose action changes.
+        button: Button,
+        /// The action id to apply, or none to disable the button.
+        action: Option<u8>,
+    },
     /// Set the auto power off value on a device that reports its extra fields.
     SetAutoPowerOff(AutoPowerOffSetting),
     /// Apply the enabled fields of one quick preset, one write at a time.
@@ -89,6 +104,17 @@ impl SessionCommand {
             }
             Self::SetGamingMode(_) if !capabilities.gaming_mode_write => {
                 Err(ModelError::InvalidGamingModeWrite)
+            }
+            Self::SetTouchTone(_) if !capabilities.touch_tone_write => {
+                Err(ModelError::InvalidTouchToneWrite)
+            }
+            Self::SetButtonAction { button, action }
+                if !capabilities.button_configuration_write
+                    || model
+                        .button_actions(button)
+                        .is_none_or(|actions| action.is_some_and(|a| !actions.contains(&a))) =>
+            {
+                Err(ModelError::InvalidButtonWrite)
             }
             Self::SetAutoPowerOff(AutoPowerOffSetting::Enabled(index))
                 if !capabilities.auto_power_off_write
@@ -117,6 +143,37 @@ impl SessionCommand {
     pub(crate) fn replaces_pending_equalizer(self) -> bool {
         matches!(self, Self::ApplyQuickPreset(preset) if preset.equalizer.is_some())
     }
+
+    /// Rejects a command the current confirmed state cannot confirm.
+    ///
+    /// The shared client availability rules hide the equalizer while only one
+    /// earbud is connected, so the command must not reach the device. The checks
+    /// run again on the fresh state read before the write, because the pair can
+    /// separate in between.
+    pub(crate) fn check_state(self, state: DeviceState) -> Result<(), DispatchError> {
+        match self {
+            Self::ApplyQuickPreset(preset) => {
+                let Some(requested) = preset.equalizer else {
+                    return Ok(());
+                };
+                if !state.model.capabilities().equalizer_write {
+                    return Ok(());
+                }
+                let expected = state.model.equalizer_expected_state(requested);
+                if !state.equalizer_write_available() || !state.reports_equalizer_channels(expected)
+                {
+                    return Err(DispatchError::EqualizerUnavailable);
+                }
+                Ok(())
+            }
+            Self::SetButtonAction { button, action } => match state.button_write(button, action) {
+                Ok(_) => Ok(()),
+                Err(ModelError::ButtonUnavailable) => Err(DispatchError::ButtonUnavailable),
+                Err(_) => Ok(()),
+            },
+            _ => Ok(()),
+        }
+    }
 }
 
 /// A requested write resolved against a fresh state response.
@@ -125,6 +182,8 @@ pub struct ResolvedWrite {
     pub body: Vec<u8>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The value a read-back must report for a button write.
+    pub expected_button: Option<ButtonExpectation>,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -137,10 +196,25 @@ pub enum WriteTarget {
     AmbientMode(SoundMode),
     /// A gaming-mode flag change.
     GamingMode(bool),
+    /// A touch-tone flag change.
+    TouchTone(bool),
+    /// One button's action change.
+    ButtonAction {
+        /// The button whose action changes.
+        button: Button,
+        /// The requested action id, or none to disable the button.
+        action: Option<u8>,
+    },
     /// An auto power off value change.
     AutoPowerOff(AutoPowerOffSetting),
-    /// An equalizer curve change.
-    Equalizer(EqualizerSetting),
+    /// A stereo equalizer curve change and the result each channel must report.
+    Equalizer {
+        /// The curve requested by the caller.
+        requested: EqualizerSetting,
+        /// The curve a fresh read-back must report on the channels the driver
+        /// reports, or `None` on a channel the driver does not report.
+        expected: StereoEqualizer,
+    },
 }
 
 impl WriteTarget {
@@ -149,8 +223,10 @@ impl WriteTarget {
         match self {
             Self::SoundMode(_) | Self::AmbientMode(_) => SOUND_MODE_COMMAND,
             Self::GamingMode(_) => GAMING_MODE_COMMAND,
+            Self::TouchTone(_) => TOUCH_TONE_COMMAND,
+            Self::ButtonAction { .. } => BUTTON_COMMAND,
             Self::AutoPowerOff(_) => AUTO_POWER_OFF_COMMAND,
-            Self::Equalizer(_) => model.equalizer_command(),
+            Self::Equalizer { .. } => model.equalizer_command(),
         }
     }
 
@@ -166,6 +242,7 @@ impl WriteTarget {
         let mut resolved = ResolvedWrite {
             body: Vec::new(),
             expected_auto_power_off: None,
+            expected_button: None,
         };
         resolved.body = match self {
             Self::SoundMode(setting) => state.sound_mode_write(setting)?.bytes().to_vec(),
@@ -179,14 +256,41 @@ impl WriteTarget {
             }
             Self::AmbientMode(mode) => state.ambient_sound_mode_write(mode)?.to_vec(),
             Self::GamingMode(enabled) => state.gaming_mode_write(enabled)?.to_vec(),
+            Self::TouchTone(enabled) => state.touch_tone_write(enabled)?.to_vec(),
+            Self::ButtonAction { button, action } => {
+                let write = state.button_write(button, action)?;
+                resolved.expected_button = Some(write.expected());
+                write.body().to_vec()
+            }
             Self::AutoPowerOff(setting) => {
                 let write = state.auto_power_off_write(setting)?;
                 resolved.expected_auto_power_off = Some(write.expected());
                 write.body().to_vec()
             }
-            Self::Equalizer(setting) => state.model.equalizer_write_body(setting, raw_state)?,
+            Self::Equalizer { requested, .. } => {
+                state.model.equalizer_write_body(requested, raw_state)?
+            }
         };
         Ok(resolved)
+    }
+
+    /// Whether the fresh state can support this write before any frame is sent.
+    ///
+    /// The shared client rules hide the equalizer and refuse button changes that
+    /// would need a second frame while the fresh state no longer supports them.
+    pub(crate) fn write_admission(self, state: DeviceState) -> Option<ModelError> {
+        match self {
+            Self::Equalizer { expected, .. } => {
+                if !state.equalizer_write_available() || !state.reports_equalizer_channels(expected)
+                {
+                    return Some(ModelError::EqualizerUnavailable);
+                }
+                None
+            }
+            Self::ButtonAction { button, action } => state.button_write(button, action).err(),
+            Self::TouchTone(enabled) => state.touch_tone_write(enabled).err(),
+            _ => None,
+        }
     }
 
     /// Whether the confirmed state already carries this write's requested value.
@@ -194,14 +298,30 @@ impl WriteTarget {
         self,
         state: DeviceState,
         expected_auto_power_off: Option<AutoPowerOff>,
+        expected_button: Option<ButtonExpectation>,
     ) -> bool {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
             Self::AmbientMode(mode) => state.sound_mode == Some(mode),
             Self::GamingMode(enabled) => state.gaming_mode == Some(enabled),
+            Self::TouchTone(enabled) => state.touch_tone == Some(enabled),
+            Self::ButtonAction { .. } => {
+                expected_button.is_some_and(|expected| state.button_write_matches(expected))
+            }
             Self::AutoPowerOff(_) => expected_auto_power_off
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
-            Self::Equalizer(setting) => state.equalizer == Some(setting),
+            Self::Equalizer { expected, .. }
+                if expected.left.is_some() || expected.right.is_some() =>
+            {
+                expected
+                    .left
+                    .is_none_or(|left| state.equalizer_left == Some(left))
+                    && expected
+                        .right
+                        .is_none_or(|right| state.equalizer_right == Some(right))
+            }
+            // Models with one decoded curve confirm through that curve.
+            Self::Equalizer { requested, .. } => state.equalizer == Some(requested),
         }
     }
 }
@@ -234,6 +354,14 @@ pub enum DispatchError {
     /// A gain in the live-equalizer curve is outside the writable range.
     #[error("equalizer gain is outside the writable range")]
     InvalidEqualizer,
+    /// The confirmed state cannot report an equalizer write: only one earbud is
+    /// connected, or a channel the write changes is not reported.
+    #[error("the equalizer cannot be confirmed in the current device state")]
+    EqualizerUnavailable,
+    /// The confirmed button state needs a second frame the one-write contract
+    /// cannot confirm.
+    #[error("the button change cannot be confirmed in the current device state")]
+    ButtonUnavailable,
 }
 
 /// One quick-preset field whose read-back did not match the request.
@@ -266,7 +394,7 @@ pub enum PresetFieldMismatch {
 }
 
 /// Failure of an accepted command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CommandError {
     /// The device reported a different gaming-mode flag at the confirmation deadline.
     #[error(
@@ -314,6 +442,29 @@ pub enum CommandError {
         /// The mode reported by the device.
         observed: SoundMode,
     },
+    /// The read-back did not match the requested touch-tone flag.
+    #[error(
+        "touch tone did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    TouchToneMismatch {
+        /// The requested flag.
+        requested: bool,
+        /// The last flag reported by the device.
+        observed: Option<bool>,
+    },
+    /// The read-back did not match the requested button action.
+    #[error(
+        "button action did not match the device read-back (button {}, requested {requested:?}, observed {observed:?})",
+        button.code()
+    )]
+    ButtonMismatch {
+        /// The button that was written.
+        button: Button,
+        /// The action requested for the button, or none for disabled.
+        requested: Option<u8>,
+        /// The effective action reported by the device, or none for disabled.
+        observed: Option<u8>,
+    },
     /// A quick-preset field did not confirm; fields confirmed before it stay
     /// applied in the confirmed snapshot.
     #[error("quick preset stopped at a field that did not match the read-back: {field}")]
@@ -321,7 +472,10 @@ pub enum CommandError {
         /// The field that did not confirm, with the requested and observed values.
         field: PresetFieldMismatch,
         /// The snapshot with every field confirmed before the failure.
-        confirmed: DeviceState,
+        ///
+        /// Boxed so the typed failure does not inflate every command result with
+        /// the full device snapshot.
+        confirmed: Box<DeviceState>,
     },
     /// A preset stopped after confirming at least one field.
     #[error("quick preset interrupted: {error}")]
@@ -332,7 +486,7 @@ pub enum CommandError {
         /// Whether the unfinished write may have reached the device.
         may_have_written: bool,
         /// The snapshot from the confirmation of the last completed field.
-        confirmed: DeviceState,
+        confirmed: Box<DeviceState>,
     },
     /// The device link was lost before the command could be confirmed.
     #[error("device disconnected")]

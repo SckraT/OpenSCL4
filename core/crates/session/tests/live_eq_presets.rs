@@ -318,13 +318,13 @@ mod tests {
             assert_eq!(queued.wait().await, Err(CommandError::Disconnected));
             let view = handle.subscribe();
             let view = view.borrow();
-            assert_eq!(view.last_confirmed, Some(confirmed));
+            assert_eq!(view.last_confirmed, Some(*confirmed));
             assert_eq!(
                 view.connection,
                 match policy {
                     ReconnectPolicy::External => ConnectionState::Failed(error),
                     ReconnectPolicy::Internal => ConnectionState::Reconnecting {
-                        last_confirmed: confirmed,
+                        last_confirmed: *confirmed,
                         reason: error,
                     },
                 }

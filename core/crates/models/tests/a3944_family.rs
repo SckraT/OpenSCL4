@@ -3,12 +3,14 @@
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
-        A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET, A3945_EQUALIZER_LEFT_BANDS,
-        A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE,
-        A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3949_GAMING_MODE, A3959_AUTO_POWER_OFF,
-        A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET, A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS,
-        AutoPowerOff, AutoPowerOffSetting, EqualizerSetting, ModelDriver, ModelError, SoundMode,
-        registry,
+        A3944_BUTTONS, A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET, A3944_TOUCH_TONE,
+        A3945_BUTTONS, A3945_EQUALIZER_LEFT_BANDS, A3945_EQUALIZER_PRESET,
+        A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE, A3945_TOUCH_TONE, A3948_BUTTONS,
+        A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3948_TOUCH_TONE, A3949_GAMING_MODE,
+        A3959_AUTO_POWER_OFF, A3959_BUTTONS, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET,
+        A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3959_TOUCH_TONE, AutoPowerOff,
+        AutoPowerOffSetting, Button, EqualizerSetting, ModelDriver, ModelError, SoundMode,
+        StereoEqualizer, registry,
     };
 
     const A3944_FRAME: &[u8] = include_bytes!("../../../data/a3944-pilot-state.bin");
@@ -132,6 +134,8 @@ mod tests {
         assert_eq!(a3944.sound_mode, None);
         assert_eq!(a3944.gaming_mode, None);
         assert_eq!(a3944.auto_power_off, None);
+        assert_eq!(a3944.tws_connected, Some(true));
+        assert_eq!(a3944.touch_tone, Some(true));
 
         let a3945 = ModelDriver::A3945
             .decode_confirmed_state(state_body(A3945_FRAME))
@@ -140,11 +144,27 @@ mod tests {
         assert_eq!(a3945.battery.right, Some(0));
         assert_eq!(a3945.battery.case, Some(0));
         assert_eq!(firmware(&a3945), versions("00.00", "00.00"));
-        // The two equalizer channels carry different curves, which the new
-        // state cannot represent as one curve.
-        assert_eq!(a3945.equalizer, None);
+        // The two channels carry different curves. The public curve is the first
+        // confirmed channel; both channels stay available for write confirmation.
+        assert_eq!(
+            a3945.equalizer,
+            Some(EqualizerSetting {
+                preset_id: 0,
+                volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 1, 2],
+            })
+        );
+        assert_eq!(a3945.equalizer_left, a3945.equalizer);
+        assert_eq!(
+            a3945.equalizer_right,
+            Some(EqualizerSetting {
+                preset_id: 0,
+                volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 3, 4],
+            })
+        );
         assert_eq!(a3945.sound_mode, None);
         assert_eq!(a3945.gaming_mode, Some(false));
+        assert_eq!(a3945.tws_connected, Some(true));
+        assert_eq!(a3945.touch_tone, Some(false));
 
         let a3948 = ModelDriver::A3948
             .decode_confirmed_state(state_body(A3948_FRAME))
@@ -160,6 +180,8 @@ mod tests {
                 volume_adjustments: [40, 30, 10, 0, 0, 0, 0, 0, 0, -120],
             })
         );
+        assert_eq!(a3948.tws_connected, Some(true));
+        assert_eq!(a3948.touch_tone, Some(true));
 
         let a3959 = ModelDriver::A3959
             .decode_confirmed_state(state_body(A3959_FRAME))
@@ -177,6 +199,8 @@ mod tests {
         );
         assert_eq!(a3959.sound_mode, Some(SoundMode::NoiseCanceling));
         assert_eq!(a3959.gaming_mode, Some(false));
+        assert_eq!(a3959.tws_connected, Some(true));
+        assert_eq!(a3959.touch_tone, Some(true));
         assert_eq!(
             a3959.auto_power_off,
             Some(AutoPowerOff {
@@ -393,31 +417,97 @@ mod tests {
     }
 
     #[test]
-    fn a3945_reports_the_shared_curve_only_when_both_channels_match() {
-        let mut body = state_body(A3945_FRAME).to_vec();
-        let left: [u8; 10] = body[A3945_EQUALIZER_LEFT_BANDS]
-            .try_into()
-            .expect("left band block");
-        body[A3945_EQUALIZER_RIGHT_BANDS].copy_from_slice(&left);
-        body[A3945_EQUALIZER_PRESET].copy_from_slice(&0x0015_u16.to_le_bytes());
+    fn a3945_reports_each_equalizer_channel_and_keeps_the_first_as_the_public_curve() {
+        let body = state_body(A3945_FRAME);
         let state = ModelDriver::A3945
-            .decode_confirmed_state(&body)
-            .expect("matching channels");
+            .decode_confirmed_state(body)
+            .expect("A3945 confirmed state");
+        let left = state.equalizer_left.expect("reported first channel");
+        let right = state.equalizer_right.expect("reported second channel");
+        assert_ne!(left, right);
         assert_eq!(
             state.equalizer,
-            Some(EqualizerSetting {
-                preset_id: 0x0015,
-                volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 1, 2],
-            })
+            Some(left),
+            "the public curve is channel one"
         );
-        body[A3945_EQUALIZER_LEFT_BANDS.start] = u8::MAX;
+
+        // A channel whose band block starts with the absent marker is not reported.
+        let mut absent_left = body.to_vec();
+        absent_left[A3945_EQUALIZER_LEFT_BANDS.start] = u8::MAX;
+        let state = ModelDriver::A3945
+            .decode_confirmed_state(&absent_left)
+            .expect("state with an absent first channel");
+        assert_eq!(state.equalizer_left, None);
+        assert_eq!(state.equalizer_right, Some(right));
+        assert_eq!(state.equalizer, Some(right), "the first confirmed channel");
+
+        let mut absent_right = body.to_vec();
+        absent_right[A3945_EQUALIZER_RIGHT_BANDS.start] = u8::MAX;
+        let state = ModelDriver::A3945
+            .decode_confirmed_state(&absent_right)
+            .expect("state with an absent second channel");
+        assert_eq!(state.equalizer_right, None);
+        assert_eq!(state.equalizer, Some(left));
+        assert!(state.reports_equalizer_channels(StereoEqualizer {
+            left: Some(left),
+            right: None,
+        }));
+        assert!(!state.reports_equalizer_channels(StereoEqualizer {
+            left: Some(left),
+            right: Some(right),
+        }));
+    }
+
+    #[test]
+    fn one_earbud_states_expose_the_shared_availability_rule() {
+        for (model, frame) in [
+            (ModelDriver::A3944, A3944_FRAME),
+            (ModelDriver::A3945, A3945_FRAME),
+            (ModelDriver::A3948, A3948_FRAME),
+            (ModelDriver::A3959, A3959_FRAME),
+        ] {
+            let mut one_earbud = state_body(frame).to_vec();
+            one_earbud[1] = 0;
+            one_earbud[3] = u8::MAX;
+            let state = model
+                .decode_confirmed_state(&one_earbud)
+                .expect("one-earbud state layout");
+            assert_eq!(state.tws_connected, Some(false), "{}", model.code());
+            assert!(
+                !state.equalizer_write_available(),
+                "{} must refuse the equalizer with one earbud",
+                model.code()
+            );
+            assert_eq!(state.battery.right, None, "{}", model.code());
+        }
+    }
+
+    #[test]
+    fn only_the_a3945_reports_a_case_battery() {
         assert_eq!(
             ModelDriver::A3945
-                .decode_confirmed_state(&body)
-                .expect("absent channel")
-                .equalizer,
-            None
+                .decode_confirmed_state(state_body(A3945_FRAME))
+                .expect("A3945 state")
+                .battery
+                .case,
+            Some(0)
         );
+        for (model, frame) in [
+            (ModelDriver::A3944, A3944_FRAME),
+            (ModelDriver::A3948, A3948_FRAME),
+            (ModelDriver::A3959, A3959_FRAME),
+        ] {
+            assert_eq!(
+                model
+                    .decode_confirmed_state(state_body(frame))
+                    .expect("confirmed state")
+                    .battery
+                    .case,
+                None,
+                "{} has no case battery",
+                model.code()
+            );
+        }
     }
 
     #[test]
@@ -609,6 +699,201 @@ mod tests {
     }
 
     #[test]
+    fn a3945_reads_the_enabled_flag_and_both_action_encodings() {
+        let mut body = state_body(A3945_FRAME).to_vec();
+        // State order is double, long, double, long, single, single; the double
+        // and long presses use the TWS low-bits pair, the single presses one id.
+        body[A3945_BUTTONS.start..A3945_BUTTONS.start + 2].copy_from_slice(&[1, 0x6F]);
+        body[A3945_BUTTONS.start + 8..A3945_BUTTONS.start + 10].copy_from_slice(&[1, 3]);
+        let state = ModelDriver::A3945
+            .decode_confirmed_state(&body)
+            .expect("A3945 button state");
+        assert_eq!(
+            state
+                .buttons
+                .and_then(|buttons| buttons.status(Button::LeftDoublePress)),
+            Some(openscl4_models::ButtonStatus {
+                enabled: Some(true),
+                connected_action: 0xF,
+                disconnected_action: 6,
+            })
+        );
+        assert_eq!(
+            state
+                .buttons
+                .and_then(|buttons| buttons.status(Button::LeftSinglePress)),
+            Some(openscl4_models::ButtonStatus {
+                enabled: Some(true),
+                connected_action: 3,
+                disconnected_action: 3,
+            })
+        );
+    }
+
+    #[test]
+    fn family_equalizer_expectations_cover_each_reported_channel() {
+        let setting = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [0; 10],
+        };
+        assert_eq!(
+            ModelDriver::A3945.equalizer_expected_state(setting),
+            StereoEqualizer {
+                left: Some(setting),
+                right: Some(setting),
+            }
+        );
+        for model in [ModelDriver::A3944, ModelDriver::A3948, ModelDriver::A3959] {
+            assert_eq!(
+                model.equalizer_expected_state(setting),
+                StereoEqualizer {
+                    left: Some(setting),
+                    right: None,
+                },
+                "{}",
+                model.code()
+            );
+        }
+        // A driver outside the family confirms through its single decoded curve.
+        assert_eq!(
+            ModelDriver::A3062.equalizer_expected_state(setting),
+            StereoEqualizer {
+                left: None,
+                right: None,
+            }
+        );
+    }
+
+    /// The legacy A3948 test writes these exact bodies for button changes; the
+    /// A3959 test covers the action and disabled bytes of its own layout.
+    #[test]
+    fn family_button_writes_match_the_legacy_bodies() {
+        let a3948 = ModelDriver::A3948
+            .decode_confirmed_state(state_body(A3948_FRAME))
+            .expect("A3948 confirmed state");
+        let write = a3948
+            .button_write(Button::RightDoublePress, Some(0))
+            .expect("RightDoublePress to VolumeUp");
+        assert_eq!(write.body(), [1, 0, 0x60]);
+        assert_eq!(write.expected().action, Some(0));
+
+        let a3959 = ModelDriver::A3959
+            .decode_confirmed_state(state_body(A3959_FRAME))
+            .expect("A3959 confirmed state");
+        assert_eq!(
+            a3959
+                .button_write(Button::LeftSinglePress, Some(0))
+                .expect("LeftSinglePress to VolumeUp")
+                .body(),
+            [0, 2, 0xF0]
+        );
+        assert_eq!(
+            a3959
+                .button_write(Button::LeftSinglePress, None)
+                .expect("disable LeftSinglePress")
+                .body(),
+            [0, 2, 0xFF]
+        );
+        // The A3959 order carries triple presses; the wire id comes from the
+        // measured registration, not from the canonical order.
+        assert_eq!(
+            a3959
+                .button_write(Button::LeftTriplePress, Some(1))
+                .expect("LeftTriplePress to VolumeDown")
+                .body(),
+            [0, 5, (0xF << 4) | 1]
+        );
+
+        // The A3944 layout shares the A3948 button format. Its fixed state reports
+        // LeftLongPress as PreviousSong (id 2) and a disconnected action of 3.
+        let a3944 = ModelDriver::A3944
+            .decode_confirmed_state(state_body(A3944_FRAME))
+            .expect("A3944 confirmed state");
+        assert_eq!(
+            a3944
+                .button_write(Button::LeftLongPress, Some(3))
+                .expect("LeftLongPress to NextSong")
+                .body(),
+            [0, 1, (3 << 4) | 3]
+        );
+
+        // The A3945 legacy button registration is the enabled-flag variant that
+        // can need a second frame, so the one-write session contract rejects it.
+        let a3945 = state_with_model(ModelDriver::A3945);
+        assert_eq!(
+            a3945.button_write(Button::LeftSinglePress, Some(0)),
+            Err(ModelError::InvalidButtonWrite)
+        );
+    }
+
+    #[test]
+    fn family_button_writes_reject_unconfirmed_states_and_unknown_actions() {
+        let a3948 = ModelDriver::A3948
+            .decode_confirmed_state(state_body(A3948_FRAME))
+            .expect("A3948 confirmed state");
+        // RightSinglePress starts disabled; enabling it would also change the
+        // enabled flag and needs a second `04 83` frame.
+        assert_eq!(
+            a3948.button_write(Button::RightSinglePress, Some(0)),
+            Err(ModelError::ButtonUnavailable)
+        );
+        assert_eq!(
+            a3948.button_write(Button::RightSinglePress, None),
+            Err(ModelError::ButtonUnavailable)
+        );
+        // The A3948 registration does not offer the ambient-mode action (id 4)
+        // and stops before the disabled action byte (0xF).
+        for action in [4, 7, 9, 0xF] {
+            assert_eq!(
+                a3948.button_write(Button::LeftLongPress, Some(action)),
+                Err(ModelError::InvalidButtonWrite),
+                "action {action}"
+            );
+        }
+        // The A3959 registration offers the ambient-mode action but no triple
+        // press outside its layout.
+        let a3959 = ModelDriver::A3959
+            .decode_confirmed_state(state_body(A3959_FRAME))
+            .expect("A3959 confirmed state");
+        a3959
+            .button_write(Button::LeftLongPress, Some(4))
+            .expect("the A3959 registration offers the ambient-mode action");
+        assert_eq!(
+            a3959.button_write(Button::LeftLongPress, Some(9)),
+            Err(ModelError::InvalidButtonWrite)
+        );
+    }
+
+    #[test]
+    fn family_touch_tone_writes_use_the_reported_flag() {
+        for (model, frame, reported) in [
+            (ModelDriver::A3944, A3944_FRAME, true),
+            (ModelDriver::A3945, A3945_FRAME, false),
+            (ModelDriver::A3948, A3948_FRAME, true),
+            (ModelDriver::A3959, A3959_FRAME, true),
+        ] {
+            let state = model
+                .decode_confirmed_state(state_body(frame))
+                .expect("confirmed state");
+            assert_eq!(state.touch_tone, Some(reported), "{}", model.code());
+            assert_eq!(state.touch_tone_write(true), Ok([1]), "{}", model.code());
+            assert_eq!(state.touch_tone_write(false), Ok([0]), "{}", model.code());
+        }
+        // An unrecognized flag byte is not a confirmed value, so it cannot
+        // confirm a write either.
+        let mut body = state_body(A3948_FRAME).to_vec();
+        body[72] = 2;
+        let state = ModelDriver::A3948
+            .decode_confirmed_state(&body)
+            .expect("state with an unrecognized flag");
+        assert_eq!(state.touch_tone, None);
+        assert_eq!(
+            state.touch_tone_write(true),
+            Err(ModelError::InvalidTouchToneWrite)
+        );
+    }
+
+    #[test]
     fn the_family_reports_its_measured_offsets() {
         assert_eq!(A3944_EQUALIZER_PRESET, 32..34);
         assert_eq!(A3944_EQUALIZER_BANDS, 34..44);
@@ -624,6 +909,14 @@ mod tests {
         assert_eq!(A3959_AUTO_POWER_OFF, 75..77);
         assert_eq!(A3959_GAMING_MODE, 78);
         assert_eq!(A3949_GAMING_MODE, 71);
+        assert_eq!(A3944_BUTTONS, 55..67);
+        assert_eq!(A3944_TOUCH_TONE, 72);
+        assert_eq!(A3945_BUTTONS, 54..66);
+        assert_eq!(A3945_TOUCH_TONE, 66);
+        assert_eq!(A3948_BUTTONS, 55..67);
+        assert_eq!(A3948_TOUCH_TONE, 72);
+        assert_eq!(A3959_BUTTONS, 55..63);
+        assert_eq!(A3959_TOUCH_TONE, 72);
     }
 
     fn state_body(frame: &[u8]) -> &[u8] {

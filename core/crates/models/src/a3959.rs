@@ -1,6 +1,7 @@
 use crate::{
-    AutoPowerOff, BatteryLevels, DeviceState, EQUALIZER_BANDS, EqualizerSetting, FirmwareVersion,
-    ModelDriver, ModelError, RedactedSerial, SoundMode, SoundModeControls, battery_percent, drc,
+    AutoPowerOff, BatteryLevels, Button, ButtonConfiguration, ButtonStatus, DeviceState,
+    EQUALIZER_BANDS, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError, RedactedSerial,
+    SoundMode, SoundModeControls, battery_percent, drc,
 };
 
 /// Body bytes documented by the A3959 state parser, including its trailing
@@ -16,6 +17,22 @@ pub const A3959_SOUND_MODE_FIELDS: std::ops::Range<usize> = 64..71;
 pub const A3959_AUTO_POWER_OFF: std::ops::Range<usize> = 75..77;
 /// Body offset of the gaming-mode flag in the measured layout.
 pub const A3959_GAMING_MODE: usize = 78;
+/// Body offsets of the eight button entries in the measured layout.
+pub const A3959_BUTTONS: std::ops::Range<usize> = 55..63;
+/// Body offset of the touch-tone flag in the measured layout.
+pub const A3959_TOUCH_TONE: usize = 72;
+
+/// Parse order of the button entries in the measured state.
+const BUTTON_ORDER: [Button; 8] = [
+    Button::LeftSinglePress,
+    Button::RightSinglePress,
+    Button::LeftDoublePress,
+    Button::RightDoublePress,
+    Button::LeftTriplePress,
+    Button::RightTriplePress,
+    Button::LeftLongPress,
+    Button::RightLongPress,
+];
 
 /// Number of entries in the family's ten-minute-step auto power off table.
 pub const AUTO_POWER_OFF_DURATION_COUNT: u8 = 4;
@@ -98,12 +115,39 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             body[MULTI_SCENE],
         ])),
         equalizer: equalizer_setting(body),
+        equalizer_left: equalizer_setting(body),
+        equalizer_right: None,
+        tws_connected: Some(body[TWS_CONNECTED] == 1),
+        buttons: buttons(body),
+        touch_tone: touch_tone(body),
         gaming_mode: gaming_mode(body, firmware_left, firmware_right),
         auto_power_off: auto_power_off(body),
         firmware_device: None,
         firmware_left,
         firmware_right,
     })
+}
+
+/// Reads the eight button entries in their measured parse order.
+///
+/// The layout carries one TWS low-bits action byte per button and no enabled
+/// flag, matching the legacy registration that ignores the flag.
+fn buttons(body: &[u8]) -> Option<ButtonConfiguration> {
+    let entries: [u8; 8] = body.get(A3959_BUTTONS)?.try_into().ok()?;
+    let mut configuration = ButtonConfiguration::new();
+    for (button, action) in BUTTON_ORDER.iter().zip(entries) {
+        configuration.set(*button, ButtonStatus::tws_low_bits(None, action));
+    }
+    Some(configuration)
+}
+
+/// Reads the touch-tone flag; an unrecognized byte is not a confirmed value.
+fn touch_tone(body: &[u8]) -> Option<bool> {
+    match body.get(A3959_TOUCH_TONE)? {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
 }
 
 /// Reads the single-channel curve. A band block that starts with the absent
