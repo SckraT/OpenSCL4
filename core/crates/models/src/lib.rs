@@ -379,6 +379,54 @@ impl ButtonStatus {
     }
 }
 
+/// A resolved single-button write and the action half it changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonWrite {
+    body: [u8; 3],
+    expected: ButtonActionExpectation,
+}
+
+impl ButtonWrite {
+    /// The outbound `04 81` body: side, button id and the packed action byte.
+    pub const fn body(self) -> [u8; 3] {
+        self.body
+    }
+
+    /// The half of the action byte this write changes.
+    pub const fn expected(self) -> ButtonActionExpectation {
+        self.expected
+    }
+}
+
+/// The half of an A3949 button action byte that a write changes.
+///
+/// The action byte packs both TWS halves; the status at write time selects the
+/// half the write replaces. A read-back confirms that same half, so a status
+/// change before the response cannot move the confirmation to the other half.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonActionExpectation {
+    button: A3949Button,
+    connected: bool,
+    action: u8,
+}
+
+impl ButtonActionExpectation {
+    /// The button whose action byte the write changes.
+    pub const fn button(self) -> A3949Button {
+        self.button
+    }
+
+    /// Whether the changed half applies while both earbuds are connected.
+    pub const fn connected(self) -> bool {
+        self.connected
+    }
+
+    /// The action byte the changed half must report.
+    pub const fn action(self) -> u8 {
+        self.action
+    }
+}
+
 impl DeviceState {
     /// Returns the reported setting for a model with a measured position scale.
     pub fn sound_mode_setting(self) -> Option<SoundModeSetting> {
@@ -437,33 +485,62 @@ impl DeviceState {
 
     /// Builds a single-button action write for the reported TWS status.
     ///
-    /// The action id is the one the device applies to the earbuds currently in
-    /// use; `None` disables the button with the measured disabled action byte.
-    /// Only the action ids the legacy driver assigns are accepted.
+    /// The action byte packs both TWS halves: the low nibble applies while both
+    /// earbuds are connected and the high nibble while they are not. The write
+    /// replaces the half selected by the reported status and keeps the
+    /// neighbouring half, matching the legacy `SetButtonConfiguration` body.
+    /// `None` disables the button with the measured disabled action byte. Only
+    /// the action ids the legacy driver assigns are accepted.
     pub fn button_write(
         self,
         button: A3949Button,
         action: Option<u8>,
-    ) -> Result<[u8; 3], ModelError> {
-        if !self.model.capabilities().button_configuration_write || self.tws.is_none() {
+    ) -> Result<ButtonWrite, ModelError> {
+        if !self.model.capabilities().button_configuration_write {
             return Err(ModelError::InvalidButtonWrite);
         }
+        let Some(tws) = self.tws else {
+            return Err(ModelError::InvalidButtonWrite);
+        };
         if action.is_some_and(|action| !self.model.button_action_supported(action)) {
             return Err(ModelError::InvalidButtonWrite);
         }
-        Ok([
-            button.side(),
-            button.button_id(),
-            action.unwrap_or(a3949::DISABLED_ACTION),
-        ])
+        let status = self
+            .buttons
+            .ok_or(ModelError::InvalidButtonWrite)?
+            .status(button);
+        let expected_action = action.unwrap_or(a3949::DISABLED_ACTION);
+        let (connected, disconnected) = if tws.connected {
+            (expected_action, status.disconnected_action)
+        } else {
+            (status.connected_action, expected_action)
+        };
+        Ok(ButtonWrite {
+            body: [
+                button.side(),
+                button.button_id(),
+                (disconnected << 4) | connected,
+            ],
+            expected: ButtonActionExpectation {
+                button,
+                connected: tws.connected,
+                action: expected_action,
+            },
+        })
     }
 
-    /// Whether a fresh state reports the requested button action.
-    pub fn button_write_matches(self, button: A3949Button, action: Option<u8>) -> Option<bool> {
-        let tws = self.tws?;
-        let status = self.buttons?.status(button);
-        let expected = action.unwrap_or(a3949::DISABLED_ACTION);
-        Some(status.action(tws) == expected)
+    /// The read-back action byte of the half a button write changed.
+    ///
+    /// The half comes from the expectation, not from the read-back's TWS status,
+    /// so a status change between the write and the response cannot make the
+    /// other half stand in for the written one.
+    pub fn button_action(self, expected: ButtonActionExpectation) -> Option<u8> {
+        let status = self.buttons?.status(expected.button);
+        Some(if expected.connected {
+            status.connected_action
+        } else {
+            status.disconnected_action
+        })
     }
 
     /// Checks that a reset-buttons action is supported by the model.

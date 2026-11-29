@@ -214,12 +214,16 @@ unassigned.
 | Touch tone               | 72           | `00` off, `01` on.                                                   |
 
 A button entry packs two actions into one byte: the low nibble is used while
-both earbuds are connected and the high nibble while they are not. The partner
-transaction writes the connected or disconnected nibble according to the TWS
-status in the fresh state. The six entries are ordered left and right single
-press, double press, then long press; the wire button ids are `02`, `00` and
-`01` for those press kinds and the side byte is `00` for left and `01` for
-right. Action `0F` disables a button.
+both earbuds are connected and the high nibble while they are not. The legacy
+write body is the whole packed byte `(disconnected << 4) | connected`
+(`lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus::byte`):
+the partner transaction replaces the half selected by the TWS status in the
+fresh state and keeps the neighbouring half unchanged. The read-back confirms
+that same changed half, so a TWS status change between the write and the
+response cannot make the other half stand in for it. The six entries are ordered
+left and right single press, double press, then long press; the wire button ids
+are `02`, `00` and `01` for those press kinds and the side byte is `00` for left
+and `01` for right. Action `0F` disables a button.
 
 Not every byte below `0F` is an assignable action. The legacy A3949
 registration offers `00`, `01`, `02`, `03`, `05` and `06`
@@ -233,7 +237,7 @@ packet.
 | Operation       | Command | Body                                                                   |
 | --------------- | ------- | ---------------------------------------------------------------------- |
 | Equalizer (DRC) | `02 83` | Equalizer preset (two bytes), ten raw band bytes, ten DRC bytes.        |
-| Button action   | `04 81` | Side, button id, action id (or `0F` to disable).                       |
+| Button action   | `04 81` | Side, button id, packed action byte (both TWS halves, see above).      |
 | Touch tone      | `01 83` | One enable byte.                                                       |
 | Reset buttons   | `04 82` | Empty.                                                                 |
 | Gaming mode     | `01 87` | One enable byte.                                                       |
@@ -250,14 +254,17 @@ R50i test's Piano request body is the reference for the whole body:
 
 The session tests replay the measured `01 01` state with the documented field
 patched for the read-back, and compare the outgoing frames with the legacy
-formats. The equalizer write is rejected without a frame while the earbuds are
-not connected, matching the legacy TWS gate. The reset action has no measured
-post-reset state, so its result is confirmed by the device acknowledgement and a
-fresh snapshot instead of a value comparison. A state read after the
-acknowledgement deadline does not confirm the action: the command completes as
-`Unconfirmed` while the snapshot is still refreshed. There is no hardware
-capture of the equalizer, touch-tone, button or reset writes yet; their evidence
-is the legacy protocol format plus the captured state layout.
+formats. The button write carries the packed byte for both TWS halves and its
+read-back comparison keeps the half chosen at write time, so a split or rejoined
+pair cannot confirm the write through the other half. The equalizer write is
+rejected without a frame while the earbuds are not connected, matching the
+legacy TWS gate. The reset action has no measured post-reset state, so its
+result is confirmed by the device acknowledgement and a fresh snapshot instead
+of a value comparison. A state read after the acknowledgement deadline does not
+confirm the action: the command completes as `Unconfirmed` while the snapshot is
+still refreshed. There is no hardware capture of the equalizer, touch-tone,
+button or reset writes yet; their evidence is the legacy protocol format plus
+the captured state layout.
 [Equalizer and DRC transform](../lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs) ·
 [Button writes](../lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs) ·
 [Session tests](../core/crates/session/tests/a3949_parity.rs) ·

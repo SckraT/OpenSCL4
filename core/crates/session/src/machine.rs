@@ -1,8 +1,8 @@
 use std::{collections::VecDeque, time::Duration};
 
 use openscl4_models::{
-    AutoPowerOff, DeviceState, EqualizerSetting, IDENTITY_COMMAND, ModelDriver, ModelError,
-    STATE_COMMAND, registry,
+    AutoPowerOff, ButtonActionExpectation, DeviceState, EqualizerSetting, IDENTITY_COMMAND,
+    ModelDriver, ModelError, STATE_COMMAND, registry,
 };
 use openscl4_protocol::{Direction, Frame};
 use openscl4_transport::TransportError;
@@ -217,6 +217,9 @@ struct ActiveWrite {
     ack_received: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
+    /// The half of the button action byte a read-back must report, resolved from
+    /// the fresh state that built the write.
+    expected_button_action: Option<ButtonActionExpectation>,
 }
 
 impl ActiveWrite {
@@ -453,6 +456,7 @@ impl SessionMachine {
                 may_have_written: false,
                 ack_received: false,
                 expected_auto_power_off: None,
+                expected_button_action: None,
             });
             return Effect::read(now, device.model.state_command());
         }
@@ -488,6 +492,7 @@ impl SessionMachine {
                     may_have_written: false,
                     ack_received: false,
                     expected_auto_power_off: None,
+                    expected_button_action: None,
                 });
                 return Effect::read(now, device.model.state_command());
             }
@@ -655,6 +660,7 @@ impl SessionMachine {
                 self.active = Some(ActiveWrite {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
+                    expected_button_action: resolved.expected_button_action,
                     ..write
                 });
                 Effect::request(now, write.target.command(write.model), resolved.body)
@@ -729,7 +735,11 @@ impl SessionMachine {
             };
         }
 
-        if write.target.matches(state, write.expected_auto_power_off) {
+        if write.target.matches(
+            state,
+            write.expected_auto_power_off,
+            write.expected_button_action,
+        ) {
             return self.finish_write(now, write, state);
         }
 
@@ -748,7 +758,11 @@ impl SessionMachine {
     fn finish_write(&mut self, now: Duration, write: ActiveWrite, state: DeviceState) -> Effect {
         self.transition(ConnectionState::Ready(state));
 
-        if !write.target.matches(state, write.expected_auto_power_off) {
+        if !write.target.matches(
+            state,
+            write.expected_auto_power_off,
+            write.expected_button_action,
+        ) {
             self.active = None;
             return match write.id {
                 Some(id) => Effect::Complete(id, Err(write_failure(write, state))),
@@ -979,10 +993,11 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             observed: state.touch_tone,
         },
         WriteTarget::ButtonAction { button, action } => {
-            let observed = state
-                .buttons
-                .zip(state.tws)
-                .map(|(buttons, tws)| buttons.status(button).action(tws))
+            // Report the half the write changed; the response's TWS status may
+            // differ, and the other half never carried the requested value.
+            let observed = write
+                .expected_button_action
+                .and_then(|expected| state.button_action(expected))
                 .and_then(|action| {
                     (action != openscl4_models::A3949_DISABLED_ACTION).then_some(action)
                 });
@@ -1207,6 +1222,7 @@ mod tests {
             may_have_written: true,
             ack_received: true,
             expected_auto_power_off: None,
+            expected_button_action: None,
         });
         machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
         let retry = machine.input(Duration::ZERO, inbound(model.state_command(), &original));
@@ -1597,6 +1613,7 @@ mod tests {
                 may_have_written: false,
                 ack_received: false,
                 expected_auto_power_off: None,
+                expected_button_action: None,
             });
             let effect = machine.input(
                 Duration::ZERO,

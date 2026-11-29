@@ -40,10 +40,25 @@ mod tests {
     /// `01 83` with the measured one-byte touch-tone body.
     const TOUCH_TONE_WRITE: &[u8] = b"\x08\xee\0\0\0\x01\x83\x0b\0\x01\x86";
     const TOUCH_TONE_ACK: &[u8] = b"\x09\xff\0\0\x01\x01\x83\x0a\0\x97";
-    /// `04 81` with the measured button and action bytes: left, single press,
-    /// action 2 (Previous Song).
-    const BUTTON_WRITE: &[u8] = b"\x08\xee\0\0\0\x04\x81\x0d\0\0\x02\x02\x8c";
+    /// `04 81` with the connected half of the left single press set to action 2
+    /// (Previous Song). The legacy driver packs both TWS halves of an action
+    /// into one byte as `(disconnected << 4) | connected`
+    /// (`lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus::byte`,
+    /// sent by `state_modifier.rs`), so the measured disconnected `F` is kept
+    /// and the body carries `F2`.
+    const BUTTON_WRITE: &[u8] = b"\x08\xee\0\0\0\x04\x81\x0d\0\0\x02\xf2\x7c";
+    /// The same `04 81` write for a split pair: the disconnected high nibble
+    /// becomes 3 while the connected low nibble keeps the measured `F`, so the
+    /// legacy packed byte is `3F`.
+    const BUTTON_WRITE_DISCONNECTED: &[u8] = b"\x08\xee\0\0\0\x04\x81\x0d\0\0\x02\x3f\xc9";
+    /// Assigning action 0 (Volume Up) while the connected half is 6 and the
+    /// disconnected half is already 0 packs to `00`.
+    const BUTTON_WRITE_ACTION_ZERO: &[u8] = b"\x08\xee\0\0\0\x04\x81\x0d\0\0\x02\0\x8a";
     const BUTTON_ACK: &[u8] = b"\x09\xff\0\0\x01\x04\x81\x0a\0\x98";
+    /// A mismatching read-back is re-read every 100 ms until the 1500 ms reply
+    /// window of the acknowledged write expires, so it consumes fifteen state
+    /// replies before it completes.
+    const READ_BACK_REPLIES: usize = 15;
     /// `04 82` with the measured empty body.
     const RESET_BUTTONS_WRITE: &[u8] = b"\x08\xee\0\0\0\x04\x82\x0a\0\x86";
     const RESET_BUTTONS_ACK: &[u8] = b"\x09\xff\0\0\x01\x04\x82\x0a\0\x99";
@@ -122,7 +137,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn writes_the_connected_button_action_and_confirms_it_by_read_back() {
+    async fn writes_the_connected_half_and_preserves_the_disconnected_half() {
         let request = state_request();
         let baseline = pilot_body();
         let mut changed = baseline.clone();
@@ -156,12 +171,17 @@ mod tests {
         let CommandOutcome::Applied(state) = outcome else {
             panic!("expected an applied button outcome");
         };
-        assert_eq!(button_action(state, A3949Button::LeftSinglePress), Some(2));
+        let status = state
+            .buttons
+            .expect("measured buttons")
+            .status(A3949Button::LeftSinglePress);
+        assert_eq!(status.connected_action, 2);
+        assert_eq!(status.disconnected_action, A3949_DISABLED_ACTION);
         handle.close().await.expect("release the link");
     }
 
     #[tokio::test(start_paused = true)]
-    async fn writes_the_disconnected_button_action_for_a_split_pair() {
+    async fn writes_the_disconnected_half_and_preserves_the_connected_half() {
         let request = state_request();
         let baseline = disconnected_body();
         let mut changed = baseline.clone();
@@ -172,7 +192,7 @@ mod tests {
         ]);
         exchanges.push_back((request.clone(), Some(inbound(&baseline))));
         exchanges.push_back((
-            Bytes::from_static(b"\x08\xee\0\0\0\x04\x81\x0d\0\0\x02\x03\x8d"),
+            Bytes::from_static(BUTTON_WRITE_DISCONNECTED),
             Some(Bytes::from_static(BUTTON_ACK)),
         ));
         exchanges.push_back((request.clone(), Some(inbound(&changed))));
@@ -192,14 +212,58 @@ mod tests {
         let CommandOutcome::Applied(state) = outcome else {
             panic!("expected an applied button outcome");
         };
-        let tws = state.tws.expect("measured TWS status");
+        let status = state
+            .buttons
+            .expect("measured buttons")
+            .status(A3949Button::LeftSinglePress);
+        assert_eq!(status.connected_action, A3949_DISABLED_ACTION);
+        assert_eq!(status.disconnected_action, 3);
+        handle.close().await.expect("release the link");
+    }
+
+    /// A write the device ignores keeps the previous actions while the earbuds
+    /// split. Re-selecting the action half from the response's TWS status would
+    /// read the already-requested disconnected action and claim `Applied`; the
+    /// changed connected half still reports the old action.
+    #[tokio::test(start_paused = true)]
+    async fn does_not_confirm_a_button_write_rejected_after_the_tws_status_changes() {
+        let request = state_request();
+        let mut baseline = pilot_body();
+        // Connected half 6 (Play Pause), disconnected half 0 (Volume Up).
+        baseline[BUTTON_LEFT_SINGLE + 1] = 0x06;
+        let mut changed = baseline.clone();
+        changed[1] = 0;
+        let mut exchanges = VecDeque::from([
+            (identity_request(), None),
+            (request.clone(), Some(inbound(&baseline))),
+        ]);
+        exchanges.push_back((request.clone(), Some(inbound(&baseline))));
+        exchanges.push_back((
+            Bytes::from_static(BUTTON_WRITE_ACTION_ZERO),
+            Some(Bytes::from_static(BUTTON_ACK)),
+        ));
+        for _ in 0..READ_BACK_REPLIES {
+            exchanges.push_back((request.clone(), Some(inbound(&changed))));
+        }
+
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        let initial = ready(&handle).await;
+        assert_eq!(initial.tws.map(|tws| tws.connected), Some(true));
+        let result = handle
+            .dispatch(SessionCommand::SetButtonAction {
+                button: A3949Button::LeftSinglePress,
+                action: Some(0),
+            })
+            .expect("accept the button command")
+            .wait()
+            .await;
         assert_eq!(
-            state
-                .buttons
-                .expect("measured buttons")
-                .status(A3949Button::LeftSinglePress)
-                .action(tws),
-            3
+            result,
+            Err(CommandError::ButtonMismatch {
+                button: A3949Button::LeftSinglePress,
+                requested: Some(0),
+                observed: Some(6),
+            })
         );
         handle.close().await.expect("release the link");
     }

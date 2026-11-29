@@ -439,10 +439,17 @@ mod tests {
             let write = decoded
                 .button_write(button, Some(2))
                 .expect("measured layout");
-            assert_eq!([write[0], write[1]], [side, button_id]);
-            assert_eq!(write[2], 2);
+            let body = write.body();
+            assert_eq!([body[0], body[1]], [side, button_id]);
+            assert_eq!(write.expected().button(), button);
+            assert!(write.expected().connected());
+            assert_eq!(write.expected().action(), 2);
             assert_eq!(
-                decoded.button_write(button, None).expect("measured layout")[2],
+                decoded
+                    .button_write(button, None)
+                    .expect("measured layout")
+                    .expected()
+                    .action(),
                 DISABLED_ACTION
             );
         }
@@ -450,6 +457,84 @@ mod tests {
             decoded.button_write(Button::LeftSinglePress, Some(DISABLED_ACTION)),
             Err(ModelError::InvalidButtonWrite)
         );
+    }
+
+    /// The legacy action byte packs both TWS halves
+    /// (`lib/src/devices/soundcore/common/structures/button_configuration.rs::ActionStatus::byte`:
+    /// `(disconnected << 4) | connected`). A write replaces the half selected by
+    /// the fresh TWS status and keeps the neighbouring half.
+    #[test]
+    fn button_writes_pack_the_selected_half_and_keep_the_neighbouring_half() {
+        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let body = &state[9..state.len() - 1];
+        let connected = decode_state(body).expect("measured layout");
+        // The measured left long press entry is `32`: connected 2, disconnected 3.
+        let button = Button::LeftLongPress;
+        assert_eq!(
+            connected
+                .button_write(button, Some(0))
+                .expect("measured layout")
+                .body(),
+            [0, 1, 0x30]
+        );
+        assert_eq!(
+            connected
+                .button_write(button, None)
+                .expect("measured layout")
+                .body(),
+            [0, 1, 0x3f]
+        );
+
+        let mut split_body = body.to_vec();
+        split_body[1] = 0;
+        let split = decode_state(&split_body).expect("measured layout");
+        assert_eq!(
+            split
+                .button_write(button, Some(0))
+                .expect("measured layout")
+                .body(),
+            [0, 1, 0x02]
+        );
+        assert_eq!(
+            split
+                .button_write(button, None)
+                .expect("measured layout")
+                .body(),
+            [0, 1, 0xf2]
+        );
+    }
+
+    /// The expectation records the half the write changed, so a read-back whose
+    /// TWS status differs still compares that half instead of the other one.
+    #[test]
+    fn button_write_expectations_follow_the_write_time_tws_status() {
+        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let body = &state[9..state.len() - 1];
+        let connected = decode_state(body).expect("measured layout");
+        let expected = connected
+            .button_write(Button::LeftSinglePress, Some(2))
+            .expect("measured layout")
+            .expected();
+        assert!(expected.connected());
+        assert_eq!(expected.action(), 2);
+
+        let entry = BUTTONS.start + Button::LeftSinglePress.index() * 2 + 1;
+        // The device ignored the write and the earbuds separated: only the
+        // disconnected half carries the requested action (`2F`: connected `F`,
+        // disconnected `2`).
+        let mut ignored_body = body.to_vec();
+        ignored_body[1] = 0;
+        ignored_body[entry] = 0x2f;
+        let ignored = decode_state(&ignored_body).expect("measured layout");
+        assert_eq!(ignored.button_action(expected), Some(DISABLED_ACTION));
+        assert_ne!(ignored.button_action(expected), Some(expected.action()));
+
+        // The changed half reports the action with the TWS status changed.
+        let mut applied_body = body.to_vec();
+        applied_body[1] = 0;
+        applied_body[entry] = 0x62;
+        let applied = decode_state(&applied_body).expect("measured layout");
+        assert_eq!(applied.button_action(expected), Some(2));
     }
 
     #[test]
@@ -462,7 +547,10 @@ mod tests {
             let write = decoded
                 .button_write(Button::LeftSinglePress, Some(action))
                 .expect("a legacy A3949 assignment");
-            assert_eq!(write[2], action);
+            // The measured connected half is `F`, so it is replaced by the
+            // action and the disconnected `F` half stays untouched.
+            assert_eq!(write.body()[2], 0xf0 | action);
+            assert_eq!(write.expected().action(), action);
         }
         // Everything else, including the disabled sentinel encodings, is not an
         // assignable action; disabling is requested with `None`.
@@ -476,8 +564,9 @@ mod tests {
         assert_eq!(
             decoded
                 .button_write(Button::LeftSinglePress, None)
-                .expect("disabling has its own encoding")[2],
-            DISABLED_ACTION
+                .expect("disabling has its own encoding")
+                .body()[2],
+            0xff
         );
     }
 

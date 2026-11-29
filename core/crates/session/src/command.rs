@@ -1,7 +1,8 @@
 use openscl4_models::{
     A3949_BUTTON_COMMAND, A3949_RESET_BUTTONS_COMMAND, A3949_TOUCH_TONE_COMMAND, A3949Button,
     AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, AutoPowerOffSetting,
-    Capabilities, EqualizerSetting, GAMING_MODE_COMMAND, ModelError, SOUND_MODE_COMMAND,
+    ButtonActionExpectation, Capabilities, EqualizerSetting, GAMING_MODE_COMMAND, ModelError,
+    SOUND_MODE_COMMAND,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -164,6 +165,9 @@ pub struct ResolvedWrite {
     pub body: Vec<u8>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The half of the action byte a read-back must report for a button write,
+    /// resolved from the state that built the body.
+    pub expected_button_action: Option<ButtonActionExpectation>,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -219,6 +223,7 @@ impl WriteTarget {
         let mut resolved = ResolvedWrite {
             body: Vec::new(),
             expected_auto_power_off: None,
+            expected_button_action: None,
         };
         resolved.body = match self {
             Self::SoundMode(setting) => state.sound_mode_write(setting)?.bytes().to_vec(),
@@ -236,7 +241,11 @@ impl WriteTarget {
             }
             Self::Equalizer(setting) => state.model.equalizer_write_body(setting, raw_state)?,
             Self::TouchTone(enabled) => state.touch_tone_write(enabled)?.to_vec(),
-            Self::ButtonAction { button, action } => state.button_write(button, action)?.to_vec(),
+            Self::ButtonAction { button, action } => {
+                let write = state.button_write(button, action)?;
+                resolved.expected_button_action = Some(write.expected());
+                write.body().to_vec()
+            }
             Self::ResetButtons => {
                 state.button_reset()?;
                 Vec::new()
@@ -250,6 +259,7 @@ impl WriteTarget {
         self,
         state: DeviceState,
         expected_auto_power_off: Option<AutoPowerOff>,
+        expected_button_action: Option<ButtonActionExpectation>,
     ) -> bool {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
@@ -259,9 +269,8 @@ impl WriteTarget {
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
             Self::Equalizer(setting) => state.equalizer == Some(setting),
             Self::TouchTone(enabled) => state.touch_tone == Some(enabled),
-            Self::ButtonAction { button, action } => {
-                state.button_write_matches(button, action) == Some(true)
-            }
+            Self::ButtonAction { .. } => expected_button_action
+                .is_some_and(|expected| state.button_action(expected) == Some(expected.action())),
             // The reset action has no measured post-reset state; its outcome is
             // confirmed by the device acknowledgement instead.
             Self::ResetButtons => true,

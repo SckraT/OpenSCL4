@@ -1689,7 +1689,7 @@
             "evidence": "legacy",
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3949_parity.rs",
-            "missing": "The six button entries and the per-press button ids come from the legacy driver. The read-back replays the measured state with the documented action nibble for the connected or disconnected side."
+            "missing": "The six button entries and the per-press button ids come from the legacy driver. The write body is the legacy packed action byte `(disconnected << 4) | connected`: the half selected by the fresh TWS status is replaced and the neighbouring half is kept. The read-back replays the measured state and compares only the changed half, so a TWS status change before the response cannot confirm the write through the other half."
         },
         {
             "models": [

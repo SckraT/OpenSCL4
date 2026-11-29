@@ -499,9 +499,13 @@ impl DeviceResponder {
         true
     }
 
-    /// Applies a single-button action to the nibble in effect for the TWS status.
+    /// Applies a single-button action byte to the button's state entry.
+    ///
+    /// The body carries the packed byte for both TWS halves: the driver changes
+    /// the half in effect and keeps the neighbouring one, so the device stores
+    /// the action byte as sent.
     fn apply_button_action(&self, body: &[u8]) -> bool {
-        let [side, button_id, action @ 0..=0x0f] = body else {
+        let [side, button_id, action] = body else {
             return false;
         };
         let Some(button) = A3949Button::from_wire(*side, *button_id) else {
@@ -509,12 +513,7 @@ impl DeviceResponder {
         };
         let mut state = self.state.lock().expect("virtual state lock");
         let action_index = A3949_BUTTONS.start + button.index() * 2 + 1;
-        let connected = state[1] == 1;
-        state[action_index] = if connected {
-            (state[action_index] & 0xf0) | action
-        } else {
-            (state[action_index] & 0x0f) | (action << 4)
-        };
+        state[action_index] = *action;
         true
     }
 
