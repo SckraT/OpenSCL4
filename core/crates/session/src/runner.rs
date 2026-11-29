@@ -536,7 +536,7 @@ impl SessionRunner {
             _slot: slot,
         } = reply;
         drop(slot);
-        let _ = sender.send(result);
+        let _ = sender.send(result.clone());
         let _ = events.send(SessionEvent::CommandCompleted { id, result });
     }
 

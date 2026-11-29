@@ -7,9 +7,9 @@ mod tests {
     use async_trait::async_trait;
     use bytes::Bytes;
     use openscl4_session::{
-        ConnectionState, DispatchError, EqualizerSetting, ModelDriver, QuickPresetValues,
-        SessionCommand, SessionHandle, SessionRunner, SoundMode, SoundModeSetting,
-        UnidentifiedReason, UnidentifiedState,
+        AutoStopTimerSetting, ConnectionState, DispatchError, EqualizerSetting, ModelDriver,
+        QuickPresetValues, SessionCommand, SessionHandle, SessionRunner, SoundMode,
+        SoundModeSetting, UnidentifiedReason, UnidentifiedState,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -50,6 +50,25 @@ mod tests {
         );
         assert_eq!(
             handle.dispatch(SessionCommand::SetGamingMode(true)).err(),
+            Some(DispatchError::ReadOnly)
+        );
+        // The targeted D1301 reads and writes are writes to the session's
+        // operation pipeline and must not run without a confirmed state.
+        assert_eq!(
+            handle.dispatch(SessionCommand::ReadAutoStopTimer).err(),
+            Some(DispatchError::ReadOnly)
+        );
+        assert_eq!(
+            handle.dispatch(SessionCommand::ReadAlarms).err(),
+            Some(DispatchError::ReadOnly)
+        );
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetAutoStopTimer(AutoStopTimerSetting {
+                    enabled: true,
+                    duration_minutes: 30,
+                }))
+                .err(),
             Some(DispatchError::ReadOnly)
         );
         assert_eq!(

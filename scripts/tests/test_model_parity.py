@@ -124,9 +124,11 @@ class ModelParityTest(unittest.TestCase):
             "postSleepPause": bytes.fromhex("01 01"),
             "postSleepPlayLocal": bytes.fromhex("01 01"),
             "autoStopTimer": bytes.fromhex("15 03"),
+            "autoStopTimerEnabled": bytes.fromhex("15 03"),
             "alarmsEmpty": bytes.fromhex("14 01"),
             "alarmsFilled": bytes.fromhex("14 01"),
             "alarmsChanged": bytes.fromhex("14 01"),
+            "alarmsAfterDelete": bytes.fromhex("14 01"),
         }
         frames = {}
         for name, expected in commands.items():
@@ -165,6 +167,12 @@ class ModelParityTest(unittest.TestCase):
 
         timer = frames["autoStopTimer"][9:-1]
         self.assertEqual(timer, bytes.fromhex("00 1e 00 01 3c 00 00 00"))
+        # The enabled report is derived from the published one by patching the
+        # enabled and duration bytes and recomputing the checksum.
+        self.assertEqual(
+            frames["autoStopTimerEnabled"][9:-1],
+            bytes.fromhex("01 2d 00 01 3c 00 00 00"),
+        )
         self.assertEqual(len(frames["alarmsEmpty"][9:-1]), 0)
         filled = frames["alarmsFilled"][9:-1]
         changed = frames["alarmsChanged"][9:-1]
@@ -174,14 +182,22 @@ class ModelParityTest(unittest.TestCase):
         self.assertNotEqual(filled[:8], changed[:8])
         self.assertEqual(len(reference["alarmRecords"]["filled"]), 2)
         self.assertEqual(len(reference["alarmRecords"]["changed"]), 2)
+        # The post-delete list is derived from the filled list by removing the
+        # last record and recomputing the checksum.
+        self.assertEqual(frames["alarmsAfterDelete"][9:-1], filled[:8])
 
         captured = {
             "setAlarm": bytes.fromhex("14 81"),
             "updateAlarm": bytes.fromhex("14 81"),
             "deleteAlarm": bytes.fromhex("14 82"),
+            "setAutoStopTimer": bytes.fromhex("15 85"),
         }
         for name, command in captured.items():
             self.assert_frame(reference["outbound"][name], bytes.fromhex("08 ee"), command)
+        self.assertEqual(
+            reference["outbound"]["setAutoStopTimer"],
+            "08 EE 00 00 00 15 85 0E 00 01 2D 00 01 CD",
+        )
 
     def test_d1301_core_coverage_uses_the_published_fixtures(self):
         matrix = json.loads(MATRIX_PATH.read_text(encoding="utf-8"))
@@ -197,6 +213,9 @@ class ModelParityTest(unittest.TestCase):
             "writeListeningMode",
             "writeDefaultListeningMode",
             "writeNoiseCanceling",
+            "writeAutoStopTimer",
+            "writeAlarms",
+            "deleteAlarm",
         ):
             with self.subTest(operation=operation):
                 self.assertIn(operation, coverage)
@@ -205,5 +224,14 @@ class ModelParityTest(unittest.TestCase):
                 reference = entry.get(field)
                 if reference:
                     self.assert_source_exists(reference)
+        variants = {
+            entry["operation"]: entry
+            for entry in matrix["operationVariants"]
+            if "D1301" in entry["models"]
+        }
+        for operation in ("d1301_auto_stop_timer", "d1301_alarms"):
+            self.assertEqual(
+                variants[operation]["result"], "confirmedReadBack", operation
+            )
         self.assertIn("d1301-sleep-reference", model["variants"])
         self.assertEqual(model["reference"], "core/data/d1301-sleep-reference.json")

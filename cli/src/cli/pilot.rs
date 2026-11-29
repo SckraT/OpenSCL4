@@ -110,7 +110,10 @@ fn mode_cycle_commands(initial: DeviceState) -> anyhow::Result<(SessionCommand, 
             .ok_or_else(|| anyhow::anyhow!("device model is read-only in the pilot"))?;
         // The action is retained while the switch is off, so a disabled device
         // cycles the switch instead of a value the pilot could not observe.
-        return if sleep_audio.enabled {
+        let enabled = sleep_audio
+            .enabled
+            .ok_or_else(|| anyhow::anyhow!("the device did not report a confirmed sleep switch"))?;
+        return if enabled {
             let changed = match sleep_audio.action {
                 PostSleepAudio::Pause => PostSleepAudio::PlayLocal,
                 PostSleepAudio::PlayLocal => PostSleepAudio::Pause,
@@ -160,8 +163,15 @@ async fn apply_mode(
     handle: &SessionHandle,
     command: SessionCommand,
 ) -> anyhow::Result<DeviceState> {
-    let CommandOutcome::Applied(state) = handle.dispatch(command)?.wait().await?;
+    let state = applied(handle.dispatch(command)?.wait().await?);
     Ok(state)
+}
+
+fn applied(outcome: CommandOutcome) -> DeviceState {
+    match outcome {
+        CommandOutcome::Applied(state) => state,
+        other => panic!("expected an applied state write, got {other:?}"),
+    }
 }
 
 fn applied_json(state: DeviceState) -> Value {

@@ -232,7 +232,7 @@ from this state.
 
 [d1301-sleep-reference.json](d1301-sleep-reference.json) records the remaining
 D1301 reference data from the same legacy revision. The JSON SHA-256 is
-`bcc0bfb1ad481efe992d9e4979f838cede39a4115ae8d97aca56628fe2c545eb`.
+`536232911670031b5486753252f7ebe399a99611fa8ed76a6002a5a19fe13ea7`.
 It documents the body offsets, the decoded examples and the captured outbound
 alarm frames. The `timerExample` is the `15 03` reply from the legacy
 `settings_match_soundcore_app` test: disabled, 30 minutes, unidentified byte `01`
@@ -247,15 +247,25 @@ list; the changed list is derived, while both `14 81` record writes and the
 | [d1301-alarms-empty.bin](d1301-alarms-empty.bin)        | `14 01`    | `907e793686160bdc6b132905a88d8faf6c7575c62dd3b6a34cb7ba322f7014a7` |
 | [d1301-alarms-filled.bin](d1301-alarms-filled.bin)      | `14 01`    | `37b4ec25b5858658c7b507cb490be22d60c823d1077c1a273e8a331f5c751b79` |
 | [d1301-alarms-changed.bin](d1301-alarms-changed.bin)    | `14 01`    | `d23b25590742cac658b4417a5035dc6cb1bf031ae8f26520cb6b0436906a666e` |
+| [d1301-auto-stop-timer-enabled.bin](d1301-auto-stop-timer-enabled.bin) | `15 03` | `bf437d7cec80ce2416ac7dfa50b93b15179cf1a12364f0ce71a5769db8bd9317` |
+| [d1301-alarms-after-delete.bin](d1301-alarms-after-delete.bin) | `14 01` | `0b226732f22a439cb7adc8cdd9e226c1a2561613092e9f8bdbd3dcc85c9b318a` |
 
 The alarm writers are the request body builders documented in the legacy
 `packets/outbound.rs`. The auto-stop timer write repeats the enable flag, the
 little-endian duration and the unidentified byte of the `15 03` reply; the
 post-sleep action write keeps the timer fields as the three `FF` sentinels used by
-the official app. The model tests in
+the official app. `SleepControlWrite` keeps the two `15 85` bodies apart. The
+model tests in
 [`core/crates/models/tests/d1301_reference.rs`](../crates/models/tests/d1301_reference.rs)
-decode every fixture and re-encode the captured alarm lists and records. The
-session currently confirms only the five settings carried by the `01 01` state;
-the timer and the alarm list need their own reads, which the session does not
-issue yet. The `15 85` timer body and the alarm mutations are therefore
-protocol-verified but not session-confirmed.
+decode every fixture and re-encode the captured alarm lists and records.
+
+Two more inbound fixtures are derived from the published captures, not measured:
+[d1301-auto-stop-timer-enabled.bin](d1301-auto-stop-timer-enabled.bin) patches the
+enabled flag and the 45-minute duration into the timer report, and
+[d1301-alarms-after-delete.bin](d1301-alarms-after-delete.bin) removes the last
+record of the filled list to model the read-back after deleting slot 1. Their
+SHA-256 values are in the table below. The session reads the timer with `15 03`
+and the list with `14 01` as separate typed operations, writes the timer with the
+timer body of `15 85` and rewrites alarms with `14 81`/`14 82`; every write is
+confirmed by a fresh targeted read and returns the confirmed timer or list. See
+[`d1301_sleep.rs`](../crates/session/tests/d1301_sleep.rs).

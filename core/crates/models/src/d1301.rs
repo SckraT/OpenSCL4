@@ -58,12 +58,31 @@ pub const DELETE_ALARM_COMMAND: [u8; 2] = [0x14, 0x82];
 
 /// Length of one alarm record on the wire.
 pub const ALARM_LENGTH: usize = 8;
+/// Length of either `15 85` write body.
+pub const SLEEP_CONTROL_LENGTH: usize = 4;
 /// Number of alarms the legacy driver lets the user create.
 pub const MAX_ALARMS: usize = 5;
 /// Lowest auto-stop timer duration the legacy setting handler accepts, in minutes.
 pub const AUTO_STOP_TIMER_MIN_MINUTES: i16 = 1;
 /// Highest auto-stop timer duration the legacy setting handler accepts, in minutes.
 pub const AUTO_STOP_TIMER_MAX_MINUTES: i16 = 240;
+/// Lowest minute of the day an alarm can ring at.
+pub const ALARM_MIN_TIME: i16 = 0;
+/// Highest minute of the day an alarm can ring at.
+pub const ALARM_MAX_TIME: i16 = 24 * 60 - 1;
+/// Highest alarm volume percentage the legacy handler accepts.
+pub const ALARM_MAX_VOLUME: u8 = 100;
+/// Highest alarm snooze duration the legacy handler accepts, in minutes.
+pub const ALARM_MAX_SNOOZE_MINUTES: u8 = 10;
+
+/// Decodes one flag byte: only the two confirmed values carry a value.
+fn decode_flag(byte: u8) -> Option<bool> {
+    match byte {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
 
 /// The listening mode of the sleep earbuds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,17 +157,46 @@ impl PostSleepAudio {
 /// The reported post-sleep behavior. The action is retained while disabled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SleepAudio {
-    /// Whether audio switches when the device detects sleep.
-    pub enabled: bool,
+    /// Whether audio switches when the device detects sleep, when the reported
+    /// byte is one of the two confirmed values.
+    pub enabled: Option<bool>,
     /// The action that is applied when it does.
     pub action: PostSleepAudio,
+}
+
+/// The writable part of the auto-stop timer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AutoStopTimerSetting {
+    /// Whether the timer is armed.
+    pub enabled: bool,
+    /// Configured duration in minutes.
+    pub duration_minutes: i16,
+}
+
+impl AutoStopTimerSetting {
+    /// Rejects a duration outside the range the legacy setting handler accepts.
+    pub fn validate(self) -> Result<(), ModelError> {
+        if (AUTO_STOP_TIMER_MIN_MINUTES..=AUTO_STOP_TIMER_MAX_MINUTES)
+            .contains(&self.duration_minutes)
+        {
+            Ok(())
+        } else {
+            Err(ModelError::InvalidAutoStopTimer)
+        }
+    }
+
+    /// Whether a timer report carries this requested value.
+    pub fn matches(self, timer: AutoStopTimer) -> bool {
+        timer.enabled == Some(self.enabled) && timer.duration_minutes == self.duration_minutes
+    }
 }
 
 /// The auto-stop timer state reported by the `15 03` reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AutoStopTimer {
-    /// Whether the timer is armed.
-    pub enabled: bool,
+    /// Whether the timer is armed; `None` when the reported byte is not one of
+    /// the two confirmed values.
+    pub enabled: Option<bool>,
     /// Configured duration in minutes.
     pub duration_minutes: i16,
     /// Unidentified byte the legacy driver preserves when writing the timer.
@@ -174,24 +222,61 @@ impl AutoStopTimer {
             return Err(ModelError::InvalidAutoStopTimer);
         };
         Ok(Self {
-            enabled: *enabled == 1,
+            enabled: decode_flag(*enabled),
             duration_minutes: i16::from_le_bytes([*duration_lo, *duration_hi]),
             unknown: *unknown,
             time_left_seconds: i32::from_le_bytes([*left_0, *left_1, *left_2, *left_3]),
         })
     }
+}
 
-    /// Encodes the `15 85` timer body.
-    ///
-    /// The write repeats the saved unidentified byte and leaves the remaining
-    /// seconds to the device. The duration range is the legacy setting range.
-    pub fn write_body(self, enabled: bool, duration_minutes: i16) -> Result<[u8; 4], ModelError> {
-        if !(AUTO_STOP_TIMER_MIN_MINUTES..=AUTO_STOP_TIMER_MAX_MINUTES).contains(&duration_minutes)
-        {
-            return Err(ModelError::InvalidAutoStopTimer);
+/// One of the two bodies command `15 85` accepts.
+///
+/// The timer write repeats the enable flag, the duration and the unidentified
+/// byte of the last `15 03` report. The post-sleep action write keeps the timer
+/// fields as the three `FF` sentinels the official app sends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SleepControlWrite {
+    /// The timer write body.
+    AutoStopTimer {
+        /// The requested timer value.
+        setting: AutoStopTimerSetting,
+        /// The unidentified byte preserved from the current report.
+        unknown: u8,
+    },
+    /// The post-sleep action write body.
+    PostSleepAudio(PostSleepAudio),
+}
+
+impl SleepControlWrite {
+    /// Encodes the write body for command `15 85`.
+    pub fn encode(self) -> [u8; SLEEP_CONTROL_LENGTH] {
+        match self {
+            Self::AutoStopTimer { setting, unknown } => {
+                let [duration_lo, duration_hi] = setting.duration_minutes.to_le_bytes();
+                [u8::from(setting.enabled), duration_lo, duration_hi, unknown]
+            }
+            Self::PostSleepAudio(action) => [0xFF, 0xFF, 0xFF, action.wire()],
         }
-        let [duration_lo, duration_hi] = duration_minutes.to_le_bytes();
-        Ok([u8::from(enabled), duration_lo, duration_hi, self.unknown])
+    }
+
+    /// Decodes a `15 85` body, keeping the two write shapes apart.
+    pub fn decode(body: &[u8]) -> Result<Self, ModelError> {
+        let [first, duration_lo, duration_hi, last] = body else {
+            return Err(ModelError::InvalidSleepControl);
+        };
+        if [*first, *duration_lo, *duration_hi] == [0xFF; 3] {
+            let action = PostSleepAudio::decode(*last).ok_or(ModelError::InvalidSleepControl)?;
+            return Ok(Self::PostSleepAudio(action));
+        }
+        let enabled = decode_flag(*first).ok_or(ModelError::InvalidSleepControl)?;
+        Ok(Self::AutoStopTimer {
+            setting: AutoStopTimerSetting {
+                enabled,
+                duration_minutes: i16::from_le_bytes([*duration_lo, *duration_hi]),
+            },
+            unknown: *last,
+        })
     }
 }
 
@@ -218,6 +303,11 @@ impl AlarmRepeat {
     /// Drops bits the legacy driver does not use.
     pub const fn from_bits_truncate(bits: u8) -> Self {
         Self(bits & 0b1111_1110)
+    }
+
+    /// Decodes the repeat byte, rejecting the bit no weekday uses.
+    fn decode(bits: u8) -> Option<Self> {
+        (bits & !0b1111_1110 == 0).then_some(Self(bits))
     }
 
     /// The raw repeat byte.
@@ -253,16 +343,13 @@ pub enum AlarmWakeUpTune {
 }
 
 impl AlarmWakeUpTune {
-    /// The tune the legacy parser falls back to for an unknown byte.
-    const DEFAULT: Self = Self::Nature;
-
-    const fn decode(byte: u8) -> Self {
+    const fn decode(byte: u8) -> Option<Self> {
         match byte {
-            0 => Self::Nature,
-            1 => Self::Glow,
-            2 => Self::Rhythm,
-            3 => Self::Bloom,
-            _ => Self::DEFAULT,
+            0 => Some(Self::Nature),
+            1 => Some(Self::Glow),
+            2 => Some(Self::Rhythm),
+            3 => Some(Self::Bloom),
+            _ => None,
         }
     }
 
@@ -311,20 +398,41 @@ impl Alarm {
     }
 
     /// Parses one eight-byte record.
+    ///
+    /// Every field is held to the confirmed format: an unrecognized enable
+    /// byte, weekday bit, wake-up tune or out-of-range volume is an invalid
+    /// measured record rather than a fallback value, so a read-back cannot
+    /// confirm a write it does not actually report.
     pub fn decode(bytes: &[u8]) -> Result<Self, ModelError> {
         let [id, enabled, time_lo, time_hi, repeat, tune, volume, snooze] = bytes else {
             return Err(ModelError::InvalidAlarmList);
         };
+        let enabled = decode_flag(*enabled).ok_or(ModelError::InvalidAlarmList)?;
+        let repeat = AlarmRepeat::decode(*repeat).ok_or(ModelError::InvalidAlarmList)?;
+        let wake_up_tune = AlarmWakeUpTune::decode(*tune).ok_or(ModelError::InvalidAlarmList)?;
+        if *volume > ALARM_MAX_VOLUME {
+            return Err(ModelError::InvalidAlarmList);
+        }
         Ok(Self {
             id: *id,
-            enabled: *enabled == 1,
+            enabled,
             time: i16::from_le_bytes([*time_lo, *time_hi]),
-            repeat: AlarmRepeat::from_bits_truncate(*repeat),
-            wake_up_tune: AlarmWakeUpTune::decode(*tune),
-            // The legacy structure clamps the volume to its percentage range.
-            volume: (*volume).min(100),
+            repeat,
+            wake_up_tune,
+            volume: *volume,
             snooze_duration_in_minutes: *snooze,
         })
+    }
+
+    /// Rejects a record outside the ranges the legacy setting handler exposes.
+    pub fn validate_request(self) -> Result<(), ModelError> {
+        if !(ALARM_MIN_TIME..=ALARM_MAX_TIME).contains(&self.time)
+            || self.volume > ALARM_MAX_VOLUME
+            || self.snooze_duration_in_minutes > ALARM_MAX_SNOOZE_MINUTES
+        {
+            return Err(ModelError::InvalidAlarmWrite);
+        }
+        Ok(())
     }
 
     /// Encodes the record carried by a `14 81` write.
@@ -368,9 +476,45 @@ pub fn delete_alarm_body(id: u8) -> [u8; 1] {
 /// Encodes the `15 85` body that sets the post-sleep action.
 ///
 /// The timer fields are the three `FF` sentinels the official app sends so the
-/// device leaves the timer alone.
-pub fn post_sleep_audio_body(action: PostSleepAudio) -> [u8; 4] {
-    [0xFF, 0xFF, 0xFF, action.wire()]
+/// device leaves the timer alone. [`SleepControlWrite`] keeps this body apart
+/// from the timer write, which shares the command.
+pub fn post_sleep_audio_body(action: PostSleepAudio) -> [u8; SLEEP_CONTROL_LENGTH] {
+    SleepControlWrite::PostSleepAudio(action).encode()
+}
+
+/// The alarm list the device reports after creating or replacing `alarm`.
+///
+/// A new alarm takes the next free id: the legacy handler only appends an alarm
+/// when every earlier slot exists, and stops at [`MAX_ALARMS`].
+pub fn alarms_after_set(alarms: &[Alarm], alarm: Alarm) -> Result<Vec<Alarm>, ModelError> {
+    let index = usize::from(alarm.id);
+    let mut updated = alarms.to_vec();
+    if index < updated.len() {
+        updated[index] = alarm;
+    } else if index == updated.len() && updated.len() < MAX_ALARMS {
+        updated.push(alarm);
+    } else {
+        return Err(ModelError::InvalidAlarmWrite);
+    }
+    Ok(updated)
+}
+
+/// The alarm list the device reports after deleting the alarm at `id`.
+///
+/// The legacy driver documents that alarms after the deleted one shift down to
+/// take its place and numbers its state by position, so the remaining ids are
+/// renumbered.
+pub fn alarms_after_delete(alarms: &[Alarm], id: u8) -> Result<Vec<Alarm>, ModelError> {
+    let index = usize::from(id);
+    if index >= alarms.len() {
+        return Err(ModelError::InvalidAlarmWrite);
+    }
+    let mut updated = alarms.to_vec();
+    updated.remove(index);
+    for (index, alarm) in updated.iter_mut().enumerate() {
+        alarm.id = u8::try_from(index).expect("the alarm list is bounded by MAX_ALARMS");
+    }
+    Ok(updated)
 }
 
 /// A D1301 setting the session can write and confirm from a fresh state.
@@ -429,7 +573,8 @@ impl D1301Setting {
                 .map(|sleep_audio| Self::PostSleepAudio(sleep_audio.action)),
             Self::AutoSwitchOnceAsleep(_) => state
                 .sleep_audio
-                .map(|sleep_audio| Self::AutoSwitchOnceAsleep(sleep_audio.enabled)),
+                .and_then(|sleep_audio| sleep_audio.enabled)
+                .map(Self::AutoSwitchOnceAsleep),
         }
     }
 
@@ -475,10 +620,10 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         auto_power_off: None,
         listening_mode: ListeningMode::decode(body[LISTENING_MODE]),
         default_listening_mode: ListeningMode::decode(body[DEFAULT_LISTENING_MODE]),
-        // The legacy flag parser treats any value other than one as false.
-        noise_canceling: Some(body[NOISE_CANCELING] == 1),
+        // Unrecognized flag bytes are unknown, not a confirmed off value.
+        noise_canceling: decode_flag(body[NOISE_CANCELING]),
         sleep_audio: PostSleepAudio::decode(body[POST_SLEEP_AUDIO]).map(|action| SleepAudio {
-            enabled: body[AUTO_SWITCH_ONCE_ASLEEP] == 1,
+            enabled: decode_flag(body[AUTO_SWITCH_ONCE_ASLEEP]),
             action,
         }),
         firmware_device: None,
@@ -520,7 +665,7 @@ mod tests {
         assert_eq!(
             state.sleep_audio,
             Some(SleepAudio {
-                enabled: true,
+                enabled: Some(true),
                 action: PostSleepAudio::Pause,
             })
         );
@@ -554,30 +699,225 @@ mod tests {
         assert_eq!(
             timer,
             AutoStopTimer {
-                enabled: false,
+                enabled: Some(false),
                 duration_minutes: 30,
                 unknown: 1,
                 time_left_seconds: 60,
             }
         );
         // The write preserves the captured unidentified byte and the duration.
+        let setting = AutoStopTimerSetting {
+            enabled: true,
+            duration_minutes: 45,
+        };
+        assert_eq!(setting.validate(), Ok(()));
+        assert!(setting.matches(AutoStopTimer {
+            enabled: Some(true),
+            duration_minutes: 45,
+            ..timer
+        }));
+        assert!(
+            !setting.matches(timer),
+            "the old report does not confirm it"
+        );
         assert_eq!(
-            timer.write_body(true, 45),
-            Ok([1, 45, 0, 1]),
+            SleepControlWrite::AutoStopTimer {
+                setting,
+                unknown: timer.unknown,
+            }
+            .encode(),
+            [1, 45, 0, 1],
             "the legacy builder repeats the saved final byte"
         );
         assert_eq!(
-            timer.write_body(false, 30),
-            Ok([0, 30, 0, 1]),
+            SleepControlWrite::AutoStopTimer {
+                setting: AutoStopTimerSetting {
+                    enabled: false,
+                    duration_minutes: 30,
+                },
+                unknown: 1,
+            }
+            .encode(),
+            [0, 30, 0, 1],
             "disabling keeps the configured duration"
         );
+        for duration_minutes in [0, 241] {
+            assert_eq!(
+                AutoStopTimerSetting {
+                    enabled: true,
+                    duration_minutes,
+                }
+                .validate(),
+                Err(ModelError::InvalidAutoStopTimer)
+            );
+        }
+    }
+
+    #[test]
+    fn an_undocumented_timer_flag_byte_is_unknown() {
+        let timer = AutoStopTimer::decode(&[2, 30, 0, 1, 60, 0, 0, 0])
+            .expect("the remaining fields still decode");
+        assert_eq!(timer.enabled, None);
+    }
+
+    #[test]
+    fn the_two_15_85_bodies_stay_apart() {
+        let timer = SleepControlWrite::AutoStopTimer {
+            setting: AutoStopTimerSetting {
+                enabled: true,
+                duration_minutes: 45,
+            },
+            unknown: 1,
+        };
+        let action = SleepControlWrite::PostSleepAudio(PostSleepAudio::Pause);
+        assert_eq!(timer.encode(), [1, 45, 0, 1]);
+        assert_eq!(action.encode(), [0xFF, 0xFF, 0xFF, 0]);
+        assert_ne!(timer.encode(), action.encode());
+        assert_eq!(SleepControlWrite::decode(&timer.encode()), Ok(timer));
+        assert_eq!(SleepControlWrite::decode(&action.encode()), Ok(action));
+        // The timer enable flag is one byte, so the sentinel shape is unique.
         assert_eq!(
-            timer.write_body(true, 0),
-            Err(ModelError::InvalidAutoStopTimer)
+            SleepControlWrite::decode(&[0xFF, 0xFF, 0xFF, 0]),
+            Ok(SleepControlWrite::PostSleepAudio(PostSleepAudio::Pause))
         );
         assert_eq!(
-            timer.write_body(true, 241),
-            Err(ModelError::InvalidAutoStopTimer)
+            SleepControlWrite::decode(&[2, 45, 0, 1]),
+            Err(ModelError::InvalidSleepControl)
+        );
+        assert_eq!(
+            SleepControlWrite::decode(&[1]),
+            Err(ModelError::InvalidSleepControl)
+        );
+    }
+
+    #[test]
+    fn an_undocumented_state_flag_is_unknown() {
+        let mut body = state_body(PAUSE_STATE).to_vec();
+        body[NOISE_CANCELING] = 0x7F;
+        let state = decode_state(&body).expect("captured state with one unknown flag");
+        assert_eq!(state.noise_canceling, None);
+        assert_eq!(
+            D1301Setting::NoiseCanceling(false).observed(state),
+            None,
+            "an unknown flag cannot confirm an off write"
+        );
+
+        let mut body = state_body(PAUSE_STATE).to_vec();
+        body[AUTO_SWITCH_ONCE_ASLEEP] = 0x7F;
+        let state = decode_state(&body).expect("captured state with one unknown flag");
+        assert_eq!(
+            state.sleep_audio,
+            Some(SleepAudio {
+                enabled: None,
+                action: PostSleepAudio::Pause,
+            })
+        );
+        assert_eq!(
+            D1301Setting::AutoSwitchOnceAsleep(false).observed(state),
+            None
+        );
+
+        let mut body = state_body(PAUSE_STATE).to_vec();
+        body[POST_SLEEP_AUDIO] = 2;
+        let state = decode_state(&body).expect("captured state with an unknown action");
+        assert_eq!(state.sleep_audio, None);
+    }
+
+    #[test]
+    fn unknown_alarm_fields_are_invalid_records() {
+        // enable byte 2, tune 4, repeat bit 0 and volume 101 are not confirmed.
+        for record in [
+            [0, 2, 0, 0, 0, 0, 50, 10],
+            [0, 1, 0, 0, 0, 4, 50, 10],
+            [0, 1, 0, 0, 1, 0, 50, 10],
+            [0, 1, 0, 0, 0, 0, 101, 10],
+        ] {
+            assert_eq!(decode_alarms(&record), Err(ModelError::InvalidAlarmList));
+        }
+    }
+
+    #[test]
+    fn alarm_requests_outside_the_legacy_ranges_are_rejected() {
+        let base = Alarm {
+            id: 0,
+            enabled: true,
+            time: 60,
+            repeat: AlarmRepeat::from_bits_truncate(0),
+            wake_up_tune: AlarmWakeUpTune::Nature,
+            volume: 50,
+            snooze_duration_in_minutes: 10,
+        };
+        assert_eq!(base.validate_request(), Ok(()));
+        for invalid in [
+            Alarm { time: -1, ..base },
+            Alarm {
+                time: 24 * 60,
+                ..base
+            },
+            Alarm {
+                snooze_duration_in_minutes: 11,
+                ..base
+            },
+        ] {
+            assert_eq!(
+                invalid.validate_request(),
+                Err(ModelError::InvalidAlarmWrite)
+            );
+        }
+    }
+
+    #[test]
+    fn the_alarm_list_after_a_captured_write_matches_the_published_change() {
+        let filled_body: &[u8] = &[0, 0, 149, 1, 0, 3, 50, 10, 1, 1, 149, 2, 128, 0, 75, 5];
+        let filled = decode_alarms(filled_body).expect("captured alarm list");
+        // `set_alarm_updates_an_existing_alarm` from the legacy builder tests.
+        let updated = Alarm {
+            id: 0,
+            enabled: true,
+            time: 465,
+            repeat: AlarmRepeat::from_bits_truncate(0),
+            wake_up_tune: AlarmWakeUpTune::Glow,
+            volume: 50,
+            snooze_duration_in_minutes: 5,
+        };
+        // `d1301-alarms-changed.bin` is the published, derived post-update list.
+        let changed: &[u8] = &[0, 1, 209, 1, 0, 1, 50, 5, 1, 1, 149, 2, 128, 0, 75, 5];
+        assert_eq!(
+            alarms_after_set(&filled, updated),
+            decode_alarms(changed),
+            "the captured update replaces slot 0"
+        );
+
+        // The legacy driver only appends the next free id and caps the list.
+        let created = Alarm {
+            id: 2,
+            ..Alarm::default_with_id(2)
+        };
+        assert_eq!(
+            alarms_after_set(&filled, created).map(|alarms| alarms.len()),
+            Ok(3)
+        );
+        assert_eq!(
+            alarms_after_set(&filled, Alarm::default_with_id(4)),
+            Err(ModelError::InvalidAlarmWrite),
+            "a gap before the new alarm is not allowed"
+        );
+        let full: Vec<Alarm> = (0..MAX_ALARMS as u8).map(Alarm::default_with_id).collect();
+        assert_eq!(
+            alarms_after_set(&full, Alarm::default_with_id(MAX_ALARMS as u8)),
+            Err(ModelError::InvalidAlarmWrite)
+        );
+
+        // Deleting the last alarm leaves the earlier list unchanged.
+        assert_eq!(alarms_after_delete(&filled, 1), Ok(vec![filled[0]]));
+        // Deleting the first alarm shifts the next record into its slot.
+        assert_eq!(
+            alarms_after_delete(&filled, 0),
+            Ok(vec![Alarm { id: 0, ..filled[1] }])
+        );
+        assert_eq!(
+            alarms_after_delete(&filled, 2),
+            Err(ModelError::InvalidAlarmWrite)
         );
     }
 

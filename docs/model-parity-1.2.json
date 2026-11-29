@@ -1621,10 +1621,10 @@
             "inbound": "lib/src/devices/soundcore/d1301/packets/inbound/auto_stop_timer.rs",
             "outbound": "lib/src/devices/soundcore/d1301/packets/outbound.rs::set_auto_stop_timer",
             "command": "1585",
-            "evidence": "legacyFixture",
-            "reference": "core/data/d1301-sleep-reference.json",
-            "result": "parityPending",
-            "missing": "The published 15 03 reply and the timer body are verified by the model codec, including the preserved final byte. The session has no separate timer read, so a timer write cannot be read back and is not exposed as a model capability."
+            "evidence": "captureReplay",
+            "reference": "core/crates/session/tests/d1301_sleep.rs",
+            "result": "confirmedReadBack",
+            "missing": "No measured enabled 15 03 report or outbound timer frame was captured: the timer body comes from the legacy builder and the enabled read-back fixture is derived from the published report."
         },
         {
             "models": [
@@ -1666,6 +1666,21 @@
             "evidence": "captureReplay",
             "reference": "core/crates/session/tests/d1301_sleep.rs",
             "result": "confirmedReadBack"
+        },
+        {
+            "models": [
+                "D1301"
+            ],
+            "operation": "d1301_alarms",
+            "availability": "The alarm writes depend on the list read with 14 01: the legacy handler only appends the next free id, stops at five records, and shifts and renumbers the records after a delete. Legacy registers the list unconditionally.",
+            "availabilitySource": "lib/src/devices/soundcore/d1301/modules/alarms/setting_handler.rs",
+            "inbound": "lib/src/devices/soundcore/d1301/packets/inbound/alarms.rs",
+            "outbound": "lib/src/devices/soundcore/d1301/modules/alarms/state_modifier.rs",
+            "command": "1481",
+            "evidence": "captureReplay",
+            "reference": "core/crates/session/tests/d1301_sleep.rs",
+            "result": "confirmedReadBack",
+            "missing": "The captured frames cover two 14 81 writes and one 14 82 delete, but no post-delete read-back; that list is derived from the legacy documented id shift."
         }
     ],
     "models": [
@@ -4353,15 +4368,15 @@
                     "operation": "readAutoStopTimer",
                     "core": "legacyFixture",
                     "inbound": "core/data/d1301-auto-stop-timer.bin",
-                    "test": "core/crates/models/tests/d1301_reference.rs::decodes_the_captured_auto_stop_timer_report",
-                    "missing": "The session has no separate 15 03 read, so the timer reply is decoded by the model only."
+                    "result": "typedRead",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::reads_the_auto_stop_timer_from_its_own_report"
                 },
                 {
                     "operation": "readAlarms",
                     "core": "legacyFixture",
-                    "inbound": "core/data/d1301-sleep-reference.json",
-                    "test": "core/crates/models/tests/d1301_reference.rs::decodes_the_empty_filled_and_changed_alarm_lists",
-                    "missing": "The session snapshot is a single state; a list-valued alarm setting needs its own contract."
+                    "inbound": "core/data/d1301-alarms-filled.bin",
+                    "result": "typedRead",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::reads_the_empty_and_filled_alarm_lists"
                 },
                 {
                     "operation": "writePostSleepAudio",
@@ -4402,6 +4417,30 @@
                     "inbound": "core/data/d1301-post-sleep-pause.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/d1301_sleep.rs::confirms_each_sleep_setting_from_a_fresh_state_response"
+                },
+                {
+                    "operation": "writeAutoStopTimer",
+                    "core": "protocolFixture",
+                    "outbound": "core/data/d1301-sleep-reference.json",
+                    "inbound": "core/data/d1301-auto-stop-timer-enabled.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::writes_the_timer_with_its_own_15_85_body_and_confirms_by_15_03"
+                },
+                {
+                    "operation": "writeAlarms",
+                    "core": "protocolFixture",
+                    "outbound": "core/data/d1301-sleep-reference.json",
+                    "inbound": "core/data/d1301-alarms-changed.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::updates_an_alarm_and_confirms_by_a_fresh_list"
+                },
+                {
+                    "operation": "deleteAlarm",
+                    "core": "protocolFixture",
+                    "outbound": "core/data/d1301-sleep-reference.json",
+                    "inbound": "core/data/d1301-alarms-after-delete.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::deletes_the_last_alarm_and_confirms_by_a_fresh_list"
                 }
             ]
         }

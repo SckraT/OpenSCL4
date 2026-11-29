@@ -11,16 +11,18 @@ use std::sync::Arc;
 
 pub(crate) use command::WriteTarget;
 pub use command::{
-    CommandError, CommandId, CommandOutcome, CommandResult, DispatchError, PresetFieldMismatch,
-    QuickPresetValues, SessionCommand,
+    AlarmChange, CommandError, CommandId, CommandOutcome, CommandResult, DispatchError,
+    PresetFieldMismatch, QuickPresetValues, SessionCommand,
 };
 pub use diagnostics::DiagnosticExportError;
 pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
 };
 pub use openscl4_models::{
-    AutoPowerOff, AutoPowerOffSetting, DeviceState, EqualizerSetting, ListeningMode, ModelDriver,
-    PostSleepAudio, SoundMode, SoundModeSetting, d1301::D1301Setting, registry,
+    Alarm, AlarmRepeat, AlarmWakeUpTune, AutoPowerOff, AutoPowerOffSetting, AutoStopTimer,
+    AutoStopTimerSetting, DeviceState, EqualizerSetting, ListeningMode, ModelDriver,
+    PostSleepAudio, SleepAudio, SleepControlWrite, SoundMode, SoundModeSetting,
+    d1301::D1301Setting, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;

@@ -61,21 +61,21 @@ mod tests {
             (
                 POST_SLEEP_KEEP,
                 SleepAudio {
-                    enabled: false,
+                    enabled: Some(false),
                     action: PostSleepAudio::PlayLocal,
                 },
             ),
             (
                 POST_SLEEP_PAUSE,
                 SleepAudio {
-                    enabled: true,
+                    enabled: Some(true),
                     action: PostSleepAudio::Pause,
                 },
             ),
             (
                 POST_SLEEP_PLAY_LOCAL,
                 SleepAudio {
-                    enabled: true,
+                    enabled: Some(true),
                     action: PostSleepAudio::PlayLocal,
                 },
             ),
@@ -103,7 +103,7 @@ mod tests {
         assert_eq!(
             AutoStopTimer::decode(body),
             Ok(AutoStopTimer {
-                enabled: false,
+                enabled: Some(false),
                 duration_minutes: 30,
                 unknown: 1,
                 time_left_seconds: 60,

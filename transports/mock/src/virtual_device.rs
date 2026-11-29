@@ -23,6 +23,11 @@ const A3949_GAMING_REPLIES: [&[u8]; 2] = [
 const A3954_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3954-pilot-state.bin");
 /// A captured D1301 sleep state: post-sleep audio enabled and set to pause.
 const D1301_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/d1301-post-sleep-pause.bin");
+/// The published D1301 targeted replies for the values outside `01 01`.
+const D1301_AUTO_STOP_TIMER_REPLY: &[u8] =
+    include_bytes!("../../../core/data/d1301-auto-stop-timer.bin");
+const D1301_ALARMS_FILLED_REPLY: &[u8] =
+    include_bytes!("../../../core/data/d1301-alarms-filled.bin");
 const A3062_MODE_REPLIES: [&[u8]; 3] = [
     include_bytes!("../../../core/data/a3062-mode-noise-canceling.bin"),
     include_bytes!("../../../core/data/a3062-mode-transparency.bin"),
@@ -306,6 +311,23 @@ struct DeviceResponder {
     decoder: FrameDecoder,
     state: Arc<Mutex<Vec<u8>>>,
     options: ResponderOptions,
+    /// The D1301 targeted values that are not part of the `01 01` state.
+    d1301_aux: Option<D1301Aux>,
+}
+
+/// Published auto-stop timer and alarm list bodies for the virtual device.
+struct D1301Aux {
+    timer: Vec<u8>,
+    alarms: Vec<u8>,
+}
+
+impl D1301Aux {
+    fn published() -> Self {
+        Self {
+            timer: fixture_frame_body(D1301_AUTO_STOP_TIMER_REPLY, d1301::AUTO_STOP_TIMER_COMMAND),
+            alarms: fixture_frame_body(D1301_ALARMS_FILLED_REPLY, d1301::ALARMS_COMMAND),
+        }
+    }
 }
 
 impl DeviceResponder {
@@ -326,11 +348,13 @@ impl DeviceResponder {
         options: ResponderOptions,
         state: Arc<Mutex<Vec<u8>>>,
     ) -> Self {
+        let d1301_aux = (model == ModelDriver::D1301).then(D1301Aux::published);
         Self {
             model,
             decoder: FrameDecoder::default(),
             state,
             options,
+            d1301_aux,
         }
     }
 
@@ -396,6 +420,10 @@ impl DeviceResponder {
                 && let Ok(ack) = encode_frame(Direction::Inbound, AUTO_POWER_OFF_COMMAND, &[])
             {
                 replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::D1301
+                && let Some(reply) = self.d1301_aux_reply(frame.command, &frame.body)
+            {
+                replies.extend_from_slice(&reply);
             } else if self.model == ModelDriver::D1301
                 && self.d1301_setting_applied(frame.command, &frame.body)
                 && self.options.acknowledge_writes
@@ -484,6 +512,72 @@ impl DeviceResponder {
         };
         value.copy_from_slice(body);
         true
+    }
+
+    /// Answers the targeted D1301 timer and alarm reads and writes.
+    ///
+    /// The post-sleep action body of `15 85` belongs to the confirmed state and
+    /// is handled by [`Self::d1301_setting_applied`] instead.
+    fn d1301_aux_reply(&mut self, command: [u8; 2], body: &[u8]) -> Option<Bytes> {
+        let acknowledge = self.options.acknowledge_writes;
+        let aux = self.d1301_aux.as_mut()?;
+        let ack = || encode_frame(Direction::Inbound, command, &[]).ok();
+        match (command, body) {
+            (d1301::AUTO_STOP_TIMER_COMMAND, []) => {
+                encode_frame(Direction::Inbound, command, &aux.timer).ok()
+            }
+            (d1301::ALARMS_COMMAND, []) => {
+                encode_frame(Direction::Inbound, command, &aux.alarms).ok()
+            }
+            (d1301::SLEEP_CONTROL_COMMAND, body) => {
+                if !matches!(
+                    d1301::SleepControlWrite::decode(body),
+                    Ok(d1301::SleepControlWrite::AutoStopTimer { .. })
+                ) {
+                    return None;
+                }
+                // The write repeats the recorded timer fields; the device keeps
+                // its own remaining time.
+                if let Some(fields) = aux.timer.get_mut(..d1301::SLEEP_CONTROL_LENGTH) {
+                    fields.copy_from_slice(body);
+                }
+                acknowledge.then(ack).flatten()
+            }
+            (d1301::SET_ALARM_COMMAND, body) if body.len() == d1301::ALARM_LENGTH => {
+                let id = usize::from(body[0]);
+                let slots = aux.alarms.len() / d1301::ALARM_LENGTH;
+                if id < slots {
+                    aux.alarms[id * d1301::ALARM_LENGTH..(id + 1) * d1301::ALARM_LENGTH]
+                        .copy_from_slice(body);
+                } else if id == slots && id < d1301::MAX_ALARMS {
+                    aux.alarms.extend_from_slice(body);
+                } else {
+                    return None;
+                }
+                acknowledge.then(ack).flatten()
+            }
+            (d1301::DELETE_ALARM_COMMAND, [id]) => {
+                let index = usize::from(*id);
+                let slots = aux.alarms.len() / d1301::ALARM_LENGTH;
+                if index >= slots {
+                    return None;
+                }
+                aux.alarms
+                    .drain(index * d1301::ALARM_LENGTH..(index + 1) * d1301::ALARM_LENGTH);
+                // The device renumbers the remaining records by position.
+                for (position, record) in aux
+                    .alarms
+                    .as_chunks_mut::<{ d1301::ALARM_LENGTH }>()
+                    .0
+                    .iter_mut()
+                    .enumerate()
+                {
+                    record[0] = u8::try_from(position).ok()?;
+                }
+                acknowledge.then(ack).flatten()
+            }
+            _ => None,
+        }
     }
 
     /// Applies one of the confirmed D1301 sleep settings to the virtual state.
@@ -618,4 +712,17 @@ fn fixture_body(model: ModelDriver, bytes: &[u8]) -> Vec<u8> {
     assert_eq!(state.command, model.state_command());
     assert_eq!(state.direction, Direction::Inbound);
     state.body.to_vec()
+}
+
+/// Extracts the body of a published inbound frame with an expected command.
+fn fixture_frame_body(bytes: &[u8], command: [u8; 2]) -> Vec<u8> {
+    let mut decoder = FrameDecoder::default();
+    decoder.push(bytes);
+    let frame = decoder
+        .next_frame()
+        .expect("valid virtual reply fixture")
+        .expect("complete virtual reply fixture");
+    assert_eq!(frame.command, command);
+    assert_eq!(frame.direction, Direction::Inbound);
+    frame.body.to_vec()
 }

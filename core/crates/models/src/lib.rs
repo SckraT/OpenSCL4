@@ -16,7 +16,10 @@ pub use a3028::{
 };
 pub use a3062::{A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS};
 pub use a3949::A3949_GAMING_MODE;
-pub use d1301::{ListeningMode, PostSleepAudio, SleepAudio};
+pub use d1301::{
+    Alarm, AlarmRepeat, AlarmWakeUpTune, AutoStopTimer, AutoStopTimerSetting, ListeningMode,
+    PostSleepAudio, SleepAudio, SleepControlWrite,
+};
 
 /// Probe for the firmware versions and the device identifier.
 pub const IDENTITY_COMMAND: [u8; 2] = [0x01, 0x05];
@@ -76,6 +79,8 @@ impl ModelDriver {
             noise_canceling_write: matches!(self, Self::D1301),
             post_sleep_audio_write: matches!(self, Self::D1301),
             auto_switch_once_asleep_write: matches!(self, Self::D1301),
+            auto_stop_timer: matches!(self, Self::D1301),
+            alarms: matches!(self, Self::D1301),
         }
     }
 
@@ -232,6 +237,10 @@ pub struct Capabilities {
     pub post_sleep_audio_write: bool,
     /// The session can confirm writes of the auto-switch-once-asleep flag.
     pub auto_switch_once_asleep_write: bool,
+    /// The session can read and rewrite the auto-stop timer report.
+    pub auto_stop_timer: bool,
+    /// The session can read and rewrite the alarm list.
+    pub alarms: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -659,6 +668,15 @@ pub enum ModelError {
     /// The selected D1301 sleep setting does not match the measured write format.
     #[error("unsupported device sleep setting write")]
     InvalidSleepSettingWrite,
+    /// The selected timer, alarm or post-sleep operation is not supported here.
+    #[error("unsupported device sleep operation")]
+    InvalidSleepOperation,
+    /// A `15 85` body is neither a confirmed timer write nor a confirmed action write.
+    #[error("invalid device sleep control write")]
+    InvalidSleepControl,
+    /// The requested alarm record is outside the measured write format.
+    #[error("unsupported device alarm write")]
+    InvalidAlarmWrite,
     /// An auto-stop timer reply or requested value is outside the measured format.
     #[error("invalid device auto stop timer")]
     InvalidAutoStopTimer,

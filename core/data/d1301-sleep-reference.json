@@ -2,7 +2,7 @@
     "legacyRevision": "1791f1518581271f95247272c05903b50df616b0",
     "evidence": "legacyFixture",
     "sourceModelPrefix": "1301",
-    "derivation": "The D1301 driver tests keep three captured 01 01 sleep states, one 15 03 timer report, two 14 01 alarm list examples and three captured alarm writes: two 14 81 records and one 14 82 delete. Every published inbound frame masks the measured serial at body offsets 14-29 with the synthetic 1301TEST00000000 value, zeroes the unidentified six-byte block at offsets 30-35 and recomputes the checksum. The changed alarm list applies the captured update of slot 0 to the filled list; it is derived, not measured, and keeps the slot ids.",
+    "derivation": "The D1301 driver tests keep three captured 01 01 sleep states, one 15 03 timer report, two 14 01 alarm list examples and three captured alarm writes: two 14 81 records and one 14 82 delete. Every published inbound frame masks the measured serial at body offsets 14-29 with the synthetic 1301TEST00000000 value, zeroes the unidentified six-byte block at offsets 30-35 and recomputes the checksum. The changed alarm list applies the captured update of slot 0 to the filled list; it is derived, not measured, and keeps the slot ids. Two more inbound frames are derived, not measured: d1301-auto-stop-timer-enabled.bin patches the enabled flag and the 45-minute duration into the published 15 03 report and recomputes the checksum, and d1301-alarms-after-delete.bin removes the last eight-byte record of the filled list and recomputes the checksum. The timer write body comes from the legacy builder, and its read-back is the derived enabled report.",
     "sources": {
         "postSleepStates": "lib/src/devices/soundcore/d1301/packets/inbound/state_update.rs::tests",
         "autoStopTimer": "lib/src/devices/soundcore/d1301.rs::tests::settings_match_soundcore_app",
@@ -49,6 +49,14 @@
         "alarmsChanged": {
             "file": "d1301-alarms-changed.bin",
             "sha256": "d23b25590742cac658b4417a5035dc6cb1bf031ae8f26520cb6b0436906a666e"
+        },
+        "autoStopTimerEnabled": {
+            "file": "d1301-auto-stop-timer-enabled.bin",
+            "sha256": "bf437d7cec80ce2416ac7dfa50b93b15179cf1a12364f0ce71a5769db8bd9317"
+        },
+        "alarmsAfterDelete": {
+            "file": "d1301-alarms-after-delete.bin",
+            "sha256": "0b226732f22a439cb7adc8cdd9e226c1a2561613092e9f8bdbd3dcc85c9b318a"
         }
     },
     "outbound": {
@@ -64,7 +72,8 @@
         "setNoiseCancelingOff": "08 EE 00 00 00 06 87 0B 00 00 8E",
         "setAlarm": "08 EE 00 00 00 14 81 12 00 01 01 30 02 82 00 32 0A 8F",
         "updateAlarm": "08 EE 00 00 00 14 81 12 00 00 01 D1 01 00 01 32 05 A8",
-        "deleteAlarm": "08 EE 00 00 00 14 82 0B 00 01 98"
+        "deleteAlarm": "08 EE 00 00 00 14 82 0B 00 01 98",
+        "setAutoStopTimer": "08 EE 00 00 00 15 85 0E 00 01 2D 00 01 CD"
     },
     "alarmRecords": {
         "filled": [

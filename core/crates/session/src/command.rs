@@ -1,7 +1,10 @@
 use openscl4_models::{
     AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, AutoPowerOffSetting,
     Capabilities, EqualizerSetting, GAMING_MODE_COMMAND, ModelError, SOUND_MODE_COMMAND,
-    d1301::{D1301Setting, ListeningMode, PostSleepAudio},
+    d1301::{
+        self, Alarm, AutoStopTimer, AutoStopTimerSetting, D1301Setting, ListeningMode,
+        PostSleepAudio,
+    },
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -63,6 +66,36 @@ impl QuickPresetValues {
     }
 }
 
+/// One requested alarm-list change.
+///
+/// The alarm list is not part of the confirmed device snapshot: a change is
+/// confirmed by a fresh `14 01` list, and the result is the confirmed list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlarmChange {
+    /// Create or replace one alarm record.
+    Set(Alarm),
+    /// Delete the alarm with this id.
+    Delete(u8),
+}
+
+impl AlarmChange {
+    /// The write command that carries this change.
+    pub(crate) const fn command(self) -> [u8; 2] {
+        match self {
+            Self::Set(_) => d1301::SET_ALARM_COMMAND,
+            Self::Delete(_) => d1301::DELETE_ALARM_COMMAND,
+        }
+    }
+
+    /// The write body that carries this change.
+    pub(crate) fn write_body(self) -> Vec<u8> {
+        match self {
+            Self::Set(alarm) => d1301::set_alarm_body(&alarm).to_vec(),
+            Self::Delete(id) => d1301::delete_alarm_body(id).to_vec(),
+        }
+    }
+}
+
 /// A discrete operation accepted by the session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionCommand {
@@ -84,6 +117,16 @@ pub enum SessionCommand {
     SetPostSleepAudio(PostSleepAudio),
     /// Enable or disable the post-sleep audio switch of a D1301.
     SetAutoSwitchOnceAsleep(bool),
+    /// Read the auto-stop timer report of a D1301 (`15 03`).
+    ReadAutoStopTimer,
+    /// Read the alarm list of a D1301 (`14 01`).
+    ReadAlarms,
+    /// Write the auto-stop timer, confirmed by a fresh `15 03` report.
+    SetAutoStopTimer(AutoStopTimerSetting),
+    /// Create or replace one alarm, confirmed by a fresh `14 01` list.
+    SetAlarm(Alarm),
+    /// Delete the alarm with this id, confirmed by a fresh `14 01` list.
+    DeleteAlarm(u8),
     /// Apply the enabled fields of one quick preset, one write at a time.
     ApplyQuickPreset(QuickPresetValues),
 }
@@ -116,6 +159,16 @@ impl SessionCommand {
             Self::SetAutoSwitchOnceAsleep(_) if !capabilities.auto_switch_once_asleep_write => {
                 Err(ModelError::InvalidSleepSettingWrite)
             }
+            Self::ReadAutoStopTimer | Self::SetAutoStopTimer(_)
+                if !capabilities.auto_stop_timer =>
+            {
+                Err(ModelError::InvalidSleepOperation)
+            }
+            Self::ReadAlarms | Self::SetAlarm(_) | Self::DeleteAlarm(_) if !capabilities.alarms => {
+                Err(ModelError::InvalidSleepOperation)
+            }
+            Self::SetAutoStopTimer(setting) => setting.validate(),
+            Self::SetAlarm(alarm) => alarm.validate_request(),
             Self::SetAutoPowerOff(AutoPowerOffSetting::Enabled(index))
                 if !capabilities.auto_power_off_write || index >= AUTO_POWER_OFF_DURATION_COUNT =>
             {
@@ -239,10 +292,18 @@ impl WriteTarget {
 }
 
 /// Outcome backed by a device response.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// A state write is confirmed by the confirmed device snapshot. The D1301
+/// timer and alarm list are separate targeted reads, so their confirmed values
+/// travel with the outcome instead of widening the snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandOutcome {
-    /// A read-back confirmed the requested value.
+    /// A read-back confirmed the requested value in the confirmed device state.
     Applied(DeviceState),
+    /// The device reported this auto-stop timer state from `15 03`.
+    AutoStopTimer(AutoStopTimer),
+    /// The device reported this alarm list from `14 01`.
+    Alarms(Vec<Alarm>),
 }
 
 /// Failure to accept a command.
@@ -335,6 +396,37 @@ pub enum CommandError {
         requested: D1301Setting,
         /// The same setting as the device reported it, if it reported one.
         observed: Option<D1301Setting>,
+    },
+    /// The `15 03` read did not arrive before its deadline.
+    #[error("device read timed out: {0}")]
+    ReadTimeout(SessionError),
+    /// The fresh `15 03` report did not match the requested timer value.
+    #[error(
+        "auto stop timer did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    AutoStopTimerMismatch {
+        /// The timer value requested by the command.
+        requested: AutoStopTimerSetting,
+        /// The timer state last reported by the device, if any arrived.
+        observed: Option<AutoStopTimer>,
+    },
+    /// The fresh `14 01` list did not confirm the requested change.
+    #[error(
+        "alarm list did not confirm the requested change (requested {requested:?}, observed length {observed_len:?})"
+    )]
+    AlarmMismatch {
+        /// The change requested by the command.
+        requested: AlarmChange,
+        /// The length of the last confirmed list, if any arrived.
+        observed_len: Option<usize>,
+    },
+    /// The current alarm list cannot accept the requested change.
+    #[error("alarm list cannot accept {requested:?} with {observed_len} records")]
+    AlarmUnavailable {
+        /// The change requested by the command.
+        requested: AlarmChange,
+        /// The length of the confirmed list.
+        observed_len: usize,
     },
     /// The read-back did not match the requested mode or position.
     #[error(
