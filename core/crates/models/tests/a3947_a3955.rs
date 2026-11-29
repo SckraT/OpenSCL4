@@ -36,8 +36,8 @@ mod tests {
 
     #[test]
     fn identifies_both_models_from_the_measured_state() {
-        assert_eq!(body(A3947_STATE).len(), 158);
-        assert_eq!(body(A3955_STATE).len(), 143);
+        assert_eq!(body(A3947_STATE).len(), 159);
+        assert_eq!(body(A3955_STATE).len(), 155);
         assert_eq!(
             registry::identify_state(body(A3947_STATE)),
             Ok(ModelDriver::A3947)
@@ -169,6 +169,39 @@ mod tests {
             ModelDriver::A3955.decode_state(&[0; 142]),
             Err(ModelError::IncompleteState)
         );
+    }
+
+    /// Regression: the review found that the published fixtures dropped the tail
+    /// the legacy parser tolerates, so the real measured responses (159 bytes for
+    /// A3947, 155 for A3955) were rejected while a synthetic shortened body was
+    /// admitted. The confirmed layout now follows the complete measured frames.
+    #[test]
+    fn admits_the_full_measured_layout_and_rejects_an_appended_tail() {
+        for (model, frame) in [
+            (ModelDriver::A3947, A3947_STATE),
+            (ModelDriver::A3955, A3955_STATE),
+        ] {
+            let state = body(frame);
+            assert!(
+                model.decode_confirmed_state(state).is_some(),
+                "{model:?} rejected its complete measured response"
+            );
+            // The parsed prefix alone is not a response the device was measured
+            // to send, so it must not be admitted as the measured layout.
+            assert!(
+                model
+                    .decode_confirmed_state(&state[..state.len() - 1])
+                    .is_none(),
+                "{model:?} admitted a response that drops the measured tail"
+            );
+            // An unverified extra tail must stay read-only.
+            let mut extended = state.to_vec();
+            extended.push(0xff);
+            assert!(
+                model.decode_confirmed_state(&extended).is_none(),
+                "{model:?} admitted an unverified extra tail"
+            );
+        }
     }
 
     #[test]

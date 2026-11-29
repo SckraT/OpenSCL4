@@ -209,16 +209,19 @@ reports firmware `01.61` on both earbuds.
 
 Both legacy test vectors carry a trailing tail the legacy parser tolerates and
 does not map to any field: one byte for A3947 and twelve bytes for A3955. The
-published fixtures keep only the parsed body, so the measured layout is exactly
-158 bytes for A3947 and 143 bytes for A3955. The original test vectors keep a
-real device serial at body offsets 16–31. The fixtures substitute the synthetic
-model-specific `3947TEST00000000` and `3955TEST00000000` values at the same
-offsets and recalculate the trailing checksum. The resulting frame SHA-256 values
-are
-`4ef8a7a262cf9e1e9768f64add38fe54f7ca3686ea65171aee984a982f308eaf`
-(168 bytes) and
-`05f61cfb7ec8d35bd68fb568cd5bb3f0a02905ddeb70117d29842e68268d80b6`
-(153 bytes).
+published fixtures are the **complete measured responses**, so the confirmed
+layout is exactly 159 bytes for A3947 and 155 bytes for A3955 and the retained
+tail keeps the layout measured on the device. A response that only carries the
+parsed prefix is therefore rejected, and an unverified extra tail stays
+read-only instead of being admitted as the measured layout. The original test
+vectors keep a real device serial at body offsets 16–31. The fixtures substitute
+the synthetic model-specific `3947TEST00000000` and `3955TEST00000000` values at
+the same offsets and recalculate the trailing checksum. The resulting frame
+SHA-256 values are
+`78ac405cbc82c3a29e8771a4543631db6d0a446480fe1fc7658f8ea178c0258f`
+(169 bytes) and
+`0d56b7d575cf9c9e8b3ec9af02fdddd7554aea828b2477ff1f438876a5cbc44e`
+(165 bytes).
 
 The A3947 body layout is the TWS status at 0–1, the two batteries at 2–3, both
 firmware versions at 6–15, the serial at 16–31, the equalizer preset at 37–38

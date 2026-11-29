@@ -5,7 +5,12 @@ use crate::{
 };
 
 /// Body length of the measured Liberty 4 NC state.
-pub const STATE_LENGTH: usize = 158;
+///
+/// The measured response is kept whole: the legacy parser tolerates its final
+/// byte without mapping it to a field, so the confirmed layout keeps it too. A
+/// response that only carries the parsed prefix is not a variant the device was
+/// measured to send.
+pub const STATE_LENGTH: usize = 159;
 const BATTERY_SCALE: u8 = 5;
 const SERIAL: std::ops::Range<usize> = 16..32;
 const FIRMWARE_LEFT: std::ops::Range<usize> = 6..11;
