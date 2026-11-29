@@ -1647,7 +1647,7 @@
                 "D1202C"
             ],
             "operation": "d1202_equalizer",
-            "availability": "Available while the earbuds report that they are connected to each other.",
+            "availability": "Available only while the state response confirms that both earbuds are connected (`Some(true)`); a disconnected or unrecognized TWS status does not admit the write.",
             "availabilitySource": "core/crates/models/src/lib.rs::equalizer_write_available",
             "inbound": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_equalizer_configuration",
@@ -1663,7 +1663,7 @@
                 "D1202C"
             ],
             "operation": "d1202_spatial_audio",
-            "availability": "Available when the state response carries a spatial audio setting.",
+            "availability": "Available when the state response reports a recognized enable flag and a recognized mode; an unrecognized field leaves the setting unknown.",
             "availabilitySource": "lib/src/devices/soundcore/d1202/modules/spatial_audio/setting_handler.rs",
             "inbound": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/d1202/packets/outbound.rs::set_spatial_audio",
@@ -1671,7 +1671,7 @@
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/d1202_family.rs",
             "result": "confirmedReadBack",
-            "missing": "Enabling and mode selection use 10 81 from the legacy test vectors. Disabling uses the legacy 03 87 equalizer body; the one-frame write cannot also change the mode."
+            "missing": "Enabling and mode selection use 10 81 from the legacy test vectors. Disabling uses the legacy 03 87 equalizer body with the reported hear-id fields kept, including an enabled HearID and its active curve. A disable that also changes the mode needs two sequential confirmed writes (an enabling frame with the target mode, then the equalizer reset); a discrete session command confirms one write, so the composite transition stays a typed InvalidSpatialAudioWrite rejection and is a recorded blocker."
         },
         {
             "models": [
@@ -1679,7 +1679,7 @@
                 "D1202C"
             ],
             "operation": "dual_connections",
-            "availability": "Available when the state response reports the multipoint flag.",
+            "availability": "Available when the state response reports the multipoint flag; the flag is known only for a recognized 0B84 value.",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/dual_connections/setting_handler.rs",
             "inbound": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::set_dual_connections_enabled",
@@ -1687,7 +1687,7 @@
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/d1202_family.rs",
             "result": "confirmedReadBack",
-            "missing": "Only the enabled flag (0B 84) is transferred. The peer list (0B 01) and connect/disconnect/forget (0B 81..83) stay pending: no captured paginated replies, no identifier-masking scheme, and no captured acknowledgements for the peer actions."
+            "missing": "Only the enabled flag (0B 84) is transferred. The read-back must carry a recognized 0B84 value: an unrecognized byte stays unknown instead of decoding as disabled. The peer list (0B 01) and connect/disconnect/forget (0B 81..83) stay pending: no captured paginated replies, no identifier-masking scheme, and no captured acknowledgements for the peer actions."
         },
         {
             "models": [

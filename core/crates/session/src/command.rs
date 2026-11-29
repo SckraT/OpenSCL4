@@ -259,7 +259,7 @@ impl WriteTarget {
             Self::DualConnections(enabled) => {
                 state
                     .connection
-                    .map(|settings| settings.dual_connections_enabled)
+                    .and_then(|settings| settings.dual_connections_enabled)
                     == Some(enabled)
             }
             Self::Equalizer(setting) => state.equalizer_matches(setting),

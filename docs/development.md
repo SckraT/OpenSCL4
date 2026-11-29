@@ -67,10 +67,14 @@ metadata, or with a UUID outside the two recorded values, the family is reported
 as ambiguous and the session stays read-only instead of guessing a public code.
 Both fixtures report two earbud batteries, the charging case, both firmware
 versions, the noise-canceling mode, spatial audio and auto power off. The
-equalizer is available only while both earbuds report a TWS connection, and a
-write is confirmed only when a fresh state reports the requested curve on both
-channel blocks. Add `--cycle-mode` to write the Normal → ANC → Normal sequence,
-each confirmed by a fresh state response.
+equalizer is available only while the state confirms that both earbuds are
+connected (`Some(true)`); a disconnected or unrecognized TWS status keeps it
+unavailable, and a write is confirmed only when a fresh state reports the
+requested curve on both channel blocks. Disabling spatial audio follows the
+legacy equalizer reset and preserves the reported HearID fields, while a disable
+that also changes the mode is rejected as a typed error because the legacy path
+needs two separate writes. Add `--cycle-mode` to write the Normal → ANC →
+Normal sequence, each confirmed by a fresh state response.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model D1202

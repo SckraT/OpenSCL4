@@ -149,6 +149,16 @@ impl ModelDriver {
                 .all(|gain| *gain == 0)
     }
 
+    /// Whether the model's state response reports whether the earbuds are
+    /// connected to each other.
+    ///
+    /// Only a model that reports the status can gate an operation on it: a
+    /// model without the status field cannot distinguish a confirmed
+    /// connection from a missing one.
+    pub const fn reports_tws_status(self) -> bool {
+        matches!(self, Self::D1202 | Self::D1202C)
+    }
+
     /// The equalizer channels a fresh read-back must report after writing `setting`.
     ///
     /// The D1202 family writes the requested curve into both channel blocks of
@@ -425,10 +435,18 @@ impl DeviceState {
     /// Whether a fresh read-back can confirm an equalizer write.
     ///
     /// The legacy `*_tws` registration exposes the equalizer only while both
-    /// earbuds are connected. A model that does not report its TWS status is
-    /// always available.
+    /// earbuds are connected. A model that reports its TWS status must confirm
+    /// that connection: an unrecognized status is not a confirmed connection.
+    /// A model that does not report the status at all cannot gate on it.
     pub fn equalizer_write_available(self) -> bool {
-        self.model.capabilities().equalizer_write && self.tws_connected != Some(false)
+        if !self.model.capabilities().equalizer_write {
+            return false;
+        }
+        if self.model.reports_tws_status() {
+            self.tws_connected == Some(true)
+        } else {
+            true
+        }
     }
 
     /// Whether a fresh read-back reports the requested curve on every channel
@@ -568,13 +586,17 @@ pub enum SpatialAudioMode {
 }
 
 impl SpatialAudioMode {
-    /// Decodes the measured mode byte; the legacy structure clamps an
-    /// unrecognized byte to the default music mode.
-    fn decode(byte: u8) -> Self {
+    /// Decodes the measured mode byte.
+    ///
+    /// An unrecognized byte is not reported as a known mode: the spatial audio
+    /// setting stays unknown instead of being clamped to the music mode, so an
+    /// unknown value cannot confirm a request for the clamped one.
+    fn decode(byte: u8) -> Option<Self> {
         match byte {
-            2 => Self::Movie,
-            3 => Self::Gaming,
-            _ => Self::Music,
+            0 => Some(Self::Music),
+            2 => Some(Self::Movie),
+            3 => Some(Self::Gaming),
+            _ => None,
         }
     }
 
@@ -650,7 +672,10 @@ pub struct ConnectionSettings {
     /// The side that hosts the current connection.
     pub host_device: HostDevice,
     /// Whether multipoint connections are enabled.
-    pub dual_connections_enabled: bool,
+    ///
+    /// `None` when the reported byte is not a recognized enabled or disabled
+    /// flag, so an unknown value cannot be confirmed as either state.
+    pub dual_connections_enabled: Option<bool>,
     /// Whether LDAC is enabled.
     pub ldac: bool,
     /// Whether the touch tone is enabled.

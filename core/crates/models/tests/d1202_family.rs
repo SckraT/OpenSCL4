@@ -211,7 +211,7 @@ mod tests {
             Some(ConnectionSettings {
                 tws_connected: true,
                 host_device: HostDevice::Right,
-                dual_connections_enabled: true,
+                dual_connections_enabled: Some(true),
                 ldac: false,
                 touch_tone: true,
                 low_battery_prompt: true,
@@ -414,6 +414,81 @@ mod tests {
                 .expect("connected state")
                 .equalizer_write_available()
         );
+
+        // An unrecognized TWS byte is not a confirmed connection, so it must not
+        // admit an equalizer write the way a confirmed `Some(true)` does.
+        let mut unknown = body(D1202_STATE).to_vec();
+        unknown[1] = 2;
+        let unknown = ModelDriver::D1202
+            .decode_confirmed_state(&unknown)
+            .expect("unknown TWS state");
+        assert_eq!(unknown.tws_connected, None);
+        assert!(
+            !unknown.equalizer_write_available(),
+            "an unknown TWS status must not admit the equalizer write"
+        );
+    }
+
+    #[test]
+    fn spatial_audio_unknown_flags_stay_unknown() {
+        let mut unknown_enabled = body(D1202_STATE).to_vec();
+        unknown_enabled[137] = 2;
+        let unknown_enabled = ModelDriver::D1202
+            .decode_confirmed_state(&unknown_enabled)
+            .expect("unknown spatial audio flag");
+        assert_eq!(unknown_enabled.spatial_audio, None);
+
+        // An unrecognized mode must not be reported as the default Music mode.
+        let mut unknown_mode = body(D1202_STATE).to_vec();
+        unknown_mode[138] = 1;
+        let unknown_mode = ModelDriver::D1202
+            .decode_confirmed_state(&unknown_mode)
+            .expect("unknown spatial audio mode");
+        assert_eq!(unknown_mode.spatial_audio, None);
+
+        // A known pair still decodes, and an unknown snapshot cannot encode a
+        // disable because the current mode is not confirmed.
+        let mut known = body(D1202_STATE).to_vec();
+        known[137] = 1;
+        known[138] = 2;
+        let known = ModelDriver::D1202
+            .decode_confirmed_state(&known)
+            .expect("known spatial audio");
+        assert_eq!(
+            known.spatial_audio,
+            Some(SpatialAudio {
+                enabled: true,
+                mode: SpatialAudioMode::Movie,
+            })
+        );
+        assert_eq!(
+            unknown_mode
+                .spatial_audio_write(
+                    SpatialAudioWrite {
+                        enabled: false,
+                        mode: SpatialAudioMode::Music,
+                    },
+                    &[],
+                )
+                .err(),
+            Some(ModelError::InvalidSpatialAudioWrite)
+        );
+    }
+
+    #[test]
+    fn unknown_multipoint_flag_stays_unknown() {
+        let mut unknown = body(D1202_STATE).to_vec();
+        unknown[131] = 2;
+        let state = ModelDriver::D1202
+            .decode_confirmed_state(&unknown)
+            .expect("unknown multipoint flag");
+        assert_eq!(
+            state
+                .connection
+                .and_then(|settings| settings.dual_connections_enabled),
+            None,
+            "an unrecognized 0B84 flag is not a confirmed disabled flag"
+        );
     }
 
     #[test]
@@ -529,6 +604,89 @@ mod tests {
                 state.auto_power_off_write(AutoPowerOffSetting::Enabled(index)),
                 Err(ModelError::InvalidAutoPowerOffWrite)
             );
+        }
+    }
+
+    /// A hear-id volume block distinct from the equalizer curve, so a body that
+    /// echoes the reported fields differs from one built from the curve.
+    const HEAR_ID_VOLUME: [u8; 20] = [
+        121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138,
+        139, 140,
+    ];
+    /// A custom hear-id curve distinct from both the volume block and the curve.
+    const HEAR_ID_CUSTOM: [u8; 20] = [
+        141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158,
+        159, 160,
+    ];
+    /// A hear-id timestamp distinct from the legacy vector's zero timestamp.
+    const HEAR_ID_TIME: [u8; 4] = [1, 2, 3, 4];
+    /// A favorite music genre distinct from the legacy vector's zero genre.
+    const HEAR_ID_GENRE: [u8; 2] = [7, 0];
+
+    #[test]
+    fn spatial_audio_disable_preserves_the_hear_id_fields() {
+        // `FavoriteMusicGenre` reports the duration curve as active; `Custom`
+        // reports the custom curve, both flattened over the two channels.
+        for (hear_id_type, active) in [(2, HEAR_ID_VOLUME), (1, HEAR_ID_CUSTOM)] {
+            let mut state = LEGACY_EQ_STATE.to_vec();
+            state[61] = 1;
+            state[62..82].copy_from_slice(&HEAR_ID_VOLUME);
+            state[82..86].copy_from_slice(&HEAR_ID_TIME);
+            state[86] = hear_id_type;
+            state[87..107].copy_from_slice(&HEAR_ID_CUSTOM);
+            state[107..109].copy_from_slice(&HEAR_ID_GENRE);
+            let decoded = ModelDriver::D1202
+                .decode_confirmed_state(&state)
+                .expect("HearID-enabled state");
+
+            let frame = decoded
+                .spatial_audio_write(
+                    SpatialAudioWrite {
+                        enabled: false,
+                        mode: SpatialAudioMode::Gaming,
+                    },
+                    &state,
+                )
+                .expect("disable spatial audio with HearID enabled");
+            assert_eq!(frame.command(), D1202_EQUALIZER_COMMAND);
+            assert_eq!(
+                frame.expected(),
+                SpatialAudio {
+                    enabled: false,
+                    mode: SpatialAudioMode::Gaming,
+                }
+            );
+
+            // The legacy disable path writes the reported hear-id block with
+            // HearID still enabled, and the active curve follows HearID.
+            let mut expected = LEGACY_SPATIAL_DISABLE_WRITE;
+            expected[2..4].copy_from_slice(&HEAR_ID_GENRE);
+            expected[26] = 1;
+            expected[27..47].copy_from_slice(&HEAR_ID_VOLUME);
+            expected[47..51].copy_from_slice(&HEAR_ID_TIME);
+            expected[51] = hear_id_type;
+            expected[52..72].copy_from_slice(&HEAR_ID_CUSTOM);
+            for (index, band) in active.iter().enumerate() {
+                expected[72 + index * 2] = *band;
+            }
+            assert_eq!(frame.body(), expected, "hear-id type {hear_id_type}");
+
+            // The ordinary curve encoder still disables HearID: the dedicated
+            // disable path is what preserves it.
+            let plain = ModelDriver::D1202
+                .equalizer_write_body(
+                    EqualizerSetting {
+                        preset_id: 0,
+                        volume_adjustments: [0; 10],
+                    },
+                    &state,
+                )
+                .expect("ordinary curve write");
+            assert_eq!(plain[26], 0);
+            assert_eq!(plain[27..47], HEAR_ID_VOLUME);
+            assert_eq!(plain[47..51], HEAR_ID_TIME);
+            assert_eq!(plain[52..72], HEAR_ID_CUSTOM);
+            assert_eq!(plain[2..4], HEAR_ID_GENRE);
         }
     }
 }

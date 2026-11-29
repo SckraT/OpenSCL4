@@ -48,10 +48,15 @@ pub const AUTO_POWER_OFF: Range<usize> = 132..134;
 pub const SPATIAL_AUDIO: Range<usize> = 137..139;
 /// Body offsets of the hear-id favorite music genre.
 pub const HEAR_ID_GENRE: Range<usize> = 107..109;
+/// Body offset of the hear-id enabled flag, immediately before the reported
+/// hear-id curve.
+const HEAR_ID_ENABLED: usize = 61;
 const HEAR_ID_VOLUME: Range<usize> = 62..82;
 const HEAR_ID_TIME: Range<usize> = 82..86;
 const HEAR_ID_TYPE: usize = 86;
 const HEAR_ID_CUSTOM: Range<usize> = 87..107;
+/// The hear-id type whose custom curve becomes the active curve.
+const HEAR_ID_TYPE_CUSTOM: u8 = 1;
 const TWS_HOST: usize = 0;
 const TWS_CONNECTED: usize = 1;
 const BATTERY_LEVELS: Range<usize> = 2..4;
@@ -179,11 +184,15 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE_LEFT])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?,
-        spatial_audio: Some(spatial_audio(body)),
+        spatial_audio: spatial_audio(body),
         connection: Some(ConnectionSettings {
             tws_connected: tws_connected == Some(true),
             host_device,
-            dual_connections_enabled: body[DUAL_CONNECTIONS] == 1,
+            dual_connections_enabled: match body[DUAL_CONNECTIONS] {
+                0 => Some(false),
+                1 => Some(true),
+                _ => None,
+            },
             ldac: body[LDAC] == 1,
             touch_tone: body[TOUCH_TONE] == 1,
             low_battery_prompt: body[LOW_BATTERY_PROMPT] == 1,
@@ -206,14 +215,21 @@ fn equalizer_setting(body: &[u8], bands: Range<usize>) -> Option<EqualizerSettin
     })
 }
 
-/// Reads the spatial audio setting. The legacy structure clamps an
-/// unrecognized mode to its default, so the same value is reported.
-fn spatial_audio(body: &[u8]) -> SpatialAudio {
-    let [enabled, mode] = [body[SPATIAL_AUDIO.start], body[SPATIAL_AUDIO.start + 1]];
-    SpatialAudio {
-        enabled: enabled == 1,
-        mode: SpatialAudioMode::decode(mode),
-    }
+/// Reads the spatial audio setting.
+///
+/// An unrecognized enable flag or mode leaves the whole setting unknown. The
+/// legacy structure clamps an unrecognized field to its default, but a clamped
+/// value would make an unknown field confirm a request for the default.
+fn spatial_audio(body: &[u8]) -> Option<SpatialAudio> {
+    let enabled = match body[SPATIAL_AUDIO.start] {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    Some(SpatialAudio {
+        enabled,
+        mode: SpatialAudioMode::decode(body[SPATIAL_AUDIO.start + 1])?,
+    })
 }
 
 /// Reads the high-volume limit. The legacy structure clamps an unrecognized
@@ -254,12 +270,27 @@ pub fn ambient_sound_mode_write(mode: SoundMode, controls: [u8; 7]) -> Result<[u
 
 /// Builds the measured equalizer write from a fresh state response.
 ///
-/// The write carries both channels, repeats the state's hear-id fields with
-/// hear-id disabled so the requested curve is in effect, and ends with the
-/// interleaved active curve the legacy builder emits.
+/// The write carries both channels, repeats the state's hear-id fields, and ends
+/// with the interleaved active curve the legacy builder emits. The ordinary
+/// curve write disables hear-id so the requested curve is in effect; the
+/// spatial-audio disable path keeps the reported hear-id state instead.
 pub fn equalizer_write_body(
     setting: EqualizerSetting,
     state: &[u8],
+) -> Result<Vec<u8>, ModelError> {
+    equalizer_write_body_with_hear_id(setting, state, false)
+}
+
+/// Builds the `03 87` body and chooses the hear-id values it carries.
+///
+/// `preserve_hear_id` keeps the enable flag reported by the state and reports
+/// the hear-id curve as the active curve, matching the legacy state modifier's
+/// spatial-audio disable path. Otherwise the flag is cleared and the requested
+/// curve is active, matching the ordinary legacy equalizer write.
+fn equalizer_write_body_with_hear_id(
+    setting: EqualizerSetting,
+    state: &[u8],
+    preserve_hear_id: bool,
 ) -> Result<Vec<u8>, ModelError> {
     if !setting.is_writable() {
         return Err(ModelError::InvalidEqualizerWrite);
@@ -267,22 +298,32 @@ pub fn equalizer_write_body(
     if state.len() < HEAR_ID_GENRE.end {
         return Err(ModelError::IncompleteState);
     }
+    let hear_id_enabled = preserve_hear_id && state[HEAR_ID_ENABLED] == 1;
     let bands = setting.volume_adjustments.map(EqualizerSetting::band_byte);
+    let mut active: [u8; 2 * crate::EQUALIZER_BANDS] = [0; 2 * crate::EQUALIZER_BANDS];
+    if hear_id_enabled {
+        let reported = if state[HEAR_ID_TYPE] == HEAR_ID_TYPE_CUSTOM {
+            &state[HEAR_ID_CUSTOM]
+        } else {
+            &state[HEAR_ID_VOLUME]
+        };
+        active.copy_from_slice(reported);
+    } else {
+        active[..crate::EQUALIZER_BANDS].copy_from_slice(&bands);
+        active[crate::EQUALIZER_BANDS..].copy_from_slice(&bands);
+    }
     let mut body = Vec::with_capacity(EQUALIZER_WRITE_LENGTH);
     body.extend_from_slice(&setting.preset_id.to_le_bytes());
     body.extend_from_slice(&state[HEAR_ID_GENRE]);
     body.extend_from_slice(&bands);
     body.extend_from_slice(&bands);
     body.extend_from_slice(&[0, 0]);
-    body.push(0);
+    body.push(u8::from(hear_id_enabled));
     body.extend_from_slice(&state[HEAR_ID_VOLUME]);
     body.extend_from_slice(&state[HEAR_ID_TIME]);
     body.push(state[HEAR_ID_TYPE]);
     body.extend_from_slice(&state[HEAR_ID_CUSTOM]);
-    for band in bands {
-        body.extend_from_slice(&[band, 0]);
-    }
-    for band in bands {
+    for band in active {
         body.extend_from_slice(&[band, 0]);
     }
     body.extend_from_slice(&[0, 0]);
@@ -320,8 +361,9 @@ impl SpatialAudioFrame {
 /// Enabling uses the family's `10 81` command. Disabling follows the legacy
 /// state modifier and the official app: it sends the current equalizer
 /// configuration with the spatial setting cleared rather than a `10 81` with
-/// the enable flag unset. The legacy path forces the two invisible equalizer
-/// bands to their fixed values, so the same body is built here.
+/// the enable flag unset. The legacy path keeps the reported hear-id fields,
+/// including an enabled HearID, and forces the two invisible equalizer bands to
+/// their fixed values, so the same body is built here.
 pub fn spatial_audio_write(
     write: SpatialAudioWrite,
     state: &DeviceState,
@@ -344,7 +386,8 @@ pub fn spatial_audio_write(
         .ok_or(ModelError::InvalidSpatialAudioWrite)?;
     if write.mode != current.mode {
         // The legacy path can only keep or change the mode with a second
-        // enabling frame, which this one-frame write cannot express.
+        // enabling frame, which this one-frame write cannot express. The
+        // two-step transition is a recorded parity blocker.
         return Err(ModelError::InvalidSpatialAudioWrite);
     }
     let mut equalizer = state
@@ -356,7 +399,7 @@ pub fn spatial_audio_write(
     equalizer.volume_adjustments[9] = crate::EQUALIZER_MIN_GAIN;
     Ok(SpatialAudioFrame {
         command: EQUALIZER_COMMAND,
-        body: equalizer_write_body(equalizer, raw_state)?,
+        body: equalizer_write_body_with_hear_id(equalizer, raw_state, true)?,
         expected: SpatialAudio {
             enabled: false,
             mode: current.mode,

@@ -985,7 +985,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested,
             observed: state
                 .connection
-                .map(|settings| settings.dual_connections_enabled),
+                .and_then(|settings| settings.dual_connections_enabled),
         },
     }
 }

@@ -246,3 +246,10 @@ added by this change. The equalizer golden bodies therefore echo the legacy
 vector's hear-id fields, while the measured-capture bodies keep the `FF` fields.
 The "after" states for read-back are assembled by editing the documented
 offsets of the same fixed bodies, never by the codec under test.
+
+The legacy disable path keeps the reported hear-id state, so the replay for
+spatial-audio disabling enables the hear-id flag at body offset 61 (the byte
+before the reported hear-id curve) and edits the curve at offsets 62–81. The
+expected `03 87` body then keeps the enabled flag, the reported hear-id fields
+and the hear-id curve as the active curve, which distinguishes it from the
+ordinary curve write that disables hear-id.

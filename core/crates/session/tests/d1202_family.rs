@@ -342,6 +342,215 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn refuses_an_equalizer_write_when_the_tws_status_is_unknown() {
+        let setting = EqualizerSetting {
+            preset_id: 1,
+            volume_adjustments: LEGACY_CURVE,
+        };
+        let preset = openscl4_session::QuickPresetValues {
+            equalizer: Some(setting),
+            ..Default::default()
+        };
+
+        // The confirmed snapshot reports an unrecognized TWS byte. Only a
+        // confirmed connection admits the equalizer write, so the command is
+        // rejected before the fresh state read.
+        let unknown = edited(frame_body(D1202_STATE), &[(1, 2)]);
+        let script = Script::new(None, vec![unknown], true);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(preset))
+                .expect("queue the curve"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::EqualizerUnavailable))
+        );
+        assert_eq!(
+            state_reads(&script),
+            1,
+            "an unknown confirmed TWS status must reject before the fresh read"
+        );
+        assert!(script.outbound_bodies(&EQUALIZER_COMMAND).is_empty());
+        handle.close().await.expect("close the session");
+
+        // TWS status becomes unknown between the accepted command and the fresh
+        // state read before the write: the frame must not be sent.
+        let connected = frame_body(D1202_STATE).to_vec();
+        let unknown = edited(&connected, &[(1, 2)]);
+        let script = Script::new(None, vec![connected, unknown], true);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(preset))
+                .expect("queue the curve"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::EqualizerUnavailable))
+        );
+        assert!(
+            script.outbound_bodies(&EQUALIZER_COMMAND).is_empty(),
+            "a rejected write must not reach the transport"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn does_not_confirm_dual_connections_from_an_unknown_flag() {
+        // Requesting the disabled flag must not be confirmed by an unrecognized
+        // `0B84` byte that decodes to the same value as disabled.
+        let disabled = edited(frame_body(D1202_STATE), &[(131, 0)]);
+        let unknown = edited(&disabled, &[(131, 2)]);
+        let script = Script::new(None, vec![disabled.clone(), disabled, unknown], true);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetDualConnections(false))
+                .expect("queue the multipoint disable"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::DualConnectionsMismatch {
+                requested: false,
+                observed: None,
+            })
+        );
+        assert_eq!(
+            script.outbound_bodies(&DUAL_CONNECTIONS_WRITE_COMMAND),
+            vec![vec![0]],
+            "the legacy multipoint body is the disabled flag"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn does_not_confirm_spatial_audio_from_an_unknown_read_back() {
+        // The state before the disable reports spatial audio enabled in Music.
+        let before = edited(&LEGACY_EQ_STATE, &[(137, 1), (138, 0)]);
+        let requested = SpatialAudioWrite {
+            enabled: false,
+            mode: SpatialAudioMode::Music,
+        };
+        // Both an unrecognized enabled flag and an unrecognized mode decode to
+        // the value a confirmed disabled Music request would carry.
+        for after in [
+            edited(&before, &[(137, 2)]),
+            edited(&before, &[(137, 0), (138, 1)]),
+        ] {
+            let script = Script::new(None, vec![before.clone(), before.clone(), after], true);
+            let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+            ready(&handle).await;
+            let result = wait(
+                handle
+                    .dispatch(SessionCommand::SetSpatialAudio(requested))
+                    .expect("queue the disable"),
+            )
+            .await;
+            assert_eq!(
+                result,
+                Err(CommandError::SpatialAudioMismatch {
+                    requested,
+                    observed: None,
+                }),
+                "an unknown spatial audio field must not confirm the write"
+            );
+            assert_eq!(script.outbound_bodies(&EQUALIZER_COMMAND).len(), 1);
+            assert!(script.outbound_bodies(&SPATIAL_AUDIO_COMMAND).is_empty());
+            handle.close().await.expect("close the session");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn spatial_audio_disable_preserves_the_hear_id_on_replay() {
+        // The reported state has HearID enabled and every hear-id field differs
+        // from the legacy vector, so a body that drops a field cannot match.
+        let mut before = LEGACY_EQ_STATE.to_vec();
+        before[61] = 1;
+        let hear_id_volume: [u8; 20] = std::array::from_fn(|index| 121 + index as u8);
+        let hear_id_time: [u8; 4] = [1, 2, 3, 4];
+        let hear_id_genre: [u8; 2] = [7, 0];
+        before[62..82].copy_from_slice(&hear_id_volume);
+        before[82..86].copy_from_slice(&hear_id_time);
+        before[107..109].copy_from_slice(&hear_id_genre);
+        let after = edited(&before, &[(137, 0)]);
+        let script = Script::new(None, vec![before.clone(), before, after], true);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+                    enabled: false,
+                    mode: SpatialAudioMode::Gaming,
+                }))
+                .expect("queue the disable"),
+        )
+        .await
+        .expect("confirm the disable");
+        assert_eq!(
+            state.spatial_audio,
+            Some(SpatialAudio {
+                enabled: false,
+                mode: SpatialAudioMode::Gaming,
+            })
+        );
+
+        // The legacy disable path keeps the reported HearID fields enabled and
+        // uses the hear-id curve as the active curve.
+        let outbound = script.outbound_bodies(&EQUALIZER_COMMAND);
+        assert_eq!(outbound.len(), 1);
+        let mut expected = LEGACY_SPATIAL_DISABLE_WRITE.to_vec();
+        expected[2..4].copy_from_slice(&hear_id_genre);
+        expected[26] = 1;
+        expected[27..47].copy_from_slice(&hear_id_volume);
+        expected[47..51].copy_from_slice(&hear_id_time);
+        for (index, band) in hear_id_volume.iter().enumerate() {
+            expected[72 + index * 2] = *band;
+        }
+        assert_eq!(
+            outbound[0], expected,
+            "the disable frame must echo the enabled HearID fields"
+        );
+        assert!(script.outbound_bodies(&SPATIAL_AUDIO_COMMAND).is_empty());
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_composite_spatial_transition_as_a_typed_error() {
+        // The legacy path changes the mode with a separate enabling frame before
+        // the equalizer reset, so the one-frame disable cannot express both. The
+        // session reports the typed model error and sends no write frame; the
+        // two-step transition is recorded as a parity blocker.
+        let before = LEGACY_EQ_STATE.to_vec();
+        let script = Script::new(None, vec![before], true);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+                    enabled: false,
+                    mode: SpatialAudioMode::Movie,
+                }))
+                .expect("queue the composite transition"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::InvalidSpatialAudioWrite))
+        );
+        assert!(script.outbound_bodies(&EQUALIZER_COMMAND).is_empty());
+        assert!(script.outbound_bodies(&SPATIAL_AUDIO_COMMAND).is_empty());
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn spatial_audio_enable_and_mode_selection_use_the_legacy_frames() {
         let before = LEGACY_SPATIAL_OFF_STATE.to_vec();
         let enabled_music = edited(&before, &[(137, 1), (138, 0)]);
@@ -454,7 +663,7 @@ mod tests {
         assert_eq!(
             state
                 .connection
-                .map(|settings| settings.dual_connections_enabled),
+                .and_then(|settings| settings.dual_connections_enabled),
             Some(true)
         );
         assert_eq!(
@@ -615,6 +824,15 @@ mod tests {
             body[offset] = value;
         }
         body
+    }
+
+    /// Number of fresh state reads the session requested from the script.
+    fn state_reads(script: &Script) -> usize {
+        script
+            .commands()
+            .iter()
+            .filter(|command| **command == STATE_COMMAND)
+            .count()
     }
 
     /// Builds the state a legacy `03 87` write should produce from
