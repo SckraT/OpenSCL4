@@ -30,10 +30,12 @@ pub struct PairedLayout {
     pub equalizer_preset: Range<usize>,
     /// First-channel band gains of the equalizer curve.
     pub equalizer_bands: Range<usize>,
-    /// Second-channel band gains, when the state reports both channels separately.
+    /// Second-channel band gains, when the state measures both channels
+    /// separately. A layout with one measured curve leaves this `None`.
     pub equalizer_right_bands: Option<Range<usize>>,
     /// Number of equalizer channels the legacy state model carries. A single
-    /// measured curve is repeated for both channels when this is two.
+    /// measured curve is repeated for both channels when this is two; the
+    /// repeated channel is not a second measurement.
     pub equalizer_channels: u8,
     /// Inverted "disable all buttons" flag, when the model reports it.
     pub buttons_disabled: Option<usize>,
@@ -191,7 +193,9 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
     let equalizer_right = match &layout.equalizer_right_bands {
         Some(range) => equalizer_setting(body, &layout.equalizer_preset, range),
         // The legacy state models of these single-curve layouts repeat the one
-        // measured curve for both equalizer channels.
+        // measured curve for both equalizer channels. The repeated channel is a
+        // legacy state-model rule, not a second measurement, so a read-back
+        // confirms an equalizer write through the measured curve only.
         None if layout.equalizer_channels > 1 => equalizer_left,
         None => None,
     };

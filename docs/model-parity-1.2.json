@@ -1649,9 +1649,10 @@
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
             "result": "confirmedReadBack",
-            "test": "core/crates/session/tests/dual_with_peers.rs::the_single_channel_paired_models_confirm_the_equalizer_from_fixed_frames",
-            "availability": "The equalizer is unavailable with one earbud through the shared client availability rules; the state reports one measured curve that applies to both equalizer channels.",
-            "availabilitySource": "lib/src/client/availability.rs"
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_single_curve_paired_models_confirm_the_measured_equalizer_curve",
+            "availability": "The equalizer is unavailable with one earbud through the shared client availability rules; the A3330 state reports one measured equalizer channel.",
+            "availabilitySource": "lib/src/client/availability.rs",
+            "readBack": "The write is confirmed against the one measured equalizer channel; there is no second channel."
         },
         {
             "models": [
@@ -1664,9 +1665,10 @@
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
             "result": "confirmedReadBack",
-            "test": "core/crates/session/tests/dual_with_peers.rs::the_single_channel_paired_models_confirm_the_equalizer_from_fixed_frames",
-            "availability": "The equalizer is unavailable with one earbud through the shared client availability rules; the state reports one measured curve that applies to both equalizer channels.",
-            "availabilitySource": "lib/src/client/availability.rs"
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_single_curve_paired_models_confirm_the_measured_equalizer_curve",
+            "availability": "The equalizer is unavailable with one earbud through the shared client availability rules; the state reports one measured curve that the legacy state model repeats for both equalizer channels.",
+            "availabilitySource": "lib/src/client/availability.rs",
+            "readBack": "The write is confirmed against the one measured curve only; the repeated second channel is a legacy state-model rule, not an independent measurement."
         },
         {
             "models": [
@@ -1681,7 +1683,8 @@
             "result": "confirmedReadBack",
             "test": "core/crates/session/tests/dual_with_peers.rs::confirms_both_a3876_equalizer_channels_from_fixed_frames",
             "availability": "Both earbuds must be connected: the legacy registration uses the *_tws equalizer variant. The state reports both channels and the write is confirmed only when both match.",
-            "availabilitySource": "lib/src/devices/soundcore/a3876/modules/equalizer.rs"
+            "availabilitySource": "lib/src/devices/soundcore/a3876/modules/equalizer.rs",
+            "readBack": "Both equalizer channels are measured separately; the write is confirmed only when both measured channels carry the requested curve."
         },
         {
             "models": [
@@ -1694,9 +1697,10 @@
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
             "result": "confirmedReadBack",
-            "test": "core/crates/session/tests/dual_with_peers.rs::the_single_channel_paired_models_confirm_the_equalizer_from_fixed_frames",
-            "availability": "The equalizer is unavailable with one earbud through the shared client availability rules; the state reports one measured curve that applies to both equalizer channels.",
-            "availabilitySource": "lib/src/client/availability.rs"
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_single_curve_paired_models_confirm_the_measured_equalizer_curve",
+            "availability": "The equalizer is unavailable with one earbud through the shared client availability rules; the D1101 state reports one measured curve that the legacy state model repeats for both equalizer channels.",
+            "availabilitySource": "lib/src/client/availability.rs",
+            "readBack": "The write is confirmed against the one measured curve only; the repeated second channel is a legacy state-model rule, not an independent measurement."
         },
         {
             "models": [
@@ -2567,7 +2571,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_with_peers.rs::the_single_channel_paired_models_confirm_the_equalizer_from_fixed_frames",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_single_curve_paired_models_confirm_the_measured_equalizer_curve",
                     "note": "The A3330 state reports one equalizer channel; the write body keeps the legacy DRC block."
                 },
                 {
@@ -2675,8 +2679,8 @@
                     "outbound": "lib/src/devices/soundcore/a3388/packets/outbound.rs",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_with_peers.rs::the_single_channel_paired_models_confirm_the_equalizer_from_fixed_frames",
-                    "note": "The single measured curve applies to both equalizer channels."
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_single_curve_paired_models_confirm_the_measured_equalizer_curve",
+                    "note": "The state reports one measured curve and the legacy state model repeats it for both equalizer channels; the write is confirmed against the measured curve only."
                 },
                 {
                     "operation": "writeButtonsEnabled",
@@ -4416,8 +4420,8 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_with_peers.rs::the_single_channel_paired_models_confirm_the_equalizer_from_fixed_frames",
-                    "note": "The single measured curve applies to both equalizer channels."
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_single_curve_paired_models_confirm_the_measured_equalizer_curve",
+                    "note": "The state reports one measured curve and the legacy state model repeats it for both equalizer channels; the write is confirmed against the measured curve only."
                 },
                 {
                     "operation": "writeAutoPowerOff",

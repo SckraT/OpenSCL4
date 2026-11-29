@@ -152,24 +152,25 @@ impl ModelDriver {
 
     /// The equalizer channels a fresh read-back must report after writing `setting`.
     ///
-    /// The A3330 state reports one channel. The A3388, A3876 and D1101 state
-    /// models carry two channels: the A3388 and D1101 layouts report one measured
-    /// curve that applies to both, and the A3876 layout reports both separately.
-    /// Other drivers confirm through the single decoded curve.
+    /// Only channels the state measures separately are read-back evidence. The
+    /// A3876 state reports both channels separately, so both are confirmed. The
+    /// A3330 state reports one channel; the A3388 and D1101 states report one
+    /// measured curve that their legacy state models repeat for both channels, so
+    /// the repeated channel is a documented legacy rule rather than a second
+    /// measurement and is not confirmed. Other drivers confirm through the single
+    /// decoded curve.
     pub fn equalizer_expected_state(self, setting: EqualizerSetting) -> StereoEqualizer {
-        match self {
-            Self::A3330 => StereoEqualizer {
-                left: Some(setting),
-                right: None,
-            },
-            Self::A3388 | Self::A3876 | Self::D1101 => StereoEqualizer {
-                left: Some(setting),
-                right: Some(setting),
-            },
-            _ => StereoEqualizer {
+        let Some(layout) = dual_with_peers::layout(self) else {
+            return StereoEqualizer {
                 left: None,
                 right: None,
-            },
+            };
+        };
+        StereoEqualizer {
+            left: Some(setting),
+            // A second curve is confirmed only when the layout measures it
+            // separately; the single-curve layouts repeat the first channel.
+            right: layout.equalizer_right_bands.is_some().then_some(setting),
         }
     }
 
@@ -441,15 +442,17 @@ pub struct DeviceState {
     /// The reported equalizer curve, if the model's state response carries one.
     ///
     /// This is the first confirmed channel, kept as the single public curve for
-    /// clients. A write is confirmed against [`DeviceState::equalizer_left`] and
+    /// clients. A write is confirmed against the channels the state measures
+    /// separately through [`DeviceState::equalizer_left`] and
     /// [`DeviceState::equalizer_right`].
     pub equalizer: Option<EqualizerSetting>,
     /// The first equalizer channel, when the driver reports it separately.
     pub equalizer_left: Option<EqualizerSetting>,
-    /// The second equalizer channel, when the driver reports it separately.
+    /// The second equalizer channel, when the legacy state model carries one.
     ///
     /// The layouts that carry one measured curve repeat it here, as the legacy
-    /// state models do.
+    /// state models do. That repeated value is not a second measurement and is
+    /// not separate read-back evidence for a write.
     pub equalizer_right: Option<EqualizerSetting>,
     /// Whether the earbuds report that they are connected to each other.
     ///
@@ -604,10 +607,11 @@ impl DeviceState {
         self.model.capabilities().ldac_write && self.tws_connected != Some(false)
     }
 
-    /// Whether the state reports every equalizer channel a write expects.
+    /// Whether the state reports every equalizer channel a write confirms.
     ///
-    /// A stereo write cannot be confirmed by a state that omits one of the
-    /// channels it changes.
+    /// A write cannot be confirmed by a state that omits a channel the write
+    /// expects. A channel the driver does not measure separately is not expected,
+    /// so a repeated second channel is not required.
     pub fn reports_equalizer_channels(self, expected: StereoEqualizer) -> bool {
         expected.left.is_none_or(|_| self.equalizer_left.is_some())
             && expected
@@ -806,14 +810,18 @@ impl EqualizerSetting {
 
 /// The equalizer channels a write is confirmed against.
 ///
-/// A driver that reports its channels separately requires every channel to match
-/// the requested curve; a driver with one decoded curve leaves both channels
-/// `None` and confirms through [`DeviceState::equalizer`].
+/// A driver that measures its channels separately requires every measured channel
+/// to match the requested curve. A driver with one measured curve repeats it for
+/// both channels in the legacy state model but confirms through the measured
+/// channel only, so the repeated channel is not independent evidence. A driver
+/// with one decoded curve leaves both channels `None` and confirms through
+/// [`DeviceState::equalizer`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StereoEqualizer {
     /// The curve the first equalizer channel must report, when it is confirmed.
     pub left: Option<EqualizerSetting>,
-    /// The curve the second equalizer channel must report, when it is confirmed.
+    /// The curve the second equalizer channel must report, when the state
+    /// measures it separately.
     pub right: Option<EqualizerSetting>,
 }
 

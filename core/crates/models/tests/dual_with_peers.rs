@@ -4,7 +4,8 @@
 mod tests {
     use openscl4_models::{
         AutoPowerOff, AutoPowerOffSetting, ColorfulLights, ColorfulLightsMode, EqualizerSetting,
-        HostDevice, ModelDriver, ModelError, RgbColor, SoundMode, StereoEqualizer, registry,
+        HostDevice, ModelDriver, ModelError, RgbColor, SoundMode, StereoEqualizer, paired_layout,
+        registry,
     };
 
     const A3330_STATE: &[u8] = include_bytes!("../../../data/a3330-paired-state.bin");
@@ -577,26 +578,72 @@ mod tests {
         );
     }
 
+    /// The A3388 and D1101 state models carry two equalizer channels but parse
+    /// one measured curve and repeat it for both. The repeated channel is a
+    /// documented legacy rule, not a second measurement, so a write can only be
+    /// confirmed against the one measured curve.
     #[test]
-    fn a_stereo_equalizer_write_expects_the_curve_on_every_reported_channel() {
+    fn a_repeated_equalizer_channel_is_not_read_back_evidence() {
+        for (fixture, model) in [
+            (A3388_STATE, ModelDriver::A3388),
+            (D1101_STATE, ModelDriver::D1101),
+        ] {
+            let layout = paired_layout(model).expect("paired layout");
+            assert_eq!(
+                layout.equalizer_channels, 2,
+                "{model:?} keeps the two channels of the legacy state model"
+            );
+            assert!(
+                layout.equalizer_right_bands.is_none(),
+                "{model:?} measures one equalizer curve"
+            );
+
+            let state = model
+                .decode_confirmed_state(body(fixture))
+                .expect("confirmed state");
+            let measured = state.equalizer_left.expect("measured curve");
+            assert_eq!(
+                state.equalizer_right,
+                Some(measured),
+                "{model:?} repeats the one measured curve for the second channel"
+            );
+
+            // The fresh read-back is expected to report only the measured curve:
+            // the repeated second channel must not count as a second measurement.
+            assert_eq!(
+                model.equalizer_expected_state(REFERENCE_CURVE),
+                StereoEqualizer {
+                    left: Some(REFERENCE_CURVE),
+                    right: None,
+                },
+                "{model:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_equalizer_write_expects_only_the_separately_measured_channels() {
         let both = StereoEqualizer {
             left: Some(REFERENCE_CURVE),
             right: Some(REFERENCE_CURVE),
         };
-        for model in [ModelDriver::A3388, ModelDriver::A3876, ModelDriver::D1101] {
+        // The A3876 state measures both channels, so both are confirmed.
+        assert_eq!(
+            ModelDriver::A3876.equalizer_expected_state(REFERENCE_CURVE),
+            both
+        );
+        // The A3330, A3388 and D1101 states report one measured curve.
+        let one = StereoEqualizer {
+            left: Some(REFERENCE_CURVE),
+            right: None,
+        };
+        for model in [ModelDriver::A3330, ModelDriver::A3388, ModelDriver::D1101] {
             assert_eq!(
                 model.equalizer_expected_state(REFERENCE_CURVE),
-                both,
+                one,
                 "{model:?}"
             );
         }
-        assert_eq!(
-            ModelDriver::A3330.equalizer_expected_state(REFERENCE_CURVE),
-            StereoEqualizer {
-                left: Some(REFERENCE_CURVE),
-                right: None,
-            }
-        );
         // Models with one decoded curve keep confirming through that curve.
         assert_eq!(
             ModelDriver::A3062.equalizer_expected_state(REFERENCE_CURVE),

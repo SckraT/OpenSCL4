@@ -216,12 +216,15 @@ levels at 2 and 3, the two firmware strings at 4–13 and the serial at 14–29:
 | D1101 | absent       | 54               | preset 30–31, one curve 32–41                 | low battery 52, dual connections 53, auto power off 55–56, LDAC 57                                   |
 
 The A3388 and D1101 state parsers read one measured curve and repeat it for both
-equalizer channels, as their legacy state models do. The A3876 state reports both
-channels separately, and the equalizer write itself sends the requested curve
-followed by its DRC transform in all four layouts. A write is confirmed only when
-both reported channels carry the requested curve: a fresh response that changes
-only the first channel does not confirm it, and a state without the second
-channel refuses the write before the frame is sent.
+equalizer channels, as their legacy state models do (`CommonEqualizerConfiguration`
+built from the one parsed channel). The A3876 state reports both channels
+separately, and the equalizer write itself sends the requested curve followed by
+its DRC transform in all four layouts. A write is confirmed by read-back only for
+the channels the state measures separately: the A3876 write is confirmed only when
+both measured channels carry the requested curve, while the A3388 and D1101 writes
+are confirmed by their one measured curve. The repeated second channel of those two
+layouts is the legacy state-model rule, not a second measurement, so it is not
+independent read-back evidence for a write. The A3330 state reports one channel.
 
 The buttons blocks at body 37–42 (A3330), 37–40 with the long-press slots at
 41–42 (A3388), 59–66 (A3876) and 43–50 (D1101) are preserved in the fixtures but
@@ -263,11 +266,14 @@ confirmed off value, and a read-back carrying it does not confirm the switch.
 
 The before/after frames of the session write tests are built by patching the
 documented offsets of these fixed reference states, not by the driver codec or by
-a mutable virtual responder. The A3876 after-state sets both equalizer channels
-to the requested curve, matching the legacy state modifier, which assigns the
-requested equalizer configuration to its state after a write; whether the device
-reports the DRC block on the second channel is not covered by a capture. **No new
-physical capture was made for these read-backs.**
+a mutable virtual responder. The A3330, A3388 and D1101 after-states patch only
+the one measured curve; the repeated second channel is derived by the legacy
+state-model rule, not patched as a second measurement. The A3876 after-state sets
+both separately measured equalizer channels to the requested curve, matching the
+legacy state modifier, which assigns the requested equalizer configuration to its
+state after a write; whether the device reports the DRC block on the second channel
+is not covered by a capture. **No new physical capture was made for these
+read-backs.**
 
 ## A3949 pilot state
 

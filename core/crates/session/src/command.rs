@@ -137,10 +137,12 @@ impl SessionCommand {
     /// Rejects a command the current confirmed state cannot confirm.
     ///
     /// The shared client availability rules make the equalizer unavailable and
-    /// LDAC read-only while the earbuds are not connected to each other; a stereo
-    /// equalizer write also needs a state that reports every channel it changes.
-    /// The checks run again on the fresh state read before the write, because the
-    /// pair can separate in between.
+    /// LDAC read-only while the earbuds are not connected to each other; an
+    /// equalizer write also needs a state that reports every channel it confirms.
+    /// A channel the driver does not measure separately is a legacy repeat, not
+    /// read-back evidence, so it is not required. The checks run again on the
+    /// fresh state read before the write, because the pair can separate in
+    /// between.
     pub(crate) fn check_state(self, state: DeviceState) -> Result<(), DispatchError> {
         match self {
             Self::SetLdac(_)
@@ -196,7 +198,9 @@ pub enum WriteTarget {
         /// The curve requested by the caller.
         requested: EqualizerSetting,
         /// The curve a fresh read-back must report on the channels the driver
-        /// reports, or `None` on a channel the driver does not report.
+        /// measures separately, or `None` on a channel it does not. The
+        /// single-curve paired layouts repeat the measured curve for their second
+        /// channel, so that channel is not separate evidence and stays `None`.
         expected: StereoEqualizer,
     },
 }
@@ -252,9 +256,9 @@ impl WriteTarget {
 
     /// Whether the fresh state can support this write, before any frame is sent.
     ///
-    /// The equalizer is unavailable with one earbud, and a stereo write needs a
-    /// state that reports every channel it changes. LDAC is read-only with one
-    /// earbud.
+    /// The equalizer is unavailable with one earbud, and a write needs a state
+    /// that reports every separately measured channel it confirms. LDAC is
+    /// read-only with one earbud.
     pub(crate) fn write_admission(self, state: DeviceState) -> Option<ModelError> {
         match self {
             Self::Equalizer { expected, .. } => {

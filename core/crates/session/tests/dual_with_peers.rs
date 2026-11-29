@@ -370,7 +370,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn the_single_channel_paired_models_confirm_the_equalizer_from_fixed_frames() {
+    async fn the_single_curve_paired_models_confirm_the_measured_equalizer_curve() {
         for (model, fixture, preset_at, bands_at, expected) in [
             (
                 ModelDriver::A3330,
@@ -395,6 +395,9 @@ mod tests {
             ),
         ] {
             let initial = body(fixture).to_vec();
+            // The fixed after-state patches the one measured curve at its
+            // documented offsets. The A3388 and D1101 layouts have no second
+            // measured curve, so the read-back is one measurement.
             let confirmed = one_curve_state(fixture, preset_at, bands_at);
             let (handle, frames) =
                 start_fixture_states(model, vec![initial.clone(), initial, confirmed]);
@@ -409,20 +412,21 @@ mod tests {
                     .expect("queue the equalizer preset"),
             )
             .await
-            .expect("the fixed read-back confirms the curve");
+            .expect("the measured curve confirms the write");
             assert_eq!(state.equalizer, Some(REFERENCE_CURVE), "{model:?}");
             assert_eq!(
                 state.equalizer_left,
                 Some(REFERENCE_CURVE),
-                "{model:?} first channel"
+                "{model:?} measured channel"
             );
             if model == ModelDriver::A3330 {
                 assert_eq!(state.equalizer_right, None, "A3330 reports one channel");
             } else {
+                // The legacy state model repeats the one measured curve for the
+                // second channel; that repeat is not a second measurement.
                 assert_eq!(
-                    state.equalizer_right,
-                    Some(REFERENCE_CURVE),
-                    "{model:?} repeats the measured curve for both channels"
+                    state.equalizer_right, state.equalizer_left,
+                    "{model:?} repeats the measured curve for the second channel"
                 );
             }
             handle.close().await.expect("close scripted link");
