@@ -3,8 +3,10 @@
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
-        AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, ButtonAction, EqualizerSetting,
-        LimitHighVolume, ModelDriver, ModelError, SoundMode, VolumeLimitRefreshRate, registry,
+        A3035_AUTO_POWER_OFF, A3035_BUTTON_CONFIGURATION, A3040_AUTO_POWER_OFF,
+        A3040_BUTTON_CONFIGURATION, AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting,
+        ButtonAction, ButtonConfiguration, EqualizerSetting, LimitHighVolume, ModelDriver,
+        ModelError, SoundMode, VolumeLimitRefreshRate, registry,
     };
 
     const A3035_STATE: &[u8] = include_bytes!("../../../data/a3035-state-reference.bin");
@@ -83,7 +85,7 @@ mod tests {
         );
         assert_eq!(
             state.settings.button_double_press,
-            Some(ButtonAction::BassUp)
+            Some(ButtonConfiguration::Action(ButtonAction::BassUp))
         );
         assert_eq!(
             state.settings.ambient_sound_mode_cycle,
@@ -128,7 +130,7 @@ mod tests {
         );
         assert_eq!(
             state.settings.button_double_press,
-            Some(ButtonAction::BassUp)
+            Some(ButtonConfiguration::Action(ButtonAction::BassUp))
         );
         assert_eq!(
             state.settings.ambient_sound_mode_cycle,
@@ -368,6 +370,89 @@ mod tests {
     }
 
     #[test]
+    fn reads_auto_power_off_only_inside_the_model_table() {
+        for (model, fixture, offset) in [
+            (ModelDriver::A3035, A3035_STATE, A3035_AUTO_POWER_OFF.start),
+            (ModelDriver::A3040, A3040_STATE, A3040_AUTO_POWER_OFF.start),
+        ] {
+            for duration in 0..=3 {
+                let body = edited_state(fixture, model, &[(offset, 1), (offset + 1, duration)]);
+                assert_eq!(
+                    decode_confirmed(model, &body).auto_power_off,
+                    Some(AutoPowerOff {
+                        enabled: true,
+                        duration,
+                    }),
+                    "{model:?} duration {duration}"
+                );
+            }
+            let mut body = edited_state(fixture, model, &[(offset, 1)]);
+            for duration in [4, u8::MAX] {
+                body[offset + 1] = duration;
+                assert_eq!(
+                    decode_confirmed(model, &body).auto_power_off,
+                    None,
+                    "{model:?} accepted duration index {duration}"
+                );
+            }
+            body[offset] = 2;
+            body[offset + 1] = 1;
+            assert_eq!(
+                decode_confirmed(model, &body).auto_power_off,
+                None,
+                "{model:?} accepted an unknown enabled byte"
+            );
+
+            let unknown = edited_state(fixture, model, &[(offset, 1), (offset + 1, 4)]);
+            assert_eq!(
+                decode_confirmed(model, &unknown)
+                    .auto_power_off_write(AutoPowerOffSetting::Disabled),
+                Err(ModelError::InvalidAutoPowerOffWrite),
+                "{model:?} encoded a disable from an unsupported index"
+            );
+        }
+    }
+
+    #[test]
+    fn reads_the_button_configuration_states() {
+        for (model, fixture, offset) in [
+            (ModelDriver::A3035, A3035_STATE, A3035_BUTTON_CONFIGURATION),
+            (ModelDriver::A3040, A3040_STATE, A3040_BUTTON_CONFIGURATION),
+        ] {
+            let disabled = edited_state(fixture, model, &[(offset, 0x0f)]);
+            assert_eq!(
+                decode_confirmed(model, &disabled)
+                    .settings
+                    .button_double_press,
+                Some(ButtonConfiguration::Disabled),
+                "{model:?} explicit disable"
+            );
+            let action = edited_state(fixture, model, &[(offset, 7)]);
+            assert_eq!(
+                decode_confirmed(model, &action)
+                    .settings
+                    .button_double_press,
+                Some(ButtonConfiguration::Action(ButtonAction::BassUp)),
+                "{model:?} known action"
+            );
+            let unknown = edited_state(fixture, model, &[(offset, 0xfe)]);
+            assert_eq!(
+                decode_confirmed(model, &unknown)
+                    .settings
+                    .button_double_press,
+                None,
+                "{model:?} unknown byte"
+            );
+        }
+        // An unknown byte and an absent field both report no confirmed value,
+        // which is distinct from the explicit disable.
+        assert_eq!(
+            openscl4_models::SettingsSnapshot::default().button_double_press,
+            None
+        );
+    }
+
+    #[test]
     fn writes_the_reference_auto_power_off_values() {
         let a3035 = ModelDriver::A3035
             .decode_confirmed_state(&state_body(A3035_STATE, ModelDriver::A3035))
@@ -450,6 +535,21 @@ mod tests {
     fn confirmed(model: ModelDriver, fixture: &[u8]) -> openscl4_models::DeviceState {
         model
             .decode_confirmed_state(&state_body(fixture, model))
+            .expect("confirmed reference state")
+    }
+
+    /// Copies the reference body and applies edits at the documented offsets.
+    fn edited_state(fixture: &[u8], model: ModelDriver, edits: &[(usize, u8)]) -> Vec<u8> {
+        let mut body = state_body(fixture, model);
+        for (offset, value) in edits {
+            body[*offset] = *value;
+        }
+        body
+    }
+
+    fn decode_confirmed(model: ModelDriver, body: &[u8]) -> openscl4_models::DeviceState {
+        model
+            .decode_confirmed_state(body)
             .expect("confirmed reference state")
     }
 

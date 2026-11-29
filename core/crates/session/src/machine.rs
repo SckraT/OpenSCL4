@@ -182,8 +182,12 @@ enum WriteStage {
     TargetedRead {
         deadline: Option<Duration>,
     },
-    /// The flag is confirmed; a fresh state response supplies the snapshot.
-    TargetedSnapshot,
+    /// The flag is confirmed; a fresh state response supplies the snapshot. A
+    /// snapshot opposite to the confirmed flag keeps the previous confirmed
+    /// state and is retried until the confirmation deadline.
+    TargetedSnapshot {
+        deadline: Duration,
+    },
     ReadBack {
         deadline: Option<Duration>,
         observed: Option<DeviceState>,
@@ -361,6 +365,10 @@ impl SessionMachine {
                         stage: WriteStage::ReadBack { deadline, .. },
                         ..
                     }) => *deadline.get_or_insert(timeout),
+                    Some(ActiveWrite {
+                        stage: WriteStage::TargetedSnapshot { deadline },
+                        ..
+                    }) => timeout.min(*deadline),
                     _ => timeout,
                 };
                 self.reply_deadline = Some(deadline);
@@ -570,6 +578,15 @@ impl SessionMachine {
                     self.reply_deadline = None;
                     return self.limit_to_recovery(Effect::read(now, command));
                 }
+                WriteStage::TargetedSnapshot { deadline } => {
+                    if now >= deadline {
+                        return self.reject_targeted_snapshot(write);
+                    }
+                    // The snapshot contradicted the confirmed flag; keep reading
+                    // until the confirmation deadline.
+                    self.reply_deadline = Some((now + REPLY_TIMEOUT).min(deadline));
+                    return self.limit_to_recovery(Effect::read(now, write.model.state_command()));
+                }
                 WriteStage::WaitForReadBack { deadline, observed } if now < deadline => {
                     return self.read_back(now, write, Some(deadline), Some(observed));
                 }
@@ -623,8 +640,10 @@ impl SessionMachine {
                 {
                     self.observe_targeted(now, write, &frame.body)
                 }
-                WriteStage::TargetedSnapshot if frame.command == write.model.state_command() => {
-                    self.finish_targeted(now, write, &frame.body)
+                WriteStage::TargetedSnapshot { deadline }
+                    if frame.command == write.model.state_command() =>
+                {
+                    self.finish_targeted(now, deadline, write, &frame.body)
                 }
                 WriteStage::ReadBack {
                     deadline: Some(deadline),
@@ -856,9 +875,15 @@ impl SessionMachine {
             return self.next_effect(now);
         };
         if write.target.targeted_expected() == Some(observed) {
+            let deadline = match write.stage {
+                WriteStage::TargetedRead {
+                    deadline: Some(deadline),
+                } => deadline,
+                _ => now + TARGETED_CONFIRMATION_TIMEOUT,
+            };
             self.reply_deadline = None;
             self.active = Some(ActiveWrite {
-                stage: WriteStage::TargetedSnapshot,
+                stage: WriteStage::TargetedSnapshot { deadline },
                 ..write
             });
             return Effect::read(now, write.model.state_command());
@@ -873,12 +898,52 @@ impl SessionMachine {
 
     /// Completes a flag write once the dedicated request confirmed it and a
     /// fresh state response supplies the snapshot.
-    fn finish_targeted(&mut self, now: Duration, write: ActiveWrite, body: &[u8]) -> Effect {
+    ///
+    /// The fresh response is the source of truth for the published state. A
+    /// snapshot that contradicts the confirmed flag keeps the previous snapshot
+    /// and is retried until the confirmation deadline; after that the write is
+    /// reported as unconfirmed instead of applied with an opposite snapshot.
+    fn finish_targeted(
+        &mut self,
+        now: Duration,
+        deadline: Duration,
+        write: ActiveWrite,
+        body: &[u8],
+    ) -> Effect {
         let Some(state) = write.model.decode_confirmed_state(body) else {
+            // A malformed reply keeps the confirmed flag; retry within the deadline.
+            self.reply_deadline = Some((now + READ_BACK_INTERVAL).min(deadline));
             return self.next_effect(now);
         };
-        self.transition(ConnectionState::Ready(state));
-        self.finish_confirmed(now, write, state)
+        if write.target.matches(
+            state,
+            write.expected_auto_power_off,
+            write.expected_limit_high_volume,
+        ) {
+            self.transition(ConnectionState::Ready(state));
+            return self.finish_confirmed(now, write, state);
+        }
+        if now >= deadline {
+            return self.reject_targeted_snapshot(write);
+        }
+        self.reply_deadline = Some((now + READ_BACK_INTERVAL).min(deadline));
+        self.next_effect(now)
+    }
+
+    /// Reports a flag write whose snapshot still contradicts the confirmed flag
+    /// at the deadline as unconfirmed without publishing a contradictory state.
+    fn reject_targeted_snapshot(&mut self, write: ActiveWrite) -> Effect {
+        self.active = None;
+        self.reply_deadline = None;
+        match write.id {
+            Some(id) => Effect::Complete(
+                id,
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                ))),
+            ),
+            None => self.next_effect(Duration::ZERO),
+        }
     }
 
     fn reject_targeted(&mut self, write: ActiveWrite) -> Effect {

@@ -62,7 +62,7 @@
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
             ],
-            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings"
+            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3035_settings_from_fixed_states"
         },
         "a3035_battery_alert": {
             "registration": "lib/src/devices/soundcore/a3035/modules.rs::a3035_battery_alert",
@@ -80,7 +80,7 @@
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
             ],
-            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings"
+            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3035_settings_from_fixed_states"
         },
         "a3035_button_configuration": {
             "registration": "lib/src/devices/soundcore/a3035/modules.rs::a3035_button_configuration",
@@ -94,7 +94,7 @@
             ],
             "evidence": "legacy",
             "result": "confirmedReadBack",
-            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings"
+            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings_from_fixed_states"
         },
         "a3035_equalizer": {
             "registration": "lib/src/devices/soundcore/a3035/modules.rs::a3035_equalizer",
@@ -126,7 +126,7 @@
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
             ],
-            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_reference_mode_cycle"
+            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3035_settings_from_fixed_states"
         },
         "a3040_button_configuration": {
             "registration": "lib/src/devices/soundcore/a3040/modules.rs::a3040_button_configuration",
@@ -140,7 +140,7 @@
             ],
             "evidence": "legacy",
             "result": "confirmedReadBack",
-            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_additional_settings"
+            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_button_and_ldac_from_fixed_states"
         },
         "a3040_equalizer": {
             "registration": "lib/src/devices/soundcore/a3040/modules.rs::a3040_equalizer",
@@ -172,7 +172,7 @@
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
             ],
-            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_additional_settings"
+            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3040_settings_from_fixed_states"
         },
         "a3040_sound_modes": {
             "registration": "lib/src/devices/soundcore/a3040/modules.rs::a3040_sound_modes",
@@ -190,7 +190,7 @@
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
             ],
-            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_reference_mode_cycle"
+            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3040_settings_from_fixed_states"
         },
         "a3040_voice_prompt": {
             "registration": "lib/src/devices/soundcore/a3040/modules.rs::a3040_voice_prompt",
@@ -208,7 +208,7 @@
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
             ],
-            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_additional_settings"
+            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3040_settings_from_fixed_states"
         },
         "a3062_ambient_sound_mode_voice_prompt": {
             "registration": "lib/src/devices/soundcore/a3062/modules.rs::a3062_ambient_sound_mode_voice_prompt",
@@ -1719,7 +1719,7 @@
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3035_a3040.rs",
-            "missing": "Connecting and forgetting specific peer addresses is not transferred; the state read confirms only the enable flag."
+            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The 0B 01 connection list and the connect/forget commands stay untransferred: no captured page reply and no sanitized peer-identifier fixture exist for this family, so the page sequence and masking are unverified."
         },
         {
             "models": [
@@ -1733,7 +1733,7 @@
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3035_a3040.rs",
             "readCommand": "017f",
-            "missing": "The dedicated 01 7F request confirms the flag; no hardware capture of the switch latency exists for this family."
+            "missing": "The dedicated 01 7F request confirms the flag. The following 01 01 snapshot is the source of truth for the published state: a snapshot opposite to the confirmed flag is reread until the deadline and reported as unconfirmed, never as applied. No hardware capture of the switch latency exists for this family."
         },
         {
             "models": [
@@ -1854,7 +1854,7 @@
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3035_a3040.rs",
-            "missing": "Connecting and forgetting specific peer addresses is not transferred; the state read confirms only the enable flag."
+            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The 0B 01 connection list and the connect/forget commands stay untransferred: no captured page reply and no sanitized peer-identifier fixture exist for this family, so the page sequence and masking are unverified."
         },
         {
             "models": [
@@ -1868,7 +1868,7 @@
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3035_a3040.rs",
             "readCommand": "017f",
-            "missing": "The dedicated 01 7F request confirms the flag; no hardware capture of the switch latency exists for this family."
+            "missing": "The dedicated 01 7F request confirms the flag. The following 01 01 snapshot is the source of truth for the published state: a snapshot opposite to the confirmed flag is reread until the deadline and reported as unconfirmed, never as applied. No hardware capture of the switch latency exists for this family."
         },
         {
             "models": [
@@ -2398,7 +2398,7 @@
                     "outbound": "lib/src/devices/soundcore/a3035/structures.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_reference_mode_cycle"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3035_settings_from_fixed_states"
                 },
                 {
                     "operation": "writeEqualizer",
@@ -2414,7 +2414,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::an_unknown_auto_power_off_index_is_rejected_without_a_frame"
                 },
                 {
                     "operation": "writeButtonConfiguration",
@@ -2422,7 +2422,7 @@
                     "outbound": "lib/src/devices/soundcore/a3035/packets/outbound.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings_from_fixed_states"
                 },
                 {
                     "operation": "writeAmbientSoundModeCycle",
@@ -2430,7 +2430,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3035_settings_from_fixed_states"
                 },
                 {
                     "operation": "writeLimitHighVolume",
@@ -2438,7 +2438,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3035_settings_from_fixed_states"
                 },
                 {
                     "operation": "writeDualConnections",
@@ -2446,7 +2446,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings_from_fixed_states"
                 },
                 {
                     "operation": "writeLdac",
@@ -2454,7 +2454,7 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings_from_fixed_states"
                 },
                 {
                     "operation": "writePromptFlags",
@@ -2462,7 +2462,7 @@
                     "outbound": "lib/src/devices/soundcore/a3035/modules/flag.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3035_settings_from_fixed_states"
                 }
             ]
         },
@@ -2550,7 +2550,7 @@
                     "outbound": "lib/src/devices/soundcore/a3040/structures.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_reference_mode_cycle"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3040_settings_from_fixed_states"
                 },
                 {
                     "operation": "writeEqualizer",
@@ -2566,7 +2566,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_additional_settings"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::an_unknown_auto_power_off_index_is_rejected_without_a_frame"
                 },
                 {
                     "operation": "writeButtonConfiguration",
@@ -2574,7 +2574,7 @@
                     "outbound": "lib/src/devices/soundcore/a3040/packets/set_button_action.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_additional_settings"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_button_and_ldac_from_fixed_states"
                 },
                 {
                     "operation": "writeAmbientSoundModeCycle",
@@ -2582,7 +2582,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_additional_settings"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3040_settings_from_fixed_states"
                 },
                 {
                     "operation": "writeLimitHighVolume",
@@ -2590,7 +2590,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_additional_settings"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3040_settings_from_fixed_states"
                 },
                 {
                     "operation": "writeDualConnections",
@@ -2598,7 +2598,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_additional_settings"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_button_and_ldac_from_fixed_states"
                 },
                 {
                     "operation": "writeLdac",
@@ -2606,7 +2606,7 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_additional_settings"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_button_and_ldac_from_fixed_states"
                 },
                 {
                     "operation": "writePromptFlags",
@@ -2614,7 +2614,7 @@
                     "outbound": "lib/src/devices/soundcore/a3040/modules/flag.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_additional_settings"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3040_settings_from_fixed_states"
                 }
             ]
         },

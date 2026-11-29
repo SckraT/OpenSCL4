@@ -212,6 +212,26 @@ examples; the session tests compare the complete outgoing frames against them:
   LDAC (confirmed through the dedicated `01 7f` request), `01 81` auto
   play/pause, `01 ae` voice prompt and `01 af` battery/low battery prompt.
 
+The session tests replay fixed before/after frames for the reviewed writes: each
+body is the reference state with its documented field offsets edited, so the
+expected read-back is independent of a mutable virtual device. The `04 81`
+double-press byte at body offset 67 (A3035) and 47 (A3040) reports the explicit
+disable `0F` and the BassUp action `7` as distinct values; any other byte, like a
+missing field, yields no confirmed value. Only `0F` confirms a disable, an
+unknown byte never confirms one, a write from an unknown value is rejected before
+any frame, and a state that reports `0F` still admits enabling the action again.
+The `01 86` auto power off index is decoded only inside the four-entry half-hour
+table (`0..=3`);
+an unknown index makes the setting unavailable, and a disable is rejected before
+any frame instead of repeating the unchecked index. The dedicated `01 7f` reply
+confirms the LDAC flag, but the following `01 01` snapshot is the source of
+truth for the published state: a snapshot opposite to the confirmed flag is
+reread until the confirmation deadline and the write is then reported as
+unconfirmed, never as applied with the opposite snapshot. The `0b 84` enable
+switch is confirmed by the state flag alone; the `0b 01` connection list stays
+untransferred because no page reply or sanitized peer identifiers were captured
+for this family, so the page sequence and masking remain unverified.
+
 No identity response is recorded for either model, so the pilots discover them
 from the state serial, as the A3028 family does. No physical A3035 or A3040
 capture exists for these sessions: the virtual transport replays the reference

@@ -1,5 +1,5 @@
 use crate::{
-    AmbientSoundModeCycle, BatteryLevels, ButtonAction, DeviceState, EqualizerSetting,
+    AmbientSoundModeCycle, BatteryLevels, ButtonConfiguration, DeviceState, EqualizerSetting,
     FirmwareVersion, LimitHighVolume, ModelDriver, ModelError, RedactedSerial, SettingsSnapshot,
     SoundMode, SoundModeControls, VolumeLimitRefreshRate, apply_drc, band_byte, band_gain,
     battery_percent,
@@ -82,17 +82,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     };
     let wind_noise_reduction = u8::from(sound_mode_fields[4] == 1);
     let custom_transparency = sound_mode_fields[5].clamp(1, 5);
-    let auto_power_off = match body[A3035_AUTO_POWER_OFF.start] {
-        0 => Some(crate::AutoPowerOff {
-            enabled: false,
-            duration: body[A3035_AUTO_POWER_OFF.start + 1],
-        }),
-        1 => Some(crate::AutoPowerOff {
-            enabled: true,
-            duration: body[A3035_AUTO_POWER_OFF.start + 1],
-        }),
-        _ => None,
-    };
+    let auto_power_off = crate::auto_power_off_fields(&body[A3035_AUTO_POWER_OFF]);
     Ok(DeviceState {
         model: ModelDriver::A3035,
         battery: BatteryLevels {
@@ -115,7 +105,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_left: None,
         firmware_right: None,
         settings: SettingsSnapshot {
-            button_double_press: ButtonAction::decode(body[A3035_BUTTON_CONFIGURATION]),
+            button_double_press: ButtonConfiguration::decode(body[A3035_BUTTON_CONFIGURATION]),
             ambient_sound_mode_cycle: Some(AmbientSoundModeCycle::decode(
                 body[A3035_SOUND_MODE_CYCLE],
             )),

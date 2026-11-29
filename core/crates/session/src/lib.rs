@@ -19,9 +19,9 @@ pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
 };
 pub use openscl4_models::{
-    AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, ButtonAction, DeviceState,
-    EqualizerSetting, LimitHighVolume, ModelDriver, SettingsSnapshot, SoundMode, SoundModeSetting,
-    VolumeLimitRefreshRate, registry,
+    AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, ButtonAction, ButtonConfiguration,
+    DeviceState, EqualizerSetting, LimitHighVolume, ModelDriver, SettingsSnapshot, SoundMode,
+    SoundModeSetting, VolumeLimitRefreshRate, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;

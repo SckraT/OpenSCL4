@@ -10,8 +10,13 @@ mod tests {
     use async_trait::async_trait;
     use bytes::Bytes;
     use openscl4_models::{
-        AmbientSoundModeCycle, AutoPowerOffSetting, ButtonAction, EqualizerSetting,
-        LimitHighVolume, ModelError, VolumeLimitRefreshRate,
+        A3035_AUTO_PLAY_PAUSE, A3035_AUTO_POWER_OFF, A3035_BATTERY_ALERT,
+        A3035_BUTTON_CONFIGURATION, A3035_DUAL_CONNECTIONS, A3035_LDAC, A3035_LIMIT_HIGH_VOLUME,
+        A3035_SOUND_MODE_CYCLE, A3035_SOUND_MODE_FIELDS, A3035_VOICE_PROMPT, A3040_AUTO_POWER_OFF,
+        A3040_BUTTON_CONFIGURATION, A3040_DUAL_CONNECTIONS, A3040_LDAC, A3040_LIMIT_HIGH_VOLUME,
+        A3040_LOW_BATTERY_PROMPT, A3040_SOUND_MODE_CYCLE, A3040_SOUND_MODE_FIELDS,
+        A3040_VOICE_PROMPT, AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, ButtonAction,
+        ButtonConfiguration, EqualizerSetting, LimitHighVolume, ModelError, VolumeLimitRefreshRate,
     };
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
@@ -41,6 +46,7 @@ mod tests {
     const PROMPT_COMMAND: [u8; 2] = [0x01, 0xaf];
 
     const A3035_STATE: &[u8] = include_bytes!("../../../data/a3035-state-reference.bin");
+    const A3040_STATE: &[u8] = include_bytes!("../../../data/a3040-state-reference.bin");
 
     #[tokio::test(start_paused = true)]
     async fn reads_the_reference_states() {
@@ -212,8 +218,21 @@ mod tests {
         ready(&handle).await;
 
         let applied = dispatch(&handle, SessionCommand::SetButtonDoublePress(None)).await;
-        assert_eq!(applied.settings.button_double_press, None);
+        assert_eq!(
+            applied.settings.button_double_press,
+            Some(ButtonConfiguration::Disabled)
+        );
         assert_sent(&frames, BUTTON_CONFIGURATION_COMMAND, &[0, 0, 0x0f]);
+        let applied = dispatch(
+            &handle,
+            SessionCommand::SetButtonDoublePress(Some(ButtonAction::BassUp)),
+        )
+        .await;
+        assert_eq!(
+            applied.settings.button_double_press,
+            Some(ButtonConfiguration::Action(ButtonAction::BassUp))
+        );
+        assert_sent(&frames, BUTTON_CONFIGURATION_COMMAND, &[0, 0, 7]);
 
         let applied = dispatch(
             &handle,
@@ -315,7 +334,7 @@ mod tests {
         .await;
         assert_eq!(
             applied.settings.button_double_press,
-            Some(ButtonAction::BassUp)
+            Some(ButtonConfiguration::Action(ButtonAction::BassUp))
         );
         assert_sent(&frames, BUTTON_CONFIGURATION_COMMAND, &[0, 0, 7]);
 
@@ -444,6 +463,506 @@ mod tests {
         let confirmed = ready(&handle).await;
         assert_eq!(confirmed.settings.ldac, Some(true));
         handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn button_can_be_enabled_again_after_an_explicit_disable() {
+        let (handle, frames) = start(VirtualA3035);
+        ready(&handle).await;
+
+        let disabled = dispatch(&handle, SessionCommand::SetButtonDoublePress(None)).await;
+        assert_eq!(
+            disabled.settings.button_double_press,
+            Some(ButtonConfiguration::Disabled)
+        );
+        assert_sent(&frames, BUTTON_CONFIGURATION_COMMAND, &[0, 0, 0x0f]);
+
+        let enabled = dispatch(
+            &handle,
+            SessionCommand::SetButtonDoublePress(Some(ButtonAction::BassUp)),
+        )
+        .await;
+        assert_eq!(
+            enabled.settings.button_double_press,
+            Some(ButtonConfiguration::Action(ButtonAction::BassUp))
+        );
+        assert_sent(&frames, BUTTON_CONFIGURATION_COMMAND, &[0, 0, 7]);
+        assert_eq!(ready(&handle).await, enabled);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_button_byte_does_not_confirm_the_disable() {
+        for (fixture, offset) in [
+            (A3035_STATE, A3035_BUTTON_CONFIGURATION),
+            (A3040_STATE, A3040_BUTTON_CONFIGURATION),
+        ] {
+            let before = state_body(fixture);
+            let mut unknown = before.clone();
+            unknown[offset] = 0xfe;
+            let (handle, frames) = start(Scripted::new(
+                vec![before.clone(), before, unknown],
+                Vec::new(),
+            ));
+            ready(&handle).await;
+
+            let result = wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonDoublePress(None))
+                    .expect("queue the disable"),
+            )
+            .await;
+            assert_eq!(
+                result,
+                Err(CommandError::ButtonConfigurationMismatch {
+                    requested: None,
+                    observed: None,
+                })
+            );
+            // The unknown byte is not reported as a confirmed disable.
+            assert_eq!(ready(&handle).await.settings.button_double_press, None);
+            assert_sent(&frames, BUTTON_CONFIGURATION_COMMAND, &[0, 0, 0x0f]);
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_button_write_from_an_unknown_state_is_rejected_before_transmission() {
+        for (fixture, offset) in [
+            (A3035_STATE, A3035_BUTTON_CONFIGURATION),
+            (A3040_STATE, A3040_BUTTON_CONFIGURATION),
+        ] {
+            let mut unknown = state_body(fixture);
+            unknown[offset] = 0xfe;
+            let (handle, frames) = start(Scripted::new(vec![unknown.clone(), unknown], Vec::new()));
+            ready(&handle).await;
+            assert_eq!(ready(&handle).await.settings.button_double_press, None);
+
+            let result = wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonDoublePress(None))
+                    .expect("queue the disable"),
+            )
+            .await;
+            assert_eq!(
+                result,
+                Err(CommandError::Model(
+                    ModelError::InvalidButtonConfigurationWrite
+                ))
+            );
+            assert!(
+                sent_frame(&frames, BUTTON_CONFIGURATION_COMMAND).is_none(),
+                "a write from an unknown button state reached the transport"
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_contradicting_ldac_snapshot_is_not_applied() {
+        let before = state_body(A3035_STATE);
+        let (handle, frames) = start(Scripted::new(
+            vec![before.clone(), before.clone(), before],
+            vec![vec![0]],
+        ));
+        assert_eq!(ready(&handle).await.settings.ldac, Some(true));
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetLdac(false))
+                .expect("queue the LDAC disable"),
+        )
+        .await;
+        assert!(
+            matches!(result, Err(CommandError::Unconfirmed(_))),
+            "a contradicting snapshot was applied: {result:?}"
+        );
+        // The published snapshot must not claim the opposite of the confirmation.
+        assert_eq!(ready(&handle).await.settings.ldac, Some(true));
+        assert_sent(&frames, LDAC_COMMAND, &[0]);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn auto_power_off_disable_keeps_the_model_table_index() {
+        for (fixture, offset) in [
+            (A3035_STATE, A3035_AUTO_POWER_OFF.start),
+            (A3040_STATE, A3040_AUTO_POWER_OFF.start),
+        ] {
+            for index in [0, 3] {
+                let mut before = state_body(fixture);
+                before[offset] = 1;
+                before[offset + 1] = index;
+                let mut after = before.clone();
+                after[offset] = 0;
+                let (handle, frames) = start(Scripted::new(
+                    vec![before.clone(), before, after],
+                    Vec::new(),
+                ));
+                ready(&handle).await;
+
+                let applied = dispatch(
+                    &handle,
+                    SessionCommand::SetAutoPowerOff(AutoPowerOffSetting::Disabled),
+                )
+                .await;
+                assert_eq!(
+                    applied
+                        .auto_power_off
+                        .map(|value| (value.enabled, value.duration)),
+                    Some((false, index))
+                );
+                assert_sent(&frames, AUTO_POWER_OFF_COMMAND, &[0, index]);
+                handle.close().await.expect("close virtual link");
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_auto_power_off_index_is_rejected_without_a_frame() {
+        for (fixture, offset) in [
+            (A3035_STATE, A3035_AUTO_POWER_OFF.start),
+            (A3040_STATE, A3040_AUTO_POWER_OFF.start),
+        ] {
+            let mut before = state_body(fixture);
+            before[offset] = 1;
+            before[offset + 1] = 4;
+            let (handle, frames) = start(Scripted::new(vec![before.clone(), before], Vec::new()));
+            ready(&handle).await;
+
+            let result = wait(
+                handle
+                    .dispatch(SessionCommand::SetAutoPowerOff(
+                        AutoPowerOffSetting::Disabled,
+                    ))
+                    .expect("queue the disable"),
+            )
+            .await;
+            assert_eq!(
+                result,
+                Err(CommandError::Model(ModelError::InvalidAutoPowerOffWrite))
+            );
+            assert!(
+                sent_frame(&frames, AUTO_POWER_OFF_COMMAND).is_none(),
+                "an unsupported auto power off index reached the transport"
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    /// The reviewed writes are confirmed from fixed incoming frames: the bodies
+    /// are the reference state with the documented field offsets edited, and the
+    /// outgoing commands are the fixed legacy frames. The virtual device that
+    /// copies the write into its own snapshot is not involved.
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3035_additional_settings_from_fixed_states() {
+        let reference = state_body(A3035_STATE);
+        let mut disabled = reference.clone();
+        disabled[A3035_BUTTON_CONFIGURATION] = 0x0f;
+        let mut ldac_off = disabled.clone();
+        ldac_off[A3035_LDAC] = 0;
+        let mut power_off = ldac_off.clone();
+        power_off[A3035_AUTO_POWER_OFF.start] = 0;
+        let mut multipoint_on = power_off.clone();
+        multipoint_on[A3035_DUAL_CONNECTIONS] = 1;
+        let states = vec![
+            reference.clone(), // initial synchronization
+            reference.clone(), // the button write's ReadCurrent
+            disabled.clone(),  // the button disable read-back
+            disabled.clone(),  // the LDAC write's ReadCurrent
+            ldac_off.clone(),  // the LDAC snapshot
+            ldac_off.clone(),  // the auto power off write's ReadCurrent
+            power_off.clone(), // the auto power off disable read-back
+            power_off.clone(), // the dual-connections write's ReadCurrent
+            multipoint_on,     // the dual-connections read-back
+        ];
+        let (handle, frames) = start(Scripted::new(states, vec![vec![0]]));
+        ready(&handle).await;
+
+        let applied = dispatch(&handle, SessionCommand::SetButtonDoublePress(None)).await;
+        assert_eq!(
+            applied.settings.button_double_press,
+            Some(ButtonConfiguration::Disabled)
+        );
+        assert_sent(&frames, BUTTON_CONFIGURATION_COMMAND, &[0, 0, 0x0f]);
+
+        let applied = dispatch(&handle, SessionCommand::SetLdac(false)).await;
+        assert_eq!(applied.settings.ldac, Some(false));
+        assert_sent(&frames, LDAC_COMMAND, &[0]);
+        assert_sent(&frames, LDAC_STATE_COMMAND, &[]);
+
+        let applied = dispatch(
+            &handle,
+            SessionCommand::SetAutoPowerOff(AutoPowerOffSetting::Disabled),
+        )
+        .await;
+        assert_eq!(
+            applied.auto_power_off,
+            Some(AutoPowerOff {
+                enabled: false,
+                duration: 2,
+            })
+        );
+        assert_sent(&frames, AUTO_POWER_OFF_COMMAND, &[0, 2]);
+
+        let applied = dispatch(&handle, SessionCommand::SetDualConnections(true)).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        assert_sent(&frames, DUAL_CONNECTIONS_COMMAND, &[1]);
+        // The enable switch is confirmed separately from the 0B 01 peer list.
+        assert!(!commands(&frames).contains(&[0x0b, 0x01]));
+
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3040_button_and_ldac_from_fixed_states() {
+        let reference = state_body(A3040_STATE);
+        let mut disabled = reference.clone();
+        disabled[A3040_BUTTON_CONFIGURATION] = 0x0f;
+        let mut ldac_on = reference.clone();
+        ldac_on[A3040_LDAC] = 1;
+        let mut multipoint_off = ldac_on.clone();
+        multipoint_off[A3040_DUAL_CONNECTIONS] = 0;
+        let states = vec![
+            reference.clone(), // initial synchronization
+            reference.clone(), // the button disable ReadCurrent
+            disabled.clone(),  // the button disable read-back
+            disabled.clone(),  // the button enable ReadCurrent
+            reference.clone(), // the button enable read-back
+            reference.clone(), // the LDAC write's ReadCurrent
+            ldac_on.clone(),   // the LDAC snapshot
+            ldac_on,           // the dual-connections write's ReadCurrent
+            multipoint_off,    // the dual-connections read-back
+        ];
+        let (handle, frames) = start(Scripted::new(states, vec![vec![1]]));
+        ready(&handle).await;
+
+        let applied = dispatch(&handle, SessionCommand::SetButtonDoublePress(None)).await;
+        assert_eq!(
+            applied.settings.button_double_press,
+            Some(ButtonConfiguration::Disabled)
+        );
+        assert_sent(&frames, BUTTON_CONFIGURATION_COMMAND, &[0, 0, 0x0f]);
+
+        let applied = dispatch(
+            &handle,
+            SessionCommand::SetButtonDoublePress(Some(ButtonAction::BassUp)),
+        )
+        .await;
+        assert_eq!(
+            applied.settings.button_double_press,
+            Some(ButtonConfiguration::Action(ButtonAction::BassUp))
+        );
+        assert_sent(&frames, BUTTON_CONFIGURATION_COMMAND, &[0, 0, 7]);
+
+        let applied = dispatch(&handle, SessionCommand::SetLdac(true)).await;
+        assert_eq!(applied.settings.ldac, Some(true));
+        assert_sent(&frames, LDAC_COMMAND, &[1]);
+        assert_sent(&frames, LDAC_STATE_COMMAND, &[]);
+
+        let applied = dispatch(&handle, SessionCommand::SetDualConnections(false)).await;
+        assert_eq!(applied.settings.dual_connections, Some(false));
+        assert_sent(&frames, DUAL_CONNECTIONS_COMMAND, &[0]);
+        // The enable switch is confirmed separately from the 0B 01 peer list.
+        assert!(!commands(&frames).contains(&[0x0b, 0x01]));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_remaining_a3035_settings_from_fixed_states() {
+        let applied = confirms_fixed_write(
+            A3035_STATE,
+            SOUND_MODE_COMMAND,
+            &[0x02, 0x51, 0x02, 0x00, 0x01, 0x05],
+            &[
+                (A3035_SOUND_MODE_FIELDS.start, 2),
+                (A3035_SOUND_MODE_FIELDS.start + 2, 2),
+            ],
+            SessionCommand::SetAmbientSoundMode(SoundMode::Normal),
+        )
+        .await;
+        assert_eq!(applied.sound_mode, Some(SoundMode::Normal));
+
+        let cycle = AmbientSoundModeCycle {
+            noise_canceling: false,
+            transparency: true,
+            normal: true,
+        };
+        let applied = confirms_fixed_write(
+            A3035_STATE,
+            SOUND_MODE_CYCLE_COMMAND,
+            &[0x06],
+            &[(A3035_SOUND_MODE_CYCLE, 0x06)],
+            SessionCommand::SetAmbientSoundModeCycle(cycle),
+        )
+        .await;
+        assert_eq!(applied.settings.ambient_sound_mode_cycle, Some(cycle));
+
+        let applied = confirms_fixed_write(
+            A3035_STATE,
+            LIMIT_HIGH_VOLUME_COMMAND,
+            &[1, 85],
+            &[
+                (A3035_LIMIT_HIGH_VOLUME.start, 1),
+                (A3035_LIMIT_HIGH_VOLUME.start + 1, 85),
+            ],
+            SessionCommand::SetLimitHighVolume {
+                enabled: true,
+                db_limit: 85,
+            },
+        )
+        .await;
+        assert_eq!(
+            applied.settings.limit_high_volume,
+            Some(LimitHighVolume {
+                enabled: true,
+                db_limit: 85,
+                refresh_rate: VolumeLimitRefreshRate::RealTime,
+            })
+        );
+
+        let applied = confirms_fixed_write(
+            A3035_STATE,
+            LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND,
+            &[1],
+            &[(A3035_LIMIT_HIGH_VOLUME.start + 2, 1)],
+            SessionCommand::SetLimitHighVolumeRefreshRate(VolumeLimitRefreshRate::TenSeconds),
+        )
+        .await;
+        assert_eq!(
+            applied.settings.limit_high_volume,
+            Some(LimitHighVolume {
+                enabled: false,
+                db_limit: 90,
+                refresh_rate: VolumeLimitRefreshRate::TenSeconds,
+            })
+        );
+
+        let applied = confirms_fixed_write(
+            A3035_STATE,
+            VOICE_PROMPT_COMMAND,
+            &[0],
+            &[(A3035_VOICE_PROMPT, 0)],
+            SessionCommand::SetVoicePrompt(false),
+        )
+        .await;
+        assert_eq!(applied.settings.voice_prompt, Some(false));
+
+        let applied = confirms_fixed_write(
+            A3035_STATE,
+            PROMPT_COMMAND,
+            &[0],
+            &[(A3035_BATTERY_ALERT, 0)],
+            SessionCommand::SetBatteryAlert(false),
+        )
+        .await;
+        assert_eq!(applied.settings.battery_alert, Some(false));
+
+        let applied = confirms_fixed_write(
+            A3035_STATE,
+            AUTO_PLAY_PAUSE_COMMAND,
+            &[0],
+            &[(A3035_AUTO_PLAY_PAUSE, 0)],
+            SessionCommand::SetAutoPlayPause(false),
+        )
+        .await;
+        assert_eq!(applied.settings.auto_play_pause, Some(false));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_remaining_a3040_settings_from_fixed_states() {
+        let applied = confirms_fixed_write(
+            A3040_STATE,
+            SOUND_MODE_COMMAND,
+            &[0x02, 0x50, 0x00, 0x01, 0x00, 0x05],
+            &[(A3040_SOUND_MODE_FIELDS.start, 2)],
+            SessionCommand::SetAmbientSoundMode(SoundMode::Normal),
+        )
+        .await;
+        assert_eq!(applied.sound_mode, Some(SoundMode::Normal));
+
+        let cycle = AmbientSoundModeCycle {
+            noise_canceling: true,
+            transparency: false,
+            normal: true,
+        };
+        let applied = confirms_fixed_write(
+            A3040_STATE,
+            SOUND_MODE_CYCLE_COMMAND,
+            &[0x05],
+            &[(A3040_SOUND_MODE_CYCLE, 0x05)],
+            SessionCommand::SetAmbientSoundModeCycle(cycle),
+        )
+        .await;
+        assert_eq!(applied.settings.ambient_sound_mode_cycle, Some(cycle));
+
+        let applied = confirms_fixed_write(
+            A3040_STATE,
+            LIMIT_HIGH_VOLUME_COMMAND,
+            &[1, 90],
+            &[
+                (A3040_LIMIT_HIGH_VOLUME.start, 1),
+                (A3040_LIMIT_HIGH_VOLUME.start + 1, 90),
+            ],
+            SessionCommand::SetLimitHighVolume {
+                enabled: true,
+                db_limit: 90,
+            },
+        )
+        .await;
+        assert_eq!(
+            applied.settings.limit_high_volume,
+            Some(LimitHighVolume {
+                enabled: true,
+                db_limit: 90,
+                refresh_rate: VolumeLimitRefreshRate::RealTime,
+            })
+        );
+
+        let applied = confirms_fixed_write(
+            A3040_STATE,
+            VOICE_PROMPT_COMMAND,
+            &[0],
+            &[(A3040_VOICE_PROMPT, 0)],
+            SessionCommand::SetVoicePrompt(false),
+        )
+        .await;
+        assert_eq!(applied.settings.voice_prompt, Some(false));
+
+        let applied = confirms_fixed_write(
+            A3040_STATE,
+            PROMPT_COMMAND,
+            &[0],
+            &[(A3040_LOW_BATTERY_PROMPT, 0)],
+            SessionCommand::SetLowBatteryPrompt(false),
+        )
+        .await;
+        assert_eq!(applied.settings.low_battery_prompt, Some(false));
+    }
+
+    /// Confirms one write from the reference state and a copy edited at the
+    /// documented offsets; the incoming frames are fixed, not echoed writes.
+    async fn confirms_fixed_write(
+        fixture: &[u8],
+        command: [u8; 2],
+        body: &[u8],
+        edits: &[(usize, u8)],
+        request: SessionCommand,
+    ) -> DeviceState {
+        let before = state_body(fixture);
+        let mut after = before.clone();
+        for (offset, value) in edits {
+            after[*offset] = *value;
+        }
+        let (handle, frames) = start(Scripted::new(
+            vec![before.clone(), before, after],
+            Vec::new(),
+        ));
+        ready(&handle).await;
+        let applied = dispatch(&handle, request).await;
+        assert_sent(&frames, command, body);
+        handle.close().await.expect("close virtual link");
+        applied
     }
 
     async fn dispatch(handle: &SessionHandle, command: SessionCommand) -> DeviceState {
@@ -689,5 +1208,123 @@ mod tests {
         async fn recv(&mut self) -> Result<Bytes, TransportError> {
             self.0.recv().await.ok_or(TransportError::Closed)
         }
+    }
+
+    /// Serves fixed state bodies and fixed dedicated-flag replies.
+    ///
+    /// One queued body is consumed per state read and the last body repeats. The
+    /// expected incoming frames therefore do not come from a mutable virtual
+    /// device that copies the write under test.
+    struct Scripted {
+        states: Vec<Vec<u8>>,
+        flags: Vec<Vec<u8>>,
+    }
+
+    impl Scripted {
+        fn new(states: Vec<Vec<u8>>, flags: Vec<Vec<u8>>) -> Self {
+            Self { states, flags }
+        }
+    }
+
+    #[async_trait]
+    impl TransportProvider for Scripted {
+        async fn connect(
+            &self,
+            _target: &ConnectTarget,
+        ) -> Result<Box<dyn TransportLink>, TransportError> {
+            let (replies, queue) = tokio::sync::mpsc::unbounded_channel();
+            Ok(Box::new(ScriptedLink {
+                decoder: openscl4_protocol::FrameDecoder::default(),
+                states: self.states.clone().into(),
+                flags: self.flags.clone().into(),
+                replies,
+                queue,
+            }))
+        }
+    }
+
+    struct ScriptedLink {
+        decoder: openscl4_protocol::FrameDecoder,
+        states: std::collections::VecDeque<Vec<u8>>,
+        flags: std::collections::VecDeque<Vec<u8>>,
+        replies: tokio::sync::mpsc::UnboundedSender<Bytes>,
+        queue: tokio::sync::mpsc::UnboundedReceiver<Bytes>,
+    }
+
+    impl TransportLink for ScriptedLink {
+        fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+            let Self {
+                decoder,
+                states,
+                flags,
+                replies,
+                queue,
+            } = *self;
+            (
+                Box::new(ScriptedTx {
+                    decoder,
+                    states,
+                    flags,
+                    replies,
+                }),
+                Box::new(StaticRx(queue)),
+            )
+        }
+    }
+
+    struct ScriptedTx {
+        decoder: openscl4_protocol::FrameDecoder,
+        states: std::collections::VecDeque<Vec<u8>>,
+        flags: std::collections::VecDeque<Vec<u8>>,
+        replies: tokio::sync::mpsc::UnboundedSender<Bytes>,
+    }
+
+    impl ScriptedTx {
+        fn next_reply(
+            queue: &mut std::collections::VecDeque<Vec<u8>>,
+            command: [u8; 2],
+        ) -> Option<Bytes> {
+            let body = if queue.len() > 1 {
+                queue.pop_front()?
+            } else {
+                queue.front()?.clone()
+            };
+            encode_frame(Direction::Inbound, command, &body).ok()
+        }
+    }
+
+    #[async_trait]
+    impl LinkTx for ScriptedTx {
+        async fn send(&mut self, request: Bytes) -> Result<(), TransportError> {
+            self.decoder.push(&request);
+            while let Ok(Some(frame)) = self.decoder.next_frame() {
+                let reply = match frame.command {
+                    // The family has no recorded identity response.
+                    [0x01, 0x05] => None,
+                    STATE_COMMAND if frame.body.is_empty() => {
+                        Self::next_reply(&mut self.states, frame.command)
+                    }
+                    LDAC_STATE_COMMAND if frame.body.is_empty() => {
+                        Self::next_reply(&mut self.flags, frame.command)
+                    }
+                    // These flags are written without an acknowledgement; the
+                    // following state read confirms them.
+                    AUTO_PLAY_PAUSE_COMMAND | VOICE_PROMPT_COMMAND | PROMPT_COMMAND => None,
+                    // The flag is written without an acknowledgement and is
+                    // confirmed by the dedicated request.
+                    LDAC_COMMAND => None,
+                    command => encode_frame(Direction::Inbound, command, &[]).ok(),
+                };
+                let Some(reply) = reply else {
+                    continue;
+                };
+                self.replies
+                    .send(reply)
+                    .map_err(|_| TransportError::Closed)?;
+            }
+            Ok(())
+        }
+
+        async fn close(&mut self) {}
     }
 }

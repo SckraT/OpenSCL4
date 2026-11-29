@@ -772,6 +772,9 @@ pub enum ButtonAction {
 }
 
 impl ButtonAction {
+    /// The wire value of an explicitly disabled action.
+    pub const DISABLED: u8 = 0x0f;
+
     /// The action's wire value.
     pub const fn wire(self) -> u8 {
         match self {
@@ -779,12 +782,37 @@ impl ButtonAction {
         }
     }
 
-    /// Reads an action from its wire value; unrecognized values mean disabled,
-    /// as the legacy parser does.
+    /// Reads a known action from its wire value; the disabled marker is not an
+    /// action, and an unrecognized byte is not reported as a confirmed value.
     pub fn decode(byte: u8) -> Option<Self> {
         match byte {
             7 => Some(Self::BassUp),
             _ => None,
+        }
+    }
+}
+
+/// The double-press button configuration reported by a model's measured state.
+///
+/// The explicit disabled marker and a recognized action are distinct values, so
+/// only the marker confirms a disable request. An unknown byte is reported as
+/// `None`, like a model that does not report the field at all; a write is
+/// admitted only from a recognized configuration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonConfiguration {
+    /// The action is explicitly disabled with the model's absent marker.
+    Disabled,
+    /// A recognized press action.
+    Action(ButtonAction),
+}
+
+impl ButtonConfiguration {
+    /// Reads a configuration from the model's single configuration byte.
+    pub fn decode(byte: u8) -> Option<Self> {
+        if byte == ButtonAction::DISABLED {
+            Some(Self::Disabled)
+        } else {
+            ButtonAction::decode(byte).map(Self::Action)
         }
     }
 }
@@ -864,8 +892,8 @@ pub struct LimitHighVolume {
 /// write is admitted only for values the device can confirm.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SettingsSnapshot {
-    /// The double-press button action, when the state reports one.
-    pub button_double_press: Option<ButtonAction>,
+    /// The double-press button configuration, when the state reports a recognized value.
+    pub button_double_press: Option<ButtonConfiguration>,
     /// The ambient sound mode cycle flags, when the state reports them.
     pub ambient_sound_mode_cycle: Option<AmbientSoundModeCycle>,
     /// The high-volume limiter, when the state reports it.
@@ -919,6 +947,25 @@ impl AutoPowerOffWrite {
     pub const fn expected(self) -> AutoPowerOff {
         self.expected
     }
+}
+
+/// Reads the two-byte auto power off fields shared by the supporting models.
+///
+/// The legacy registrations of the A3028 family and of the A3035/A3040 use the
+/// same half-hour duration table with [`AUTO_POWER_OFF_DURATION_COUNT`] entries.
+/// Only a recognized enabled flag and an index inside that table produce a
+/// confirmed value, so a disable never repeats an unchecked index.
+pub(crate) fn auto_power_off_fields(fields: &[u8]) -> Option<AutoPowerOff> {
+    let [enabled, duration]: [u8; 2] = fields.try_into().ok()?;
+    let enabled = match enabled {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    if duration >= AUTO_POWER_OFF_DURATION_COUNT {
+        return None;
+    }
+    Some(AutoPowerOff { enabled, duration })
 }
 
 /// A validated firmware version in the device's two-part decimal format.
