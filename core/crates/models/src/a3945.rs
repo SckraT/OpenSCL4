@@ -37,13 +37,13 @@ pub fn state_serial(body: &[u8]) -> Result<RedactedSerial<'_>, ModelError> {
     RedactedSerial::parse(&body[SERIAL])
 }
 
-/// Whether the body carries the bytes the A3945 parser documents.
+/// Whether the body is the complete measured A3945 state.
 pub fn has_confirmed_layout(body: &[u8]) -> bool {
-    body.len() >= STATE_LENGTH
+    body.len() == STATE_LENGTH
 }
 
 pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
-    if !has_confirmed_layout(body) {
+    if body.len() < STATE_LENGTH {
         return Err(ModelError::IncompleteState);
     }
     if !state_serial(body)?.identifies(ModelDriver::A3945) {

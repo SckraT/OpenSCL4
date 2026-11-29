@@ -130,25 +130,40 @@ mod tests {
         }
     }
 
+    /// Regression: the review reproduced A3944 keeping a synthetic tail as
+    /// `Sanitized`. Only the complete measured layout is sanitized; every
+    /// unverified format is archived as metadata only.
     #[test]
-    fn accepts_the_a3944_documented_prefix_and_rejects_foreign_states() {
-        let mut tap = WireTap::new(NonZeroUsize::new(4).unwrap());
+    fn sanitizes_only_the_complete_dual_state_layouts() {
+        let mut tap = WireTap::new(NonZeroUsize::new(6).unwrap());
         tap.set_enabled(true);
         let fixture = decode(include_bytes!("../../../data/a3944-pilot-state.bin"));
+
+        // The complete measured response is sanitized with its serial masked.
+        tap.record_frame(Duration::ZERO, Some(ModelDriver::A3944), &fixture);
+        let record = tap.records().last().unwrap();
+        assert_eq!(record.metadata.outcome, CaptureOutcome::Sanitized);
+        let sanitized = decode(record.frame_bytes().unwrap());
+        let mut expected = fixture.body.to_vec();
+        expected[16..32].fill(0);
+        assert_eq!(sanitized.body.as_ref(), expected);
+        assert!(!format!("{tap:?}").contains("3944TEST00000000"));
+
+        // The parser prefix alone is not a measured layout.
         let prefix = make_frame(Direction::Inbound, [0x01, 0x01], &fixture.body[..73]);
         tap.record_frame(Duration::ZERO, Some(ModelDriver::A3944), &prefix);
-        assert_eq!(
-            tap.records().last().unwrap().metadata.outcome,
-            CaptureOutcome::Sanitized
-        );
+        let record = tap.records().last().unwrap();
+        assert_eq!(record.metadata.outcome, CaptureOutcome::MetadataOnly);
+        assert!(record.frame_bytes().is_none());
 
-        // One byte short of the documented prefix stays metadata-only.
-        let short = make_frame(Direction::Inbound, [0x01, 0x01], &fixture.body[..72]);
-        tap.record_frame(Duration::ZERO, Some(ModelDriver::A3944), &short);
-        assert_eq!(
-            tap.records().last().unwrap().metadata.outcome,
-            CaptureOutcome::MetadataOnly
-        );
+        // A synthetic tail on top of the measured body must not be kept.
+        let mut extended_body = fixture.body.to_vec();
+        extended_body.extend_from_slice(b"SYNTHETIC-TAIL");
+        let extended = make_frame(Direction::Inbound, [0x01, 0x01], &extended_body);
+        tap.record_frame(Duration::ZERO, Some(ModelDriver::A3944), &extended);
+        let record = tap.records().last().unwrap();
+        assert_eq!(record.metadata.outcome, CaptureOutcome::MetadataOnly);
+        assert!(record.frame_bytes().is_none());
 
         // A body whose serial names another model stays metadata-only.
         tap.record_frame(Duration::ZERO, Some(ModelDriver::A3945), &fixture);

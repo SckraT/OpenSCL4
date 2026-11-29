@@ -71,45 +71,38 @@ mod tests {
         );
     }
 
+    /// Regression: the review found that A3944 and A3945 admitted writes from a
+    /// minimal documented prefix while diagnostics kept whatever tail arrived
+    /// with it. The confirmed layout is now the complete measured response.
     #[test]
-    fn admits_only_the_documented_body_prefixes() {
-        for (model, frame, documented) in [
-            (ModelDriver::A3944, A3944_FRAME, 73),
-            (ModelDriver::A3945, A3945_FRAME, 72),
-            (ModelDriver::A3948, A3948_FRAME, 88),
-            (ModelDriver::A3959, A3959_FRAME, 91),
-        ] {
-            let body = state_body(frame);
-            let mut truncated = body[..documented - 1].to_vec();
-            assert!(
-                model.decode_confirmed_state(&truncated).is_none(),
-                "{} accepted a shortened body",
-                model.code()
-            );
-            assert_eq!(
-                model.decode_state(&truncated),
-                Err(ModelError::IncompleteState)
-            );
-            // The A3944 and A3945 parsers stop before the example's trailing
-            // bytes, so a body of at least the documented length is accepted.
-            if model != ModelDriver::A3948 && model != ModelDriver::A3959 {
-                truncated.push(0);
-                assert!(
-                    model.decode_confirmed_state(&truncated).is_some(),
-                    "{} rejected the documented prefix",
-                    model.code()
-                );
-            }
-        }
+    fn admits_only_the_complete_measured_layouts() {
         for (model, frame) in [
+            (ModelDriver::A3944, A3944_FRAME),
+            (ModelDriver::A3945, A3945_FRAME),
             (ModelDriver::A3948, A3948_FRAME),
             (ModelDriver::A3959, A3959_FRAME),
         ] {
-            let mut extended = state_body(frame).to_vec();
+            let body = state_body(frame);
+            assert!(
+                model.decode_confirmed_state(body).is_some(),
+                "{} rejected its complete measured response",
+                model.code()
+            );
+            // The parsed prefix alone is not a response the device was measured
+            // to send, so it must stay read-only.
+            let shortened = &body[..body.len() - 1];
+            assert!(
+                model.decode_confirmed_state(shortened).is_none(),
+                "{} admitted a shortened body",
+                model.code()
+            );
+            // An unverified extra tail must also stay read-only, while the
+            // tolerant decoder still exposes the fields it can read.
+            let mut extended = body.to_vec();
             extended.push(0);
             assert!(
                 model.decode_confirmed_state(&extended).is_none(),
-                "{} accepted a trailing byte",
+                "{} admitted a trailing byte",
                 model.code()
             );
             assert!(

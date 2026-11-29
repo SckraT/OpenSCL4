@@ -3,11 +3,15 @@ use crate::{
     ModelError, RedactedSerial, battery_percent, drc,
 };
 
-/// Body bytes documented by the A3944 state parser.
+/// Body bytes the A3944 state parser documents; it consumes this prefix.
+pub const PARSED_LENGTH: usize = 73;
+/// Body length of the complete measured A3944 state.
 ///
 /// The legacy example body is 88 bytes; its last 15 bytes are not read by the
-/// A3944 parser, so the documented prefix is the layout this driver confirms.
-pub const STATE_LENGTH: usize = 73;
+/// A3944 parser but are part of the measured response. The confirmed layout
+/// keeps the whole response so an unverified tail cannot be admitted for a
+/// write.
+pub const STATE_LENGTH: usize = 88;
 /// Body offsets of the equalizer preset id in the measured layout.
 pub const A3944_EQUALIZER_PRESET: std::ops::Range<usize> = 32..34;
 /// Body offsets of the ten equalizer band gains in the measured layout.
@@ -24,19 +28,19 @@ const EQUALIZER_WRITE_LENGTH: usize = 2 + EQUALIZER_BANDS * 2;
 
 /// Reads the model-specific serial from the state layout.
 pub fn state_serial(body: &[u8]) -> Result<RedactedSerial<'_>, ModelError> {
-    if body.len() < STATE_LENGTH {
+    if body.len() < PARSED_LENGTH {
         return Err(ModelError::IncompleteState);
     }
     RedactedSerial::parse(&body[SERIAL])
 }
 
-/// Whether the body carries the bytes the A3944 parser documents.
+/// Whether the body is the complete measured A3944 state.
 pub fn has_confirmed_layout(body: &[u8]) -> bool {
-    body.len() >= STATE_LENGTH
+    body.len() == STATE_LENGTH
 }
 
 pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
-    if !has_confirmed_layout(body) {
+    if body.len() < PARSED_LENGTH {
         return Err(ModelError::IncompleteState);
     }
     if !state_serial(body)?.identifies(ModelDriver::A3944) {
