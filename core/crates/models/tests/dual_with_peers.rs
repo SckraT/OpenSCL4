@@ -4,13 +4,14 @@
 mod tests {
     use openscl4_models::{
         AutoPowerOff, AutoPowerOffSetting, ColorfulLights, ColorfulLightsMode, EqualizerSetting,
-        HostDevice, ModelDriver, ModelError, RgbColor, SoundMode, registry,
+        HostDevice, ModelDriver, ModelError, RgbColor, SoundMode, StereoEqualizer, registry,
     };
 
     const A3330_STATE: &[u8] = include_bytes!("../../../data/a3330-paired-state.bin");
     const A3388_STATE: &[u8] = include_bytes!("../../../data/a3388-paired-state.bin");
     const A3876_STATE: &[u8] = include_bytes!("../../../data/a3876-paired-state.bin");
     const D1101_STATE: &[u8] = include_bytes!("../../../data/d1101-paired-state.bin");
+    const A3062_STATE: &[u8] = include_bytes!("../../../data/a3062-pilot-state.bin");
 
     /// The reference curve used by the legacy DRC test, extended with the two
     /// invisible bands' defaults.
@@ -18,6 +19,10 @@ mod tests {
         preset_id: 0xfefe,
         volume_adjustments: [-60, 60, 23, 120, 22, -120, -4, 16, 0, -120],
     };
+    /// The reference curve encoded on the wire, from the legacy fixed example.
+    const REFERENCE_BANDS: [u8; 10] = [0x3c, 0xb4, 0x8f, 0xf0, 0x8e, 0x00, 0x74, 0x88, 0x78, 0x00];
+    /// A ten-band curve with every gain at zero, as the reference states report.
+    const ZERO_BANDS: [u8; 10] = [0x78; 10];
 
     fn body(fixture: &[u8]) -> &[u8] {
         assert_eq!(fixture[5..7], [0x01, 0x01]);
@@ -485,5 +490,304 @@ mod tests {
         );
         assert_eq!(SoundMode::Normal.code(), "Normal");
         assert!(!ModelDriver::A3876.capabilities().ambient_sound_mode_write);
+    }
+
+    #[test]
+    fn reads_the_a3876_equalizer_channels_independently() {
+        let mut body = body(A3876_STATE).to_vec();
+        body[36..38].copy_from_slice(&[0xfe, 0xfe]);
+        body[38..48].copy_from_slice(&REFERENCE_BANDS);
+        body[48..58].copy_from_slice(&ZERO_BANDS);
+        let state = ModelDriver::A3876
+            .decode_confirmed_state(&body)
+            .expect("confirmed A3876 state");
+        assert_eq!(state.equalizer, Some(REFERENCE_CURVE));
+        assert_eq!(state.equalizer_left, Some(REFERENCE_CURVE));
+        assert_eq!(
+            state.equalizer_right,
+            Some(EqualizerSetting {
+                preset_id: 0xfefe,
+                volume_adjustments: [0; 10],
+            }),
+            "the second channel keeps its own confirmed curve"
+        );
+    }
+
+    #[test]
+    fn a_stereo_write_needs_a_state_that_reports_both_channels() {
+        let expected = StereoEqualizer {
+            left: Some(REFERENCE_CURVE),
+            right: Some(REFERENCE_CURVE),
+        };
+        let state = ModelDriver::A3876
+            .decode_confirmed_state(body(A3876_STATE))
+            .expect("confirmed state");
+        assert!(state.reports_equalizer_channels(expected));
+
+        let mut absent = body(A3876_STATE).to_vec();
+        // 0xFF marks an equalizer channel the device does not report.
+        absent[48] = u8::MAX;
+        let state = ModelDriver::A3876
+            .decode_confirmed_state(&absent)
+            .expect("the rest of the state is readable");
+        assert_eq!(
+            state.equalizer_left,
+            Some(EqualizerSetting {
+                preset_id: 0xfefe,
+                volume_adjustments: [0; 10],
+            })
+        );
+        assert_eq!(state.equalizer_right, None);
+        assert!(!state.reports_equalizer_channels(expected));
+
+        // A single-channel write expects no second channel.
+        let single = ModelDriver::A3330
+            .decode_confirmed_state(body(A3330_STATE))
+            .expect("confirmed A3330 state");
+        assert!(single.reports_equalizer_channels(
+            ModelDriver::A3330.equalizer_expected_state(REFERENCE_CURVE)
+        ));
+    }
+
+    #[test]
+    fn a_single_reported_curve_fills_the_channels_the_legacy_model_carries() {
+        for (fixture, model) in [
+            (A3388_STATE, ModelDriver::A3388),
+            (D1101_STATE, ModelDriver::D1101),
+        ] {
+            let state = model
+                .decode_confirmed_state(body(fixture))
+                .expect("confirmed state");
+            let curve = state.equalizer.expect("reported curve");
+            assert_eq!(state.equalizer_left, Some(curve), "{model:?}");
+            assert_eq!(
+                state.equalizer_right,
+                Some(curve),
+                "{model:?} repeats the single measured curve for both channels"
+            );
+        }
+
+        let a3330 = ModelDriver::A3330
+            .decode_confirmed_state(body(A3330_STATE))
+            .expect("confirmed A3330 state");
+        assert_eq!(a3330.equalizer_left, a3330.equalizer);
+        assert_eq!(
+            a3330.equalizer_right, None,
+            "the A3330 state reports one channel"
+        );
+    }
+
+    #[test]
+    fn a_stereo_equalizer_write_expects_the_curve_on_every_reported_channel() {
+        let both = StereoEqualizer {
+            left: Some(REFERENCE_CURVE),
+            right: Some(REFERENCE_CURVE),
+        };
+        for model in [ModelDriver::A3388, ModelDriver::A3876, ModelDriver::D1101] {
+            assert_eq!(
+                model.equalizer_expected_state(REFERENCE_CURVE),
+                both,
+                "{model:?}"
+            );
+        }
+        assert_eq!(
+            ModelDriver::A3330.equalizer_expected_state(REFERENCE_CURVE),
+            StereoEqualizer {
+                left: Some(REFERENCE_CURVE),
+                right: None,
+            }
+        );
+        // Models with one decoded curve keep confirming through that curve.
+        assert_eq!(
+            ModelDriver::A3062.equalizer_expected_state(REFERENCE_CURVE),
+            StereoEqualizer {
+                left: None,
+                right: None,
+            }
+        );
+    }
+
+    #[test]
+    fn an_equalizer_write_needs_both_earbuds_when_the_model_reports_them() {
+        for (fixture, model) in [
+            (A3330_STATE, ModelDriver::A3330),
+            (A3388_STATE, ModelDriver::A3388),
+            (A3876_STATE, ModelDriver::A3876),
+            (D1101_STATE, ModelDriver::D1101),
+        ] {
+            let connected = model
+                .decode_confirmed_state(body(fixture))
+                .expect("confirmed state");
+            assert_eq!(connected.tws_connected, Some(true), "{model:?}");
+            assert!(connected.equalizer_write_available(), "{model:?}");
+
+            let mut disconnected = body(fixture).to_vec();
+            // Body offset 1 is the measured TWS connection flag.
+            disconnected[1] = 0;
+            let disconnected = model
+                .decode_confirmed_state(&disconnected)
+                .expect("confirmed one-earbud state");
+            assert_eq!(disconnected.tws_connected, Some(false), "{model:?}");
+            assert!(
+                !disconnected.equalizer_write_available(),
+                "{model:?} cannot confirm an equalizer write with one earbud"
+            );
+        }
+
+        let headphones = ModelDriver::A3062
+            .decode_confirmed_state(body(A3062_STATE))
+            .expect("confirmed A3062 state");
+        assert_eq!(headphones.tws_connected, None);
+        assert!(headphones.equalizer_write_available());
+    }
+
+    #[test]
+    fn an_ldac_write_needs_both_earbuds() {
+        let connected = ModelDriver::D1101
+            .decode_confirmed_state(body(D1101_STATE))
+            .expect("confirmed state");
+        assert!(connected.ldac_write_available());
+
+        let mut disconnected = body(D1101_STATE).to_vec();
+        // Body offset 1 is the measured TWS connection flag.
+        disconnected[1] = 0;
+        let disconnected = ModelDriver::D1101
+            .decode_confirmed_state(&disconnected)
+            .expect("confirmed one-earbud state");
+        assert_eq!(disconnected.tws_connected, Some(false));
+        assert!(
+            !disconnected.ldac_write_available(),
+            "LDAC is read-only with one earbud"
+        );
+
+        let headphones = ModelDriver::A3062
+            .decode_confirmed_state(body(A3062_STATE))
+            .expect("confirmed A3062 state");
+        assert!(!headphones.ldac_write_available(), "the model has no LDAC");
+    }
+
+    #[test]
+    fn unknown_flag_bytes_are_not_confirmed_values() {
+        let mut raw = body(A3876_STATE).to_vec();
+        raw[79] = 0x02;
+        let state = ModelDriver::A3876
+            .decode_confirmed_state(&raw)
+            .expect("confirmed state");
+        assert_eq!(
+            state.gaming_mode, None,
+            "an unmeasured gaming-mode byte is unknown"
+        );
+        raw[79] = 1;
+        assert_eq!(
+            ModelDriver::A3876
+                .decode_confirmed_state(&raw)
+                .expect("confirmed state")
+                .gaming_mode,
+            Some(true)
+        );
+
+        let mut raw = body(D1101_STATE).to_vec();
+        raw[57] = 0x02;
+        let state = ModelDriver::D1101
+            .decode_confirmed_state(&raw)
+            .expect("confirmed state");
+        assert_eq!(state.paired.and_then(|paired| paired.ldac), None);
+        raw[57] = 1;
+        assert_eq!(
+            ModelDriver::D1101
+                .decode_confirmed_state(&raw)
+                .expect("confirmed state")
+                .paired
+                .and_then(|paired| paired.ldac),
+            Some(true)
+        );
+
+        let mut raw = body(D1101_STATE).to_vec();
+        raw[54] = 0x02;
+        let state = ModelDriver::D1101
+            .decode_confirmed_state(&raw)
+            .expect("confirmed state");
+        assert_eq!(state.paired.and_then(|paired| paired.buttons_enabled), None);
+        raw[54] = 1;
+        assert_eq!(
+            ModelDriver::D1101
+                .decode_confirmed_state(&raw)
+                .expect("confirmed state")
+                .paired
+                .and_then(|paired| paired.buttons_enabled),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn auto_power_off_accepts_only_the_model_duration_table() {
+        let mut raw = body(A3876_STATE).to_vec();
+        for duration in 0..=3 {
+            raw[76] = 1;
+            raw[77] = duration;
+            assert_eq!(
+                ModelDriver::A3876
+                    .decode_confirmed_state(&raw)
+                    .expect("confirmed state")
+                    .auto_power_off,
+                Some(AutoPowerOff {
+                    enabled: true,
+                    duration,
+                }),
+                "index {duration}"
+            );
+        }
+        for duration in [4, u8::MAX] {
+            raw[77] = duration;
+            assert_eq!(
+                ModelDriver::A3876
+                    .decode_confirmed_state(&raw)
+                    .expect("confirmed state")
+                    .auto_power_off,
+                None,
+                "index {duration} is outside the A3876 table"
+            );
+        }
+        raw[76] = 0x02;
+        raw[77] = 1;
+        assert_eq!(
+            ModelDriver::A3876
+                .decode_confirmed_state(&raw)
+                .expect("confirmed state")
+                .auto_power_off,
+            None,
+            "an unmeasured enabled byte is unknown"
+        );
+    }
+
+    #[test]
+    fn disabling_auto_power_off_keeps_an_in_table_index() {
+        let mut raw = body(A3876_STATE).to_vec();
+        raw[76] = 1;
+        raw[77] = 3;
+        let state = ModelDriver::A3876
+            .decode_confirmed_state(&raw)
+            .expect("confirmed state");
+        let write = state
+            .auto_power_off_write(AutoPowerOffSetting::Disabled)
+            .expect("supported disable");
+        assert_eq!(write.body(), [0, 3]);
+        assert_eq!(
+            write.expected(),
+            AutoPowerOff {
+                enabled: false,
+                duration: 3,
+            }
+        );
+
+        raw[77] = 4;
+        let unknown = ModelDriver::A3876
+            .decode_confirmed_state(&raw)
+            .expect("the rest of the state is readable");
+        assert_eq!(unknown.auto_power_off, None);
+        assert_eq!(
+            unknown.auto_power_off_write(AutoPowerOffSetting::Disabled),
+            Err(ModelError::InvalidAutoPowerOffWrite)
+        );
     }
 }

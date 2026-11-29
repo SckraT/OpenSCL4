@@ -50,6 +50,9 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             .and_then(|controls| controls.try_into().ok())
             .map(SoundModeControls::A3062),
         equalizer: equalizer_setting(body),
+        equalizer_left: None,
+        equalizer_right: None,
+        tws_connected: None,
         gaming_mode: None,
         auto_power_off: None,
         firmware_device: FirmwareVersion::parse(&body[2..7])?,

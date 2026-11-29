@@ -208,20 +208,33 @@ The body SHA-256 values, in the same order, are
 The traced layout starts with the TWS status at 0–1, the left and right battery
 levels at 2 and 3, the two firmware strings at 4–13 and the serial at 14–29:
 
-| Model | Case battery | Buttons disabled | Equalizer                        | Flags                                                                                               |
-| ----- | ------------ | ---------------- | -------------------------------- | --------------------------------------------------------------------------------------------------- |
-| A3330 | 35 (scale 5) | 48               | preset 50–51, bands 52–61        | touch 45, low battery 46, dual connections 47                                                       |
-| A3388 | 35 (scale 10) | 48              | preset 50–51, bands 52–61        | touch 45, low battery 46, dual connections 47                                                       |
-| A3876 | absent       | absent           | preset 36–37, first channel 38–47 | lights 67–73, voice 75, auto power off 76–77, gaming 79, balance 80, dual connections 81            |
-| D1101 | absent       | 54               | preset 30–31, first channel 32–41 | low battery 52, dual connections 53, auto power off 55–56, LDAC 57                                   |
+| Model | Case battery | Buttons disabled | Equalizer                                    | Flags                                                                                               |
+| ----- | ------------ | ---------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| A3330 | 35 (scale 5) | 48               | preset 50–51, one channel 52–61              | touch 45, low battery 46, dual connections 47                                                       |
+| A3388 | 35 (scale 10) | 48              | preset 50–51, one curve 52–61                 | touch 45, low battery 46, dual connections 47                                                       |
+| A3876 | absent       | absent           | preset 36–37, channels 38–47 and 48–57       | lights 67–73, voice 75, auto power off 76–77, gaming 79, balance 80, dual connections 81            |
+| D1101 | absent       | 54               | preset 30–31, one curve 32–41                 | low battery 52, dual connections 53, auto power off 55–56, LDAC 57                                   |
+
+The A3388 and D1101 state parsers read one measured curve and repeat it for both
+equalizer channels, as their legacy state models do. The A3876 state reports both
+channels separately, and the equalizer write itself sends the requested curve
+followed by its DRC transform in all four layouts. A write is confirmed only when
+both reported channels carry the requested curve: a fresh response that changes
+only the first channel does not confirm it, and a state without the second
+channel refuses the write before the frame is sent.
 
 The buttons blocks at body 37–42 (A3330), 37–40 with the long-press slots at
 41–42 (A3388), 59–66 (A3876) and 43–50 (D1101) are preserved in the fixtures but
-are not decoded by the new driver: the session has no button-configuration command yet, so the matrix
-keeps the gestures and their reset as legacy-only. The models also differ in
-their auto power off duration tables: A3876 uses 10, 20, 30 and 60 minutes,
-while D1101 uses 30, 60, 90 and 120 minutes; both write the same
-`[enabled, duration index]` body.
+are not decoded by the new driver. The gesture settings and their reset remain
+legacy-only: besides the inverted all-buttons flag at 48 (A3330, A3388), 54
+(D1101) there is no `SessionCommand` that carries per-button actions or a reset,
+and the core has no `ButtonStatusCollection` decoder or `04 82` reset frame. The
+legacy write patterns are `04 81`/`04 84` for actions, `04 83` for per-button
+enablement and `04 82` for the reset, with the A3330 call buttons using `04 87`.
+The models also differ in their auto power off duration tables: A3876 uses 10,
+20, 30 and 60 minutes, while D1101 uses 30, 60, 90 and 120 minutes; both write the
+same `[enabled, duration index]` body. An index outside the model's four-entry
+table is not a confirmed value, so disabling the timer refuses to send it back.
 
 The write bodies come from the legacy builders and were checked against their
 fixed examples. The equalizer writes repeat the preset and curve; A3330 and
@@ -235,6 +248,26 @@ writes are `01 87` for gaming, `01 86` for auto power off, `01 FF` for LDAC and
 the inverted `10 94` for the button controls. The virtual transports also
 answer a `01 05` identity read with the two firmware strings and the synthetic
 serial, so both the identity and the state-only discovery paths are exercised.
+
+The equalizer is also gated on the TWS state. The legacy A3876 registration is
+the `*_tws` equalizer variant, so its curve is not writable while the earbuds
+report that they are not connected to each other. The A3330, A3388 and D1101
+registrations use the plain equalizer module, but the shared client availability
+rules hide the equalizer as a whole with one earbud, so the session applies the
+same gate to all four models: a typed refusal at submission, a second check on
+the fresh state before the write, and no `02 83`/`02 81` frame. The same rules
+make LDAC read-only with one earbud, so the D1101 `01 FF` write is refused the
+same way. A state flag byte that the measured layout does not define (for gaming
+mode, LDAC or the inverted button flag) is reported as unknown rather than as a
+confirmed off value, and a read-back carrying it does not confirm the switch.
+
+The before/after frames of the session write tests are built by patching the
+documented offsets of these fixed reference states, not by the driver codec or by
+a mutable virtual responder. The A3876 after-state sets both equalizer channels
+to the requested curve, matching the legacy state modifier, which assigns the
+requested equalizer configuration to its state after a write; whether the device
+reports the DRC block on the second channel is not covered by a capture. **No new
+physical capture was made for these read-backs.**
 
 ## A3949 pilot state
 

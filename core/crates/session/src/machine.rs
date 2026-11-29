@@ -218,7 +218,7 @@ impl ActiveWrite {
         Some(CommandError::PresetInterrupted {
             error,
             may_have_written: self.may_have_written,
-            confirmed: self.confirmed_preset?,
+            confirmed: Box::new(self.confirmed_preset?),
         })
     }
 }
@@ -424,13 +424,18 @@ impl SessionMachine {
                     (WriteTarget::ButtonsEnabled(enabled), None)
                 }
                 SessionCommand::SetLdac(enabled) => (WriteTarget::Ldac(enabled), None),
-                SessionCommand::ApplyQuickPreset(preset) => match preset.first_field() {
-                    Some((target, rest)) => (target, Some(rest)),
-                    None => {
-                        // A preset with no enabled fields confirms the current state.
-                        return Effect::Complete(command.id, Ok(CommandOutcome::Applied(device)));
+                SessionCommand::ApplyQuickPreset(preset) => {
+                    match preset.first_field(device.model) {
+                        Some((target, rest)) => (target, Some(rest)),
+                        None => {
+                            // A preset with no enabled fields confirms the current state.
+                            return Effect::Complete(
+                                command.id,
+                                Ok(CommandOutcome::Applied(device)),
+                            );
+                        }
                     }
-                },
+                }
             };
             self.active = Some(ActiveWrite {
                 id: Some(command.id),
@@ -468,7 +473,10 @@ impl SessionMachine {
             {
                 self.active = Some(ActiveWrite {
                     id: None,
-                    target: WriteTarget::Equalizer(pending.setting),
+                    target: WriteTarget::Equalizer {
+                        requested: pending.setting,
+                        expected: device.model.equalizer_expected_state(pending.setting),
+                    },
                     preset: None,
                     confirmed_preset: None,
                     model: device.model,
@@ -626,6 +634,11 @@ impl SessionMachine {
             self.transition(ConnectionState::Ready(state));
         }
 
+        if let Some(error) = write.target.write_admission(state) {
+            // The fresh state lost a prerequisite of the write; nothing is sent.
+            return self.reject_write(now, write, error);
+        }
+
         match write.target.write_body(state, body) {
             Ok(resolved) => {
                 self.active = Some(ActiveWrite {
@@ -712,7 +725,7 @@ impl SessionMachine {
         }
 
         if let Some(rest) = write.preset
-            && let Some((target, rest)) = rest.first_field()
+            && let Some((target, rest)) = rest.first_field(write.model)
         {
             // The preset confirmed this field; the next one starts fresh.
             self.active = Some(ActiveWrite {
@@ -885,7 +898,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         requested,
                         observed,
                     },
-                    confirmed: state,
+                    confirmed: Box::new(state),
                 }
             } else {
                 CommandError::ModeMismatch {
@@ -904,7 +917,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         requested,
                         observed,
                     },
-                    confirmed: state,
+                    confirmed: Box::new(state),
                 }
             } else {
                 CommandError::AmbientModeMismatch {
@@ -913,12 +926,12 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 }
             }
         }
-        WriteTarget::Equalizer(requested) => CommandError::PresetMismatch {
+        WriteTarget::Equalizer { requested, .. } => CommandError::PresetMismatch {
             field: PresetFieldMismatch::Equalizer {
                 requested,
                 observed: state.equalizer,
             },
-            confirmed: state,
+            confirmed: Box::new(state),
         },
         WriteTarget::GamingMode(requested) => CommandError::GamingModeMismatch {
             requested,

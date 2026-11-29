@@ -510,6 +510,12 @@ impl DeviceResponder {
                 let bands = frame.body.get(2..12)?;
                 state[layout.equalizer_preset.clone()].copy_from_slice(preset);
                 state[layout.equalizer_bands.clone()].copy_from_slice(bands);
+                if let Some(right) = &layout.equalizer_right_bands {
+                    // The legacy state model reports the requested curve on both
+                    // channels after a write; the DRC block of the wire body is
+                    // the format of the second channel, not a different curve.
+                    state[right.clone()].copy_from_slice(bands);
+                }
                 true
             }
             GAMING_MODE_COMMAND => {

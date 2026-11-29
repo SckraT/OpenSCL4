@@ -143,7 +143,8 @@ impl SessionHandle {
     pub fn dispatch(&self, command: SessionCommand) -> Result<PendingCommand, DispatchError> {
         // Discrete admission and live publication share an order across cloned handles.
         let mut last_command = self.last_command.lock().expect("session submission order");
-        let (generation, _) = self.ready_device()?;
+        let (generation, device) = self.ready_device()?;
+        command.check_state(device)?;
         let slot = Arc::clone(&self.slots)
             .try_acquire_owned()
             .map_err(|_| DispatchError::QueueFull)?;
@@ -190,6 +191,11 @@ impl SessionHandle {
         }
         if !device.model.equalizer_is_writable(setting) {
             return Err(DispatchError::InvalidEqualizer);
+        }
+        if !device.equalizer_write_available()
+            || !device.reports_equalizer_channels(device.model.equalizer_expected_state(setting))
+        {
+            return Err(DispatchError::EqualizerUnavailable);
         }
         self.live_eq.send_replace(Some(LiveEq {
             generation,
@@ -509,8 +515,8 @@ impl SessionRunner {
         interrupted_preset: Option<(CommandId, CommandError)>,
     ) {
         for (id, reply) in std::mem::take(&mut self.replies) {
-            let error = match interrupted_preset {
-                Some((preset_id, error)) if id == preset_id => error,
+            let error = match &interrupted_preset {
+                Some((preset_id, error)) if id == *preset_id => error.clone(),
                 _ => CommandError::Disconnected,
             };
             Self::complete(&self.events, id, reply, Err(error));
@@ -536,7 +542,7 @@ impl SessionRunner {
             _slot: slot,
         } = reply;
         drop(slot);
-        let _ = sender.send(result);
+        let _ = sender.send(result.clone());
         let _ = events.send(SessionEvent::CommandCompleted { id, result });
     }
 

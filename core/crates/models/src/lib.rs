@@ -150,6 +150,29 @@ impl ModelDriver {
                 .all(|gain| *gain == 0)
     }
 
+    /// The equalizer channels a fresh read-back must report after writing `setting`.
+    ///
+    /// The A3330 state reports one channel. The A3388, A3876 and D1101 state
+    /// models carry two channels: the A3388 and D1101 layouts report one measured
+    /// curve that applies to both, and the A3876 layout reports both separately.
+    /// Other drivers confirm through the single decoded curve.
+    pub fn equalizer_expected_state(self, setting: EqualizerSetting) -> StereoEqualizer {
+        match self {
+            Self::A3330 => StereoEqualizer {
+                left: Some(setting),
+                right: None,
+            },
+            Self::A3388 | Self::A3876 | Self::D1101 => StereoEqualizer {
+                left: Some(setting),
+                right: Some(setting),
+            },
+            _ => StereoEqualizer {
+                left: None,
+                right: None,
+            },
+        }
+    }
+
     /// Decodes the state response for the selected model.
     pub fn decode_state(self, body: &[u8]) -> Result<DeviceState, ModelError> {
         if dual_with_peers::layout(self).is_some() {
@@ -220,6 +243,9 @@ impl ModelDriver {
             })),
             firmware_device: None,
             equalizer: None,
+            equalizer_left: None,
+            equalizer_right: None,
+            tws_connected: None,
             gaming_mode: None,
             auto_power_off: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
@@ -413,7 +439,23 @@ pub struct DeviceState {
     pub sound_mode: Option<SoundMode>,
     sound_mode_controls: Option<SoundModeControls>,
     /// The reported equalizer curve, if the model's state response carries one.
+    ///
+    /// This is the first confirmed channel, kept as the single public curve for
+    /// clients. A write is confirmed against [`DeviceState::equalizer_left`] and
+    /// [`DeviceState::equalizer_right`].
     pub equalizer: Option<EqualizerSetting>,
+    /// The first equalizer channel, when the driver reports it separately.
+    pub equalizer_left: Option<EqualizerSetting>,
+    /// The second equalizer channel, when the driver reports it separately.
+    ///
+    /// The layouts that carry one measured curve repeat it here, as the legacy
+    /// state models do.
+    pub equalizer_right: Option<EqualizerSetting>,
+    /// Whether the earbuds report that they are connected to each other.
+    ///
+    /// `None` when the model does not report a TWS status. Settings that need
+    /// both earbuds are unavailable while this is `Some(false)`.
+    pub tws_connected: Option<bool>,
     /// Whether gaming mode is on, when the device reports a recognized flag.
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
@@ -492,6 +534,11 @@ impl DeviceState {
         let current = self
             .auto_power_off
             .ok_or(ModelError::InvalidAutoPowerOffWrite)?;
+        if current.duration >= a3028::AUTO_POWER_OFF_DURATION_COUNT {
+            // A duration outside the model's table is not a confirmed value and
+            // must not be sent back when the timer is disabled.
+            return Err(ModelError::InvalidAutoPowerOffWrite);
+        }
         let (body, expected) = match setting {
             AutoPowerOffSetting::Enabled(index) if index < a3028::AUTO_POWER_OFF_DURATION_COUNT => {
                 (
@@ -537,6 +584,35 @@ impl DeviceState {
             return Err(ModelError::InvalidLdacWrite);
         }
         Ok([u8::from(enabled)])
+    }
+
+    /// Whether a fresh read-back can confirm an equalizer write.
+    ///
+    /// The device only exposes the curve while both earbuds are connected. A
+    /// model that does not report its TWS status is always available.
+    pub fn equalizer_write_available(self) -> bool {
+        self.model.capabilities().equalizer_write && self.tws_connected != Some(false)
+    }
+
+    /// Whether a fresh read-back can confirm an LDAC write.
+    ///
+    /// The shared client availability rules report LDAC as read-only with one
+    /// earbud, so the flag cannot be changed while the pair reports that they are
+    /// not connected to each other. A model that does not report its TWS status is
+    /// always available.
+    pub fn ldac_write_available(self) -> bool {
+        self.model.capabilities().ldac_write && self.tws_connected != Some(false)
+    }
+
+    /// Whether the state reports every equalizer channel a write expects.
+    ///
+    /// A stereo write cannot be confirmed by a state that omits one of the
+    /// channels it changes.
+    pub fn reports_equalizer_channels(self, expected: StereoEqualizer) -> bool {
+        expected.left.is_none_or(|_| self.equalizer_left.is_some())
+            && expected
+                .right
+                .is_none_or(|_| self.equalizer_right.is_some())
     }
 }
 
@@ -728,6 +804,19 @@ impl EqualizerSetting {
     }
 }
 
+/// The equalizer channels a write is confirmed against.
+///
+/// A driver that reports its channels separately requires every channel to match
+/// the requested curve; a driver with one decoded curve leaves both channels
+/// `None` and confirms through [`DeviceState::equalizer`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StereoEqualizer {
+    /// The curve the first equalizer channel must report, when it is confirmed.
+    pub left: Option<EqualizerSetting>,
+    /// The curve the second equalizer channel must report, when it is confirmed.
+    pub right: Option<EqualizerSetting>,
+}
+
 /// Auto power off value reported by the optional extra fields of the A3028 family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AutoPowerOff {
@@ -835,6 +924,15 @@ pub enum ModelError {
     /// The device does not report a writable LDAC flag.
     #[error("unsupported device LDAC write")]
     InvalidLdacWrite,
+    /// The confirmed state cannot support an LDAC write because only one earbud
+    /// is connected.
+    #[error("device LDAC state is unavailable for a write")]
+    LdacUnavailable,
+    /// The confirmed state cannot support an equalizer write: one of the
+    /// earbuds is missing, or the state does not report every channel the write
+    /// changes.
+    #[error("device equalizer state is unavailable for a write")]
+    EqualizerUnavailable,
     /// A state field carries an unrecognized value.
     #[error("invalid device state value")]
     InvalidStateValue,

@@ -7,9 +7,9 @@
 use std::ops::Range;
 
 use crate::{
-    BatteryLevels, ColorfulLights, ColorfulLightsMode, DeviceState, EqualizerSetting,
-    FirmwareVersion, HostDevice, ModelDriver, ModelError, PairedState, RedactedSerial, RgbColor,
-    TwsStatus, battery_percent,
+    AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BatteryLevels, ColorfulLights, ColorfulLightsMode,
+    DeviceState, EqualizerSetting, FirmwareVersion, HostDevice, ModelDriver, ModelError,
+    PairedState, RedactedSerial, RgbColor, TwsStatus, battery_percent,
 };
 
 /// Serial offset shared by the four measured state layouts.
@@ -30,6 +30,11 @@ pub struct PairedLayout {
     pub equalizer_preset: Range<usize>,
     /// First-channel band gains of the equalizer curve.
     pub equalizer_bands: Range<usize>,
+    /// Second-channel band gains, when the state reports both channels separately.
+    pub equalizer_right_bands: Option<Range<usize>>,
+    /// Number of equalizer channels the legacy state model carries. A single
+    /// measured curve is repeated for both channels when this is two.
+    pub equalizer_channels: u8,
     /// Inverted "disable all buttons" flag, when the model reports it.
     pub buttons_disabled: Option<usize>,
     /// Gaming-mode flag, when the model reports it.
@@ -45,6 +50,8 @@ const A3330_LAYOUT: PairedLayout = PairedLayout {
     parsed_length: 67,
     equalizer_preset: 50..52,
     equalizer_bands: 52..62,
+    equalizer_right_bands: None,
+    equalizer_channels: 1,
     buttons_disabled: Some(48),
     gaming_mode: None,
     auto_power_off: None,
@@ -55,6 +62,8 @@ const A3388_LAYOUT: PairedLayout = PairedLayout {
     parsed_length: 62,
     equalizer_preset: 50..52,
     equalizer_bands: 52..62,
+    equalizer_right_bands: None,
+    equalizer_channels: 2,
     buttons_disabled: Some(48),
     gaming_mode: None,
     auto_power_off: None,
@@ -65,6 +74,8 @@ const A3876_LAYOUT: PairedLayout = PairedLayout {
     parsed_length: 82,
     equalizer_preset: 36..38,
     equalizer_bands: 38..48,
+    equalizer_right_bands: Some(48..58),
+    equalizer_channels: 2,
     buttons_disabled: None,
     gaming_mode: Some(79),
     auto_power_off: Some(76..78),
@@ -75,6 +86,8 @@ const D1101_LAYOUT: PairedLayout = PairedLayout {
     parsed_length: 58,
     equalizer_preset: 30..32,
     equalizer_bands: 32..42,
+    equalizer_right_bands: None,
+    equalizer_channels: 2,
     buttons_disabled: Some(54),
     gaming_mode: None,
     auto_power_off: Some(55..57),
@@ -140,16 +153,17 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         ModelDriver::A3330 | ModelDriver::A3388 => battery_percent(body[35], scale, offset)?,
         _ => None,
     };
-    let buttons_enabled = layout.buttons_disabled.map(|offset| body[offset] != 1);
-    let gaming_mode = layout.gaming_mode.map(|offset| body[offset] == 1);
+    let buttons_enabled = layout
+        .buttons_disabled
+        .and_then(|offset| inverted_flag(body[offset]));
+    let gaming_mode = layout
+        .gaming_mode
+        .and_then(|offset| measured_flag(body[offset]));
     let auto_power_off = layout
         .auto_power_off
         .clone()
-        .map(|range| crate::AutoPowerOff {
-            enabled: body[range.start] == 1,
-            duration: body[range.start + 1],
-        });
-    let ldac = layout.ldac.map(|offset| body[offset] == 1);
+        .and_then(|range| auto_power_off(body, range));
+    let ldac = layout.ldac.and_then(|offset| measured_flag(body[offset]));
     let (touch_tone, low_battery_prompt, voice_prompt) = match model {
         ModelDriver::A3330 => (Some(body[45] == 1), Some(body[46] == 1), None),
         ModelDriver::A3388 => (Some(body[45] == 1), Some(body[46] == 1), None),
@@ -164,13 +178,22 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         ModelDriver::D1101 => Some(body[53] == 1),
         _ => unreachable!("only dualWithPeers models reach this decoder"),
     };
+    let tws_connected = body[1] == 1;
     let tws = TwsStatus {
-        connected: body[1] == 1,
+        connected: tws_connected,
         host: match body[0] {
             0 => HostDevice::Left,
             1 => HostDevice::Right,
             _ => return Err(ModelError::InvalidStateValue),
         },
+    };
+    let equalizer_left = equalizer_setting(body, &layout.equalizer_preset, &layout.equalizer_bands);
+    let equalizer_right = match &layout.equalizer_right_bands {
+        Some(range) => equalizer_setting(body, &layout.equalizer_preset, range),
+        // The legacy state models of these single-curve layouts repeat the one
+        // measured curve for both equalizer channels.
+        None if layout.equalizer_channels > 1 => equalizer_left,
+        None => None,
     };
     let colorful_lights = (model == ModelDriver::A3876).then(|| ColorfulLights {
         enabled: body[67] == 1,
@@ -195,7 +218,10 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         },
         sound_mode: None,
         sound_mode_controls: None,
-        equalizer: equalizer_setting(body, &layout),
+        equalizer: equalizer_left,
+        equalizer_left,
+        equalizer_right,
+        tws_connected: Some(tws_connected),
         gaming_mode,
         auto_power_off,
         firmware_device: None,
@@ -215,11 +241,38 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
     })
 }
 
-/// Reads the first equalizer channel. A block starting with the absent marker
-/// reports no curve.
-fn equalizer_setting(body: &[u8], layout: &PairedLayout) -> Option<EqualizerSetting> {
-    let preset_id: [u8; 2] = body.get(layout.equalizer_preset.clone())?.try_into().ok()?;
-    let bands: [u8; 10] = body.get(layout.equalizer_bands.clone())?.try_into().ok()?;
+/// Decodes a measured one-byte flag. A byte outside the measured values stays
+/// unknown instead of being reported as a confirmed off value.
+fn measured_flag(byte: u8) -> Option<bool> {
+    match byte {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+/// Decodes the inverted "disable all buttons" flag of the paired layouts.
+fn inverted_flag(byte: u8) -> Option<bool> {
+    measured_flag(byte).map(|disabled| !disabled)
+}
+
+/// Reads auto power off only when both bytes are measured values and the
+/// duration index is inside the model's four-entry table.
+fn auto_power_off(body: &[u8], range: Range<usize>) -> Option<AutoPowerOff> {
+    let enabled = measured_flag(body[range.start])?;
+    let duration = body[range.start + 1];
+    (duration < AUTO_POWER_OFF_DURATION_COUNT).then_some(AutoPowerOff { enabled, duration })
+}
+
+/// Reads one equalizer channel. A block starting with the absent marker reports
+/// no curve.
+fn equalizer_setting(
+    body: &[u8],
+    preset: &Range<usize>,
+    bands: &Range<usize>,
+) -> Option<EqualizerSetting> {
+    let preset_id: [u8; 2] = body.get(preset.clone())?.try_into().ok()?;
+    let bands: [u8; 10] = body.get(bands.clone())?.try_into().ok()?;
     if bands[0] == u8::MAX {
         return None;
     }

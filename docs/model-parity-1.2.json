@@ -1648,7 +1648,10 @@
             "command": "0283",
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
-            "result": "confirmedReadBack"
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_single_channel_paired_models_confirm_the_equalizer_from_fixed_frames",
+            "availability": "The equalizer is unavailable with one earbud through the shared client availability rules; the state reports one measured curve that applies to both equalizer channels.",
+            "availabilitySource": "lib/src/client/availability.rs"
         },
         {
             "models": [
@@ -1660,7 +1663,10 @@
             "command": "0283",
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
-            "result": "confirmedReadBack"
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_single_channel_paired_models_confirm_the_equalizer_from_fixed_frames",
+            "availability": "The equalizer is unavailable with one earbud through the shared client availability rules; the state reports one measured curve that applies to both equalizer channels.",
+            "availabilitySource": "lib/src/client/availability.rs"
         },
         {
             "models": [
@@ -1672,7 +1678,10 @@
             "command": "0283",
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
-            "result": "confirmedReadBack"
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::confirms_both_a3876_equalizer_channels_from_fixed_frames",
+            "availability": "Both earbuds must be connected: the legacy registration uses the *_tws equalizer variant. The state reports both channels and the write is confirmed only when both match.",
+            "availabilitySource": "lib/src/devices/soundcore/a3876/modules/equalizer.rs"
         },
         {
             "models": [
@@ -1684,7 +1693,10 @@
             "command": "0281",
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
-            "result": "confirmedReadBack"
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_single_channel_paired_models_confirm_the_equalizer_from_fixed_frames",
+            "availability": "The equalizer is unavailable with one earbud through the shared client availability rules; the state reports one measured curve that applies to both equalizer channels.",
+            "availabilitySource": "lib/src/client/availability.rs"
         },
         {
             "models": [
@@ -1696,7 +1708,8 @@
             "command": "0187",
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
-            "result": "confirmedReadBack"
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_a3876_gaming_mode_confirms_from_fixed_frames"
         },
         {
             "models": [
@@ -1710,7 +1723,8 @@
             "command": "0186",
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
-            "result": "confirmedReadBack"
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_a3876_auto_power_off_keeps_an_in_table_index_from_fixed_frames"
         },
         {
             "models": [
@@ -1724,7 +1738,8 @@
             "command": "0186",
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
-            "result": "confirmedReadBack"
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_c50i_ldac_buttons_and_timer_confirm_from_fixed_frames"
         },
         {
             "models": [
@@ -1736,7 +1751,10 @@
             "command": "01FF",
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
-            "result": "confirmedReadBack"
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_c50i_ldac_buttons_and_timer_confirm_from_fixed_frames",
+            "availability": "With one earbud LDAC is read-only through the shared client availability rules; the write is rejected before the frame.",
+            "availabilitySource": "lib/src/client/availability.rs"
         },
         {
             "models": [
@@ -1748,7 +1766,8 @@
             "command": "1094",
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
-            "result": "confirmedReadBack"
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_c30i_and_aeroclip_button_flag_confirms_from_fixed_frames"
         },
         {
             "models": [
@@ -1760,7 +1779,8 @@
             "command": "1094",
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
-            "result": "confirmedReadBack"
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_c30i_and_aeroclip_button_flag_confirms_from_fixed_frames"
         },
         {
             "models": [
@@ -1772,7 +1792,8 @@
             "command": "1094",
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
-            "result": "confirmedReadBack"
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_c50i_ldac_buttons_and_timer_confirm_from_fixed_frames"
         }
     ],
     "models": [
@@ -2546,7 +2567,8 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_paired_equalizer_writes"
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_single_channel_paired_models_confirm_the_equalizer_from_fixed_frames",
+                    "note": "The A3330 state reports one equalizer channel; the write body keeps the legacy DRC block."
                 },
                 {
                     "operation": "writeButtonsEnabled",
@@ -2554,7 +2576,7 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_button_controls_on_the_c30i_and_aeroclip"
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_c30i_and_aeroclip_button_flag_confirms_from_fixed_frames"
                 },
                 {
                     "operation": "readButtonConfiguration",
@@ -2562,7 +2584,7 @@
                     "outbound": "lib/src/devices/soundcore/a3330.rs",
                     "inbound": "lib/src/devices/soundcore/a3330/packets/inbound/state_update.rs::A3330StateUpdatePacket",
                     "result": "parityPending",
-                    "missing": "The session has no button-configuration command; the fixture keeps the gesture block and the reset remains legacy-only."
+                    "missing": "Gestures and reset are legacy-only: the session has no SessionCommand for per-button actions or reset, no ButtonStatusCollection<6> and <4> decoder, and the legacy writes 04 81/04 84 (normal buttons) and 04 87 (call buttons) with reset 04 82 are not ported."
                 }
             ]
         },
@@ -2653,7 +2675,8 @@
                     "outbound": "lib/src/devices/soundcore/a3388/packets/outbound.rs",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_paired_equalizer_writes"
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_single_channel_paired_models_confirm_the_equalizer_from_fixed_frames",
+                    "note": "The single measured curve applies to both equalizer channels."
                 },
                 {
                     "operation": "writeButtonsEnabled",
@@ -2661,7 +2684,7 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_button_controls_on_the_c30i_and_aeroclip"
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_c30i_and_aeroclip_button_flag_confirms_from_fixed_frames"
                 },
                 {
                     "operation": "readButtonConfiguration",
@@ -2669,7 +2692,7 @@
                     "outbound": "lib/src/devices/soundcore/a3388.rs",
                     "inbound": "lib/src/devices/soundcore/a3388/packets/inbound/state_update.rs::A3388StateUpdatePacket",
                     "result": "parityPending",
-                    "missing": "The session has no button-configuration command; the fixture keeps the gesture block and the reset remains legacy-only."
+                    "missing": "Gestures and reset are legacy-only: the session has no SessionCommand for per-button actions or reset, no ButtonStatusCollection<4> decoder, and the legacy writes 04 81/04 84 and per-button enablement 04 83 with reset 04 82 are not ported."
                 }
             ]
         },
@@ -2777,7 +2800,8 @@
                     "outbound": "lib/src/devices/soundcore/a3876/packets/outbound.rs",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_paired_equalizer_writes"
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_both_a3876_equalizer_channels_from_fixed_frames",
+                    "note": "Both reported equalizer channels must match the requested curve; the state with one earbud refuses the write before the frame."
                 },
                 {
                     "operation": "writeGamingMode",
@@ -2785,7 +2809,7 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_gaming_mode_and_auto_power_off_on_the_v20i"
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_a3876_gaming_mode_confirms_from_fixed_frames"
                 },
                 {
                     "operation": "writeAutoPowerOff",
@@ -2793,7 +2817,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_gaming_mode_and_auto_power_off_on_the_v20i"
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_a3876_auto_power_off_keeps_an_in_table_index_from_fixed_frames"
                 },
                 {
                     "operation": "readButtonConfiguration",
@@ -2801,7 +2825,7 @@
                     "outbound": "lib/src/devices/soundcore/a3876.rs",
                     "inbound": "lib/src/devices/soundcore/a3876/packets/inbound/state_update.rs::A3876StateUpdatePacket",
                     "result": "parityPending",
-                    "missing": "The session has no button-configuration command; the fixture keeps the gesture block and the reset remains legacy-only."
+                    "missing": "Gestures and reset are legacy-only: the session has no SessionCommand for per-button actions or reset, no ButtonStatusCollection<8> decoder, and the legacy writes 04 81/04 84 and per-button enablement 04 83 with reset 04 82 are not ported."
                 }
             ]
         },
@@ -4392,7 +4416,8 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_paired_equalizer_writes"
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_single_channel_paired_models_confirm_the_equalizer_from_fixed_frames",
+                    "note": "The single measured curve applies to both equalizer channels."
                 },
                 {
                     "operation": "writeAutoPowerOff",
@@ -4400,7 +4425,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_ldac_and_button_controls_on_the_c50i"
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_c50i_ldac_buttons_and_timer_confirm_from_fixed_frames"
                 },
                 {
                     "operation": "writeLdac",
@@ -4408,7 +4433,7 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_ldac_and_button_controls_on_the_c50i"
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_c50i_ldac_buttons_and_timer_confirm_from_fixed_frames"
                 },
                 {
                     "operation": "writeButtonsEnabled",
@@ -4416,7 +4441,7 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_ldac_and_button_controls_on_the_c50i"
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_c50i_ldac_buttons_and_timer_confirm_from_fixed_frames"
                 },
                 {
                     "operation": "readButtonConfiguration",
@@ -4424,7 +4449,7 @@
                     "outbound": "lib/src/devices/soundcore/d1101.rs",
                     "inbound": "lib/src/devices/soundcore/d1101/packets/inbound/state_update.rs::D1101StateUpdatePacket",
                     "result": "parityPending",
-                    "missing": "The session has no button-configuration command; the fixture keeps the gesture block and the reset remains legacy-only."
+                    "missing": "Gestures and reset are legacy-only: the session has no SessionCommand for per-button actions or reset, no ButtonStatusCollection<8> decoder, and the legacy writes 04 81/04 84 and per-button enablement 04 83 with reset 04 82 are not ported."
                 }
             ]
         },
