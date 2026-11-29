@@ -199,10 +199,13 @@ with a one-byte flag; their SHA-256 values are
 The golden write frames in the reference come from the legacy builders:
 `01 81` carries the volume byte, `02 81` the one-byte preset id, `02 83` the nine
 band bytes, `01 83` the one-based duration, `01 90` the voice prompt flag and
-`01 85` the empty power off action. The virtual device applies each write to its
-stored state and answers the state or targeted read that confirms it. The power
-off action is confirmed by the empty `01 85` acknowledgement; the expected link
-termination is triggered separately in the virtual scenario.
+`01 85` the empty power off action. The record tests confirm each write against a
+fixed "after" state built by editing the documented offsets of the captured
+state body, and each request against its golden frame and fixed acknowledgement,
+so the mutable responder never supplies the evidence. The power off action is
+confirmed by the empty `01 85` acknowledgement; the session then reports the
+typed expected link termination when the link drops, without starting recovery,
+and a lost acknowledgement is not reported as success.
 **No physical A3116 capture exists** for these sessions; the fixtures are derived
 from the legacy driver test and its builders.
 

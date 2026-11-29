@@ -55,6 +55,11 @@ pub enum ConnectionState {
         /// Why recovery started.
         reason: SessionError,
     },
+    /// The device confirmed a power-off action; the session waits for the
+    /// expected end of the link without starting recovery.
+    PoweringOff,
+    /// The device confirmed the power-off action and the link ended as expected.
+    PoweredOff,
     /// The link has been released.
     Closed,
     /// The session ended with a typed failure.
@@ -63,7 +68,7 @@ pub enum ConnectionState {
 
 impl ConnectionState {
     pub fn is_terminal(self) -> bool {
-        matches!(self, Self::Closed | Self::Failed(_))
+        matches!(self, Self::PoweredOff | Self::Closed | Self::Failed(_))
     }
 }
 
@@ -764,12 +769,15 @@ impl SessionMachine {
     fn ack_write(&mut self, now: Duration, write: ActiveWrite) -> Effect {
         if write.target.is_action() {
             // The action has no readable state. A matching acknowledgement is
-            // the agreed confirmation of receipt.
+            // the agreed confirmation of receipt. The device drops the link
+            // after powering off, so the session no longer accepts writes and
+            // waits for that expected end instead of the normal recovery.
             self.active = None;
             let state = match self.view.connection {
                 ConnectionState::Ready(state) => state,
                 _ => return self.next_effect(now),
             };
+            self.transition(ConnectionState::PoweringOff);
             return match write.id {
                 Some(id) => Effect::Complete(id, Ok(CommandOutcome::Accepted(state))),
                 None => self.next_effect(now),
@@ -956,6 +964,13 @@ impl SessionMachine {
     }
 
     fn fail(&mut self, now: Duration, error: SessionError) -> Effect {
+        // A confirmed power-off predicts the device dropping the link. That
+        // expected end finishes the session and never starts recovery, while a
+        // link loss before the acknowledgement keeps the normal policy below.
+        if self.view.connection == ConnectionState::PoweringOff && is_link_end(error) {
+            return self.stop_powered_off();
+        }
+
         if self.reconnect_policy == ReconnectPolicy::Internal
             && self.recovery.is_none()
             && let ConnectionState::Ready(last_confirmed) = self.view.connection
@@ -1000,6 +1015,13 @@ impl SessionMachine {
         Effect::Stop
     }
 
+    /// Ends the session after the link ended as predicted by a confirmed power off.
+    fn stop_powered_off(&mut self) -> Effect {
+        self.recovery = None;
+        self.transition(ConnectionState::PoweredOff);
+        Effect::Stop
+    }
+
     fn limit_to_recovery(&self, mut effect: Effect) -> Effect {
         if let Some(recovery) = self.recovery {
             match &mut effect {
@@ -1027,6 +1049,17 @@ impl SessionMachine {
         self.view.connection = connection;
         self.view.revision += 1;
     }
+}
+
+/// Whether the transport reported the end of the link rather than a local fault.
+fn is_link_end(error: SessionError) -> bool {
+    matches!(
+        error,
+        SessionError::Transport {
+            error: TransportError::Disconnected | TransportError::Closed,
+            ..
+        }
+    )
 }
 
 fn retryable(error: SessionError) -> bool {

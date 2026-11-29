@@ -208,7 +208,7 @@ impl SessionHandle {
             .await
             .map_err(|_| SessionError::Closed)?;
         match snapshot.connection {
-            ConnectionState::Closed => Ok(()),
+            ConnectionState::Closed | ConnectionState::PoweredOff => Ok(()),
             ConnectionState::Failed(error) => Err(error),
             _ => Err(SessionError::Closed),
         }
@@ -377,7 +377,7 @@ impl SessionRunner {
                         let receive_cutoff = link.receive_order.load(Ordering::SeqCst);
                         timeout_at(started + deadline, async {
                             send_started = true;
-                            self.capture.record_frame(connection, &frame);
+                            self.capture.record_frame(connection, checksum_kind, &frame);
                             link.tx.send(request).await
                         })
                         .await

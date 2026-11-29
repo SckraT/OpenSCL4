@@ -44,7 +44,12 @@ impl Capture {
             .set_enabled(enabled);
     }
 
-    pub(super) fn record_frame(&self, state: ConnectionState, frame: &Frame) {
+    pub(super) fn record_frame(
+        &self,
+        state: ConnectionState,
+        framing: ChecksumKind,
+        frame: &Frame,
+    ) {
         let model = match state {
             ConnectionState::Ready(device)
             | ConnectionState::Reconnecting {
@@ -64,7 +69,7 @@ impl Capture {
         self.tap
             .lock()
             .expect("diagnostic capture lock")
-            .record_frame(self.started.elapsed(), model, frame);
+            .record_frame(self.started.elapsed(), model, framing, frame);
     }
 
     fn record_undecoded(&self, length: usize, outcome: UndecodedFrame) {
@@ -118,9 +123,11 @@ impl CaptureDecoder {
         let pending = self.decoder.pending_bytes();
         let result = self.decoder.next_frame();
         match &result {
-            Ok(Some(frame)) => self
-                .capture
-                .record_frame(self.view.borrow().connection, frame),
+            Ok(Some(frame)) => self.capture.record_frame(
+                self.view.borrow().connection,
+                self.decoder.checksum_kind(),
+                frame,
+            ),
             Err(error) => self.capture.record_undecoded(
                 pending - self.decoder.pending_bytes(),
                 UndecodedFrame::Rejected(*error),
