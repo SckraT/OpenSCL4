@@ -193,22 +193,25 @@ struct PendingEq {
     ready_at: Duration,
 }
 
-/// Startup read of a model's dual-connections peer list.
+/// A read of a model's dual-connections peer list.
 ///
-/// The legacy driver reads the list once when the confirmed state enables
-/// multipoint, and collects the fixed pages until the page numbered by the
-/// total arrives. Only a complete, ordered sequence becomes the published list;
-/// an interrupted or malformed sequence leaves the list unavailable.
+/// The legacy driver reads the list when the confirmed state enables
+/// multipoint and collects the fixed pages until every advertised page has
+/// arrived. Pages may arrive in any order: each one is stored at its reported
+/// position and the shared deadline of the read is never extended. Only a
+/// complete set becomes the published list; an interrupted or malformed
+/// sequence leaves the list unavailable.
 struct PeerSync {
     model: ModelDriver,
-    /// The confirmed state that admitted the read.
+    /// The confirmed state that admitted the read, published when the list is
+    /// finished or the read is abandoned.
     state: DeviceState,
     /// Page count reported by the first accepted page.
     total: Option<u8>,
-    /// Page number the next accepted page must carry.
-    expected_index: u8,
-    /// Masked connection states in device order across accepted pages.
-    connected: Vec<bool>,
+    /// One slot per advertised page, in device order.
+    pages: Vec<Option<Vec<bool>>>,
+    /// The dual-connections write waiting for the refreshed list, if any.
+    completion: Option<CommandId>,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -260,6 +263,10 @@ pub struct SessionMachine {
     last_eq_preset: CommandId,
     queue: VecDeque<QueuedCommand>,
     /// Masked peer list of the current confirmed connection, once read.
+    ///
+    /// The list describes the multipoint session of the confirmed state: it is
+    /// dropped when a confirmed state cannot have peers and re-read when a
+    /// confirmed toggle starts a new multipoint session.
     peers: Option<Arc<[DualConnectionsPeer]>>,
     /// Peer-list synchronization in progress after a confirmed state.
     peer_sync: Option<PeerSync>,
@@ -439,6 +446,7 @@ impl SessionMachine {
         }
 
         if self.active.is_none()
+            && self.peer_sync.is_none()
             && let ConnectionState::Ready(device) = self.view.connection
             && let Some(command) = self.queue.pop_front()
         {
@@ -484,8 +492,7 @@ impl SessionMachine {
             .into_iter()
             .chain(self.queue.front().map(QueuedCommand::expires_at))
             .chain(
-                self.active
-                    .is_none()
+                (self.active.is_none() && self.peer_sync.is_none())
                     .then(|| self.pending_eq.as_ref().map(|pending| pending.ready_at))
                     .flatten(),
             )
@@ -496,6 +503,7 @@ impl SessionMachine {
     fn on_timer(&mut self, now: Duration) -> Effect {
         if self.reply_deadline.is_none_or(|deadline| now < deadline) {
             if self.active.is_none()
+                && self.peer_sync.is_none()
                 && self.queue.is_empty()
                 && let ConnectionState::Ready(device) = self.view.connection
                 && let Some(pending) = self.pending_eq.take_if(|pending| now >= pending.ready_at)
@@ -534,9 +542,13 @@ impl SessionMachine {
         if let Some(sync) = self.peer_sync.take() {
             // The device did not report a complete page sequence. The confirmed
             // state still admits writes; the list stays unavailable instead of
-            // publishing a partial one.
+            // publishing a partial one, and a write waiting for the refresh
+            // reports the value the device already confirmed.
             self.transition(ConnectionState::Ready(sync.state));
-            return self.next_effect(now);
+            return match sync.completion {
+                Some(id) => Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state))),
+                None => self.next_effect(now),
+            };
         }
         match self.view.connection {
             ConnectionState::ProbingIdentity => {
@@ -643,17 +655,11 @@ impl SessionMachine {
                 {
                     // The legacy driver reads the peer list once, right after a
                     // state that enabled multipoint. Publication waits for the
-                    // complete page sequence.
-                    self.peers = None;
-                    self.peer_sync = Some(PeerSync {
-                        model,
-                        state,
-                        total: None,
-                        expected_index: 1,
-                        connected: Vec::new(),
-                    });
-                    return Effect::read(now, DUAL_CONNECTIONS_PEERS_COMMAND);
+                    // complete page set.
+                    return self.begin_peer_sync(now, model, state, None);
                 }
+                // A state that cannot have multipoint peers never keeps a list.
+                self.peers = None;
                 self.transition(ConnectionState::Ready(state));
                 self.next_effect(now)
             }
@@ -667,6 +673,31 @@ impl SessionMachine {
         }
     }
 
+    /// Starts a peer-list read for a confirmed state that enables multipoint.
+    ///
+    /// The previous list belongs to the multipoint session that just ended or
+    /// started, so it is dropped instead of being published with the new state.
+    /// A write that confirmed the enabling flag is completed by the read's
+    /// outcome: the fresh list once every page arrived, or the confirmed state
+    /// with no list when the shared deadline expires first.
+    fn begin_peer_sync(
+        &mut self,
+        now: Duration,
+        model: ModelDriver,
+        state: DeviceState,
+        completion: Option<CommandId>,
+    ) -> Effect {
+        self.peers = None;
+        self.peer_sync = Some(PeerSync {
+            model,
+            state,
+            total: None,
+            pages: Vec::new(),
+            completion,
+        });
+        Effect::read(now, DUAL_CONNECTIONS_PEERS_COMMAND)
+    }
+
     /// Publishes a read-only view and keeps only safe reads available.
     fn unidentified(&mut self, now: Duration, state: UnidentifiedState) -> Effect {
         // A read-only connection cannot recover a confirmed snapshot by retrying.
@@ -675,7 +706,12 @@ impl SessionMachine {
         self.next_effect(now)
     }
 
-    /// Applies one inbound page of the startup peer-list read.
+    /// Applies one inbound page of a peer-list read.
+    ///
+    /// Pages are accepted in any order at their reported position. A page whose
+    /// count disagrees with the first page, a repeated page and a malformed page
+    /// are ignored: they neither complete the list nor extend the single
+    /// deadline shared by the whole read.
     fn on_peer_list_frame(&mut self, now: Duration, frame: Frame, first_read: u64) -> Effect {
         if first_read <= self.receive_cutoff || frame.command != DUAL_CONNECTIONS_PEERS_COMMAND {
             return self.next_effect(now);
@@ -688,23 +724,29 @@ impl SessionMachine {
             // deadline for the remaining pages of the same read.
             return self.next_effect(now);
         };
-        let sequence_matches = match sync.total {
-            None => page.index == 1,
-            Some(total) => page.total == total && page.index == sync.expected_index,
+        match sync.total {
+            Some(total) if total != page.total => {
+                // The page count of a read is fixed by its first accepted page.
+                return self.next_effect(now);
+            }
+            Some(_) => {}
+            None => {
+                sync.total = Some(page.total);
+                sync.pages = vec![None; usize::from(page.total)];
+            }
+        }
+        let index = usize::from(page.index - 1);
+        let Some(slot) = sync.pages.get_mut(index) else {
+            return self.next_effect(now);
         };
-        if !sequence_matches {
+        if slot.is_some() {
             return self.next_effect(now);
         }
-        sync.total = Some(page.total);
-        sync.connected
-            .extend(page.peers.iter().map(|peer| peer.connected));
-        if page.index == page.total {
-            return self.finish_peer_sync(now);
+        *slot = Some(page.peers.iter().map(|peer| peer.connected).collect());
+        if sync.pages.iter().any(Option::is_none) {
+            return self.next_effect(now);
         }
-        // A page that does not complete the list is below the total, so the
-        // next expected index still fits the page-count byte.
-        sync.expected_index = page.index + 1;
-        self.next_effect(now)
+        self.finish_peer_sync(now)
     }
 
     /// Publishes the confirmed state together with the complete masked list.
@@ -712,9 +754,18 @@ impl SessionMachine {
         let Some(sync) = self.peer_sync.take() else {
             return self.next_effect(now);
         };
-        self.peers = Some(masked_peer_list(&sync.connected));
+        let connected = sync
+            .pages
+            .into_iter()
+            .flatten()
+            .flatten()
+            .collect::<Vec<_>>();
+        self.peers = Some(masked_peer_list(&connected));
         self.transition(ConnectionState::Ready(sync.state));
-        self.next_effect(now)
+        match sync.completion {
+            Some(id) => Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state))),
+            None => self.next_effect(now),
+        }
     }
 
     fn send_write(&mut self, now: Duration, write: ActiveWrite, body: &[u8]) -> Effect {
@@ -807,6 +858,14 @@ impl SessionMachine {
         self.transition(ConnectionState::Ready(state));
 
         if !write.target.matches(state, write.expected_auto_power_off) {
+            // A confirmed toggle that observed multipoint disabled cannot keep
+            // the list of an earlier enabled session, even when the write
+            // itself did not confirm.
+            if matches!(write.target, WriteTarget::DualConnections(_))
+                && state.dual_connections != Some(true)
+            {
+                self.peers = None;
+            }
             self.active = None;
             return match write.id {
                 Some(id) => Effect::Complete(id, Err(write_failure(write, state))),
@@ -830,6 +889,22 @@ impl SessionMachine {
         }
 
         self.active = None;
+
+        // A confirmed multipoint toggle starts or ends the multipoint session
+        // that the published list described, so the old list never survives it.
+        match write.target {
+            WriteTarget::DualConnections(true)
+                if write.model.capabilities().dual_connections_peer_read =>
+            {
+                // The confirmed write reports its value after the new list is
+                // read, so a caller never observes the new flag with a list of
+                // the previous session.
+                return self.begin_peer_sync(now, write.model, state, write.id);
+            }
+            WriteTarget::DualConnections(_) => self.peers = None,
+            _ => {}
+        }
+
         match write.id {
             Some(id) => Effect::Complete(id, Ok(CommandOutcome::Applied(state))),
             None => self.continue_live_eq(now),

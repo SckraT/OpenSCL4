@@ -96,7 +96,9 @@ impl SessionHandle {
     /// Returns the masked dual-connections peer list of the current connection.
     ///
     /// The list is read during synchronization when the model supports the
-    /// legacy read and its state enables multipoint. Entries keep only their
+    /// legacy read and its state enables multipoint. A confirmed write that
+    /// enables multipoint reads it again before reporting the applied state,
+    /// and a confirmed disable leaves no list. Entries keep only their
     /// connection state, in device order; peer addresses and names are never
     /// retained. `None` means the list is unavailable.
     pub fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {

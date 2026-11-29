@@ -257,6 +257,10 @@ mod tests {
             (request(STATE_COMMAND, &[]), Some(inbound(&dual_off))),
             (request(DUAL_CONNECTIONS_COMMAND, &[1]), None),
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (
+                request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                Some(inbound_command(DUAL_CONNECTIONS_PEERS_COMMAND, &[1, 1])),
+            ),
         ]));
         let handle = SessionRunner::start(replay, target());
         let initial_state = ready(&handle).await;
@@ -320,6 +324,14 @@ mod tests {
         .await
         .expect("confirm dual connections on");
         assert_eq!(dual_enabled.dual_connections, Some(true));
+        assert_eq!(
+            handle
+                .dual_connections_peers()
+                .as_deref()
+                .map(|peers| peers.iter().map(|peer| peer.connected).collect::<Vec<_>>()),
+            Some(Vec::new()),
+            "the confirmed enable reads the list of the new multipoint session"
+        );
         handle.close().await.expect("close virtual link");
     }
 
@@ -426,6 +438,181 @@ mod tests {
             commands(&frames),
             vec![[0x01, 0x05], [0x01, 0x01]],
             "no peer-list request without the enabled flag"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn collects_a3005_peer_pages_that_arrive_out_of_order() {
+        let initial = state_body(A3005_STATE).to_vec();
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (
+                request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                Some(reversed_peer_pages()),
+            ),
+        ]));
+        let (handle, _) = start(replay);
+        let state = ready(&handle).await;
+        assert_eq!(state.dual_connections, Some(true));
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(
+                &[
+                    DualConnectionsPeer { connected: true },
+                    DualConnectionsPeer { connected: false },
+                    DualConnectionsPeer { connected: false },
+                ][..]
+            ),
+            "a page that arrives before an earlier page is kept and the list \
+             is published in device order"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_confirmed_a3005_disable_discards_the_peer_list() {
+        let initial = state_body(A3005_STATE).to_vec();
+        let disabled = state_with(&initial, A3005_DUAL_CONNECTIONS, &[0]);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (
+                request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                Some(peer_pages()),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(DUAL_CONNECTIONS_COMMAND, &[0]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&disabled))),
+        ]));
+        let (handle, frames) = start(replay);
+        ready(&handle).await;
+        assert!(
+            handle.dual_connections_peers().is_some(),
+            "the startup read publishes a list while multipoint is enabled"
+        );
+
+        let CommandOutcome::Applied(applied) = wait(
+            handle
+                .dispatch(SessionCommand::SetDualConnections(false))
+                .expect("queue dual connections off"),
+        )
+        .await
+        .expect("confirm dual connections off");
+        assert_eq!(applied.dual_connections, Some(false));
+        assert_eq!(
+            handle.dual_connections_peers(),
+            None,
+            "a confirmed disable leaves no peer list of the ended multipoint session"
+        );
+        assert_eq!(
+            commands(&frames),
+            vec![
+                IDENTITY_COMMAND,
+                STATE_COMMAND,
+                DUAL_CONNECTIONS_PEERS_COMMAND,
+                STATE_COMMAND,
+                DUAL_CONNECTIONS_COMMAND,
+                STATE_COMMAND,
+            ],
+            "a confirmed disable neither reads nor keeps a peer list"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_confirmed_a3005_enable_reads_the_peer_list_again() {
+        let mut disabled = state_body(A3005_STATE).to_vec();
+        disabled[A3005_DUAL_CONNECTIONS] = 0;
+        let enabled = state_with(&disabled, A3005_DUAL_CONNECTIONS, &[1]);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&disabled))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&disabled))),
+            (request(DUAL_CONNECTIONS_COMMAND, &[1]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&enabled))),
+            (
+                request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                Some(peer_pages()),
+            ),
+        ]));
+        let (handle, frames) = start(replay);
+        let state = ready(&handle).await;
+        assert_eq!(state.dual_connections, Some(false));
+        assert_eq!(
+            handle.dual_connections_peers(),
+            None,
+            "a disabled start never reads a peer list"
+        );
+
+        let CommandOutcome::Applied(applied) = wait(
+            handle
+                .dispatch(SessionCommand::SetDualConnections(true))
+                .expect("queue dual connections on"),
+        )
+        .await
+        .expect("confirm dual connections on");
+        assert_eq!(applied.dual_connections, Some(true));
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(
+                &[
+                    DualConnectionsPeer { connected: true },
+                    DualConnectionsPeer { connected: false },
+                    DualConnectionsPeer { connected: false },
+                ][..]
+            ),
+            "a confirmed enable reads the list of the new multipoint session \
+             before the write completes"
+        );
+        assert_eq!(
+            commands(&frames),
+            vec![
+                IDENTITY_COMMAND,
+                STATE_COMMAND,
+                STATE_COMMAND,
+                DUAL_CONNECTIONS_COMMAND,
+                STATE_COMMAND,
+                DUAL_CONNECTIONS_PEERS_COMMAND,
+            ],
+            "the confirmed enable starts exactly one new peer-list read"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_missing_a3005_peer_page_still_completes_a_confirmed_enable() {
+        let mut disabled = state_body(A3005_STATE).to_vec();
+        disabled[A3005_DUAL_CONNECTIONS] = 0;
+        let enabled = state_with(&disabled, A3005_DUAL_CONNECTIONS, &[1]);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&disabled))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&disabled))),
+            (request(DUAL_CONNECTIONS_COMMAND, &[1]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&enabled))),
+            (
+                request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                // The first of two pages arrives, the second never does.
+                Some(Bytes::from_static(A3005_PEERS_PAGE_1)),
+            ),
+        ]));
+        let (handle, _) = start(replay);
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(applied) = wait(
+            handle
+                .dispatch(SessionCommand::SetDualConnections(true))
+                .expect("queue dual connections on"),
+        )
+        .await
+        .expect("an incomplete refresh read must not withhold the confirmed write");
+        assert_eq!(applied.dual_connections, Some(true));
+        assert_eq!(
+            handle.dual_connections_peers(),
+            None,
+            "a partial page sequence still publishes no list"
         );
         handle.close().await.expect("close virtual link");
     }
@@ -781,6 +968,13 @@ mod tests {
     fn peer_pages() -> Bytes {
         let mut pages = A3005_PEERS_PAGE_1.to_vec();
         pages.extend_from_slice(A3005_PEERS_PAGE_2);
+        Bytes::from(pages)
+    }
+
+    /// Both fixed peer pages in reverse page order as one transport chunk.
+    fn reversed_peer_pages() -> Bytes {
+        let mut pages = A3005_PEERS_PAGE_2.to_vec();
+        pages.extend_from_slice(A3005_PEERS_PAGE_1);
         Bytes::from(pages)
     }
 
