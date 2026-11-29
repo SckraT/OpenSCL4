@@ -24,14 +24,15 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     if !has_confirmed_layout(body) {
         return Err(ModelError::IncompleteState);
     }
-    let equalizer = separate_identity::decode_equalizer(body);
+    let (left, right) = separate_identity::decode_equalizer_channels(body);
     let (sound_mode, controls) = separate_identity::decode_sound_modes(body)?;
     separate_identity::shared_state(
         ModelDriver::A3930,
         body,
         Some(sound_mode),
         Some(SoundModeControls::SeparateIdentity(controls)),
-        equalizer,
+        left,
+        right,
     )
 }
 

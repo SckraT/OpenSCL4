@@ -19,6 +19,7 @@ pub use a3028::{
     A3028_SOUND_MODE_FIELDS, AUTO_POWER_OFF_DURATION_COUNT,
 };
 pub use a3062::{A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS};
+pub use a3909::A3909_EQUALIZER_COMMAND;
 pub use a3949::A3949_GAMING_MODE;
 pub use separate_identity::{
     AGE_RANGE, BATTERY, CUSTOM_HEAR_ID, EQUALIZER_BAND_COUNT,
@@ -94,7 +95,13 @@ impl ModelDriver {
             ),
             equalizer_write: matches!(
                 self,
-                Self::A3028 | Self::A3029 | Self::A3062 | Self::A3926 | Self::A3930 | Self::A3951
+                Self::A3028
+                    | Self::A3029
+                    | Self::A3062
+                    | Self::A3909
+                    | Self::A3926
+                    | Self::A3930
+                    | Self::A3951
             ),
             gaming_mode_write: matches!(self, Self::A3949),
             auto_power_off_write: matches!(self, Self::A3028 | Self::A3029),
@@ -160,7 +167,8 @@ impl ModelDriver {
     /// command it selected.
     pub const fn equalizer_command(self) -> [u8; 2] {
         match self {
-            Self::A3028 | Self::A3029 | Self::A3909 => a3028::A3028_EQUALIZER_COMMAND,
+            Self::A3028 | Self::A3029 => a3028::A3028_EQUALIZER_COMMAND,
+            Self::A3909 => a3909::A3909_EQUALIZER_COMMAND,
             Self::A3062 | Self::A3926 | Self::A3930 | Self::A3951 | Self::A3949 | Self::A3954 => {
                 EQUALIZER_COMMAND
             }
@@ -169,11 +177,46 @@ impl ModelDriver {
 
     /// Whether the shared curve fits this model's wire and write format.
     pub fn equalizer_is_writable(self, setting: EqualizerSetting) -> bool {
-        self.capabilities().equalizer_write
-            && setting.is_writable()
+        if !self.capabilities().equalizer_write {
+            return false;
+        }
+        if self == Self::A3909 {
+            // The A3909 state carries only the preset id, so only a curve that
+            // the device can report as that preset can be confirmed.
+            return a3909::equalizer_is_writable(setting);
+        }
+        setting.is_writable()
             && setting.volume_adjustments[self.equalizer_bands()..]
                 .iter()
                 .all(|gain| *gain == 0)
+    }
+
+    /// Whether the state reports one curve per earbud for the equalizer.
+    pub const fn equalizer_reports_both_channels(self) -> bool {
+        matches!(self, Self::A3926 | Self::A3930 | Self::A3951)
+    }
+
+    /// Whether the legacy equalizer module gates writes on the TWS status.
+    pub const fn equalizer_requires_connected_earbuds(self) -> bool {
+        matches!(self, Self::A3926 | Self::A3930 | Self::A3951)
+    }
+
+    /// The curve a fresh state must report on each equalizer channel.
+    ///
+    /// A model whose write carries two channels expects the same requested
+    /// curve on both; a single-channel model leaves the second channel absent.
+    pub fn equalizer_expected_channels(
+        self,
+        setting: EqualizerSetting,
+    ) -> [Option<EqualizerSetting>; 2] {
+        if !self.capabilities().equalizer_write {
+            return [None; 2];
+        }
+        if self == Self::A3909 || self.equalizer_reports_both_channels() {
+            [Some(setting), Some(setting)]
+        } else {
+            [Some(setting), None]
+        }
     }
 
     /// Decodes the state response for the selected model.
@@ -246,6 +289,9 @@ impl ModelDriver {
             })),
             firmware_device: None,
             equalizer: None,
+            equalizer_left: None,
+            equalizer_right: None,
+            tws_connected: None,
             gaming_mode: None,
             auto_power_off: None,
             ldac: None,
@@ -267,7 +313,7 @@ impl ModelDriver {
         match self {
             Self::A3028 | Self::A3029 => a3028::equalizer_write(setting, state),
             Self::A3062 => a3062::equalizer_write(setting, state),
-            Self::A3909 => a3909::equalizer_write(),
+            Self::A3909 => a3909::equalizer_write(setting),
             Self::A3926 => a3926::equalizer_write(setting, state),
             Self::A3930 => a3930::equalizer_write(setting, state),
             Self::A3951 => a3951::equalizer_write(setting, state),
@@ -353,8 +399,14 @@ pub struct DeviceState {
     /// Current sound mode, if the device reports one for the pilot.
     pub sound_mode: Option<SoundMode>,
     sound_mode_controls: Option<SoundModeControls>,
-    /// The reported equalizer curve, if the model's state response carries one.
+    /// The first confirmed equalizer curve, kept for clients that show one channel.
     pub equalizer: Option<EqualizerSetting>,
+    /// The reported equalizer curve of the first channel, if the state carries one.
+    pub equalizer_left: Option<EqualizerSetting>,
+    /// The reported equalizer curve of the second channel, if the state carries one.
+    pub equalizer_right: Option<EqualizerSetting>,
+    /// Whether both earbuds are connected, when the model reports a TWS status.
+    pub tws_connected: Option<bool>,
     /// Whether gaming mode is on, when the device reports a recognized flag.
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
@@ -381,6 +433,31 @@ impl DeviceState {
     pub fn with_ldac(mut self, ldac: bool) -> Self {
         self.ldac = Some(ldac);
         self
+    }
+
+    /// Whether a snapshot of this state admits an equalizer write.
+    ///
+    /// The legacy family gates the equalizer on a connected pair of earbuds and
+    /// reports both channels, so a single-earbud snapshot or a snapshot without
+    /// a confirmed second channel cannot confirm the write.
+    pub fn equalizer_write_available(&self) -> bool {
+        if !self.model.capabilities().equalizer_write {
+            return false;
+        }
+        if self.model.equalizer_requires_connected_earbuds() && self.tws_connected != Some(true) {
+            return false;
+        }
+        if self.model.equalizer_reports_both_channels()
+            && (self.equalizer_left.is_none() || self.equalizer_right.is_none())
+        {
+            return false;
+        }
+        true
+    }
+
+    /// Whether every channel reports the curve a write expects.
+    pub fn equalizer_matches(&self, expected: [Option<EqualizerSetting>; 2]) -> bool {
+        self.equalizer_left == expected[0] && self.equalizer_right == expected[1]
     }
 
     /// Returns the reported setting for a model with a measured position scale.
@@ -760,6 +837,9 @@ pub enum ModelError {
     /// The selected curve does not match the measured equalizer write format.
     #[error("unsupported device equalizer write")]
     InvalidEqualizerWrite,
+    /// The equalizer is unavailable in the confirmed TWS state.
+    #[error("device equalizer is unavailable in the current TWS state")]
+    EqualizerUnavailable,
     /// The device does not report a writable gaming-mode flag.
     #[error("unsupported device gaming mode write")]
     InvalidGamingModeWrite,

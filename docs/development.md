@@ -78,9 +78,11 @@ Add `--cycle-mode` for the A3930 (normal ↔ transparency) and the A3951 (normal
 noise canceling); each result comes from a fresh state response. The A3909 and
 A3926 drivers do not register sound modes, so their pilots are read-only. The family
 equalizer writes use the basic hear-id variant for the A3926 and the custom
-hear-id variant for the A3930 and A3951. The A3909 equalizer is not ported because
-its state exposes only the preset id, so a curve write cannot be confirmed by
-read-back.
+hear-id variant for the A3930 and A3951; both are gated on the TWS status, as in
+the legacy `*_tws` modules, and confirmed only when both state channels match.
+The A3909 equalizer is preset-only: the state exposes only the preset id and the
+legacy table supplies the curve, so a preset write is confirmed by a fresh state
+response while a custom curve stays unavailable until a capture shows its bands.
 
 The P20i pilot reports both earbud batteries, firmware versions and gaming mode
 from a captured A3949 state response. Add `--cycle-mode` to switch gaming mode

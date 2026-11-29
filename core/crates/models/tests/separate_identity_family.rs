@@ -3,8 +3,9 @@
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
-        EQUALIZER_COMMAND, EQUALIZER_WITHOUT_HEAR_ID_COMMAND, EqualizerSetting, ModelDriver,
-        ModelError, SoundMode, decode_identity_firmware, decode_ldac_state, registry,
+        A3909_EQUALIZER_COMMAND, EQUALIZER_COMMAND, EQUALIZER_WITHOUT_HEAR_ID_COMMAND,
+        EqualizerSetting, ModelDriver, ModelError, SoundMode, decode_identity_firmware,
+        decode_ldac_state, registry,
     };
 
     /// Separate-identity frames from `core/data/README.md`. A3909 keeps the
@@ -95,7 +96,7 @@ mod tests {
     #[test]
     fn keeps_the_capability_differences_of_the_family() {
         for (model, equalizer, ambient) in [
-            (ModelDriver::A3909, false, false),
+            (ModelDriver::A3909, true, false),
             (ModelDriver::A3926, true, false),
             (ModelDriver::A3930, true, true),
             (ModelDriver::A3951, true, true),
@@ -125,9 +126,24 @@ mod tests {
         assert_eq!(state.model, ModelDriver::A3909);
         assert_eq!(state.battery.left, None);
         assert_eq!(state.battery.right, Some(100));
-        assert_eq!(state.equalizer, None);
+        // The captured preset id is outside the legacy table, so the legacy
+        // parser derives the zero curve and the snapshot reports that curve on
+        // both channels.
+        assert_eq!(
+            state.equalizer,
+            Some(EqualizerSetting {
+                preset_id: 0xfefe,
+                volume_adjustments: [0; 10],
+            })
+        );
+        assert_eq!(state.equalizer_left, state.equalizer);
+        assert_eq!(state.equalizer_right, state.equalizer);
+        // The captured A3909 state reports one earbud disconnected. The legacy
+        // A3909 equalizer module has no TWS gate, so preset writes stay available.
+        assert_eq!(state.tws_connected, Some(false));
         assert_eq!(state.sound_mode, None);
         assert_eq!(state.ldac, None);
+        assert!(state.equalizer_write_available());
 
         let parsed_without_trailing_byte = &body[..35];
         assert!(
@@ -144,10 +160,69 @@ mod tests {
             ModelDriver::A3909.decode_state(&body[..34]),
             Err(ModelError::IncompleteState)
         );
-        // The captured state does not expose an equalizer curve.
+        // A custom curve cannot be confirmed: the state does not carry the
+        // curve, so only a preset from the legacy table is writable.
         assert_eq!(
             ModelDriver::A3909.equalizer_write(REQUESTED_CURVE, body),
             Err(ModelError::InvalidEqualizerWrite)
+        );
+        assert!(!ModelDriver::A3909.equalizer_is_writable(REQUESTED_CURVE));
+    }
+
+    /// Preset 1 (`Acoustic`) of the legacy A3909 table, in tenths of a decibel.
+    const A3909_ACOUSTIC: EqualizerSetting = EqualizerSetting {
+        preset_id: 1,
+        volume_adjustments: [40, 10, 20, 20, 40, 40, 40, 20, 0, 0],
+    };
+
+    /// The legacy `set_equalizer` body for `A3909_ACOUSTIC`: the preset id, the
+    /// two eight-band channels in the A3909 whole-decibel scale (`value + 12`).
+    const A3909_ACOUSTIC_WRITE: &[u8] = &[
+        0x01, 0x00, // preset
+        0x10, 0x0d, 0x0e, 0x0e, 0x10, 0x10, 0x10, 0x0e, // first channel
+        0x10, 0x0d, 0x0e, 0x0e, 0x10, 0x10, 0x10, 0x0e, // second channel
+    ];
+
+    #[test]
+    fn writes_the_a3909_preset_equalizer() {
+        let body = inbound_body(A3909_STATE, STATE_COMMAND);
+        let write = ModelDriver::A3909
+            .equalizer_write(A3909_ACOUSTIC, body)
+            .expect("A3909 preset write");
+        assert_eq!(write.command(), A3909_EQUALIZER_COMMAND);
+        assert_eq!(write.body(), A3909_ACOUSTIC_WRITE);
+        assert_eq!(
+            ModelDriver::A3909.equalizer_expected_channels(A3909_ACOUSTIC),
+            [Some(A3909_ACOUSTIC), Some(A3909_ACOUSTIC)]
+        );
+        assert!(ModelDriver::A3909.equalizer_is_writable(A3909_ACOUSTIC));
+
+        // A state carrying a table preset reports the derived curve on both
+        // channels, which is what a read-back of the preset write observes.
+        let mut applied = body.to_vec();
+        applied[6..8].copy_from_slice(&A3909_ACOUSTIC.preset_id.to_le_bytes());
+        let state = ModelDriver::A3909
+            .decode_confirmed_state(&applied)
+            .expect("A3909 state with the written preset");
+        assert_eq!(state.equalizer_left, Some(A3909_ACOUSTIC));
+        assert_eq!(state.equalizer_right, Some(A3909_ACOUSTIC));
+        assert!(state.equalizer_matches([Some(A3909_ACOUSTIC), Some(A3909_ACOUSTIC)]));
+
+        // The zero curve is preset 0 (`SoundcoreSignature`) in the same table.
+        let signature = EqualizerSetting {
+            preset_id: 0,
+            volume_adjustments: [0; 10],
+        };
+        let write = ModelDriver::A3909
+            .equalizer_write(signature, body)
+            .expect("A3909 signature write");
+        assert_eq!(
+            write.body(),
+            &[
+                0x00, 0x00, // preset
+                0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, // first channel
+                0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, // second channel
+            ]
         );
     }
 
@@ -161,13 +236,15 @@ mod tests {
         assert_eq!(state.battery.left, Some(60));
         assert_eq!(state.battery.right, Some(80));
         assert_eq!(state.sound_mode, None);
-        assert_eq!(
-            state.equalizer,
-            Some(EqualizerSetting {
-                preset_id: 0xfefe,
-                volume_adjustments: [-60, -30, 0, 30, 60, -10, 10, 20, 0, 0],
-            })
-        );
+        let curve = Some(EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [-60, -30, 0, 30, 60, -10, 10, 20, 0, 0],
+        });
+        assert_eq!(state.equalizer, curve);
+        assert_eq!(state.equalizer_left, curve);
+        assert_eq!(state.equalizer_right, curve);
+        assert_eq!(state.tws_connected, Some(true));
+        assert!(state.equalizer_write_available());
         for length in [58, 60] {
             let mut other = body.to_vec();
             other.resize(length, 0);
@@ -188,13 +265,16 @@ mod tests {
         assert_eq!(state.battery.left, Some(80));
         assert_eq!(state.battery.right, Some(100));
         assert_eq!(state.sound_mode, Some(SoundMode::Normal));
-        assert_eq!(
-            state.equalizer,
-            Some(EqualizerSetting {
-                preset_id: 0xfefe,
-                volume_adjustments: [-120, -90, -60, -30, 0, 30, 60, 90, 0, 0],
-            })
-        );
+        let curve = Some(EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [-120, -90, -60, -30, 0, 30, 60, 90, 0, 0],
+        });
+        assert_eq!(state.equalizer, curve);
+        assert_eq!(state.equalizer_left, curve);
+        assert_eq!(state.equalizer_right, curve);
+        // The derived A3930 state reports both earbuds connected.
+        assert_eq!(state.tws_connected, Some(true));
+        assert!(state.equalizer_write_available());
         assert_eq!(
             state.ambient_sound_mode_write(SoundMode::Transparency),
             Ok(vec![1, 0, 0, 0])
@@ -240,13 +320,15 @@ mod tests {
         assert_eq!(state.battery.left, Some(100));
         assert_eq!(state.battery.right, Some(40));
         assert_eq!(state.sound_mode, Some(SoundMode::Normal));
-        assert_eq!(
-            state.equalizer,
-            Some(EqualizerSetting {
-                preset_id: 0xfefe,
-                volume_adjustments: [-100, -50, 0, 50, 100, -20, 20, 40, 0, 0],
-            })
-        );
+        let curve = Some(EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [-100, -50, 0, 50, 100, -20, 20, 40, 0, 0],
+        });
+        assert_eq!(state.equalizer, curve);
+        assert_eq!(state.equalizer_left, curve);
+        assert_eq!(state.equalizer_right, curve);
+        assert_eq!(state.tws_connected, Some(true));
+        assert!(state.equalizer_write_available());
         assert_eq!(
             state.ambient_sound_mode_write(SoundMode::NoiseCanceling),
             Ok(vec![0, 0, 1, 0])
@@ -292,6 +374,75 @@ mod tests {
             );
             assert!(ModelDriver::A3930.decode_confirmed_state(&body).is_none());
         }
+    }
+
+    #[test]
+    fn gates_the_family_equalizer_on_the_tws_status() {
+        for (model, body) in [
+            (ModelDriver::A3926, inbound_body(A3926_STATE, STATE_COMMAND)),
+            (ModelDriver::A3930, inbound_body(A3930_STATE, STATE_COMMAND)),
+            (ModelDriver::A3951, inbound_body(A3951_STATE, STATE_COMMAND)),
+        ] {
+            let connected = with_tws(body, true);
+            let state = model
+                .decode_confirmed_state(&connected)
+                .expect("connected family state");
+            assert_eq!(state.tws_connected, Some(true), "{model:?}");
+            assert!(state.equalizer_write_available(), "{model:?}");
+
+            let disconnected = with_tws(body, false);
+            let state = model
+                .decode_confirmed_state(&disconnected)
+                .expect("disconnected family state");
+            assert_eq!(state.tws_connected, Some(false), "{model:?}");
+            assert!(!state.equalizer_write_available(), "{model:?}");
+
+            // An unrecognized status byte stays unconfirmed and closes the gate.
+            let mut unknown = body.to_vec();
+            unknown[1] = 2;
+            let state = model
+                .decode_confirmed_state(&unknown)
+                .expect("family state with an unknown TWS flag");
+            assert_eq!(state.tws_connected, None, "{model:?}");
+            assert!(!state.equalizer_write_available(), "{model:?}");
+        }
+
+        // An absent second channel cannot confirm a two-channel write.
+        let mut absent = with_tws(inbound_body(A3926_STATE, STATE_COMMAND), true);
+        absent[16..24].fill(0xff);
+        let state = ModelDriver::A3926
+            .decode_confirmed_state(&absent)
+            .expect("state with an absent second channel");
+        assert_eq!(state.equalizer_left, state.equalizer);
+        assert_eq!(state.equalizer_right, None);
+        assert!(!state.equalizer_write_available());
+    }
+
+    #[test]
+    fn reports_the_two_equalizer_channels_separately() {
+        let mut body = inbound_body(A3926_STATE, STATE_COMMAND).to_vec();
+        // One band block starts with the absent marker: only the first channel
+        // reports a curve.
+        body[16..24].fill(0x78);
+        let state = ModelDriver::A3926
+            .decode_confirmed_state(&body)
+            .expect("state with separate channels");
+        let left = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [-60, -30, 0, 30, 60, -10, 10, 20, 0, 0],
+        };
+        let right = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [0; 10],
+        };
+        assert_eq!(state.equalizer_left, Some(left));
+        assert_eq!(state.equalizer_right, Some(right));
+        assert_eq!(state.equalizer, Some(left));
+        assert!(state.equalizer_matches([Some(left), Some(right)]));
+        assert!(
+            !state.equalizer_matches([Some(left), Some(left)]),
+            "a first-channel-only match must not confirm the write"
+        );
     }
 
     #[test]
@@ -526,6 +677,40 @@ mod tests {
     ];
 
     #[test]
+    fn writes_the_no_hear_id_variant_of_the_custom_hear_id_models() {
+        // The legacy builder keeps the state's hear-id type byte and replaces both
+        // hear-id blocks with absent markers when the age range is absent.
+        for (model, fixture, hear_id_type) in [
+            (
+                ModelDriver::A3930,
+                inbound_body(A3930_STATE, STATE_COMMAND),
+                0x02,
+            ),
+            (
+                ModelDriver::A3951,
+                inbound_body(A3951_STATE, STATE_COMMAND),
+                0x01,
+            ),
+        ] {
+            let mut state = fixture.to_vec();
+            state[6..8].copy_from_slice(&0u16.to_le_bytes());
+            state[8..24].fill(0x78);
+            state[25] = u8::MAX;
+            let requested = EqualizerSetting {
+                preset_id: 0,
+                volume_adjustments: [0; 10],
+            };
+            let write = model
+                .equalizer_write(requested, &state)
+                .expect("custom no hear-id write");
+            assert_eq!(write.command(), EQUALIZER_WITHOUT_HEAR_ID_COMMAND);
+            let mut expected = GOLDEN_NO_HEAR_ID_BODY;
+            expected[41] = hear_id_type;
+            assert_eq!(write.body(), &expected, "{model:?}");
+        }
+    }
+
+    #[test]
     fn rejects_curves_that_do_not_fit_the_family_write() {
         let state = inbound_body(A3930_STATE, STATE_COMMAND);
         let mut beyond_the_range = REQUESTED_CURVE;
@@ -559,6 +744,16 @@ mod tests {
             ModelDriver::A3949.equalizer_write(REQUESTED_CURVE, state),
             Err(ModelError::InvalidEqualizerWrite)
         );
+    }
+
+    /// Returns the state body with the documented TWS connected flag replaced.
+    ///
+    /// The fixture bodies are derived from the legacy layout, so the flag at
+    /// body offset 1 is the documented place to describe the other TWS state.
+    fn with_tws(body: &[u8], connected: bool) -> Vec<u8> {
+        let mut body = body.to_vec();
+        body[1] = u8::from(connected);
+        body
     }
 
     fn inbound_body(fixture: &[u8], command: [u8; 2]) -> &[u8] {

@@ -83,26 +83,55 @@ pub fn decode_battery(body: &[u8]) -> Result<BatteryLevels, ModelError> {
     })
 }
 
-/// Reads the equalizer curve from the measured layout.
+/// Reads the connected flag of the family's TWS status.
 ///
-/// The state carries one eight-band curve per channel. Legacy settings expose
-/// the first channel only, and a band block that starts with the absent marker
-/// reports no curve. The shared ten-band curve keeps the family's two fixed
-/// invisible bands at zero.
-pub fn decode_equalizer(body: &[u8]) -> Option<EqualizerSetting> {
-    let preset_id: [u8; 2] = body.get(EQUALIZER_PRESET)?.try_into().ok()?;
-    let bands: [u8; EQUALIZER_BAND_COUNT] = body.get(EQUALIZER_BANDS)?.try_into().ok()?;
-    if bands[0] == u8::MAX {
-        return None;
-    }
-    let mut volume_adjustments = [0; crate::EQUALIZER_BANDS];
-    for (gain, byte) in volume_adjustments.iter_mut().zip(bands) {
-        *gain = EqualizerSetting::band_gain(byte);
-    }
-    Some(EqualizerSetting {
-        preset_id: u16::from_le_bytes(preset_id),
-        volume_adjustments,
+/// The status starts the state body with the host-device byte and a boolean
+/// connected flag. Legacy parsing rejects a value outside those two bytes, so an
+/// unrecognized status stays unconfirmed instead of being reported as a
+/// disconnected pair.
+pub fn decode_tws_status(body: &[u8]) -> Result<Option<bool>, ModelError> {
+    let bytes = body.get(TWS_STATUS).ok_or(ModelError::IncompleteState)?;
+    Ok(match bytes {
+        [0..=1, 0] => Some(false),
+        [0..=1, 1] => Some(true),
+        _ => None,
     })
+}
+
+/// Reads the two eight-band equalizer channels from the measured layout.
+///
+/// The preset id is shared by both channels. A channel whose band block starts
+/// with the absent marker reports no curve, and the shared ten-band curve keeps
+/// the family's two fixed invisible bands at zero.
+pub fn decode_equalizer_channels(
+    body: &[u8],
+) -> (Option<EqualizerSetting>, Option<EqualizerSetting>) {
+    let Some(preset_id) = body
+        .get(EQUALIZER_PRESET)
+        .and_then(|preset| <[u8; 2]>::try_from(preset).ok())
+    else {
+        return (None, None);
+    };
+    let preset_id = u16::from_le_bytes(preset_id);
+    let channel = |start: usize| {
+        let bands: [u8; EQUALIZER_BAND_COUNT] = body
+            .get(start..start + EQUALIZER_BAND_COUNT)?
+            .try_into()
+            .ok()?;
+        if bands[0] == u8::MAX {
+            return None;
+        }
+        let mut volume_adjustments = [0; crate::EQUALIZER_BANDS];
+        for (gain, byte) in volume_adjustments.iter_mut().zip(bands) {
+            *gain = EqualizerSetting::band_gain(byte);
+        }
+        Some(EqualizerSetting {
+            preset_id,
+            volume_adjustments,
+        })
+    };
+    let second_channel = EQUALIZER_BANDS.start + EQUALIZER_BAND_COUNT;
+    (channel(EQUALIZER_BANDS.start), channel(second_channel))
 }
 
 /// Reads the ambient mode and the sound-mode controls that a write must echo.
@@ -414,14 +443,18 @@ pub fn shared_state(
     body: &[u8],
     sound_mode: Option<SoundMode>,
     sound_mode_controls: Option<SoundModeControls>,
-    equalizer: Option<EqualizerSetting>,
+    equalizer_left: Option<EqualizerSetting>,
+    equalizer_right: Option<EqualizerSetting>,
 ) -> Result<DeviceState, ModelError> {
     Ok(DeviceState {
         model,
         battery: decode_battery(body)?,
         sound_mode,
         sound_mode_controls,
-        equalizer,
+        equalizer: equalizer_left.or(equalizer_right),
+        equalizer_left,
+        equalizer_right,
+        tws_connected: decode_tws_status(body)?,
         gaming_mode: None,
         auto_power_off: None,
         ldac: None,

@@ -209,8 +209,28 @@ The LDAC fixtures are the `01 7F` replies the A3930 and A3951 drivers request
 after the state: the A3930 fixture reports the flag off and the A3951 fixture
 reports it on. The A3909 and A3926 drivers do not read LDAC.
 
+The state begins with the family's TWS status: the host-device byte and the
+connected flag at body offsets 0 and 1. The A3909 capture reports the flag off
+(`01 00`), and the derived A3926, A3930 and A3951 bodies report it on (`00 01`,
+`01 01` and `00 01`). The new session keeps the flag in the confirmed snapshot and
+gates the equalizer exactly like the legacy `*_tws` modules: with one earbud
+disconnected a write is rejected before a frame is transmitted. The A3909
+equalizer module has no TWS gate in legacy, so its preset writes stay available.
+Because the A3926, A3930 and A3951 bodies are derived and not measured, their
+disconnected variants in the tests are produced by editing this documented flag
+byte; a physical capture of either TWS state would replace that derivation.
+
 The equalizer writes are derived from the legacy builders, not from a capture:
 
+- The A3909 writes a preset only: `02 81` carries the preset id and both
+  eight-band channels in the model's whole-decibel scale (`value + 12`), which is
+  the legacy `set_equalizer` body for the A3909 `EqualizerConfiguration`
+  bounds of -12 to 12 dB. The preset table is the legacy one. The A3909 capture
+  reports the `FE FE` custom preset, which is outside the table; the legacy parser
+  derives the zero curve for it. The write body for preset 1 (`Acoustic`) is
+  `01 00 10 0D 0E 0E 10 10 10 0E` repeated for both channels; no legacy golden
+  frame exists, so the test pins this literal from the documented layout and the
+  session confirms it from the preset id in a fresh `01 01` reply.
 - The A3926 basic hear-id variant writes the preset, the two eight-band channels,
   the gender, the age range and the basic hear-id volume and time. The legacy
   `EqualizerWithBasicHearIdStateModifier` adapts the basic block into the shared
@@ -235,9 +255,17 @@ The equalizer writes are derived from the legacy builders, not from a capture:
   frames keep it without a separate mode.
 
 The session replay compares each outgoing write with the published body and
-confirms the result from a fresh `01 01` reply. The A3909 equalizer is not ported:
-its state carries only the preset id and the legacy driver infers the curve from a
-fixed preset table, so a curve write cannot be confirmed by read-back.
+confirms the result from a fresh `01 01` reply. The equalizer confirmation
+requires the same curve on both state channels: a reply that changed only the
+first channel does not produce `Applied`. The A3909 custom `FE FE` curve is not
+ported, the state exposes only the preset id, so a physical capture of the bands
+after a custom write would be needed to confirm it.
+
+Gesture writes are not ported. The legacy `04 81` frame carries the side, button
+and action ids parsed from the state, but the modular core has no button action
+table or gesture setting surface, and the legacy tests fix only the outgoing
+frame. Without an independent capture of the state after a `04 81` write the
+read-back cannot be confirmed, so the matrix keeps the operation pending.
 
 ## A3949 pilot state
 

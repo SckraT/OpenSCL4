@@ -118,6 +118,14 @@ impl SessionCommand {
     pub(crate) fn replaces_pending_equalizer(self) -> bool {
         matches!(self, Self::ApplyQuickPreset(preset) if preset.equalizer.is_some())
     }
+
+    /// The equalizer curve this command requests, if it requests one.
+    pub(crate) fn requested_equalizer(self) -> Option<EqualizerSetting> {
+        match self {
+            Self::ApplyQuickPreset(preset) => preset.equalizer,
+            _ => None,
+        }
+    }
 }
 
 /// A requested write resolved against a fresh state response.
@@ -128,6 +136,8 @@ pub struct ResolvedWrite {
     pub body: Vec<u8>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The curve a read-back must report on each equalizer channel.
+    pub expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -157,6 +167,14 @@ impl WriteTarget {
         }
     }
 
+    /// The equalizer curve this write changes, if it changes one.
+    pub(crate) fn requested_equalizer(self) -> Option<EqualizerSetting> {
+        match self {
+            Self::Equalizer(setting) => Some(setting),
+            _ => None,
+        }
+    }
+
     /// Builds the write body from a fresh state response and its raw bytes.
     ///
     /// The equalizer write echoes the state's hear-id fields, so it needs the
@@ -170,6 +188,7 @@ impl WriteTarget {
             command: None,
             body: Vec::new(),
             expected_auto_power_off: None,
+            expected_equalizer: None,
         };
         resolved.body = match self {
             Self::SoundMode(setting) => state.sound_mode_write(setting)?.bytes().to_vec(),
@@ -186,6 +205,8 @@ impl WriteTarget {
                 write.body().to_vec()
             }
             Self::Equalizer(setting) => {
+                resolved.expected_equalizer =
+                    Some(state.model.equalizer_expected_channels(setting));
                 let write = state.model.equalizer_write(setting, raw_state)?;
                 let (command, body) = write.into_parts();
                 resolved.command = Some(command);
@@ -200,6 +221,7 @@ impl WriteTarget {
         self,
         state: DeviceState,
         expected_auto_power_off: Option<AutoPowerOff>,
+        expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
     ) -> bool {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
@@ -207,7 +229,9 @@ impl WriteTarget {
             Self::GamingMode(enabled) => state.gaming_mode == Some(enabled),
             Self::AutoPowerOff(_) => expected_auto_power_off
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
-            Self::Equalizer(setting) => state.equalizer == Some(setting),
+            Self::Equalizer(_) => {
+                expected_equalizer.is_some_and(|expected| state.equalizer_matches(expected))
+            }
         }
     }
 }
@@ -237,6 +261,9 @@ pub enum DispatchError {
     /// The connected model does not support equalizer writes.
     #[error("the connected model does not support equalizer writes")]
     UnsupportedEqualizer,
+    /// The confirmed TWS state does not admit an equalizer write.
+    #[error("the equalizer is unavailable in the current TWS state")]
+    EqualizerUnavailable,
     /// A gain in the live-equalizer curve is outside the writable range.
     #[error("equalizer gain is outside the writable range")]
     InvalidEqualizer,
@@ -272,7 +299,7 @@ pub enum PresetFieldMismatch {
 }
 
 /// Failure of an accepted command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CommandError {
     /// The device reported a different gaming-mode flag at the confirmation deadline.
     #[error(
@@ -327,7 +354,7 @@ pub enum CommandError {
         /// The field that did not confirm, with the requested and observed values.
         field: PresetFieldMismatch,
         /// The snapshot with every field confirmed before the failure.
-        confirmed: DeviceState,
+        confirmed: Box<DeviceState>,
     },
     /// A preset stopped after confirming at least one field.
     #[error("quick preset interrupted: {error}")]
@@ -338,7 +365,7 @@ pub enum CommandError {
         /// Whether the unfinished write may have reached the device.
         may_have_written: bool,
         /// The snapshot from the confirmation of the last completed field.
-        confirmed: DeviceState,
+        confirmed: Box<DeviceState>,
     },
     /// The device link was lost before the command could be confirmed.
     #[error("device disconnected")]

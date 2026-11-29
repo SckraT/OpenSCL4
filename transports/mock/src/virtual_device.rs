@@ -449,8 +449,10 @@ impl DeviceResponder {
                 && let Ok(ack) = encode_frame(Direction::Inbound, EQUALIZER_COMMAND, &[])
             {
                 replies.extend_from_slice(&ack);
-            } else if matches!(self.model, ModelDriver::A3028 | ModelDriver::A3029)
-                && frame.command == A3028_EQUALIZER_COMMAND
+            } else if matches!(
+                self.model,
+                ModelDriver::A3028 | ModelDriver::A3029 | ModelDriver::A3909
+            ) && frame.command == A3028_EQUALIZER_COMMAND
                 && self.options.acknowledge_writes
                 && self.equalizer_applied(&frame.body)
                 && let Ok(ack) = encode_frame(Direction::Inbound, A3028_EQUALIZER_COMMAND, &[])
@@ -558,6 +560,15 @@ impl DeviceResponder {
                 state[A3028_EQUALIZER_BANDS].copy_from_slice(bands);
                 true
             }
+            ModelDriver::A3909 => {
+                // The state carries only the preset id; the legacy table supplies
+                // the curve, so applying the preset updates the whole snapshot.
+                let Some(preset) = body.get(0..2) else {
+                    return false;
+                };
+                state[EQUALIZER_PRESET].copy_from_slice(preset);
+                true
+            }
             ModelDriver::A3926 | ModelDriver::A3930 | ModelDriver::A3951 => {
                 // The hear-id write is the preset, the genre, and both channels.
                 // The no-hear-id write drops the genre.
@@ -574,7 +585,7 @@ impl DeviceResponder {
                     .copy_from_slice(&bands[8..16]);
                 true
             }
-            ModelDriver::A3909 | ModelDriver::A3949 | ModelDriver::A3954 => false,
+            ModelDriver::A3949 | ModelDriver::A3954 => false,
         }
     }
 

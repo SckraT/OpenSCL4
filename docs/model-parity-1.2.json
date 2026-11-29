@@ -1669,7 +1669,7 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "evidence": "legacy",
             "result": "parityPending",
-            "missing": "The modular core has no button action table or gesture setting surface yet, so button configuration is not ported."
+            "missing": "The modular core has no button action table or gesture setting surface yet, and no independent capture of the state after a 04 81 write exists: the legacy tests assert only the outgoing frame, so a read-back cannot be confirmed. Porting needs a new session command, per-model action tables and a recorded post-write state."
         },
         {
             "models": [
@@ -1702,7 +1702,7 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "evidence": "legacy",
             "result": "parityPending",
-            "missing": "The modular core has no button action table or gesture setting surface yet, so button configuration is not ported."
+            "missing": "The modular core has no button action table or gesture setting surface yet, and no independent capture of the state after a 04 81 write exists: the legacy tests assert only the outgoing frame, so a read-back cannot be confirmed. Porting needs a new session command, per-model action tables and a recorded post-write state."
         },
         {
             "models": [
@@ -1710,9 +1710,10 @@
             ],
             "operation": "tws_status",
             "inbound": "lib/src/devices/soundcore/a3926/packets/state_update_packet.rs::A3926StateUpdatePacket",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "TWS status is not part of the confirmed snapshot yet."
+            "evidence": "protocolFixture",
+            "reference": "core/crates/models/tests/separate_identity_family.rs",
+            "result": "confirmedState",
+            "missing": "The connected flag gates the equalizer write; the derived fixture reports both earbuds connected and the session tests derive the disconnected variant at the documented offset."
         },
         {
             "models": [
@@ -1745,7 +1746,7 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "evidence": "legacy",
             "result": "parityPending",
-            "missing": "The modular core has no button action table or gesture setting surface yet, so button configuration is not ported."
+            "missing": "The modular core has no button action table or gesture setting surface yet, and no independent capture of the state after a 04 81 write exists: the legacy tests assert only the outgoing frame, so a read-back cannot be confirmed. Porting needs a new session command, per-model action tables and a recorded post-write state."
         },
         {
             "models": [
@@ -1753,9 +1754,10 @@
             ],
             "operation": "tws_status",
             "inbound": "lib/src/devices/soundcore/a3930/packets/state_update_packet.rs::A3930StateUpdatePacket",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "TWS status is not part of the confirmed snapshot yet."
+            "evidence": "protocolFixture",
+            "reference": "core/crates/models/tests/separate_identity_family.rs",
+            "result": "confirmedState",
+            "missing": "The connected flag gates the equalizer write; the derived fixture reports both earbuds connected and the session tests derive the disconnected variant at the documented offset."
         },
         {
             "models": [
@@ -1788,7 +1790,7 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "evidence": "legacy",
             "result": "parityPending",
-            "missing": "The modular core has no button action table or gesture setting surface yet, so button configuration is not ported."
+            "missing": "The modular core has no button action table or gesture setting surface yet, and no independent capture of the state after a 04 81 write exists: the legacy tests assert only the outgoing frame, so a read-back cannot be confirmed. Porting needs a new session command, per-model action tables and a recorded post-write state."
         },
         {
             "models": [
@@ -1796,9 +1798,10 @@
             ],
             "operation": "tws_status",
             "inbound": "lib/src/devices/soundcore/a3951/packets/state_update_packet.rs::A3951StateUpdatePacket",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "TWS status is not part of the confirmed snapshot yet."
+            "evidence": "protocolFixture",
+            "reference": "core/crates/models/tests/separate_identity_family.rs",
+            "result": "confirmedState",
+            "missing": "The connected flag gates the equalizer write; the derived fixture reports both earbuds connected and the session tests derive the disconnected variant at the documented offset."
         },
         {
             "models": [
@@ -1808,9 +1811,10 @@
             "inbound": "lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/equalizer/setting_handler.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The state body carries only the equalizer preset id, so a curve write cannot be confirmed by read-back. The legacy driver derives the curve from a fixed preset table; a preset-only write contract is needed."
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "Only a preset from the legacy table is writable: the state carries the preset id and derives the curve, so a fresh response confirms the preset. A custom curve (the 0xFEFE profile) stays unavailable until a capture shows the bands after a custom write."
         },
         {
             "models": [
@@ -1821,8 +1825,9 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/equalizer/setting_handler.rs",
             "evidence": "protocolFixture",
-            "reference": "core/crates/models/tests/separate_identity_family.rs",
-            "result": "confirmedReadBack"
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "The write is gated on a connected pair and confirmed by both state channels; the connected state variant is derived from the documented TWS offset because no physical A3926 capture exists."
         },
         {
             "models": [
@@ -1833,8 +1838,9 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/equalizer/setting_handler.rs",
             "evidence": "protocolFixture",
-            "reference": "core/crates/models/tests/separate_identity_family.rs",
-            "result": "confirmedReadBack"
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "The write is gated on a connected pair and confirmed by both state channels; the connected state variant is derived from the documented TWS offset because no physical A3930 capture exists."
         },
         {
             "models": [
@@ -1858,8 +1864,9 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/equalizer/setting_handler.rs",
             "evidence": "protocolFixture",
-            "reference": "core/crates/models/tests/separate_identity_family.rs",
-            "result": "confirmedReadBack"
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "The write is gated on a connected pair and confirmed by both state channels; the connected state variant is derived from the documented TWS offset because no physical A3951 capture exists."
         },
         {
             "models": [
@@ -1882,7 +1889,7 @@
             "inbound": "lib/src/devices/soundcore/a3926/packets/state_update_packet.rs::A3926StateUpdatePacket",
             "evidence": "legacy",
             "result": "parityPending",
-            "missing": "Button configuration is not ported yet."
+            "missing": "No independent capture of the button configuration after a reset exists; the legacy test asserts only the outgoing request. Porting needs the button setting surface and a recorded post-reset state."
         },
         {
             "models": [
@@ -1892,7 +1899,7 @@
             "inbound": "lib/src/devices/soundcore/a3930/packets/state_update_packet.rs::A3930StateUpdatePacket",
             "evidence": "legacy",
             "result": "parityPending",
-            "missing": "Button configuration is not ported yet."
+            "missing": "No independent capture of the button configuration after a reset exists; the legacy test asserts only the outgoing request. Porting needs the button setting surface and a recorded post-reset state."
         },
         {
             "models": [
@@ -1902,7 +1909,7 @@
             "inbound": "lib/src/devices/soundcore/a3951/packets/state_update_packet.rs::A3951StateUpdatePacket",
             "evidence": "legacy",
             "result": "parityPending",
-            "missing": "Button configuration is not ported yet."
+            "missing": "No independent capture of the button configuration after a reset exists; the legacy test asserts only the outgoing request. Porting needs the button setting surface and a recorded post-reset state."
         },
         {
             "models": [

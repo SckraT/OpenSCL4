@@ -143,7 +143,10 @@ impl SessionHandle {
     pub fn dispatch(&self, command: SessionCommand) -> Result<PendingCommand, DispatchError> {
         // Discrete admission and live publication share an order across cloned handles.
         let mut last_command = self.last_command.lock().expect("session submission order");
-        let (generation, _) = self.ready_device()?;
+        let (generation, device) = self.ready_device()?;
+        if command.requested_equalizer().is_some() && !device.equalizer_write_available() {
+            return Err(DispatchError::EqualizerUnavailable);
+        }
         let slot = Arc::clone(&self.slots)
             .try_acquire_owned()
             .map_err(|_| DispatchError::QueueFull)?;
@@ -187,6 +190,9 @@ impl SessionHandle {
         let (generation, device) = self.ready_device()?;
         if !device.model.capabilities().equalizer_write {
             return Err(DispatchError::UnsupportedEqualizer);
+        }
+        if !device.equalizer_write_available() {
+            return Err(DispatchError::EqualizerUnavailable);
         }
         if !device.model.equalizer_is_writable(setting) {
             return Err(DispatchError::InvalidEqualizer);
@@ -509,8 +515,8 @@ impl SessionRunner {
         interrupted_preset: Option<(CommandId, CommandError)>,
     ) {
         for (id, reply) in std::mem::take(&mut self.replies) {
-            let error = match interrupted_preset {
-                Some((preset_id, error)) if id == preset_id => error,
+            let error = match &interrupted_preset {
+                Some((preset_id, error)) if id == *preset_id => error.clone(),
                 _ => CommandError::Disconnected,
             };
             Self::complete(&self.events, id, reply, Err(error));
@@ -536,7 +542,8 @@ impl SessionRunner {
             _slot: slot,
         } = reply;
         drop(slot);
-        let _ = sender.send(result);
+        // The submitter and the event subscribers each receive the outcome.
+        let _ = sender.send(result.clone());
         let _ = events.send(SessionEvent::CommandCompleted { id, result });
     }
 
