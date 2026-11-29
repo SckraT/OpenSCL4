@@ -43,5 +43,6 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_right: FirmwareVersion::parse(&body[11..16])?,
         tws_status: None,
         ambient_sound_mode_cycle: None,
+        buttons: None,
     })
 }

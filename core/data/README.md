@@ -203,11 +203,11 @@ frames rebuilt from the legacy test vectors at revision
 these models: the bodies are the ones the legacy parsers assert on, not frames measured by this
 pilot.
 
-| Fixture                                        | Legacy source                                                    | State body | Unread tail                     | SHA-256                                                            |
-| ---------------------------------------------- | ---------------------------------------------------------------- | ---------- | ------------------------------- | ------------------------------------------------------------------ |
-| [a3936-pilot-state.bin](a3936-pilot-state.bin) | [`a3936.rs`](../../lib/src/devices/soundcore/a3936.rs) `it_parses_settings_correctly` | 143 bytes  | 12 reserved zero bytes          | `77c56dbf998c1c770273eb0514cadace4ba21fb7282904cea463308537f3a162` |
-| [a3952-pilot-state.bin](a3952-pilot-state.bin) | [`a3952.rs`](../../lib/src/devices/soundcore/a3952.rs) `with_packet_from_github_issue_134` | 153 bytes  | 13 bytes the parser does not read | `733df93735def45c77e9260322cb7349bbe3b049cf9ccc92b13b01a900c3903f` |
-| [a3968-pilot-state.bin](a3968-pilot-state.bin) | [`a3968.rs`](../../lib/src/devices/soundcore/a3968.rs) `parses_state_update_packet_from_issue_170` | 143 bytes  | 13 reserved bytes               | `a4eeb3043f7ffe523b3fbacb6626ecc597918a294b4d892903060bd0fb9449fb` |
+| Fixture                                        | Legacy source                                                                                      | State body | Unread tail                       | SHA-256                                                            |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------- | --------------------------------- | ------------------------------------------------------------------ |
+| [a3936-pilot-state.bin](a3936-pilot-state.bin) | [`a3936.rs`](../../lib/src/devices/soundcore/a3936.rs) `it_parses_settings_correctly`              | 143 bytes  | 12 reserved zero bytes            | `77c56dbf998c1c770273eb0514cadace4ba21fb7282904cea463308537f3a162` |
+| [a3952-pilot-state.bin](a3952-pilot-state.bin) | [`a3952.rs`](../../lib/src/devices/soundcore/a3952.rs) `with_packet_from_github_issue_134`         | 153 bytes  | 13 bytes the parser does not read | `733df93735def45c77e9260322cb7349bbe3b049cf9ccc92b13b01a900c3903f` |
+| [a3968-pilot-state.bin](a3968-pilot-state.bin) | [`a3968.rs`](../../lib/src/devices/soundcore/a3968.rs) `parses_state_update_packet_from_issue_170` | 143 bytes  | 13 reserved bytes                 | `a4eeb3043f7ffe523b3fbacb6626ecc597918a294b4d892903060bd0fb9449fb` |
 
 Each fixture replaces the 16-character serial at body offsets 16–32 with the synthetic
 `3936TEST00000000`, `3952TEST00000000` or `3968TEST00000000` value and recalculates the frame
@@ -221,18 +221,18 @@ level, left charging flag, right charging flag), two five-byte firmware versions
 two-channel equalizer configuration, a hear-id block and a six-byte sound-mode block. The fields
 the modular core reads are at these body offsets:
 
-| Field                          | A3936              | A3952              | A3968              |
-| ------------------------------ | ------------------ | ------------------ | ------------------ |
-| TWS status (host, connected)   | 0, 1               | 0, 1               | 0, 1               |
-| Battery levels (left, right)   | 2, 3 (five steps)  | 2, 3 (five steps)  | 2, 3 (five steps)  |
-| Firmware versions              | 6–16               | 6–16               | 6–16               |
-| Serial                         | 16–32              | 16–32              | 16–32              |
-| Equalizer preset and channel 1 | 32–44              | 32–44              | 38–50              |
-| Charging case                  | 124 (ten steps)    | 130 (five steps)   | 37 (five steps)    |
-| Ambient sound mode cycle       | 116 (shared)       | 120 (shared)       | 116 (TWS variant)  |
-| Sound-mode block               | 117–123            | 121–127            | 117–123            |
-| Auto power off pair            | 128–130            | 138–140            | 128–130            |
-| Gaming-mode flag               | 130                | absent             | absent             |
+| Field                          | A3936             | A3952             | A3968             |
+| ------------------------------ | ----------------- | ----------------- | ----------------- |
+| TWS status (host, connected)   | 0, 1              | 0, 1              | 0, 1              |
+| Battery levels (left, right)   | 2, 3 (five steps) | 2, 3 (five steps) | 2, 3 (five steps) |
+| Firmware versions              | 6–16              | 6–16              | 6–16              |
+| Serial                         | 16–32             | 16–32             | 16–32             |
+| Equalizer preset and channel 1 | 32–44             | 32–44             | 38–50             |
+| Charging case                  | 124 (ten steps)   | 130 (five steps)  | 37 (five steps)   |
+| Ambient sound mode cycle       | 116 (shared)      | 120 (shared)      | 116 (TWS variant) |
+| Sound-mode block               | 117–123           | 121–127           | 117–123           |
+| Auto power off pair            | 128–130           | 138–140           | 128–130           |
+| Gaming-mode flag               | 130               | absent            | absent            |
 
 The write bodies come from the legacy builders rather than from a capture. A `06 81` write
 carries the whole six-byte sound-mode block, and a single ambient-mode change keeps every other
@@ -242,3 +242,19 @@ ten, twenty, thirty and sixty minute table. An `01 87` write carries the one-byt
 flag. The session waits for an empty acknowledgement of the same command before reading the state
 back; the measured A3062 `06 81` reply has that shape, but no acknowledgement is recorded for
 these three models.
+
+The two TWS-dependent writes also come from the legacy builders. A `04 81` write carries
+`[side, button id, action byte]`: the disconnected action in the high nibble and the connected
+action in the low nibble, so the write keeps the action of the other TWS state. A `06 82` write
+carries one cycle byte whose low three bits name the modes; A3968 keeps the disconnected cycle in
+the high nibble and changes the connected cycle, or the reverse for a split pair. The expected
+bodies are pinned as constants in `core/crates/session/tests/dual_battery_family.rs`: the A3936,
+A3952 and A3968 button actions, the A3936 and A3952 shared cycle and the A3968 TWS cycle. The
+"after" state replies are the recorded bodies with only the documented button, cycle or TWS
+offsets changed. The A3936 and A3952 button blocks also carry an enabled byte; a disabled button
+or a disable request needs the separate `04 83` command, and no acknowledgement or post-write
+state for that command is recorded here, so those requests are refused before a frame is sent.
+An unrecognized TWS status byte is reported as no TWS status: the state stays readable, while
+the TWS-dependent button and cycle writes are refused instead of choosing a half by guesswork.
+The bypass acknowledgement shape for `04 81` and `06 82` is the same borrowed empty reply; the
+outcome is always confirmed by the fresh `01 01` read-back.

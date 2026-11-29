@@ -20,6 +20,8 @@ pub const A3936_GAMING_MODE: usize = 130;
 pub const A3936_AUTO_POWER_OFF: Range<usize> = 128..130;
 /// Body offset of the charging-case level.
 pub const A3936_CASE_BATTERY: usize = 124;
+/// Body offset of the six-button status block.
+pub const A3936_BUTTONS: usize = 104;
 
 pub const LAYOUT: DualLayout = DualLayout {
     state_length: STATE_LENGTH,
@@ -38,6 +40,8 @@ pub const LAYOUT: DualLayout = DualLayout {
     ambient_cycle: A3936_AMBIENT_SOUND_MODE_CYCLE,
     tws_cycle: false,
     auto_power_off: A3936_AUTO_POWER_OFF.start,
+    buttons: A3936_BUTTONS,
+    button_enabled_flags: true,
     gaming_mode: Some(A3936_GAMING_MODE),
     // The measured block already carries this model's sensitivity byte.
     sound_mode_tail: None,

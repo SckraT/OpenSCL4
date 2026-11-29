@@ -2988,6 +2988,22 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::confirms_the_space_a40_gaming_mode_flag_from_a_state_reply"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_a_button_action_from_the_legacy_body"
+                },
+                {
+                    "operation": "writeAmbientSoundModeCycle",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_shared_ambient_sound_mode_cycle_from_the_legacy_body"
                 }
             ]
         },
@@ -3544,6 +3560,22 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::confirms_the_auto_power_off_pair_from_a_state_reply"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_a_button_action_from_the_legacy_body"
+                },
+                {
+                    "operation": "writeAmbientSoundModeCycle",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_shared_ambient_sound_mode_cycle_from_the_legacy_body"
                 }
             ]
         },
@@ -4119,6 +4151,22 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::confirms_the_auto_power_off_pair_from_a_state_reply"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::disables_a_button_on_the_action_only_model"
+                },
+                {
+                    "operation": "writeAmbientSoundModeCycle",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_tws_cycle_and_preserves_the_disconnected_cycle"
                 }
             ]
         },

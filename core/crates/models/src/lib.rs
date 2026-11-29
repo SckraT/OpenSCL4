@@ -19,16 +19,16 @@ pub use a3028::{
 };
 pub use a3062::{A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS};
 pub use a3936::{
-    A3936_AMBIENT_SOUND_MODE_CYCLE, A3936_AUTO_POWER_OFF, A3936_CASE_BATTERY, A3936_GAMING_MODE,
-    A3936_SOUND_MODE_FIELDS,
+    A3936_AMBIENT_SOUND_MODE_CYCLE, A3936_AUTO_POWER_OFF, A3936_BUTTONS, A3936_CASE_BATTERY,
+    A3936_GAMING_MODE, A3936_SOUND_MODE_FIELDS,
 };
 pub use a3949::A3949_GAMING_MODE;
 pub use a3952::{
-    A3952_AMBIENT_SOUND_MODE_CYCLE, A3952_AUTO_POWER_OFF, A3952_CASE_BATTERY,
+    A3952_AMBIENT_SOUND_MODE_CYCLE, A3952_AUTO_POWER_OFF, A3952_BUTTONS, A3952_CASE_BATTERY,
     A3952_SOUND_MODE_FIELDS,
 };
 pub use a3968::{
-    A3968_AMBIENT_SOUND_MODE_CYCLE, A3968_AUTO_POWER_OFF, A3968_CASE_BATTERY,
+    A3968_AMBIENT_SOUND_MODE_CYCLE, A3968_AUTO_POWER_OFF, A3968_BUTTONS, A3968_CASE_BATTERY,
     A3968_SOUND_MODE_FIELDS,
 };
 
@@ -49,6 +49,15 @@ pub const GAMING_MODE_COMMAND: [u8; 2] = [0x01, 0x87];
 
 /// Write the auto power off value of a model that reports its extra fields.
 pub const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
+
+/// Write one button action of a dual-battery model.
+pub const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
+
+/// Write the ambient sound mode cycle of a dual-battery model.
+pub const SOUND_MODE_CYCLE_COMMAND: [u8; 2] = [0x06, 0x82];
+
+/// Action id the legacy button readers treat as an explicitly disabled button.
+pub const DISABLED_BUTTON_ACTION: u8 = 0x0f;
 
 const A3954_STATE_LENGTH: usize = 165;
 const A3954_CASE_BATTERY: usize = 37;
@@ -95,6 +104,8 @@ impl ModelDriver {
                 self,
                 Self::A3028 | Self::A3029 | Self::A3936 | Self::A3952 | Self::A3968
             ),
+            button_configuration_write: matches!(self, Self::A3936 | Self::A3952 | Self::A3968),
+            ambient_sound_mode_cycle_write: matches!(self, Self::A3936 | Self::A3952 | Self::A3968),
         }
     }
 
@@ -135,6 +146,47 @@ impl ModelDriver {
                 EQUALIZER_COMMAND
             }
         }
+    }
+
+    /// The action ids the legacy registration offers for one button.
+    ///
+    /// A3936 and A3968 expose only the documented minimal set on the single
+    /// press; A3952 offers the common set on every press kind.
+    pub fn button_actions(self, button: Button) -> &'static [u8] {
+        const MINIMAL: [u8; 5] = [0, 1, 2, 3, 6];
+        const COMMON: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
+        const WITH_GAME_MODE: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 9];
+        match self {
+            Self::A3936 => {
+                if button.is_single_press() {
+                    &MINIMAL
+                } else {
+                    &WITH_GAME_MODE
+                }
+            }
+            Self::A3952 => &COMMON,
+            Self::A3968 => {
+                if button.is_single_press() {
+                    &MINIMAL
+                } else {
+                    &COMMON
+                }
+            }
+            _ => &[],
+        }
+    }
+
+    /// Whether the legacy registration offers an action for one button.
+    pub fn button_action_supported(self, button: Button, action: u8) -> bool {
+        self.button_actions(button).contains(&action)
+    }
+
+    /// Whether a button change also needs the separate enabled-flag command.
+    ///
+    /// A3936 and A3952 report a per-button enabled byte, so a disabled button
+    /// needs the `04 83` write in addition to the `04 81` action write.
+    pub const fn button_enabled_flags(self) -> bool {
+        matches!(self, Self::A3936 | Self::A3952)
     }
 
     /// Whether the shared curve fits this model's wire and write format.
@@ -221,6 +273,7 @@ impl ModelDriver {
             firmware_right: FirmwareVersion::parse(&body[11..16])?,
             tws_status: None,
             ambient_sound_mode_cycle: None,
+            buttons: None,
         })
     }
 
@@ -257,6 +310,10 @@ pub struct Capabilities {
     pub gaming_mode_write: bool,
     /// The session can confirm writes of the auto power off value.
     pub auto_power_off_write: bool,
+    /// The session can confirm per-button action writes.
+    pub button_configuration_write: bool,
+    /// The session can confirm writes of the ambient sound mode cycle.
+    pub ambient_sound_mode_cycle_write: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -304,6 +361,174 @@ impl SoundModeCycle {
             normal: bits & 0b100 != 0,
         }
     }
+
+    /// Encodes the legacy cycle byte, whose low three bits name the modes.
+    pub const fn encode(self) -> u8 {
+        (self.noise_canceling as u8) | ((self.transparency as u8) << 1) | ((self.normal as u8) << 2)
+    }
+}
+
+/// One control button of a dual-battery model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    /// Left earbud single press.
+    LeftSinglePress,
+    /// Right earbud single press.
+    RightSinglePress,
+    /// Left earbud double press.
+    LeftDoublePress,
+    /// Right earbud double press.
+    RightDoublePress,
+    /// Left earbud long press.
+    LeftLongPress,
+    /// Right earbud long press.
+    RightLongPress,
+}
+
+impl Button {
+    /// Every button in the order the state block stores them.
+    pub const ALL: [Self; 6] = [
+        Self::LeftSinglePress,
+        Self::RightSinglePress,
+        Self::LeftDoublePress,
+        Self::RightDoublePress,
+        Self::LeftLongPress,
+        Self::RightLongPress,
+    ];
+
+    /// The button id the legacy per-button write carries.
+    pub const fn button_id(self) -> u8 {
+        match self {
+            Self::LeftSinglePress | Self::RightSinglePress => 2,
+            Self::LeftDoublePress | Self::RightDoublePress => 0,
+            Self::LeftLongPress | Self::RightLongPress => 1,
+        }
+    }
+
+    /// The legacy side byte: zero for the left earbud.
+    pub const fn side(self) -> u8 {
+        match self {
+            Self::LeftSinglePress | Self::LeftDoublePress | Self::LeftLongPress => 0,
+            Self::RightSinglePress | Self::RightDoublePress | Self::RightLongPress => 1,
+        }
+    }
+
+    /// Whether this button reacts to a single press.
+    pub const fn is_single_press(self) -> bool {
+        matches!(self, Self::LeftSinglePress | Self::RightSinglePress)
+    }
+
+    pub(crate) const fn index(self) -> usize {
+        match self {
+            Self::LeftSinglePress => 0,
+            Self::RightSinglePress => 1,
+            Self::LeftDoublePress => 2,
+            Self::RightDoublePress => 3,
+            Self::LeftLongPress => 4,
+            Self::RightLongPress => 5,
+        }
+    }
+}
+
+/// The TWS-aware enabled state and action ids of one button.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ButtonStatus {
+    /// Enabled flags for the connected and disconnected earbuds, when reported.
+    enabled: Option<[bool; 2]>,
+    /// Action ids for the connected and disconnected earbuds.
+    actions: [u8; 2],
+}
+
+impl ButtonStatus {
+    pub(crate) fn decode(enabled: Option<u8>, action: u8) -> Self {
+        Self {
+            enabled: enabled.map(|byte| [byte & 0x0f == 1, byte >> 4 == 1]),
+            actions: [action & 0x0f, action >> 4],
+        }
+    }
+
+    /// The per-button write byte: the disconnected action in the high nibble.
+    pub(crate) fn action_byte(self) -> u8 {
+        (self.actions[1] << 4) | self.actions[0]
+    }
+
+    /// The action id for the reported TWS state.
+    pub fn action(self, tws: TwsStatus) -> u8 {
+        self.actions[Self::half(tws)]
+    }
+
+    /// Whether the button reacts in the reported TWS state.
+    pub fn is_enabled(self, tws: TwsStatus) -> bool {
+        self.enabled
+            .map_or(self.action(tws) != DISABLED_BUTTON_ACTION, |enabled| {
+                enabled[Self::half(tws)]
+            })
+    }
+
+    /// The action the legacy reader reports, or `None` for a disabled button.
+    pub fn reported_action(self, tws: TwsStatus) -> Option<u8> {
+        self.is_enabled(tws)
+            .then_some(self.action(tws))
+            .filter(|action| *action != DISABLED_BUTTON_ACTION)
+    }
+
+    /// Sets the action for the reported TWS state, preserving the other half.
+    pub(crate) fn with_current_action(self, tws: TwsStatus, action: u8) -> Self {
+        let mut actions = self.actions;
+        actions[Self::half(tws)] = action;
+        Self { actions, ..self }
+    }
+
+    fn half(tws: TwsStatus) -> usize {
+        usize::from(!tws.connected)
+    }
+}
+
+/// The TWS-aware button block of a dual-battery model, as decoded from its state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonConfiguration {
+    /// The recorded bytes: enabled/action pairs or action bytes only.
+    bytes: [u8; 12],
+    /// Whether each button carries an enabled byte before its action byte.
+    enabled_flags: bool,
+}
+
+impl ButtonConfiguration {
+    pub(crate) fn new(bytes: [u8; 12], enabled_flags: bool) -> Self {
+        Self {
+            bytes,
+            enabled_flags,
+        }
+    }
+
+    /// The decoded status of one button.
+    pub fn status(self, button: Button) -> ButtonStatus {
+        let width = if self.enabled_flags { 2 } else { 1 };
+        let bytes = &self.bytes[button.index() * width..][..width];
+        if self.enabled_flags {
+            ButtonStatus::decode(Some(bytes[0]), bytes[1])
+        } else {
+            ButtonStatus::decode(None, bytes[0])
+        }
+    }
+}
+
+/// A per-button write body and the status its read-back must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonWrite {
+    /// The three-byte body of the legacy per-button command.
+    pub body: [u8; 3],
+    /// The complete button status, including the preserved other TWS half.
+    pub expected: ButtonStatus,
+}
+
+/// An ambient sound mode cycle write body and the value its read-back reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AmbientSoundModeCycleWrite {
+    /// The one-byte body of the legacy cycle command.
+    pub body: [u8; 1],
+    /// The complete cycle, including the preserved other TWS variant.
+    pub expected: AmbientSoundModeCycle,
 }
 
 /// How a model stores its ambient sound mode cycle.
@@ -346,6 +571,8 @@ pub struct DeviceState {
     pub tws_status: Option<TwsStatus>,
     /// The ambient sound mode cycle, if the state carries one.
     pub ambient_sound_mode_cycle: Option<AmbientSoundModeCycle>,
+    /// The TWS-aware button block, if the state carries one.
+    pub buttons: Option<ButtonConfiguration>,
 }
 
 impl DeviceState {
@@ -403,6 +630,110 @@ impl DeviceState {
             _ => return Err(ModelError::InvalidSoundModeWrite),
         };
         Ok(body.to_vec())
+    }
+
+    /// The action the model reports for one button in the current TWS state.
+    ///
+    /// A disabled button and an action the legacy registration does not offer
+    /// both report no action.
+    pub fn button_action(self, button: Button) -> Option<u8> {
+        let tws = self.tws_status?;
+        let action = self.buttons?.status(button).reported_action(tws)?;
+        self.model
+            .button_action_supported(button, action)
+            .then_some(action)
+    }
+
+    /// Builds a per-button action write for the reported TWS state.
+    ///
+    /// The written action byte preserves the other TWS half. A3936 and A3952
+    /// also report an enabled byte, so disabling a button or changing a button
+    /// that is disabled in the current TWS state needs the separate `04 83`
+    /// write and is refused here instead of sending an incomplete change.
+    pub fn button_write(
+        self,
+        button: Button,
+        action: Option<u8>,
+    ) -> Result<ButtonWrite, ModelError> {
+        if !self.model.capabilities().button_configuration_write {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        let tws = self.tws_status.ok_or(ModelError::InvalidButtonWrite)?;
+        let statuses = self.buttons.ok_or(ModelError::InvalidButtonWrite)?;
+        let current = statuses.status(button);
+        let expected = match action {
+            Some(action) => {
+                if !self.model.button_action_supported(button, action) || !current.is_enabled(tws) {
+                    return Err(ModelError::InvalidButtonWrite);
+                }
+                current.with_current_action(tws, action)
+            }
+            None if !self.model.button_enabled_flags() => {
+                current.with_current_action(tws, DISABLED_BUTTON_ACTION)
+            }
+            None => return Err(ModelError::InvalidButtonWrite),
+        };
+        Ok(ButtonWrite {
+            body: [button.side(), button.button_id(), expected.action_byte()],
+            expected,
+        })
+    }
+
+    /// Whether a fresh state reports the expected button status.
+    pub fn button_write_matches(self, button: Button, expected: ButtonStatus) -> Option<bool> {
+        Some(self.buttons?.status(button) == expected)
+    }
+
+    /// Builds the ambient sound mode cycle write for the reported TWS state.
+    ///
+    /// A TWS-variant model changes the cycle of the currently reported TWS
+    /// state and preserves the other variant; the shared-variant models carry
+    /// one cycle for both TWS states. The expected value is what a fresh
+    /// read-back must report.
+    pub fn ambient_sound_mode_cycle_write(
+        self,
+        cycle: SoundModeCycle,
+    ) -> Result<AmbientSoundModeCycleWrite, ModelError> {
+        if !self.model.capabilities().ambient_sound_mode_cycle_write {
+            return Err(ModelError::InvalidAmbientSoundModeCycleWrite);
+        }
+        let current = self
+            .ambient_sound_mode_cycle
+            .ok_or(ModelError::InvalidAmbientSoundModeCycleWrite)?;
+        let (body, expected) = match current {
+            AmbientSoundModeCycle::Shared(_) => {
+                (cycle.encode(), AmbientSoundModeCycle::Shared(cycle))
+            }
+            AmbientSoundModeCycle::Tws {
+                enabled,
+                disconnected,
+            } => {
+                let tws = self
+                    .tws_status
+                    .ok_or(ModelError::InvalidAmbientSoundModeCycleWrite)?;
+                let (enabled, disconnected) = if tws.connected {
+                    (cycle, disconnected)
+                } else {
+                    (enabled, cycle)
+                };
+                (
+                    (disconnected.encode() << 4) | enabled.encode(),
+                    AmbientSoundModeCycle::Tws {
+                        enabled,
+                        disconnected,
+                    },
+                )
+            }
+        };
+        Ok(AmbientSoundModeCycleWrite {
+            body: [body],
+            expected,
+        })
+    }
+
+    /// Whether a fresh state reports the expected ambient sound mode cycle.
+    pub fn ambient_sound_mode_cycle_matches(self, expected: AmbientSoundModeCycle) -> bool {
+        self.ambient_sound_mode_cycle == Some(expected)
     }
 
     /// Builds a gaming-mode write for a device that reports the measured flag.
@@ -741,6 +1072,12 @@ pub enum ModelError {
     /// The device does not report a writable auto power off value.
     #[error("unsupported device auto power off write")]
     InvalidAutoPowerOffWrite,
+    /// The device does not report a writable button configuration.
+    #[error("unsupported device button write")]
+    InvalidButtonWrite,
+    /// The device does not report a writable ambient sound mode cycle.
+    #[error("unsupported device ambient sound mode cycle write")]
+    InvalidAmbientSoundModeCycleWrite,
     /// A firmware string does not follow the reported version format.
     #[error("invalid device firmware version")]
     InvalidFirmware,

@@ -21,6 +21,8 @@ pub const A3968_AMBIENT_SOUND_MODE_CYCLE: usize = 116;
 pub const A3968_AUTO_POWER_OFF: Range<usize> = 128..130;
 /// Body offset of the charging-case level.
 pub const A3968_CASE_BATTERY: usize = 37;
+/// Body offset of the six-button status block.
+pub const A3968_BUTTONS: usize = 110;
 
 pub const LAYOUT: DualLayout = DualLayout {
     state_length: STATE_LENGTH,
@@ -38,6 +40,8 @@ pub const LAYOUT: DualLayout = DualLayout {
     ambient_cycle: A3968_AMBIENT_SOUND_MODE_CYCLE,
     tws_cycle: true,
     auto_power_off: A3968_AUTO_POWER_OFF.start,
+    buttons: A3968_BUTTONS,
+    button_enabled_flags: false,
     gaming_mode: None,
     // The legacy writer replaces the unexposed last byte with 0xFF.
     sound_mode_tail: Some(0xff),

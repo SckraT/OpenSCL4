@@ -3,8 +3,8 @@
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
-        AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, EqualizerSetting, ModelDriver,
-        ModelError, SoundMode, SoundModeCycle, TwsStatus, registry,
+        AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, Button, EqualizerSetting,
+        ModelDriver, ModelError, SoundMode, SoundModeCycle, TwsStatus, registry,
     };
 
     fn body(fixture: &[u8]) -> &[u8] {
@@ -234,12 +234,195 @@ mod tests {
             let capabilities = model.capabilities();
             assert!(capabilities.ambient_sound_mode_write, "{model:?}");
             assert!(capabilities.auto_power_off_write, "{model:?}");
+            assert!(capabilities.button_configuration_write, "{model:?}");
+            assert!(capabilities.ambient_sound_mode_cycle_write, "{model:?}");
             assert!(!capabilities.equalizer_write, "{model:?}");
             assert!(!capabilities.positioned_sound_mode_write, "{model:?}");
         }
         assert!(ModelDriver::A3936.capabilities().gaming_mode_write);
         assert!(!ModelDriver::A3952.capabilities().gaming_mode_write);
         assert!(!ModelDriver::A3968.capabilities().gaming_mode_write);
+        for model in [ModelDriver::A3028, ModelDriver::A3062, ModelDriver::A3949] {
+            let capabilities = model.capabilities();
+            assert!(!capabilities.button_configuration_write, "{model:?}");
+            assert!(!capabilities.ambient_sound_mode_cycle_write, "{model:?}");
+        }
+    }
+
+    #[test]
+    fn reads_the_tws_aware_button_block_of_each_model() {
+        let a3936 = state(ModelDriver::A3936);
+        assert_eq!(a3936.button_action(Button::LeftDoublePress), Some(3));
+        assert_eq!(a3936.button_action(Button::RightLongPress), Some(9));
+        assert_eq!(a3936.button_action(Button::LeftSinglePress), None);
+
+        let a3952 = state(ModelDriver::A3952);
+        assert_eq!(a3952.button_action(Button::LeftDoublePress), Some(3));
+        assert_eq!(a3952.button_action(Button::RightLongPress), Some(4));
+        assert_eq!(a3952.button_action(Button::LeftSinglePress), None);
+
+        let a3968 = state(ModelDriver::A3968);
+        assert_eq!(a3968.button_action(Button::LeftSinglePress), Some(1));
+        assert_eq!(a3968.button_action(Button::RightSinglePress), Some(6));
+        assert_eq!(a3968.button_action(Button::LeftDoublePress), Some(0));
+        assert_eq!(a3968.button_action(Button::RightDoublePress), Some(3));
+        assert_eq!(a3968.button_action(Button::RightLongPress), Some(4));
+    }
+
+    #[test]
+    fn writes_a_button_action_with_the_preserved_tws_half() {
+        let a3936 = state(ModelDriver::A3936);
+        let write = a3936
+            .button_write(Button::LeftDoublePress, Some(6))
+            .expect("writable button");
+        assert_eq!(write.body, [0x00, 0x00, 0x66]);
+        assert_eq!(
+            a3936.button_write_matches(Button::LeftDoublePress, write.expected),
+            Some(false)
+        );
+        let mut candidate = body(fixture(ModelDriver::A3936)).to_vec();
+        candidate[109] = 0x66;
+        let refreshed = ModelDriver::A3936
+            .decode_confirmed_state(&candidate)
+            .expect("confirmed layout");
+        assert_eq!(
+            refreshed.button_write_matches(Button::LeftDoublePress, write.expected),
+            Some(true)
+        );
+        assert_eq!(refreshed.button_action(Button::LeftDoublePress), Some(6));
+
+        let a3968 = state(ModelDriver::A3968);
+        let write = a3968
+            .button_write(Button::LeftSinglePress, None)
+            .expect("the action-only model can disable a button");
+        assert_eq!(write.body, [0x00, 0x02, 0x6f]);
+        let mut candidate = body(fixture(ModelDriver::A3968)).to_vec();
+        candidate[110] = 0x6f;
+        let refreshed = ModelDriver::A3968
+            .decode_confirmed_state(&candidate)
+            .expect("confirmed layout");
+        assert_eq!(
+            refreshed.button_write_matches(Button::LeftSinglePress, write.expected),
+            Some(true)
+        );
+        assert_eq!(refreshed.button_action(Button::LeftSinglePress), None);
+        assert_eq!(refreshed.button_action(Button::RightSinglePress), Some(6));
+    }
+
+    #[test]
+    fn refuses_button_writes_the_legacy_sequence_cannot_confirm() {
+        let a3936 = state(ModelDriver::A3936);
+        // Disabling needs the separate `04 83` enabled-flag write.
+        assert_eq!(
+            a3936.button_write(Button::LeftDoublePress, None),
+            Err(ModelError::InvalidButtonWrite)
+        );
+        // A disabled button needs the enabled-flag write before its action.
+        assert_eq!(
+            a3936.button_write(Button::LeftSinglePress, Some(6)),
+            Err(ModelError::InvalidButtonWrite)
+        );
+        // The legacy registration offers no action 7 on a double press.
+        assert_eq!(
+            a3936.button_write(Button::LeftDoublePress, Some(7)),
+            Err(ModelError::InvalidButtonWrite)
+        );
+
+        let a3968 = state(ModelDriver::A3968);
+        // A3968 offers only the minimal action set on its single presses.
+        assert_eq!(
+            a3968.button_write(Button::LeftSinglePress, Some(7)),
+            Err(ModelError::InvalidButtonWrite)
+        );
+        assert_eq!(
+            a3968.button_write(Button::LeftDoublePress, Some(9)),
+            Err(ModelError::InvalidButtonWrite)
+        );
+    }
+
+    #[test]
+    fn writes_the_ambient_sound_mode_cycle_and_preserves_the_other_variant() {
+        let a3936 = state(ModelDriver::A3936);
+        let cycle = SoundModeCycle {
+            noise_canceling: false,
+            transparency: true,
+            normal: true,
+        };
+        let write = a3936
+            .ambient_sound_mode_cycle_write(cycle)
+            .expect("writable cycle");
+        assert_eq!(write.body, [0x06]);
+        assert_eq!(write.expected, AmbientSoundModeCycle::Shared(cycle));
+        let mut candidate = body(fixture(ModelDriver::A3936)).to_vec();
+        candidate[116] = 0x06;
+        let refreshed = ModelDriver::A3936
+            .decode_confirmed_state(&candidate)
+            .expect("confirmed layout");
+        assert!(refreshed.ambient_sound_mode_cycle_matches(write.expected));
+
+        let a3968 = state(ModelDriver::A3968);
+        let enabled = SoundModeCycle {
+            noise_canceling: true,
+            transparency: false,
+            normal: true,
+        };
+        let write = a3968
+            .ambient_sound_mode_cycle_write(enabled)
+            .expect("writable TWS cycle");
+        // The disconnected cycle keeps its reported `0b011` nibble.
+        assert_eq!(write.body, [0x35]);
+        assert_eq!(
+            write.expected,
+            AmbientSoundModeCycle::Tws {
+                enabled,
+                disconnected: SoundModeCycle {
+                    noise_canceling: true,
+                    transparency: true,
+                    normal: false,
+                },
+            }
+        );
+        let mut candidate = body(fixture(ModelDriver::A3968)).to_vec();
+        candidate[116] = 0x35;
+        let refreshed = ModelDriver::A3968
+            .decode_confirmed_state(&candidate)
+            .expect("confirmed layout");
+        assert!(refreshed.ambient_sound_mode_cycle_matches(write.expected));
+    }
+
+    #[test]
+    fn the_tws_dependent_writes_need_a_recognized_tws_status() {
+        // A state with an unrecognized TWS byte stays readable, but the
+        // TWS-dependent writes are refused instead of guessing a half.
+        let mut candidate = body(fixture(ModelDriver::A3968)).to_vec();
+        candidate[1] = 0x02;
+        let a3968 = ModelDriver::A3968
+            .decode_confirmed_state(&candidate)
+            .expect("confirmed layout");
+        assert_eq!(a3968.tws_status, None);
+        assert_eq!(
+            a3968.ambient_sound_mode_cycle_write(ALL_MODES),
+            Err(ModelError::InvalidAmbientSoundModeCycleWrite)
+        );
+        assert_eq!(
+            a3968.button_write(Button::LeftSinglePress, Some(6)),
+            Err(ModelError::InvalidButtonWrite)
+        );
+
+        // The shared cycle does not depend on the TWS status.
+        let mut candidate = body(fixture(ModelDriver::A3936)).to_vec();
+        candidate[0] = 0x02;
+        let a3936 = ModelDriver::A3936
+            .decode_confirmed_state(&candidate)
+            .expect("confirmed layout");
+        assert_eq!(a3936.tws_status, None);
+        a3936
+            .ambient_sound_mode_cycle_write(ALL_MODES)
+            .expect("the shared cycle does not depend on the TWS status");
+        assert_eq!(
+            a3936.button_write(Button::LeftDoublePress, Some(6)),
+            Err(ModelError::InvalidButtonWrite)
+        );
     }
 
     #[test]

@@ -87,6 +87,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         firmware_right: None,
         tws_status: None,
         ambient_sound_mode_cycle: None,
+        buttons: None,
     })
 }
 

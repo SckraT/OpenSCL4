@@ -21,6 +21,8 @@ pub const A3952_AMBIENT_SOUND_MODE_CYCLE: usize = 120;
 pub const A3952_AUTO_POWER_OFF: Range<usize> = 138..140;
 /// Body offset of the charging-case level.
 pub const A3952_CASE_BATTERY: usize = 130;
+/// Body offset of the six-button status block.
+pub const A3952_BUTTONS: usize = 104;
 
 pub const LAYOUT: DualLayout = DualLayout {
     state_length: STATE_LENGTH,
@@ -38,6 +40,8 @@ pub const LAYOUT: DualLayout = DualLayout {
     ambient_cycle: A3952_AMBIENT_SOUND_MODE_CYCLE,
     tws_cycle: false,
     auto_power_off: A3952_AUTO_POWER_OFF.start,
+    buttons: A3952_BUTTONS,
+    button_enabled_flags: true,
     gaming_mode: None,
     // The measured block carries one unexposed byte, which the write preserves.
     sound_mode_tail: None,

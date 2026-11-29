@@ -1,8 +1,8 @@
 use std::{collections::VecDeque, time::Duration};
 
 use openscl4_models::{
-    AutoPowerOff, DeviceState, EqualizerSetting, IDENTITY_COMMAND, ModelDriver, ModelError,
-    STATE_COMMAND, registry,
+    AmbientSoundModeCycle, AutoPowerOff, ButtonStatus, DeviceState, EqualizerSetting,
+    IDENTITY_COMMAND, ModelDriver, ModelError, STATE_COMMAND, registry,
 };
 use openscl4_protocol::{Direction, Frame};
 use openscl4_transport::TransportError;
@@ -211,6 +211,10 @@ struct ActiveWrite {
     may_have_written: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
+    /// The button status a read-back must report, resolved from the fresh state.
+    expected_button: Option<ButtonStatus>,
+    /// The cycle a read-back must report, resolved from the fresh state.
+    expected_cycle: Option<AmbientSoundModeCycle>,
 }
 
 impl ActiveWrite {
@@ -413,12 +417,21 @@ impl SessionMachine {
             if let Err(error) = command.command.validate(device.model) {
                 return Effect::Complete(command.id, Err(error.into()));
             }
+            if command.command.unavailable(device) {
+                return Effect::Complete(command.id, Err(CommandError::Unavailable));
+            }
             let (target, preset) = match command.command {
                 SessionCommand::SetSoundMode(setting) => (WriteTarget::SoundMode(setting), None),
                 SessionCommand::SetAmbientSoundMode(mode) => (WriteTarget::AmbientMode(mode), None),
                 SessionCommand::SetGamingMode(enabled) => (WriteTarget::GamingMode(enabled), None),
                 SessionCommand::SetAutoPowerOff(setting) => {
                     (WriteTarget::AutoPowerOff(setting), None)
+                }
+                SessionCommand::SetButtonAction { button, action } => {
+                    (WriteTarget::ButtonAction { button, action }, None)
+                }
+                SessionCommand::SetAmbientSoundModeCycle(cycle) => {
+                    (WriteTarget::AmbientSoundModeCycle(cycle), None)
                 }
                 SessionCommand::ApplyQuickPreset(preset) => match preset.first_field() {
                     Some((target, rest)) => (target, Some(rest)),
@@ -437,6 +450,8 @@ impl SessionMachine {
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
                 expected_auto_power_off: None,
+                expected_button: None,
+                expected_cycle: None,
             });
             return Effect::read(now, device.model.state_command());
         }
@@ -471,6 +486,8 @@ impl SessionMachine {
                     stage: WriteStage::ReadCurrent,
                     may_have_written: false,
                     expected_auto_power_off: None,
+                    expected_button: None,
+                    expected_cycle: None,
                 });
                 return Effect::read(now, device.model.state_command());
             }
@@ -627,6 +644,8 @@ impl SessionMachine {
                 self.active = Some(ActiveWrite {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
+                    expected_button: resolved.expected_button,
+                    expected_cycle: resolved.expected_cycle,
                     ..write
                 });
                 Effect::request(now, write.target.command(write.model), resolved.body)
@@ -680,7 +699,12 @@ impl SessionMachine {
             // Keep the confirmed state and the original deadline for a valid reply.
             return self.next_effect(now);
         };
-        if write.target.matches(state, write.expected_auto_power_off) {
+        if write.target.matches(
+            state,
+            write.expected_auto_power_off,
+            write.expected_button,
+            write.expected_cycle,
+        ) {
             return self.finish_write(now, write, state);
         }
 
@@ -699,7 +723,12 @@ impl SessionMachine {
     fn finish_write(&mut self, now: Duration, write: ActiveWrite, state: DeviceState) -> Effect {
         self.transition(ConnectionState::Ready(state));
 
-        if !write.target.matches(state, write.expected_auto_power_off) {
+        if !write.target.matches(
+            state,
+            write.expected_auto_power_off,
+            write.expected_button,
+            write.expected_cycle,
+        ) {
             self.active = None;
             return match write.id {
                 Some(id) => Effect::Complete(id, Err(write_failure(write, state))),
@@ -924,6 +953,17 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested,
             observed: state.auto_power_off,
         },
+        WriteTarget::ButtonAction { button, action } => CommandError::ButtonMismatch {
+            button,
+            requested: action,
+            observed: state.button_action(button),
+        },
+        WriteTarget::AmbientSoundModeCycle(requested) => {
+            CommandError::AmbientSoundModeCycleMismatch {
+                requested,
+                observed: state.ambient_sound_mode_cycle,
+            }
+        }
     }
 }
 
@@ -1134,6 +1174,8 @@ mod tests {
             },
             may_have_written: true,
             expected_auto_power_off: None,
+            expected_button: None,
+            expected_cycle: None,
         });
         machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
         let retry = machine.input(Duration::ZERO, inbound(model.state_command(), &original));
@@ -1428,6 +1470,8 @@ mod tests {
                 stage: WriteStage::Ack,
                 may_have_written: false,
                 expected_auto_power_off: None,
+                expected_button: None,
+                expected_cycle: None,
             });
             let effect = machine.input(
                 Duration::ZERO,

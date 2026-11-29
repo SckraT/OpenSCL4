@@ -9,9 +9,10 @@
 use std::ops::Range;
 
 use crate::{
-    AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle, AutoPowerOff, BatteryLevels, DeviceState,
-    EQUALIZER_BANDS, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError, SoundMode,
-    SoundModeControls, SoundModeCycle, TwsStatus, battery_percent,
+    AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle, AutoPowerOff, BatteryLevels, Button,
+    ButtonConfiguration, DeviceState, EQUALIZER_BANDS, EqualizerSetting, FirmwareVersion,
+    ModelDriver, ModelError, SoundMode, SoundModeControls, SoundModeCycle, TwsStatus,
+    battery_percent,
 };
 
 /// Serial offset shared by the dual-battery state layouts.
@@ -53,6 +54,10 @@ pub struct DualLayout {
     pub tws_cycle: bool,
     /// First byte of the auto power off pair.
     pub auto_power_off: usize,
+    /// First byte of the six-button status block.
+    pub buttons: usize,
+    /// Whether each button carries an enabled byte before its action byte.
+    pub button_enabled_flags: bool,
     /// Gaming-mode flag, for a model whose state carries one.
     pub gaming_mode: Option<usize>,
     /// Value the legacy writer fixes for the sound-mode block's last byte.
@@ -106,8 +111,9 @@ pub fn decode_state(
         firmware_right: FirmwareVersion::parse(
             &body[layout.firmware + FIRMWARE_LENGTH..][..FIRMWARE_LENGTH],
         )?,
-        tws_status: Some(tws_status(body, layout)),
+        tws_status: tws_status(body, layout),
         ambient_sound_mode_cycle: Some(ambient_sound_mode_cycle(body, layout)),
+        buttons: decode_buttons(body, layout),
     })
 }
 
@@ -193,12 +199,32 @@ fn gaming_mode(body: &[u8], layout: &DualLayout) -> Option<bool> {
     }
 }
 
-fn tws_status(body: &[u8], layout: &DualLayout) -> TwsStatus {
-    // The legacy parser defaults an unknown host value to the left earbud.
-    TwsStatus {
-        host_is_left: body[layout.tws_status] != 1,
-        connected: body[layout.tws_status + 1] == 1,
-    }
+fn tws_status(body: &[u8], layout: &DualLayout) -> Option<TwsStatus> {
+    // An unrecognized host or connected byte is reported as unknown instead of
+    // being defaulted, so a TWS-dependent write is not confirmed from it.
+    let host = *body.get(layout.tws_status)?;
+    let connected = *body.get(layout.tws_status + 1)?;
+    Some(TwsStatus {
+        host_is_left: match host {
+            0 => true,
+            1 => false,
+            _ => return None,
+        },
+        connected: match connected {
+            0 => false,
+            1 => true,
+            _ => return None,
+        },
+    })
+}
+
+/// Decodes the six-button TWS-aware block in [`Button::ALL`] order.
+fn decode_buttons(body: &[u8], layout: &DualLayout) -> Option<ButtonConfiguration> {
+    let width = if layout.button_enabled_flags { 2 } else { 1 };
+    let block = body.get(layout.buttons..layout.buttons + Button::ALL.len() * width)?;
+    let mut bytes = [0; 12];
+    bytes[..block.len()].copy_from_slice(block);
+    Some(ButtonConfiguration::new(bytes, layout.button_enabled_flags))
 }
 
 fn ambient_sound_mode_cycle(body: &[u8], layout: &DualLayout) -> AmbientSoundModeCycle {
@@ -234,6 +260,8 @@ mod tests {
         ambient_cycle: 1,
         tws_cycle: false,
         auto_power_off: 38,
+        buttons: 2,
+        button_enabled_flags: true,
         gaming_mode: None,
         sound_mode_tail: None,
     };

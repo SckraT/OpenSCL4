@@ -1,6 +1,8 @@
 use openscl4_models::{
-    AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, AutoPowerOffSetting,
-    Capabilities, EqualizerSetting, GAMING_MODE_COMMAND, ModelError, SOUND_MODE_COMMAND,
+    AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle, AutoPowerOff,
+    AutoPowerOffSetting, BUTTON_CONFIGURATION_COMMAND, Button, ButtonStatus, Capabilities,
+    EqualizerSetting, GAMING_MODE_COMMAND, ModelError, SOUND_MODE_COMMAND,
+    SOUND_MODE_CYCLE_COMMAND, SoundModeCycle,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -73,6 +75,27 @@ pub enum SessionCommand {
     SetGamingMode(bool),
     /// Set the auto power off value on a device that reports its extra fields.
     SetAutoPowerOff(AutoPowerOffSetting),
+    /// Change one button's action for the earbuds currently in use.
+    ///
+    /// The action id must be one the model's legacy registration offers:
+    /// A3952 accepts `{0, 1, 2, 3, 4, 5, 6}` for every press kind, while
+    /// A3936 and A3968 accept `{0, 1, 2, 3, 4, 5, 6}` on double and long
+    /// presses and `{0, 1, 2, 3, 6}` on single presses (A3936 also offers `9`
+    /// on double and long presses). `None` disables the button on a model whose
+    /// legacy action marks a disabled button with `0x0F`; a model with a
+    /// separate enabled byte is refused.
+    SetButtonAction {
+        /// The button whose action changes.
+        button: Button,
+        /// The action id to apply, or none to disable the button.
+        action: Option<u8>,
+    },
+    /// Set the ambient sound mode cycle for the currently reported TWS state.
+    ///
+    /// A model with one shared cycle replaces it. A model with separate TWS
+    /// cycles changes the variant of the currently reported TWS state and keeps
+    /// the other variant as the device reported it.
+    SetAmbientSoundModeCycle(SoundModeCycle),
     /// Apply the enabled fields of one quick preset, one write at a time.
     ApplyQuickPreset(QuickPresetValues),
 }
@@ -98,6 +121,16 @@ impl SessionCommand {
             Self::SetAutoPowerOff(_) if !capabilities.auto_power_off_write => {
                 Err(ModelError::InvalidAutoPowerOffWrite)
             }
+            Self::SetButtonAction { button, action }
+                if !capabilities.button_configuration_write
+                    || action
+                        .is_some_and(|action| !model.button_action_supported(button, action)) =>
+            {
+                Err(ModelError::InvalidButtonWrite)
+            }
+            Self::SetAmbientSoundModeCycle(_) if !capabilities.ambient_sound_mode_cycle_write => {
+                Err(ModelError::InvalidAmbientSoundModeCycleWrite)
+            }
             Self::ApplyQuickPreset(preset) if preset.mode_unsupported(capabilities) => {
                 Err(ModelError::InvalidSoundModeWrite)
             }
@@ -109,6 +142,33 @@ impl SessionCommand {
                 Err(ModelError::InvalidEqualizerWrite)
             }
             _ => Ok(()),
+        }
+    }
+
+    /// Whether the current device state makes this command unavailable.
+    ///
+    /// A command rejected here completes with [`CommandError::Unavailable`]
+    /// before any frame is sent, so the device setting is preserved. The same
+    /// model checks run again on the fresh state read before the write, so a
+    /// TWS state that changed after acceptance is refused as well.
+    pub(crate) fn unavailable(self, state: DeviceState) -> bool {
+        match self {
+            Self::SetButtonAction { button, action } => {
+                let Some(tws) = state.tws_status else {
+                    return true;
+                };
+                let Some(buttons) = state.buttons else {
+                    return true;
+                };
+                state.model.button_enabled_flags()
+                    && (action.is_none() || !buttons.status(button).is_enabled(tws))
+            }
+            Self::SetAmbientSoundModeCycle(_) => match state.ambient_sound_mode_cycle {
+                None => true,
+                Some(AmbientSoundModeCycle::Tws { .. }) => state.tws_status.is_none(),
+                Some(AmbientSoundModeCycle::Shared(_)) => false,
+            },
+            _ => false,
         }
     }
 
@@ -124,6 +184,10 @@ pub struct ResolvedWrite {
     pub body: Vec<u8>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The button status a read-back must report for a button write.
+    pub expected_button: Option<ButtonStatus>,
+    /// The cycle a read-back must report for an ambient sound mode cycle write.
+    pub expected_cycle: Option<AmbientSoundModeCycle>,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -138,6 +202,15 @@ pub enum WriteTarget {
     GamingMode(bool),
     /// An auto power off value change.
     AutoPowerOff(AutoPowerOffSetting),
+    /// One button's action change.
+    ButtonAction {
+        /// The button whose action changes.
+        button: Button,
+        /// The requested action id, or none to disable the button.
+        action: Option<u8>,
+    },
+    /// An ambient sound mode cycle change.
+    AmbientSoundModeCycle(SoundModeCycle),
     /// An equalizer curve change.
     Equalizer(EqualizerSetting),
 }
@@ -149,6 +222,8 @@ impl WriteTarget {
             Self::SoundMode(_) | Self::AmbientMode(_) => SOUND_MODE_COMMAND,
             Self::GamingMode(_) => GAMING_MODE_COMMAND,
             Self::AutoPowerOff(_) => AUTO_POWER_OFF_COMMAND,
+            Self::ButtonAction { .. } => BUTTON_CONFIGURATION_COMMAND,
+            Self::AmbientSoundModeCycle(_) => SOUND_MODE_CYCLE_COMMAND,
             Self::Equalizer(_) => model.equalizer_command(),
         }
     }
@@ -165,6 +240,8 @@ impl WriteTarget {
         let mut resolved = ResolvedWrite {
             body: Vec::new(),
             expected_auto_power_off: None,
+            expected_button: None,
+            expected_cycle: None,
         };
         resolved.body = match self {
             Self::SoundMode(setting) => state.sound_mode_write(setting)?.bytes().to_vec(),
@@ -188,6 +265,16 @@ impl WriteTarget {
                 resolved.expected_auto_power_off = Some(write.expected());
                 write.body().to_vec()
             }
+            Self::ButtonAction { button, action } => {
+                let write = state.button_write(button, action)?;
+                resolved.expected_button = Some(write.expected);
+                write.body.to_vec()
+            }
+            Self::AmbientSoundModeCycle(cycle) => {
+                let write = state.ambient_sound_mode_cycle_write(cycle)?;
+                resolved.expected_cycle = Some(write.expected);
+                write.body.to_vec()
+            }
             Self::Equalizer(setting) => state.model.equalizer_write_body(setting, raw_state)?,
         };
         Ok(resolved)
@@ -198,6 +285,8 @@ impl WriteTarget {
         self,
         state: DeviceState,
         expected_auto_power_off: Option<AutoPowerOff>,
+        expected_button: Option<ButtonStatus>,
+        expected_cycle: Option<AmbientSoundModeCycle>,
     ) -> bool {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
@@ -205,6 +294,10 @@ impl WriteTarget {
             Self::GamingMode(enabled) => state.gaming_mode == Some(enabled),
             Self::AutoPowerOff(_) => expected_auto_power_off
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
+            Self::ButtonAction { button, .. } => expected_button
+                .is_some_and(|expected| state.button_write_matches(button, expected) == Some(true)),
+            Self::AmbientSoundModeCycle(_) => expected_cycle
+                .is_some_and(|expected| state.ambient_sound_mode_cycle_matches(expected)),
             Self::Equalizer(setting) => state.equalizer == Some(setting),
         }
     }
@@ -298,6 +391,31 @@ pub enum CommandError {
         /// The value reported by the device, if it reported a recognized one.
         observed: Option<AutoPowerOff>,
     },
+    /// The read-back did not match the requested button action.
+    #[error(
+        "button action did not match the device read-back (button {button:?}, requested {requested:?}, observed {observed:?})"
+    )]
+    ButtonMismatch {
+        /// The button whose action was requested.
+        button: Button,
+        /// The requested action id, or none for a disable request.
+        requested: Option<u8>,
+        /// The action reported by the device, if it reported a recognized one.
+        observed: Option<u8>,
+    },
+    /// The read-back did not report the expected ambient sound mode cycle.
+    #[error(
+        "ambient sound mode cycle did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    AmbientSoundModeCycleMismatch {
+        /// The cycle requested by the command.
+        requested: SoundModeCycle,
+        /// The cycle reported by the device, if it reported a recognized one.
+        observed: Option<AmbientSoundModeCycle>,
+    },
+    /// The current device state makes the requested setting unavailable.
+    #[error("the requested setting is unavailable in the current device state")]
+    Unavailable,
     /// The read-back did not match the requested mode or position.
     #[error(
         "sound mode did not match the device read-back (requested {requested:?}, observed {observed:?})"
