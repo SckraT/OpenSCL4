@@ -508,6 +508,183 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn an_oversized_or_duplicate_alarm_list_is_not_published() {
+        let initial = state_body(POST_SLEEP_PAUSE);
+        let oversized: Vec<u8> = (0..=d1301::MAX_ALARMS as u8)
+            .flat_map(|id| Alarm::default_with_id(id).bytes())
+            .collect();
+        let duplicate: Vec<u8> = [0u8, 0]
+            .into_iter()
+            .flat_map(|id| Alarm::default_with_id(id).bytes())
+            .collect();
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(state_frame(&initial))),
+            (
+                Bytes::from_static(REQUEST_ALARMS),
+                Some(inbound(d1301::ALARMS_COMMAND, &oversized)),
+            ),
+            (
+                Bytes::from_static(REQUEST_ALARMS),
+                Some(inbound(d1301::ALARMS_COMMAND, &duplicate)),
+            ),
+            // A rejected list leaves the session able to serve the next read.
+            (
+                Bytes::from_static(REQUEST_ALARMS),
+                Some(Bytes::from_static(ALARMS_FILLED)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        for list in ["oversized", "duplicate"] {
+            assert_eq!(
+                wait(
+                    handle
+                        .dispatch(SessionCommand::ReadAlarms)
+                        .expect("queue the alarm read"),
+                )
+                .await,
+                Err(CommandError::Model(ModelError::InvalidAlarmList)),
+                "the {list} list must not be published"
+            );
+        }
+        let control = wait(
+            handle
+                .dispatch(SessionCommand::ReadAlarms)
+                .expect("queue the control read"),
+        )
+        .await
+        .expect("read the valid list after the rejected ones");
+        assert_eq!(control, CommandOutcome::Alarms(filled_alarms()));
+        handle.close().await.expect("close the virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn deleting_an_alarm_number_the_list_does_not_have_is_rejected_before_writing() {
+        let initial = state_body(POST_SLEEP_PAUSE);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(state_frame(&initial))),
+            (
+                Bytes::from_static(REQUEST_ALARMS),
+                Some(Bytes::from_static(ALARMS_FILLED)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::DeleteAlarm(2))
+                .expect("queue the missing alarm delete"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::AlarmUnavailable {
+                requested: openscl4_session::AlarmChange::Delete(2),
+                observed_len: 2,
+            }),
+            "the list numbers records by position, so id 2 is absent"
+        );
+        // Replay::close asserts that no delete frame was sent.
+        handle.close().await.expect("close the virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unrelated_state_frame_does_not_stop_a_targeted_read() {
+        // A state response can arrive before the targeted reply. It must not
+        // consume the wait for that reply: the timer report still completes the
+        // read, and a missing report would still time out.
+        let initial = state_body(POST_SLEEP_PAUSE);
+        let mut response = state_frame(&initial).to_vec();
+        response.extend_from_slice(AUTO_STOP_TIMER);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(state_frame(&initial))),
+            (
+                Bytes::from_static(REQUEST_AUTO_STOP_TIMER),
+                Some(Bytes::from(response)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ReadAutoStopTimer)
+                .expect("queue the timer read"),
+        )
+        .await
+        .expect("read the timer report after an unrelated state frame");
+        assert_eq!(
+            result,
+            CommandOutcome::AutoStopTimer(AutoStopTimer {
+                enabled: Some(false),
+                duration_minutes: 30,
+                unknown: 1,
+                time_left_seconds: 60,
+            })
+        );
+        handle.close().await.expect("close the virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unrelated_state_frames_keep_the_timer_read_ack_read_back_sequence_alive() {
+        // The timer write runs a targeted read, an acknowledged write and a
+        // confirming read. A state response arriving during any of the waits
+        // must leave the reply deadline of that wait in place.
+        let setting = AutoStopTimerSetting {
+            enabled: true,
+            duration_minutes: 45,
+        };
+        let initial = state_body(POST_SLEEP_PAUSE);
+        let mut read_current = state_frame(&initial).to_vec();
+        read_current.extend_from_slice(AUTO_STOP_TIMER);
+        let mut acknowledgement = state_frame(&initial).to_vec();
+        acknowledgement.extend_from_slice(&inbound(SLEEP_CONTROL_COMMAND, &[]));
+        let mut read_back = state_frame(&initial).to_vec();
+        read_back.extend_from_slice(AUTO_STOP_TIMER_ENABLED);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(state_frame(&initial))),
+            (
+                Bytes::from_static(REQUEST_AUTO_STOP_TIMER),
+                Some(Bytes::from(read_current)),
+            ),
+            (
+                Bytes::from_static(SET_AUTO_STOP_TIMER),
+                Some(Bytes::from(acknowledgement)),
+            ),
+            (
+                Bytes::from_static(REQUEST_AUTO_STOP_TIMER),
+                Some(Bytes::from(read_back)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetAutoStopTimer(setting))
+                .expect("queue the timer write"),
+        )
+        .await
+        .expect("write the timer despite the unrelated state frames");
+        assert_eq!(
+            result,
+            CommandOutcome::AutoStopTimer(AutoStopTimer {
+                enabled: Some(true),
+                duration_minutes: 45,
+                unknown: 1,
+                time_left_seconds: 60,
+            })
+        );
+        handle.close().await.expect("close the virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn writes_the_timer_with_its_own_15_85_body_and_confirms_by_15_03() {
         let setting = AutoStopTimerSetting {
             enabled: true,
@@ -734,6 +911,40 @@ mod tests {
             CommandOutcome::Alarms(vec![filled_alarms()[0]]),
             "the remaining record keeps its id"
         );
+        handle.close().await.expect("close the virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_invalid_alarm_list_stops_an_alarm_change_before_the_write() {
+        let mut overflowing = Vec::new();
+        for id in 0..=d1301::MAX_ALARMS as u8 {
+            overflowing.extend_from_slice(&Alarm::default_with_id(id).bytes());
+        }
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(state_frame(&state_body(POST_SLEEP_PAUSE))),
+            ),
+            (
+                Bytes::from_static(REQUEST_ALARMS),
+                Some(inbound(d1301::ALARMS_COMMAND, &overflowing)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetAlarm(updated_alarm()))
+                .expect("queue the alarm update"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::InvalidAlarmList))
+        );
+        // Replay::close asserts that no write frame was sent.
         handle.close().await.expect("close the virtual link");
     }
 

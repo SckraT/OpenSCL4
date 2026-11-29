@@ -451,16 +451,39 @@ impl Alarm {
     }
 }
 
+/// Checks the alarm-list limits the session relies on.
+///
+/// The legacy handler creates at most [`MAX_ALARMS`] records and addresses them
+/// by position, so a report is only usable when its ids are `0, 1, ...`.
+fn validate_alarm_list(alarms: &[Alarm]) -> Result<(), ModelError> {
+    if alarms.len() > MAX_ALARMS
+        || alarms
+            .iter()
+            .enumerate()
+            .any(|(index, alarm)| usize::from(alarm.id) != index)
+    {
+        return Err(ModelError::InvalidAlarmList);
+    }
+    Ok(())
+}
+
 /// Parses the `14 01` alarm list.
 ///
 /// Every record is eight bytes, so any other body length is rejected rather
-/// than silently truncated.
+/// than silently truncated. A list beyond the five-record limit or with ids
+/// that do not match an addressable slot is rejected as a whole: the session
+/// addresses records by position and cannot publish or rewrite such a list.
 pub fn decode_alarms(body: &[u8]) -> Result<Vec<Alarm>, ModelError> {
     let (records, remainder) = body.as_chunks::<ALARM_LENGTH>();
     if !remainder.is_empty() {
         return Err(ModelError::InvalidAlarmList);
     }
-    records.iter().map(|record| Alarm::decode(record)).collect()
+    let alarms: Vec<Alarm> = records
+        .iter()
+        .map(|record| Alarm::decode(record))
+        .collect::<Result<_, _>>()?;
+    validate_alarm_list(&alarms)?;
+    Ok(alarms)
 }
 
 /// Encodes the body that creates or replaces the given alarm.
@@ -487,6 +510,7 @@ pub fn post_sleep_audio_body(action: PostSleepAudio) -> [u8; SLEEP_CONTROL_LENGT
 /// A new alarm takes the next free id: the legacy handler only appends an alarm
 /// when every earlier slot exists, and stops at [`MAX_ALARMS`].
 pub fn alarms_after_set(alarms: &[Alarm], alarm: Alarm) -> Result<Vec<Alarm>, ModelError> {
+    validate_alarm_list(alarms)?;
     let index = usize::from(alarm.id);
     let mut updated = alarms.to_vec();
     if index < updated.len() {
@@ -505,6 +529,7 @@ pub fn alarms_after_set(alarms: &[Alarm], alarm: Alarm) -> Result<Vec<Alarm>, Mo
 /// take its place and numbers its state by position, so the remaining ids are
 /// renumbered.
 pub fn alarms_after_delete(alarms: &[Alarm], id: u8) -> Result<Vec<Alarm>, ModelError> {
+    validate_alarm_list(alarms)?;
     let index = usize::from(id);
     if index >= alarms.len() {
         return Err(ModelError::InvalidAlarmWrite);
@@ -512,7 +537,7 @@ pub fn alarms_after_delete(alarms: &[Alarm], id: u8) -> Result<Vec<Alarm>, Model
     let mut updated = alarms.to_vec();
     updated.remove(index);
     for (index, alarm) in updated.iter_mut().enumerate() {
-        alarm.id = u8::try_from(index).expect("the alarm list is bounded by MAX_ALARMS");
+        alarm.id = u8::try_from(index).map_err(|_| ModelError::InvalidAlarmList)?;
     }
     Ok(updated)
 }
@@ -992,6 +1017,56 @@ mod tests {
     fn rejects_an_alarm_list_that_is_not_whole_records() {
         assert_eq!(decode_alarms(&[0; 7]), Err(ModelError::InvalidAlarmList));
         assert_eq!(decode_alarms(&[0; 9]), Err(ModelError::InvalidAlarmList));
+    }
+
+    #[test]
+    fn rejects_an_alarm_list_that_exceeds_the_legacy_limit() {
+        // The legacy handler creates at most MAX_ALARMS records, and a longer
+        // list cannot be addressed by position or renumbered without overflow.
+        let body: Vec<u8> = (0..=MAX_ALARMS as u8)
+            .flat_map(|id| Alarm::default_with_id(id).bytes())
+            .collect();
+        assert_eq!(decode_alarms(&body), Err(ModelError::InvalidAlarmList));
+    }
+
+    #[test]
+    fn rejects_an_alarm_list_whose_ids_are_not_sequential() {
+        // A delete request carries the id, while the legacy list is addressed by
+        // position: duplicate or gapped ids would remove the wrong record.
+        for ids in [[0, 0], [1, 2], [0, 2]] {
+            let body: Vec<u8> = ids
+                .into_iter()
+                .flat_map(|id| Alarm::default_with_id(id).bytes())
+                .collect();
+            assert_eq!(
+                decode_alarms(&body),
+                Err(ModelError::InvalidAlarmList),
+                "ids {ids:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn write_helpers_reject_an_invalid_alarm_list_instead_of_panicking() {
+        // The session only passes a decoded list, but the helpers must not trust
+        // an id used as an index: renumbering 258 hand-built records used to
+        // overflow u8 and panic.
+        let oversized: Vec<Alarm> = (0..258u16)
+            .map(|id| Alarm::default_with_id(id as u8))
+            .collect();
+        assert_eq!(
+            alarms_after_delete(&oversized, 0),
+            Err(ModelError::InvalidAlarmList)
+        );
+        assert_eq!(
+            alarms_after_set(&oversized, Alarm::default_with_id(0)),
+            Err(ModelError::InvalidAlarmList)
+        );
+        let duplicate = vec![Alarm::default_with_id(0), Alarm::default_with_id(0)];
+        assert_eq!(
+            alarms_after_delete(&duplicate, 0),
+            Err(ModelError::InvalidAlarmList)
+        );
     }
 
     #[test]

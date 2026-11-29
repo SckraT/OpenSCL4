@@ -683,25 +683,30 @@ impl SessionMachine {
                 self.active_aux = Some(aux);
                 return self.next_effect(now);
             }
-            // The reply is being handled; its receive deadline no longer applies.
-            self.reply_deadline = None;
+            // Only the reply to the outstanding request ends its receive
+            // window. An unrelated frame leaves the deadline in place so the
+            // expected reply is still matched and a missing one still times out.
             return match aux.stage {
                 AuxStage::ReadCurrent if frame.command == aux.request.read_command() => {
+                    self.reply_deadline = None;
                     self.aux_read_current(now, aux, &frame.body)
                 }
                 AuxStage::Ack
                     if aux.request.write_command() == Some(frame.command)
                         && frame.body.is_empty() =>
                 {
+                    self.reply_deadline = None;
                     self.aux_read_back(now, aux, None, None)
                 }
                 AuxStage::ReadBack {
                     deadline: Some(deadline),
                     ..
                 } if frame.command == aux.request.read_command() => {
+                    self.reply_deadline = None;
                     self.aux_observe(now, deadline, aux, &frame.body)
                 }
                 _ => {
+                    // Keep waiting for the expected reply under the same deadline.
                     self.active_aux = Some(aux);
                     self.next_effect(now)
                 }

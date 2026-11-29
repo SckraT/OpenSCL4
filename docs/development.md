@@ -68,7 +68,9 @@ state response.
 The modular session also reads the auto-stop timer (`15 03`) and the alarm list
 (`14 01`) as separate typed operations, writes the timer with the timer body of
 `15 85`, and rewrites alarms with `14 81`/`14 82`, confirming each write with a
-fresh targeted read. See
+fresh targeted read. An alarm list beyond the five-record limit or with ids that
+are not sequential is rejected with a typed error instead of being published or
+rewritten. See
 [`d1301_sleep.rs`](../core/crates/session/tests/d1301_sleep.rs).
 
 ```sh
