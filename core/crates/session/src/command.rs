@@ -81,7 +81,16 @@ pub enum SessionCommand {
 }
 
 impl SessionCommand {
-    pub(crate) fn validate(self, model: ModelDriver) -> Result<(), ModelError> {
+    /// Whether the command can be accepted against the current confirmed state.
+    ///
+    /// Capabilities select the operations a model implements. A confirmed state
+    /// additionally decides whether the requested fields are available now: an
+    /// equalizer write needs a reported curve on every written channel, and the
+    /// TWS-dependent legacy equalizer is unavailable while an earbud is
+    /// disconnected. All requested preset fields are checked before the first
+    /// field is written, so an unavailable field cannot leave a partial preset.
+    pub(crate) fn validate(self, state: DeviceState) -> Result<(), ModelError> {
+        let model = state.model;
         let capabilities = model.capabilities();
         match self {
             Self::SetSoundMode(_) if !capabilities.positioned_sound_mode_write => {
@@ -108,9 +117,9 @@ impl SessionCommand {
                 Err(ModelError::InvalidSoundModeWrite)
             }
             Self::ApplyQuickPreset(preset)
-                if preset
-                    .equalizer
-                    .is_some_and(|setting| !model.equalizer_is_writable(setting)) =>
+                if preset.equalizer.is_some_and(|setting| {
+                    !model.equalizer_is_writable(setting) || !state.equalizer_write_available()
+                }) =>
             {
                 Err(ModelError::InvalidEqualizerWrite)
             }
@@ -212,6 +221,9 @@ impl WriteTarget {
     }
 
     /// Whether the confirmed state already carries this write's requested value.
+    ///
+    /// A stereo equalizer write needs the requested curve on both channels; a
+    /// single confirmed channel does not confirm the write.
     pub(crate) fn matches(
         self,
         state: DeviceState,
@@ -224,7 +236,7 @@ impl WriteTarget {
             Self::AutoPowerOff(_) => expected_auto_power_off
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
             Self::WearingDetection(enabled) => state.wearing_detection == Some(enabled),
-            Self::Equalizer(setting) => state.equalizer == Some(setting),
+            Self::Equalizer(setting) => state.equalizer_matches(setting),
         }
     }
 }
@@ -254,6 +266,9 @@ pub enum DispatchError {
     /// The connected model does not support equalizer writes.
     #[error("the connected model does not support equalizer writes")]
     UnsupportedEqualizer,
+    /// The current device state cannot confirm an equalizer write.
+    #[error("the equalizer is unavailable in the current device state")]
+    EqualizerUnavailable,
     /// A gain in the live-equalizer curve is outside the writable range.
     #[error("equalizer gain is outside the writable range")]
     InvalidEqualizer,
@@ -283,13 +298,25 @@ pub enum PresetFieldMismatch {
     Equalizer {
         /// The curve requested by the preset field.
         requested: EqualizerSetting,
-        /// The curve reported by the device, if it reported one.
+        /// The curve reported for the first channel, if it reported one.
         observed: Option<EqualizerSetting>,
+    },
+    /// The equalizer field of a model that confirms both stereo channels.
+    #[error(
+        "equalizer (requested {requested:?}, observed left {observed_left:?}, observed right {observed_right:?})"
+    )]
+    StereoEqualizer {
+        /// The curve requested by the preset field.
+        requested: EqualizerSetting,
+        /// The curve reported for the first channel.
+        observed_left: Option<EqualizerSetting>,
+        /// The curve reported for the second channel.
+        observed_right: Option<EqualizerSetting>,
     },
 }
 
 /// Failure of an accepted command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CommandError {
     /// The device reported a different gaming-mode flag at the confirmation deadline.
     #[error(
@@ -353,8 +380,9 @@ pub enum CommandError {
     PresetMismatch {
         /// The field that did not confirm, with the requested and observed values.
         field: PresetFieldMismatch,
-        /// The snapshot with every field confirmed before the failure.
-        confirmed: DeviceState,
+        /// The snapshot with every field confirmed before the failure. It is
+        /// boxed because the snapshot is larger than the other failure payloads.
+        confirmed: Box<DeviceState>,
     },
     /// A preset stopped after confirming at least one field.
     #[error("quick preset interrupted: {error}")]

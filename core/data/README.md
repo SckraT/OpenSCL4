@@ -176,6 +176,12 @@ frame checksums were computed with the protocol encoder. The frame SHA-256 value
 are `3fc4763b27cd5b566feb6832a4aea363ea8b826cad3ce1c442756ced11262fc1` and
 `2dfd0d8f00495c36f5712ad92da103afb00a5dd8b0409b05de92306130f24e16`.
 
+The independent session replay
+[a3027_family_replay.rs](../../core/crates/session/tests/a3027_family_replay.rs)
+patches these documented body offsets to build the fixed states before and after
+each write; it asserts the outgoing frames as fixed legacy bodies instead of
+letting a mutable virtual responder confirm its own writes.
+
 The pair's state shares the A3028 body through offset 59 and then carries the
 wearing-detection flag instead of the A3028 extra-fields block. The legacy flag
 pipeline writes it with `01 81` and a one-byte body, does not wait for a
@@ -212,6 +218,12 @@ The legacy equalizer setting is unavailable while the earbuds report TWS
 disconnected; the virtual device exposes that variant for the session test. The
 two-channel `02 81` write applies the same curve to both channels
 [equalizer builder](../../lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs).
+The confirmation therefore keeps both channel blocks: an answer that changed only
+the first channel is a typed mismatch. The independent session replay
+[a3031_replay.rs](../../core/crates/session/tests/a3031_replay.rs) patches the
+preset and channel offsets documented above to build the fixed states before and
+after each write and asserts the outgoing `01 05`, `01 01`, `06 81`, `02 81` and
+`01 86` frames.
 
 ## A3949 pilot state
 

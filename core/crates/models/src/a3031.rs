@@ -1,6 +1,6 @@
 use crate::{
-    AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting, ModelDriver, ModelError, SoundMode,
-    SoundModeControls, battery_percent,
+    AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting,
+    ModelDriver, ModelError, SoundMode, SoundModeControls, battery_percent,
 };
 
 /// Body length of the measured A3031 state.
@@ -58,8 +58,19 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         custom.min(10)
     };
     // The legacy equalizer setting is unavailable while TWS is disconnected.
+    // The stereo write sets the same curve on both channels, so a read-back
+    // keeps both channel curves separately.
     let tws_connected = body[A3031_TWS_CONNECTED] == 1;
-    let equalizer = tws_connected.then(|| equalizer_setting(body)).flatten();
+    let (equalizer_left, equalizer_right) = if tws_connected {
+        (
+            equalizer_channel(body, A3031_EQUALIZER_CHANNEL_1),
+            equalizer_channel(body, A3031_EQUALIZER_CHANNEL_2),
+        )
+    } else {
+        (None, None)
+    };
+    // The public snapshot keeps the first confirmed channel.
+    let equalizer = equalizer_left.or(equalizer_right);
     Ok(DeviceState {
         model: ModelDriver::A3031,
         battery: BatteryLevels {
@@ -75,11 +86,10 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             custom,
         ])),
         equalizer,
+        equalizer_left,
+        equalizer_right,
         gaming_mode: None,
-        auto_power_off: Some(AutoPowerOff {
-            enabled: body[A3031_AUTO_POWER_OFF.start] == 1,
-            duration: body[A3031_AUTO_POWER_OFF.start + 1],
-        }),
+        auto_power_off: auto_power_off(body),
         wearing_detection: None,
         tws_connected: Some(tws_connected),
         firmware_device: None,
@@ -88,13 +98,12 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     })
 }
 
-/// Reads the curve of the first channel. A band block that starts with the
-/// absent marker reports no curve. The shared curve keeps the fixed invisible
-/// bands at zero, as the legacy TWS preset settings do.
-fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
+/// Reads the curve of one channel. A band block that starts with the absent
+/// marker reports no curve. The shared curve keeps the fixed invisible bands at
+/// zero, as the legacy TWS preset settings do.
+fn equalizer_channel(body: &[u8], bands: std::ops::Range<usize>) -> Option<EqualizerSetting> {
     let preset_id: [u8; 2] = body.get(A3031_EQUALIZER_PRESET)?.try_into().ok()?;
-    let bands: [u8; EQUALIZER_BANDS_PER_CHANNEL] =
-        body.get(A3031_EQUALIZER_CHANNEL_1)?.try_into().ok()?;
+    let bands: [u8; EQUALIZER_BANDS_PER_CHANNEL] = body.get(bands)?.try_into().ok()?;
     if bands[0] == u8::MAX {
         return None;
     }
@@ -108,11 +117,29 @@ fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
     })
 }
 
+/// Reads auto power off only when the flag and the duration index are
+/// recognized. A value outside the model's duration table is not a confirmed
+/// setting and must not be repeated in a write.
+fn auto_power_off(body: &[u8]) -> Option<AutoPowerOff> {
+    let enabled = match body[A3031_AUTO_POWER_OFF.start] {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    let duration = body[A3031_AUTO_POWER_OFF.start + 1];
+    if duration >= AUTO_POWER_OFF_DURATION_COUNT {
+        return None;
+    }
+    Some(AutoPowerOff { enabled, duration })
+}
+
 /// Builds the two-channel eight-band equalizer write.
 ///
 /// The legacy TWS equalizer applies the same curve to both channels, and the
 /// session exposes only the first one. The write is unavailable while TWS is
-/// disconnected, matching the legacy setting handler.
+/// disconnected, matching the legacy setting handler, and a stereo write is
+/// refused before transmission when either channel curve is absent: a read-back
+/// could not confirm both channels.
 pub fn equalizer_write_body(
     setting: EqualizerSetting,
     state: &[u8],
@@ -120,7 +147,10 @@ pub fn equalizer_write_body(
     if !has_confirmed_layout(state) {
         return Err(ModelError::IncompleteState);
     }
-    if state[A3031_TWS_CONNECTED] != 1 {
+    if state[A3031_TWS_CONNECTED] != 1
+        || state[A3031_EQUALIZER_CHANNEL_1.start] == u8::MAX
+        || state[A3031_EQUALIZER_CHANNEL_2.start] == u8::MAX
+    {
         return Err(ModelError::InvalidEqualizerWrite);
     }
     if !setting.is_writable()

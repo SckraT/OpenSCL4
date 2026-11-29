@@ -132,6 +132,15 @@ impl ModelDriver {
         }
     }
 
+    /// Whether the model writes and confirms two equalizer channels.
+    ///
+    /// A mono model writes one eight-band block. A stereo model writes the same
+    /// curve to both channels, so a read-back must report both to confirm the
+    /// write.
+    pub const fn equalizer_is_stereo(self) -> bool {
+        matches!(self, Self::A3031)
+    }
+
     /// Whether the shared curve fits this model's wire and write format.
     pub fn equalizer_is_writable(self, setting: EqualizerSetting) -> bool {
         self.capabilities().equalizer_write
@@ -209,6 +218,8 @@ impl ModelDriver {
             })),
             firmware_device: None,
             equalizer: None,
+            equalizer_left: None,
+            equalizer_right: None,
             gaming_mode: None,
             auto_power_off: None,
             wearing_detection: None,
@@ -282,7 +293,15 @@ pub struct DeviceState {
     pub sound_mode: Option<SoundMode>,
     sound_mode_controls: Option<SoundModeControls>,
     /// The reported equalizer curve, if the model's state response carries one.
+    ///
+    /// A stereo model exposes its first confirmed channel here; the write
+    /// confirmation compares [`Self::equalizer_left`] and
+    /// [`Self::equalizer_right`] instead of this public snapshot.
     pub equalizer: Option<EqualizerSetting>,
+    /// The curve reported for the first equalizer channel, if any.
+    pub equalizer_left: Option<EqualizerSetting>,
+    /// The curve reported for the second equalizer channel of a stereo model.
+    pub equalizer_right: Option<EqualizerSetting>,
     /// Whether gaming mode is on, when the device reports a recognized flag.
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
@@ -348,6 +367,34 @@ impl DeviceState {
         Ok([u8::from(enabled)])
     }
 
+    /// Whether an equalizer write can be confirmed from this snapshot.
+    ///
+    /// The legacy stereo setting is unavailable while TWS reports a disconnected
+    /// earbud, and a stereo write cannot be confirmed when either channel curve
+    /// is absent. A mono model only needs its single reported curve.
+    pub fn equalizer_write_available(self) -> bool {
+        if !self.model.capabilities().equalizer_write || self.tws_connected == Some(false) {
+            return false;
+        }
+        if self.model.equalizer_is_stereo() {
+            self.equalizer_left.is_some() && self.equalizer_right.is_some()
+        } else {
+            self.equalizer.is_some()
+        }
+    }
+
+    /// Whether a read-back reports the requested curve on every written channel.
+    ///
+    /// A stereo model must report the requested curve for both channels; a
+    /// single confirmed channel is not enough to confirm the write.
+    pub fn equalizer_matches(self, setting: EqualizerSetting) -> bool {
+        if self.model.equalizer_is_stereo() {
+            self.equalizer_left == Some(setting) && self.equalizer_right == Some(setting)
+        } else {
+            self.equalizer == Some(setting)
+        }
+    }
+
     /// Builds a gaming-mode write for a device that reports the measured flag.
     pub fn gaming_mode_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
         if !self.model.capabilities().gaming_mode_write || self.gaming_mode.is_none() {
@@ -360,8 +407,9 @@ impl DeviceState {
     /// the documented extra fields of a supporting model.
     ///
     /// Disabling keeps the device's previous duration index, matching the
-    /// legacy setting handler. The returned expected value is what a fresh
-    /// read-back must report.
+    /// legacy setting handler, but only when that index is inside the model's
+    /// duration table; an unconfirmed index is not sent back to the device. The
+    /// returned expected value is what a fresh read-back must report.
     pub fn auto_power_off_write(
         self,
         setting: AutoPowerOffSetting,
@@ -383,13 +431,18 @@ impl DeviceState {
                 )
             }
             AutoPowerOffSetting::Enabled(_) => return Err(ModelError::InvalidAutoPowerOffWrite),
-            AutoPowerOffSetting::Disabled => (
-                [0, current.duration],
-                AutoPowerOff {
-                    enabled: false,
-                    duration: current.duration,
-                },
-            ),
+            AutoPowerOffSetting::Disabled
+                if current.duration < a3028::AUTO_POWER_OFF_DURATION_COUNT =>
+            {
+                (
+                    [0, current.duration],
+                    AutoPowerOff {
+                        enabled: false,
+                        duration: current.duration,
+                    },
+                )
+            }
+            AutoPowerOffSetting::Disabled => return Err(ModelError::InvalidAutoPowerOffWrite),
         };
         Ok(AutoPowerOffWrite { body, expected })
     }
@@ -868,6 +921,40 @@ mod tests {
             ModelDriver::A3954
                 .decode_confirmed_state(&contradictory)
                 .is_some()
+        );
+    }
+
+    #[test]
+    fn disabling_auto_power_off_does_not_repeat_an_unknown_index() {
+        let state = DeviceState {
+            model: ModelDriver::A3031,
+            battery: BatteryLevels {
+                device: None,
+                left: None,
+                right: None,
+                case: None,
+            },
+            sound_mode: None,
+            sound_mode_controls: None,
+            equalizer: None,
+            equalizer_left: None,
+            equalizer_right: None,
+            gaming_mode: None,
+            // Only a state built outside the confirmed decoder could carry this
+            // value; the disable path must still refuse to send it.
+            auto_power_off: Some(AutoPowerOff {
+                enabled: true,
+                duration: a3028::AUTO_POWER_OFF_DURATION_COUNT,
+            }),
+            wearing_detection: None,
+            tws_connected: None,
+            firmware_device: None,
+            firmware_left: None,
+            firmware_right: None,
+        };
+        assert_eq!(
+            state.auto_power_off_write(AutoPowerOffSetting::Disabled),
+            Err(ModelError::InvalidAutoPowerOffWrite)
         );
     }
 }

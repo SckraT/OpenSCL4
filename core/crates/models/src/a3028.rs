@@ -65,6 +65,9 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
     } else {
         custom.min(10)
     };
+    // The family writes one eight-band block, so the shared snapshot is the
+    // only confirmed channel.
+    let equalizer = equalizer_setting(body);
     Ok(DeviceState {
         model,
         battery: BatteryLevels {
@@ -79,7 +82,9 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             transparency,
             custom,
         ])),
-        equalizer: equalizer_setting(body),
+        equalizer,
+        equalizer_left: equalizer,
+        equalizer_right: None,
         auto_power_off: auto_power_off(body),
         gaming_mode: None,
         wearing_detection: None,

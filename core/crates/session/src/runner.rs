@@ -181,7 +181,8 @@ impl SessionHandle {
     /// Rapid values coalesce into one pending curve. The latest position is
     /// scheduled after the write interval and any earlier accepted presets.
     /// A live value has no completion handle; the confirmed state is its outcome.
-    /// Model support and gain bounds are checked before publication.
+    /// Model support, gain bounds and the availability of the reported channels
+    /// are checked before publication.
     pub fn set_eq_live(&self, setting: EqualizerSetting) -> Result<(), DispatchError> {
         let last_command = self.last_command.lock().expect("session submission order");
         let (generation, device) = self.ready_device()?;
@@ -190,6 +191,9 @@ impl SessionHandle {
         }
         if !device.model.equalizer_is_writable(setting) {
             return Err(DispatchError::InvalidEqualizer);
+        }
+        if !device.equalizer_write_available() {
+            return Err(DispatchError::EqualizerUnavailable);
         }
         self.live_eq.send_replace(Some(LiveEq {
             generation,
@@ -509,8 +513,8 @@ impl SessionRunner {
         interrupted_preset: Option<(CommandId, CommandError)>,
     ) {
         for (id, reply) in std::mem::take(&mut self.replies) {
-            let error = match interrupted_preset {
-                Some((preset_id, error)) if id == preset_id => error,
+            let error = match &interrupted_preset {
+                Some((preset_id, error)) if id == *preset_id => error.clone(),
                 _ => CommandError::Disconnected,
             };
             Self::complete(&self.events, id, reply, Err(error));
@@ -536,7 +540,7 @@ impl SessionRunner {
             _slot: slot,
         } = reply;
         drop(slot);
-        let _ = sender.send(result);
+        let _ = sender.send(result.clone());
         let _ = events.send(SessionEvent::CommandCompleted { id, result });
     }
 

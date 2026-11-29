@@ -43,6 +43,12 @@ mod tests {
             assert_eq!(state.battery.device, Some(100));
             assert_eq!(state.sound_mode, Some(SoundMode::Normal));
             assert_eq!(state.equalizer, Some(REFERENCE_CURVE));
+            assert_eq!(state.equalizer_left, Some(REFERENCE_CURVE));
+            assert_eq!(
+                state.equalizer_right, None,
+                "the pair writes a single eight-band block"
+            );
+            assert!(state.equalizer_write_available());
             assert_eq!(state.wearing_detection, Some(true));
             assert_eq!(state.auto_power_off, None);
             assert_eq!(state.tws_connected, None);

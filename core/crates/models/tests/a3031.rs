@@ -210,6 +210,75 @@ mod tests {
     }
 
     #[test]
+    fn keeps_both_equalizer_channels_of_the_stereo_state() {
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(body(STATE_FRAME))
+            .expect("confirmed state");
+        assert_eq!(state.equalizer_left, Some(REFERENCE_CURVE));
+        assert_eq!(state.equalizer_right, Some(REFERENCE_CURVE));
+        assert_eq!(state.equalizer, Some(REFERENCE_CURVE));
+        assert!(state.equalizer_write_available());
+        assert!(state.equalizer_matches(REFERENCE_CURVE));
+    }
+
+    #[test]
+    fn refuses_a_stereo_write_until_both_channels_are_reported() {
+        for (missing, expected_left, expected_right) in [
+            (A3031_EQUALIZER_CHANNEL_2.start, Some(REFERENCE_CURVE), None),
+            (A3031_EQUALIZER_CHANNEL_1.start, None, Some(REFERENCE_CURVE)),
+        ] {
+            let mut bytes = body(STATE_FRAME).to_vec();
+            // The first byte of an absent channel block is the legacy marker.
+            bytes[missing] = u8::MAX;
+            let state = ModelDriver::A3031
+                .decode_confirmed_state(&bytes)
+                .expect("the rest of the state stays readable");
+            assert_eq!(state.equalizer_left, expected_left);
+            assert_eq!(state.equalizer_right, expected_right);
+            assert_eq!(state.equalizer, expected_left.or(expected_right));
+            assert!(
+                !state.equalizer_write_available(),
+                "a stereo write needs both reported channels"
+            );
+            assert!(!state.equalizer_matches(REFERENCE_CURVE));
+            assert_eq!(
+                ModelDriver::A3031.equalizer_write_body(REFERENCE_CURVE, &bytes),
+                Err(ModelError::InvalidEqualizerWrite)
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_an_auto_power_off_index_outside_the_duration_table() {
+        // The legacy half-hour table of this model has four entries; a larger
+        // index is not a confirmed setting and must not be repeated in a write.
+        for duration in [4, 9, u8::MAX] {
+            let mut bytes = body(STATE_FRAME).to_vec();
+            bytes[A3031_AUTO_POWER_OFF.end - 1] = duration;
+            let state = ModelDriver::A3031
+                .decode_confirmed_state(&bytes)
+                .expect("the rest of the state stays readable");
+            assert_eq!(
+                state.auto_power_off, None,
+                "duration index {duration} was reported as confirmed"
+            );
+            assert_eq!(
+                state.auto_power_off_write(AutoPowerOffSetting::Disabled),
+                Err(ModelError::InvalidAutoPowerOffWrite),
+                "an unconfirmed index must not be sent in a disable write"
+            );
+        }
+
+        // An unrecognized flag is not a confirmed disabled value either.
+        let mut bytes = body(STATE_FRAME).to_vec();
+        bytes[A3031_AUTO_POWER_OFF.start] = 2;
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(&bytes)
+            .expect("the rest of the state stays readable");
+        assert_eq!(state.auto_power_off, None);
+    }
+
+    #[test]
     fn layout_offsets_match_the_legacy_state_packet() {
         assert_eq!(A3031_TWS_CONNECTED, 1);
         assert_eq!(A3031_SOUND_MODE_FIELDS, 36..40);

@@ -54,6 +54,9 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
     } else {
         custom.min(10)
     };
+    // The legacy pair writes one eight-band block, so the shared snapshot is
+    // the only confirmed channel.
+    let equalizer = a3028::equalizer_setting(body);
     Ok(DeviceState {
         model,
         battery: BatteryLevels {
@@ -68,7 +71,9 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             transparency,
             custom,
         ])),
-        equalizer: a3028::equalizer_setting(body),
+        equalizer,
+        equalizer_left: equalizer,
+        equalizer_right: None,
         gaming_mode: None,
         auto_power_off: None,
         wearing_detection: Some(body[A3027_WEARING_DETECTION] == 1),

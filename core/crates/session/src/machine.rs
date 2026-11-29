@@ -352,7 +352,7 @@ impl SessionMachine {
             Input::Command(command) => {
                 if command.command.replaces_pending_equalizer()
                     && let ConnectionState::Ready(device) = self.view.connection
-                    && command.command.validate(device.model).is_ok()
+                    && command.command.validate(device).is_ok()
                     && now < command.expires_at()
                 {
                     self.last_eq_preset = command.id;
@@ -372,6 +372,7 @@ impl SessionMachine {
             } => {
                 if after_command >= self.last_eq_preset
                     && let ConnectionState::Ready(device) = self.view.connection
+                    && device.equalizer_write_available()
                     && device.model.equalizer_is_writable(setting)
                 {
                     // Rapid values coalesce: the latest curve keeps the interval
@@ -425,7 +426,7 @@ impl SessionMachine {
             && let ConnectionState::Ready(device) = self.view.connection
             && let Some(command) = self.queue.pop_front()
         {
-            if let Err(error) = command.command.validate(device.model) {
+            if let Err(error) = command.command.validate(device) {
                 return Effect::Complete(command.id, Err(error.into()));
             }
             let (target, preset) = match command.command {
@@ -652,6 +653,13 @@ impl SessionMachine {
             self.reply_deadline = None;
         } else {
             self.transition(ConnectionState::Ready(state));
+        }
+
+        // A TWS-dependent equalizer can become unavailable between the preset
+        // acceptance and this field's fresh read. Refuse before transmission;
+        // a preset that already confirmed earlier fields keeps their snapshot.
+        if matches!(write.target, WriteTarget::Equalizer(_)) && !state.equalizer_write_available() {
+            return self.reject_write(now, write, ModelError::InvalidEqualizerWrite);
         }
 
         match write.target.write_body(state, body) {
@@ -918,7 +926,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         requested,
                         observed,
                     },
-                    confirmed: state,
+                    confirmed: Box::new(state),
                 }
             } else {
                 CommandError::ModeMismatch {
@@ -937,7 +945,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         requested,
                         observed,
                     },
-                    confirmed: state,
+                    confirmed: Box::new(state),
                 }
             } else {
                 CommandError::AmbientModeMismatch {
@@ -946,13 +954,24 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 }
             }
         }
-        WriteTarget::Equalizer(requested) => CommandError::PresetMismatch {
-            field: PresetFieldMismatch::Equalizer {
-                requested,
-                observed: state.equalizer,
-            },
-            confirmed: state,
-        },
+        WriteTarget::Equalizer(requested) => {
+            let field = if state.model.equalizer_is_stereo() {
+                PresetFieldMismatch::StereoEqualizer {
+                    requested,
+                    observed_left: state.equalizer_left,
+                    observed_right: state.equalizer_right,
+                }
+            } else {
+                PresetFieldMismatch::Equalizer {
+                    requested,
+                    observed: state.equalizer,
+                }
+            };
+            CommandError::PresetMismatch {
+                field,
+                confirmed: Box::new(state),
+            }
+        }
         WriteTarget::GamingMode(requested) => CommandError::GamingModeMismatch {
             requested,
             observed: state.gaming_mode,

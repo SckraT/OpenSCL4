@@ -38,7 +38,7 @@ For changes to session writes, cover the affected cases at the public `SessionHa
 - Check the gain bounds, typed rejections for invalid curves and unsupported live EQ, and unchanged device settings after an invalid mixed preset. Confirm that changing ambient mode on the virtual A3062 preserves its applied EQ curve.
 - Verify the outbound bytes and confirm the result from an independent measured reply. The A3062 test replays captured EQ state before the custom write, after it and after restoration. [A3062 capture](../../../core/data/README.md#a3062-equalizer-write-and-read-back)
 
-Done when the relevant package and scenario tests pass. The session suites `live_eq_presets` and `a3062_equalizer_capture` run in the command above.
+Done when the relevant package and scenario tests pass. The session suites `live_eq_presets`, `a3062_equalizer_capture`, `a3027_family_replay` and `a3031_replay` run in the command above.
 
 For changes to model discovery or session write admission, use the same package command and exercise the affected paths.
 
