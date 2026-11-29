@@ -4,7 +4,7 @@
 mod tests {
     use openscl4_models::{
         AutoPowerOff, AutoPowerOffSetting, EqualizerSetting, ModelDriver, ModelError, SoundMode,
-        registry,
+        StereoEqualizer, registry,
     };
 
     /// The A3931 faker state body from `core/data/a3931-a3935-state-reference.json`.
@@ -108,6 +108,20 @@ mod tests {
                     preset_id: 0,
                     volume_adjustments: [0; 10],
                 })
+            );
+            assert_eq!(state.equalizer_left, state.equalizer);
+            assert_eq!(state.equalizer_right, state.equalizer);
+            assert_eq!(state.tws_connected, Some(true));
+            assert!(state.equalizer_write_available());
+            assert_eq!(
+                ModelDriver::A3931.equalizer_expected_state(EqualizerSetting {
+                    preset_id: 0,
+                    volume_adjustments: [0; 10],
+                }),
+                StereoEqualizer {
+                    left: state.equalizer,
+                    right: state.equalizer,
+                }
             );
             assert_eq!(
                 state.auto_power_off,

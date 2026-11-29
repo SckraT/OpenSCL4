@@ -177,6 +177,29 @@ impl ModelDriver {
                 .all(|gain| *gain == 0)
     }
 
+    /// The curve a fresh read-back must report on each equalizer channel.
+    ///
+    /// The A3931 and A3933 families write the requested curve to both channels,
+    /// and their state reports both channels separately, so both are expected.
+    /// The A3028 and A3062 families expose and write one channel; the models
+    /// without an equalizer write expect none.
+    pub fn equalizer_expected_state(self, setting: EqualizerSetting) -> StereoEqualizer {
+        match self {
+            Self::A3931 | Self::A3935 | Self::A3933 | Self::A3939 => StereoEqualizer {
+                left: Some(setting),
+                right: Some(setting),
+            },
+            Self::A3028 | Self::A3029 | Self::A3062 => StereoEqualizer {
+                left: Some(setting),
+                right: None,
+            },
+            Self::A3949 | Self::A3954 => StereoEqualizer {
+                left: None,
+                right: None,
+            },
+        }
+    }
+
     /// Decodes the state response for the selected model.
     pub fn decode_state(self, body: &[u8]) -> Result<DeviceState, ModelError> {
         match self {
@@ -244,6 +267,9 @@ impl ModelDriver {
             })),
             firmware_device: None,
             equalizer: None,
+            equalizer_left: None,
+            equalizer_right: None,
+            tws_connected: None,
             gaming_mode: None,
             auto_power_off: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
@@ -312,7 +338,25 @@ pub struct DeviceState {
     pub sound_mode: Option<SoundMode>,
     sound_mode_controls: Option<SoundModeControls>,
     /// The reported equalizer curve, if the model's state response carries one.
+    ///
+    /// This is the first confirmed channel, kept as the single public curve for
+    /// clients. A write is confirmed against [`DeviceState::equalizer_left`] and
+    /// [`DeviceState::equalizer_right`].
     pub equalizer: Option<EqualizerSetting>,
+    /// The curve of the first equalizer channel, when the driver reports it.
+    ///
+    /// The single-channel families report their one curve here.
+    pub equalizer_left: Option<EqualizerSetting>,
+    /// The curve of the second equalizer channel, when the driver reports it.
+    ///
+    /// The A3931 and A3933 families report both channels; the single-channel
+    /// families leave this `None`.
+    pub equalizer_right: Option<EqualizerSetting>,
+    /// Whether the earbuds report that they are connected to each other.
+    ///
+    /// `None` when the model does not report a TWS status. Settings that need
+    /// both earbuds are unavailable while this is `Some(false)`.
+    pub tws_connected: Option<bool>,
     /// Whether gaming mode is on, when the device reports a recognized flag.
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
@@ -412,6 +456,26 @@ impl DeviceState {
             ),
         };
         Ok(AutoPowerOffWrite { body, expected })
+    }
+
+    /// Whether an equalizer write is available in this confirmed state.
+    ///
+    /// The legacy `*_tws` equalizer registration makes the setting unavailable
+    /// while the earbuds are not connected to each other. A model that does not
+    /// report its TWS status is always available.
+    pub fn equalizer_write_available(self) -> bool {
+        self.model.capabilities().equalizer_write && self.tws_connected != Some(false)
+    }
+
+    /// Whether the state reports every equalizer channel a write expects.
+    ///
+    /// A stereo write cannot be confirmed by a state that omits one of the
+    /// channels it changes.
+    pub fn reports_equalizer_channels(self, expected: StereoEqualizer) -> bool {
+        expected.left.is_none_or(|_| self.equalizer_left.is_some())
+            && expected
+                .right
+                .is_none_or(|_| self.equalizer_right.is_some())
     }
 }
 
@@ -603,6 +667,19 @@ impl EqualizerSetting {
     }
 }
 
+/// The equalizer curve a write expects on each channel.
+///
+/// A driver that reports its channels separately requires every expected channel
+/// to match the requested curve; a `None` entry means the write format does not
+/// carry that channel or the state does not report it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StereoEqualizer {
+    /// The curve the first equalizer channel must report, when it is confirmed.
+    pub left: Option<EqualizerSetting>,
+    /// The curve the second equalizer channel must report, when it is confirmed.
+    pub right: Option<EqualizerSetting>,
+}
+
 /// Auto power off value reported by the optional extra fields of the A3028 family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AutoPowerOff {
@@ -698,6 +775,11 @@ pub enum ModelError {
     /// The selected curve does not match the measured equalizer write format.
     #[error("unsupported device equalizer write")]
     InvalidEqualizerWrite,
+    /// The confirmed state cannot support an equalizer write: the earbuds are
+    /// not connected to each other, or the state does not report every channel
+    /// the write changes.
+    #[error("device equalizer state is unavailable for a write")]
+    EqualizerUnavailable,
     /// The device does not report a writable gaming-mode flag.
     #[error("unsupported device gaming mode write")]
     InvalidGamingModeWrite,

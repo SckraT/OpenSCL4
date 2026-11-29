@@ -299,6 +299,7 @@ mod tests {
             else {
                 panic!("expected the partial preset outcome under {policy:?}, got {result:?}");
             };
+            let confirmed = *confirmed;
             assert_eq!(
                 error,
                 SessionError::Transport {

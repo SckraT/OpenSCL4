@@ -99,6 +99,10 @@ mod tests {
                     volume_adjustments: [0; 10],
                 })
             );
+            assert_eq!(state.equalizer_left, state.equalizer);
+            assert_eq!(state.equalizer_right, state.equalizer);
+            assert_eq!(state.tws_connected, Some(true));
+            assert!(state.equalizer_write_available());
         }
     }
 

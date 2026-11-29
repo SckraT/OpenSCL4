@@ -5,19 +5,25 @@
 mod capture_replay;
 
 #[cfg(test)]
+#[path = "support/fixed_device.rs"]
+mod fixed_device;
+
+#[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
 
     use bytes::Bytes;
-    use openscl4_models::ModelError;
+    use openscl4_models::{A3933_EQUALIZER_COMMAND, ModelError};
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, DeviceState, EqualizerSetting, ModelDriver,
-        PendingCommand, SessionCommand, SessionHandle, SessionRunner, SoundMode,
+        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError,
+        EqualizerSetting, ModelDriver, PendingCommand, PresetFieldMismatch, QuickPresetValues,
+        SessionCommand, SessionHandle, SessionRunner, SoundMode,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
     use super::capture_replay::Replay;
+    use super::fixed_device::{FixedDevice, Recording, count_command};
 
     const STATE_COMMAND: [u8; 2] = [0x01, 0x01];
 
@@ -89,6 +95,10 @@ mod tests {
                     volume_adjustments: [0; 10],
                 })
             );
+            assert_eq!(state.equalizer_left, state.equalizer);
+            assert_eq!(state.equalizer_right, state.equalizer);
+            assert_eq!(state.tws_connected, Some(true));
+            assert!(state.equalizer_write_available());
             handle.close().await.expect("close virtual link");
         }
     }
@@ -158,8 +168,236 @@ mod tests {
             handle.set_eq_live(requested).expect("accept live curve");
             let applied = wait_for_equalizer(&handle, requested).await;
             assert_eq!(applied.equalizer, Some(requested));
+            assert_eq!(applied.equalizer_left, Some(requested));
+            assert_eq!(applied.equalizer_right, Some(requested));
             handle.close().await.expect("close virtual link");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_both_stereo_channels_from_fixed_reference_frames() {
+        let requested = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: REFERENCE_CURVE,
+        };
+        for (initial, applied_body, model) in [
+            (
+                A3933_BODY,
+                body_with_curve(A3933_BODY, requested),
+                ModelDriver::A3933,
+            ),
+            (
+                A3939_BODY,
+                body_with_curve(A3939_BODY, requested),
+                ModelDriver::A3939,
+            ),
+        ] {
+            // The pair is identified from the state itself, so the identity read
+            // is answered by the state probe after its timeout.
+            let device =
+                FixedDevice::new(None, vec![initial.to_vec(), initial.to_vec(), applied_body])
+                    .acknowledge(A3933_EQUALIZER_COMMAND);
+            let recording = Recording::new(device);
+            let frames = recording.frames();
+            let handle = SessionRunner::start(recording, target());
+            let synced = ready(&handle).await;
+            assert_eq!(synced.model, model);
+            assert_eq!(synced.tws_connected, Some(true));
+
+            let CommandOutcome::Applied(applied) = wait(
+                handle
+                    .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                        equalizer: Some(requested),
+                        ..QuickPresetValues::default()
+                    }))
+                    .expect("the connected pair admits the curve"),
+            )
+            .await
+            .expect("both channels confirm the curve");
+            assert_eq!(applied.equalizer, Some(requested));
+            assert_eq!(applied.equalizer_left, Some(requested));
+            assert_eq!(applied.equalizer_right, Some(requested));
+            assert_eq!(ready(&handle).await, applied);
+
+            let sent = frames.lock().expect("request trace").clone();
+            assert_eq!(
+                sent,
+                vec![
+                    golden(READ_IDENTITY).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(WRITE_CUSTOM_EQUALIZER).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                ]
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_first_channel_only_read_back_does_not_confirm_the_stereo_curve() {
+        let requested = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: REFERENCE_CURVE,
+        };
+        for initial in [A3933_BODY, A3939_BODY] {
+            // The first channel changes to the requested curve, the second one
+            // keeps the reference curve.
+            let mut partial = body_with_curve(initial, requested);
+            partial[44..54].copy_from_slice(&initial[44..54]);
+            assert_ne!(partial[34..44], partial[44..54]);
+            let device = FixedDevice::new(None, vec![initial.to_vec(), initial.to_vec(), partial])
+                .acknowledge(A3933_EQUALIZER_COMMAND);
+            let recording = Recording::new(device);
+            let frames = recording.frames();
+            let handle = SessionRunner::start(recording, target());
+            ready(&handle).await;
+
+            let result = wait(
+                handle
+                    .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                        equalizer: Some(requested),
+                        ..QuickPresetValues::default()
+                    }))
+                    .expect("the connected pair admits the curve"),
+            )
+            .await;
+            assert!(
+                matches!(
+                    result,
+                    Err(CommandError::PresetMismatch {
+                        field: PresetFieldMismatch::Equalizer {
+                            requested: confirmed,
+                            ..
+                        },
+                        ..
+                    }) if confirmed == requested
+                ),
+                "a first-channel-only match must not confirm the write: {result:?}"
+            );
+            assert_eq!(
+                count_command(&frames, A3933_EQUALIZER_COMMAND),
+                1,
+                "the write reached the device once and was not confirmed"
+            );
+
+            let published = ready(&handle).await;
+            assert_eq!(published.equalizer, Some(requested));
+            assert_eq!(published.equalizer_left, Some(requested));
+            assert_ne!(
+                published.equalizer_right,
+                Some(requested),
+                "the second channel was never confirmed"
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_disconnected_second_earbud_rejects_the_equalizer_before_transmission() {
+        let requested = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: REFERENCE_CURVE,
+        };
+        for initial in [A3933_BODY, A3939_BODY] {
+            let mut disconnected = initial.to_vec();
+            // Documented legacy TWS connected flag at body offset 1.
+            disconnected[1] = 0;
+            let device = FixedDevice::new(None, vec![disconnected]);
+            let recording = Recording::new(device);
+            let frames = recording.frames();
+            let handle = SessionRunner::start(recording, target());
+            let synced = ready(&handle).await;
+            assert_eq!(synced.tws_connected, Some(false));
+            assert!(!synced.equalizer_write_available());
+
+            assert_eq!(
+                handle
+                    .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                        equalizer: Some(requested),
+                        ..QuickPresetValues::default()
+                    }))
+                    .err(),
+                Some(DispatchError::EqualizerUnavailable)
+            );
+            assert_eq!(
+                handle.set_eq_live(requested),
+                Err(DispatchError::EqualizerUnavailable)
+            );
+            assert_eq!(
+                count_command(&frames, A3933_EQUALIZER_COMMAND),
+                0,
+                "no equalizer frame may reach the transport"
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_tws_disconnect_after_acceptance_keeps_the_equalizer_off_the_wire() {
+        let requested = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: REFERENCE_CURVE,
+        };
+        let mut disconnected = A3933_BODY.to_vec();
+        disconnected[1] = 0;
+        let device = FixedDevice::new(None, vec![A3933_BODY.to_vec(), disconnected]);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        assert_eq!(ready(&handle).await.tws_connected, Some(true));
+
+        let pending = handle
+            .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                equalizer: Some(requested),
+                ..QuickPresetValues::default()
+            }))
+            .expect("the connected snapshot admits the write");
+        assert_eq!(
+            wait(pending).await,
+            Err(CommandError::Model(ModelError::EqualizerUnavailable)),
+            "the fresh disconnected snapshot must reject the write"
+        );
+        assert_eq!(
+            count_command(&frames, A3933_EQUALIZER_COMMAND),
+            0,
+            "the write must not reach the transport"
+        );
+        assert_eq!(ready(&handle).await.tws_connected, Some(false));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_missing_second_channel_rejects_the_stereo_curve() {
+        let requested = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: REFERENCE_CURVE,
+        };
+        let mut absent = A3933_BODY.to_vec();
+        // The legacy absent-channel marker.
+        absent[44..54].fill(u8::MAX);
+        let device = FixedDevice::new(None, vec![absent]);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        let synced = ready(&handle).await;
+        assert_eq!(synced.equalizer_right, None);
+        assert!(
+            !synced
+                .reports_equalizer_channels(ModelDriver::A3933.equalizer_expected_state(requested))
+        );
+
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                    equalizer: Some(requested),
+                    ..QuickPresetValues::default()
+                }))
+                .err(),
+            Some(DispatchError::EqualizerUnavailable)
+        );
+        assert_eq!(count_command(&frames, A3933_EQUALIZER_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
     }
 
     #[tokio::test(start_paused = true)]

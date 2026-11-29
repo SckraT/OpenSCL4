@@ -188,8 +188,30 @@ four-byte `06 81` body is identical to the A3028 family's. The `01 86`
 auto power off write keeps the previous duration index when it disables the
 feature. **No physical A3931 or A3935 capture exists** for these sessions; the
 virtual transport replays the reference bodies with their checksums recomputed.
+
+The state body starts with the legacy TWS status: the host-device byte at 0 and
+the connected flag at 1. The reference body reports the earbuds connected
+(`00 01`). The legacy `equalizer_with_drc_tws` registration makes the equalizer
+unavailable while the pair is disconnected, so the new session keeps the flag in
+the confirmed snapshot and rejects an equalizer write with one earbud, both when
+the command is accepted and again on the fresh state before the frame. The
+disconnected test variant is produced by editing this documented byte; a
+physical capture of the disconnected state would replace that derivation.
+
+Both `02 83` channels are decoded, and a write is confirmed only when each
+channel reports the requested curve. The public `equalizer` field stays the
+first confirmed channel, matching the legacy `volume_adjustments_channel_1`
+projection. A read-back that changed only the first channel is a typed mismatch
+and never `Applied`.
+
 The new session does not read firmware or serial from the separate `01 05`
-response yet and does not expose button configuration.
+response yet. Gesture configuration (`04 81`), reset (`04 82`) and touch tone
+(`01 83` bodies) are not ported: the modular core has no button action table,
+button setting surface or flag command contract, and no independent state
+capture after a write exists, so a read-back cannot be confirmed. The A3931
+state carries a side-tone byte, but the legacy driver registers no side-tone
+setting and defines no write body for it, so it remains an unexposed state
+field.
 
 ## A3933 and A3939 state reference
 
@@ -222,10 +244,30 @@ custom frame uses preset `FEFE` and `[-60, 60, 23, 40, 22, 60, -4, 16, 0, -120]`
 the TrebleReducer frame uses preset `0015` and its legacy ten-band values. The
 gaming-mode write is the one-byte `01 87` body from the legacy flag module.
 **No physical A3933 or A3939 capture exists** for these sessions; the virtual
-transport replays the reference bodies with their checksums recomputed. The new
-session exposed the first equalizer channel only, does not expose hear-id,
-button configuration or wearing detection, and confirms the game-mode write from
-the same state layout.
+transport replays the reference bodies with their checksums recomputed.
+
+The state body starts with the legacy TWS status: the host-device byte at 0 and
+the connected flag at 1. The reference bodies report the earbuds connected
+(`00 01`). The legacy `equalizer_tws` registration makes the equalizer
+unavailable while the pair is disconnected, so the new session keeps the flag in
+the confirmed snapshot and rejects an equalizer write with one earbud, both when
+the command is accepted and again on the fresh state before the frame. The
+disconnected test variant is produced by editing this documented byte; a
+physical capture of the disconnected state would replace that derivation.
+
+Both `02 81` channels are decoded, and a write is confirmed only when each
+channel reports the requested curve. The public `equalizer` field stays the
+first confirmed channel, matching the legacy `volume_adjustments_channel_1`
+projection. A read-back that changed only the first channel is a typed mismatch
+and never `Applied`.
+
+The new session does not expose hear id and does not port gesture configuration
+(`04 81`), reset (`04 82`), ambient sound-mode cycle (`06 81` body of the cycle
+module), touch tone (`01 83`), wearing detection (`01 81`) or the firmware and
+serial fields of the state. The modular core has no button action table, button
+setting surface or flag command contract, and no independent state capture after
+a write exists, so those read-backs cannot be confirmed and the matrix keeps
+them pending with these exact blockers.
 
 ## A3949 pilot state
 

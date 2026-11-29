@@ -56,6 +56,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         .and_then(|controls| controls.try_into().ok())
         .ok_or(ModelError::IncompleteState)?;
     let controls = crate::ambient_sound_mode_controls(noise_canceling, transparency, custom)?;
+    let equalizer = equalizer_setting(body);
     Ok(DeviceState {
         model,
         battery: BatteryLevels {
@@ -66,7 +67,10 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         },
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::Ambient(controls)),
-        equalizer: equalizer_setting(body),
+        equalizer,
+        equalizer_left: equalizer,
+        equalizer_right: None,
+        tws_connected: None,
         auto_power_off: auto_power_off(body),
         gaming_mode: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,

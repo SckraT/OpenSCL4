@@ -46,6 +46,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         .and_then(|controls| controls.try_into().ok())
         .ok_or(ModelError::IncompleteState)?;
     let controls = ambient_sound_mode_controls(noise_canceling, transparency, custom)?;
+    let (equalizer_left, equalizer_right) = equalizer_channels(body);
     Ok(DeviceState {
         model,
         battery: BatteryLevels {
@@ -56,7 +57,13 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         },
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::Ambient(controls)),
-        equalizer: equalizer_setting(body),
+        equalizer: equalizer_left.or(equalizer_right),
+        equalizer_left,
+        equalizer_right,
+        // The family's state begins with the legacy TWS status: the host-device
+        // byte and the connected flag. The legacy parser treats only `1` as
+        // connected, so every other value reports the earbuds disconnected.
+        tws_connected: Some(body[1] == 1),
         gaming_mode: None,
         auto_power_off: auto_power_off(body),
         firmware_device: None,
@@ -65,11 +72,30 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
     })
 }
 
-/// Reads the first equalizer channel. The legacy state modifier always writes
-/// both channels with the same curve, and only the first channel is exposed.
-fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
-    let preset_id: [u8; 2] = body.get(EQUALIZER_PRESET)?.try_into().ok()?;
-    let bands: [u8; EQUALIZER_BAND_COUNT] = body.get(EQUALIZER_CHANNEL_1)?.try_into().ok()?;
+/// Reads both equalizer channels of the measured stereo curve.
+///
+/// The legacy state carries one preset and one curve per channel; a channel
+/// whose band block starts with the absent marker reports no curve.
+fn equalizer_channels(body: &[u8]) -> (Option<EqualizerSetting>, Option<EqualizerSetting>) {
+    let Some(preset_id) = body
+        .get(EQUALIZER_PRESET)
+        .and_then(|bytes| <[u8; 2]>::try_from(bytes).ok())
+    else {
+        return (None, None);
+    };
+    (
+        equalizer_channel(body, preset_id, &EQUALIZER_CHANNEL_1),
+        equalizer_channel(body, preset_id, &EQUALIZER_CHANNEL_2),
+    )
+}
+
+/// Reads one eight-band channel of the measured stereo curve.
+fn equalizer_channel(
+    body: &[u8],
+    preset_id: [u8; 2],
+    offsets: &Range<usize>,
+) -> Option<EqualizerSetting> {
+    let bands: [u8; EQUALIZER_BAND_COUNT] = body.get(offsets.clone())?.try_into().ok()?;
     if bands[0] == u8::MAX {
         return None;
     }

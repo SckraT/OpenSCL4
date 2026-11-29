@@ -64,8 +64,10 @@ Both report the two earbud batteries and the ambient sound mode from the
 reference state in
 [`core/data`](../core/data/README.md#a3931-and-a3935-state-reference). Add
 `--cycle-mode` to write the reference Noise Canceling → Normal → Noise Canceling
-sequence, each confirmed by a new state response. The new session does not expose
-the firmware or serial carried by the separate identity response yet.
+sequence, each confirmed by a new state response. The state's TWS flag gates the
+equalizer write, and both `02 83` channels must report the requested curve before
+the write is confirmed. The new session does not expose the firmware or serial
+carried by the separate identity response yet.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3931
@@ -77,7 +79,9 @@ from the serial in their `01 01` state. Both report the two earbud batteries, th
 case level, firmware and gaming mode from the reference state in
 [`core/data`](../core/data/README.md#a3933-and-a3939-state-reference). Add
 `--cycle-mode` to switch gaming mode and restore the original value; each result
-requires a fresh state response.
+requires a fresh state response. The state's TWS flag gates the equalizer write,
+and both `02 81` channels must report the requested curve before the write is
+confirmed.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3933

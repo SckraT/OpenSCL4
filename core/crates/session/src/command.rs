@@ -1,6 +1,6 @@
 use openscl4_models::{
     AUTO_POWER_OFF_COMMAND, AutoPowerOff, AutoPowerOffSetting, Capabilities, EqualizerSetting,
-    GAMING_MODE_COMMAND, ModelError, SOUND_MODE_COMMAND,
+    GAMING_MODE_COMMAND, ModelError, SOUND_MODE_COMMAND, StereoEqualizer,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -24,7 +24,7 @@ pub struct QuickPresetValues {
 
 impl QuickPresetValues {
     /// The first enabled field in application order, with this field consumed.
-    pub(crate) fn first_field(self) -> Option<(WriteTarget, Self)> {
+    pub(crate) fn first_field(self, model: ModelDriver) -> Option<(WriteTarget, Self)> {
         if let Some(setting) = self.sound_mode {
             return Some((
                 WriteTarget::SoundMode(setting),
@@ -43,9 +43,12 @@ impl QuickPresetValues {
                 },
             ));
         }
-        if let Some(setting) = self.equalizer {
+        if let Some(requested) = self.equalizer {
             return Some((
-                WriteTarget::Equalizer(setting),
+                WriteTarget::Equalizer {
+                    requested,
+                    expected: model.equalizer_expected_state(requested),
+                },
                 Self {
                     equalizer: None,
                     ..self
@@ -115,7 +118,36 @@ impl SessionCommand {
 
     /// Whether accepting this command replaces a deferred live-equalizer value.
     pub(crate) fn replaces_pending_equalizer(self) -> bool {
-        matches!(self, Self::ApplyQuickPreset(preset) if preset.equalizer.is_some())
+        self.requested_equalizer().is_some()
+    }
+
+    /// The equalizer curve this command requests, if it requests one.
+    pub(crate) fn requested_equalizer(self) -> Option<EqualizerSetting> {
+        match self {
+            Self::ApplyQuickPreset(preset) => preset.equalizer,
+            _ => None,
+        }
+    }
+
+    /// Rejects a command the current confirmed state cannot confirm.
+    ///
+    /// The legacy `*_tws` equalizer registration makes the setting unavailable
+    /// while the earbuds are not connected to each other, and a stereo write
+    /// also needs a state that reports both of its channels. The check runs
+    /// again on the fresh state read before the write, because the pair can
+    /// separate in between.
+    pub(crate) fn check_state(self, state: DeviceState) -> Result<(), DispatchError> {
+        let Some(requested) = self.requested_equalizer() else {
+            return Ok(());
+        };
+        if !state.model.capabilities().equalizer_write {
+            return Ok(());
+        }
+        let expected = state.model.equalizer_expected_state(requested);
+        if !state.equalizer_write_available() || !state.reports_equalizer_channels(expected) {
+            return Err(DispatchError::EqualizerUnavailable);
+        }
+        Ok(())
     }
 }
 
@@ -139,8 +171,14 @@ pub enum WriteTarget {
     GamingMode(bool),
     /// An auto power off value change.
     AutoPowerOff(AutoPowerOffSetting),
-    /// An equalizer curve change.
-    Equalizer(EqualizerSetting),
+    /// A stereo equalizer curve change and the result each channel must report.
+    Equalizer {
+        /// The curve requested by the caller.
+        requested: EqualizerSetting,
+        /// The curve a fresh read-back must report on the channels the driver
+        /// reports, or `None` on a channel the driver does not report.
+        expected: StereoEqualizer,
+    },
 }
 
 impl WriteTarget {
@@ -150,7 +188,7 @@ impl WriteTarget {
             Self::SoundMode(_) | Self::AmbientMode(_) => SOUND_MODE_COMMAND,
             Self::GamingMode(_) => GAMING_MODE_COMMAND,
             Self::AutoPowerOff(_) => AUTO_POWER_OFF_COMMAND,
-            Self::Equalizer(_) => model.equalizer_command(),
+            Self::Equalizer { .. } => model.equalizer_command(),
         }
     }
 
@@ -179,9 +217,28 @@ impl WriteTarget {
                 resolved.expected_auto_power_off = Some(write.expected());
                 write.body().to_vec()
             }
-            Self::Equalizer(setting) => state.model.equalizer_write_body(setting, raw_state)?,
+            Self::Equalizer { requested, .. } => {
+                state.model.equalizer_write_body(requested, raw_state)?
+            }
         };
         Ok(resolved)
+    }
+
+    /// Whether the fresh state can support this write, before any frame is sent.
+    ///
+    /// The equalizer is unavailable with one earbud, and a stereo write needs a
+    /// state that reports every channel it changes.
+    pub(crate) fn write_admission(self, state: DeviceState) -> Option<ModelError> {
+        match self {
+            Self::Equalizer { expected, .. } => {
+                if !state.equalizer_write_available() || !state.reports_equalizer_channels(expected)
+                {
+                    return Some(ModelError::EqualizerUnavailable);
+                }
+                None
+            }
+            _ => None,
+        }
     }
 
     /// Whether the confirmed state already carries this write's requested value.
@@ -196,7 +253,16 @@ impl WriteTarget {
             Self::GamingMode(enabled) => state.gaming_mode == Some(enabled),
             Self::AutoPowerOff(_) => expected_auto_power_off
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
-            Self::Equalizer(setting) => state.equalizer == Some(setting),
+            // Every channel the write changes must report the requested curve.
+            // The single-channel families confirm through the first channel.
+            Self::Equalizer { expected, .. } => {
+                expected
+                    .left
+                    .is_none_or(|left| state.equalizer_left == Some(left))
+                    && expected
+                        .right
+                        .is_none_or(|right| state.equalizer_right == Some(right))
+            }
         }
     }
 }
@@ -229,6 +295,10 @@ pub enum DispatchError {
     /// A gain in the live-equalizer curve is outside the writable range.
     #[error("equalizer gain is outside the writable range")]
     InvalidEqualizer,
+    /// The confirmed state cannot report an equalizer write: the earbuds are not
+    /// connected to each other, or a channel the write changes is not reported.
+    #[error("the equalizer cannot be confirmed in the current device state")]
+    EqualizerUnavailable,
 }
 
 /// One quick-preset field whose read-back did not match the request.
@@ -261,7 +331,7 @@ pub enum PresetFieldMismatch {
 }
 
 /// Failure of an accepted command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CommandError {
     /// The device reported a different gaming-mode flag at the confirmation deadline.
     #[error(
@@ -316,7 +386,10 @@ pub enum CommandError {
         /// The field that did not confirm, with the requested and observed values.
         field: PresetFieldMismatch,
         /// The snapshot with every field confirmed before the failure.
-        confirmed: DeviceState,
+        ///
+        /// Boxed so the typed failure does not inflate every command result with
+        /// the full device snapshot.
+        confirmed: Box<DeviceState>,
     },
     /// A preset stopped after confirming at least one field.
     #[error("quick preset interrupted: {error}")]
@@ -327,7 +400,7 @@ pub enum CommandError {
         /// Whether the unfinished write may have reached the device.
         may_have_written: bool,
         /// The snapshot from the confirmation of the last completed field.
-        confirmed: DeviceState,
+        confirmed: Box<DeviceState>,
     },
     /// The device link was lost before the command could be confirmed.
     #[error("device disconnected")]

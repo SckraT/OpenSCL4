@@ -36,6 +36,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     if sound_mode == SoundMode::AirplaneMode {
         return Err(ModelError::UnknownSoundMode);
     }
+    let equalizer = equalizer_setting(body);
     Ok(DeviceState {
         model: ModelDriver::A3062,
         battery: BatteryLevels {
@@ -49,7 +50,10 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             .get(SOUND_MODE_CONTROLS)
             .and_then(|controls| controls.try_into().ok())
             .map(SoundModeControls::A3062),
-        equalizer: equalizer_setting(body),
+        equalizer,
+        equalizer_left: equalizer,
+        equalizer_right: None,
+        tws_connected: None,
         gaming_mode: None,
         auto_power_off: None,
         firmware_device: FirmwareVersion::parse(&body[2..7])?,
