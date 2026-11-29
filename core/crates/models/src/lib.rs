@@ -137,6 +137,18 @@ impl ModelDriver {
                 .all(|gain| *gain == 0)
     }
 
+    /// Whether the model offers this button action id for assignment.
+    ///
+    /// The A3949 legacy registration lists `{0, 1, 2, 3, 5, 6}`; disabling is
+    /// requested separately (`None`) and encoded as [`A3949_DISABLED_ACTION`].
+    /// Models without button configuration offer no action at all.
+    pub const fn button_action_supported(self, action: u8) -> bool {
+        match self {
+            Self::A3949 => a3949::is_supported_action(action),
+            _ => false,
+        }
+    }
+
     /// Decodes the state response for the selected model.
     pub fn decode_state(self, body: &[u8]) -> Result<DeviceState, ModelError> {
         match self {
@@ -427,6 +439,7 @@ impl DeviceState {
     ///
     /// The action id is the one the device applies to the earbuds currently in
     /// use; `None` disables the button with the measured disabled action byte.
+    /// Only the action ids the legacy driver assigns are accepted.
     pub fn button_write(
         self,
         button: A3949Button,
@@ -435,7 +448,7 @@ impl DeviceState {
         if !self.model.capabilities().button_configuration_write || self.tws.is_none() {
             return Err(ModelError::InvalidButtonWrite);
         }
-        if action.is_some_and(|action| action >= a3949::DISABLED_ACTION) {
+        if action.is_some_and(|action| !self.model.button_action_supported(action)) {
             return Err(ModelError::InvalidButtonWrite);
         }
         Ok([

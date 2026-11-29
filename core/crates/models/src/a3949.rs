@@ -59,6 +59,13 @@ const BATTERY_SCALE: u8 = 5;
 const BUTTON_ENTRY_LENGTH: usize = 2;
 /// Action byte value of a disabled button in the TWS low-bits encoding.
 pub const DISABLED_ACTION: u8 = 0x0F;
+/// The action ids the legacy A3949 driver offers for every button.
+///
+/// This is `COMMON_ACTIONS_WITHOUT_SOUND_MODES` from the legacy module
+/// (`lib/src/devices/soundcore/common/modules/button_configuration.rs`), which
+/// the A3949 registration uses for all six entries. Disabling is not an action
+/// id: it is requested separately and encoded as [`DISABLED_ACTION`].
+pub const ACTION_IDS: [u8; 6] = [0, 1, 2, 3, 5, 6];
 const PRESET_BYTES: usize = 2;
 const DRC_BAND_COUNT: usize = 8;
 const DRC_DEFAULT_BANDS: [i16; 10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, -120];
@@ -181,6 +188,21 @@ pub fn buttons(body: &[u8]) -> Option<[ButtonStatus; BUTTON_COUNT]> {
 /// Whether the measured state reports both earbuds, which gates equalizer writes.
 pub fn both_earbuds_connected(body: &[u8]) -> bool {
     body.len() == STATE_LENGTH && body[TWS_STATUS.start + 1] == 1
+}
+
+/// Whether `action` is an assignable legacy A3949 action id.
+///
+/// Every other byte, including [`DISABLED_ACTION`], is not an action id:
+/// disabling is requested separately.
+pub const fn is_supported_action(action: u8) -> bool {
+    let mut index = 0;
+    while index < ACTION_IDS.len() {
+        if ACTION_IDS[index] == action {
+            return true;
+        }
+        index += 1;
+    }
+    false
 }
 
 pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
@@ -427,6 +449,35 @@ mod tests {
         assert_eq!(
             decoded.button_write(Button::LeftSinglePress, Some(DISABLED_ACTION)),
             Err(ModelError::InvalidButtonWrite)
+        );
+    }
+
+    #[test]
+    fn button_actions_are_limited_to_the_legacy_a3949_assignments() {
+        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let body = &state[9..state.len() - 1];
+        let decoded = decode_state(body).expect("measured layout");
+        // `COMMON_ACTIONS_WITHOUT_SOUND_MODES` in the legacy A3949 registration.
+        for action in [0, 1, 2, 3, 5, 6] {
+            let write = decoded
+                .button_write(Button::LeftSinglePress, Some(action))
+                .expect("a legacy A3949 assignment");
+            assert_eq!(write[2], action);
+        }
+        // Everything else, including the disabled sentinel encodings, is not an
+        // assignable action; disabling is requested with `None`.
+        for action in [4, 7, 8, 9, 0x0e, DISABLED_ACTION, 0x10, 0xff] {
+            assert_eq!(
+                decoded.button_write(Button::LeftSinglePress, Some(action)),
+                Err(ModelError::InvalidButtonWrite),
+                "action {action:#04x} is not a legacy A3949 assignment"
+            );
+        }
+        assert_eq!(
+            decoded
+                .button_write(Button::LeftSinglePress, None)
+                .expect("disabling has its own encoding")[2],
+            DISABLED_ACTION
         );
     }
 

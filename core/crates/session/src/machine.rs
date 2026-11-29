@@ -209,6 +209,12 @@ struct ActiveWrite {
     model: ModelDriver,
     stage: WriteStage,
     may_have_written: bool,
+    /// Whether the device acknowledged the command of this operation.
+    ///
+    /// An action without a readable setting is confirmed only by this
+    /// acknowledgement; the state read that follows its deadline proves only
+    /// that the device still answers.
+    ack_received: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
 }
@@ -445,6 +451,7 @@ impl SessionMachine {
                 model: device.model,
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
             });
             return Effect::read(now, device.model.state_command());
@@ -479,6 +486,7 @@ impl SessionMachine {
                     model: device.model,
                     stage: WriteStage::ReadCurrent,
                     may_have_written: false,
+                    ack_received: false,
                     expected_auto_power_off: None,
                 });
                 return Effect::read(now, device.model.state_command());
@@ -488,6 +496,9 @@ impl SessionMachine {
 
         if let Some(write) = self.active {
             match write.stage {
+                // The acknowledgement deadline expired. The fallback read
+                // refreshes the snapshot; an action that is confirmed only by
+                // the acknowledgement stays unconfirmed (see `observe_write`).
                 WriteStage::Ack => return self.read_back(now, write, None, None),
                 WriteStage::WaitForReadBack { deadline, observed } if now < deadline => {
                     return self.read_back(now, write, Some(deadline), Some(observed));
@@ -532,7 +543,15 @@ impl SessionMachine {
                     if frame.command == write.target.command(write.model)
                         && frame.body.is_empty() =>
                 {
-                    self.read_back(now, write, None, None)
+                    self.read_back(
+                        now,
+                        ActiveWrite {
+                            ack_received: true,
+                            ..write
+                        },
+                        None,
+                        None,
+                    )
                 }
                 WriteStage::ReadBack {
                     deadline: Some(deadline),
@@ -690,13 +709,22 @@ impl SessionMachine {
             return self.next_effect(now);
         };
         if write.target.confirms_with_ack() {
-            // The action has no measured post-action state: the device
-            // acknowledgement confirmed receipt and this read refreshed the
-            // snapshot without claiming a specific value.
+            // The action has no measured post-action state: only the device
+            // acknowledgement confirms receipt. This read refreshed the
+            // snapshot without claiming a specific value, and a read after the
+            // acknowledgement deadline does not confirm the action.
             self.transition(ConnectionState::Ready(state));
             self.active = None;
             return match write.id {
-                Some(id) => Effect::Complete(id, Ok(CommandOutcome::Accepted(state))),
+                Some(id) if write.ack_received => {
+                    Effect::Complete(id, Ok(CommandOutcome::Accepted(state)))
+                }
+                Some(id) => Effect::Complete(
+                    id,
+                    Err(CommandError::Unconfirmed(SessionError::Timeout(
+                        IoStage::Receive,
+                    ))),
+                ),
                 None => self.continue_live_eq(now),
             };
         }
@@ -738,6 +766,7 @@ impl SessionMachine {
                 confirmed_preset: Some(state),
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ack_received: false,
                 ..write
             });
             return Effect::read(now, write.model.state_command());
@@ -969,7 +998,10 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
 
 #[cfg(test)]
 mod tests {
-    use openscl4_models::{EQUALIZER_COMMAND, SOUND_MODE_COMMAND, SoundMode, SoundModeSetting};
+    use openscl4_models::{
+        A3949_RESET_BUTTONS_COMMAND, EQUALIZER_COMMAND, SOUND_MODE_COMMAND, SoundMode,
+        SoundModeSetting,
+    };
     use openscl4_protocol::encode_frame;
 
     use super::*;
@@ -1173,6 +1205,7 @@ mod tests {
                 observed: None,
             },
             may_have_written: true,
+            ack_received: true,
             expected_auto_power_off: None,
         });
         machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
@@ -1368,6 +1401,101 @@ mod tests {
     }
 
     #[test]
+    fn reset_buttons_needs_the_device_acknowledgement_to_be_accepted() {
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let id = CommandId(1);
+        let reset = SessionCommand::ResetButtons;
+
+        // The acknowledgement deadline expires; the fallback state read proves
+        // only that the device still answers, not that it received the action.
+        let mut machine = ready_a3949();
+        let refresh = machine.input(
+            Duration::ZERO,
+            Input::Command(QueuedCommand {
+                id,
+                command: reset,
+                submitted_at: Duration::ZERO,
+            }),
+        );
+        assert!(
+            matches!(refresh, Effect::Request { command, body, .. } if command == STATE_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        let write = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &state_body(A3949_STATE)),
+        );
+        assert!(
+            matches!(write, Effect::Request { command, body, .. } if command == A3949_RESET_BUTTONS_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        let fallback = machine.input(REPLY_TIMEOUT, Input::TimerElapsed);
+        assert!(
+            matches!(fallback, Effect::Request { command, body, .. } if command == STATE_COMMAND && body.is_empty())
+        );
+        machine.input(REPLY_TIMEOUT, sent());
+        let unconfirmed = machine.input(
+            REPLY_TIMEOUT,
+            inbound(STATE_COMMAND, &state_body(A3949_STATE)),
+        );
+        assert!(matches!(
+            unconfirmed,
+            Effect::Complete(completed, Err(CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))))
+                if completed == id
+        ));
+
+        // A matching acknowledgement confirms the action and the following
+        // state read publishes the fresh snapshot.
+        let mut machine = ready_a3949();
+        let refresh = machine.input(
+            Duration::ZERO,
+            Input::Command(QueuedCommand {
+                id,
+                command: reset,
+                submitted_at: Duration::ZERO,
+            }),
+        );
+        assert!(
+            matches!(refresh, Effect::Request { command, body, .. } if command == STATE_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        let write = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &state_body(A3949_STATE)),
+        );
+        assert!(
+            matches!(write, Effect::Request { command, body, .. } if command == A3949_RESET_BUTTONS_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        let read_back = machine.input(Duration::ZERO, inbound(A3949_RESET_BUTTONS_COMMAND, &[]));
+        assert!(
+            matches!(read_back, Effect::Request { command, body, .. } if command == STATE_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        let accepted = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &state_body(A3949_STATE)),
+        );
+        assert!(matches!(
+            accepted,
+            Effect::Complete(completed, Ok(CommandOutcome::Accepted(state)))
+                if completed == id && state.model == ModelDriver::A3949
+        ));
+    }
+
+    fn ready_a3949() -> SessionMachine {
+        let now = Duration::ZERO;
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let mut machine = SessionMachine::new(ReconnectPolicy::External);
+        machine.input(now, Input::Opened);
+        machine.input(now, sent());
+        machine.input(now, inbound(IDENTITY_COMMAND, &[]));
+        machine.input(now, sent());
+        machine.input(now, inbound(STATE_COMMAND, &state_body(A3949_STATE)));
+        machine
+    }
+
+    #[test]
     fn a3028_malformed_sound_mode_read_back_keeps_the_confirmed_state_and_deadline() {
         let now = Duration::ZERO;
         let sent = || Input::RequestSent { receive_cutoff: 0 };
@@ -1467,6 +1595,7 @@ mod tests {
                 model: ModelDriver::A3954,
                 stage: WriteStage::Ack,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
             });
             let effect = machine.input(

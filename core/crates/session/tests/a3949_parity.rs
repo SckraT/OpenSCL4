@@ -19,12 +19,12 @@ mod tests {
     use bytes::Bytes;
     use openscl4_models::{
         A3949_DISABLED_ACTION, A3949_EQUALIZER_BANDS, A3949_EQUALIZER_PRESET, A3949_TOUCH_TONE,
-        A3949Button, EqualizerSetting, IDENTITY_COMMAND, STATE_COMMAND,
+        A3949Button, EqualizerSetting, IDENTITY_COMMAND, ModelError, STATE_COMMAND,
     };
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, QuickPresetValues, SessionCommand,
-        SessionRunner,
+        CommandError, CommandOutcome, ConnectionState, IoStage, QuickPresetValues, SessionCommand,
+        SessionError, SessionRunner,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
@@ -256,6 +256,73 @@ mod tests {
             panic!("expected an accepted reset outcome");
         };
         assert_eq!(state.model, openscl4_models::ModelDriver::A3949);
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reports_the_reset_buttons_action_unconfirmed_without_an_acknowledgement() {
+        let request = state_request();
+        let baseline = pilot_body();
+        let mut exchanges = VecDeque::from([
+            (identity_request(), None),
+            (request.clone(), Some(inbound(&baseline))),
+        ]);
+        exchanges.push_back((request.clone(), Some(inbound(&baseline))));
+        // The device never acknowledges the reset action. The state read that
+        // follows the acknowledgement deadline must not confirm it.
+        exchanges.push_back((Bytes::from_static(RESET_BUTTONS_WRITE), None));
+        exchanges.push_back((request.clone(), Some(inbound(&baseline))));
+
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        let initial = ready(&handle).await;
+        let result = handle
+            .dispatch(SessionCommand::ResetButtons)
+            .expect("accept the reset command")
+            .wait()
+            .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive
+            )))
+        );
+        // The fresh state read still refreshes the published snapshot, which
+        // stays the unchanged measured state.
+        let view = handle.confirmed_view().await.expect("confirmed view");
+        assert_eq!(view.connection, ConnectionState::Ready(initial));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_unsupported_button_action_ids_before_sending_a_frame() {
+        let request = state_request();
+        let baseline = pilot_body();
+        let exchanges = VecDeque::from([
+            (identity_request(), None),
+            (request, Some(inbound(&baseline))),
+        ]);
+
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        let initial = ready(&handle).await;
+        // The legacy A3949 registration assigns {0, 1, 2, 3, 5, 6}; the
+        // unsupported ids are rejected before any 04 81 frame is sent.
+        for action in [4u8, 7, 9, 0x0e, A3949_DISABLED_ACTION, 0x10] {
+            let result = handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: A3949Button::LeftSinglePress,
+                    action: Some(action),
+                })
+                .expect("accept the button command")
+                .wait()
+                .await;
+            assert_eq!(
+                result,
+                Err(CommandError::Model(ModelError::InvalidButtonWrite)),
+                "action {action:#04x}"
+            );
+        }
+        let view = handle.confirmed_view().await.expect("confirmed view");
+        assert_eq!(view.connection, ConnectionState::Ready(initial));
         handle.close().await.expect("release the link");
     }
 

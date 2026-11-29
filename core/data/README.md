@@ -221,6 +221,11 @@ press, double press, then long press; the wire button ids are `02`, `00` and
 `01` for those press kinds and the side byte is `00` for left and `01` for
 right. Action `0F` disables a button.
 
+Not every byte below `0F` is an assignable action. The legacy A3949
+registration offers `00`, `01`, `02`, `03`, `05` and `06`
+(`COMMON_ACTIONS_WITHOUT_SOUND_MODES`); the session rejects any other action id
+before sending the write. Disabling is a separate request, not an action id.
+
 The write formats come from the legacy driver. The A3949 does not use the
 shared four-byte sound-mode command and does not support the set-all-buttons
 packet.
@@ -248,9 +253,11 @@ patched for the read-back, and compare the outgoing frames with the legacy
 formats. The equalizer write is rejected without a frame while the earbuds are
 not connected, matching the legacy TWS gate. The reset action has no measured
 post-reset state, so its result is confirmed by the device acknowledgement and a
-fresh snapshot instead of a value comparison. There is no hardware capture of
-the equalizer, touch-tone, button or reset writes yet; their evidence is the
-legacy protocol format plus the captured state layout.
+fresh snapshot instead of a value comparison. A state read after the
+acknowledgement deadline does not confirm the action: the command completes as
+`Unconfirmed` while the snapshot is still refreshed. There is no hardware
+capture of the equalizer, touch-tone, button or reset writes yet; their evidence
+is the legacy protocol format plus the captured state layout.
 [Equalizer and DRC transform](../lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs) ·
 [Button writes](../lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs) ·
 [Session tests](../core/crates/session/tests/a3949_parity.rs) ·

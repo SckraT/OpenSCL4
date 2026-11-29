@@ -1,8 +1,7 @@
 use openscl4_models::{
-    A3949_BUTTON_COMMAND, A3949_DISABLED_ACTION, A3949_RESET_BUTTONS_COMMAND,
-    A3949_TOUCH_TONE_COMMAND, A3949Button, AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT,
-    AutoPowerOff, AutoPowerOffSetting, Capabilities, EqualizerSetting, GAMING_MODE_COMMAND,
-    ModelError, SOUND_MODE_COMMAND,
+    A3949_BUTTON_COMMAND, A3949_RESET_BUTTONS_COMMAND, A3949_TOUCH_TONE_COMMAND, A3949Button,
+    AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, AutoPowerOffSetting,
+    Capabilities, EqualizerSetting, GAMING_MODE_COMMAND, ModelError, SOUND_MODE_COMMAND,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -77,7 +76,9 @@ pub enum SessionCommand {
     SetTouchTone(bool),
     /// Change one button's action for the earbuds currently in use.
     ///
-    /// `None` disables the button, matching the measured disabled action.
+    /// The action id must be one the model's legacy driver assigns; the A3949
+    /// offers `0, 1, 2, 3, 5, 6`. Any other id is rejected before a frame is
+    /// sent. `None` disables the button, matching the measured disabled action.
     SetButtonAction {
         /// The button whose action changes.
         button: A3949Button,
@@ -110,7 +111,7 @@ impl SessionCommand {
             }
             Self::SetButtonAction { action, .. }
                 if !capabilities.button_configuration_write
-                    || action.is_some_and(|action| action >= A3949_DISABLED_ACTION) =>
+                    || action.is_some_and(|action| !model.button_action_supported(action)) =>
             {
                 Err(ModelError::InvalidButtonWrite)
             }
@@ -280,6 +281,10 @@ pub enum CommandOutcome {
     /// A read-back confirmed the requested value.
     Applied(DeviceState),
     /// The device acknowledged an action that has no readable setting.
+    ///
+    /// Only a received acknowledgement produces this outcome: a state read
+    /// after a missed acknowledgement reports
+    /// [`CommandError::Unconfirmed`] instead.
     ///
     /// The snapshot is the fresh state read after the acknowledgement.
     Accepted(DeviceState),
