@@ -832,6 +832,92 @@ mod tests {
         assert!(sent_requests(&frames).contains(&request(BUTTON_COMMAND, &[0, 1, 0x33])));
     }
 
+    /// Regression: the write changes the action half selected by the TWS status of
+    /// the fresh state. A read-back reply that reports the other TWS status must
+    /// be compared with that saved half, not re-select the half from the reply.
+    ///
+    /// The fixed A3944 state reports LeftLongPress as PreviousSong (2) while both
+    /// earbuds are connected and as NextSong (3) while they are separated. The
+    /// reply below keeps the connected half unchanged, so the write was ignored;
+    /// the separated half already carried the requested id.
+    #[tokio::test(start_paused = true)]
+    async fn a3944_rejects_a_button_read_back_after_the_tws_status_changes() {
+        let initial = body(A3944_FRAME).to_vec();
+        assert_eq!(
+            initial[1], 1,
+            "the fixed A3944 state reports both earbuds connected"
+        );
+        assert_eq!(initial[63], 1, "LeftLongPress starts enabled");
+        assert_eq!(initial[64], 0x32, "LeftLongPress: connected 2, separated 3");
+
+        // The device ignored the write: the connected half still reports
+        // PreviousSong, and only the reported TWS status changed.
+        let mut ignored = initial.clone();
+        ignored[1] = 0;
+        let (handle, frames) =
+            start_scripted(ModelDriver::A3944, vec![initial.clone(), initial, ignored]);
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::LeftLongPress,
+                    action: Some(3),
+                })
+                .expect("queue the button action"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::ButtonMismatch {
+                button: Button::LeftLongPress,
+                requested: Some(3),
+                observed: Some(2),
+            }),
+            "the separated half already carried the requested id, but the write changed the connected half"
+        );
+        handle.close().await.expect("close scripted link");
+        assert!(sent_requests(&frames).contains(&request(BUTTON_COMMAND, &[0, 1, 0x33])));
+    }
+
+    /// Regression: the enabled flag is part of the expected state of the changed
+    /// half. A read-back that reports the requested action id but disables the
+    /// entry must not confirm the write.
+    #[tokio::test(start_paused = true)]
+    async fn a3944_rejects_a_button_read_back_that_disables_the_entry() {
+        let initial = body(A3944_FRAME).to_vec();
+        assert_eq!(initial[63], 1, "LeftLongPress starts enabled");
+        // The device reports the requested id in the connected half but clears
+        // the enabled flag, so the button is not enabled.
+        let mut disabled = initial.clone();
+        disabled[63] = 0;
+        disabled[64] = 0x33;
+        let (handle, frames) =
+            start_scripted(ModelDriver::A3944, vec![initial.clone(), initial, disabled]);
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::LeftLongPress,
+                    action: Some(3),
+                })
+                .expect("queue the button action"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::ButtonMismatch {
+                button: Button::LeftLongPress,
+                requested: Some(3),
+                observed: None,
+            }),
+            "the changed half reports the requested id, but the disabled entry does not confirm the action"
+        );
+        handle.close().await.expect("close scripted link");
+        assert!(sent_requests(&frames).contains(&request(BUTTON_COMMAND, &[0, 1, 0x33])));
+    }
+
     /// The A3945 legacy registration is the enabled-flag variant that can need a
     /// second `04 83` frame; the one-write contract refuses it before sending.
     #[tokio::test(start_paused = true)]

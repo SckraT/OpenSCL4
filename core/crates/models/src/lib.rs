@@ -559,6 +559,8 @@ impl DeviceState {
             ],
             expected: ButtonExpectation {
                 button,
+                tws_connected,
+                enabled: status.enabled,
                 action: Some(requested),
             },
         })
@@ -566,24 +568,23 @@ impl DeviceState {
 
     /// Whether a fresh state reports the button's expected action.
     ///
-    /// A state that does not report its TWS status cannot select the action half
-    /// the write changed.
+    /// The write resolved the changed action half from the fresh state it was
+    /// encoded with, so the read-back compares that saved half. A reply that
+    /// reports another TWS status must not select the other half: the two halves
+    /// can carry different actions and the untouched one may already match. The
+    /// enabled flag is part of the expected state, so an entry that became
+    /// disabled does not confirm the write.
     pub fn button_write_matches(self, expected: ButtonExpectation) -> bool {
-        let Some(tws_connected) = self.tws_connected else {
-            return false;
-        };
         let Some(status) = self
             .buttons
             .and_then(|buttons| buttons.status(expected.button))
         else {
             return false;
         };
-        let observed = if tws_connected {
-            status.connected_action
-        } else {
-            status.disconnected_action
-        };
-        expected.action.is_none_or(|action| observed == action)
+        status.enabled == expected.enabled
+            && expected
+                .action
+                .is_none_or(|action| status.action(expected.tws_connected) == action)
     }
 
     /// Builds a touch-tone write for a device that reports the measured flag.
@@ -918,6 +919,16 @@ impl ButtonStatus {
             disconnected_action: byte >> 4,
         }
     }
+
+    /// The action id the layout reports while both earbuds are connected, or
+    /// while they are not connected together.
+    pub const fn action(self, tws_connected: bool) -> u8 {
+        if tws_connected {
+            self.connected_action
+        } else {
+            self.disconnected_action
+        }
+    }
 }
 
 /// The button entries a model's state reports, in canonical [`Button`] order.
@@ -950,7 +961,13 @@ impl ButtonConfiguration {
 pub struct ButtonExpectation {
     /// The button the write changed.
     pub button: Button,
-    /// The expected action id in the TWS half selected at write time.
+    /// The TWS status that selected the changed action half when the write was
+    /// resolved. A read-back does not re-select the half from its own status.
+    pub tws_connected: bool,
+    /// The enabled flag the write was resolved from. The write does not change
+    /// the flag, so a read-back must report the same one.
+    pub enabled: Option<bool>,
+    /// The expected action id in the half the write changed.
     pub action: Option<u8>,
 }
 

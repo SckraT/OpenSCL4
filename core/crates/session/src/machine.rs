@@ -955,17 +955,16 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::ButtonAction { button, action } => CommandError::ButtonMismatch {
             button,
             requested: action,
-            observed: state.tws_connected.and_then(|connected| {
-                state
-                    .buttons
-                    .and_then(|buttons| buttons.status(button))
-                    .map(|status| {
-                        if connected {
-                            status.connected_action
-                        } else {
-                            status.disconnected_action
-                        }
-                    })
+            // Report the action half the write changed, not the half a reply
+            // with another TWS status would select. A disabled entry reports no
+            // effective action.
+            observed: write.expected_button.and_then(|expected| {
+                let status = state.buttons?.status(expected.button)?;
+                if status.enabled == Some(false) {
+                    None
+                } else {
+                    Some(status.action(expected.tws_connected))
+                }
             }),
         },
         WriteTarget::AutoPowerOff(requested) => CommandError::AutoPowerOffMismatch {

@@ -9,8 +9,8 @@ mod tests {
         A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3948_TOUCH_TONE, A3949_GAMING_MODE,
         A3959_AUTO_POWER_OFF, A3959_BUTTONS, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET,
         A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3959_TOUCH_TONE, AutoPowerOff,
-        AutoPowerOffSetting, Button, EqualizerSetting, ModelDriver, ModelError, SoundMode,
-        StereoEqualizer, registry,
+        AutoPowerOffSetting, Button, ButtonExpectation, EqualizerSetting, ModelDriver, ModelError,
+        SoundMode, StereoEqualizer, registry,
     };
 
     const A3944_FRAME: &[u8] = include_bytes!("../../../data/a3944-pilot-state.bin");
@@ -775,17 +775,34 @@ mod tests {
             .button_write(Button::RightDoublePress, Some(0))
             .expect("RightDoublePress to VolumeUp");
         assert_eq!(write.body(), [1, 0, 0x60]);
-        assert_eq!(write.expected().action, Some(0));
+        // The fresh state reports both earbuds connected and the entry enabled,
+        // so the write changes the connected half.
+        assert_eq!(
+            write.expected(),
+            ButtonExpectation {
+                button: Button::RightDoublePress,
+                tws_connected: true,
+                enabled: Some(true),
+                action: Some(0),
+            }
+        );
 
         let a3959 = ModelDriver::A3959
             .decode_confirmed_state(state_body(A3959_FRAME))
             .expect("A3959 confirmed state");
+        let write = a3959
+            .button_write(Button::LeftSinglePress, Some(0))
+            .expect("LeftSinglePress to VolumeUp");
+        assert_eq!(write.body(), [0, 2, 0xF0]);
+        // The A3959 layout carries no enabled flag.
         assert_eq!(
-            a3959
-                .button_write(Button::LeftSinglePress, Some(0))
-                .expect("LeftSinglePress to VolumeUp")
-                .body(),
-            [0, 2, 0xF0]
+            write.expected(),
+            ButtonExpectation {
+                button: Button::LeftSinglePress,
+                tws_connected: true,
+                enabled: None,
+                action: Some(0),
+            }
         );
         assert_eq!(
             a3959
@@ -809,12 +826,20 @@ mod tests {
         let a3944 = ModelDriver::A3944
             .decode_confirmed_state(state_body(A3944_FRAME))
             .expect("A3944 confirmed state");
+        let write = a3944
+            .button_write(Button::LeftLongPress, Some(3))
+            .expect("LeftLongPress to NextSong");
+        assert_eq!(write.body(), [0, 1, (3 << 4) | 3]);
+        // The changed half is fixed from the write-time state: connected 2 is
+        // replaced, separated 3 is kept.
         assert_eq!(
-            a3944
-                .button_write(Button::LeftLongPress, Some(3))
-                .expect("LeftLongPress to NextSong")
-                .body(),
-            [0, 1, (3 << 4) | 3]
+            write.expected(),
+            ButtonExpectation {
+                button: Button::LeftLongPress,
+                tws_connected: true,
+                enabled: Some(true),
+                action: Some(3),
+            }
         );
 
         // The A3945 legacy button registration is the enabled-flag variant that
