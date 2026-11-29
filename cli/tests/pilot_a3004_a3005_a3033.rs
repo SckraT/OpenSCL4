@@ -28,6 +28,9 @@ mod tests {
                 "firmware": {"device": "01.21"},
                 "battery": {"devicePercent": 80},
                 "dualConnections": true,
+                // The virtual device replays the two fixed `0B 01` pages; the
+                // published list keeps only the masked connection states.
+                "dualConnectionsPeers": [true, false, false],
             })
         );
     }

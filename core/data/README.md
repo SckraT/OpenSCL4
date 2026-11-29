@@ -168,11 +168,11 @@ ASCII value `3004TEST00000000`, `3005TEST00000000` or `3033TEST00000000` at the
 parser's serial offsets and recalculate the checksum. The A3004 capture carried a
 MAC-derived serial; no real serial or MAC remains.
 
-| Fixture                                                | Source                                                       | SHA-256                                                            |
-| ------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------ |
-| [a3004-pilot-state.bin](a3004-pilot-state.bin)         | captured Q20i state in `tools/soundcore-device-faker/devices/a3004.toml` | `1627262a78d6f2fe37b5769f5da5351efc9b932662b0e9965618c61b3d1f06a4` |
-| [a3005-pilot-state.bin](a3005-pilot-state.bin)         | captured example in `lib/src/devices/soundcore/a3005.rs::matches_soundcore_app` | `1645021f2bf9c8ce44d068f0ba491dcb15bb681abb3db8d9aca788ba22c820eb` |
-| [a3033-pilot-state.bin](a3033-pilot-state.bin)         | derived from the legacy serializer                           | `636b097acc75a5626fa3612de4812ecbc6321d2ac22699cdfc44ecc72a1d5f66` |
+| Fixture                                        | Source                                                                          | SHA-256                                                            |
+| ---------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| [a3004-pilot-state.bin](a3004-pilot-state.bin) | captured Q20i state in `tools/soundcore-device-faker/devices/a3004.toml`        | `1627262a78d6f2fe37b5769f5da5351efc9b932662b0e9965618c61b3d1f06a4` |
+| [a3005-pilot-state.bin](a3005-pilot-state.bin) | captured example in `lib/src/devices/soundcore/a3005.rs::matches_soundcore_app` | `1645021f2bf9c8ce44d068f0ba491dcb15bb681abb3db8d9aca788ba22c820eb` |
+| [a3033-pilot-state.bin](a3033-pilot-state.bin) | derived from the legacy serializer                                              | `636b097acc75a5626fa3612de4812ecbc6321d2ac22699cdfc44ecc72a1d5f66` |
 
 The A3004 body is 61 bytes and the legacy parser consumes a 39-byte prefix: a
 single battery at 0, firmware `00.26` at 2–6, the 16-byte serial at 7–22, the
@@ -192,8 +192,10 @@ seven bytes are preserved verbatim and are not interpreted; the legacy driver
 ignores them as well. The captured state has dual connections enabled and auto
 power off enabled at duration index 1 (`60m` in the half-hour table). The
 two-point enable/disable flag is written with `0B 84` and confirmed by the state
-flag; the `0B 01` peer list is **not captured for this model** and is not ported,
-so no peer address or name is published.
+flag. The `0B 01` peer-list read is ported from the common legacy module; the
+[A3005 dual-connections peer list](#a3005-dual-connections-peer-list) fixtures
+document that no A3005 peer capture exists and that the published list keeps no
+peer identifier.
 
 No A3033 capture exists. Its 34-byte body is derived from the legacy serializer:
 a single battery at 0 on the five-step scale, the eight-band equalizer preset at
@@ -219,6 +221,63 @@ the outbound write and the read-back response for the ambient mode, the
 equalizer and the model-specific flags. **None of the three models has a
 physical run recorded**; the reference bodies are replayed with their checksums
 recomputed.
+
+## A3005 dual-connections peer list
+
+[a3005-peers-page-1.bin](a3005-peers-page-1.bin) and
+[a3005-peers-page-2.bin](a3005-peers-page-2.bin) are the two fixed inbound
+`0B 01` pages that exercise the Q11i multipoint list. The format comes from the
+legacy driver, not from the code under test:
+
+- [request_dual_connections_devices](../../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
+  sends `0B 01` with an empty body.
+- [take_dual_connection_devices](../../lib/src/devices/soundcore/common/modules/dual_connections.rs)
+  reads the pages right after a state whose dual-connections flag is enabled and
+  stops at the page numbered by the total.
+- [A3005StateUpdatePacket](../../lib/src/devices/soundcore/a3005/packets/inbound/state_update.rs)
+  reports the dual-connections enabled flag that gates the read.
+- [DualConnectionsDevicePacket](../../lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs)
+  defines the page container: the total page count, the one-based page index and
+  then the device records.
+- [DualConnectionsDevice](../../lib/src/devices/soundcore/common/structures/dual_connections.rs)
+  defines a 40-byte record: a one-byte length (`0x28`), the connection flag, a
+  six-byte Bluetooth address and a zero-padded 32-byte name.
+
+The page container is measured on the A3953 capture in
+[a3953.rs::parses_real_dual_connections_device_list_capture](../../lib/src/devices/soundcore/a3953.rs),
+which carries two pages with the same total/index framing. **No A3005 peer-list
+capture exists**, so both published pages are a `protocolFixture` built from that
+container rather than a measured Q11i response: page one reports two peers and
+page two one peer. The peer addresses (`02 11 22 33 44 55`, `02 11 22 33 44 66`,
+`02 11 22 33 44 77`) and names (`Synthetic Peer One`, `Synthetic Peer Two`,
+`Synthetic Peer Three`) are synthetic placeholders; no real peer identifier is
+published, and the frame checksums are computed over these exact bytes.
+
+| Fixture                                          | SHA-256                                                            |
+| ------------------------------------------------ | ------------------------------------------------------------------ |
+| [a3005-peers-page-1.bin](a3005-peers-page-1.bin) | `3b453d4db65c46bc70daa03fa8df1018337856cdc7b082abfdecd076b0e73b5e` |
+| [a3005-peers-page-2.bin](a3005-peers-page-2.bin) | `311976a8e6acf4eb5e02a2e090cd13cb5a87b0536eb131add346654a5ba3a49c` |
+
+The models test
+`core/crates/models/tests/a3004_a3005_a3033.rs::reads_the_a3005_dual_connections_peer_pages_without_identifiers`
+parses both pages and checks that no address or name survives the parser. The
+session test
+`core/crates/session/tests/a3004_a3005_a3033.rs::reads_the_a3005_dual_connections_peer_list_and_masks_identifiers`
+replays the two pages on the virtual transport and reads the masked list through
+`SessionHandle::dual_connections_peers`; the list keeps only the connection state
+of every peer, in device order. The same suite proves the conditional read: a
+state with the dual-connections flag disabled sends no `0B 01` request, and an
+incomplete page sequence publishes no list. The export test
+`exports_the_a3005_peer_pages_as_metadata_without_identifiers` records both
+pages, asserts each is `metadata_only` without `frame_hex`, and checks that
+neither the archive nor the published list contains a fixture address or name.
+
+The per-peer commands `0B 81`/`0B 82`/`0B 83` are **not ported**. The legacy
+driver sends connect and disconnect without a response and only the forget
+command waits for a reply, and no measured A3005 acknowledgement or peer-list
+read-back exists to confirm which peer changed. Under the session contract the
+result must stay unconfirmed without that evidence, so these operations remain
+pending instead of being simulated.
 
 ## A3949 pilot state
 

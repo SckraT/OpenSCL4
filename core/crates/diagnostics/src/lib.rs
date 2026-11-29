@@ -170,6 +170,10 @@ fn sanitized_frame(model: Option<ModelDriver>, frame: &Frame) -> Option<Bytes> {
             &[(10, 26)]
         }
         (Direction::Outbound, [0x0b, 0x81..=0x83]) if body.len() == 6 => &[(0, 6)],
+        // A peer-list page carries a Bluetooth address and a name per record.
+        // The page layout is derived from the legacy reader rather than measured
+        // on a public device, so the export keeps only its metadata.
+        (Direction::Inbound, [0x0b, 0x01]) => return None,
         (Direction::Outbound, STATE_COMMAND | IDENTITY_COMMAND | [0x0b, 0x01])
         | (Direction::Inbound, SOUND_MODE_COMMAND)
             if body.is_empty() =>

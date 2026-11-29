@@ -1,8 +1,8 @@
-use std::{collections::VecDeque, time::Duration};
+use std::{collections::VecDeque, sync::Arc, time::Duration};
 
 use openscl4_models::{
-    AutoPowerOff, DeviceState, EqualizerSetting, IDENTITY_COMMAND, ModelDriver, ModelError,
-    STATE_COMMAND, registry,
+    AutoPowerOff, DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState, DualConnectionsPeer,
+    EqualizerSetting, IDENTITY_COMMAND, ModelDriver, ModelError, STATE_COMMAND, registry,
 };
 use openscl4_protocol::{Direction, Frame};
 use openscl4_transport::TransportError;
@@ -193,6 +193,24 @@ struct PendingEq {
     ready_at: Duration,
 }
 
+/// Startup read of a model's dual-connections peer list.
+///
+/// The legacy driver reads the list once when the confirmed state enables
+/// multipoint, and collects the fixed pages until the page numbered by the
+/// total arrives. Only a complete, ordered sequence becomes the published list;
+/// an interrupted or malformed sequence leaves the list unavailable.
+struct PeerSync {
+    model: ModelDriver,
+    /// The confirmed state that admitted the read.
+    state: DeviceState,
+    /// Page count reported by the first accepted page.
+    total: Option<u8>,
+    /// Page number the next accepted page must carry.
+    expected_index: u8,
+    /// Masked connection states in device order across accepted pages.
+    connected: Vec<bool>,
+}
+
 /// One in-flight device write: a discrete command, one field of a quick preset,
 /// or a coalesced live-equalizer value.
 #[derive(Clone, Copy)]
@@ -241,6 +259,10 @@ pub struct SessionMachine {
     pending_eq: Option<PendingEq>,
     last_eq_preset: CommandId,
     queue: VecDeque<QueuedCommand>,
+    /// Masked peer list of the current confirmed connection, once read.
+    peers: Option<Arc<[DualConnectionsPeer]>>,
+    /// Peer-list synchronization in progress after a confirmed state.
+    peer_sync: Option<PeerSync>,
 }
 
 impl SessionMachine {
@@ -260,6 +282,8 @@ impl SessionMachine {
             pending_eq: None,
             last_eq_preset: CommandId(0),
             queue: VecDeque::new(),
+            peers: None,
+            peer_sync: None,
         }
     }
 
@@ -274,6 +298,14 @@ impl SessionMachine {
             },
             None => self.view,
         }
+    }
+
+    /// The masked peer list read from the current confirmed connection.
+    ///
+    /// The list is available only after a complete page sequence of a model
+    /// that reports the conditional read and a state that enabled multipoint.
+    pub(crate) fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {
+        self.peers.clone()
     }
 
     pub fn open(&mut self, now: Duration) -> Effect {
@@ -499,6 +531,13 @@ impl SessionMachine {
                 _ => {}
             }
         }
+        if let Some(sync) = self.peer_sync.take() {
+            // The device did not report a complete page sequence. The confirmed
+            // state still admits writes; the list stays unavailable instead of
+            // publishing a partial one.
+            self.transition(ConnectionState::Ready(sync.state));
+            return self.next_effect(now);
+        }
         match self.view.connection {
             ConnectionState::ProbingIdentity => {
                 self.probe_state(now, SessionError::Timeout(IoStage::Receive))
@@ -539,6 +578,10 @@ impl SessionMachine {
                 }
                 _ => self.next_effect(now),
             };
+        }
+
+        if self.peer_sync.is_some() {
+            return self.on_peer_list_frame(now, frame, first_read);
         }
 
         match self.view.connection {
@@ -595,6 +638,22 @@ impl SessionMachine {
         match model.decode_confirmed_state(body) {
             Some(state) => {
                 self.recovery = None;
+                if model.capabilities().dual_connections_peer_read
+                    && state.dual_connections == Some(true)
+                {
+                    // The legacy driver reads the peer list once, right after a
+                    // state that enabled multipoint. Publication waits for the
+                    // complete page sequence.
+                    self.peers = None;
+                    self.peer_sync = Some(PeerSync {
+                        model,
+                        state,
+                        total: None,
+                        expected_index: 1,
+                        connected: Vec::new(),
+                    });
+                    return Effect::read(now, DUAL_CONNECTIONS_PEERS_COMMAND);
+                }
                 self.transition(ConnectionState::Ready(state));
                 self.next_effect(now)
             }
@@ -613,6 +672,48 @@ impl SessionMachine {
         // A read-only connection cannot recover a confirmed snapshot by retrying.
         self.recovery = None;
         self.transition(ConnectionState::Unidentified(state));
+        self.next_effect(now)
+    }
+
+    /// Applies one inbound page of the startup peer-list read.
+    fn on_peer_list_frame(&mut self, now: Duration, frame: Frame, first_read: u64) -> Effect {
+        if first_read <= self.receive_cutoff || frame.command != DUAL_CONNECTIONS_PEERS_COMMAND {
+            return self.next_effect(now);
+        }
+        let Some(sync) = self.peer_sync.as_mut() else {
+            return self.next_effect(now);
+        };
+        let Ok(page) = sync.model.decode_dual_connections_page(&frame.body) else {
+            // A malformed page never confirms a list. Keep the original
+            // deadline for the remaining pages of the same read.
+            return self.next_effect(now);
+        };
+        let sequence_matches = match sync.total {
+            None => page.index == 1,
+            Some(total) => page.total == total && page.index == sync.expected_index,
+        };
+        if !sequence_matches {
+            return self.next_effect(now);
+        }
+        sync.total = Some(page.total);
+        sync.connected
+            .extend(page.peers.iter().map(|peer| peer.connected));
+        if page.index == page.total {
+            return self.finish_peer_sync(now);
+        }
+        // A page that does not complete the list is below the total, so the
+        // next expected index still fits the page-count byte.
+        sync.expected_index = page.index + 1;
+        self.next_effect(now)
+    }
+
+    /// Publishes the confirmed state together with the complete masked list.
+    fn finish_peer_sync(&mut self, now: Duration) -> Effect {
+        let Some(sync) = self.peer_sync.take() else {
+            return self.next_effect(now);
+        };
+        self.peers = Some(masked_peer_list(&sync.connected));
+        self.transition(ConnectionState::Ready(sync.state));
         self.next_effect(now)
     }
 
@@ -848,10 +949,29 @@ impl SessionMachine {
         self.reply_deadline = None;
         if let ConnectionState::Ready(state) = connection {
             self.view.last_confirmed = Some(state);
+        } else {
+            // The masked peer list belongs to one confirmed connection and is
+            // not carried across a reconnect or a read-only fallback.
+            self.peer_sync = None;
+            self.peers = None;
         }
         self.view.connection = connection;
         self.view.revision += 1;
     }
+}
+
+/// Builds the masked peer list in device order.
+///
+/// Entries carry only their connection state, and their position is the index
+/// in the returned list, so the published list exposes no peer address or name.
+fn masked_peer_list(connected: &[bool]) -> Arc<[DualConnectionsPeer]> {
+    connected
+        .iter()
+        .map(|connected| DualConnectionsPeer {
+            connected: *connected,
+        })
+        .collect::<Vec<_>>()
+        .into()
 }
 
 fn retryable(error: SessionError) -> bool {

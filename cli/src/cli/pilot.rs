@@ -90,19 +90,32 @@ async fn read_pilot(handle: &SessionHandle, cycle_mode: bool) -> anyhow::Result<
     };
 
     if !cycle_mode {
-        return Ok(snapshot_json(initial));
+        return Ok(pilot_snapshot(handle, initial));
     }
 
     let (change, restore) = mode_cycle_commands(initial)?;
     let changed = apply_mode(handle, change).await?;
     let restored = apply_mode(handle, restore).await?;
 
-    let mut output = snapshot_json(restored);
+    let mut output = pilot_snapshot(handle, restored);
     output["modeCycle"] = json!({
         "changed": applied_json(changed),
         "restored": applied_json(restored),
     });
     Ok(output)
+}
+
+/// The device snapshot plus the masked peer list when the model publishes one.
+///
+/// Every peer entry keeps only its connection state, in device order; the
+/// published list carries no address or name.
+fn pilot_snapshot(handle: &SessionHandle, device: DeviceState) -> Value {
+    let mut snapshot = snapshot_json(device);
+    if let Some(peers) = handle.dual_connections_peers() {
+        snapshot["dualConnectionsPeers"] =
+            json!(peers.iter().map(|peer| peer.connected).collect::<Vec<_>>());
+    }
+    snapshot
 }
 
 fn mode_cycle_commands(initial: DeviceState) -> anyhow::Result<(SessionCommand, SessionCommand)> {

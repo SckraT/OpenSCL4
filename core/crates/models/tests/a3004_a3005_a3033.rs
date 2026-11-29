@@ -6,14 +6,18 @@ mod tests {
         A3004_EQUALIZER_BANDS, A3004_EQUALIZER_PRESET, A3005_AUTO_POWER_OFF,
         A3005_DUAL_CONNECTIONS, A3005_EQUALIZER_BANDS, A3005_EQUALIZER_PRESET,
         A3033_EQUALIZER_BANDS, A3033_EQUALIZER_PRESET, A3033_WEARING_DETECTION, AutoPowerOff,
-        DUAL_CONNECTIONS_COMMAND, EQUALIZER_WITH_DRC_COMMAND, EqualizerSetting, ModelDriver,
-        ModelError, SoundMode, WEARING_DETECTION_COMMAND, registry,
+        DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_PEERS_COMMAND, DualConnectionsPage,
+        DualConnectionsPeer, EQUALIZER_WITH_DRC_COMMAND, EqualizerSetting, ModelDriver, ModelError,
+        SoundMode, WEARING_DETECTION_COMMAND, registry,
     };
 
     /// Complete inbound `01 01` frames from `core/data`.
     const A3004_STATE: &[u8] = include_bytes!("../../../data/a3004-pilot-state.bin");
     const A3005_STATE: &[u8] = include_bytes!("../../../data/a3005-pilot-state.bin");
     const A3033_STATE: &[u8] = include_bytes!("../../../data/a3033-pilot-state.bin");
+    /// The two fixed `0B 01` pages derived from the legacy page container.
+    const A3005_PEERS_PAGE_1: &[u8] = include_bytes!("../../../data/a3005-peers-page-1.bin");
+    const A3005_PEERS_PAGE_2: &[u8] = include_bytes!("../../../data/a3005-peers-page-2.bin");
 
     /// The legacy `set_equalizer` example curve and its eight-band write body.
     const LEGACY_EIGHT_BAND_CURVE: [i16; 10] = [-60, 60, 23, 40, 22, 60, -4, 16, 0, 0];
@@ -31,6 +35,12 @@ mod tests {
     /// One complete inbound frame is nine header bytes, the body, and a checksum.
     fn state_body(fixture: &[u8]) -> &[u8] {
         assert_eq!(fixture[5..7], [0x01, 0x01]);
+        &fixture[9..fixture.len() - 1]
+    }
+
+    /// One complete inbound peer-list page, without its framing bytes.
+    fn peer_page_body(fixture: &[u8]) -> &[u8] {
+        assert_eq!(fixture[5..7], DUAL_CONNECTIONS_PEERS_COMMAND);
         &fixture[9..fixture.len() - 1]
     }
 
@@ -122,6 +132,105 @@ mod tests {
             })
         );
         assert_eq!(state.wearing_detection, None);
+    }
+
+    #[test]
+    fn reads_the_a3005_dual_connections_peer_pages_without_identifiers() {
+        assert_eq!(DUAL_CONNECTIONS_PEERS_COMMAND, [0x0b, 0x01]);
+        assert!(ModelDriver::A3005.capabilities().dual_connections_peer_read);
+
+        let first = ModelDriver::A3005
+            .decode_dual_connections_page(peer_page_body(A3005_PEERS_PAGE_1))
+            .expect("first fixed peer page");
+        assert_eq!(
+            first,
+            DualConnectionsPage {
+                total: 2,
+                index: 1,
+                peers: vec![
+                    DualConnectionsPeer { connected: true },
+                    DualConnectionsPeer { connected: false },
+                ],
+            }
+        );
+        let second = ModelDriver::A3005
+            .decode_dual_connections_page(peer_page_body(A3005_PEERS_PAGE_2))
+            .expect("second fixed peer page");
+        assert_eq!(
+            second,
+            DualConnectionsPage {
+                total: 2,
+                index: 2,
+                peers: vec![DualConnectionsPeer { connected: false }],
+            }
+        );
+
+        // The published page keeps no address or name from the fixture: only
+        // the page index and the connection states survive parsing.
+        let rendered = format!("{first:?}{second:?}").to_ascii_lowercase();
+        for identifier in [
+            "021122334455",
+            "021122334466",
+            "021122334477",
+            "synthetic peer one",
+            "synthetic peer two",
+            "synthetic peer three",
+        ] {
+            assert!(
+                !rendered.contains(identifier),
+                "parsed peer page kept identifier {identifier}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_peer_pages_and_other_models() {
+        for malformed in [
+            Vec::new(),
+            vec![0, 1],
+            vec![2, 0],
+            vec![2, 3],
+            vec![1u8],
+            vec![2, 1, 0x28, 0x01, 1, 2, 3],
+            vec![2, 1, 0x28, 0x02, 2, 0x11, 0x22, 0x33, 0x44, 0x55],
+        ] {
+            assert_eq!(
+                ModelDriver::A3005.decode_dual_connections_page(&malformed),
+                Err(ModelError::InvalidDualConnectionsPage),
+                "malformed body {malformed:?}"
+            );
+        }
+        // An empty list is one valid page that carries no devices.
+        assert_eq!(
+            ModelDriver::A3005.decode_dual_connections_page(&[1, 1]),
+            Ok(DualConnectionsPage {
+                total: 1,
+                index: 1,
+                peers: Vec::new(),
+            })
+        );
+
+        for model in [
+            ModelDriver::A3004,
+            ModelDriver::A3028,
+            ModelDriver::A3029,
+            ModelDriver::A3033,
+            ModelDriver::A3062,
+            ModelDriver::A3949,
+            ModelDriver::A3954,
+        ] {
+            assert!(
+                !model.capabilities().dual_connections_peer_read,
+                "{} does not read the peer list in this driver set",
+                model.code()
+            );
+            assert_eq!(
+                model.decode_dual_connections_page(peer_page_body(A3005_PEERS_PAGE_2)),
+                Err(ModelError::InvalidDualConnectionsPage),
+                "{} decoded an A3005 peer page",
+                model.code()
+            );
+        }
     }
 
     #[test]

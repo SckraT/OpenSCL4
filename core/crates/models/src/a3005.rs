@@ -37,6 +37,78 @@ pub const A3005_AUTO_POWER_OFF: Range<usize> = 46..48;
 /// Number of equalizer bands carried by the model's curve.
 pub const EQUALIZER_BAND_COUNT: usize = crate::EQUALIZER_BANDS;
 
+/// Header bytes of one peer record: its length byte, the connection flag and
+/// the six address bytes. The device appends a zero-padded name whose length is
+/// the length byte minus this header.
+const PEER_RECORD_HEADER: usize = 8;
+
+/// One page of the dual-connections peer list, with peer identifiers cleared.
+///
+/// The legacy driver reads the list with `0B 01` and concatenates the pages
+/// until it receives the page numbered by the total. Each record carries a
+/// Bluetooth address and a UTF-8 name; both are identifiers, so this parser
+/// keeps only the page index and each record's connection state. A page in the
+/// legacy `DualConnectionsDevicePacket` layout is shared by every
+/// dual-connections model, so the container is not specific to the Q11i.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DualConnectionsPage {
+    /// Number of pages the device splits its peer list into.
+    pub total: u8,
+    /// Position of this page, starting at 1.
+    pub index: u8,
+    /// Masked peers on this page.
+    pub peers: Vec<DualConnectionsPeer>,
+}
+
+/// One entry of the dual-connections peer list without its identifiers.
+///
+/// The entry position is its index in [DualConnectionsPage::peers] or in the
+/// published list; an address or name would be an identifier and is never kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DualConnectionsPeer {
+    /// Whether the device reports this peer as connected.
+    pub connected: bool,
+}
+
+/// Decodes one `0B 01` peer-list page in the legacy container layout.
+///
+/// The layout is the common `DualConnectionsDevicePacket` body: the total page
+/// count, the current page index starting at 1, and zero or more records. A
+/// final record whose length byte claims more name bytes than remain is clamped
+/// the same way as the legacy parser, which accepts the short padding real
+/// devices send. Any other deviation is rejected rather than reported as a
+/// confirmed list.
+pub fn decode_dual_connections_page(body: &[u8]) -> Result<DualConnectionsPage, ModelError> {
+    let (total, index, rest) = match body {
+        [total, index, rest @ ..] => (*total, *index, rest),
+        _ => return Err(ModelError::InvalidDualConnectionsPage),
+    };
+    if total == 0 || index == 0 || index > total {
+        return Err(ModelError::InvalidDualConnectionsPage);
+    }
+    let mut records = rest;
+    let mut peers = Vec::new();
+    while !records.is_empty() {
+        if records.len() < PEER_RECORD_HEADER {
+            return Err(ModelError::InvalidDualConnectionsPage);
+        }
+        let connected = match records[1] {
+            0 => false,
+            1 => true,
+            _ => return Err(ModelError::InvalidDualConnectionsPage),
+        };
+        peers.push(DualConnectionsPeer { connected });
+        let declared_name = usize::from(records[0]).saturating_sub(PEER_RECORD_HEADER);
+        let name_length = declared_name.min(records.len() - PEER_RECORD_HEADER);
+        records = &records[PEER_RECORD_HEADER + name_length..];
+    }
+    Ok(DualConnectionsPage {
+        total,
+        index,
+        peers,
+    })
+}
+
 /// Reads the model-specific serial from the measured state layout.
 pub fn state_serial(body: &[u8]) -> Result<RedactedSerial<'_>, ModelError> {
     if body.len() < PARSED_LENGTH {

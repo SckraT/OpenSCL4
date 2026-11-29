@@ -1,7 +1,7 @@
 {
     "legacyRevision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
-    "evidence": "legacyFixture for A3004 and A3005; protocolFixture for A3033",
-    "masking": "Every published state and reply replaces the device serial at the parser's serial offsets with the synthetic ASCII value 3004TEST00000000, 3005TEST00000000 or 3033TEST00000000 and recalculates the frame checksum. The A3004 capture carried a MAC-derived serial; no real serial or MAC is published.",
+    "evidence": "legacyFixture for the A3004 and A3005 state bodies; protocolFixture for A3033 and for the A3005 peer pages",
+    "masking": "Every published state and reply replaces the device serial at the parser's serial offsets with the synthetic ASCII value 3004TEST00000000, 3005TEST00000000 or 3033TEST00000000 and recalculates the frame checksum. The A3004 capture carried a MAC-derived serial; no real serial or MAC is published. The A3005 peer-list pages carry synthetic peer addresses and names only, and the driver clears both at parse time.",
     "checksum": "Soundcore additive checksum over every preceding frame byte.",
     "sources": {
         "A3004": "tools/soundcore-device-faker/devices/a3004.toml (captured Soundcore Q20i state, added in 7bf41ef3)",
@@ -12,6 +12,7 @@
         "soundModes": "lib/src/devices/soundcore/common/packet/outbound/set_sound_modes.rs",
         "autoPowerOff": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
         "dualConnections": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::set_dual_connections_enabled",
+        "dualConnectionsPeers": "lib/src/devices/soundcore/common/modules/dual_connections.rs::take_dual_connection_devices",
         "wearingDetection": "lib/src/devices/soundcore/common/modules/flag.rs::WearingDetection"
     },
     "drc": {
@@ -72,6 +73,22 @@
                 "autoPowerOffOff": "09 FF 00 00 01 01 01 41 00 07 00 30 31 2E 32 31 33 30 30 35 54 45 53 54 30 30 30 30 30 30 30 30 00 00 78 78 78 78 78 78 78 78 78 00 FF FF FF FF FF FF 01 31 00 00 00 00 01 FF FF FF FF FF FF FF 2B",
                 "autoPowerOff120": "09 FF 00 00 01 01 01 41 00 07 00 30 31 2E 32 31 33 30 30 35 54 45 53 54 30 30 30 30 30 30 30 30 00 00 78 78 78 78 78 78 78 78 78 00 FF FF FF FF FF FF 01 31 00 00 00 01 03 FF FF FF FF FF FF FF 2E",
                 "equalizer": "09 FF 00 00 01 01 01 41 00 07 00 30 31 2E 32 31 33 30 30 35 54 45 53 54 30 30 30 30 30 30 30 30 FE FE 3C B4 8F F0 8E 00 74 88 78 00 FF FF FF FF FF FF 01 31 00 00 00 01 01 FF FF FF FF FF FF FF 61"
+            },
+            "peerPages": {
+                "evidence": "protocolFixture",
+                "formatSource": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+                "pageLayoutSource": "lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs::DualConnectionsDevicePacket and lib/src/devices/soundcore/common/structures/dual_connections.rs::DualConnectionsDevice",
+                "measurementSource": "The page container (total page count, one-based page index and 40-byte records) is the one measured in lib/src/devices/soundcore/a3953.rs::parses_real_dual_connections_device_list_capture. No A3005 peer-list capture exists.",
+                "derivation": "Both pages are fixed inbound frames built from the common legacy container: a two-byte page header and records of one length byte (0x28), the connection flag, six address bytes and a zero-padded 32-byte name. The total page count and the one-based indices match a two-page response. Checksums are computed over these exact frames.",
+                "masking": "Peer addresses and names are synthetic placeholders (02 11 22 33 44 55, 02 11 22 33 44 66, 02 11 22 33 44 77 and Synthetic Peer One/Two/Three); no real device or peer identifier is published. The driver drops every address and name while parsing, so the published list and the diagnostic export retain no identifier.",
+                "frameFiles": {
+                    "page1": "a3005-peers-page-1.bin",
+                    "page2": "a3005-peers-page-2.bin"
+                },
+                "frames": {
+                    "page1": "09 FF 00 00 01 0B 01 5C 00 02 01 28 01 02 11 22 33 44 55 53 79 6E 74 68 65 74 69 63 20 50 65 65 72 20 4F 6E 65 00 00 00 00 00 00 00 00 00 00 00 00 00 00 28 00 02 11 22 33 44 66 53 79 6E 74 68 65 74 69 63 20 50 65 65 72 20 54 77 6F 00 00 00 00 00 00 00 00 00 00 00 00 00 00 42",
+                    "page2": "09 FF 00 00 01 0B 01 34 00 02 02 28 00 02 11 22 33 44 77 53 79 6E 74 68 65 74 69 63 20 50 65 65 72 20 54 68 72 65 65 00 00 00 00 00 00 00 00 00 00 00 00 17"
+                }
             }
         },
         "A3033": {

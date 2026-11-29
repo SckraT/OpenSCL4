@@ -16,6 +16,7 @@ pub mod registry;
 pub use a3004::{A3004_EQUALIZER_BANDS, A3004_EQUALIZER_PRESET, A3004_SOUND_MODE_FIELDS};
 pub use a3005::{
     A3005_AUTO_POWER_OFF, A3005_DUAL_CONNECTIONS, A3005_EQUALIZER_BANDS, A3005_EQUALIZER_PRESET,
+    DualConnectionsPage, DualConnectionsPeer,
 };
 pub use a3028::{
     A3028_AUTO_POWER_OFF, A3028_EQUALIZER_BANDS, A3028_EQUALIZER_COMMAND, A3028_EQUALIZER_PRESET,
@@ -51,6 +52,9 @@ pub const WEARING_DETECTION_COMMAND: [u8; 2] = [0x01, 0x81];
 
 /// Write the A3005 dual-connections enabled flag.
 pub const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0b, 0x84];
+
+/// Read the dual-connections peer list as one or more fixed pages.
+pub const DUAL_CONNECTIONS_PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
 
 const A3954_STATE_LENGTH: usize = 165;
 const A3954_CASE_BATTERY: usize = 37;
@@ -99,6 +103,7 @@ impl ModelDriver {
             auto_power_off_write: matches!(self, Self::A3005 | Self::A3028 | Self::A3029),
             wearing_detection_write: matches!(self, Self::A3033),
             dual_connections_write: matches!(self, Self::A3005),
+            dual_connections_peer_read: matches!(self, Self::A3005),
         }
     }
 
@@ -158,6 +163,22 @@ impl ModelDriver {
             Self::A3062 => a3062::decode_state(body),
             Self::A3949 => a3949::decode_state(body),
             Self::A3954 => self.decode_a3954_state(body),
+        }
+    }
+
+    /// Decodes one page of the masked dual-connections peer list.
+    ///
+    /// Only a model whose legacy driver reads the list after a state with the
+    /// dual-connections flag enabled supports this read. The published page
+    /// keeps entry positions and connection states; peer addresses and names are
+    /// identifiers and are never retained.
+    pub fn decode_dual_connections_page(
+        self,
+        body: &[u8],
+    ) -> Result<DualConnectionsPage, ModelError> {
+        match self {
+            Self::A3005 => a3005::decode_dual_connections_page(body),
+            _ => Err(ModelError::InvalidDualConnectionsPage),
         }
     }
 
@@ -262,6 +283,8 @@ pub struct Capabilities {
     pub wearing_detection_write: bool,
     /// The session can confirm writes of the dual-connections enabled flag.
     pub dual_connections_write: bool,
+    /// The session can read the masked dual-connections peer list.
+    pub dual_connections_peer_read: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -718,6 +741,9 @@ pub enum ModelError {
     /// The device does not report a writable dual-connections flag.
     #[error("unsupported device dual connections write")]
     InvalidDualConnectionsWrite,
+    /// A dual-connections peer page does not match the legacy page layout.
+    #[error("unexpected device dual connections peer page")]
+    InvalidDualConnectionsPage,
     /// A firmware string does not follow the reported version format.
     #[error("invalid device firmware version")]
     InvalidFirmware,

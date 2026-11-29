@@ -8,6 +8,7 @@ mod capture_replay;
 mod tests {
     use std::{
         collections::VecDeque,
+        fs,
         sync::{Arc, Mutex},
         time::Duration,
     };
@@ -18,8 +19,8 @@ mod tests {
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState,
-        EqualizerSetting, ModelDriver, PendingCommand, QuickPresetValues, SessionCommand,
-        SessionHandle, SessionRunner, SoundMode,
+        DualConnectionsPeer, EqualizerSetting, ModelDriver, PendingCommand, QuickPresetValues,
+        SessionCommand, SessionHandle, SessionRunner, SoundMode,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -37,11 +38,30 @@ mod tests {
     const EIGHT_BAND_EQUALIZER_COMMAND: [u8; 2] = [0x02, 0x81];
     const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
     const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0b, 0x84];
+    const DUAL_CONNECTIONS_PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
     const WEARING_DETECTION_COMMAND: [u8; 2] = [0x01, 0x81];
 
     const A3004_STATE: &[u8] = include_bytes!("../../../data/a3004-pilot-state.bin");
     const A3005_STATE: &[u8] = include_bytes!("../../../data/a3005-pilot-state.bin");
     const A3033_STATE: &[u8] = include_bytes!("../../../data/a3033-pilot-state.bin");
+    /// The two fixed `0B 01` pages derived from the legacy page container.
+    const A3005_PEERS_PAGE_1: &[u8] = include_bytes!("../../../data/a3005-peers-page-1.bin");
+    const A3005_PEERS_PAGE_2: &[u8] = include_bytes!("../../../data/a3005-peers-page-2.bin");
+    /// Body offset of the A3005 dual-connections enabled flag.
+    const A3005_DUAL_CONNECTIONS: usize = 41;
+
+    /// Synthetic peer identifiers carried by the two fixed pages. Neither the
+    /// published list nor a diagnostic export may retain them.
+    const PEER_MAC_ADDRESSES: [[u8; 6]; 3] = [
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x77],
+    ];
+    const PEER_NAMES: [&str; 3] = [
+        "Synthetic Peer One",
+        "Synthetic Peer Two",
+        "Synthetic Peer Three",
+    ];
 
     /// The legacy `set_equalizer_with_drc` curve with the family defaults in the
     /// last two bands, as published in
@@ -105,6 +125,14 @@ mod tests {
                 enabled: true,
                 duration: 1,
             })
+        );
+        assert_eq!(
+            handle
+                .dual_connections_peers()
+                .as_deref()
+                .map(|peers| peers.iter().map(|peer| peer.connected).collect::<Vec<_>>()),
+            Some(vec![true, false, false]),
+            "the virtual A3005 replays the fixed peer pages as a masked list"
         );
         handle.close().await.expect("close virtual link");
 
@@ -213,6 +241,10 @@ mod tests {
         let replay = Replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), None),
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (
+                request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                Some(inbound_command(DUAL_CONNECTIONS_PEERS_COMMAND, &[1, 1])),
+            ),
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
             (request(AUTO_POWER_OFF_COMMAND, &[0, 1]), None),
             (request(STATE_COMMAND, &[]), Some(inbound(&auto_off))),
@@ -298,6 +330,10 @@ mod tests {
         let replay = Replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), None),
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (
+                request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                Some(inbound_command(DUAL_CONNECTIONS_PEERS_COMMAND, &[1, 1])),
+            ),
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
             (request(EQUALIZER_WITH_DRC_COMMAND, &DRC_WRITE_BODY), None),
             (request(STATE_COMMAND, &[]), Some(inbound(&after))),
@@ -318,6 +354,187 @@ mod tests {
         assert_eq!(applied.equalizer, Some(DRC_CURVE));
         assert_eq!(applied.dual_connections, Some(true));
         handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reads_the_a3005_dual_connections_peer_list_and_masks_identifiers() {
+        let initial = state_body(A3005_STATE).to_vec();
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (
+                request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                Some(peer_pages()),
+            ),
+        ]));
+        let (handle, frames) = start(replay);
+        let state = ready(&handle).await;
+        assert_eq!(state.dual_connections, Some(true));
+
+        let peers = handle
+            .dual_connections_peers()
+            .expect("the enabled flag starts the conditional peer read");
+        assert_eq!(
+            &*peers,
+            [
+                DualConnectionsPeer { connected: true },
+                DualConnectionsPeer { connected: false },
+                DualConnectionsPeer { connected: false },
+            ],
+            "both fixed pages assemble into one ordered, masked list"
+        );
+        assert_eq!(
+            commands(&frames),
+            vec![[0x01, 0x05], [0x01, 0x01], DUAL_CONNECTIONS_PEERS_COMMAND],
+            "the peer list is read once, only for a model that reports it"
+        );
+
+        // The published list keeps no address or name from the fixed pages.
+        let rendered = format!("{peers:?}").to_ascii_lowercase();
+        for address in PEER_MAC_ADDRESSES {
+            assert!(
+                !rendered.contains(&hex_identifier(&address)),
+                "published peer list kept its address"
+            );
+        }
+        for name in PEER_NAMES {
+            assert!(
+                !rendered.contains(&name.to_ascii_lowercase()),
+                "published peer list kept its name"
+            );
+        }
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn skips_the_a3005_peer_list_read_when_dual_connections_are_disabled() {
+        let mut initial = state_body(A3005_STATE).to_vec();
+        initial[A3005_DUAL_CONNECTIONS] = 0;
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+        ]));
+        let (handle, frames) = start(replay);
+        let state = ready(&handle).await;
+        assert_eq!(state.dual_connections, Some(false));
+        assert_eq!(
+            handle.dual_connections_peers(),
+            None,
+            "a disabled flag never starts the peer read"
+        );
+        assert_eq!(
+            commands(&frames),
+            vec![[0x01, 0x05], [0x01, 0x01]],
+            "no peer-list request without the enabled flag"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_incomplete_a3005_peer_page_sequence_publishes_no_list() {
+        let initial = state_body(A3005_STATE).to_vec();
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (
+                request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                // The first of two pages arrives, the second never does.
+                Some(Bytes::from_static(A3005_PEERS_PAGE_1)),
+            ),
+        ]));
+        let (handle, frames) = start(replay);
+        // The identity fallback and the peer-page deadline each hold the virtual
+        // clock for one reply timeout before the partial list is abandoned.
+        let state = ready_by(&handle, Duration::from_secs(5)).await;
+        assert_eq!(state.dual_connections, Some(true));
+        assert_eq!(
+            handle.dual_connections_peers(),
+            None,
+            "a partial page sequence must not become the confirmed list"
+        );
+        assert_eq!(
+            commands(&frames),
+            vec![[0x01, 0x05], [0x01, 0x01], DUAL_CONNECTIONS_PEERS_COMMAND]
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn exports_the_a3005_peer_pages_as_metadata_without_identifiers() {
+        let directory = tempfile::tempdir().expect("local export directory");
+        let path = directory.path().join("a3005-peers.zip");
+        let initial = state_body(A3005_STATE).to_vec();
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (
+                request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                Some(peer_pages()),
+            ),
+        ]));
+        let (handle, _) = start(replay);
+        handle.set_frame_capture_enabled(true);
+        let view = handle.confirmed_view().await.expect("confirmed state");
+        let peers = handle
+            .dual_connections_peers()
+            .expect("the peer list was read");
+        handle.set_frame_capture_enabled(false);
+        handle.close().await.expect("close virtual link");
+        handle
+            .export_diagnostics(&path)
+            .await
+            .expect("export the captured peer pages");
+
+        let archive = fs::read(&path).expect("read generated archive");
+        let records = capture_records(&archive);
+        let inbound_pages: Vec<&String> = records
+            .iter()
+            .filter(|record| {
+                record.contains("\"direction\":\"inbound\"")
+                    && record.contains("\"command\":[11,1]")
+            })
+            .collect();
+        assert_eq!(inbound_pages.len(), 2, "both fixed pages were captured");
+        for page in inbound_pages {
+            assert!(
+                page.contains("\"outcome\":\"metadata_only\""),
+                "peer page keeps metadata only: {page}"
+            );
+            assert!(
+                !page.contains("\"frame_hex\""),
+                "peer page body was serialized: {page}"
+            );
+        }
+        let outbound_request = records
+            .iter()
+            .find(|record| {
+                record.contains("\"direction\":\"outbound\"")
+                    && record.contains("\"command\":[11,1]")
+            })
+            .expect("captured peer-list request");
+        assert!(outbound_request.contains("\"outcome\":\"sanitized\""));
+
+        for address in PEER_MAC_ADDRESSES {
+            assert_identifier_absent(&archive, &address);
+        }
+        for name in PEER_NAMES {
+            assert_identifier_absent(&archive, name.as_bytes());
+        }
+        let rendered = format!("{view:?}{peers:?}");
+        for address in PEER_MAC_ADDRESSES {
+            assert!(
+                !rendered
+                    .to_ascii_lowercase()
+                    .contains(&hex_identifier(&address)),
+                "published state or peer list kept a peer address"
+            );
+        }
+        for name in PEER_NAMES {
+            assert!(
+                !rendered.contains(name),
+                "published state or peer list kept a peer name"
+            );
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -384,6 +601,10 @@ mod tests {
             (
                 request(STATE_COMMAND, &[]),
                 Some(inbound(state_body(A3005_STATE))),
+            ),
+            (
+                request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                Some(inbound_command(DUAL_CONNECTIONS_PEERS_COMMAND, &[1, 1])),
             ),
         ]));
         let handle = SessionRunner::start(replay, target());
@@ -556,6 +777,13 @@ mod tests {
         &fixture[9..fixture.len() - 1]
     }
 
+    /// Both fixed peer pages as one transport chunk; the decoder splits them.
+    fn peer_pages() -> Bytes {
+        let mut pages = A3005_PEERS_PAGE_1.to_vec();
+        pages.extend_from_slice(A3005_PEERS_PAGE_2);
+        Bytes::from(pages)
+    }
+
     fn target() -> ConnectTarget {
         ConnectTarget {
             mac: RedactedMac::from_octets([0; 6]),
@@ -567,11 +795,20 @@ mod tests {
     }
 
     fn inbound(body: &[u8]) -> Bytes {
-        encode_frame(Direction::Inbound, STATE_COMMAND, body).expect("inbound state frame")
+        inbound_command(STATE_COMMAND, body)
+    }
+
+    fn inbound_command(command: [u8; 2], body: &[u8]) -> Bytes {
+        encode_frame(Direction::Inbound, command, body).expect("inbound frame")
     }
 
     async fn ready(handle: &SessionHandle) -> DeviceState {
-        let view = tokio::time::timeout(Duration::from_secs(3), handle.confirmed_view())
+        ready_by(handle, Duration::from_secs(3)).await
+    }
+
+    /// Waits for the confirmed state with an explicit virtual-time deadline.
+    async fn ready_by(handle: &SessionHandle, deadline: Duration) -> DeviceState {
+        let view = tokio::time::timeout(deadline, handle.confirmed_view())
             .await
             .expect("sync deadline")
             .expect("confirmed state");
@@ -603,6 +840,48 @@ mod tests {
             .iter()
             .filter(|frame| frame.as_slice() == expected.as_ref())
             .count()
+    }
+
+    /// Extracts the compact JSONL records stored in the diagnostic archive.
+    fn capture_records(archive: &[u8]) -> Vec<String> {
+        let text = String::from_utf8_lossy(archive);
+        let mut records = Vec::new();
+        let mut rest = text.as_ref();
+        while let Some(start) = rest.find("{\"elapsed_millis\":") {
+            let after = &rest[start..];
+            let Some(end) = after.find('}') else {
+                break;
+            };
+            records.push(after[..=end].to_owned());
+            rest = &after[end + 1..];
+        }
+        records
+    }
+
+    /// Asserts neither the raw bytes nor their lowercase hex form are in `bytes`.
+    fn assert_identifier_absent(bytes: &[u8], identifier: &[u8]) {
+        assert!(
+            !bytes
+                .windows(identifier.len())
+                .any(|window| window == identifier),
+            "raw peer identifier leaked: {}",
+            String::from_utf8_lossy(identifier)
+        );
+        let hex = hex_identifier(identifier);
+        let lower = bytes.to_ascii_lowercase();
+        assert!(
+            !lower
+                .windows(hex.len())
+                .any(|window| window.eq_ignore_ascii_case(hex.as_bytes())),
+            "hex peer identifier leaked: {hex}"
+        );
+    }
+
+    fn hex_identifier(identifier: &[u8]) -> String {
+        identifier
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
     }
 
     fn start<P: TransportProvider>(provider: P) -> (SessionHandle, Arc<Mutex<Vec<Vec<u8>>>>) {
@@ -723,8 +1002,12 @@ mod tests {
         async fn send(&mut self, request: Bytes) -> Result<(), TransportError> {
             self.decoder.push(&request);
             while let Ok(Some(frame)) = self.decoder.next_frame() {
-                let body = if frame.command == STATE_COMMAND && frame.body.is_empty() {
+                let body: &[u8] = if frame.command == STATE_COMMAND && frame.body.is_empty() {
                     self.body.as_slice()
+                } else if frame.command == DUAL_CONNECTIONS_PEERS_COMMAND && frame.body.is_empty() {
+                    // The kept state reports multipoint enabled, so the startup
+                    // peer read needs one empty fixed page to complete.
+                    &[1, 1]
                 } else if frame.command == self.ack_command {
                     &[]
                 } else {

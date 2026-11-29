@@ -22,6 +22,11 @@ const A3004_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3004-pilot-
 const A3005_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3005-pilot-state.bin");
 const A3033_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3033-pilot-state.bin");
 const A3949_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3949-pilot-state.bin");
+/// The two fixed A3005 peer-list pages from `core/data`.
+const A3005_PEER_PAGES: [&[u8]; 2] = [
+    include_bytes!("../../../core/data/a3005-peers-page-1.bin"),
+    include_bytes!("../../../core/data/a3005-peers-page-2.bin"),
+];
 const A3949_GAMING_REPLIES: [&[u8]; 2] = [
     include_bytes!("../../../core/data/a3949-gaming-off.bin"),
     include_bytes!("../../../core/data/a3949-gaming-on.bin"),
@@ -389,12 +394,18 @@ impl DeviceResponder {
                 if let Ok(state) = encode_frame(Direction::Inbound, frame.command, &state) {
                     replies.extend_from_slice(&state);
                 }
-            } else if self.model == ModelDriver::A3954
+            } else if matches!(self.model, ModelDriver::A3005 | ModelDriver::A3954)
                 && frame.command == PEER_LIST_COMMAND
                 && frame.body.is_empty()
             {
-                // The fixture has no stored peers. Reply with one empty list segment.
-                if let Ok(peers) = encode_frame(Direction::Inbound, frame.command, &[1, 1]) {
+                if self.model == ModelDriver::A3005 {
+                    // Replay the fixed pages from `core/data` so the published
+                    // list is the same masked fixture the session tests use.
+                    for page in A3005_PEER_PAGES {
+                        replies.extend_from_slice(page);
+                    }
+                } else if let Ok(peers) = encode_frame(Direction::Inbound, frame.command, &[1, 1]) {
+                    // The Liberty 4 Pro fixture has no stored peers.
                     replies.extend_from_slice(&peers);
                 }
             } else if frame.command == SOUND_MODE_COMMAND
