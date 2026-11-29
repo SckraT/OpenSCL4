@@ -110,7 +110,8 @@ its tests, and the session replays an independent reply for each operation:
 | Equalizer | `03 87` | 114-byte body asserted by the legacy `set_eq_packet` test: preset `FE FE`, the requested curve on both channels, the state's hear-id block with hear id disabled, and the active curve interleaved with zeroes | Both measured channels at 44–65; a reply carrying only the first channel is not confirmed |
 | Case features | `07 87` | `00 00 00 01` from the legacy `case_spatial_audio_is_separate_from_the_earbuds_spatial_audio` test | Case features at 132–135 |
 | Spatial audio enable | `10 81` | `01 01 00` from the same legacy test | Spatial audio at 148–150 |
-| Spatial audio disable | `03 87` | The legacy `equalizer/state_modifier.rs::handle_spatial_audio` resends the current equalizer configuration instead of `10 81` with the enable flag unset; the replayed body is the `set_eq_packet` reference body for the current curve | Spatial audio disabled at 148 |
+| Spatial audio disable | `03 87` | The legacy `equalizer/state_modifier.rs::handle_spatial_audio` resends the current equalizer configuration instead of `10 81` with the enable flag unset. The resend keeps the state's preset and genre, both measured channel curves (an absent channel stays `FF`), and the hear-id block including its enable flag, and interleaves the curve the enabled hear id makes effective | Spatial audio disabled at 148; the hear-id flag at 67 and both curves at 44–65 stay unchanged |
+| Spatial audio disable with a mode change | `10 81`, then `03 87` | The same legacy handler first sends the enable command with the requested mode (`is_enabled` set, the current music mode kept) and then the equalizer resend above; the session applies both as confirmed writes | Spatial audio disabled in the requested mode at 148–150 |
 | Sound leak compensation | `10 9A` | `01` from the legacy `set_sound_leak_compensation` test | Flag at 153 |
 | Case language | `07 8A` | One language byte from the legacy outbound builder | Language at 157 |
 | Auto power off | `01 86` | Enable flag and duration index from the common outbound builder; the duration table is 10, 20, 30 and 60 minutes | Value at 143–144 |
@@ -123,7 +124,9 @@ write before transmission. Case settings do not depend on the TWS flag and stay
 writable with one earbud connected. Because the equalizer write duplicates the
 requested curve on both channels, a fresh reply must report both channels; the
 legacy state example reports only the first, so its read-back fixture carries
-the second channel explicitly.
+the second channel explicitly. The spatial-audio disable has its own encoder:
+it does not use that writer, because the legacy resend must keep the hear-id
+flag and both measured curves unchanged.
 [Legacy driver](../lib/src/devices/soundcore/a3954.rs) ·
 [Session parity tests](../core/crates/session/tests/a3954_parity.rs)
 

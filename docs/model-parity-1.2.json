@@ -3769,7 +3769,16 @@
                     "outbound": "core/data/README.md#a3954-legacy-reference-state",
                     "inbound": "core/crates/session/tests/a3954_parity.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3954_parity.rs::disables_spatial_audio_by_resending_the_current_equalizer"
+                    "test": "core/crates/session/tests/a3954_parity.rs::disables_spatial_audio_without_resetting_hear_id_or_the_curves"
+                },
+                {
+                    "operation": "writeSpatialAudioDisableWithModeChange",
+                    "core": "legacyFixture",
+                    "firmware": "03.29",
+                    "outbound": "core/data/README.md#a3954-legacy-reference-state",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::applies_a_spatial_audio_mode_change_and_disable_as_two_confirmed_writes"
                 },
                 {
                     "operation": "writeSoundLeakCompensation",

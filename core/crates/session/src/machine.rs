@@ -205,6 +205,10 @@ struct ActiveWrite {
     /// preset. The preset's last field carries the marker with every field
     /// consumed.
     preset: Option<QuickPresetValues>,
+    /// One further confirmed write the same command requires, after this one.
+    /// A composite spatial-audio transition first turns the requested mode on
+    /// and then disables spatial audio by resending the equalizer.
+    follow_up: Option<WriteTarget>,
     confirmed_preset: Option<DeviceState>,
     model: ModelDriver,
     stage: WriteStage,
@@ -456,6 +460,7 @@ impl SessionMachine {
                 id: Some(command.id),
                 target,
                 preset,
+                follow_up: None,
                 confirmed_preset: None,
                 model: device.model,
                 stage: WriteStage::ReadCurrent,
@@ -495,6 +500,7 @@ impl SessionMachine {
                     id: None,
                     target,
                     preset: None,
+                    follow_up: None,
                     confirmed_preset: None,
                     model: device.model,
                     stage: WriteStage::ReadCurrent,
@@ -655,6 +661,7 @@ impl SessionMachine {
                     stage: WriteStage::Ack,
                     command: resolved.command,
                     expected: resolved.expected,
+                    follow_up: resolved.follow_up,
                     ..write
                 });
                 Effect::request(now, resolved.command, resolved.body)
@@ -745,6 +752,23 @@ impl SessionMachine {
                 confirmed_preset: Some(state),
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ..write
+            });
+            return Effect::read(now, write.model.state_command());
+        }
+
+        if let Some(target) = write.follow_up {
+            // The command needs one more confirmed write; its body resolves
+            // against a fresh state so the device, not the request, decides it.
+            self.active = Some(ActiveWrite {
+                target,
+                preset: None,
+                follow_up: None,
+                confirmed_preset: None,
+                stage: WriteStage::ReadCurrent,
+                may_have_written: false,
+                command: target.command(write.model),
+                expected: ExpectedValues::default(),
                 ..write
             });
             return Effect::read(now, write.model.state_command());
@@ -956,10 +980,18 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested,
             observed: state.case_features,
         },
-        WriteTarget::SpatialAudio(requested) => CommandError::SpatialAudioMismatch {
-            requested,
-            observed: state.spatial_audio,
-        },
+        WriteTarget::SpatialAudio(requested) => {
+            // A composite transition sends a preparatory enable write first; a
+            // failure there still answers the disable request that was made.
+            let requested = match write.follow_up {
+                Some(WriteTarget::SpatialAudio(requested)) => requested,
+                _ => requested,
+            };
+            CommandError::SpatialAudioMismatch {
+                requested,
+                observed: state.spatial_audio,
+            }
+        }
         WriteTarget::SoundLeakCompensation(requested) => {
             CommandError::SoundLeakCompensationMismatch {
                 requested,
@@ -975,7 +1007,10 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
 
 #[cfg(test)]
 mod tests {
-    use openscl4_models::{EQUALIZER_COMMAND, SOUND_MODE_COMMAND, SoundMode, SoundModeSetting};
+    use openscl4_models::{
+        EQUALIZER_COMMAND, SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, SoundMode, SoundModeSetting,
+        SpatialAudioMode, SpatialAudioWrite,
+    };
     use openscl4_protocol::encode_frame;
 
     use super::*;
@@ -1172,6 +1207,7 @@ mod tests {
             id: Some(id),
             target: WriteTarget::SoundMode(requested),
             preset: None,
+            follow_up: None,
             confirmed_preset: None,
             model,
             stage: WriteStage::ReadBack {
@@ -1470,6 +1506,7 @@ mod tests {
                 id: Some(attempted),
                 target: WriteTarget::SoundMode(SoundModeSetting::NORMAL),
                 preset: None,
+                follow_up: None,
                 confirmed_preset: None,
                 model: ModelDriver::A3954,
                 stage: WriteStage::Ack,
@@ -1806,6 +1843,41 @@ mod tests {
                 && observed == Some(curve)
                 && confirmed.equalizer_right.is_none()
         ));
+    }
+
+    #[test]
+    fn a_failed_composite_mode_write_reports_the_disable_request() {
+        let model = ModelDriver::A3954;
+        let state = model.decode_state(&state_body(STATE)).expect("pilot state");
+        let requested = SpatialAudioWrite {
+            enabled: false,
+            mode: SpatialAudioMode::Gaming,
+        };
+        let write = ActiveWrite {
+            id: Some(CommandId(1)),
+            target: WriteTarget::SpatialAudio(SpatialAudioWrite {
+                enabled: true,
+                mode: requested.mode,
+            }),
+            preset: None,
+            follow_up: Some(WriteTarget::SpatialAudio(requested)),
+            confirmed_preset: None,
+            model,
+            stage: WriteStage::Ack,
+            may_have_written: true,
+            command: SPATIAL_AUDIO_COMMAND,
+            expected: ExpectedValues::default(),
+        };
+
+        // The preparatory enable write did not confirm; the typed failure names
+        // the request the caller made, not the internal step.
+        assert_eq!(
+            write_failure(write, state),
+            CommandError::SpatialAudioMismatch {
+                requested,
+                observed: state.spatial_audio,
+            }
+        );
     }
 
     #[test]

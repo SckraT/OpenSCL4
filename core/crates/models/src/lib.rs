@@ -57,10 +57,14 @@ pub const A3954_EQUALIZER_PRESET: std::ops::Range<usize> = 44..46;
 pub const A3954_EQUALIZER_BANDS: std::ops::Range<usize> = 46..56;
 /// Body offsets of the second channel, used when the first is absent.
 pub const A3954_EQUALIZER_BANDS_SECOND: std::ops::Range<usize> = 56..66;
+/// Body offset of the hear-id enable flag in the measured state layout.
+pub const A3954_HEAR_ID_ENABLED: usize = 67;
 /// Body offsets of the custom hear-id block echoed by an equalizer write.
 const A3954_HEAR_ID_VOLUME: std::ops::Range<usize> = 68..88;
 const A3954_HEAR_ID_TIME: std::ops::Range<usize> = 88..92;
 const A3954_HEAR_ID_TYPE: usize = 92;
+/// The measured hear-id type value of a custom curve.
+const A3954_HEAR_ID_TYPE_CUSTOM: u8 = 1;
 const A3954_HEAR_ID_CUSTOM: std::ops::Range<usize> = 93..113;
 const A3954_HEAR_ID_GENRE: std::ops::Range<usize> = 113..115;
 const A3954_SOUND_MODE: usize = 125;
@@ -255,6 +259,19 @@ impl ModelDriver {
             Self::A3062 => a3062::equalizer_write_body(setting, state),
             Self::A3949 => Err(ModelError::InvalidEqualizerWrite),
             Self::A3954 => a3954_equalizer_write_body(setting, state),
+        }
+    }
+
+    /// Builds the measured spatial-audio disable body from a fresh state response.
+    ///
+    /// The legacy A3954 state modifier turns spatial audio off by resending the
+    /// current equalizer configuration unchanged, keeping both measured channel
+    /// curves and the hear-id block. The common equalizer writer is not used
+    /// because it disables hear id and duplicates one requested curve.
+    pub fn spatial_audio_disable_body(self, state: &[u8]) -> Result<Vec<u8>, ModelError> {
+        match self {
+            Self::A3954 => a3954_spatial_audio_disable_body(state),
+            _ => Err(ModelError::InvalidSpatialAudioWrite),
         }
     }
 }
@@ -697,9 +714,11 @@ impl DeviceState {
     /// Enabling uses the model's spatial-audio command. Disabling follows the
     /// legacy A3954 state modifier: it resends the current equalizer
     /// configuration (`03 87`), which is the packet the official app uses to
-    /// turn spatial audio off. That path carries no spatial mode, so a mode
-    /// change cannot be expressed while disabling and is rejected before
-    /// transmission; the mode stays whatever the previous enable set.
+    /// turn spatial audio off. That path keeps both measured curves and the
+    /// hear-id fields, including the enable flag, exactly as the state reports
+    /// them. It carries no spatial mode, so a mode change cannot be expressed
+    /// while disabling and is rejected; the session applies a requested mode
+    /// with the enable command first.
     pub fn spatial_audio_write(
         self,
         setting: SpatialAudioWrite,
@@ -726,10 +745,14 @@ impl DeviceState {
         if setting.mode != current.mode {
             return Err(ModelError::InvalidSpatialAudioWrite);
         }
-        let equalizer = self.equalizer.ok_or(ModelError::InvalidSpatialAudioWrite)?;
+        // The disable resends the state's equalizer configuration, so the state
+        // must carry the curve the legacy driver exposes.
+        if self.equalizer.is_none() {
+            return Err(ModelError::InvalidSpatialAudioWrite);
+        }
         Ok(SpatialAudioCommand {
             command: self.model.equalizer_command(),
-            body: self.model.equalizer_write_body(equalizer, raw_state)?,
+            body: self.model.spatial_audio_disable_body(raw_state)?,
             expected: SpatialAudio {
                 enabled: false,
                 ..current
@@ -1166,6 +1189,54 @@ fn a3954_equalizer_write_body(
     Ok(body)
 }
 
+/// Builds the measured A3954 spatial-audio disable body from the current state.
+///
+/// The legacy `handle_spatial_audio` turns spatial audio off by resending the
+/// current equalizer configuration unchanged (`03 87`): the state's preset and
+/// genre, both measured channel curves (an absent channel stays `FF`), the
+/// hear-id block with its enable flag, and the curve the enabled hear id makes
+/// effective interleaved with zeroes. The common equalizer writer cannot be
+/// used because it disables hear id and duplicates the requested curve.
+fn a3954_spatial_audio_disable_body(state: &[u8]) -> Result<Vec<u8>, ModelError> {
+    if state.len() < A3954_STATE_LENGTH {
+        return Err(ModelError::IncompleteState);
+    }
+    // The legacy decoder reads the flag as `byte == 1` and normalizes an
+    // unrecognized hear-id type to its default.
+    let hear_id_enabled = state[A3954_HEAR_ID_ENABLED] == 1;
+    let hear_id_type = match state[A3954_HEAR_ID_TYPE] {
+        0 | A3954_HEAR_ID_TYPE_CUSTOM | 2 => state[A3954_HEAR_ID_TYPE],
+        _ => 0,
+    };
+    let active: &[u8] = if hear_id_enabled {
+        if hear_id_type == A3954_HEAR_ID_TYPE_CUSTOM {
+            &state[A3954_HEAR_ID_CUSTOM]
+        } else {
+            &state[A3954_HEAR_ID_VOLUME]
+        }
+    } else {
+        &state[A3954_EQUALIZER_BANDS.start..A3954_EQUALIZER_BANDS_SECOND.end]
+    };
+    let mut body = Vec::with_capacity(A3954_EQUALIZER_WRITE_LENGTH);
+    body.extend_from_slice(&state[A3954_EQUALIZER_PRESET]);
+    body.extend_from_slice(&state[A3954_HEAR_ID_GENRE]);
+    body.extend_from_slice(&state[A3954_EQUALIZER_BANDS]);
+    body.extend_from_slice(&state[A3954_EQUALIZER_BANDS_SECOND]);
+    body.extend_from_slice(&[0, 0]);
+    body.push(u8::from(hear_id_enabled));
+    body.extend_from_slice(&state[A3954_HEAR_ID_VOLUME]);
+    body.extend_from_slice(&state[A3954_HEAR_ID_TIME]);
+    body.push(hear_id_type);
+    body.extend_from_slice(&state[A3954_HEAR_ID_CUSTOM]);
+    for byte in active {
+        body.push(*byte);
+        body.push(0);
+    }
+    body.extend_from_slice(&[0, 0]);
+    debug_assert_eq!(body.len(), A3954_EQUALIZER_WRITE_LENGTH);
+    Ok(body)
+}
+
 fn a3954_state_serial_is_recognized(body: &[u8]) -> bool {
     let Some(serial) = body.get(16..32) else {
         return false;
@@ -1565,7 +1636,7 @@ mod tests {
     }
 
     #[test]
-    fn a3954_disabling_spatial_audio_resends_the_legacy_equalizer_write() {
+    fn a3954_disabling_spatial_audio_resends_the_hear_id_and_both_curves() {
         let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
         let state = ModelDriver::A3954
             .decode_state(body)
@@ -1588,31 +1659,92 @@ mod tests {
                 music_mode: SpatialAudioMusicMode::Fixed,
             }
         );
-        // The legacy state modifier resends the equalizer configuration that is
-        // in the state: the flat reference curve on both channels, the state's
-        // hear-id block with hear id disabled, and the interleaved active curve.
+        // Independent re-derivation of the legacy `set_equalizer_configuration`
+        // call in `handle_spatial_audio`: the state's preset and genre, both
+        // measured channel curves (an absent channel stays `FF`), the hear-id
+        // block with its enable flag, and the effective curve of the enabled
+        // hear id interleaved with zeroes.
         let expected: [u8; 114] = [
             0xfe, 0xfe, 0x00, 0x00, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78,
-            0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x00, 0x00, 0x00, 0x91,
+            0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x01, 0x91,
             0x93, 0x8b, 0x8d, 0x7a, 0x6f, 0x69, 0x64, 0x3c, 0x3c, 0x91, 0x93, 0x8b, 0x8d, 0x7a,
             0x6f, 0x69, 0x64, 0x3c, 0x3c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x91, 0x93, 0x8b, 0x82,
             0x7a, 0x85, 0x85, 0x72, 0x3c, 0x3c, 0x91, 0x93, 0x8b, 0x82, 0x7a, 0x85, 0x85, 0x72,
-            0x3c, 0x3c, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00,
-            0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00,
-            0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00,
+            0x3c, 0x3c, 0x91, 0x00, 0x93, 0x00, 0x8b, 0x00, 0x82, 0x00, 0x7a, 0x00, 0x85, 0x00,
+            0x85, 0x00, 0x72, 0x00, 0x3c, 0x00, 0x3c, 0x00, 0x91, 0x00, 0x93, 0x00, 0x8b, 0x00,
+            0x82, 0x00, 0x7a, 0x00, 0x85, 0x00, 0x85, 0x00, 0x72, 0x00, 0x3c, 0x00, 0x3c, 0x00,
             0x00, 0x00,
         ];
         assert_eq!(write.body, expected);
     }
 
     #[test]
-    fn a3954_spatial_audio_mode_change_cannot_be_encoded_while_disabling() {
+    fn a3954_disabling_spatial_audio_keeps_hear_id_and_different_curves() {
+        let reference = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let mut body = reference.to_vec();
+        let left = [0xb4, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78];
+        let right = [0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0xb4];
+        body[A3954_EQUALIZER_BANDS].copy_from_slice(&left);
+        body[A3954_EQUALIZER_BANDS_SECOND].copy_from_slice(&right);
+        // Hear id enabled with its custom curve: the legacy resend keeps the
+        // flag and both curves and makes the custom curve effective.
+        assert_eq!(body[A3954_HEAR_ID_ENABLED], 1);
+        assert_eq!(body[92], 1);
+        let state = ModelDriver::A3954
+            .decode_state(&body)
+            .expect("hear-id-enabled state");
+        let write = state
+            .spatial_audio_write(
+                SpatialAudioWrite {
+                    enabled: false,
+                    mode: SpatialAudioMode::Music,
+                },
+                &body,
+            )
+            .expect("legacy spatial audio disable");
+        assert_eq!(write.body.len(), 114);
+        // The write's 26-byte prefix carries the preset, the genre, both
+        // channel curves and two unknown bytes; the hear-id block then follows
+        // as flag, volume, time, type and custom curve before the effective
+        // curve interleaved with zeroes.
+        assert_eq!(&write.body[4..14], &left);
+        assert_eq!(&write.body[14..24], &right);
+        assert_eq!(
+            write.body[A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED],
+            body[A3954_HEAR_ID_ENABLED]
+        );
+        assert_eq!(&write.body[27..47], &body[A3954_HEAR_ID_VOLUME]);
+        assert_eq!(&write.body[47..51], &body[A3954_HEAR_ID_TIME]);
+        assert_eq!(write.body[51], body[A3954_HEAR_ID_TYPE]);
+        assert_eq!(&write.body[52..72], &body[A3954_HEAR_ID_CUSTOM]);
+        // The effective curve is the enabled custom hear-id curve, not one of
+        // the two equalizer channels.
+        let mut active = Vec::new();
+        for byte in &body[A3954_HEAR_ID_CUSTOM] {
+            active.push(*byte);
+            active.push(0);
+        }
+        assert_eq!(&write.body[72..112], active.as_slice());
+        assert_eq!(&write.body[112..], &[0, 0]);
+        // The common equalizer writer resets the hear-id flag and copies one
+        // curve to both channels, so it cannot produce this frame.
+        assert_ne!(
+            write.body,
+            ModelDriver::A3954
+                .equalizer_write_body(state.equalizer.expect("first curve"), &body)
+                .expect("common equalizer writer")
+        );
+    }
+
+    #[test]
+    fn a3954_spatial_audio_disable_cannot_encode_a_mode_change() {
         let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
         let state = ModelDriver::A3954
             .decode_state(body)
             .expect("legacy reference state");
-        // The legacy disable path resends the equalizer, which carries no
-        // spatial mode; a mode change needs the enable command as well.
+        // The disable path resends the equalizer, which carries no spatial
+        // mode; the session applies a requested mode with the enable command
+        // before disabling.
         assert_eq!(
             state.spatial_audio_write(
                 SpatialAudioWrite {

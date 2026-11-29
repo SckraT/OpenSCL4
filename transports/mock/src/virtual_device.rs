@@ -8,10 +8,11 @@ use openscl4_models::{
     A3062_SOUND_MODE_FIELDS, A3949_GAMING_MODE, A3954_AUTO_POWER_OFF, A3954_CASE_FEATURES,
     A3954_CASE_LANGUAGE, A3954_EQUALIZER_BANDS, A3954_EQUALIZER_BANDS_SECOND,
     A3954_EQUALIZER_PRESET, A3954_EQUALIZER_WRITE_BANDS, A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED,
-    A3954_EQUALIZER_WRITE_PRESET, A3954_SOUND_LEAK_COMPENSATION, A3954_SPATIAL_AUDIO,
-    AUTO_POWER_OFF_COMMAND, CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, EQUALIZER_COMMAND,
-    GAMING_MODE_COMMAND, IDENTITY_COMMAND, ModelDriver, SOUND_LEAK_COMPENSATION_COMMAND,
-    SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, STATE_COMMAND, SoundModeWrite,
+    A3954_EQUALIZER_WRITE_PRESET, A3954_HEAR_ID_ENABLED, A3954_SOUND_LEAK_COMPENSATION,
+    A3954_SPATIAL_AUDIO, AUTO_POWER_OFF_COMMAND, CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND,
+    EQUALIZER_COMMAND, GAMING_MODE_COMMAND, IDENTITY_COMMAND, ModelDriver,
+    SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, STATE_COMMAND,
+    SoundModeWrite,
 };
 use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
 use openscl4_transport::{ConnectTarget, TransportError, TransportLink, TransportProvider};
@@ -434,8 +435,12 @@ impl DeviceResponder {
 
     /// Applies the measured A3954 equalizer write and its documented side effects.
     ///
-    /// The legacy state modifier writes the requested curve to both channels,
-    /// disables hear id so the curve takes effect, and turns spatial audio off.
+    /// The common equalizer write duplicates the requested curve to both
+    /// channels and disables hear id. The spatial-audio disable resends the
+    /// state's configuration unchanged, so its hear-id flag and both channel
+    /// curves stay as reported. Both forms carry the preset, both channel
+    /// curves and the hear-id flag, so the virtual device applies what the
+    /// frame reports and turns spatial audio off.
     fn apply_a3954_equalizer(&self, body: &[u8]) -> bool {
         let (Some(preset), Some(bands)) = (
             body.get(A3954_EQUALIZER_WRITE_PRESET),
@@ -443,7 +448,12 @@ impl DeviceResponder {
         ) else {
             return false;
         };
-        if body.len() != 114 || body[A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED] != 0 {
+        let Some(hear_id_enabled @ 0..=1) =
+            body.get(A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED).copied()
+        else {
+            return false;
+        };
+        if body.len() != 114 {
             return false;
         }
         let mut state = self.state.lock().expect("virtual state lock");
@@ -453,6 +463,7 @@ impl DeviceResponder {
         state[A3954_EQUALIZER_PRESET].copy_from_slice(preset);
         state[A3954_EQUALIZER_BANDS].copy_from_slice(&bands[..10]);
         state[A3954_EQUALIZER_BANDS_SECOND].copy_from_slice(&bands[10..]);
+        state[A3954_HEAR_ID_ENABLED] = hear_id_enabled;
         state[A3954_SPATIAL_AUDIO.start] = 0;
         true
     }

@@ -165,6 +165,8 @@ pub struct ResolvedWrite {
     pub body: Vec<u8>,
     /// The values a read-back must report.
     pub expected: ExpectedValues,
+    /// One further confirmed write the same command requires after this one.
+    pub follow_up: Option<WriteTarget>,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -213,7 +215,9 @@ impl WriteTarget {
     ///
     /// The equalizer and spatial-audio writes echo the state's hear-id fields
     /// and choose their command from the driver, so they need the raw response
-    /// next to the decoded one.
+    /// next to the decoded one. A spatial-audio change that also asks for a new
+    /// mode resolves to the enable write and keeps the disable as its
+    /// follow-up, because the legacy disable path carries no mode.
     pub(crate) fn write_body(
         self,
         state: DeviceState,
@@ -223,6 +227,7 @@ impl WriteTarget {
             command: self.command(state.model),
             body: Vec::new(),
             expected: ExpectedValues::default(),
+            follow_up: None,
         };
         resolved.body = match self {
             Self::SoundMode(setting) => state.sound_mode_write(setting)?.bytes().to_vec(),
@@ -240,9 +245,31 @@ impl WriteTarget {
             }
             Self::CaseFeatures(setting) => state.case_features_write(setting)?.to_vec(),
             Self::SpatialAudio(setting) => {
-                let write = state.spatial_audio_write(setting, raw_state)?;
+                // The legacy disable resends the equalizer, which carries no
+                // mode; a requested mode change is applied first with the
+                // enable command, resolved against the same fresh state. The
+                // whole request is refused before transmission when the state
+                // cannot resend a confirmed curve.
+                let (first, follow_up) = match state.spatial_audio {
+                    Some(current)
+                        if !setting.enabled
+                            && current.mode != setting.mode
+                            && state.equalizer_write_available() =>
+                    {
+                        (
+                            SpatialAudioWrite {
+                                enabled: true,
+                                mode: setting.mode,
+                            },
+                            Some(setting),
+                        )
+                    }
+                    _ => (setting, None),
+                };
+                let write = state.spatial_audio_write(first, raw_state)?;
                 resolved.command = write.command;
                 resolved.expected.spatial_audio = Some(write.expected);
+                resolved.follow_up = follow_up.map(WriteTarget::SpatialAudio);
                 write.body
             }
             Self::SoundLeakCompensation(enabled) => {
