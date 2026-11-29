@@ -32,6 +32,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         sound_mode: None,
         sound_mode_controls: None,
         equalizer: None,
+        equalizer_left: None,
+        equalizer_right: None,
         gaming_mode: match (body.len(), body[A3949_GAMING_MODE]) {
             (STATE_LENGTH, 0) => Some(false),
             (STATE_LENGTH, 1) => Some(true),

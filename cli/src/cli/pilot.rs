@@ -1,7 +1,7 @@
 use openscl4_session::{
     AutoPowerOff, AutoPowerOffSetting, CaseFeatures, CaseLanguage, CommandOutcome, ConnectionState,
     DeviceState, ModelDriver, SessionCommand, SessionError, SessionHandle, SessionRunner,
-    SoundMode, SoundModeSetting, SpatialAudio, UnidentifiedReason, UnidentifiedState,
+    SoundMode, SoundModeSetting, SpatialAudioWrite, UnidentifiedReason, UnidentifiedState,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
@@ -182,14 +182,16 @@ fn settings_cycle_commands(
     let spatial_audio = initial
         .spatial_audio
         .ok_or_else(|| anyhow::anyhow!("the device did not report its spatial audio"))?;
-    let toggled_spatial_audio = SpatialAudio {
-        enabled: !spatial_audio.enabled,
-        ..spatial_audio
-    };
     commands.push((
         "spatialAudio",
-        SessionCommand::SetSpatialAudio(toggled_spatial_audio),
-        SessionCommand::SetSpatialAudio(spatial_audio),
+        SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+            enabled: !spatial_audio.enabled,
+            mode: spatial_audio.mode,
+        }),
+        SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+            enabled: spatial_audio.enabled,
+            mode: spatial_audio.mode,
+        }),
     ));
 
     let sound_leak_compensation = initial

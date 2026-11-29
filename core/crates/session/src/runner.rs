@@ -20,8 +20,8 @@ use tokio::{
 
 use crate::{
     CommandError, CommandId, CommandResult, ConnectionState, DeviceState, DiagnosticExportError,
-    DispatchError, EqualizerSetting, IoStage, ModelDriver, ReconnectPolicy, SessionCommand,
-    SessionError, SessionEvent, SessionView,
+    DispatchError, EqualizerSetting, IoStage, ReconnectPolicy, SessionCommand, SessionError,
+    SessionEvent, SessionView,
     diagnostics::{Capture, CaptureDecoder},
     machine::{CLOSE_TIMEOUT, Effect, Input, QueuedCommand, SessionMachine},
 };
@@ -143,7 +143,13 @@ impl SessionHandle {
     pub fn dispatch(&self, command: SessionCommand) -> Result<PendingCommand, DispatchError> {
         // Discrete admission and live publication share an order across cloned handles.
         let mut last_command = self.last_command.lock().expect("session submission order");
-        let (generation, _) = self.ready_device()?;
+        let (generation, device) = self.ready_device()?;
+        // A command that writes the equalizer is rejected before it is queued
+        // when the current state makes the curve unavailable; the machine
+        // re-checks the fresh state immediately before the write as well.
+        if command.requires_equalizer() && !device.equalizer_write_available() {
+            return Err(DispatchError::UnsupportedEqualizer);
+        }
         let slot = Arc::clone(&self.slots)
             .try_acquire_owned()
             .map_err(|_| DispatchError::QueueFull)?;
@@ -190,7 +196,7 @@ impl SessionHandle {
         }
         // The legacy A3954 marks the curve unavailable until both earbuds are
         // connected; the state layout then reports no curve.
-        if device.model == ModelDriver::A3954 && device.equalizer.is_none() {
+        if !device.equalizer_write_available() {
             return Err(DispatchError::UnsupportedEqualizer);
         }
         if !device.model.equalizer_is_writable(setting) {
@@ -514,8 +520,8 @@ impl SessionRunner {
         interrupted_preset: Option<(CommandId, CommandError)>,
     ) {
         for (id, reply) in std::mem::take(&mut self.replies) {
-            let error = match interrupted_preset {
-                Some((preset_id, error)) if id == preset_id => error,
+            let error = match &interrupted_preset {
+                Some((preset_id, error)) if id == *preset_id => error.clone(),
                 _ => CommandError::Disconnected,
             };
             Self::complete(&self.events, id, reply, Err(error));
@@ -541,7 +547,7 @@ impl SessionRunner {
             _slot: slot,
         } = reply;
         drop(slot);
-        let _ = sender.send(result);
+        let _ = sender.send(result.clone());
         let _ = events.send(SessionEvent::CommandCompleted { id, result });
     }
 

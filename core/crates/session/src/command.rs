@@ -2,7 +2,7 @@ use openscl4_models::{
     AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, AutoPowerOffSetting,
     CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, Capabilities, CaseFeatures, CaseLanguage,
     EqualizerSetting, GAMING_MODE_COMMAND, ModelError, SOUND_LEAK_COMPENSATION_COMMAND,
-    SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, SpatialAudio,
+    SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, SpatialAudio, SpatialAudioWrite, StereoEqualizer,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -78,7 +78,7 @@ pub enum SessionCommand {
     /// Set the case-feature toggles on a model that reports them.
     SetCaseFeatures(CaseFeatures),
     /// Set the earbud spatial-audio controls on a model that reports them.
-    SetSpatialAudio(SpatialAudio),
+    SetSpatialAudio(SpatialAudioWrite),
     /// Enable or disable sound leak compensation on a model that reports the flag.
     SetSoundLeakCompensation(bool),
     /// Set the charging-case language on a model that reports it.
@@ -138,14 +138,33 @@ impl SessionCommand {
     pub(crate) fn replaces_pending_equalizer(self) -> bool {
         matches!(self, Self::ApplyQuickPreset(preset) if preset.equalizer.is_some())
     }
+
+    /// Whether the command writes the equalizer, whose availability depends on
+    /// the current state (both earbuds connected on the legacy models).
+    pub(crate) fn requires_equalizer(self) -> bool {
+        matches!(self, Self::ApplyQuickPreset(preset) if preset.equalizer.is_some())
+    }
+}
+
+/// The values a fresh read-back must report for one write.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExpectedValues {
+    /// The auto power off value, for a write that changes it.
+    pub auto_power_off: Option<AutoPowerOff>,
+    /// The spatial-audio controls, for a write that changes them.
+    pub spatial_audio: Option<SpatialAudio>,
+    /// The stereo equalizer curve, for a write that changes it.
+    pub equalizer: Option<StereoEqualizer>,
 }
 
 /// A requested write resolved against a fresh state response.
 pub struct ResolvedWrite {
+    /// The command that carries the write for the selected model.
+    pub command: [u8; 2],
     /// The command body to transmit.
     pub body: Vec<u8>,
-    /// The value a read-back must report for an auto power off write.
-    pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The values a read-back must report.
+    pub expected: ExpectedValues,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -163,7 +182,7 @@ pub enum WriteTarget {
     /// A case-feature toggle change.
     CaseFeatures(CaseFeatures),
     /// An earbud spatial-audio control change.
-    SpatialAudio(SpatialAudio),
+    SpatialAudio(SpatialAudioWrite),
     /// A sound leak compensation flag change.
     SoundLeakCompensation(bool),
     /// A charging-case language change.
@@ -173,7 +192,10 @@ pub enum WriteTarget {
 }
 
 impl WriteTarget {
-    /// The wire command that carries this write for the selected model.
+    /// The default wire command for this write on the selected model.
+    ///
+    /// A driver can resolve a different command for the same request; the
+    /// resolved command is the one that is transmitted and acknowledged.
     pub(crate) fn command(self, model: ModelDriver) -> [u8; 2] {
         match self {
             Self::SoundMode(_) | Self::AmbientMode(_) => SOUND_MODE_COMMAND,
@@ -189,16 +211,18 @@ impl WriteTarget {
 
     /// Builds the write body from a fresh state response and its raw bytes.
     ///
-    /// The equalizer write echoes the state's hear-id fields, so it needs the
-    /// raw response next to the decoded one.
+    /// The equalizer and spatial-audio writes echo the state's hear-id fields
+    /// and choose their command from the driver, so they need the raw response
+    /// next to the decoded one.
     pub(crate) fn write_body(
         self,
         state: DeviceState,
         raw_state: &[u8],
     ) -> Result<ResolvedWrite, ModelError> {
         let mut resolved = ResolvedWrite {
+            command: self.command(state.model),
             body: Vec::new(),
-            expected_auto_power_off: None,
+            expected: ExpectedValues::default(),
         };
         resolved.body = match self {
             Self::SoundMode(setting) => state.sound_mode_write(setting)?.bytes().to_vec(),
@@ -211,37 +235,50 @@ impl WriteTarget {
             Self::GamingMode(enabled) => state.gaming_mode_write(enabled)?.to_vec(),
             Self::AutoPowerOff(setting) => {
                 let write = state.auto_power_off_write(setting)?;
-                resolved.expected_auto_power_off = Some(write.expected());
+                resolved.expected.auto_power_off = Some(write.expected());
                 write.body().to_vec()
             }
             Self::CaseFeatures(setting) => state.case_features_write(setting)?.to_vec(),
-            Self::SpatialAudio(setting) => state.spatial_audio_write(setting)?.to_vec(),
+            Self::SpatialAudio(setting) => {
+                let write = state.spatial_audio_write(setting, raw_state)?;
+                resolved.command = write.command;
+                resolved.expected.spatial_audio = Some(write.expected);
+                write.body
+            }
             Self::SoundLeakCompensation(enabled) => {
                 state.sound_leak_compensation_write(enabled)?.to_vec()
             }
             Self::CaseLanguage(language) => state.case_language_write(language)?.to_vec(),
-            Self::Equalizer(setting) => state.model.equalizer_write_body(setting, raw_state)?,
+            Self::Equalizer(setting) => {
+                // The fresh response decides whether the curve is available at
+                // all; a TWS change after acceptance rejects the write here.
+                resolved.expected.equalizer = Some(state.equalizer_write_expected(setting)?);
+                state.model.equalizer_write_body(setting, raw_state)?
+            }
         };
         Ok(resolved)
     }
 
     /// Whether the confirmed state already carries this write's requested value.
-    pub(crate) fn matches(
-        self,
-        state: DeviceState,
-        expected_auto_power_off: Option<AutoPowerOff>,
-    ) -> bool {
+    pub(crate) fn matches(self, state: DeviceState, expected: ExpectedValues) -> bool {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
             Self::AmbientMode(mode) => state.sound_mode == Some(mode),
             Self::GamingMode(enabled) => state.gaming_mode == Some(enabled),
-            Self::AutoPowerOff(_) => expected_auto_power_off
+            Self::AutoPowerOff(_) => expected
+                .auto_power_off
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
             Self::CaseFeatures(setting) => state.case_features == Some(setting),
-            Self::SpatialAudio(setting) => state.spatial_audio == Some(setting),
+            Self::SpatialAudio(_) => expected
+                .spatial_audio
+                .is_some_and(|expected| state.spatial_audio == Some(expected)),
             Self::SoundLeakCompensation(enabled) => state.sound_leak_compensation == Some(enabled),
             Self::CaseLanguage(language) => state.case_language == Some(language),
-            Self::Equalizer(setting) => state.equalizer == Some(setting),
+            Self::Equalizer(_) => expected.equalizer.is_some_and(|expected| {
+                expected.left.is_some()
+                    && state.equalizer_left == expected.left
+                    && state.equalizer_right == expected.right
+            }),
         }
     }
 }
@@ -300,13 +337,14 @@ pub enum PresetFieldMismatch {
     Equalizer {
         /// The curve requested by the preset field.
         requested: EqualizerSetting,
-        /// The curve reported by the device, if it reported one.
+        /// The first confirmed channel reported by the device; the typed
+        /// error's `confirmed` snapshot carries both measured channels.
         observed: Option<EqualizerSetting>,
     },
 }
 
 /// Failure of an accepted command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CommandError {
     /// The device reported a different gaming-mode flag at the confirmation deadline.
     #[error(
@@ -350,7 +388,7 @@ pub enum CommandError {
     )]
     SpatialAudioMismatch {
         /// The controls requested by the command.
-        requested: SpatialAudio,
+        requested: SpatialAudioWrite,
         /// The controls reported by the device, if it reported recognized ones.
         observed: Option<SpatialAudio>,
     },
@@ -401,7 +439,7 @@ pub enum CommandError {
         /// The field that did not confirm, with the requested and observed values.
         field: PresetFieldMismatch,
         /// The snapshot with every field confirmed before the failure.
-        confirmed: DeviceState,
+        confirmed: Box<DeviceState>,
     },
     /// A preset stopped after confirming at least one field.
     #[error("quick preset interrupted: {error}")]
@@ -412,7 +450,7 @@ pub enum CommandError {
         /// Whether the unfinished write may have reached the device.
         may_have_written: bool,
         /// The snapshot from the confirmation of the last completed field.
-        confirmed: DeviceState,
+        confirmed: Box<DeviceState>,
     },
     /// The device link was lost before the command could be confirmed.
     #[error("device disconnected")]

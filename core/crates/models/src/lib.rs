@@ -207,6 +207,13 @@ impl ModelDriver {
         };
         let tws_connected = a3954_bool(body[A3954_TWS_CONNECTED]);
         let sound_mode = SoundMode::decode(body[A3954_SOUND_MODE])?;
+        // The legacy driver marks the curve unavailable until both earbuds are
+        // connected; a write then must be rejected before transmission.
+        let (equalizer_left, equalizer_right) = if tws_connected == Some(true) {
+            a3954_equalizer_channels(body)
+        } else {
+            (None, None)
+        };
         Ok(DeviceState {
             model: self,
             battery,
@@ -216,13 +223,9 @@ impl ModelDriver {
                 airplane_mode: body[A3954_SOUND_MODE + 2],
                 wind_noise_suppression: body[A3954_SOUND_MODE + 3] & 1 != 0,
             })),
-            // The legacy driver marks the curve unavailable until both earbuds
-            // are connected; a write then must be rejected before transmission.
-            equalizer: if tws_connected == Some(true) {
-                a3954_equalizer_setting(body)
-            } else {
-                None
-            },
+            equalizer: equalizer_left.or(equalizer_right),
+            equalizer_left,
+            equalizer_right,
             gaming_mode: None,
             auto_power_off: a3954_auto_power_off(body),
             tws_connected,
@@ -435,6 +438,31 @@ impl SpatialAudio {
     }
 }
 
+/// One spatial-audio change requested at the session level.
+///
+/// The driver chooses the wire command: enabling and disabling have different
+/// legacy paths, and some models report only part of the controls. The mode is
+/// the model's own playback-mode set; controls the request does not name are
+/// kept from the fresh state response.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpatialAudioWrite {
+    /// Whether spatial audio is on.
+    pub enabled: bool,
+    /// Playback mode the device should apply.
+    pub mode: SpatialAudioMode,
+}
+
+/// The wire command and the controls that confirm one spatial-audio change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpatialAudioCommand {
+    /// The command that carries the change.
+    pub command: [u8; 2],
+    /// The command body to transmit.
+    pub body: Vec<u8>,
+    /// The controls a fresh state response must report.
+    pub expected: SpatialAudio,
+}
+
 /// Language of the A3954 charging case prompts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CaseLanguage {
@@ -501,7 +529,14 @@ pub struct DeviceState {
     pub sound_mode: Option<SoundMode>,
     sound_mode_controls: Option<SoundModeControls>,
     /// The reported equalizer curve, if the model's state response carries one.
+    ///
+    /// This is the first confirmed channel, kept as the single-curve view for
+    /// clients. Confirmation of a write uses the two channel fields below.
     pub equalizer: Option<EqualizerSetting>,
+    /// The first measured equalizer channel, if the state carries one.
+    pub equalizer_left: Option<EqualizerSetting>,
+    /// The second measured equalizer channel, if the state carries one.
+    pub equalizer_right: Option<EqualizerSetting>,
     /// Whether gaming mode is on, when the device reports a recognized flag.
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
@@ -620,12 +655,86 @@ impl DeviceState {
         Ok(setting.bytes())
     }
 
-    /// Builds a spatial-audio write for a device that reports the controls.
-    pub fn spatial_audio_write(self, setting: SpatialAudio) -> Result<[u8; 3], ModelError> {
-        if !self.model.capabilities().spatial_audio_write || self.spatial_audio.is_none() {
+    /// Whether the current state admits a live or preset equalizer write.
+    ///
+    /// The legacy A3954 exposes the curve only while both earbuds are
+    /// connected, and it reports no curve otherwise. The same gate rejects the
+    /// write before any frame is sent; the machine checks it again against the
+    /// fresh state response read just before the write.
+    pub fn equalizer_write_available(self) -> bool {
+        self.model.capabilities().equalizer_write
+            && self.tws_connected != Some(false)
+            && self.equalizer.is_some()
+    }
+
+    /// The stereo result a fresh response must report after writing `setting`.
+    ///
+    /// The A3954 writes the requested curve to both channels, so both expected
+    /// channels are known. A driver that writes one channel expects only the
+    /// first channel; its state reports no second channel.
+    pub fn equalizer_write_expected(
+        self,
+        setting: EqualizerSetting,
+    ) -> Result<StereoEqualizer, ModelError> {
+        if !self.equalizer_write_available() {
+            return Err(ModelError::InvalidEqualizerWrite);
+        }
+        if self.model == ModelDriver::A3954 {
+            Ok(StereoEqualizer {
+                left: Some(setting),
+                right: Some(setting),
+            })
+        } else {
+            Ok(StereoEqualizer {
+                left: Some(setting),
+                right: None,
+            })
+        }
+    }
+
+    /// Builds a spatial-audio change from a fresh state response and its raw bytes.
+    ///
+    /// Enabling uses the model's spatial-audio command. Disabling follows the
+    /// legacy A3954 state modifier: it resends the current equalizer
+    /// configuration (`03 87`), which is the packet the official app uses to
+    /// turn spatial audio off. That path carries no spatial mode, so a mode
+    /// change cannot be expressed while disabling and is rejected before
+    /// transmission; the mode stays whatever the previous enable set.
+    pub fn spatial_audio_write(
+        self,
+        setting: SpatialAudioWrite,
+        raw_state: &[u8],
+    ) -> Result<SpatialAudioCommand, ModelError> {
+        if !self.model.capabilities().spatial_audio_write {
             return Err(ModelError::InvalidSpatialAudioWrite);
         }
-        Ok(setting.bytes())
+        let current = self
+            .spatial_audio
+            .ok_or(ModelError::InvalidSpatialAudioWrite)?;
+        if setting.enabled {
+            let controls = SpatialAudio {
+                enabled: true,
+                mode: setting.mode,
+                music_mode: current.music_mode,
+            };
+            return Ok(SpatialAudioCommand {
+                command: SPATIAL_AUDIO_COMMAND,
+                body: controls.bytes().to_vec(),
+                expected: controls,
+            });
+        }
+        if setting.mode != current.mode {
+            return Err(ModelError::InvalidSpatialAudioWrite);
+        }
+        let equalizer = self.equalizer.ok_or(ModelError::InvalidSpatialAudioWrite)?;
+        Ok(SpatialAudioCommand {
+            command: self.model.equalizer_command(),
+            body: self.model.equalizer_write_body(equalizer, raw_state)?,
+            expected: SpatialAudio {
+                enabled: false,
+                ..current
+            },
+        })
     }
 
     /// Builds a sound leak compensation write for a device that reports the flag.
@@ -835,6 +944,15 @@ impl EqualizerSetting {
     }
 }
 
+/// The two measured equalizer channels of a state response or a write.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StereoEqualizer {
+    /// The first measured channel.
+    pub left: Option<EqualizerSetting>,
+    /// The second measured channel.
+    pub right: Option<EqualizerSetting>,
+}
+
 /// Auto power off value reported by the optional extra fields of the A3028 family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AutoPowerOff {
@@ -953,21 +1071,36 @@ pub enum ModelError {
     InvalidFirmware,
 }
 
-/// Reads the A3954 curve from the first measured channel. A channel that
-/// starts with the absent marker reports no curve.
-fn a3954_equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
+/// Reads both measured A3954 equalizer channels. A channel that starts with the
+/// absent marker is unknown; the preset is shared by the two channels.
+fn a3954_equalizer_channels(body: &[u8]) -> (Option<EqualizerSetting>, Option<EqualizerSetting>) {
+    let Some(preset_id) = a3954_equalizer_preset(body) else {
+        return (None, None);
+    };
+    (
+        a3954_equalizer_channel(body, A3954_EQUALIZER_BANDS, preset_id),
+        a3954_equalizer_channel(body, A3954_EQUALIZER_BANDS_SECOND, preset_id),
+    )
+}
+
+fn a3954_equalizer_preset(body: &[u8]) -> Option<u16> {
     let preset_id: [u8; 2] = body.get(A3954_EQUALIZER_PRESET)?.try_into().ok()?;
-    for range in [A3954_EQUALIZER_BANDS, A3954_EQUALIZER_BANDS_SECOND] {
-        let bands: [u8; 10] = body.get(range.clone())?.try_into().ok()?;
-        if bands[0] == u8::MAX {
-            continue;
-        }
-        return Some(EqualizerSetting {
-            preset_id: u16::from_le_bytes(preset_id),
-            volume_adjustments: bands.map(EqualizerSetting::band_gain),
-        });
+    Some(u16::from_le_bytes(preset_id))
+}
+
+fn a3954_equalizer_channel(
+    body: &[u8],
+    range: std::ops::Range<usize>,
+    preset_id: u16,
+) -> Option<EqualizerSetting> {
+    let bands: [u8; 10] = body.get(range)?.try_into().ok()?;
+    if bands[0] == u8::MAX {
+        return None;
     }
-    None
+    Some(EqualizerSetting {
+        preset_id,
+        volume_adjustments: bands.map(EqualizerSetting::band_gain),
+    })
 }
 
 /// Reads the A3954 auto power off value. An unrecognized flag or duration index
@@ -1221,6 +1354,10 @@ mod tests {
                 volume_adjustments: [18, 8, 0, 0, 0, 0, 0, 0, 0, 0],
             })
         );
+        // The measured capture reports only the first channel; the write
+        // duplicates the curve, and the read-back of a write must carry both.
+        assert_eq!(state.equalizer_left, state.equalizer);
+        assert_eq!(state.equalizer_right, None);
         assert_eq!(
             state.auto_power_off,
             Some(AutoPowerOff {
@@ -1267,6 +1404,9 @@ mod tests {
                 volume_adjustments: [0; 10],
             })
         );
+        assert_eq!(state.equalizer_left, state.equalizer);
+        assert_eq!(state.equalizer_right, None);
+        assert!(state.equalizer_write_available());
         assert_eq!(
             state.auto_power_off,
             Some(AutoPowerOff {
@@ -1312,6 +1452,16 @@ mod tests {
             .expect("one-earbud state");
         assert_eq!(state.tws_connected, Some(false));
         assert_eq!(state.equalizer, None);
+        assert_eq!(state.equalizer_left, None);
+        assert_eq!(state.equalizer_right, None);
+        assert!(!state.equalizer_write_available());
+        assert_eq!(
+            state.equalizer_write_expected(EqualizerSetting {
+                preset_id: 0xfefe,
+                volume_adjustments: [0; 10],
+            }),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
         assert_eq!(
             ModelDriver::A3954.equalizer_write_body(
                 EqualizerSetting {
@@ -1321,6 +1471,25 @@ mod tests {
                 &body,
             ),
             Err(ModelError::InvalidEqualizerWrite)
+        );
+    }
+
+    #[test]
+    fn a3954_equalizer_write_expects_both_channels() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        let curve = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [60, 0, 0, 0, 0, 0, 0, -60, 0, 0],
+        };
+        assert_eq!(
+            state.equalizer_write_expected(curve),
+            Ok(StereoEqualizer {
+                left: Some(curve),
+                right: Some(curve),
+            })
         );
     }
 
@@ -1341,13 +1510,23 @@ mod tests {
         );
         assert_eq!(
             state
-                .spatial_audio_write(SpatialAudio {
+                .spatial_audio_write(
+                    SpatialAudioWrite {
+                        enabled: true,
+                        mode: SpatialAudioMode::Music,
+                    },
+                    body,
+                )
+                .expect("spatial audio enable"),
+            SpatialAudioCommand {
+                command: SPATIAL_AUDIO_COMMAND,
+                body: vec![0x01, 0x01, 0x00],
+                expected: SpatialAudio {
                     enabled: true,
                     mode: SpatialAudioMode::Music,
                     music_mode: SpatialAudioMusicMode::Fixed,
-                })
-                .expect("spatial audio write"),
-            [0x01, 0x01, 0x00]
+                },
+            }
         );
         assert_eq!(
             state
@@ -1382,6 +1561,82 @@ mod tests {
                 enabled: false,
                 duration: 0,
             }
+        );
+    }
+
+    #[test]
+    fn a3954_disabling_spatial_audio_resends_the_legacy_equalizer_write() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        let write = state
+            .spatial_audio_write(
+                SpatialAudioWrite {
+                    enabled: false,
+                    mode: SpatialAudioMode::Music,
+                },
+                body,
+            )
+            .expect("legacy spatial audio disable");
+        assert_eq!(write.command, EQUALIZER_COMMAND);
+        assert_eq!(
+            write.expected,
+            SpatialAudio {
+                enabled: false,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::Fixed,
+            }
+        );
+        // The legacy state modifier resends the equalizer configuration that is
+        // in the state: the flat reference curve on both channels, the state's
+        // hear-id block with hear id disabled, and the interleaved active curve.
+        let expected: [u8; 114] = [
+            0xfe, 0xfe, 0x00, 0x00, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78,
+            0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x00, 0x00, 0x00, 0x91,
+            0x93, 0x8b, 0x8d, 0x7a, 0x6f, 0x69, 0x64, 0x3c, 0x3c, 0x91, 0x93, 0x8b, 0x8d, 0x7a,
+            0x6f, 0x69, 0x64, 0x3c, 0x3c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x91, 0x93, 0x8b, 0x82,
+            0x7a, 0x85, 0x85, 0x72, 0x3c, 0x3c, 0x91, 0x93, 0x8b, 0x82, 0x7a, 0x85, 0x85, 0x72,
+            0x3c, 0x3c, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00,
+            0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00,
+            0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00,
+            0x00, 0x00,
+        ];
+        assert_eq!(write.body, expected);
+    }
+
+    #[test]
+    fn a3954_spatial_audio_mode_change_cannot_be_encoded_while_disabling() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        // The legacy disable path resends the equalizer, which carries no
+        // spatial mode; a mode change needs the enable command as well.
+        assert_eq!(
+            state.spatial_audio_write(
+                SpatialAudioWrite {
+                    enabled: false,
+                    mode: SpatialAudioMode::Gaming,
+                },
+                body,
+            ),
+            Err(ModelError::InvalidSpatialAudioWrite)
+        );
+    }
+
+    #[test]
+    fn a3954_legacy_reference_fixture_masks_both_serials() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        // `core/data/README.md` documents the masking: the device serial is
+        // sixteen ASCII zeroes and the case serial is six zero bytes.
+        assert_eq!(&body[16..32], &[b'0'; 16]);
+        assert_eq!(&body[38..44], &[0u8; 6]);
+        assert_eq!(
+            ModelDriver::A3954
+                .decode_confirmed_state(body)
+                .map(|state| state.model),
+            Some(ModelDriver::A3954)
         );
     }
 

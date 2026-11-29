@@ -3763,6 +3763,15 @@
                     "test": "core/crates/session/tests/a3954_parity.rs::confirms_spatial_audio_writes_from_reference_replies"
                 },
                 {
+                    "operation": "writeSpatialAudioDisable",
+                    "core": "legacyFixture",
+                    "firmware": "03.29",
+                    "outbound": "core/data/README.md#a3954-legacy-reference-state",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::disables_spatial_audio_by_resending_the_current_equalizer"
+                },
+                {
                     "operation": "writeSoundLeakCompensation",
                     "core": "legacyFixture",
                     "firmware": "03.29",

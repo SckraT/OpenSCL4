@@ -12,10 +12,10 @@ mod tests {
     use bytes::Bytes;
     use openscl4_models::{
         A3954_AUTO_POWER_OFF, A3954_CASE_FEATURES, A3954_CASE_LANGUAGE, A3954_EQUALIZER_BANDS,
-        A3954_EQUALIZER_BANDS_SECOND, A3954_EQUALIZER_PRESET, A3954_SOUND_LEAK_COMPENSATION,
-        A3954_SPATIAL_AUDIO, AutoPowerOff, AutoPowerOffSetting, CaseFeatures, CaseLanguage,
-        EqualizerSetting, ModelDriver, SoundMode, SpatialAudio, SpatialAudioMode,
-        SpatialAudioMusicMode,
+        A3954_EQUALIZER_BANDS_SECOND, A3954_EQUALIZER_PRESET, A3954_EQUALIZER_WRITE_BANDS,
+        A3954_SOUND_LEAK_COMPENSATION, A3954_SPATIAL_AUDIO, AutoPowerOff, AutoPowerOffSetting,
+        CaseFeatures, CaseLanguage, EqualizerSetting, ModelDriver, SoundMode, SoundModeSetting,
+        SpatialAudio, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioWrite,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
@@ -34,6 +34,7 @@ mod tests {
     const CASE_FEATURES_COMMAND: [u8; 2] = [0x07, 0x87];
     const CASE_LANGUAGE_COMMAND: [u8; 2] = [0x07, 0x8A];
     const SPATIAL_AUDIO_COMMAND: [u8; 2] = [0x10, 0x81];
+    const SOUND_MODE_COMMAND: [u8; 2] = [0x06, 0x81];
     const SOUND_LEAK_COMPENSATION_COMMAND: [u8; 2] = [0x10, 0x9A];
     const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
 
@@ -156,6 +157,9 @@ mod tests {
             .expect("accept live curve");
         let confirmed = wait_for_equalizer(&handle, REFERENCE_CURVE).await;
         assert_eq!(confirmed.equalizer, Some(REFERENCE_CURVE));
+        // The write duplicates the curve, so both measured channels confirm it.
+        assert_eq!(confirmed.equalizer_left, Some(REFERENCE_CURVE));
+        assert_eq!(confirmed.equalizer_right, Some(REFERENCE_CURVE));
         assert_eq!(
             confirmed.spatial_audio,
             Some(SpatialAudio {
@@ -204,6 +208,35 @@ mod tests {
             handle.set_eq_live(REFERENCE_CURVE),
             Err(openscl4_session::DispatchError::UnsupportedEqualizer)
         );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn case_settings_stay_writable_while_only_one_earbud_is_connected() {
+        // The measured TWS flag gates the equalizer only: the legacy case
+        // modules stay available with one earbud connected.
+        let mut body = reference_body();
+        body[1] = 0;
+        let mut chinese = body.clone();
+        chinese[A3954_CASE_LANGUAGE] = 2;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            (request(CASE_LANGUAGE_COMMAND, &[0x02]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&chinese))),
+        ]));
+        let state = ready(&handle).await;
+        assert_eq!(state.tws_connected, Some(false));
+        assert_eq!(state.equalizer, None);
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetCaseLanguage(CaseLanguage::Chinese))
+                .expect("queue the case language"),
+        )
+        .await
+        .expect("confirm the case language");
+        assert_eq!(state.case_language, Some(CaseLanguage::Chinese));
         handle.close().await.expect("close virtual link");
     }
 
@@ -262,12 +295,224 @@ mod tests {
 
         let CommandOutcome::Applied(state) = wait(
             handle
-                .dispatch(SessionCommand::SetSpatialAudio(target))
+                .dispatch(SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+                    enabled: true,
+                    mode: SpatialAudioMode::Music,
+                }))
                 .expect("queue spatial audio"),
         )
         .await
         .expect("confirm spatial audio");
         assert_eq!(state.spatial_audio, Some(target));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn disables_spatial_audio_by_resending_the_current_equalizer() {
+        // The legacy state modifier sends the current equalizer configuration
+        // (`03 87`) when spatial audio is turned off, never a `10 81` with the
+        // enable flag unset. The curve write itself is the legacy
+        // `set_eq_packet` reference body.
+        let initial = reference_body();
+        let mut with_curve = initial.clone();
+        with_curve[A3954_EQUALIZER_PRESET].copy_from_slice(&REFERENCE_EQUALIZER_WRITE[0..2]);
+        with_curve[A3954_EQUALIZER_BANDS]
+            .copy_from_slice(&REFERENCE_EQUALIZER_WRITE[A3954_EQUALIZER_WRITE_BANDS][..10]);
+        with_curve[A3954_EQUALIZER_BANDS_SECOND]
+            .copy_from_slice(&REFERENCE_EQUALIZER_WRITE[A3954_EQUALIZER_WRITE_BANDS][10..]);
+        let mut enabled = with_curve.clone();
+        enabled[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x01, 0x01, 0x00]);
+
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            // The live curve write first, confirmed by the reference reply.
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(EQUALIZER_COMMAND, &REFERENCE_EQUALIZER_WRITE), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&with_curve))),
+            // Enabling spatial audio uses the measured `10 81` controls.
+            (request(STATE_COMMAND, &[]), Some(inbound(&with_curve))),
+            (
+                request(SPATIAL_AUDIO_COMMAND, &[0x01, 0x01, 0x00]),
+                Some(acknowledgement(SPATIAL_AUDIO_COMMAND)),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&enabled))),
+            // Disabling resends the current equalizer, not `10 81`; the ACK
+            // must be matched against the resolved `03 87` command.
+            (request(STATE_COMMAND, &[]), Some(inbound(&enabled))),
+            (
+                request(EQUALIZER_COMMAND, &REFERENCE_EQUALIZER_WRITE),
+                Some(acknowledgement(EQUALIZER_COMMAND)),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&with_curve))),
+        ]));
+        let state = ready(&handle).await;
+        assert_eq!(
+            state.spatial_audio,
+            Some(SpatialAudio {
+                enabled: false,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::Fixed,
+            })
+        );
+
+        handle
+            .set_eq_live(REFERENCE_CURVE)
+            .expect("accept the reference curve");
+        wait_for_equalizer(&handle, REFERENCE_CURVE).await;
+
+        let CommandOutcome::Applied(enabled_state) = wait(
+            handle
+                .dispatch(SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+                    enabled: true,
+                    mode: SpatialAudioMode::Music,
+                }))
+                .expect("queue spatial audio enable"),
+        )
+        .await
+        .expect("confirm spatial audio enable");
+        assert_eq!(
+            enabled_state.spatial_audio,
+            Some(SpatialAudio {
+                enabled: true,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::Fixed,
+            })
+        );
+
+        let CommandOutcome::Applied(disabled_state) = wait(
+            handle
+                .dispatch(SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+                    enabled: false,
+                    mode: SpatialAudioMode::Music,
+                }))
+                .expect("queue spatial audio disable"),
+        )
+        .await
+        .expect("confirm spatial audio disable");
+        assert_eq!(
+            disabled_state.spatial_audio,
+            Some(SpatialAudio {
+                enabled: false,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::Fixed,
+            })
+        );
+        assert_eq!(disabled_state.equalizer, Some(REFERENCE_CURVE));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_spatial_audio_mode_change_while_disabling() {
+        // The legacy disable path is the equalizer write, which carries no
+        // spatial mode. A mode change is refused before any frame is sent.
+        let initial = reference_body();
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            // The write resolves against the fresh state and rejects it there.
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+        ]));
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+                    enabled: false,
+                    mode: SpatialAudioMode::Gaming,
+                }))
+                .expect("queue the typed rejection"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(openscl4_session::CommandError::Model(
+                openscl4_models::ModelError::InvalidSpatialAudioWrite
+            ))
+        );
+        // The replay's close checks that no write frame was transmitted.
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_mixed_preset_is_rejected_before_any_frame_when_one_earbud_is_disconnected() {
+        // The legacy driver makes the curve unavailable while one earbud is
+        // connected. A preset that also changes the sound mode must be refused
+        // as a whole: no field may reach the transport.
+        let mut body = reference_body();
+        body[1] = 0;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+        ]));
+        assert_eq!(ready(&handle).await.equalizer, None);
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(
+                    openscl4_session::QuickPresetValues {
+                        sound_mode: Some(SoundModeSetting::NOISE_CANCELING),
+                        equalizer: Some(REFERENCE_CURVE),
+                        ..Default::default()
+                    }
+                ))
+                .err(),
+            Some(openscl4_session::DispatchError::UnsupportedEqualizer)
+        );
+        // The replay's close checks that not even the sound-mode field wrote.
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_preset_stops_before_the_equalizer_when_tws_drops_after_acceptance() {
+        let initial = reference_body();
+        let mut mode_applied = initial.clone();
+        mode_applied[125] = 0; // noise canceling
+        mode_applied[126] = 11;
+        let mut dropped = mode_applied.clone();
+        dropped[1] = 0;
+
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            // The first preset field reads a fresh state and writes the mode.
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(SOUND_MODE_COMMAND, &[0x00, 0x0b, 0x00, 0x00]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&mode_applied))),
+            // The equalizer field then reads a state with one earbud only.
+            (request(STATE_COMMAND, &[]), Some(inbound(&dropped))),
+        ]));
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(
+                    openscl4_session::QuickPresetValues {
+                        sound_mode: Some(SoundModeSetting::NOISE_CANCELING),
+                        equalizer: Some(REFERENCE_CURVE),
+                        ..Default::default()
+                    },
+                ))
+                .expect("queue the mixed preset"),
+        )
+        .await;
+        let Err(openscl4_session::CommandError::PresetInterrupted {
+            error,
+            may_have_written,
+            confirmed,
+        }) = result
+        else {
+            panic!("expected a typed partial preset result, got {result:?}");
+        };
+        assert_eq!(
+            error,
+            openscl4_session::SessionError::Model(
+                openscl4_models::ModelError::InvalidEqualizerWrite
+            )
+        );
+        assert!(!may_have_written);
+        assert_eq!(
+            confirmed.sound_mode_setting(),
+            Some(SoundModeSetting::NOISE_CANCELING)
+        );
+        // The replay's close checks that no equalizer frame was transmitted.
         handle.close().await.expect("close virtual link");
     }
 
@@ -545,6 +790,11 @@ mod tests {
 
     fn inbound(body: &[u8]) -> Bytes {
         encode_frame(Direction::Inbound, STATE_COMMAND, body).expect("inbound state frame")
+    }
+
+    /// The device acknowledgement for one write command.
+    fn acknowledgement(command: [u8; 2]) -> Bytes {
+        encode_frame(Direction::Inbound, command, &[]).expect("inbound acknowledgement")
     }
 
     fn request(command: [u8; 2], body: &[u8]) -> Bytes {

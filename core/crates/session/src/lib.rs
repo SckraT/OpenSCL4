@@ -9,11 +9,11 @@ mod runner;
 
 use std::sync::Arc;
 
-pub(crate) use command::WriteTarget;
 pub use command::{
     CommandError, CommandId, CommandOutcome, CommandResult, DispatchError, PresetFieldMismatch,
     QuickPresetValues, SessionCommand,
 };
+pub(crate) use command::{ExpectedValues, WriteTarget};
 pub use diagnostics::DiagnosticExportError;
 pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
@@ -21,7 +21,7 @@ pub use machine::{
 pub use openscl4_models::{
     AutoPowerOff, AutoPowerOffSetting, CaseFeatures, CaseLanguage, DeviceState, EqualizerSetting,
     ModelDriver, SoundMode, SoundModeSetting, SpatialAudio, SpatialAudioMode,
-    SpatialAudioMusicMode, registry,
+    SpatialAudioMusicMode, SpatialAudioWrite, StereoEqualizer, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;
