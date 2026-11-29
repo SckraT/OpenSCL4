@@ -1204,9 +1204,17 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
 }
 
 /// Reads the one-byte flag body of the dedicated LDAC request.
+///
+/// Only the documented disabled (`0`) and enabled (`1`) values decode; any
+/// other body reports no flag at all. An unknown flag cannot confirm either
+/// direction, so the request is retried until its confirmation deadline.
 fn parse_flag_body(body: &[u8]) -> Option<bool> {
-    match body {
-        [value] => Some(*value == 1),
+    let [value] = body else {
+        return None;
+    };
+    match value {
+        0 => Some(false),
+        1 => Some(true),
         _ => None,
     }
 }

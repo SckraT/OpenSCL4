@@ -2,7 +2,7 @@ use crate::{
     AmbientSoundModeCycle, BatteryLevels, ButtonConfiguration, DeviceState, EqualizerSetting,
     FirmwareVersion, LimitHighVolume, ModelDriver, ModelError, RedactedSerial, SettingsSnapshot,
     SoundMode, SoundModeControls, VolumeLimitRefreshRate, apply_drc, band_byte, band_gain,
-    battery_percent,
+    battery_percent, decode_flag,
 };
 
 /// Body length of the measured A3040 state response.
@@ -116,12 +116,12 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
                 body[A3040_SOUND_MODE_CYCLE],
             )),
             limit_high_volume: limit_high_volume(body),
-            dual_connections: Some(body[A3040_DUAL_CONNECTIONS] == 1),
-            ldac: Some(body[A3040_LDAC] == 1),
+            dual_connections: decode_flag(body[A3040_DUAL_CONNECTIONS]),
+            ldac: decode_flag(body[A3040_LDAC]),
             auto_play_pause: None,
             battery_alert: None,
-            voice_prompt: Some(body[A3040_VOICE_PROMPT] == 1),
-            low_battery_prompt: Some(body[A3040_LOW_BATTERY_PROMPT] == 1),
+            voice_prompt: decode_flag(body[A3040_VOICE_PROMPT]),
+            low_battery_prompt: decode_flag(body[A3040_LOW_BATTERY_PROMPT]),
         },
     })
 }
@@ -144,7 +144,7 @@ fn limit_high_volume(body: &[u8]) -> Option<LimitHighVolume> {
     let [enabled, db_limit, refresh_rate]: [u8; 3] =
         body.get(A3040_LIMIT_HIGH_VOLUME)?.try_into().ok()?;
     Some(LimitHighVolume {
-        enabled: enabled == 1,
+        enabled: decode_flag(enabled)?,
         db_limit,
         refresh_rate: VolumeLimitRefreshRate::decode(refresh_rate),
     })

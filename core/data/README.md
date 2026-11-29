@@ -227,7 +227,14 @@ any frame instead of repeating the unchecked index. The dedicated `01 7f` reply
 confirms the LDAC flag, but the following `01 01` snapshot is the source of
 truth for the published state: a snapshot opposite to the confirmed flag is
 reread until the confirmation deadline and the write is then reported as
-unconfirmed, never as applied with the opposite snapshot. The `0b 84` enable
+unconfirmed, never as applied with the opposite snapshot. The dedicated `01 7f`
+reply is decoded only at the documented `0` and `1` values; any other byte
+reports no flag, so it cannot confirm either direction and the wait ends
+unconfirmed. The boolean settings bytes (LDAC, dual connections, auto
+play/pause, the battery and low battery prompts, the voice prompt and the
+high-volume limiter enable byte) are decoded the same way: only `0` and `1` are
+known values, and any other byte makes the setting unavailable, so it can
+neither confirm an enable nor a disable. The `0b 84` enable
 switch is confirmed by the state flag alone; the `0b 01` connection list stays
 untransferred because no page reply or sanitized peer identifiers were captured
 for this family, so the page sequence and masking remain unverified.

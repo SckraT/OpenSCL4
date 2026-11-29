@@ -1719,7 +1719,7 @@
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3035_a3040.rs",
-            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The 0B 01 connection list and the connect/forget commands stay untransferred: no captured page reply and no sanitized peer-identifier fixture exist for this family, so the page sequence and masking are unverified."
+            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The state flag is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. The 0B 01 connection list and the connect/forget commands stay untransferred: no captured page reply and no sanitized peer-identifier fixture exist for this family, so the page sequence and masking are unverified."
         },
         {
             "models": [
@@ -1733,7 +1733,7 @@
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3035_a3040.rs",
             "readCommand": "017f",
-            "missing": "The dedicated 01 7F request confirms the flag. The following 01 01 snapshot is the source of truth for the published state: a snapshot opposite to the confirmed flag is reread until the deadline and reported as unconfirmed, never as applied. No hardware capture of the switch latency exists for this family."
+            "missing": "The dedicated 01 7F request confirms the flag. The following 01 01 snapshot is the source of truth for the published state: a snapshot opposite to the confirmed flag is reread until the deadline and reported as unconfirmed, never as applied. The 01 7F reply is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. No hardware capture of the switch latency exists for this family."
         },
         {
             "models": [
@@ -1854,7 +1854,7 @@
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3035_a3040.rs",
-            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The 0B 01 connection list and the connect/forget commands stay untransferred: no captured page reply and no sanitized peer-identifier fixture exist for this family, so the page sequence and masking are unverified."
+            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The state flag is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. The 0B 01 connection list and the connect/forget commands stay untransferred: no captured page reply and no sanitized peer-identifier fixture exist for this family, so the page sequence and masking are unverified."
         },
         {
             "models": [
@@ -1868,7 +1868,7 @@
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3035_a3040.rs",
             "readCommand": "017f",
-            "missing": "The dedicated 01 7F request confirms the flag. The following 01 01 snapshot is the source of truth for the published state: a snapshot opposite to the confirmed flag is reread until the deadline and reported as unconfirmed, never as applied. No hardware capture of the switch latency exists for this family."
+            "missing": "The dedicated 01 7F request confirms the flag. The following 01 01 snapshot is the source of truth for the published state: a snapshot opposite to the confirmed flag is reread until the deadline and reported as unconfirmed, never as applied. The 01 7F reply is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. No hardware capture of the switch latency exists for this family."
         },
         {
             "models": [

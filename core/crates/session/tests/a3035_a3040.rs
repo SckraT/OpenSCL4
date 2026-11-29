@@ -584,6 +584,185 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn an_unknown_ldac_reply_does_not_confirm_the_disable() {
+        let before = state_body(A3035_STATE);
+        let mut off = before.clone();
+        off[A3035_LDAC] = 0;
+        // The dedicated 01 7F reply carries a value outside the documented 0/1
+        // range; the agreeing snapshot must not turn it into a confirmation.
+        let (handle, frames) = start(Scripted::new(
+            vec![before.clone(), before.clone(), off],
+            vec![vec![0xfe]],
+        ));
+        assert_eq!(ready(&handle).await.settings.ldac, Some(true));
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetLdac(false))
+                .expect("queue the LDAC disable"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::LdacMismatch {
+                requested: false,
+                observed: None,
+            }),
+            "the unknown dedicated reply confirmed the disable"
+        );
+        // The unknown reply never becomes the published flag.
+        assert_eq!(ready(&handle).await.settings.ldac, Some(true));
+        assert_sent(&frames, LDAC_COMMAND, &[0]);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn known_ldac_flag_values_confirm_both_directions() {
+        for (fixture, offset, initial, requested, reply, final_byte) in [
+            (A3035_STATE, A3035_LDAC, 1, false, 0, 0),
+            (A3035_STATE, A3035_LDAC, 0, true, 1, 1),
+            (A3040_STATE, A3040_LDAC, 1, false, 0, 0),
+            (A3040_STATE, A3040_LDAC, 0, true, 1, 1),
+        ] {
+            let mut before = state_body(fixture);
+            before[offset] = initial;
+            let mut after = before.clone();
+            after[offset] = final_byte;
+            let (handle, frames) = start(Scripted::new(
+                vec![before.clone(), before, after],
+                vec![vec![reply]],
+            ));
+            assert_eq!(ready(&handle).await.settings.ldac, Some(initial == 1));
+
+            let applied = dispatch(&handle, SessionCommand::SetLdac(requested)).await;
+            assert_eq!(applied.settings.ldac, Some(requested));
+            assert_sent(&frames, LDAC_COMMAND, &[reply]);
+            assert_sent(&frames, LDAC_STATE_COMMAND, &[]);
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_ldac_snapshot_does_not_confirm_the_disable() {
+        for (fixture, offset) in [(A3035_STATE, A3035_LDAC), (A3040_STATE, A3040_LDAC)] {
+            let mut before = state_body(fixture);
+            before[offset] = 1;
+            let mut unknown = before.clone();
+            unknown[offset] = 0xfe;
+            let (handle, frames) = start(Scripted::new(
+                vec![before.clone(), before.clone(), unknown],
+                vec![vec![0]],
+            ));
+            assert_eq!(ready(&handle).await.settings.ldac, Some(true));
+
+            let result = wait(
+                handle
+                    .dispatch(SessionCommand::SetLdac(false))
+                    .expect("queue the LDAC disable"),
+            )
+            .await;
+            assert!(
+                matches!(result, Err(CommandError::Unconfirmed(_))),
+                "an unknown LDAC snapshot was applied: {result:?}"
+            );
+            // The unknown snapshot must not be published over the confirmed flag.
+            assert_eq!(ready(&handle).await.settings.ldac, Some(true));
+            assert_sent(&frames, LDAC_COMMAND, &[0]);
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_multipoint_snapshot_does_not_confirm_the_disable() {
+        for (fixture, offset) in [
+            (A3035_STATE, A3035_DUAL_CONNECTIONS),
+            (A3040_STATE, A3040_DUAL_CONNECTIONS),
+        ] {
+            let mut before = state_body(fixture);
+            before[offset] = 1;
+            let mut unknown = before.clone();
+            unknown[offset] = 0xfe;
+            let (handle, frames) = start(Scripted::new(
+                vec![before.clone(), before.clone(), unknown],
+                Vec::new(),
+            ));
+            assert_eq!(ready(&handle).await.settings.dual_connections, Some(true));
+
+            let result = wait(
+                handle
+                    .dispatch(SessionCommand::SetDualConnections(false))
+                    .expect("queue the multipoint disable"),
+            )
+            .await;
+            assert_eq!(
+                result,
+                Err(CommandError::DualConnectionsMismatch {
+                    requested: false,
+                    observed: None,
+                }),
+                "an unknown multipoint snapshot confirmed the disable"
+            );
+            // The unknown byte is reported as unavailable, never as a disable.
+            assert_eq!(ready(&handle).await.settings.dual_connections, None);
+            assert_sent(&frames, DUAL_CONNECTIONS_COMMAND, &[0]);
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_flag_write_from_an_unknown_state_is_rejected_before_transmission() {
+        for (fixture, offset, command, rejected_command, expected) in [
+            (
+                A3035_STATE,
+                A3035_LDAC,
+                SessionCommand::SetLdac(true),
+                LDAC_COMMAND,
+                CommandError::Model(ModelError::InvalidLdacWrite),
+            ),
+            (
+                A3035_STATE,
+                A3035_DUAL_CONNECTIONS,
+                SessionCommand::SetDualConnections(true),
+                DUAL_CONNECTIONS_COMMAND,
+                CommandError::Model(ModelError::InvalidDualConnectionsWrite),
+            ),
+            (
+                A3040_STATE,
+                A3040_LDAC,
+                SessionCommand::SetLdac(true),
+                LDAC_COMMAND,
+                CommandError::Model(ModelError::InvalidLdacWrite),
+            ),
+            (
+                A3040_STATE,
+                A3040_DUAL_CONNECTIONS,
+                SessionCommand::SetDualConnections(false),
+                DUAL_CONNECTIONS_COMMAND,
+                CommandError::Model(ModelError::InvalidDualConnectionsWrite),
+            ),
+        ] {
+            let mut unknown = state_body(fixture);
+            unknown[offset] = 0xfe;
+            let (handle, frames) = start(Scripted::new(vec![unknown.clone(), unknown], Vec::new()));
+            ready(&handle).await;
+
+            assert_eq!(
+                wait(handle.dispatch(command).expect("queue rejection")).await,
+                Err(expected)
+            );
+            assert!(
+                sent_frame(&frames, rejected_command).is_none(),
+                "a write from an unknown flag state reached the transport"
+            );
+            assert!(
+                sent_frame(&frames, LDAC_STATE_COMMAND).is_none(),
+                "an unknown flag state triggered the dedicated confirmation"
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn auto_power_off_disable_keeps_the_model_table_index() {
         for (fixture, offset) in [
             (A3035_STATE, A3035_AUTO_POWER_OFF.start),

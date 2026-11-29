@@ -888,8 +888,10 @@ pub struct LimitHighVolume {
 
 /// Additional settings decoded from a model's measured state.
 ///
-/// A field is `None` when the model's state does not report that setting, so a
-/// write is admitted only for values the device can confirm.
+/// A field is `None` when the model's state does not report that setting or
+/// reports a value outside the documented set, so a write is admitted only for
+/// values the device can confirm. A boolean flag therefore never decodes an
+/// unknown byte as a disable.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SettingsSnapshot {
     /// The double-press button configuration, when the state reports a recognized value.
@@ -949,6 +951,18 @@ impl AutoPowerOffWrite {
     }
 }
 
+/// Reads a documented on/off flag byte.
+///
+/// Only `0` and `1` are known values. Any other byte reports no confirmed flag,
+/// so it can neither confirm an enable nor a disable.
+pub(crate) fn decode_flag(byte: u8) -> Option<bool> {
+    match byte {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
 /// Reads the two-byte auto power off fields shared by the supporting models.
 ///
 /// The legacy registrations of the A3028 family and of the A3035/A3040 use the
@@ -957,11 +971,7 @@ impl AutoPowerOffWrite {
 /// confirmed value, so a disable never repeats an unchecked index.
 pub(crate) fn auto_power_off_fields(fields: &[u8]) -> Option<AutoPowerOff> {
     let [enabled, duration]: [u8; 2] = fields.try_into().ok()?;
-    let enabled = match enabled {
-        0 => false,
-        1 => true,
-        _ => return None,
-    };
+    let enabled = decode_flag(enabled)?;
     if duration >= AUTO_POWER_OFF_DURATION_COUNT {
         return None;
     }

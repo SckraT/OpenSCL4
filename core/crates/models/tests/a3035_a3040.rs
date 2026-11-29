@@ -3,10 +3,13 @@
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
-        A3035_AUTO_POWER_OFF, A3035_BUTTON_CONFIGURATION, A3040_AUTO_POWER_OFF,
-        A3040_BUTTON_CONFIGURATION, AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting,
-        ButtonAction, ButtonConfiguration, EqualizerSetting, LimitHighVolume, ModelDriver,
-        ModelError, SoundMode, VolumeLimitRefreshRate, registry,
+        A3035_AUTO_PLAY_PAUSE, A3035_AUTO_POWER_OFF, A3035_BATTERY_ALERT,
+        A3035_BUTTON_CONFIGURATION, A3035_DUAL_CONNECTIONS, A3035_LDAC, A3035_LIMIT_HIGH_VOLUME,
+        A3035_VOICE_PROMPT, A3040_AUTO_POWER_OFF, A3040_BUTTON_CONFIGURATION,
+        A3040_DUAL_CONNECTIONS, A3040_LDAC, A3040_LIMIT_HIGH_VOLUME, A3040_LOW_BATTERY_PROMPT,
+        A3040_VOICE_PROMPT, AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, ButtonAction,
+        ButtonConfiguration, EqualizerSetting, LimitHighVolume, ModelDriver, ModelError,
+        SettingsSnapshot, SoundMode, VolumeLimitRefreshRate, registry,
     };
 
     const A3035_STATE: &[u8] = include_bytes!("../../../data/a3035-state-reference.bin");
@@ -450,6 +453,65 @@ mod tests {
             openscl4_models::SettingsSnapshot::default().button_double_press,
             None
         );
+    }
+
+    /// Boolean settings flags decode only from the documented `0` and `1`
+    /// bytes. Any other byte leaves the setting unavailable, so it can neither
+    /// confirm an enable nor a disable.
+    #[test]
+    fn reads_boolean_settings_flags_only_from_documented_values() {
+        type Reader = fn(&SettingsSnapshot) -> Option<bool>;
+        let a3035_flags: &[(usize, Reader)] = &[
+            (A3035_DUAL_CONNECTIONS, |settings| settings.dual_connections),
+            (A3035_LDAC, |settings| settings.ldac),
+            (A3035_AUTO_PLAY_PAUSE, |settings| settings.auto_play_pause),
+            (A3035_BATTERY_ALERT, |settings| settings.battery_alert),
+            (A3035_VOICE_PROMPT, |settings| settings.voice_prompt),
+        ];
+        let a3040_flags: &[(usize, Reader)] = &[
+            (A3040_DUAL_CONNECTIONS, |settings| settings.dual_connections),
+            (A3040_LDAC, |settings| settings.ldac),
+            (A3040_VOICE_PROMPT, |settings| settings.voice_prompt),
+            (A3040_LOW_BATTERY_PROMPT, |settings| {
+                settings.low_battery_prompt
+            }),
+        ];
+        for (model, fixture, flags, limiter) in [
+            (
+                ModelDriver::A3035,
+                A3035_STATE,
+                a3035_flags,
+                A3035_LIMIT_HIGH_VOLUME.start,
+            ),
+            (
+                ModelDriver::A3040,
+                A3040_STATE,
+                a3040_flags,
+                A3040_LIMIT_HIGH_VOLUME.start,
+            ),
+        ] {
+            for &(offset, read) in flags {
+                for (byte, expected) in [(0u8, Some(false)), (1u8, Some(true)), (0xfe, None)] {
+                    let body = edited_state(fixture, model, &[(offset, byte)]);
+                    assert_eq!(
+                        read(&decode_confirmed(model, &body).settings),
+                        expected,
+                        "{model:?} flag at body offset {offset} with byte {byte:#04x}"
+                    );
+                }
+            }
+            for (byte, expected) in [(0u8, Some(false)), (1u8, Some(true)), (0xfe, None)] {
+                let body = edited_state(fixture, model, &[(limiter, byte)]);
+                assert_eq!(
+                    decode_confirmed(model, &body)
+                        .settings
+                        .limit_high_volume
+                        .map(|limit| limit.enabled),
+                    expected,
+                    "{model:?} limiter enable at body offset {limiter} with byte {byte:#04x}"
+                );
+            }
+        }
     }
 
     #[test]
