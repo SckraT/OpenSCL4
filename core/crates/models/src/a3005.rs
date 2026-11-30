@@ -97,6 +97,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         dual_buttons: None,
         ambient_sound_mode_cycle: None,
         settings: SettingsSnapshot::default(),
+        paired: None,
     })
 }
 

@@ -107,6 +107,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE_LEFT])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?,
         settings: SettingsSnapshot::default(),
+        paired: None,
     })
 }
 

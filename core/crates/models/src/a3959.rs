@@ -382,6 +382,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_left,
         firmware_right,
         settings: SettingsSnapshot::default(),
+        paired: None,
     })
 }
 

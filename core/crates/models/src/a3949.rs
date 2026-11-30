@@ -57,5 +57,6 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         dual_buttons: None,
         ambient_sound_mode_cycle: None,
         settings: SettingsSnapshot::default(),
+        paired: None,
     })
 }

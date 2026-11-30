@@ -4,7 +4,8 @@
 mod tests {
     use openscl4_models::{
         AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting,
-        DualButton, EqualizerSetting, ModelDriver, ModelError, SoundMode, TwsStatus, registry,
+        DualButton, EqualizerSetting, HostDevice, ModelDriver, ModelError, SoundMode, TwsStatus,
+        registry,
     };
 
     fn body(fixture: &[u8]) -> &[u8] {
@@ -94,8 +95,8 @@ mod tests {
         assert_eq!(
             state.tws_status,
             Some(TwsStatus {
-                host_is_left: false,
-                connected: true,
+                host: HostDevice::Right,
+                connected: Some(true),
             })
         );
         assert_eq!(
@@ -172,8 +173,8 @@ mod tests {
         assert_eq!(
             state.tws_status,
             Some(TwsStatus {
-                host_is_left: true,
-                connected: true,
+                host: HostDevice::Left,
+                connected: Some(true),
             })
         );
         assert_eq!(

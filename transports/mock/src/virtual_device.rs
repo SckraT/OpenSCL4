@@ -25,14 +25,17 @@ use openscl4_models::{
     A3959_AUTO_POWER_OFF, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET, A3959_GAMING_MODE,
     A3959_SOUND_MODE_FIELDS, A3968_AUTO_POWER_OFF, A3968_SOUND_MODE_FIELDS,
     AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_COMMAND, BATTERY_PROMPT_COMMAND,
-    BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, DUAL_CONNECTIONS_COMMAND,
-    DUAL_CONNECTIONS_FORGET_COMMAND, EQUALIZER_COMMAND, EQUALIZER_PRESET,
+    BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND,
+    COLORFUL_LIGHTS_AUTO_OFF_COMMAND, COLORFUL_LIGHTS_BRIGHTNESS_COMMAND,
+    COLORFUL_LIGHTS_COLOR_COMMAND, COLORFUL_LIGHTS_ENABLED_COMMAND, COLORFUL_LIGHTS_MODE_COMMAND,
+    DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND, EQUALIZER_COMMAND, EQUALIZER_PRESET,
     EQUALIZER_WITH_DRC_COMMAND, GAMING_MODE_COMMAND, IDENTITY_COMMAND, LDAC_COMMAND,
     LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND,
     ModelDriver, SEPARATE_IDENTITY_EQUALIZER_BANDS, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
-    SOUND_MODES, STATE_COMMAND, SoundModeWrite, VOICE_PROMPT_COMMAND, WEARING_DETECTION_COMMAND,
+    SOUND_MODES, STATE_COMMAND, SoundModeWrite, VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND,
+    WEARING_DETECTION_COMMAND, button_entries, paired_layout,
 };
-use openscl4_protocol::{Direction, FrameDecoder, encode_frame, encode_frame_with};
+use openscl4_protocol::{Direction, Frame, FrameDecoder, encode_frame, encode_frame_with};
 use openscl4_transport::{ConnectTarget, TransportError, TransportLink, TransportProvider};
 
 use crate::{MockDisconnect, WithoutSoundModeAck, open_link};
@@ -66,6 +69,13 @@ const A3949_GAMING_REPLIES: [&[u8]; 2] = [
     include_bytes!("../../../core/data/a3949-gaming-on.bin"),
 ];
 const A3954_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3954-pilot-state.bin");
+/// Paired `dualWithPeers` state responses from `core/data`. The serial at body
+/// offsets 14-29 is a synthetic model-specific value and the checksum is
+/// recomputed; see `core/data/README.md`.
+const A3330_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3330-paired-state.bin");
+const A3388_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3388-paired-state.bin");
+const A3876_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3876-paired-state.bin");
+const D1101_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/d1101-paired-state.bin");
 const A3062_MODE_REPLIES: [&[u8]; 3] = [
     include_bytes!("../../../core/data/a3062-mode-noise-canceling.bin"),
     include_bytes!("../../../core/data/a3062-mode-transparency.bin"),
@@ -303,6 +313,78 @@ impl TransportProvider for VirtualA3033 {
         _target: &ConnectTarget,
     ) -> Result<Box<dyn TransportLink>, TransportError> {
         Ok(single_battery_link(ModelDriver::A3033))
+    }
+}
+
+/// A virtual C30i that answers state reads from the paired reference.
+pub struct VirtualA3330;
+
+/// A virtual AeroClip that answers state reads from the paired reference.
+pub struct VirtualA3388;
+
+/// A virtual V20i that answers state reads from the paired reference.
+pub struct VirtualA3876;
+
+/// A virtual C50i that answers state reads from the paired reference.
+pub struct VirtualD1101;
+
+/// A virtual C30i whose measured TWS connection byte is outside the values the
+/// state parser accepts.
+pub struct VirtualUnknownTws;
+
+#[async_trait]
+impl TransportProvider for VirtualUnknownTws {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let model = ModelDriver::A3330;
+        let mut state = fixture_body(model, A3330_STATE_REPLY);
+        // Body offset 1 is the measured TWS connection flag. The legacy parser
+        // accepts only 0 and 1, so this byte is an unknown value, not a
+        // confirmed disconnection.
+        state[1] = 0x02;
+        Ok(model_link_with_state(model, Arc::new(Mutex::new(state))))
+    }
+}
+
+#[async_trait]
+impl TransportProvider for VirtualA3330 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(model_link(ModelDriver::A3330, A3330_STATE_REPLY))
+    }
+}
+
+#[async_trait]
+impl TransportProvider for VirtualA3388 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(model_link(ModelDriver::A3388, A3388_STATE_REPLY))
+    }
+}
+
+#[async_trait]
+impl TransportProvider for VirtualA3876 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(model_link(ModelDriver::A3876, A3876_STATE_REPLY))
+    }
+}
+
+#[async_trait]
+impl TransportProvider for VirtualD1101 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(model_link(ModelDriver::D1101, D1101_STATE_REPLY))
     }
 }
 
@@ -768,6 +850,20 @@ impl DeviceResponder {
             if frame.command == IDENTITY_COMMAND && frame.body.is_empty() {
                 if let Some(identity) = identity_reply(self.model) {
                     replies.extend_from_slice(identity);
+                } else if paired_layout(self.model).is_some() {
+                    // A paired model's identity carries the synthetic serial and
+                    // firmware the state fixture reports.
+                    let state = self.state.lock().expect("virtual state lock");
+                    if let Some(body) = paired_identity_body(&state)
+                        && let Ok(identity) = encode_frame_with(
+                            checksum_kind,
+                            Direction::Inbound,
+                            IDENTITY_COMMAND,
+                            &body,
+                        )
+                    {
+                        replies.extend_from_slice(&identity);
+                    }
                 }
             } else if frame.command == self.model.state_command() && frame.body.is_empty() {
                 let state = self.state.lock().expect("virtual state lock");
@@ -1026,6 +1122,7 @@ impl DeviceResponder {
             {
                 replies.extend_from_slice(&ack);
             } else if self.model.capabilities().button_reset
+                && !self.model.has_paired_layout()
                 && frame.command == BUTTON_RESET_COMMAND
                 && frame.body.is_empty()
                 && self.options.acknowledge_writes
@@ -1068,9 +1165,147 @@ impl DeviceResponder {
                         && frame.command == AUTO_PLAY_PAUSE_COMMAND))
                 && self.apply_prompt_flag(frame.command, &frame.body)
             {
+            } else if let Some(ack) = self.paired_write_ack(&frame) {
+                replies.extend_from_slice(&ack);
             }
         }
         (!replies.is_empty()).then(|| replies.freeze())
+    }
+
+    /// Applies a write for a paired model and answers it with an empty ACK.
+    ///
+    /// The body formats come from the legacy builders: the equalizer write is
+    /// the preset followed by the curve, the flag writes are one byte, and the
+    /// auto power off write is the enabled flag followed by the duration index.
+    fn paired_write_ack(&self, frame: &Frame) -> Option<Bytes> {
+        let layout = paired_layout(self.model)?;
+        let command = frame.command;
+        let mut state = self.state.lock().expect("virtual state lock");
+        let applied = match command {
+            command if command == self.model.equalizer_command() => {
+                if !self.options.apply_equalizer {
+                    return None;
+                }
+                let preset = frame.body.get(0..2)?;
+                let bands = frame.body.get(2..12)?;
+                state[layout.equalizer_preset.clone()].copy_from_slice(preset);
+                state[layout.equalizer_bands.clone()].copy_from_slice(bands);
+                if let Some(right) = &layout.equalizer_right_bands {
+                    // The legacy state model reports the requested curve on both
+                    // channels after a write; the DRC block of the wire body is
+                    // the format of the second channel, not a different curve.
+                    state[right.clone()].copy_from_slice(bands);
+                }
+                true
+            }
+            GAMING_MODE_COMMAND => {
+                let offset = layout.gaming_mode?;
+                let [enabled @ 0..=1] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offset] = *enabled;
+                true
+            }
+            AUTO_POWER_OFF_COMMAND => {
+                let range = layout.auto_power_off?;
+                let [_enabled @ 0..=1, _duration] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[range].copy_from_slice(&frame.body);
+                true
+            }
+            LDAC_COMMAND => {
+                let offset = layout.ldac?;
+                let [enabled @ 0..=1] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offset] = *enabled;
+                true
+            }
+            BUTTONS_ENABLED_COMMAND => {
+                let offset = layout.buttons_disabled?;
+                let [disabled @ 0..=1] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offset] = *disabled;
+                true
+            }
+            BUTTON_CONFIGURATION_COMMAND => {
+                let [side, button_id, action] = frame.body.as_ref() else {
+                    return None;
+                };
+                let entries = button_entries(self.model)?;
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.button.side() == *side && entry.button_id == *button_id)?;
+                state[entry.state_offset] = *action;
+                true
+            }
+            BUTTON_RESET_COMMAND => {
+                if !self.model.capabilities().button_reset || !frame.body.is_empty() {
+                    return None;
+                }
+                // The legacy reset restores each entry's first table action on
+                // both TWS halves; the device-side defaults are not captured.
+                for entry in button_entries(self.model)? {
+                    let default = entry.default_action();
+                    state[entry.state_offset] = (default << 4) | default;
+                }
+                true
+            }
+            command if command == COLORFUL_LIGHTS_ENABLED_COMMAND => {
+                let offsets = layout.colorful_lights.as_ref()?;
+                let [enabled @ 0..=1] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offsets.enabled] = *enabled;
+                true
+            }
+            command if command == COLORFUL_LIGHTS_BRIGHTNESS_COMMAND => {
+                let offsets = layout.colorful_lights.as_ref()?;
+                let [brightness @ 1..=10] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offsets.brightness] = *brightness;
+                true
+            }
+            command if command == COLORFUL_LIGHTS_AUTO_OFF_COMMAND => {
+                let offsets = layout.colorful_lights.as_ref()?;
+                let [minutes @ 1..=120] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offsets.auto_lights_off_minutes] = *minutes;
+                true
+            }
+            command if command == COLORFUL_LIGHTS_MODE_COMMAND => {
+                let offsets = layout.colorful_lights.as_ref()?;
+                let [mode @ 0..=3] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offsets.mode] = *mode;
+                true
+            }
+            command if command == COLORFUL_LIGHTS_COLOR_COMMAND => {
+                let offsets = layout.colorful_lights.as_ref()?;
+                if frame.body.len() != 3 {
+                    return None;
+                }
+                state[offsets.color.clone()].copy_from_slice(&frame.body);
+                true
+            }
+            VOLUME_BALANCE_COMMAND => {
+                let offset = layout.volume_balance?;
+                let [balance @ 94..=106] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offset] = *balance;
+                true
+            }
+            _ => false,
+        };
+        (applied && self.options.acknowledge_writes)
+            .then(|| encode_frame(Direction::Inbound, command, &[]).ok())
+            .flatten()
     }
 
     fn apply_gaming_mode(&self, body: &[u8]) -> bool {
@@ -1207,13 +1442,17 @@ impl DeviceResponder {
             }
             ModelDriver::A3005
             | ModelDriver::A3033
+            | ModelDriver::A3330
+            | ModelDriver::A3388
+            | ModelDriver::A3876
             | ModelDriver::A3909
             | ModelDriver::A3926
             | ModelDriver::A3944
             | ModelDriver::A3945
             | ModelDriver::A3948
             | ModelDriver::A3949
-            | ModelDriver::A3116 => false,
+            | ModelDriver::A3116
+            | ModelDriver::D1101 => false,
         }
     }
 
@@ -1339,7 +1578,11 @@ impl DeviceResponder {
             | ModelDriver::A3952
             | ModelDriver::A3954
             | ModelDriver::A3968
-            | ModelDriver::A3116 => false,
+            | ModelDriver::A3116
+            | ModelDriver::A3330
+            | ModelDriver::A3388
+            | ModelDriver::A3876
+            | ModelDriver::D1101 => false,
         }
     }
 
@@ -1366,10 +1609,14 @@ impl DeviceResponder {
             | ModelDriver::A3116
             | ModelDriver::A3004
             | ModelDriver::A3033
+            | ModelDriver::A3330
+            | ModelDriver::A3388
+            | ModelDriver::A3876
             | ModelDriver::A3909
             | ModelDriver::A3926
             | ModelDriver::A3930
-            | ModelDriver::A3951 => return false,
+            | ModelDriver::A3951
+            | ModelDriver::D1101 => return false,
         };
         let mut state = self.state.lock().expect("virtual state lock");
         state[range].copy_from_slice(body);
@@ -1690,6 +1937,9 @@ fn identity_reply(model: ModelDriver) -> Option<&'static [u8]> {
         | ModelDriver::A3040
         | ModelDriver::A3062
         | ModelDriver::A3116
+        | ModelDriver::A3330
+        | ModelDriver::A3388
+        | ModelDriver::A3876
         | ModelDriver::A3936
         | ModelDriver::A3944
         | ModelDriver::A3945
@@ -1697,8 +1947,19 @@ fn identity_reply(model: ModelDriver) -> Option<&'static [u8]> {
         | ModelDriver::A3949
         | ModelDriver::A3952
         | ModelDriver::A3959
-        | ModelDriver::A3968 => None,
+        | ModelDriver::A3968
+        | ModelDriver::D1101 => None,
     }
+}
+
+/// Builds the identity body of a paired model from its state fixture: the two
+/// firmware strings and the synthetic serial.
+fn paired_identity_body(state: &[u8]) -> Option<Vec<u8>> {
+    let mut body = Vec::with_capacity(26);
+    body.extend_from_slice(state.get(4..9)?);
+    body.extend_from_slice(state.get(9..14)?);
+    body.extend_from_slice(state.get(14..30)?);
+    Some(body)
 }
 
 fn initial_state(model: ModelDriver) -> Arc<Mutex<Vec<u8>>> {
@@ -1712,6 +1973,9 @@ fn initial_state(model: ModelDriver) -> Arc<Mutex<Vec<u8>>> {
         ModelDriver::A3040 => fixture_body(model, A3040_STATE_REPLY),
         ModelDriver::A3062 => fixture_body(model, A3062_MODE_REPLIES[2]),
         ModelDriver::A3116 => fixture_body(model, A3116_STATE_REPLY),
+        ModelDriver::A3330 => fixture_body(model, A3330_STATE_REPLY),
+        ModelDriver::A3388 => fixture_body(model, A3388_STATE_REPLY),
+        ModelDriver::A3876 => fixture_body(model, A3876_STATE_REPLY),
         ModelDriver::A3909 => fixture_body(model, A3909_STATE_REPLY),
         ModelDriver::A3926 => fixture_body(model, A3926_STATE_REPLY),
         ModelDriver::A3930 => fixture_body(model, A3930_STATE_REPLY),
@@ -1725,6 +1989,7 @@ fn initial_state(model: ModelDriver) -> Arc<Mutex<Vec<u8>>> {
         ModelDriver::A3954 => fixture_body(model, A3954_STATE_REPLY),
         ModelDriver::A3959 => fixture_body(model, A3959_STATE_REPLY),
         ModelDriver::A3968 => fixture_body(model, A3968_STATE_REPLY),
+        ModelDriver::D1101 => fixture_body(model, D1101_STATE_REPLY),
     };
     Arc::new(Mutex::new(bytes))
 }

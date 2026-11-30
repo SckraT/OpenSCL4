@@ -11,8 +11,8 @@ use std::ops::Range;
 use crate::{
     AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff,
     BatteryLevels, DeviceState, DualButton, DualButtonConfiguration, EQUALIZER_BANDS,
-    EqualizerSetting, FirmwareVersion, ModelDriver, ModelError, SettingsSnapshot, SoundMode,
-    SoundModeControls, TwsStatus, battery_percent,
+    EqualizerSetting, FirmwareVersion, HostDevice, ModelDriver, ModelError, SettingsSnapshot,
+    SoundMode, SoundModeControls, TwsStatus, battery_percent,
 };
 
 /// Serial offset shared by the dual-battery state layouts.
@@ -142,6 +142,7 @@ pub fn decode_state(
         wearing_detection: None,
         dual_connections: None,
         settings: SettingsSnapshot::default(),
+        paired: None,
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[layout.firmware..][..FIRMWARE_LENGTH])?,
         firmware_right: FirmwareVersion::parse(
@@ -203,7 +204,7 @@ pub fn equalizer_write_body(
     // The legacy setting handler only writes the equalizer while both earbuds are
     // connected, and an unrecognized TWS byte is not a confirmed state.
     let tws = tws_status(body, layout).ok_or(ModelError::InvalidEqualizerWrite)?;
-    if !tws.connected {
+    if tws.connected != Some(true) {
         return Err(ModelError::InvalidEqualizerWrite);
     }
     let age_range = match layout.age_range {
@@ -433,14 +434,14 @@ fn tws_status(body: &[u8], layout: &DualLayout) -> Option<TwsStatus> {
     let host = *body.get(layout.tws_status)?;
     let connected = *body.get(layout.tws_status + 1)?;
     Some(TwsStatus {
-        host_is_left: match host {
-            0 => true,
-            1 => false,
+        host: match host {
+            0 => HostDevice::Left,
+            1 => HostDevice::Right,
             _ => return None,
         },
         connected: match connected {
-            0 => false,
-            1 => true,
+            0 => Some(false),
+            1 => Some(true),
             _ => return None,
         },
     })

@@ -1,11 +1,12 @@
 use std::{collections::VecDeque, sync::Arc, time::Duration};
 
 use openscl4_models::{
-    AmbientSoundModeCycleState, AutoPowerOff, ButtonExpectation, DUAL_CONNECTIONS_FORGET_COMMAND,
-    DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState, DualButtonStatus, DualConnectionsPage,
-    DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting, FamilyButtonExpectation,
-    IDENTITY_COMMAND, IdentityFirmware, LDAC_STATE_COMMAND, LimitHighVolume, ModelDriver,
-    ModelError, PeerIdentity, STATE_COMMAND, decode_identity_firmware, decode_ldac_state, registry,
+    AmbientSoundModeCycleState, AutoPowerOff, ButtonExpectation, ColorfulLightsWrite,
+    DUAL_CONNECTIONS_FORGET_COMMAND, DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState, DualButtonStatus,
+    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting,
+    FamilyButtonExpectation, IDENTITY_COMMAND, IdentityFirmware, LDAC_STATE_COMMAND,
+    LimitHighVolume, ModelDriver, ModelError, PairedButtonExpectation, PeerIdentity, STATE_COMMAND,
+    VolumeBalanceWrite, decode_identity_firmware, decode_ldac_state, registry,
 };
 use openscl4_protocol::{ChecksumKind, Direction, Frame};
 use openscl4_transport::TransportError;
@@ -313,6 +314,12 @@ struct ActiveWrite {
     expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
     /// The action half a read-back must report after a button write.
     expected_button: Option<ButtonExpectation>,
+    /// The action half a read-back must report after a paired-layout button write.
+    expected_paired_button: Option<PairedButtonExpectation>,
+    /// The colorful-light field a read-back must report.
+    expected_colorful_lights: Option<ColorfulLightsWrite>,
+    /// The volume balance a read-back must report.
+    expected_volume_balance: Option<VolumeBalanceWrite>,
     /// The action half a read-back must report after a family button write.
     expected_family_button: Option<FamilyButtonExpectation>,
     /// The complete button status a read-back must report after a dual-battery
@@ -334,6 +341,9 @@ impl ActiveWrite {
             auto_power_off: self.expected_auto_power_off,
             equalizer: self.expected_equalizer,
             button: self.expected_button,
+            paired_button: self.expected_paired_button,
+            colorful_lights: self.expected_colorful_lights,
+            volume_balance: self.expected_volume_balance,
             family_button: self.expected_family_button,
             dual_button: self.expected_dual_button,
             cycle: self.expected_cycle,
@@ -703,6 +713,15 @@ impl SessionMachine {
                     None,
                 ),
                 SessionCommand::ResetButtons => (WriteTarget::ResetButtons, None),
+                SessionCommand::SetButtonsEnabled(enabled) => {
+                    (WriteTarget::ButtonsEnabled(enabled), None)
+                }
+                SessionCommand::SetColorfulLights(setting) => {
+                    (WriteTarget::ColorfulLights(setting), None)
+                }
+                SessionCommand::SetVolumeBalance(balance) => {
+                    (WriteTarget::VolumeBalance(balance), None)
+                }
                 SessionCommand::SetDualButtonAction { button, action } => {
                     (WriteTarget::DualButtonAction { button, action }, None)
                 }
@@ -788,6 +807,9 @@ impl SessionMachine {
                 next_request: 0,
                 expected_equalizer: None,
                 expected_button: None,
+                expected_paired_button: None,
+                expected_colorful_lights: None,
+                expected_volume_balance: None,
                 expected_family_button: None,
                 expected_dual_button: None,
                 expected_cycle: None,
@@ -833,6 +855,9 @@ impl SessionMachine {
                     next_request: 0,
                     expected_equalizer: None,
                     expected_button: None,
+                    expected_paired_button: None,
+                    expected_colorful_lights: None,
+                    expected_volume_balance: None,
                     expected_family_button: None,
                     expected_dual_button: None,
                     expected_cycle: None,
@@ -1390,8 +1415,8 @@ impl SessionMachine {
         // The fresh response is the admission point for the write: a TWS change
         // after acceptance rejects the write before any frame is transmitted. A
         // button that became unavailable is rejected by `write_body` below.
-        if write.target.requested_equalizer().is_some() && !state.equalizer_write_available() {
-            return self.reject_write(now, write, ModelError::EqualizerUnavailable);
+        if let Some(error) = write.target.write_admission(state) {
+            return self.reject_write(now, write, error);
         }
 
         match write.target.write_body(state, body) {
@@ -1406,6 +1431,9 @@ impl SessionMachine {
                     expected_auto_power_off: resolved.expected_auto_power_off,
                     expected_equalizer: resolved.expected_equalizer,
                     expected_button: resolved.expected_button,
+                    expected_paired_button: resolved.expected_paired_button,
+                    expected_colorful_lights: resolved.expected_colorful_lights,
+                    expected_volume_balance: resolved.expected_volume_balance,
                     expected_family_button: resolved.expected_family_button,
                     expected_dual_button: resolved.expected_dual_button,
                     expected_cycle: resolved.expected_cycle,
@@ -1613,6 +1641,9 @@ impl SessionMachine {
                 expected_auto_power_off: None,
                 expected_equalizer: None,
                 expected_button: None,
+                expected_paired_button: None,
+                expected_colorful_lights: None,
+                expected_volume_balance: None,
                 expected_family_button: None,
                 expected_dual_button: None,
                 expected_cycle: None,
@@ -2018,7 +2049,15 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested: action,
             observed: write
                 .expected_button
-                .and_then(|expected| expected.observed_action(state)),
+                .and_then(|expected| expected.observed_action(state))
+                .or_else(|| {
+                    let tws_connected = state.tws_connected?;
+                    state
+                        .paired?
+                        .buttons?
+                        .status(button, gesture)?
+                        .action(tws_connected)
+                }),
         },
         WriteTarget::DualButtonAction { button, action } => CommandError::ButtonMismatch {
             button,
@@ -2083,7 +2122,23 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         },
         WriteTarget::Ldac(requested) => CommandError::LdacMismatch {
             requested,
-            observed: state.settings.ldac,
+            observed: state.ldac_enabled(),
+        },
+        WriteTarget::ButtonsEnabled(requested) => CommandError::ButtonsEnabledMismatch {
+            requested,
+            observed: state.paired.and_then(|paired| paired.buttons_enabled),
+        },
+        WriteTarget::ColorfulLights(requested) => CommandError::ColorfulLightsMismatch {
+            requested,
+            observed: write
+                .expected_colorful_lights
+                .and_then(|expected| expected.observed(state)),
+        },
+        WriteTarget::VolumeBalance(requested) => CommandError::VolumeBalanceMismatch {
+            requested,
+            observed: write
+                .expected_volume_balance
+                .and_then(|expected| expected.observed(state)),
         },
         WriteTarget::AutoPlayPause(requested) => CommandError::FlagMismatch {
             flag: "auto play/pause",
@@ -2367,6 +2422,9 @@ mod tests {
             next_request: 0,
             expected_equalizer: None,
             expected_button: None,
+            expected_paired_button: None,
+            expected_colorful_lights: None,
+            expected_volume_balance: None,
             expected_family_button: None,
             expected_dual_button: None,
             expected_cycle: None,
@@ -2687,6 +2745,9 @@ mod tests {
                 next_request: 0,
                 expected_equalizer: None,
                 expected_button: None,
+                expected_paired_button: None,
+                expected_colorful_lights: None,
+                expected_volume_balance: None,
                 expected_family_button: None,
                 expected_dual_button: None,
                 expected_cycle: None,

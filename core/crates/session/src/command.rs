@@ -2,13 +2,15 @@ use openscl4_models::{
     A3116_VOICE_PROMPT_READ_COMMAND, A3959MultiScene, A3959NoiseCancelingMode,
     A3959SoundModeSetting, AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT,
     AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting,
-    BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, Button,
-    ButtonAction, ButtonExpectation, Capabilities, DUAL_CONNECTIONS_COMMAND,
-    DoublePressConfiguration, DualButton, DualButtonStatus, EqualizerSetting, FamilyButton,
-    FamilyButtonExpectation, GAMING_MODE_COMMAND, Gesture, LDAC_COMMAND, LDAC_STATE_COMMAND,
-    LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND,
-    LimitHighVolume, ModelError, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, TOUCH_TONE_COMMAND,
-    VOICE_PROMPT_COMMAND, VolumeLimitRefreshRate, WEARING_DETECTION_COMMAND,
+    BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND,
+    BUTTONS_ENABLED_COMMAND, Button, ButtonAction, ButtonExpectation, Capabilities,
+    ColorfulLightsSetting, ColorfulLightsWrite, DUAL_CONNECTIONS_COMMAND, DoublePressConfiguration,
+    DualButton, DualButtonStatus, EqualizerSetting, FamilyButton, FamilyButtonExpectation,
+    GAMING_MODE_COMMAND, Gesture, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
+    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
+    ModelError, PairedButtonExpectation, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
+    TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND, VolumeBalanceWrite,
+    VolumeLimitRefreshRate, WEARING_DETECTION_COMMAND,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -98,6 +100,12 @@ pub enum SessionCommand {
     /// matches the frame accepts it, and a missed acknowledgement is a typed
     /// [`CommandError::Unconfirmed`].
     ResetButtons,
+    /// Enable or disable the button controls on a paired model.
+    SetButtonsEnabled(bool),
+    /// Change one colorful-light field of a model that reports the settings.
+    SetColorfulLights(ColorfulLightsSetting),
+    /// Set the volume balance of a model that reports the value.
+    SetVolumeBalance(i8),
     /// Change one dual-battery button's action for the earbuds currently in use.
     ///
     /// The action id must be one the model's legacy registration offers:
@@ -225,12 +233,15 @@ impl SessionCommand {
                 Err(ModelError::InvalidGamingModeWrite)
             }
             Self::SetButtonAction {
-                button: _,
+                button,
                 gesture,
                 action,
             } if !capabilities.button_configuration_write
-                || !model.button_gesture_supported(gesture)
-                || !model.button_action_supported(action) =>
+                || (model.has_paired_layout()
+                    && !model.paired_button_action_supported(button, gesture, action))
+                || (!model.has_paired_layout()
+                    && (!model.button_gesture_supported(gesture)
+                        || !model.button_action_supported(action))) =>
             {
                 Err(ModelError::InvalidButtonWrite)
             }
@@ -264,6 +275,15 @@ impl SessionCommand {
                 device.a3959_submode_write(setting).map(|_| ())
             }
             Self::ResetButtons if !capabilities.button_reset => Err(ModelError::InvalidButtonReset),
+            Self::SetButtonsEnabled(_) if !capabilities.buttons_enabled_write => {
+                Err(ModelError::InvalidButtonsEnabledWrite)
+            }
+            Self::SetColorfulLights(_) if !capabilities.colorful_lights_write => {
+                Err(ModelError::InvalidColorfulLightsWrite)
+            }
+            Self::SetVolumeBalance(_) if !capabilities.volume_balance_write => {
+                Err(ModelError::InvalidVolumeBalanceWrite)
+            }
             Self::SetAutoPowerOff(AutoPowerOffSetting::Enabled(index))
                 if !capabilities.auto_power_off_write || index >= AUTO_POWER_OFF_DURATION_COUNT =>
             {
@@ -344,6 +364,9 @@ impl SessionCommand {
             | Self::SetFamilyButtonAction { .. }
             | Self::SetTouchTone(_)
             | Self::ResetButtons
+            | Self::SetButtonsEnabled(_)
+            | Self::SetColorfulLights(_)
+            | Self::SetVolumeBalance(_)
             | Self::SetAutoPowerOff(_)
             | Self::SetButtonDoublePress(_)
             | Self::SetAmbientSoundModeCycle(_)
@@ -424,6 +447,12 @@ impl SessionCommand {
         if self.requested_equalizer().is_some() && !state.equalizer_write_available() {
             return Err(DispatchError::EqualizerUnavailable);
         }
+        if let Self::SetLdac(_) = self
+            && state.model.capabilities().ldac_write
+            && !state.ldac_write_available()
+        {
+            return Err(DispatchError::LdacUnavailable);
+        }
         match self {
             Self::SetButtonDoublePress(_)
                 if !state.model.capabilities().button_double_press_write =>
@@ -434,12 +463,26 @@ impl SessionCommand {
                 button,
                 gesture,
                 action,
-            } => match state.button_write(button, gesture, action) {
-                Ok(_) => Ok(()),
-                Err(ModelError::ButtonUnavailable) => Err(DispatchError::ButtonsUnavailable),
-                // An unknown id is rejected by `validate` before any frame.
-                Err(_) => Ok(()),
-            },
+            } => {
+                let result = if state.model.has_paired_layout() {
+                    // A paired action outside the model's legacy table cannot be
+                    // expressed by the one-write contract.
+                    state
+                        .paired_button_write(button, gesture, action)
+                        .map(|_| ())
+                        .map_err(|_| DispatchError::ButtonsUnavailable)
+                } else {
+                    match state.button_write(button, gesture, action) {
+                        Ok(_) => Ok(()),
+                        Err(ModelError::ButtonUnavailable) => {
+                            Err(DispatchError::ButtonsUnavailable)
+                        }
+                        // An unknown id is rejected by `validate` before any frame.
+                        Err(_) => Ok(()),
+                    }
+                };
+                result
+            }
             Self::SetFamilyButtonAction { button, action } => {
                 match state.family_button_write(button, action) {
                     Ok(_) => Ok(()),
@@ -448,6 +491,17 @@ impl SessionCommand {
                     Err(_) => Ok(()),
                 }
             }
+            Self::ResetButtons if state.model.has_paired_layout() => state
+                .button_reset()
+                .map_err(|_| DispatchError::ButtonsUnavailable),
+            Self::SetColorfulLights(setting) => state
+                .colorful_lights_write(setting)
+                .map(|_| ())
+                .map_err(|_| DispatchError::ColorfulLightsUnavailable),
+            Self::SetVolumeBalance(balance) => state
+                .volume_balance_write(balance)
+                .map(|_| ())
+                .map_err(|_| DispatchError::VolumeBalanceUnavailable),
             Self::SetWearingDetection(enabled) => match state.wearing_detection_write(enabled) {
                 Ok(_) => Ok(()),
                 // Only a model that registers the flag but reports a value the
@@ -483,6 +537,12 @@ pub struct ResolvedWrite {
     pub expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
     /// The action half a read-back must report for a button write.
     pub expected_button: Option<ButtonExpectation>,
+    /// The action half a read-back must report for a paired-layout button write.
+    pub expected_paired_button: Option<PairedButtonExpectation>,
+    /// The colorful-light field a read-back must report.
+    pub expected_colorful_lights: Option<ColorfulLightsWrite>,
+    /// The volume balance a read-back must report.
+    pub expected_volume_balance: Option<VolumeBalanceWrite>,
     /// The action half a read-back must report for a family button write.
     pub expected_family_button: Option<FamilyButtonExpectation>,
     /// The complete button status a read-back must report for a dual-battery
@@ -507,6 +567,12 @@ pub struct ExpectedValues {
     pub equalizer: Option<[Option<EqualizerSetting>; 2]>,
     /// The action half a read-back must report for a button write.
     pub button: Option<ButtonExpectation>,
+    /// The action half a read-back must report for a paired-layout button write.
+    pub paired_button: Option<PairedButtonExpectation>,
+    /// The colorful-light field a read-back must report.
+    pub colorful_lights: Option<ColorfulLightsWrite>,
+    /// The volume balance a read-back must report.
+    pub volume_balance: Option<VolumeBalanceWrite>,
     /// The action half a read-back must report for a family button write.
     pub family_button: Option<FamilyButtonExpectation>,
     /// The complete button status a read-back must report for a dual-battery
@@ -605,6 +671,12 @@ pub enum WriteTarget {
     },
     /// The reset-buttons action, accepted by the device acknowledgement only.
     ResetButtons,
+    /// A buttons-enabled flag change on a paired model.
+    ButtonsEnabled(bool),
+    /// One colorful-light field change.
+    ColorfulLights(ColorfulLightsSetting),
+    /// A volume-balance change.
+    VolumeBalance(i8),
 }
 
 impl WriteTarget {
@@ -643,15 +715,10 @@ impl WriteTarget {
             | Self::AutoPlayPause(_)
             | Self::BatteryAlert(_)
             | Self::VoicePrompt(_)
-            | Self::LowBatteryPrompt(_) => model.state_command(),
-        }
-    }
-
-    /// The equalizer curve this write changes, if it changes one.
-    pub(crate) fn requested_equalizer(self) -> Option<EqualizerSetting> {
-        match self {
-            Self::Equalizer(setting) => Some(setting),
-            _ => None,
+            | Self::LowBatteryPrompt(_)
+            | Self::ButtonsEnabled(_)
+            | Self::ColorfulLights(_)
+            | Self::VolumeBalance(_) => model.state_command(),
         }
     }
 
@@ -663,7 +730,12 @@ impl WriteTarget {
     /// then read by its own targeted request.
     pub(crate) fn confirmation(self, model: ModelDriver) -> Confirmation {
         match self {
-            Self::Ldac(_) => Confirmation::Targeted(LDAC_STATE_COMMAND),
+            // The A3035/A3040 family sets the flag without waiting and confirms
+            // it with the dedicated request; a paired model reports the flag in
+            // its bulk state and acknowledges the write.
+            Self::Ldac(_) if !model.has_paired_layout() => {
+                Confirmation::Targeted(LDAC_STATE_COMMAND)
+            }
             Self::VoicePrompt(_) if model == ModelDriver::A3116 => Confirmation::Acknowledged,
             Self::AutoPlayPause(_)
             | Self::BatteryAlert(_)
@@ -697,6 +769,9 @@ impl WriteTarget {
             expected_auto_power_off: None,
             expected_equalizer: None,
             expected_button: None,
+            expected_paired_button: None,
+            expected_colorful_lights: None,
+            expected_volume_balance: None,
             expected_family_button: None,
             expected_dual_button: None,
             expected_cycle: None,
@@ -770,9 +845,15 @@ impl WriteTarget {
                 gesture,
                 action,
             } => {
-                let write = state.button_write(button, gesture, action)?;
-                resolved.expected_button = Some(write.expected());
-                request(BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
+                if state.model.has_paired_layout() {
+                    let write = state.paired_button_write(button, gesture, action)?;
+                    resolved.expected_paired_button = Some(write.expected());
+                    request(BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
+                } else {
+                    let write = state.button_write(button, gesture, action)?;
+                    resolved.expected_button = Some(write.expected());
+                    request(BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
+                }
             }
             Self::DualButtonAction { button, action } => {
                 let write = state.dual_button_write(button, action)?;
@@ -850,10 +931,11 @@ impl WriteTarget {
                 request(DUAL_CONNECTIONS_COMMAND, body.to_vec())
             }
             Self::Ldac(enabled) => {
-                if state.settings.ldac.is_none() {
-                    return Err(ModelError::InvalidLdacWrite);
-                }
-                request(LDAC_COMMAND, vec![u8::from(enabled)])
+                // Paired models report the flag in the bulk state; the
+                // A3035/A3040 family reports it in the settings snapshot and
+                // confirms the write with the dedicated request.
+                let body = state.ldac_write(enabled)?;
+                request(LDAC_COMMAND, body.to_vec())
             }
             Self::AutoPlayPause(enabled) => {
                 if state.settings.auto_play_pause.is_none() {
@@ -890,6 +972,20 @@ impl WriteTarget {
                 resolved.expected_family_button = Some(write.expected());
                 request(BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
             }
+            Self::ButtonsEnabled(enabled) => {
+                let body = state.buttons_enabled_write(enabled)?;
+                request(BUTTONS_ENABLED_COMMAND, body.to_vec())
+            }
+            Self::ColorfulLights(setting) => {
+                let write = state.colorful_lights_write(setting)?;
+                resolved.expected_colorful_lights = Some(write);
+                request(setting.command(), write.body().to_vec())
+            }
+            Self::VolumeBalance(balance) => {
+                let write = state.volume_balance_write(balance)?;
+                resolved.expected_volume_balance = Some(write);
+                request(VOLUME_BALANCE_COMMAND, write.body().to_vec())
+            }
         };
         Ok(resolved)
     }
@@ -916,9 +1012,15 @@ impl WriteTarget {
             Self::Equalizer(_) => expected
                 .equalizer
                 .is_some_and(|expected| state.equalizer_matches(expected)),
-            Self::ButtonAction { .. } => expected
-                .button
-                .is_some_and(|expected| state.button_write_matches(expected)),
+            Self::ButtonAction { .. } => {
+                if let Some(expected) = expected.paired_button {
+                    state.paired_button_write_matches(expected)
+                } else {
+                    expected
+                        .button
+                        .is_some_and(|expected| state.button_write_matches(expected))
+                }
+            }
             Self::DualButtonAction { button, .. } => expected.dual_button.is_some_and(|expected| {
                 state.dual_button_write_matches(button, expected) == Some(true)
             }),
@@ -939,10 +1041,41 @@ impl WriteTarget {
                 .limit_high_volume
                 .is_some_and(|expected| state.settings.limit_high_volume == Some(expected)),
             Self::DualConnections(enabled) => state.dual_connections_enabled() == Some(enabled),
-            Self::Ldac(enabled) => state.settings.ldac == Some(enabled),
+            Self::Ldac(enabled) => state.ldac_enabled() == Some(enabled),
             Self::AutoPlayPause(enabled) => state.settings.auto_play_pause == Some(enabled),
             Self::BatteryAlert(enabled) => state.settings.battery_alert == Some(enabled),
             Self::LowBatteryPrompt(enabled) => state.settings.low_battery_prompt == Some(enabled),
+            Self::ButtonsEnabled(enabled) => {
+                state.paired.and_then(|paired| paired.buttons_enabled) == Some(enabled)
+            }
+            Self::ColorfulLights(_) => expected
+                .colorful_lights
+                .is_some_and(|expected| expected.matches(state)),
+            Self::VolumeBalance(_) => expected
+                .volume_balance
+                .is_some_and(|expected| expected.matches(state)),
+        }
+    }
+
+    /// Whether the fresh state can support this write, before any frame is sent.
+    ///
+    /// The equalizer is unavailable with one earbud, and a write needs a state
+    /// that reports every separately measured channel it confirms. LDAC is
+    /// read-only with one earbud.
+    pub(crate) fn write_admission(self, state: DeviceState) -> Option<ModelError> {
+        match self {
+            Self::Equalizer(setting) => {
+                if !state.equalizer_write_available() {
+                    return Some(ModelError::EqualizerUnavailable);
+                }
+                let expected = state.model.equalizer_expected_state(setting);
+                if !state.reports_equalizer_channels(expected) {
+                    return Some(ModelError::EqualizerUnavailable);
+                }
+                None
+            }
+            Self::Ldac(_) if !state.ldac_write_available() => Some(ModelError::LdacUnavailable),
+            _ => None,
         }
     }
 
@@ -1014,6 +1147,16 @@ pub enum DispatchError {
     /// The confirmed state cannot support a single-frame button action write.
     #[error("the button action cannot be confirmed in the current device state")]
     ButtonsUnavailable,
+    /// The confirmed state cannot report an LDAC write because only one earbud is
+    /// connected.
+    #[error("LDAC cannot be changed while only one earbud is connected")]
+    LdacUnavailable,
+    /// The confirmed state does not report the colorful-light field.
+    #[error("the colorful lights cannot be written in the current device state")]
+    ColorfulLightsUnavailable,
+    /// The confirmed state does not report a recognized volume balance.
+    #[error("the volume balance cannot be written in the current device state")]
+    VolumeBalanceUnavailable,
     /// The confirmed state does not report a recognized wearing-detection flag,
     /// so the write cannot be confirmed and is refused before the frame.
     #[error("the wearing-detection flag is not a recognized device value")]
@@ -1131,6 +1274,36 @@ pub enum CommandError {
         requested: u8,
         /// The volume reported by the device, if it reported one.
         observed: Option<u8>,
+    },
+    /// The read-back did not match the requested buttons-enabled flag.
+    #[error(
+        "buttons enabled did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    ButtonsEnabledMismatch {
+        /// The requested flag.
+        requested: bool,
+        /// The last flag reported by the device.
+        observed: Option<bool>,
+    },
+    /// The read-back did not match the requested colorful-light field.
+    #[error(
+        "colorful lights did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    ColorfulLightsMismatch {
+        /// The requested field value.
+        requested: ColorfulLightsSetting,
+        /// The field value reported by the device, if it is a recognized one.
+        observed: Option<ColorfulLightsSetting>,
+    },
+    /// The read-back did not match the requested volume balance.
+    #[error(
+        "volume balance did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    VolumeBalanceMismatch {
+        /// The requested balance.
+        requested: i8,
+        /// The balance reported by the device, if it is a recognized one.
+        observed: Option<i8>,
     },
     /// The targeted read-back did not match the requested voice prompt flag.
     #[error(

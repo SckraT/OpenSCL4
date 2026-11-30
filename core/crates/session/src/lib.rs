@@ -21,9 +21,11 @@ pub use machine::{
 pub use openscl4_models::{
     A3959MultiScene, A3959NoiseCancelingMode, A3959SoundModeSetting, AmbientSoundModeCycle,
     AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, Button, ButtonAction,
-    DeviceState, DoublePressConfiguration, DualButton, DualButtonConfiguration, DualButtonStatus,
-    DualConnectionsPeer, EqualizerSetting, FamilyButton, Gesture, LimitHighVolume, ModelDriver,
-    SettingsSnapshot, SoundMode, SoundModeSetting, TwsStatus, VolumeLimitRefreshRate, registry,
+    ColorfulLights, ColorfulLightsMode, ColorfulLightsSetting, DeviceState,
+    DoublePressConfiguration, DualButton, DualButtonConfiguration, DualButtonStatus,
+    DualConnectionsPeer, EqualizerSetting, FamilyButton, Gesture, HostDevice, LimitHighVolume,
+    ModelDriver, PairedState, RgbColor, SettingsSnapshot, SoundMode, SoundModeSetting, TwsStatus,
+    VolumeLimitRefreshRate, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;

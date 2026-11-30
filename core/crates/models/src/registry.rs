@@ -2,11 +2,11 @@
 
 use crate::{
     ModelDriver, ModelError, RedactedSerial, a3004, a3005, a3028, a3033, a3035, a3040, a3116,
-    a3944, a3945, a3948, a3949, a3959, dual,
+    a3944, a3945, a3948, a3949, a3959, dual, dual_with_peers,
 };
 
 /// Models implemented by the new session.
-pub const DRIVERS: [ModelDriver; 22] = [
+pub const DRIVERS: [ModelDriver; 26] = [
     ModelDriver::A3004,
     ModelDriver::A3005,
     ModelDriver::A3028,
@@ -16,6 +16,9 @@ pub const DRIVERS: [ModelDriver; 22] = [
     ModelDriver::A3040,
     ModelDriver::A3062,
     ModelDriver::A3116,
+    ModelDriver::A3330,
+    ModelDriver::A3388,
+    ModelDriver::A3876,
     ModelDriver::A3909,
     ModelDriver::A3926,
     ModelDriver::A3930,
@@ -29,6 +32,7 @@ pub const DRIVERS: [ModelDriver; 22] = [
     ModelDriver::A3954,
     ModelDriver::A3959,
     ModelDriver::A3968,
+    ModelDriver::D1101,
 ];
 
 /// Models whose state keeps the serial at body offset 16, in registry order.
@@ -65,6 +69,12 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
             model @ (ModelDriver::A3028 | ModelDriver::A3029) => Ok(model),
             _ => Err(ModelError::UnknownModel),
         };
+    }
+    // The paired layouts keep their serial at offset 14 and have unique measured
+    // body lengths, so the shared decoder selects them before the other serial
+    // offsets are tried with a body whose length does not match.
+    if let Some(model) = dual_with_peers::identify_state(body) {
+        return Ok(model);
     }
     // The single-battery models carry the serial at the same state offset, so
     // the measured body length selects the family before the serial decides the
@@ -165,6 +175,9 @@ fn has_confirmed_layout(model: ModelDriver, body: &[u8]) -> bool {
         | ModelDriver::A3040
         | ModelDriver::A3062
         | ModelDriver::A3116
+        | ModelDriver::A3330
+        | ModelDriver::A3388
+        | ModelDriver::A3876
         | ModelDriver::A3909
         | ModelDriver::A3926
         | ModelDriver::A3930
@@ -172,7 +185,8 @@ fn has_confirmed_layout(model: ModelDriver, body: &[u8]) -> bool {
         | ModelDriver::A3951
         | ModelDriver::A3952
         | ModelDriver::A3954
-        | ModelDriver::A3968 => false,
+        | ModelDriver::A3968
+        | ModelDriver::D1101 => false,
     }
 }
 

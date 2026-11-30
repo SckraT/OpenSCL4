@@ -552,5 +552,6 @@ pub fn shared_state(
         dual_buttons: None,
         ambient_sound_mode_cycle: None,
         settings: SettingsSnapshot::default(),
+        paired: None,
     })
 }

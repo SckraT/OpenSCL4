@@ -228,6 +228,11 @@ fn state_identifiers(model: ModelDriver, body: &[u8]) -> Option<&'static [(usize
         ModelDriver::A3062 if body.len() == 95 => &[(7, 23)],
         // The measured A3116 layout: a 36-byte body with the serial at 10–26.
         ModelDriver::A3116 if body.len() == 36 => &[(10, 26)],
+        // The paired layouts carry their serial at body offsets 14-29.
+        ModelDriver::A3330 if body.len() == 70 => &[(14, 30)],
+        ModelDriver::A3388 if body.len() == 66 => &[(14, 30)],
+        ModelDriver::A3876 if body.len() == 94 => &[(14, 30)],
+        ModelDriver::D1101 if body.len() == 69 => &[(14, 30)],
         ModelDriver::A3944 if body.len() == A3944_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
         ModelDriver::A3945 if body.len() == A3945_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
         ModelDriver::A3948 if body.len() == A3948_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],

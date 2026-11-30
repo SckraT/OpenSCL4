@@ -865,7 +865,7 @@ mod tests {
         let fresh = ModelDriver::A3936
             .decode_confirmed_state(&fresh_body)
             .expect("confirmed fresh state");
-        assert_eq!(fresh.tws_status.map(|tws| tws.connected), Some(false));
+        assert_eq!(fresh.tws_status.map(|tws| tws.connected), Some(Some(false)));
         assert_eq!(fresh.dual_button_action(DualButton::LeftDoublePress), None);
         let mut after = fresh_body.clone();
         after[model.buttons + 4] = 0x11;

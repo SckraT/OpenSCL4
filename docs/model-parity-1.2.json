@@ -2677,6 +2677,236 @@
             "operationName": "writeMultiSceneNoiseCanceling",
             "missing": "The multi-scene scenario is one `06 81` step only in the multi-scene noise-canceling mode; it changes only the seventh block byte. The write echoes every field it does not change, and the read-back must report the fresh block.",
             "test": "core/crates/session/tests/a3944_family.rs::a3959_multi_scene_submode_is_a_single_write_in_the_multi_scene_mode"
+        },
+        {
+            "models": [
+                "A3330"
+            ],
+            "operation": "equalizer_with_drc",
+            "inbound": "lib/src/devices/soundcore/a3330/packets/inbound/state_update.rs::A3330StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs",
+            "command": "0283",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_single_curve_paired_models_confirm_the_measured_equalizer_curve",
+            "availability": "The equalizer is unavailable with one earbud through the shared client availability rules; the A3330 state reports one measured equalizer channel.",
+            "availabilitySource": "lib/src/client/availability.rs",
+            "readBack": "The write is confirmed against the one measured equalizer channel; there is no second channel."
+        },
+        {
+            "models": [
+                "A3388"
+            ],
+            "operation": "a3388_equalizer",
+            "inbound": "lib/src/devices/soundcore/a3388/packets/inbound/state_update.rs::A3388StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/a3388/packets/outbound.rs",
+            "command": "0283",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_single_curve_paired_models_confirm_the_measured_equalizer_curve",
+            "availability": "The equalizer is unavailable with one earbud through the shared client availability rules; the state reports one measured curve that the legacy state model repeats for both equalizer channels.",
+            "availabilitySource": "lib/src/client/availability.rs",
+            "readBack": "The write is confirmed against the one measured curve only; the repeated second channel is a legacy state-model rule, not an independent measurement."
+        },
+        {
+            "models": [
+                "A3876"
+            ],
+            "operation": "a3876_equalizer",
+            "inbound": "lib/src/devices/soundcore/a3876/packets/inbound/state_update.rs::A3876StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/a3876/packets/outbound.rs",
+            "command": "0283",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::confirms_both_a3876_equalizer_channels_from_fixed_frames",
+            "availability": "Both earbuds must be connected: the legacy registration uses the *_tws equalizer variant. The state reports both channels and the write is confirmed only when both match.",
+            "availabilitySource": "lib/src/devices/soundcore/a3876/modules/equalizer.rs",
+            "readBack": "Both equalizer channels are measured separately; the write is confirmed only when both measured channels carry the requested curve."
+        },
+        {
+            "models": [
+                "D1101"
+            ],
+            "operation": "equalizer",
+            "inbound": "lib/src/devices/soundcore/d1101/packets/inbound/state_update.rs::D1101StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
+            "command": "0281",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_single_curve_paired_models_confirm_the_measured_equalizer_curve",
+            "availability": "The equalizer is unavailable with one earbud through the shared client availability rules; the D1101 state reports one measured curve that the legacy state model repeats for both equalizer channels.",
+            "availabilitySource": "lib/src/client/availability.rs",
+            "readBack": "The write is confirmed against the one measured curve only; the repeated second channel is a legacy state-model rule, not an independent measurement."
+        },
+        {
+            "models": [
+                "A3876"
+            ],
+            "operation": "gaming_mode",
+            "inbound": "lib/src/devices/soundcore/a3876/packets/inbound/state_update.rs::A3876StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "command": "0187",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_a3876_gaming_mode_confirms_from_fixed_frames"
+        },
+        {
+            "models": [
+                "A3876"
+            ],
+            "operation": "auto_power_off",
+            "availability": "The state carries the auto power off flag and duration index; the model table is 10, 20, 30 and 60 minutes.",
+            "availabilitySource": "lib/src/devices/soundcore/a3876.rs",
+            "inbound": "lib/src/devices/soundcore/a3876/packets/inbound/state_update.rs::A3876StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
+            "command": "0186",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_a3876_auto_power_off_keeps_an_in_table_index_from_fixed_frames"
+        },
+        {
+            "models": [
+                "D1101"
+            ],
+            "operation": "auto_power_off",
+            "availability": "The state carries the auto power off flag and duration index; the model table is 30, 60, 90 and 120 minutes.",
+            "availabilitySource": "lib/src/devices/soundcore/d1101.rs",
+            "inbound": "lib/src/devices/soundcore/d1101/packets/inbound/state_update.rs::D1101StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
+            "command": "0186",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_c50i_ldac_buttons_and_timer_confirm_from_fixed_frames"
+        },
+        {
+            "models": [
+                "D1101"
+            ],
+            "operation": "ldac",
+            "inbound": "lib/src/devices/soundcore/d1101/packets/inbound/state_update.rs::D1101StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "command": "01FF",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_c50i_ldac_buttons_and_timer_confirm_from_fixed_frames",
+            "availability": "With one earbud LDAC is read-only through the shared client availability rules; the write is rejected before the frame.",
+            "availabilitySource": "lib/src/client/availability.rs"
+        },
+        {
+            "models": [
+                "A3330"
+            ],
+            "operation": "disable_all_buttons",
+            "inbound": "lib/src/devices/soundcore/a3330/packets/inbound/state_update.rs::A3330StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "command": "1094",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_c30i_and_aeroclip_button_flag_confirms_from_fixed_frames"
+        },
+        {
+            "models": [
+                "A3388"
+            ],
+            "operation": "disable_all_buttons",
+            "inbound": "lib/src/devices/soundcore/a3388/packets/inbound/state_update.rs::A3388StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "command": "1094",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_c30i_and_aeroclip_button_flag_confirms_from_fixed_frames"
+        },
+        {
+            "models": [
+                "D1101"
+            ],
+            "operation": "disable_all_buttons",
+            "inbound": "lib/src/devices/soundcore/d1101/packets/inbound/state_update.rs::D1101StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "command": "1094",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/dual_with_peers.rs::the_c50i_ldac_buttons_and_timer_confirm_from_fixed_frames"
+        },
+        {
+            "models": [
+                "A3330",
+                "A3388",
+                "A3876",
+                "D1101"
+            ],
+            "operation": "button_configuration",
+            "availability": "The action id must be one the model's legacy table offers for the gesture. A state action half outside the table is unknown and refuses the write before the frame; a gesture the model does not register has no status.",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/button_configuration.rs",
+            "inbound": "lib/src/devices/soundcore/a3330/packets/inbound/state_update.rs::A3330StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+            "command": "0481",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "test": "core/crates/session/tests/dual_with_peers.rs::confirms_button_actions_from_fixed_frames",
+            "readBack": "The requested action is packed into the TWS half the fresh state reports, keeping the other half; the read-back compares only that half, so a TWS change between write and read-back cannot confirm another half."
+        },
+        {
+            "models": [
+                "A3330",
+                "A3388",
+                "A3876"
+            ],
+            "operation": "reset_button_configuration",
+            "availability": "Registered by the A3330, A3388 and A3876 legacy drivers. The D1101 driver does not register the reset module and refuses the action.",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/reset_button_configuration.rs",
+            "inbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration.rs",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
+            "command": "0482",
+            "evidence": "legacyFixture",
+            "result": "confirmedAck",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "test": "core/crates/session/tests/dual_with_peers.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement",
+            "readBack": "Only the matching device ACK accepts the action. A state read after a missed ACK reports Unconfirmed(Timeout(Receive)) and never turns the reset into a success."
+        },
+        {
+            "models": [
+                "A3876"
+            ],
+            "operation": "a3876_colorful_lights",
+            "availability": "Each field is one legacy frame. A brightness outside 1-10, an auto-off duration outside 1-120 or an unknown current state byte is refused before the frame.",
+            "availabilitySource": "lib/src/devices/soundcore/a3876/packets/outbound.rs",
+            "inbound": "lib/src/devices/soundcore/a3876/packets/inbound/state_update.rs::A3876StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/a3876/packets/outbound.rs",
+            "command": "0E82/0E84/0E85/0E86/0E87",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_a3876_colorful_lights_writes",
+            "readBack": "The read-back compares the corresponding state byte; an unknown byte stays None and does not confirm the write."
+        },
+        {
+            "models": [
+                "A3876"
+            ],
+            "operation": "a3876_volume_balance",
+            "availability": "A balance outside the legacy -6..6 range or an unknown current state byte is refused before the frame.",
+            "availabilitySource": "lib/src/devices/soundcore/a3876/packets/outbound.rs",
+            "inbound": "lib/src/devices/soundcore/a3876/packets/inbound/state_update.rs::A3876StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/a3876/packets/outbound.rs::set_volume_balance",
+            "command": "108C",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_a3876_volume_balance_write",
+            "readBack": "The read-back compares the balance byte; a byte outside 94..106 is unknown and does not confirm."
         }
     ],
     "models": [
@@ -3854,7 +4084,83 @@
                     "resetButtonsToDefault"
                 ]
             },
-            "stateParserSource": "lib/src/devices/soundcore/a3330/packets/inbound/state_update.rs::A3330StateUpdatePacket"
+            "stateParserSource": "lib/src/devices/soundcore/a3330/packets/inbound/state_update.rs::A3330StateUpdatePacket",
+            "reference": "core/data/README.md",
+            "coreCoverage": [
+                {
+                    "operation": "identify",
+                    "core": "legacyFixture",
+                    "firmware": "04.27",
+                    "outbound": "core/data/a3330-paired-state.bin",
+                    "inbound": "core/data/a3330-paired-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3330-paired-state.bin",
+                    "inbound": "core/data/a3330-paired-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readCaseBattery",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3330-paired-state.bin",
+                    "inbound": "core/data/a3330-paired-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_single_curve_paired_models_confirm_the_measured_equalizer_curve",
+                    "note": "The A3330 state reports one equalizer channel; the write body keeps the legacy DRC block."
+                },
+                {
+                    "operation": "writeButtonsEnabled",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_c30i_and_aeroclip_button_flag_confirms_from_fixed_frames"
+                },
+                {
+                    "operation": "readButtonConfiguration",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/a3330.rs",
+                    "inbound": "lib/src/devices/soundcore/a3330/packets/inbound/state_update.rs::A3330StateUpdatePacket",
+                    "result": "confirmedState",
+                    "note": "The packed action bytes decode per TWS half; 0xF is the known disabled marker and an id outside the model's legacy table decodes as unknown (None)."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_button_actions_from_fixed_frames",
+                    "note": "The action is packed into the half of the action byte the fresh state's TWS status selects, keeping the other half; the read-back compares only that half. An action id outside the model's legacy table, an unknown state half or an unregistered gesture is refused before a frame."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedAck",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement",
+                    "note": "Only the matching device acknowledgement accepts the action; a state read after a missed acknowledgement reports Unconfirmed(Timeout(Receive)). The command is 04 82 with an empty body."
+                },
+                {
+                    "operation": "a3330CallButtonConfiguration",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/a3330.rs",
+                    "inbound": "lib/src/devices/soundcore/a3330/packets/inbound/state_update.rs::A3330StateUpdatePacket",
+                    "result": "parityPending",
+                    "missing": "The A3330 registers a second action table for the call buttons (state body 63-66, DURING_CALL_BUTTON_ACTIONS) with its own command 04 87. The shared single-table SetButtonAction { button, gesture, action } shape cannot express a second table, so the call-button table is not ported."
+                }
+            ]
         },
         {
             "code": "A3388",
@@ -3912,7 +4218,75 @@
                     "resetButtonsToDefault"
                 ]
             },
-            "stateParserSource": "lib/src/devices/soundcore/a3388/packets/inbound/state_update.rs::A3388StateUpdatePacket"
+            "stateParserSource": "lib/src/devices/soundcore/a3388/packets/inbound/state_update.rs::A3388StateUpdatePacket",
+            "reference": "core/data/README.md",
+            "coreCoverage": [
+                {
+                    "operation": "identify",
+                    "core": "legacyFixture",
+                    "firmware": "01.49",
+                    "outbound": "core/data/a3388-paired-state.bin",
+                    "inbound": "core/data/a3388-paired-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3388-paired-state.bin",
+                    "inbound": "core/data/a3388-paired-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readCaseBattery",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3388-paired-state.bin",
+                    "inbound": "core/data/a3388-paired-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/a3388/packets/outbound.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_single_curve_paired_models_confirm_the_measured_equalizer_curve",
+                    "note": "The state reports one measured curve and the legacy state model repeats it for both equalizer channels; the write is confirmed against the measured curve only."
+                },
+                {
+                    "operation": "writeButtonsEnabled",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_c30i_and_aeroclip_button_flag_confirms_from_fixed_frames"
+                },
+                {
+                    "operation": "readButtonConfiguration",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/a3388.rs",
+                    "inbound": "lib/src/devices/soundcore/a3388/packets/inbound/state_update.rs::A3388StateUpdatePacket",
+                    "result": "confirmedState",
+                    "note": "The packed action bytes decode per TWS half; 0xF is the known disabled marker and an id outside the model's legacy table decodes as unknown (None)."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_button_actions_from_fixed_frames",
+                    "note": "The action is packed into the half of the action byte the fresh state's TWS status selects, keeping the other half; the read-back compares only that half. An action id outside the model's legacy table, an unknown state half or an unregistered gesture is refused before a frame."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedAck",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement",
+                    "note": "Only the matching device acknowledgement accepts the action; a state read after a missed acknowledgement reports Unconfirmed(Timeout(Receive)). The command is 04 82 with an empty body."
+                }
+            ]
         },
         {
             "code": "A3876",
@@ -3980,7 +4354,108 @@
                     "resetButtonsToDefault"
                 ]
             },
-            "stateParserSource": "lib/src/devices/soundcore/a3876/packets/inbound/state_update.rs::A3876StateUpdatePacket"
+            "stateParserSource": "lib/src/devices/soundcore/a3876/packets/inbound/state_update.rs::A3876StateUpdatePacket",
+            "reference": "core/data/README.md",
+            "coreCoverage": [
+                {
+                    "operation": "identify",
+                    "core": "legacyFixture",
+                    "firmware": "03.15",
+                    "outbound": "core/data/a3876-paired-state.bin",
+                    "inbound": "core/data/a3876-paired-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3876-paired-state.bin",
+                    "inbound": "core/data/a3876-paired-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readColorfulLights",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3876-paired-state.bin",
+                    "inbound": "core/data/a3876-paired-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readVolumeBalance",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3876-paired-state.bin",
+                    "inbound": "core/data/a3876-paired-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/a3876/packets/outbound.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_both_a3876_equalizer_channels_from_fixed_frames",
+                    "note": "Both reported equalizer channels must match the requested curve; the state with one earbud refuses the write before the frame."
+                },
+                {
+                    "operation": "writeGamingMode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_a3876_gaming_mode_confirms_from_fixed_frames"
+                },
+                {
+                    "operation": "writeAutoPowerOff",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_a3876_auto_power_off_keeps_an_in_table_index_from_fixed_frames"
+                },
+                {
+                    "operation": "readButtonConfiguration",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/a3876.rs",
+                    "inbound": "lib/src/devices/soundcore/a3876/packets/inbound/state_update.rs::A3876StateUpdatePacket",
+                    "result": "confirmedState",
+                    "note": "The packed action bytes decode per TWS half; 0xF is the known disabled marker and an id outside the model's legacy table decodes as unknown (None)."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_button_actions_from_fixed_frames",
+                    "note": "The action is packed into the half of the action byte the fresh state's TWS status selects, keeping the other half; the read-back compares only that half. An action id outside the model's legacy table, an unknown state half or an unregistered gesture is refused before a frame."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedAck",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement",
+                    "note": "Only the matching device acknowledgement accepts the action; a state read after a missed acknowledgement reports Unconfirmed(Timeout(Receive)). The command is 04 82 with an empty body."
+                },
+                {
+                    "operation": "writeColorfulLights",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/a3876/packets/outbound.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_a3876_colorful_lights_writes",
+                    "note": "Each field is one legacy frame: 0E 87 enabled, 0E 82 brightness, 0E 84 auto-off minutes, 0E 85 color and 0E 86 mode. A value outside the legacy scale or a state byte outside the measured values is refused before the frame; the read-back compares the corresponding state byte."
+                },
+                {
+                    "operation": "writeVolumeBalance",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/a3876/packets/outbound.rs::set_volume_balance",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_a3876_volume_balance_write",
+                    "note": "The 10 8C body is the balance plus 100. A balance outside -6..6 or a state byte outside 94..106 is refused or unknown and does not confirm."
+                }
+            ]
         },
         {
             "code": "A3909",
@@ -6287,7 +6762,90 @@
                 ],
                 "actions": []
             },
-            "stateParserSource": "lib/src/devices/soundcore/d1101/packets/inbound/state_update.rs::D1101StateUpdatePacket"
+            "stateParserSource": "lib/src/devices/soundcore/d1101/packets/inbound/state_update.rs::D1101StateUpdatePacket",
+            "reference": "core/data/README.md",
+            "coreCoverage": [
+                {
+                    "operation": "identify",
+                    "core": "legacyFixture",
+                    "firmware": "01.28",
+                    "outbound": "core/data/d1101-paired-state.bin",
+                    "inbound": "core/data/d1101-paired-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/d1101-paired-state.bin",
+                    "inbound": "core/data/d1101-paired-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readLdac",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/d1101-paired-state.bin",
+                    "inbound": "core/data/d1101-paired-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_single_curve_paired_models_confirm_the_measured_equalizer_curve",
+                    "note": "The state reports one measured curve and the legacy state model repeats it for both equalizer channels; the write is confirmed against the measured curve only."
+                },
+                {
+                    "operation": "writeAutoPowerOff",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_c50i_ldac_buttons_and_timer_confirm_from_fixed_frames"
+                },
+                {
+                    "operation": "writeLdac",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_c50i_ldac_buttons_and_timer_confirm_from_fixed_frames"
+                },
+                {
+                    "operation": "writeButtonsEnabled",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_c50i_ldac_buttons_and_timer_confirm_from_fixed_frames"
+                },
+                {
+                    "operation": "readButtonConfiguration",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/d1101.rs",
+                    "inbound": "lib/src/devices/soundcore/d1101/packets/inbound/state_update.rs::D1101StateUpdatePacket",
+                    "result": "confirmedState",
+                    "note": "The packed action bytes decode per TWS half; 0xF is the known disabled marker and an id outside the model's legacy table decodes as unknown (None)."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_button_actions_from_fixed_frames",
+                    "note": "The action is packed into the half of the action byte the fresh state's TWS status selects, keeping the other half; the read-back compares only that half. An action id outside the model's legacy table, an unknown state half or an unregistered gesture is refused before a frame."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/d1101.rs",
+                    "inbound": "lib/src/devices/soundcore/d1101/packets/inbound/state_update.rs::D1101StateUpdatePacket",
+                    "result": "parityPending",
+                    "missing": "The D1101 legacy driver does not register reset_button_configuration, so the 04 82 action has no evidence for this model and is refused before a frame."
+                }
+            ]
         },
         {
             "code": "D1202",

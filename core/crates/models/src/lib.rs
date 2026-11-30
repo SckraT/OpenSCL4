@@ -29,6 +29,7 @@ mod a3968;
 mod drc;
 mod dual;
 mod dual_connections;
+mod dual_with_peers;
 mod equalizer_with_drc;
 pub mod registry;
 mod separate_identity;
@@ -91,6 +92,10 @@ pub use dual_connections::{
     DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, PeerCommandBody, PeerIdentity,
     decode_dual_connections_page,
 };
+pub use dual_with_peers::{
+    ButtonEntry, ButtonLayout, ColorfulLightsOffsets, PairedLayout, button_entries,
+    button_table_action_supported, layout as paired_layout,
+};
 pub use separate_identity::{
     AGE_RANGE, BATTERY, CUSTOM_HEAR_ID, EQUALIZER_BAND_COUNT,
     EQUALIZER_BANDS as SEPARATE_IDENTITY_EQUALIZER_BANDS, EQUALIZER_PRESET, GENDER, HEAR_ID_CUSTOM,
@@ -149,6 +154,27 @@ pub const BUTTON_ENABLED_COMMAND: [u8; 2] = [0x04, 0x83];
 
 /// Reset every button action to the device defaults.
 pub const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
+
+/// Write the inverted "disable all buttons" flag of a paired model.
+pub const BUTTONS_ENABLED_COMMAND: [u8; 2] = [0x10, 0x94];
+
+/// Write the colorful-lights enabled flag of the A3876.
+pub const COLORFUL_LIGHTS_ENABLED_COMMAND: [u8; 2] = [0x0E, 0x87];
+
+/// Write the colorful-lights brightness of the A3876.
+pub const COLORFUL_LIGHTS_BRIGHTNESS_COMMAND: [u8; 2] = [0x0E, 0x82];
+
+/// Write the colorful-lights auto-off duration of the A3876.
+pub const COLORFUL_LIGHTS_AUTO_OFF_COMMAND: [u8; 2] = [0x0E, 0x84];
+
+/// Write the colorful-lights color of the A3876.
+pub const COLORFUL_LIGHTS_COLOR_COMMAND: [u8; 2] = [0x0E, 0x85];
+
+/// Write the colorful-lights mode of the A3876.
+pub const COLORFUL_LIGHTS_MODE_COMMAND: [u8; 2] = [0x0E, 0x86];
+
+/// Write the volume balance of the A3876.
+pub const VOLUME_BALANCE_COMMAND: [u8; 2] = [0x10, 0x8C];
 
 /// Number of button entries a family state can carry.
 ///
@@ -235,6 +261,12 @@ pub enum ModelDriver {
     A3062,
     /// Soundcore Motion+ (A3116).
     A3116,
+    /// Soundcore C30i (A3330).
+    A3330,
+    /// Soundcore AeroClip (A3388).
+    A3388,
+    /// Soundcore V20i (A3876).
+    A3876,
     /// Soundcore Liberty 2 Pro.
     A3909,
     /// Soundcore Life Dot 2S.
@@ -261,6 +293,8 @@ pub enum ModelDriver {
     A3959,
     /// Soundcore Sport X20.
     A3968,
+    /// Soundcore C50i (D1101).
+    D1101,
 }
 
 impl ModelDriver {
@@ -299,6 +333,9 @@ impl ModelDriver {
                     | Self::A3040
                     | Self::A3062
                     | Self::A3116
+                    | Self::A3330
+                    | Self::A3388
+                    | Self::A3876
                     | Self::A3909
                     | Self::A3926
                     | Self::A3930
@@ -310,10 +347,11 @@ impl ModelDriver {
                     | Self::A3952
                     | Self::A3959
                     | Self::A3968
+                    | Self::D1101
             ),
             gaming_mode_write: matches!(
                 self,
-                Self::A3936 | Self::A3945 | Self::A3949 | Self::A3959
+                Self::A3876 | Self::A3936 | Self::A3945 | Self::A3949 | Self::A3959
             ),
             auto_power_off_write: matches!(
                 self,
@@ -323,11 +361,14 @@ impl ModelDriver {
                     | Self::A3035
                     | Self::A3040
                     | Self::A3116
+                    | Self::A3876
                     | Self::A3936
                     | Self::A3952
                     | Self::A3959
                     | Self::A3968
+                    | Self::D1101
             ),
+            case_battery: matches!(self, Self::A3330 | Self::A3388 | Self::A3945 | Self::A3954),
             volume_write: matches!(self, Self::A3116),
             voice_prompt_write: matches!(self, Self::A3035 | Self::A3040 | Self::A3116),
             power_off: matches!(self, Self::A3116),
@@ -335,6 +376,9 @@ impl ModelDriver {
                 self,
                 Self::A3035
                     | Self::A3040
+                    | Self::A3330
+                    | Self::A3388
+                    | Self::A3876
                     | Self::A3909
                     | Self::A3926
                     | Self::A3930
@@ -345,16 +389,30 @@ impl ModelDriver {
                     | Self::A3952
                     | Self::A3959
                     | Self::A3968
+                    | Self::D1101
             ),
+            buttons_enabled_write: matches!(self, Self::A3330 | Self::A3388 | Self::D1101),
             // The A3909 driver registers the per-button setting but not the
             // reset module.
             button_reset: matches!(
                 self,
-                Self::A3926 | Self::A3930 | Self::A3945 | Self::A3948 | Self::A3951 | Self::A3959
+                Self::A3330
+                    | Self::A3388
+                    | Self::A3876
+                    | Self::A3926
+                    | Self::A3930
+                    | Self::A3945
+                    | Self::A3948
+                    | Self::A3951
+                    | Self::A3959
             ),
             // Only the A3035/A3040 family reports the single double-press
             // configuration byte; the other button models have per-button state.
             button_double_press_write: matches!(self, Self::A3035 | Self::A3040),
+            colorful_lights: matches!(self, Self::A3876),
+            colorful_lights_write: matches!(self, Self::A3876),
+            volume_balance: matches!(self, Self::A3876),
+            volume_balance_write: matches!(self, Self::A3876),
             ambient_sound_mode_cycle_write: matches!(
                 self,
                 Self::A3035 | Self::A3040 | Self::A3936 | Self::A3952 | Self::A3968
@@ -366,7 +424,7 @@ impl ModelDriver {
             dual_connections_write: matches!(self, Self::A3005 | Self::A3035 | Self::A3040),
             dual_connections_peer_read: matches!(self, Self::A3005 | Self::A3035 | Self::A3040),
             dual_connections_peer_forget: matches!(self, Self::A3005 | Self::A3035 | Self::A3040),
-            ldac_write: matches!(self, Self::A3035 | Self::A3040),
+            ldac_write: matches!(self, Self::A3035 | Self::A3040 | Self::D1101),
             auto_play_pause_write: matches!(self, Self::A3035),
             battery_alert_write: matches!(self, Self::A3035),
             low_battery_prompt_write: matches!(self, Self::A3040),
@@ -385,6 +443,9 @@ impl ModelDriver {
             Self::A3040 => "A3040",
             Self::A3062 => "A3062",
             Self::A3116 => "A3116",
+            Self::A3330 => "A3330",
+            Self::A3388 => "A3388",
+            Self::A3876 => "A3876",
             Self::A3909 => "A3909",
             Self::A3926 => "A3926",
             Self::A3930 => "A3930",
@@ -398,6 +459,7 @@ impl ModelDriver {
             Self::A3954 => "A3954",
             Self::A3959 => "A3959",
             Self::A3968 => "A3968",
+            Self::D1101 => "D1101",
         }
     }
 
@@ -416,6 +478,9 @@ impl ModelDriver {
             | Self::A3035
             | Self::A3040
             | Self::A3062
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
             | Self::A3909
             | Self::A3926
             | Self::A3930
@@ -428,7 +493,8 @@ impl ModelDriver {
             | Self::A3952
             | Self::A3954
             | Self::A3959
-            | Self::A3968 => ChecksumKind::Suffix,
+            | Self::A3968
+            | Self::D1101 => ChecksumKind::Suffix,
         }
     }
 
@@ -441,6 +507,12 @@ impl ModelDriver {
     /// Whether the model reports its LDAC flag with a separate `01 7F` request.
     pub const fn reads_ldac_state(self) -> bool {
         matches!(self, Self::A3930 | Self::A3951)
+    }
+
+    /// Whether the model uses one of the paired state layouts of
+    /// [`dual_with_peers`].
+    pub const fn has_paired_layout(self) -> bool {
+        matches!(self, Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101)
     }
 
     /// Whether the model can select the given ambient sound mode.
@@ -461,13 +533,17 @@ impl ModelDriver {
             Self::A3005
             | Self::A3033
             | Self::A3116
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
             | Self::A3909
             | Self::A3926
             | Self::A3944
             | Self::A3945
             | Self::A3948
             | Self::A3949
-            | Self::A3954 => false,
+            | Self::A3954
+            | Self::D1101 => false,
         }
     }
 
@@ -496,7 +572,11 @@ impl ModelDriver {
             | Self::A3952
             | Self::A3954
             | Self::A3959
-            | Self::A3968 => EQUALIZER_BANDS,
+            | Self::A3968
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
+            | Self::D1101 => EQUALIZER_BANDS,
         }
     }
 
@@ -512,6 +592,8 @@ impl ModelDriver {
             Self::A3944 | Self::A3948 | Self::A3959 => EQUALIZER_WITH_DRC_COMMAND,
             Self::A3116 => A3116_EQUALIZER_BANDS_COMMAND,
             Self::A3909 => a3909::A3909_EQUALIZER_COMMAND,
+            Self::A3330 | Self::A3388 | Self::A3876 => [0x02, 0x83],
+            Self::D1101 => [0x02, 0x81],
             Self::A3035
             | Self::A3040
             | Self::A3062
@@ -547,7 +629,11 @@ impl ModelDriver {
             | Self::A3959
             | Self::A3968
             | Self::A3949
-            | Self::A3954 => AUTO_POWER_OFF_COMMAND,
+            | Self::A3954
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
+            | Self::D1101 => AUTO_POWER_OFF_COMMAND,
         }
     }
 
@@ -562,6 +648,8 @@ impl ModelDriver {
             Self::A3004
             | Self::A3033
             | Self::A3062
+            | Self::A3330
+            | Self::A3388
             | Self::A3909
             | Self::A3926
             | Self::A3930
@@ -576,9 +664,11 @@ impl ModelDriver {
             | Self::A3029
             | Self::A3035
             | Self::A3040
+            | Self::A3876
             | Self::A3936
             | Self::A3952
-            | Self::A3968 => a3028::AUTO_POWER_OFF_DURATION_COUNT,
+            | Self::A3968
+            | Self::D1101 => a3028::AUTO_POWER_OFF_DURATION_COUNT,
         }
     }
 
@@ -606,6 +696,9 @@ impl ModelDriver {
                 | Self::A3035
                 | Self::A3040
                 | Self::A3062
+                | Self::A3330
+                | Self::A3388
+                | Self::A3876
                 | Self::A3926
                 | Self::A3930
                 | Self::A3936
@@ -617,7 +710,8 @@ impl ModelDriver {
                 | Self::A3952
                 | Self::A3954
                 | Self::A3959
-                | Self::A3968 => true,
+                | Self::A3968
+                | Self::D1101 => true,
                 // The A3909 preset check returns above.
                 Self::A3909 => true,
             }
@@ -651,7 +745,8 @@ impl ModelDriver {
     pub const fn equalizer_reports_both_channels(self) -> bool {
         matches!(
             self,
-            Self::A3926
+            Self::A3876
+                | Self::A3926
                 | Self::A3930
                 | Self::A3936
                 | Self::A3945
@@ -690,7 +785,13 @@ impl ModelDriver {
         if !self.capabilities().equalizer_write {
             return [None; 2];
         }
-        if self == Self::A3909 || self.equalizer_reports_both_channels() {
+        // The A3388 and D1101 legacy state models repeat the one measured curve
+        // for the second channel, so a read-back reports it there; the repeated
+        // value is not a second measurement but it is the value the state shows.
+        if self == Self::A3909
+            || self.equalizer_reports_both_channels()
+            || matches!(self, Self::A3388 | Self::D1101)
+        {
             [Some(setting), Some(setting)]
         } else {
             [Some(setting), None]
@@ -713,6 +814,14 @@ impl ModelDriver {
             Self::A3944 | Self::A3948 | Self::A3959 => StereoEqualizer {
                 left: Some(setting),
                 right: None,
+            },
+            // The paired layouts confirm the measured channel only; a layout
+            // that measures the second channel separately confirms both.
+            Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => StereoEqualizer {
+                left: Some(setting),
+                right: dual_with_peers::layout(self)
+                    .is_some_and(|layout| layout.equalizer_right_bands.is_some())
+                    .then_some(setting),
             },
             _ => StereoEqualizer {
                 left: None,
@@ -785,6 +894,9 @@ impl ModelDriver {
             | Self::A3040
             | Self::A3062
             | Self::A3116
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
             | Self::A3936
             | Self::A3944
             | Self::A3945
@@ -793,7 +905,8 @@ impl ModelDriver {
             | Self::A3952
             | Self::A3954
             | Self::A3959
-            | Self::A3968 => None,
+            | Self::A3968
+            | Self::D1101 => None,
         }
     }
 
@@ -803,6 +916,23 @@ impl ModelDriver {
             && self
                 .button_actions()
                 .is_some_and(|actions| actions.contains(&action))
+    }
+
+    /// Whether the paired layer's legacy table offers an action for one gesture.
+    ///
+    /// The A3330 and A3388 share `COMMON_ACTIONS_WITHOUT_SOUND_MODES` for every
+    /// gesture, the A3876 offers `BUTTON_ACTIONS` for double, triple and long
+    /// presses and `COMMON_ACTIONS_MINIMAL` for single presses, and the D1101
+    /// offers `MULTI_PRESS_ACTIONS` for double and triple presses and
+    /// `LONG_PRESS_ACTIONS` for long presses.
+    pub fn paired_button_action_supported(
+        self,
+        button: Button,
+        gesture: Gesture,
+        action: u8,
+    ) -> bool {
+        self.capabilities().button_configuration_write
+            && dual_with_peers::button_table_action_supported(self, button, gesture, action)
     }
 
     /// Whether the model's legacy registration carries this press gesture.
@@ -821,6 +951,9 @@ impl ModelDriver {
             | Self::A3040
             | Self::A3062
             | Self::A3116
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
             | Self::A3936
             | Self::A3944
             | Self::A3945
@@ -829,7 +962,8 @@ impl ModelDriver {
             | Self::A3952
             | Self::A3954
             | Self::A3959
-            | Self::A3968 => false,
+            | Self::A3968
+            | Self::D1101 => false,
         }
     }
 
@@ -896,6 +1030,9 @@ impl ModelDriver {
 
     /// Decodes the state response for the selected model.
     pub fn decode_state(self, body: &[u8]) -> Result<DeviceState, ModelError> {
+        if dual_with_peers::layout(self).is_some() {
+            return dual_with_peers::decode_state(self, body);
+        }
         match self {
             Self::A3004 => a3004::decode_state(self, body),
             Self::A3005 => a3005::decode_state(self, body),
@@ -918,6 +1055,9 @@ impl ModelDriver {
             Self::A3954 => self.decode_a3954_state(body),
             Self::A3959 => a3959::decode_state(body),
             Self::A3968 => a3968::decode_state(body),
+            Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => {
+                dual_with_peers::decode_state(self, body)
+            }
         }
     }
 
@@ -949,6 +1089,11 @@ impl ModelDriver {
     /// the `01 05` identity response, and the confirmed layout only has to match
     /// that model's measured body lengths.
     pub fn decode_confirmed_state(self, body: &[u8]) -> Option<DeviceState> {
+        if dual_with_peers::layout(self).is_some() {
+            return dual_with_peers::has_confirmed_layout(self, body)
+                .then(|| dual_with_peers::decode_state(self, body).ok())
+                .flatten();
+        }
         let layout_matches = match self {
             Self::A3004 => a3004::has_confirmed_layout(body),
             Self::A3005 => a3005::has_confirmed_layout(body),
@@ -971,6 +1116,9 @@ impl ModelDriver {
             Self::A3954 => body.len() == A3954_STATE_LENGTH,
             Self::A3959 => a3959::has_confirmed_layout(body),
             Self::A3968 => a3968::has_confirmed_layout(body),
+            Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => {
+                dual_with_peers::has_confirmed_layout(self, body)
+            }
         };
         let serial_matches = match self {
             Self::A3004 => a3004::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
@@ -992,6 +1140,9 @@ impl ModelDriver {
             Self::A3954 => a3954_state_serial_is_recognized(body),
             Self::A3062 | Self::A3909 | Self::A3926 | Self::A3930 | Self::A3949 | Self::A3951 => {
                 true
+            }
+            Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => {
+                dual_with_peers::state_serial(body).is_ok_and(|serial| serial.identifies(self))
             }
         };
         (layout_matches && serial_matches)
@@ -1015,6 +1166,9 @@ impl ModelDriver {
             | Self::A3035
             | Self::A3040
             | Self::A3062
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
             | Self::A3909
             | Self::A3926
             | Self::A3930
@@ -1027,7 +1181,8 @@ impl ModelDriver {
             | Self::A3952
             | Self::A3954
             | Self::A3959
-            | Self::A3968 => Vec::new(),
+            | Self::A3968
+            | Self::D1101 => Vec::new(),
         }
     }
 
@@ -1048,6 +1203,9 @@ impl ModelDriver {
             | Self::A3035
             | Self::A3040
             | Self::A3062
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
             | Self::A3909
             | Self::A3926
             | Self::A3930
@@ -1060,7 +1218,8 @@ impl ModelDriver {
             | Self::A3952
             | Self::A3954
             | Self::A3959
-            | Self::A3968 => Err(ModelError::IncompleteState),
+            | Self::A3968
+            | Self::D1101 => Err(ModelError::IncompleteState),
         }
     }
 
@@ -1106,6 +1265,7 @@ impl ModelDriver {
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
             firmware_right: FirmwareVersion::parse(&body[11..16])?,
             settings: SettingsSnapshot::default(),
+            paired: None,
         })
     }
 
@@ -1173,6 +1333,10 @@ impl ModelDriver {
                 a3959::equalizer_write_body(setting, state)?,
             )),
             Self::A3116 | Self::A3949 | Self::A3954 => Err(ModelError::InvalidEqualizerWrite),
+            Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => Ok(EqualizerWrite::new(
+                self.equalizer_command(),
+                dual_with_peers::equalizer_write_body(self, setting)?,
+            )),
         }
     }
 
@@ -1203,6 +1367,8 @@ pub struct Capabilities {
     pub gaming_mode_write: bool,
     /// The session can confirm writes of the auto power off value.
     pub auto_power_off_write: bool,
+    /// The state reports a charging-case battery level.
+    pub case_battery: bool,
     /// The session can confirm writes of the reported volume.
     pub volume_write: bool,
     /// The session can confirm writes of the voice prompt flag.
@@ -1211,11 +1377,21 @@ pub struct Capabilities {
     pub power_off: bool,
     /// The session can confirm a per-button action write.
     pub button_configuration_write: bool,
+    /// The session can confirm writes of the buttons-enabled flag.
+    pub buttons_enabled_write: bool,
     /// The session can confirm the single double-press configuration byte the
     /// A3035/A3040 family reports. Other button models keep per-button state.
     pub button_double_press_write: bool,
     /// The session can request the reset-buttons action.
     pub button_reset: bool,
+    /// The state reports the colorful-light settings.
+    pub colorful_lights: bool,
+    /// The session can confirm writes of the colorful-light settings.
+    pub colorful_lights_write: bool,
+    /// The state reports a volume balance value.
+    pub volume_balance: bool,
+    /// The session can confirm writes of the volume balance.
+    pub volume_balance_write: bool,
     /// The session can confirm writes of the ambient sound mode cycle flags.
     pub ambient_sound_mode_cycle_write: bool,
     /// The session can confirm writes of the high-volume limiter.
@@ -1238,6 +1414,366 @@ pub struct Capabilities {
     pub battery_alert_write: bool,
     /// The session can confirm writes of the low battery prompt flag.
     pub low_battery_prompt_write: bool,
+}
+
+/// The side of the pair that hosts the current connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostDevice {
+    /// The left earbud.
+    Left,
+    /// The right earbud.
+    Right,
+}
+
+impl HostDevice {
+    /// Returns the stable CLI identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Left => "Left",
+            Self::Right => "Right",
+        }
+    }
+}
+
+/// The measured TWS status of a paired or dual-battery state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TwsStatus {
+    /// Whether the earbuds are connected to each other.
+    ///
+    /// `None` when the state reports a byte outside the measured values: an
+    /// unknown byte is not a confirmed disconnection. This mirrors
+    /// [`DeviceState::tws_connected`].
+    pub connected: Option<bool>,
+    /// The side that hosts the connection.
+    pub host: HostDevice,
+}
+
+impl TwsStatus {
+    /// Whether the left earbud hosts the connection.
+    pub const fn host_is_left(self) -> bool {
+        matches!(self.host, HostDevice::Left)
+    }
+}
+
+/// Colorful-light mode of a model that reports the light settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorfulLightsMode {
+    /// A steady light.
+    LightOn,
+    /// A breathing effect.
+    Breathing,
+    /// A flashing effect.
+    Flash,
+    /// The light follows the music.
+    MusicFollows,
+}
+
+impl ColorfulLightsMode {
+    /// Decodes a measured mode byte. An unrecognized byte stays unknown instead
+    /// of being reported as a confirmed mode.
+    fn decode(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::LightOn),
+            1 => Some(Self::Breathing),
+            2 => Some(Self::Flash),
+            3 => Some(Self::MusicFollows),
+            _ => None,
+        }
+    }
+
+    /// Encodes the mode byte of the legacy builder.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::LightOn => 0,
+            Self::Breathing => 1,
+            Self::Flash => 2,
+            Self::MusicFollows => 3,
+        }
+    }
+
+    /// Returns the stable CLI identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::LightOn => "LightOn",
+            Self::Breathing => "Breathing",
+            Self::Flash => "Flash",
+            Self::MusicFollows => "MusicFollows",
+        }
+    }
+}
+
+/// Color reported by the colorful-light settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RgbColor {
+    /// Red channel.
+    pub red: u8,
+    /// Green channel.
+    pub green: u8,
+    /// Blue channel.
+    pub blue: u8,
+}
+
+/// Colorful-light settings reported by the A3876 state.
+///
+/// Every field is `None` when the measured byte is outside the values the
+/// legacy structures recognize; an unknown byte is not a confirmed value and
+/// does not confirm a write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColorfulLights {
+    /// Whether the lights are enabled.
+    pub enabled: Option<bool>,
+    /// Brightness on the model's one-to-ten scale.
+    pub brightness: Option<u8>,
+    /// Inactivity period before the lights turn off, in minutes.
+    pub auto_lights_off_minutes: Option<u8>,
+    /// Selected light mode.
+    pub mode: Option<ColorfulLightsMode>,
+    /// Selected color.
+    pub color: RgbColor,
+}
+
+/// Number of (side, gesture) pairs a paired button configuration can carry.
+pub const BUTTON_GESTURES: usize = 8;
+
+pub(crate) const fn button_index(button: Button, gesture: Gesture) -> usize {
+    (gesture as usize) * 2 + (button as usize)
+}
+
+/// Reported action state of one paired-layout button gesture.
+///
+/// The legacy layouts pack the connected and disconnected TWS action ids into
+/// one byte, and the `0xF` half marks the gesture as disabled. Both halves must
+/// carry a known id or the disabled marker for the entry to be decoded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PairedButtonStatus {
+    raw: u8,
+    connected: Option<u8>,
+    disconnected: Option<u8>,
+}
+
+impl PairedButtonStatus {
+    pub(crate) const fn new(raw: u8, connected: Option<u8>, disconnected: Option<u8>) -> Self {
+        Self {
+            raw,
+            connected,
+            disconnected,
+        }
+    }
+
+    /// The raw action byte with both TWS halves, used to keep the untouched half.
+    pub const fn raw(self) -> u8 {
+        self.raw
+    }
+
+    /// The action id for the reported TWS connection, or none for the disabled
+    /// `0xF` marker.
+    pub const fn action(self, tws_connected: bool) -> Option<u8> {
+        if tws_connected {
+            self.connected
+        } else {
+            self.disconnected
+        }
+    }
+}
+
+/// Decoded per-gesture button actions of one paired state response.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PairedButtonConfiguration {
+    statuses: [Option<PairedButtonStatus>; BUTTON_GESTURES],
+}
+
+impl PairedButtonConfiguration {
+    pub(crate) fn new(statuses: [Option<PairedButtonStatus>; BUTTON_GESTURES]) -> Self {
+        Self { statuses }
+    }
+
+    /// The reported status of one side and gesture.
+    ///
+    /// `None` means the model does not report that gesture or that the measured
+    /// byte carries an action id outside the model's table; neither confirms a
+    /// write.
+    pub fn status(self, button: Button, gesture: Gesture) -> Option<PairedButtonStatus> {
+        self.statuses[button_index(button, gesture)]
+    }
+}
+
+/// A paired-layout button action write and the half a read-back must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PairedButtonWrite {
+    body: [u8; 3],
+    expected: PairedButtonExpectation,
+}
+
+impl PairedButtonWrite {
+    /// The `04 81` body: the side, the button id and the packed action byte.
+    pub const fn body(self) -> [u8; 3] {
+        self.body
+    }
+
+    /// The half of the action byte a read-back must report.
+    pub const fn expected(self) -> PairedButtonExpectation {
+        self.expected
+    }
+}
+
+/// The action half of a paired-layout button write a fresh read-back must
+/// report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PairedButtonExpectation {
+    button: Button,
+    gesture: Gesture,
+    tws_connected: bool,
+    action: u8,
+}
+
+impl PairedButtonExpectation {
+    /// Whether the write selected the connected half of the TWS action byte.
+    pub const fn tws_connected(self) -> bool {
+        self.tws_connected
+    }
+
+    /// Whether the state reports the requested action in the changed half.
+    ///
+    /// Only the half selected when the write was built is compared, so a TWS
+    /// change between the write and its read-back cannot confirm another half.
+    pub fn matches(self, state: DeviceState) -> bool {
+        state
+            .paired
+            .and_then(|paired| paired.buttons)
+            .and_then(|buttons| buttons.status(self.button, self.gesture))
+            .is_some_and(|status| status.action(self.tws_connected) == Some(self.action))
+    }
+}
+
+/// One colorful-light field write of the A3876.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorfulLightsSetting {
+    /// Enable or disable the lights.
+    Enabled(bool),
+    /// Set the brightness on the model's one-to-ten scale.
+    Brightness(u8),
+    /// Set the inactivity period before the lights turn off, in minutes.
+    AutoLightsOffMinutes(u8),
+    /// Select the light mode.
+    Mode(ColorfulLightsMode),
+    /// Select the light color.
+    Color(RgbColor),
+}
+
+impl ColorfulLightsSetting {
+    /// The wire command of the legacy builder for this field.
+    pub const fn command(self) -> [u8; 2] {
+        match self {
+            Self::Enabled(_) => COLORFUL_LIGHTS_ENABLED_COMMAND,
+            Self::Brightness(_) => COLORFUL_LIGHTS_BRIGHTNESS_COMMAND,
+            Self::AutoLightsOffMinutes(_) => COLORFUL_LIGHTS_AUTO_OFF_COMMAND,
+            Self::Mode(_) => COLORFUL_LIGHTS_MODE_COMMAND,
+            Self::Color(_) => COLORFUL_LIGHTS_COLOR_COMMAND,
+        }
+    }
+}
+
+/// The wire body and the value that confirms a colorful-light write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColorfulLightsWrite {
+    body: [u8; 3],
+    len: u8,
+    expected: ColorfulLightsSetting,
+}
+
+impl ColorfulLightsWrite {
+    pub(crate) const fn new(body: [u8; 3], len: u8, expected: ColorfulLightsSetting) -> Self {
+        Self {
+            body,
+            len,
+            expected,
+        }
+    }
+
+    /// The body of the legacy builder for the written field.
+    pub fn body(&self) -> &[u8] {
+        &self.body[..usize::from(self.len)]
+    }
+
+    /// The field value a fresh state response must report.
+    pub const fn expected(&self) -> ColorfulLightsSetting {
+        self.expected
+    }
+
+    /// Whether the state reports the written field with the requested value.
+    pub fn matches(&self, state: DeviceState) -> bool {
+        self.observed(state) == Some(self.expected)
+    }
+
+    /// The field value the read-back reported, when it is a recognized value.
+    pub fn observed(&self, state: DeviceState) -> Option<ColorfulLightsSetting> {
+        let lights = state.paired?.colorful_lights?;
+        match self.expected {
+            ColorfulLightsSetting::Enabled(_) => lights.enabled.map(ColorfulLightsSetting::Enabled),
+            ColorfulLightsSetting::Brightness(_) => {
+                lights.brightness.map(ColorfulLightsSetting::Brightness)
+            }
+            ColorfulLightsSetting::AutoLightsOffMinutes(_) => lights
+                .auto_lights_off_minutes
+                .map(ColorfulLightsSetting::AutoLightsOffMinutes),
+            ColorfulLightsSetting::Mode(_) => lights.mode.map(ColorfulLightsSetting::Mode),
+            ColorfulLightsSetting::Color(_) => Some(ColorfulLightsSetting::Color(lights.color)),
+        }
+    }
+}
+
+/// The wire body and the value that confirms a volume-balance write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VolumeBalanceWrite {
+    body: [u8; 1],
+    expected: i8,
+}
+
+impl VolumeBalanceWrite {
+    /// The `10 8C` body.
+    pub const fn body(self) -> [u8; 1] {
+        self.body
+    }
+
+    /// The balance a fresh state response must report.
+    pub const fn expected(self) -> i8 {
+        self.expected
+    }
+
+    /// Whether the state reports the requested balance.
+    pub fn matches(self, state: DeviceState) -> bool {
+        self.observed(state) == Some(self.expected)
+    }
+
+    /// The balance the read-back reported, when it is a recognized value.
+    pub fn observed(self, state: DeviceState) -> Option<i8> {
+        state.paired?.volume_balance
+    }
+}
+
+/// Read-only settings reported by the paired state layouts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PairedState {
+    /// TWS connection status.
+    pub tws: TwsStatus,
+    /// Whether the button controls are enabled, when the model reports them.
+    pub buttons_enabled: Option<bool>,
+    /// Per-gesture button actions, when the model reports its action block.
+    pub buttons: Option<PairedButtonConfiguration>,
+    /// Whether LDAC is enabled, when the model reports the flag.
+    pub ldac: Option<bool>,
+    /// Colorful-light settings, when the model reports them.
+    pub colorful_lights: Option<ColorfulLights>,
+    /// Volume balance, when the model reports it.
+    pub volume_balance: Option<i8>,
+    /// Low battery prompt, when the model reports it.
+    pub low_battery_prompt: Option<bool>,
+    /// Touch tone, when the model reports it.
+    pub touch_tone: Option<bool>,
+    /// Voice prompt, when the model reports it.
+    pub voice_prompt: Option<bool>,
+    /// Whether multipoint connections are enabled, when the model reports it.
+    pub dual_connections_enabled: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1362,6 +1898,8 @@ pub struct DeviceState {
     pub firmware_right: Option<FirmwareVersion>,
     /// Additional settings the model's state reports.
     pub settings: SettingsSnapshot,
+    /// Read-only paired-model settings, when the model reports them.
+    pub paired: Option<PairedState>,
 }
 
 impl DeviceState {
@@ -1386,7 +1924,10 @@ impl DeviceState {
     pub const fn dual_connections_enabled(&self) -> Option<bool> {
         match self.dual_connections {
             Some(enabled) => Some(enabled),
-            None => self.settings.dual_connections,
+            None => match self.paired {
+                Some(paired) => paired.dual_connections_enabled,
+                None => self.settings.dual_connections,
+            },
         }
     }
 
@@ -1403,6 +1944,12 @@ impl DeviceState {
             return false;
         }
         if self.model.equalizer_requires_connected_earbuds() && self.tws_connected != Some(true) {
+            return false;
+        }
+        // The paired legacy client hides the equalizer while the pair reports
+        // that the earbuds are not connected to each other. An unknown byte is
+        // not a confirmed disconnection and does not hide it.
+        if self.model.has_paired_layout() && self.tws_connected == Some(false) {
             return false;
         }
         if self.model.equalizer_reports_both_channels()
@@ -1829,10 +2376,174 @@ impl DeviceState {
         if !self.model.capabilities().button_reset {
             return Err(ModelError::InvalidButtonReset);
         }
-        if self.buttons.is_none() && self.family_buttons.is_none() {
+        let reports_buttons = self.buttons.is_some()
+            || self.family_buttons.is_some()
+            || self.paired.and_then(|paired| paired.buttons).is_some();
+        if !reports_buttons {
             return Err(ModelError::InvalidButtonReset);
         }
         Ok(())
+    }
+
+    /// Builds the inverted buttons-enabled write of a paired model.
+    ///
+    /// The legacy setting is inverted: the wire flag disables all buttons.
+    pub fn buttons_enabled_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().buttons_enabled_write
+            || self
+                .paired
+                .and_then(|paired| paired.buttons_enabled)
+                .is_none()
+        {
+            return Err(ModelError::InvalidButtonsEnabledWrite);
+        }
+        Ok([u8::from(!enabled)])
+    }
+
+    /// The LDAC flag the state reports, whichever layout carries it.
+    ///
+    /// The A3035/A3040 family reports the flag in its settings snapshot and the
+    /// paired layouts report it with the paired read-only settings.
+    pub const fn ldac_enabled(&self) -> Option<bool> {
+        match self.paired {
+            Some(paired) => paired.ldac,
+            None => self.settings.ldac,
+        }
+    }
+
+    /// Builds the LDAC flag write of a model that reports the flag it changes.
+    pub fn ldac_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().ldac_write || self.ldac_enabled().is_none() {
+            return Err(ModelError::InvalidLdacWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Whether a fresh read-back can confirm an LDAC write.
+    ///
+    /// The shared client availability rules report LDAC as read-only with one
+    /// earbud, so the flag cannot be changed while the pair reports that they are
+    /// not connected to each other. A model that does not report its TWS status is
+    /// always available.
+    pub fn ldac_write_available(self) -> bool {
+        self.model.capabilities().ldac_write && self.tws_connected != Some(false)
+    }
+
+    /// Builds one paired-layout button gesture's action write and the half a
+    /// read-back must report.
+    ///
+    /// The action id is packed into the half byte the reported TWS status
+    /// selects at build time, keeping the other half as the device reported it.
+    /// The state must report the gesture with a known action byte: an unknown
+    /// byte refuses the write before any frame is sent. The `0xF` disabled
+    /// marker is a known value and is replaced by the requested action, which is
+    /// how the legacy action write enables a disabled gesture.
+    pub fn paired_button_write(
+        self,
+        button: Button,
+        gesture: Gesture,
+        action: u8,
+    ) -> Result<PairedButtonWrite, ModelError> {
+        if !self
+            .model
+            .paired_button_action_supported(button, gesture, action)
+        {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        let status = self
+            .paired
+            .and_then(|paired| paired.buttons)
+            .and_then(|buttons| buttons.status(button, gesture))
+            .ok_or(ModelError::InvalidButtonWrite)?;
+        let tws_connected = self.tws_connected.ok_or(ModelError::InvalidButtonWrite)?;
+        let packed = if tws_connected {
+            (status.raw() & 0xF0) | action
+        } else {
+            (action << 4) | (status.raw() & 0x0F)
+        };
+        Ok(PairedButtonWrite {
+            body: [button.side(), gesture.button_id(), packed],
+            expected: PairedButtonExpectation {
+                button,
+                gesture,
+                tws_connected,
+                action,
+            },
+        })
+    }
+
+    /// Whether a fresh paired state reports the action a write changed.
+    pub fn paired_button_write_matches(self, expected: PairedButtonExpectation) -> bool {
+        self.model.capabilities().button_configuration_write
+            && self.paired.is_some()
+            && expected.matches(self)
+    }
+
+    /// Builds one colorful-light field write from the legacy builder.
+    ///
+    /// The current state must report the field with a recognized value, and a
+    /// brightness or auto-off duration outside the model's scale is refused
+    /// instead of being clamped silently.
+    pub fn colorful_lights_write(
+        self,
+        setting: ColorfulLightsSetting,
+    ) -> Result<ColorfulLightsWrite, ModelError> {
+        if !self.model.capabilities().colorful_lights_write {
+            return Err(ModelError::InvalidColorfulLightsWrite);
+        }
+        let lights = self
+            .paired
+            .and_then(|paired| paired.colorful_lights)
+            .ok_or(ModelError::InvalidColorfulLightsWrite)?;
+        let (body, len) = match setting {
+            ColorfulLightsSetting::Enabled(enabled) => {
+                lights
+                    .enabled
+                    .ok_or(ModelError::InvalidColorfulLightsWrite)?;
+                ([u8::from(enabled), 0, 0], 1)
+            }
+            ColorfulLightsSetting::Brightness(brightness) => {
+                if !(1..=10).contains(&brightness) {
+                    return Err(ModelError::InvalidColorfulLightsWrite);
+                }
+                lights
+                    .brightness
+                    .ok_or(ModelError::InvalidColorfulLightsWrite)?;
+                ([brightness, 0, 0], 1)
+            }
+            ColorfulLightsSetting::AutoLightsOffMinutes(minutes) => {
+                if !(1..=120).contains(&minutes) {
+                    return Err(ModelError::InvalidColorfulLightsWrite);
+                }
+                lights
+                    .auto_lights_off_minutes
+                    .ok_or(ModelError::InvalidColorfulLightsWrite)?;
+                ([minutes, 0, 0], 1)
+            }
+            ColorfulLightsSetting::Mode(mode) => {
+                lights.mode.ok_or(ModelError::InvalidColorfulLightsWrite)?;
+                ([mode.wire(), 0, 0], 1)
+            }
+            ColorfulLightsSetting::Color(color) => ([color.red, color.green, color.blue], 3),
+        };
+        Ok(ColorfulLightsWrite::new(body, len, setting))
+    }
+
+    /// Builds the volume-balance write of the A3876.
+    ///
+    /// The balance must be inside the legacy six-step range and the current
+    /// state must report a recognized byte.
+    pub fn volume_balance_write(self, balance: i8) -> Result<VolumeBalanceWrite, ModelError> {
+        if !self.model.capabilities().volume_balance_write || !(-6..=6).contains(&balance) {
+            return Err(ModelError::InvalidVolumeBalanceWrite);
+        }
+        self.paired
+            .and_then(|paired| paired.volume_balance)
+            .ok_or(ModelError::InvalidVolumeBalanceWrite)?;
+        Ok(VolumeBalanceWrite {
+            body: [u8::try_from(balance + 100).expect("range 94-106 fits in u8")],
+            expected: balance,
+        })
     }
 
     /// Builds the six-byte ambient-mode write of a dual-battery model.
@@ -1980,7 +2691,7 @@ impl DeviceState {
                 let tws = self
                     .tws_status
                     .ok_or(ModelError::InvalidAmbientSoundModeCycleWrite)?;
-                let (enabled, disconnected) = if tws.connected {
+                let (enabled, disconnected) = if tws.connected == Some(true) {
                     (cycle, disconnected)
                 } else {
                     (enabled, cycle)
@@ -2228,6 +2939,8 @@ pub enum Gesture {
     Single,
     /// A double press.
     Double,
+    /// A triple press.
+    Triple,
     /// A long press.
     Long,
 }
@@ -2239,6 +2952,7 @@ impl Gesture {
             Self::Double => 0,
             Self::Long => 1,
             Self::Single => 2,
+            Self::Triple => 5,
         }
     }
 
@@ -2247,6 +2961,7 @@ impl Gesture {
         match self {
             Self::Single => "Single",
             Self::Double => "Double",
+            Self::Triple => "Triple",
             Self::Long => "Long",
         }
     }
@@ -2324,26 +3039,38 @@ impl ButtonConfiguration {
 
     /// Records one reported button entry.
     pub(crate) fn set(&mut self, button: Button, gesture: Gesture, status: ButtonStatus) {
-        self.statuses[gesture.index(button)] = Some(status);
+        if let Some(index) = gesture.index(button) {
+            self.statuses[index] = Some(status);
+        }
     }
 
     /// The reported status of one button gesture.
+    ///
+    /// A gesture the six-entry family layout does not carry, such as the triple
+    /// press of the paired layouts, reports no entry.
     pub const fn status(self, button: Button, gesture: Gesture) -> Option<ButtonStatus> {
-        self.statuses[gesture.index(button)]
+        match gesture.index(button) {
+            Some(index) => self.statuses[index],
+            None => None,
+        }
     }
 }
 
 impl Gesture {
     /// The entry index of this gesture in the legacy press order.
-    pub(crate) const fn index(self, button: Button) -> usize {
-        match (button, self) {
+    ///
+    /// The six-entry family layout has no triple press, so that gesture has no
+    /// index in this order.
+    pub(crate) const fn index(self, button: Button) -> Option<usize> {
+        Some(match (button, self) {
             (Button::Left, Self::Double) => 0,
             (Button::Left, Self::Long) => 1,
             (Button::Right, Self::Double) => 2,
             (Button::Right, Self::Long) => 3,
             (Button::Left, Self::Single) => 4,
             (Button::Right, Self::Single) => 5,
-        }
+            (_, Self::Triple) => return None,
+        })
     }
 }
 
@@ -2593,15 +3320,6 @@ impl FamilyButtonWrite {
     }
 }
 
-/// TWS status a dual-battery model reports in its state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TwsStatus {
-    /// Whether the left earbud is the host when both are connected.
-    pub host_is_left: bool,
-    /// Whether both earbuds are connected to each other.
-    pub connected: bool,
-}
-
 /// One control button of a dual-battery model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DualButton {
@@ -2732,7 +3450,7 @@ impl DualButtonStatus {
     }
 
     fn half(tws: TwsStatus) -> usize {
-        usize::from(!tws.connected)
+        usize::from(tws.connected == Some(false))
     }
 }
 
@@ -3329,6 +4047,22 @@ pub enum ModelError {
     /// The device does not report a writable low battery prompt flag.
     #[error("unsupported device low battery prompt write")]
     InvalidLowBatteryPromptWrite,
+    /// The device does not report a writable buttons-enabled flag.
+    #[error("unsupported device buttons write")]
+    InvalidButtonsEnabledWrite,
+    /// The selected colorful-light field or its state is not writable.
+    #[error("unsupported device colorful lights write")]
+    InvalidColorfulLightsWrite,
+    /// The selected volume balance or its state is not writable.
+    #[error("unsupported device volume balance write")]
+    InvalidVolumeBalanceWrite,
+    /// The confirmed state cannot support an LDAC write because only one earbud
+    /// is connected.
+    #[error("device LDAC state is unavailable for a write")]
+    LdacUnavailable,
+    /// A state field carries an unrecognized value.
+    #[error("invalid device state value")]
+    InvalidStateValue,
     /// A firmware string does not follow the reported version format.
     #[error("invalid device firmware version")]
     InvalidFirmware,
