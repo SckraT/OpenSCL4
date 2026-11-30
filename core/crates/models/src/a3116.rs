@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use crate::{
     AutoPowerOff, AutoPowerOffSetting, AutoPowerOffWrite, BatteryLevels, DeviceState,
-    EqualizerSetting, FirmwareVersion, ModelDriver, ModelError, RedactedSerial, WireRequests,
-    battery_percent,
+    EqualizerSetting, FirmwareVersion, ModelDriver, ModelError, RedactedSerial, SettingsSnapshot,
+    WireRequests, battery_percent,
 };
 
 /// Body length of the A3116 state response.
@@ -105,6 +105,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
         firmware_left: None,
         firmware_right: None,
+        settings: SettingsSnapshot::default(),
     })
 }
 

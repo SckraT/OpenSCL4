@@ -393,6 +393,189 @@ post-reset button set is not measured, so A3926, A3930 and A3951 log it as
 acknowledgement stays a typed `Unconfirmed(Timeout(Receive))` even after the
 state read that follows. The A3909 registration has no reset module, so
 `ResetButtons` is rejected for it with `InvalidButtonReset`.
+
+## A3035 and A3040 state reference
+
+[a3035-state-reference.bin](a3035-state-reference.bin) and
+[a3040-state-reference.bin](a3040-state-reference.bin) are the complete inbound
+`01 01` frames built from the single state example in the legacy driver unit
+tests `with_known_good_packet` at revision `7e90bb78`
+([A3035 driver](../../lib/src/devices/soundcore/a3035.rs),
+[A3040 driver](../../lib/src/devices/soundcore/a3040.rs)). The state bodies are
+95 bytes and 142 bytes; the legacy parser reads a known prefix and tolerates the
+trailing unknown bytes, which the published frames keep (3 for A3035, 7 for
+A3040). The fixtures are derived from those legacy examples, not from a new
+physical capture.
+
+The source example carries a device serial at body offsets 7–23. The A3040
+serial includes the reversed Bluetooth address, so both serials are replaced
+with the synthetic model-prefixed values `3035TEST00000000` and
+`3040TEST00000000` at the same offsets and each checksum is recalculated. No
+real serial number or MAC address is committed. The frame SHA-256 values are
+A3035 `8b363db428a9fc91e1847c13ae360b1ff416eadd1795f21ad4582fd40e3d73ae`
+and A3040 `e51f12a778001a8c3b20b2ee73976e010fbe70585c478bed635bdea67115a55f`.
+
+The A3035 reference reports firmware `06.87`, 100% device battery, noise
+canceling, the SoundcoreSignature curve, auto power off `90m`, the BassUp
+double-press action, a noise-canceling and transparency cycle without normal
+mode, the high-volume limiter disabled at 90 dB, dual connections disabled,
+LDAC enabled, auto play/pause enabled, the power-on battery notice enabled and
+the voice prompt enabled. The A3040 reference reports firmware `02.34`, 60%
+device battery, noise canceling, the Rock preset curve, auto power off `30m`,
+the BassUp double-press action, all three modes in the cycle, the high-volume
+limiter disabled at 90 dB, dual connections enabled, LDAC disabled, the voice
+prompt and the low battery prompt enabled, and no auto play/pause flag.
+
+The state body carries the current equalizer curve at the same offsets on both
+models. The preset id is a little-endian `u16` at body offsets 23–24 and the ten
+band gains are the bytes at 25–34. A band byte is the gain in tenths of a
+decibel offset by 120 (`78` is 0 dB, `3C` is −6 dB); a first band byte of `FF`
+means the state carries no curve. These are the documented offsets the
+fixed-state equalizer tests edit; no other state byte changes between the fixed
+before and after frames.
+
+The write bodies are derived from the legacy builders and their unit-test
+examples; the session tests compare the complete outgoing frames against them:
+
+- The `06 81` sound-mode body is six bytes. A3035 sends
+  `ambient, (custom<<4)|adaptive, ambient, noise-canceling mode, wind, custom transparency`;
+  A3040 sends
+  `ambient, (manual<<4)|adaptive, transparency mode, noise-canceling mode, wind, manual transparency`.
+  Both models clamp the packed noise-canceling values the way the legacy
+  structures do.
+- The `03 87` equalizer write is 53 bytes for A3035 and 93 bytes for A3040. Both
+  repeat the requested ten-band curve, echo the state's hear-id fields with hear
+  id disabled, and append the curve after the legacy dynamic range compression.
+  The reference bodies for the SoundcoreSignature, Acoustic and custom curves
+  are recorded in
+  [the model tests](../../core/crates/models/tests/a3035_a3040.rs).
+- The `01 86` auto power off body is `enabled, duration index` with the same
+  half-hour table the A3028 family uses.
+- The remaining settings use the legacy commands with their measured state
+  offsets: `04 81` button double-press, `06 82` ambient sound-mode cycle,
+  `20 82` and `20 81` high-volume limiter, `0b 84` dual connections, `01 ff`
+  LDAC (confirmed through the dedicated `01 7f` request), `01 81` auto
+  play/pause, `01 ae` voice prompt and `01 af` battery/low battery prompt.
+
+The session tests replay fixed before/after frames for the reviewed writes: each
+body is the reference state with its documented field offsets edited, so the
+expected read-back is independent of a mutable virtual device. The `03 87`
+equalizer write is confirmed the same way: the after state is the reference
+`01 01` frame with only the documented preset and band offsets edited, so its
+confirmation does not depend on a transport that applies the write to its own
+snapshot. The virtual transport still applies and confirms the same `03 87`
+write as an end-to-end scenario. The fixed replays are
+`confirms_the_a3035_custom_equalizer_from_fixed_states` and
+`confirms_the_a3040_custom_equalizer_from_fixed_states`;
+`an_unchanged_fixed_state_does_not_confirm_the_equalizer_write` shows that the
+acknowledgement alone never confirms the curve. The `04 81` double-press byte at
+body offset 67 (A3035) and 47 (A3040) reports the explicit disable `0F` and the
+BassUp action `7` as distinct values; any other byte, like a missing field,
+yields no confirmed value. Only `0F` confirms a disable, an unknown byte never
+confirms one, a write from an unknown value is rejected before any frame, and a
+state that reports `0F` still admits enabling the action again.
+The `01 86` auto power off index is decoded only inside the four-entry half-hour
+table (`0..=3`);
+an unknown index makes the setting unavailable, and a disable is rejected before
+any frame instead of repeating the unchecked index. The dedicated `01 7f` reply
+confirms the LDAC flag, but the following `01 01` snapshot is the source of
+truth for the published state: a snapshot opposite to the confirmed flag is
+reread until the confirmation deadline and the write is then reported as
+unconfirmed, never as applied with the opposite snapshot. The dedicated `01 7f`
+reply is decoded only at the documented `0` and `1` values; any other byte
+reports no flag, so it cannot confirm either direction and the wait ends
+unconfirmed. The boolean settings bytes (LDAC, dual connections, auto
+play/pause, the battery and low battery prompts, the voice prompt and the
+high-volume limiter enable byte) are decoded the same way: only `0` and `1` are
+known values, and any other byte makes the setting unavailable, so it can
+neither confirm an enable nor a disable. The `0b 84` enable
+switch is confirmed by the state flag alone. The conditional `0b 01` connection
+list, the forget action and its masked fixture are covered in
+[A3035 and A3040 dual-connections peer list](#a3035-and-a3040-dual-connections-peer-list).
+
+No identity response is recorded for either model, so the pilots discover them
+from the state serial, as the A3028 family does. No physical A3035 or A3040
+capture exists for these sessions: the virtual transport replays the reference
+state with its checksums recomputed and applies the documented write effects,
+and the fixed-state tests replay fixed frames whose only edits are the documented
+field offsets.
+
+## A3035 and A3040 dual-connections peer list
+
+[a3035-a3040-peers-page-1.bin](a3035-a3040-peers-page-1.bin),
+[a3035-a3040-peers-page-2.bin](a3035-a3040-peers-page-2.bin) and
+[a3035-a3040-peers-after-forget.bin](a3035-a3040-peers-after-forget.bin) are the
+fixed inbound `0B 01` pages that exercise the family's multipoint list. The
+format comes from the legacy driver, not from the code under test:
+
+- [request_dual_connections_devices](../../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
+  sends `0B 01` with an empty body.
+- [take_dual_connection_devices](../../lib/src/devices/soundcore/common/modules/dual_connections.rs)
+  reads the pages right after a state whose dual-connections flag is enabled and
+  stops at the page numbered by the total.
+- [A3035 driver](../../lib/src/devices/soundcore/a3035.rs) and
+  [A3040 driver](../../lib/src/devices/soundcore/a3040.rs) gate the read on the
+  state's dual-connections flag.
+- [DualConnectionsDevicePacket](../../lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs)
+  defines the page container: the total page count, the one-based page index and
+  then the device records.
+- [DualConnectionsDevice](../../lib/src/devices/soundcore/common/structures/dual_connections.rs)
+  defines a 40-byte record: a one-byte length (`0x28`), the connection flag, a
+  six-byte Bluetooth address and a zero-padded 32-byte name.
+
+The two peers and both connection flags are the ones in the A3035 legacy driver
+test `realistic_dual_connections_devices`. The measured two-page container is
+the one in
+[a3953.rs::parses_real_dual_connections_device_list_capture](../../lib/src/devices/soundcore/a3953.rs).
+**No A3035 or A3040 peer-list capture exists**, so the published pages are a
+`protocolFixture`: the same two records are repartitioned into one record per
+page to exercise page collection, and the after-forget page is the remaining
+first record with a total page count of one. The peer addresses
+(`02 11 22 33 44 55`, `02 11 22 33 44 66`) and names (`Synthetic Peer One`,
+`Synthetic Peer Two`) are synthetic placeholders; no real peer identifier is
+published, and the frame checksums are computed over these exact bytes. The
+reference JSON records the hex, derivation and masking:
+[a3035-a3040-peers-reference.json](a3035-a3040-peers-reference.json).
+
+| Fixture                                                                  | SHA-256                                                            |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| [a3035-a3040-peers-page-1.bin](a3035-a3040-peers-page-1.bin)             | `cf6d6453bf41afa28a1795c501571f9ee8dcbafb75e2f66e131554cf8b9c22e7` |
+| [a3035-a3040-peers-page-2.bin](a3035-a3040-peers-page-2.bin)             | `5caffab0c47d68fa527e4818a8a27a1576e01be0deb8e733e4d63426abf61b33` |
+| [a3035-a3040-peers-after-forget.bin](a3035-a3040-peers-after-forget.bin) | `cf8fdff699e4c6c0ee8747f072cc85a658a5b2f8f311390bacb80bea20d684aa` |
+
+The model parser publishes only each peer's connection flag; its position in the
+list is the opaque identifier used by a peer command. Names are dropped while
+parsing. The six address bytes stay inside the opaque page and list values
+because the `0B 83` forget command needs them. They are returned only by the
+`DualConnectionsPeers::peer_command_body` accessor, which exists so the session
+can build that outbound frame body. The accessor is `#[doc(hidden)]` and is
+compiled only with the `peer-frame-internals` Cargo feature; `openscl4-session`
+is the only crate that enables it, so a default consumer of `openscl4-models`
+cannot obtain a peer address at all. The address is never published as a peer
+entry, formatted by a `Debug` form or included in the diagnostic export. The
+diagnostic export keeps inbound pages as metadata only and masks the address of
+an outbound `0B 81`/`0B 82`/`0B 83` body. The outbound forget frame for the
+second position is the fixed `08 ee 00 00 00 0b 83 10 00 02 11 22 33 44 66 a6`
+from `dual_connections_forget`. No captured `0B 83` response body exists; the
+fixture reply is the same command with an empty body, and the session does not
+treat it as confirmation. It re-reads `0B 01` and confirms the expected removal
+from the after-forget page. The legacy driver sends `0B 81` and `0B 82` without
+a response and no measured acknowledgement contract exists for this family, so
+the session rejects those two actions instead of reporting an unconfirmed
+result.
+
+The models tests
+`core/crates/models/tests/a3035_a3040.rs::reads_the_dual_connections_peer_pages_without_publishing_identifiers`
+and `...::releases_a_peer_address_only_as_the_peer_command_body` parse both pages
+and check that no address or name survives the published peers. The second test
+is compiled only with the `peer-frame-internals` feature, because the
+feature-gated accessor is the only release path it exercises; without the
+feature the crate has no way to obtain an address. The session tests
+`core/crates/session/tests/a3035_a3040.rs::reads_the_a3040_peer_list_and_publishes_only_connection_flags`,
+`forgets_a_peer_and_confirms_it_from_a_fresh_list` and
+`exports_peer_pages_as_metadata_and_masks_the_peer_address` cover the conditional
+read, page reassembly, the forget confirmation and the diagnostic masking.
+
 ## A3949 pilot state
 
 [a3949-pilot-state.bin](a3949-pilot-state.bin) is a 98-byte `01 01` state response

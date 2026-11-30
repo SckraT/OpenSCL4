@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use crate::{
     BatteryLevels, Button, ButtonConfiguration, ButtonStatus, DeviceState, EqualizerSetting,
-    EqualizerWrite, FirmwareVersion, Gesture, ModelDriver, ModelError, SoundMode,
+    EqualizerWrite, FirmwareVersion, Gesture, ModelDriver, ModelError, SettingsSnapshot, SoundMode,
     SoundModeControls, battery_percent,
 };
 
@@ -544,5 +544,6 @@ pub fn shared_state(
         firmware_device: None,
         firmware_left: None,
         firmware_right: None,
+        settings: SettingsSnapshot::default(),
     })
 }

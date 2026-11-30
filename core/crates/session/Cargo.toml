@@ -10,7 +10,7 @@ workspace = true
 [dependencies]
 bytes.workspace = true
 openscl4-diagnostics.workspace = true
-openscl4-models.workspace = true
+openscl4-models = { workspace = true, features = ["peer-frame-internals"] }
 openscl4-protocol.workspace = true
 openscl4-transport.workspace = true
 thiserror.workspace = true

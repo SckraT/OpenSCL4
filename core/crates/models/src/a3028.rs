@@ -1,6 +1,6 @@
 use crate::{
     AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver,
-    ModelError, RedactedSerial, SoundMode, SoundModeControls, battery_percent,
+    ModelError, RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, battery_percent,
 };
 
 /// Body length of the measured A3028/A3029 state without extra fields.
@@ -25,7 +25,7 @@ const SERIAL: std::ops::Range<usize> = 44..60;
 const BATTERY_SCALE: u8 = 5;
 /// Number of equalizer bands carried by the family's curve.
 pub const EQUALIZER_BAND_COUNT: usize = 8;
-/// Number of entries in the family's half-hour auto power off table.
+/// Number of entries in the shared half-hour auto power off table.
 pub const AUTO_POWER_OFF_DURATION_COUNT: u8 = 4;
 
 /// Reads the model-specific serial from the measured state layout.
@@ -93,6 +93,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
         firmware_left: None,
         firmware_right: None,
+        settings: SettingsSnapshot::default(),
     })
 }
 
@@ -122,16 +123,7 @@ fn auto_power_off(body: &[u8]) -> Option<AutoPowerOff> {
     if body.len() != STATE_LENGTH_WITH_EXTRA_FIELDS {
         return None;
     }
-    let enabled = match body[A3028_AUTO_POWER_OFF.start] {
-        0 => false,
-        1 => true,
-        _ => return None,
-    };
-    let duration = body[A3028_AUTO_POWER_OFF.start + 1];
-    if duration >= AUTO_POWER_OFF_DURATION_COUNT {
-        return None;
-    }
-    Some(AutoPowerOff { enabled, duration })
+    crate::auto_power_off_fields(&body[A3028_AUTO_POWER_OFF])
 }
 
 pub fn sound_mode_write(mode: SoundMode, controls: [u8; 3]) -> Result<[u8; 4], ModelError> {

@@ -1,11 +1,13 @@
 //! Selection of the measured model drivers supported by the pilot.
 
-use crate::{ModelDriver, ModelError, RedactedSerial, a3028, a3062, a3116, a3949};
+use crate::{ModelDriver, ModelError, RedactedSerial, a3028, a3035, a3040, a3116, a3949};
 
 /// Models implemented by the new session.
-pub const DRIVERS: [ModelDriver; 10] = [
+pub const DRIVERS: [ModelDriver; 12] = [
     ModelDriver::A3028,
     ModelDriver::A3029,
+    ModelDriver::A3035,
+    ModelDriver::A3040,
     ModelDriver::A3062,
     ModelDriver::A3116,
     ModelDriver::A3909,
@@ -58,9 +60,22 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
             return Ok(ModelDriver::A3116);
         }
     }
-    let a3062 = a3062::state_serial(body).and_then(|serial| from_serial(&serial));
-    if a3062 == Ok(ModelDriver::A3062) {
-        return Ok(ModelDriver::A3062);
+    // A3035, A3040 and A3062 keep the serial at the same state offset.
+    if let Ok(serial) = a3035::state_serial(body) {
+        return match from_serial(&serial) {
+            Ok(model @ (ModelDriver::A3035 | ModelDriver::A3040 | ModelDriver::A3062)) => Ok(model),
+            Ok(_) => Err(ModelError::UnknownModel),
+            Err(error) => Err(error),
+        };
+    }
+    // The A3040 state is longer than the A3035 body; only its own length carries
+    // the measured serial position.
+    if let Ok(serial) = a3040::state_serial(body) {
+        return match from_serial(&serial) {
+            Ok(ModelDriver::A3040) => Ok(ModelDriver::A3040),
+            Ok(_) => Err(ModelError::UnknownModel),
+            Err(error) => Err(error),
+        };
     }
     if a3949::state_serial(body).is_ok_and(|serial| serial.identifies(ModelDriver::A3949)) {
         return Ok(ModelDriver::A3949);

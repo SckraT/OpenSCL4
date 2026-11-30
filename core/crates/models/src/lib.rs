@@ -7,6 +7,8 @@ use std::fmt;
 use openscl4_protocol::ChecksumKind;
 
 mod a3028;
+mod a3035;
+mod a3040;
 mod a3062;
 mod a3116;
 mod a3909;
@@ -14,12 +16,23 @@ mod a3926;
 mod a3930;
 mod a3949;
 mod a3951;
+mod dual_connections;
 pub mod registry;
 mod separate_identity;
 
 pub use a3028::{
     A3028_AUTO_POWER_OFF, A3028_EQUALIZER_BANDS, A3028_EQUALIZER_COMMAND, A3028_EQUALIZER_PRESET,
     A3028_SOUND_MODE_FIELDS, AUTO_POWER_OFF_DURATION_COUNT,
+};
+pub use a3035::{
+    A3035_AUTO_PLAY_PAUSE, A3035_AUTO_POWER_OFF, A3035_BATTERY_ALERT, A3035_BUTTON_CONFIGURATION,
+    A3035_DUAL_CONNECTIONS, A3035_EQUALIZER_BANDS, A3035_EQUALIZER_PRESET, A3035_LDAC,
+    A3035_LIMIT_HIGH_VOLUME, A3035_SOUND_MODE_CYCLE, A3035_SOUND_MODE_FIELDS, A3035_VOICE_PROMPT,
+};
+pub use a3040::{
+    A3040_AUTO_POWER_OFF, A3040_BUTTON_CONFIGURATION, A3040_DUAL_CONNECTIONS,
+    A3040_EQUALIZER_BANDS, A3040_EQUALIZER_PRESET, A3040_LDAC, A3040_LIMIT_HIGH_VOLUME,
+    A3040_LOW_BATTERY_PROMPT, A3040_SOUND_MODE_CYCLE, A3040_SOUND_MODE_FIELDS, A3040_VOICE_PROMPT,
 };
 pub use a3062::{A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS};
 pub use a3116::{
@@ -30,6 +43,9 @@ pub use a3116::{
 };
 pub use a3909::A3909_EQUALIZER_COMMAND;
 pub use a3949::A3949_GAMING_MODE;
+pub use dual_connections::{
+    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, decode_dual_connections_page,
+};
 pub use separate_identity::{
     AGE_RANGE, BATTERY, CUSTOM_HEAR_ID, EQUALIZER_BAND_COUNT,
     EQUALIZER_BANDS as SEPARATE_IDENTITY_EQUALIZER_BANDS, EQUALIZER_PRESET, GENDER, HEAR_ID_CUSTOM,
@@ -61,7 +77,8 @@ pub const GAMING_MODE_COMMAND: [u8; 2] = [0x01, 0x87];
 /// Write the auto power off value of a model that reports its extra fields.
 pub const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
 
-/// Write one button action for the earbuds currently in use.
+/// Write one button action: one gesture of the family's per-button state, or
+/// the double-press action of a model that reports the single configuration byte.
 pub const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
 
 /// Reset every button action to the device defaults.
@@ -82,6 +99,45 @@ const COMMON_BUTTON_ACTIONS: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
 /// `COMMON_ACTIONS_WITHOUT_SOUND_MODES`, the table of the A3930 registration.
 const COMMON_BUTTON_ACTIONS_WITHOUT_SOUND_MODES: [u8; 6] = [0, 1, 2, 3, 5, 6];
 
+/// Write the ambient sound mode cycle flags.
+pub const SOUND_MODE_CYCLE_COMMAND: [u8; 2] = [0x06, 0x82];
+
+/// Write the high-volume limiter enable flag and limit.
+pub const LIMIT_HIGH_VOLUME_COMMAND: [u8; 2] = [0x20, 0x82];
+
+/// Write the high-volume limiter's level reading refresh rate.
+pub const LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND: [u8; 2] = [0x20, 0x81];
+
+/// Write the dual-connections enabled flag.
+pub const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0b, 0x84];
+
+/// Read the remembered dual-connections peers, one page per response.
+pub const DUAL_CONNECTIONS_PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
+
+/// Disconnect the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_DISCONNECT_COMMAND: [u8; 2] = [0x0b, 0x81];
+
+/// Connect the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_CONNECT_COMMAND: [u8; 2] = [0x0b, 0x82];
+
+/// Forget the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_FORGET_COMMAND: [u8; 2] = [0x0b, 0x83];
+
+/// Write the LDAC flag.
+pub const LDAC_COMMAND: [u8; 2] = [0x01, 0xff];
+
+/// Write the auto play/pause flag.
+pub const AUTO_PLAY_PAUSE_COMMAND: [u8; 2] = [0x01, 0x81];
+
+/// Write the voice prompt flag.
+pub const VOICE_PROMPT_COMMAND: [u8; 2] = [0x01, 0xae];
+
+/// Write the battery notice flag (A3035 power-on notice, A3040 low battery).
+pub const BATTERY_PROMPT_COMMAND: [u8; 2] = [0x01, 0xaf];
+
+/// Write the low battery prompt flag.
+pub const LOW_BATTERY_PROMPT_COMMAND: [u8; 2] = [0x01, 0xaf];
+
 const A3954_STATE_LENGTH: usize = 165;
 const A3954_CASE_BATTERY: usize = 37;
 const A3954_SOUND_MODE: usize = 125;
@@ -99,6 +155,10 @@ pub enum ModelDriver {
     A3028,
     /// Soundcore Life Tune (A3029).
     A3029,
+    /// Soundcore Space One (A3035).
+    A3035,
+    /// Soundcore Space Q45 (A3040).
+    A3040,
     /// Soundcore Space One Pro.
     A3062,
     /// Soundcore Motion+ (A3116).
@@ -129,12 +189,20 @@ impl ModelDriver {
             positioned_sound_mode_write: matches!(self, Self::A3954),
             ambient_sound_mode_write: matches!(
                 self,
-                Self::A3028 | Self::A3029 | Self::A3062 | Self::A3930 | Self::A3951
+                Self::A3028
+                    | Self::A3029
+                    | Self::A3035
+                    | Self::A3040
+                    | Self::A3062
+                    | Self::A3930
+                    | Self::A3951
             ),
             equalizer_write: matches!(
                 self,
                 Self::A3028
                     | Self::A3029
+                    | Self::A3035
+                    | Self::A3040
                     | Self::A3062
                     | Self::A3116
                     | Self::A3909
@@ -143,17 +211,29 @@ impl ModelDriver {
                     | Self::A3951
             ),
             gaming_mode_write: matches!(self, Self::A3949),
-            auto_power_off_write: matches!(self, Self::A3028 | Self::A3029 | Self::A3116),
+            auto_power_off_write: matches!(
+                self,
+                Self::A3028 | Self::A3029 | Self::A3035 | Self::A3040 | Self::A3116
+            ),
             volume_write: matches!(self, Self::A3116),
-            voice_prompt_write: matches!(self, Self::A3116),
+            voice_prompt_write: matches!(self, Self::A3035 | Self::A3040 | Self::A3116),
             power_off: matches!(self, Self::A3116),
             button_configuration_write: matches!(
                 self,
-                Self::A3909 | Self::A3926 | Self::A3930 | Self::A3951
+                Self::A3035 | Self::A3040 | Self::A3909 | Self::A3926 | Self::A3930 | Self::A3951
             ),
             // The A3909 driver registers the per-button setting but not the
             // reset module.
             button_reset: matches!(self, Self::A3926 | Self::A3930 | Self::A3951),
+            ambient_sound_mode_cycle_write: matches!(self, Self::A3035 | Self::A3040),
+            limit_high_volume_write: matches!(self, Self::A3035 | Self::A3040),
+            dual_connections_write: matches!(self, Self::A3035 | Self::A3040),
+            dual_connections_peer_read: matches!(self, Self::A3035 | Self::A3040),
+            dual_connections_peer_forget: matches!(self, Self::A3035 | Self::A3040),
+            ldac_write: matches!(self, Self::A3035 | Self::A3040),
+            auto_play_pause_write: matches!(self, Self::A3035),
+            battery_alert_write: matches!(self, Self::A3035),
+            low_battery_prompt_write: matches!(self, Self::A3040),
         }
     }
 
@@ -162,6 +242,8 @@ impl ModelDriver {
         match self {
             Self::A3028 => "A3028",
             Self::A3029 => "A3029",
+            Self::A3035 => "A3035",
+            Self::A3040 => "A3040",
             Self::A3062 => "A3062",
             Self::A3116 => "A3116",
             Self::A3909 => "A3909",
@@ -182,6 +264,8 @@ impl ModelDriver {
             Self::A3116 => ChecksumKind::None,
             Self::A3028
             | Self::A3029
+            | Self::A3035
+            | Self::A3040
             | Self::A3062
             | Self::A3909
             | Self::A3926
@@ -206,7 +290,9 @@ impl ModelDriver {
     /// Whether the model can select the given ambient sound mode.
     pub const fn supports_ambient_mode(self, mode: SoundMode) -> bool {
         match self {
-            Self::A3028 | Self::A3029 | Self::A3062 => !matches!(mode, SoundMode::AirplaneMode),
+            Self::A3028 | Self::A3029 | Self::A3035 | Self::A3040 | Self::A3062 => {
+                !matches!(mode, SoundMode::AirplaneMode)
+            }
             Self::A3930 => a3930::supports_ambient_mode(mode),
             Self::A3951 => a3951::supports_ambient_mode(mode),
             Self::A3116 | Self::A3909 | Self::A3926 | Self::A3949 | Self::A3954 => false,
@@ -222,6 +308,8 @@ impl ModelDriver {
     pub const fn equalizer_bands(self) -> usize {
         match self {
             Self::A3028 | Self::A3029 => a3028::EQUALIZER_BAND_COUNT,
+            Self::A3035 => a3035::EQUALIZER_BAND_COUNT,
+            Self::A3040 => a3040::EQUALIZER_BAND_COUNT,
             Self::A3116 => a3116::EQUALIZER_BAND_COUNT,
             Self::A3909 | Self::A3926 | Self::A3930 | Self::A3951 => {
                 separate_identity::EQUALIZER_BAND_COUNT
@@ -240,9 +328,14 @@ impl ModelDriver {
             Self::A3028 | Self::A3029 => a3028::A3028_EQUALIZER_COMMAND,
             Self::A3116 => A3116_EQUALIZER_BANDS_COMMAND,
             Self::A3909 => a3909::A3909_EQUALIZER_COMMAND,
-            Self::A3062 | Self::A3926 | Self::A3930 | Self::A3951 | Self::A3949 | Self::A3954 => {
-                EQUALIZER_COMMAND
-            }
+            Self::A3035
+            | Self::A3040
+            | Self::A3062
+            | Self::A3926
+            | Self::A3930
+            | Self::A3951
+            | Self::A3949
+            | Self::A3954 => EQUALIZER_COMMAND,
         }
     }
 
@@ -251,9 +344,13 @@ impl ModelDriver {
         match self {
             Self::A3116 => A3116_AUTO_POWER_OFF_COMMAND,
             Self::A3909 | Self::A3926 | Self::A3930 | Self::A3951 => AUTO_POWER_OFF_COMMAND,
-            Self::A3028 | Self::A3029 | Self::A3062 | Self::A3949 | Self::A3954 => {
-                AUTO_POWER_OFF_COMMAND
-            }
+            Self::A3028
+            | Self::A3029
+            | Self::A3035
+            | Self::A3040
+            | Self::A3062
+            | Self::A3949
+            | Self::A3954 => AUTO_POWER_OFF_COMMAND,
         }
     }
 
@@ -275,6 +372,8 @@ impl ModelDriver {
                 Self::A3116 => a3116::equalizer_is_writable(setting),
                 Self::A3028
                 | Self::A3029
+                | Self::A3035
+                | Self::A3040
                 | Self::A3062
                 | Self::A3926
                 | Self::A3930
@@ -348,9 +447,14 @@ impl ModelDriver {
             Self::A3909 => Some(&A3909_BUTTON_ACTIONS[..]),
             Self::A3926 | Self::A3951 => Some(&COMMON_BUTTON_ACTIONS[..]),
             Self::A3930 => Some(&COMMON_BUTTON_ACTIONS_WITHOUT_SOUND_MODES[..]),
-            Self::A3028 | Self::A3029 | Self::A3062 | Self::A3116 | Self::A3949 | Self::A3954 => {
-                None
-            }
+            Self::A3028
+            | Self::A3029
+            | Self::A3035
+            | Self::A3040
+            | Self::A3062
+            | Self::A3116
+            | Self::A3949
+            | Self::A3954 => None,
         }
     }
 
@@ -369,9 +473,14 @@ impl ModelDriver {
         match self {
             Self::A3909 => matches!(gesture, Gesture::Double | Gesture::Long),
             Self::A3926 | Self::A3930 | Self::A3951 => true,
-            Self::A3028 | Self::A3029 | Self::A3062 | Self::A3116 | Self::A3949 | Self::A3954 => {
-                false
-            }
+            Self::A3028
+            | Self::A3029
+            | Self::A3035
+            | Self::A3040
+            | Self::A3062
+            | Self::A3116
+            | Self::A3949
+            | Self::A3954 => false,
         }
     }
 
@@ -397,6 +506,8 @@ impl ModelDriver {
     pub fn decode_state(self, body: &[u8]) -> Result<DeviceState, ModelError> {
         match self {
             Self::A3028 | Self::A3029 => a3028::decode_state(self, body),
+            Self::A3035 => a3035::decode_state(body),
+            Self::A3040 => a3040::decode_state(body),
             Self::A3062 => a3062::decode_state(body),
             Self::A3116 => a3116::decode_state(self, body),
             Self::A3909 => a3909::decode_state(body),
@@ -408,18 +519,35 @@ impl ModelDriver {
         }
     }
 
+    /// Decodes one `0B 01` peer-list page for a model that reports the list.
+    ///
+    /// The page container is shared by the models that register the legacy
+    /// dual-connections module; a model without that module rejects the body.
+    pub fn decode_dual_connections_page(
+        self,
+        body: &[u8],
+    ) -> Result<DualConnectionsPage, ModelError> {
+        if self.capabilities().dual_connections_peer_read {
+            decode_dual_connections_page(body)
+        } else {
+            Err(ModelError::InvalidDualConnectionsPage)
+        }
+    }
+
     /// Decodes a state response only when it has this pilot's measured layout.
     ///
     /// The general decoder accepts trailing data for diagnostics and future
     /// layouts; a write is admitted only from the confirmed state formats. An
     /// A3954 state also needs the measured serial evidence used for redaction,
-    /// and the A3028 family and A3116 need the serial that selects their code.
-    /// The separate-identity family has no serial in its state: its model comes
-    /// from the `01 05` identity response, and the confirmed layout only has to
-    /// match that model's measured body lengths.
+    /// and the A3028 family, the A3116 and the A3035/A3040 need the serial that
+    /// selects their public code. The separate-identity family has no serial in
+    /// its state: its model comes from the `01 05` identity response, and the
+    /// confirmed layout only has to match that model's measured body lengths.
     pub fn decode_confirmed_state(self, body: &[u8]) -> Option<DeviceState> {
         let layout_matches = match self {
             Self::A3028 | Self::A3029 => a3028::has_confirmed_layout(body),
+            Self::A3035 => a3035::has_confirmed_layout(body),
+            Self::A3040 => a3040::has_confirmed_layout(body),
             Self::A3062 => body.len() == a3062::STATE_LENGTH,
             Self::A3116 => a3116::has_confirmed_layout(body),
             Self::A3909 => a3909::has_confirmed_layout(body),
@@ -433,6 +561,8 @@ impl ModelDriver {
             Self::A3028 | Self::A3029 => {
                 a3028::state_serial(body).is_ok_and(|serial| serial.identifies(self))
             }
+            Self::A3035 => a3035::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
+            Self::A3040 => a3040::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3116 => a3116::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3954 => a3954_state_serial_is_recognized(body),
             Self::A3062 | Self::A3909 | Self::A3926 | Self::A3930 | Self::A3949 | Self::A3951 => {
@@ -454,6 +584,8 @@ impl ModelDriver {
             Self::A3116 => a3116::post_state_reads(state),
             Self::A3028
             | Self::A3029
+            | Self::A3035
+            | Self::A3040
             | Self::A3062
             | Self::A3909
             | Self::A3926
@@ -475,6 +607,8 @@ impl ModelDriver {
             Self::A3116 => a3116::apply_state_read(state, command, body),
             Self::A3028
             | Self::A3029
+            | Self::A3035
+            | Self::A3040
             | Self::A3062
             | Self::A3909
             | Self::A3926
@@ -519,6 +653,7 @@ impl ModelDriver {
             voice_prompt: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
             firmware_right: FirmwareVersion::parse(&body[11..16])?,
+            settings: SettingsSnapshot::default(),
         })
     }
 
@@ -535,6 +670,14 @@ impl ModelDriver {
     ) -> Result<EqualizerWrite, ModelError> {
         match self {
             Self::A3028 | Self::A3029 => a3028::equalizer_write(setting, state),
+            Self::A3035 => Ok(EqualizerWrite::new(
+                EQUALIZER_COMMAND,
+                a3035::equalizer_write_body(setting, state)?,
+            )),
+            Self::A3040 => Ok(EqualizerWrite::new(
+                EQUALIZER_COMMAND,
+                a3040::equalizer_write_body(setting, state)?,
+            )),
             Self::A3062 => a3062::equalizer_write(setting, state),
             Self::A3909 => a3909::equalizer_write(setting),
             Self::A3926 => a3926::equalizer_write(setting, state),
@@ -542,6 +685,19 @@ impl ModelDriver {
             Self::A3951 => a3951::equalizer_write(setting, state),
             Self::A3116 | Self::A3949 | Self::A3954 => Err(ModelError::InvalidEqualizerWrite),
         }
+    }
+
+    /// Builds the model's measured equalizer wire body.
+    ///
+    /// This is the body-only view of [`Self::equalizer_write`] used by the
+    /// model-level tests of the A3035/A3040 family.
+    pub fn equalizer_write_body(
+        self,
+        setting: EqualizerSetting,
+        state: &[u8],
+    ) -> Result<Vec<u8>, ModelError> {
+        self.equalizer_write(setting, state)
+            .map(|write| write.into_parts().1)
     }
 }
 
@@ -560,19 +716,40 @@ pub struct Capabilities {
     pub auto_power_off_write: bool,
     /// The session can confirm writes of the reported volume.
     pub volume_write: bool,
-    /// The session can confirm writes of the targeted voice prompt flag.
+    /// The session can confirm writes of the voice prompt flag.
     pub voice_prompt_write: bool,
     /// The session can accept the power off action.
     pub power_off: bool,
-    /// The session can confirm a per-button action write.
+    /// The session can confirm a per-button action write or the double-press
+    /// action of the single-byte models.
     pub button_configuration_write: bool,
     /// The session can request the reset-buttons action.
     pub button_reset: bool,
+    /// The session can confirm writes of the ambient sound mode cycle flags.
+    pub ambient_sound_mode_cycle_write: bool,
+    /// The session can confirm writes of the high-volume limiter.
+    pub limit_high_volume_write: bool,
+    /// The session can confirm writes of the dual-connections flag.
+    pub dual_connections_write: bool,
+    /// The session can read the masked dual-connections peer list.
+    pub dual_connections_peer_read: bool,
+    /// The session can forget a peer and confirm it from a fresh list read.
+    pub dual_connections_peer_forget: bool,
+    /// The session can confirm writes of the LDAC flag.
+    pub ldac_write: bool,
+    /// The session can confirm writes of the auto play/pause flag.
+    pub auto_play_pause_write: bool,
+    /// The session can confirm writes of the battery notice flag.
+    pub battery_alert_write: bool,
+    /// The session can confirm writes of the low battery prompt flag.
+    pub low_battery_prompt_write: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SoundModeControls {
     A3028([u8; 3]),
+    A3035([u8; 4]),
+    A3040([u8; 5]),
     A3062([u8; 5]),
     SeparateIdentity([u8; 4]),
     A3954(A3954SoundModeControls),
@@ -660,6 +837,8 @@ pub struct DeviceState {
     pub firmware_left: Option<FirmwareVersion>,
     /// Right earbud firmware, if reported.
     pub firmware_right: Option<FirmwareVersion>,
+    /// Additional settings the model's state reports.
+    pub settings: SettingsSnapshot,
 }
 
 impl DeviceState {
@@ -726,10 +905,17 @@ impl DeviceState {
 
     /// Builds an ambient-mode write from the latest measured controls.
     ///
-    /// The A3062 write carries its sound-mode strength and wind controls; the
+    /// The A3035/A3040 writes carry their packed sound-mode controls; the A3062
+    /// write carries its sound-mode strength and wind controls; the
     /// separate-identity family writes the four state sound-mode fields.
     pub fn ambient_sound_mode_write(self, mode: SoundMode) -> Result<Vec<u8>, ModelError> {
         match self.sound_mode_controls {
+            Some(SoundModeControls::A3035(controls)) => {
+                a3035::sound_mode_write(mode, controls).map(|body| body.to_vec())
+            }
+            Some(SoundModeControls::A3040(controls)) => {
+                a3040::sound_mode_write(mode, controls).map(|body| body.to_vec())
+            }
             Some(SoundModeControls::A3062(controls)) => {
                 a3062::ambient_sound_mode_write(mode, controls).map(|body| body.to_vec())
             }
@@ -1095,17 +1281,15 @@ impl EqualizerSetting {
 
     /// Encodes one band gain in the measured wire scale.
     pub(crate) fn band_byte(gain: i16) -> u8 {
-        (gain - EQUALIZER_MIN_GAIN) as u8
+        band_byte(gain)
     }
 
     /// Decodes one band gain from the measured wire scale.
     pub(crate) fn band_gain(byte: u8) -> i16 {
-        i16::from(byte) + EQUALIZER_MIN_GAIN
+        band_gain(byte)
     }
 }
 
-/// Auto power off value reported by the optional extra fields of the A3028
-/// family or by the A3116 duration byte.
 /// One earbud side whose button is configured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
@@ -1321,6 +1505,301 @@ impl ButtonExpectation {
     }
 }
 
+/// Encodes one band gain in the measured wire scale.
+pub(crate) fn band_byte(gain: i16) -> u8 {
+    (gain - EQUALIZER_MIN_GAIN) as u8
+}
+
+/// Decodes one band gain from the measured wire scale.
+pub(crate) fn band_gain(byte: u8) -> i16 {
+    i16::from(byte) + EQUALIZER_MIN_GAIN
+}
+
+/// Applies the A3035/A3040 dynamic range compression to a requested curve.
+///
+/// The legacy write sends the same curve through the compression before the
+/// device applies it; the last two hidden bands keep the family defaults.
+pub(crate) fn apply_drc(gains: [i16; EQUALIZER_BANDS]) -> [i16; EQUALIZER_BANDS] {
+    const SMALLER_COEFFICIENT: f64 = 0.85;
+    const LARGER_COEFFICIENT: f64 = 0.95;
+    const BAND_COEFFICIENTS: [[f64; 8]; 8] = [
+        [
+            1.26,
+            -0.71 * SMALLER_COEFFICIENT,
+            0.177,
+            -0.0494,
+            0.0345,
+            -0.0197,
+            0.0075,
+            -0.00217,
+        ],
+        [
+            -0.71 * SMALLER_COEFFICIENT,
+            1.73 * LARGER_COEFFICIENT,
+            0.0,
+            0.204,
+            -0.068,
+            0.045,
+            -0.0235,
+            0.0075,
+        ],
+        [
+            0.177,
+            -0.81 * SMALLER_COEFFICIENT,
+            1.73 * LARGER_COEFFICIENT,
+            -0.81 * SMALLER_COEFFICIENT,
+            0.208,
+            -0.07,
+            0.045,
+            -0.0197,
+        ],
+        [
+            -0.0494,
+            0.204,
+            0.0,
+            1.73 * LARGER_COEFFICIENT,
+            -0.82 * SMALLER_COEFFICIENT,
+            0.208,
+            -0.068,
+            0.0345,
+        ],
+        [
+            0.0345,
+            -0.068,
+            0.208,
+            -0.82 * SMALLER_COEFFICIENT,
+            1.73 * LARGER_COEFFICIENT,
+            0.0,
+            0.204,
+            -0.0494,
+        ],
+        [
+            -0.0197,
+            0.045,
+            -0.07,
+            0.208,
+            -0.81 * SMALLER_COEFFICIENT,
+            1.73 * LARGER_COEFFICIENT,
+            -0.81 * SMALLER_COEFFICIENT,
+            0.177,
+        ],
+        [
+            0.0075,
+            -0.0235,
+            0.045,
+            -0.068,
+            0.204,
+            0.0,
+            1.83 * LARGER_COEFFICIENT,
+            -0.71 * SMALLER_COEFFICIENT,
+        ],
+        [
+            -0.00217,
+            0.0075,
+            -0.0197,
+            0.0345,
+            -0.0494,
+            0.177,
+            -0.71 * SMALLER_COEFFICIENT,
+            1.5,
+        ],
+    ];
+
+    // The legacy curve keeps one fractional digit, so its integers are tenths
+    // of a decibel and the matrix expects decibels.
+    let adjustments = gains.map(|gain| f64::from(gain) / 10.0);
+    let lows_subtraction = adjustments[2] * 0.81 * SMALLER_COEFFICIENT;
+    let highs_subtraction = adjustments[5] * 0.81 * SMALLER_COEFFICIENT;
+    let compressed: [f64; 8] = std::array::from_fn(|coefficient_index| {
+        let coefficients = BAND_COEFFICIENTS[coefficient_index];
+        let value = adjustments
+            .iter()
+            .take(8)
+            .enumerate()
+            .fold(0.0, |sum, (index, adjustment)| {
+                if (coefficient_index == 1 || coefficient_index == 3) && index == 2 {
+                    sum - lows_subtraction
+                } else if (coefficient_index == 4 || coefficient_index == 6) && index == 5 {
+                    sum - highs_subtraction
+                } else {
+                    sum + adjustment * coefficients[index]
+                }
+            });
+        value / 10.0
+    });
+    let mut result = [0_i16; EQUALIZER_BANDS];
+    for (index, band) in compressed.iter().enumerate() {
+        let tenths = (band * 10.0).round() as i16;
+        result[index] = tenths.clamp(EQUALIZER_MIN_GAIN, EQUALIZER_MAX_GAIN);
+    }
+    // The compression only affects the first eight bands; the two hidden bands
+    // keep their family defaults.
+    result[EQUALIZER_BANDS - 2] = 0;
+    result[EQUALIZER_BANDS - 1] = -120;
+    result
+}
+
+/// The double-press action a model exposes in its button configuration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonAction {
+    /// BassUp, the only action the family's state parser recognizes.
+    BassUp,
+}
+
+impl ButtonAction {
+    /// The wire value of an explicitly disabled action.
+    pub const DISABLED: u8 = 0x0f;
+
+    /// The action's wire value.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::BassUp => 7,
+        }
+    }
+
+    /// Reads a known action from its wire value; the disabled marker is not an
+    /// action, and an unrecognized byte is not reported as a confirmed value.
+    pub fn decode(byte: u8) -> Option<Self> {
+        match byte {
+            7 => Some(Self::BassUp),
+            _ => None,
+        }
+    }
+}
+
+/// The double-press button configuration reported by a model's measured state.
+///
+/// The explicit disabled marker and a recognized action are distinct values, so
+/// only the marker confirms a disable request. An unknown byte is reported as
+/// `None`, like a model that does not report the field at all; a write is
+/// admitted only from a recognized configuration.
+///
+/// This is the single-byte double-press action of the A3035/A3040 family; it is
+/// kept distinct from [`ButtonConfiguration`], the multi-entry per-button state
+/// of the separate-identity family.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DoublePressConfiguration {
+    /// The action is explicitly disabled with the model's absent marker.
+    Disabled,
+    /// A recognized press action.
+    Action(ButtonAction),
+}
+
+impl DoublePressConfiguration {
+    /// Reads a configuration from the model's single configuration byte.
+    pub fn decode(byte: u8) -> Option<Self> {
+        if byte == ButtonAction::DISABLED {
+            Some(Self::Disabled)
+        } else {
+            ButtonAction::decode(byte).map(Self::Action)
+        }
+    }
+}
+
+/// Which modes the device's ambient-mode cycle includes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AmbientSoundModeCycle {
+    /// Whether the cycle includes noise canceling.
+    pub noise_canceling: bool,
+    /// Whether the cycle includes transparency.
+    pub transparency: bool,
+    /// Whether the cycle includes normal sound.
+    pub normal: bool,
+}
+
+impl AmbientSoundModeCycle {
+    /// Reads the model's flag byte.
+    pub const fn decode(byte: u8) -> Self {
+        Self {
+            noise_canceling: byte & 1 != 0,
+            transparency: byte & 2 != 0,
+            normal: byte & 4 != 0,
+        }
+    }
+
+    /// Encodes the model's flag byte.
+    pub const fn encode(self) -> u8 {
+        (self.noise_canceling as u8) | ((self.transparency as u8) << 1) | ((self.normal as u8) << 2)
+    }
+}
+
+/// How often the high-volume limiter refreshes its level reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VolumeLimitRefreshRate {
+    /// Every reading.
+    RealTime,
+    /// Every ten seconds.
+    TenSeconds,
+    /// Every minute.
+    OneMinute,
+}
+
+impl VolumeLimitRefreshRate {
+    /// Reads the model's wire value.
+    ///
+    /// Only the documented `0`, `1` and `2` values decode. Any other byte is
+    /// not a rate, so it reports no confirmed value instead of falling back to
+    /// `RealTime`: such a byte can neither prove a write nor admit one.
+    pub const fn decode(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::RealTime),
+            1 => Some(Self::TenSeconds),
+            2 => Some(Self::OneMinute),
+            _ => None,
+        }
+    }
+
+    /// Encodes the model's wire value.
+    pub const fn encode(self) -> u8 {
+        match self {
+            Self::RealTime => 0,
+            Self::TenSeconds => 1,
+            Self::OneMinute => 2,
+        }
+    }
+}
+
+/// The high-volume limiter setting reported by the state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LimitHighVolume {
+    /// Whether the limiter is enabled.
+    pub enabled: bool,
+    /// The limit in decibels, on the model's five-decibel grid.
+    pub db_limit: u8,
+    /// How often the level reading refreshes.
+    pub refresh_rate: VolumeLimitRefreshRate,
+}
+
+/// Additional settings decoded from a model's measured state.
+///
+/// A field is `None` when the model's state does not report that setting or
+/// reports a value outside the documented set, so a write is admitted only for
+/// values the device can confirm. A boolean flag therefore never decodes an
+/// unknown byte as a disable.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SettingsSnapshot {
+    /// The double-press button configuration, when the state reports a recognized value.
+    pub button_double_press: Option<DoublePressConfiguration>,
+    /// The ambient sound mode cycle flags, when the state reports them.
+    pub ambient_sound_mode_cycle: Option<AmbientSoundModeCycle>,
+    /// The high-volume limiter, when the state reports it.
+    pub limit_high_volume: Option<LimitHighVolume>,
+    /// Whether two simultaneous connections are enabled.
+    pub dual_connections: Option<bool>,
+    /// Whether LDAC is enabled.
+    pub ldac: Option<bool>,
+    /// Whether auto play/pause is enabled.
+    pub auto_play_pause: Option<bool>,
+    /// Whether the battery notice prompt is enabled.
+    pub battery_alert: Option<bool>,
+    /// Whether the voice prompt is enabled.
+    pub voice_prompt: Option<bool>,
+    /// Whether the low battery prompt is enabled.
+    pub low_battery_prompt: Option<bool>,
+}
+
+/// Auto power off value reported by the optional extra fields of the A3028
+/// family or by the A3116 duration byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AutoPowerOff {
     /// Whether the device powers off after the selected idle duration.
@@ -1370,6 +1849,33 @@ impl AutoPowerOffWrite {
     pub const fn expected(&self) -> AutoPowerOff {
         self.expected
     }
+}
+
+/// Reads a documented on/off flag byte.
+///
+/// Only `0` and `1` are known values. Any other byte reports no confirmed flag,
+/// so it can neither confirm an enable nor a disable.
+pub(crate) fn decode_flag(byte: u8) -> Option<bool> {
+    match byte {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+/// Reads the two-byte auto power off fields shared by the supporting models.
+///
+/// The legacy registrations of the A3028 family and of the A3035/A3040 use the
+/// same half-hour duration table with [`AUTO_POWER_OFF_DURATION_COUNT`] entries.
+/// Only a recognized enabled flag and an index inside that table produce a
+/// confirmed value, so a disable never repeats an unchecked index.
+pub(crate) fn auto_power_off_fields(fields: &[u8]) -> Option<AutoPowerOff> {
+    let [enabled, duration]: [u8; 2] = fields.try_into().ok()?;
+    let enabled = decode_flag(enabled)?;
+    if duration >= AUTO_POWER_OFF_DURATION_COUNT {
+        return None;
+    }
+    Some(AutoPowerOff { enabled, duration })
 }
 
 /// A validated firmware version in the device's two-part decimal format.
@@ -1459,7 +1965,7 @@ pub enum ModelError {
     /// The device does not report a writable volume or the value is out of range.
     #[error("unsupported device volume write")]
     InvalidVolumeWrite,
-    /// The device does not report the targeted voice prompt flag.
+    /// The device does not report a writable voice prompt flag.
     #[error("unsupported device voice prompt write")]
     InvalidVoicePromptWrite,
     /// The model does not implement the power off action.
@@ -1468,6 +1974,39 @@ pub enum ModelError {
     /// The separately reported LDAC response does not carry a flag.
     #[error("invalid device LDAC state response")]
     InvalidLdacState,
+    /// The device does not report a writable button configuration.
+    #[error("unsupported device button configuration write")]
+    InvalidButtonConfigurationWrite,
+    /// The device does not report a writable ambient sound mode cycle.
+    #[error("unsupported device ambient sound mode cycle write")]
+    InvalidAmbientSoundModeCycleWrite,
+    /// The device does not report a writable high-volume limiter.
+    #[error("unsupported device high-volume limiter write")]
+    InvalidLimitHighVolumeWrite,
+    /// The device does not report a writable dual-connections flag.
+    #[error("unsupported device dual connections write")]
+    InvalidDualConnectionsWrite,
+    /// A peer-list page does not follow the measured container layout.
+    #[error("invalid device dual connections peer page")]
+    InvalidDualConnectionsPage,
+    /// The device cannot address the requested peer position.
+    #[error("invalid device dual connections peer")]
+    InvalidDualConnectionsPeer,
+    /// The operation has no measured acknowledgement or list read-back.
+    #[error("unconfirmed device dual connections peer action")]
+    UnconfirmedDualConnectionsPeer,
+    /// The device does not report a writable LDAC flag.
+    #[error("unsupported device LDAC write")]
+    InvalidLdacWrite,
+    /// The device does not report a writable auto play/pause flag.
+    #[error("unsupported device auto play/pause write")]
+    InvalidAutoPlayPauseWrite,
+    /// The device does not report a writable battery notice flag.
+    #[error("unsupported device battery notice write")]
+    InvalidBatteryAlertWrite,
+    /// The device does not report a writable low battery prompt flag.
+    #[error("unsupported device low battery prompt write")]
+    InvalidLowBatteryPromptWrite,
     /// A firmware string does not follow the reported version format.
     #[error("invalid device firmware version")]
     InvalidFirmware,

@@ -1,8 +1,12 @@
 use openscl4_models::{
-    A3116_VOICE_PROMPT_READ_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff,
-    AutoPowerOffSetting, BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, Button,
-    ButtonExpectation, Capabilities, EqualizerSetting, GAMING_MODE_COMMAND, Gesture, ModelError,
-    SOUND_MODE_COMMAND,
+    A3116_VOICE_PROMPT_READ_COMMAND, AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT,
+    AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, BATTERY_PROMPT_COMMAND,
+    BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, Button, ButtonAction, ButtonExpectation,
+    Capabilities, DUAL_CONNECTIONS_COMMAND, DoublePressConfiguration, EqualizerSetting,
+    GAMING_MODE_COMMAND, Gesture, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
+    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
+    ModelError, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, VOICE_PROMPT_COMMAND,
+    VolumeLimitRefreshRate,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -94,12 +98,62 @@ pub enum SessionCommand {
     ResetButtons,
     /// Set the auto power off value on a device that reports its extra fields.
     SetAutoPowerOff(AutoPowerOffSetting),
+    /// Set the double-press button action of a model that reports the single
+    /// configuration byte.
+    SetButtonDoublePress(Option<ButtonAction>),
+    /// Set which modes the ambient-mode cycle includes.
+    SetAmbientSoundModeCycle(AmbientSoundModeCycle),
+    /// Enable or disable the high-volume limiter and set its limit.
+    SetLimitHighVolume {
+        /// Whether the limiter is enabled.
+        enabled: bool,
+        /// The limit in decibels.
+        db_limit: u8,
+    },
+    /// Set how often the high-volume limiter refreshes its level reading.
+    SetLimitHighVolumeRefreshRate(VolumeLimitRefreshRate),
+    /// Enable or disable simultaneous connections to two devices.
+    SetDualConnections(bool),
+    /// Forget the remembered peer at a zero-based position of the confirmed list.
+    ForgetPeer {
+        /// Zero-based position in the confirmed dual-connections peer list.
+        slot: u8,
+    },
+    /// Connect the listed peer at a zero-based position of the confirmed list.
+    ///
+    /// The legacy driver sends this command without waiting for a response and
+    /// no measured acknowledgement contract exists for the family, so the
+    /// session rejects it instead of reporting an unconfirmed result.
+    ConnectPeer {
+        /// Zero-based position in the confirmed dual-connections peer list.
+        slot: u8,
+    },
+    /// Disconnect the listed peer at a zero-based position of the confirmed list.
+    ///
+    /// The legacy driver sends this command without waiting for a response and
+    /// no measured acknowledgement contract exists for the family, so the
+    /// session rejects it instead of reporting an unconfirmed result.
+    DisconnectPeer {
+        /// Zero-based position in the confirmed dual-connections peer list.
+        slot: u8,
+    },
+    /// Enable or disable LDAC.
+    SetLdac(bool),
+    /// Enable or disable auto play/pause.
+    SetAutoPlayPause(bool),
+    /// Enable or disable the battery notice prompt.
+    SetBatteryAlert(bool),
     /// Set the reported volume on a model that carries it in its state.
     SetVolume(u8),
-    /// Enable or disable voice prompts on a model with the targeted flag.
+    /// Enable or disable the voice prompt flag.
+    ///
+    /// The A3116 flag is read by its own targeted request; the A3035/A3040 flag
+    /// is part of the state response.
     SetVoicePrompt(bool),
     /// Power the device off. There is no readable state to confirm the result.
     PowerOff,
+    /// Enable or disable the low battery prompt.
+    SetLowBatteryPrompt(bool),
     /// Apply the enabled fields of one quick preset, one write at a time.
     ApplyQuickPreset(QuickPresetValues),
 }
@@ -143,10 +197,48 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidVolumeWrite)
             }
+            Self::SetButtonDoublePress(_) if !capabilities.button_configuration_write => {
+                Err(ModelError::InvalidButtonConfigurationWrite)
+            }
+            Self::SetAmbientSoundModeCycle(_) if !capabilities.ambient_sound_mode_cycle_write => {
+                Err(ModelError::InvalidAmbientSoundModeCycleWrite)
+            }
+            Self::SetLimitHighVolume { .. } | Self::SetLimitHighVolumeRefreshRate(_)
+                if !capabilities.limit_high_volume_write =>
+            {
+                Err(ModelError::InvalidLimitHighVolumeWrite)
+            }
+            Self::SetDualConnections(_) if !capabilities.dual_connections_write => {
+                Err(ModelError::InvalidDualConnectionsWrite)
+            }
+            Self::ForgetPeer { .. } if !capabilities.dual_connections_peer_forget => {
+                Err(ModelError::InvalidDualConnectionsPeer)
+            }
+            Self::ConnectPeer { .. } | Self::DisconnectPeer { .. }
+                if !capabilities.dual_connections_peer_forget =>
+            {
+                Err(ModelError::InvalidDualConnectionsPeer)
+            }
+            // The legacy driver sends these two actions without a response and
+            // no measured acknowledgement contract exists, so the session has
+            // no way to distinguish an applied action from a lost one.
+            Self::ConnectPeer { .. } | Self::DisconnectPeer { .. } => {
+                Err(ModelError::UnconfirmedDualConnectionsPeer)
+            }
+            Self::SetLdac(_) if !capabilities.ldac_write => Err(ModelError::InvalidLdacWrite),
+            Self::SetAutoPlayPause(_) if !capabilities.auto_play_pause_write => {
+                Err(ModelError::InvalidAutoPlayPauseWrite)
+            }
+            Self::SetBatteryAlert(_) if !capabilities.battery_alert_write => {
+                Err(ModelError::InvalidBatteryAlertWrite)
+            }
             Self::SetVoicePrompt(_) if !capabilities.voice_prompt_write => {
                 Err(ModelError::InvalidVoicePromptWrite)
             }
             Self::PowerOff if !capabilities.power_off => Err(ModelError::InvalidPowerOffAction),
+            Self::SetLowBatteryPrompt(_) if !capabilities.low_battery_prompt_write => {
+                Err(ModelError::InvalidLowBatteryPromptWrite)
+            }
             Self::ApplyQuickPreset(preset) if preset.mode_unsupported(capabilities) => {
                 Err(ModelError::InvalidSoundModeWrite)
             }
@@ -164,8 +256,18 @@ impl SessionCommand {
             | Self::SetButtonAction { .. }
             | Self::ResetButtons
             | Self::SetAutoPowerOff(_)
+            | Self::SetButtonDoublePress(_)
+            | Self::SetAmbientSoundModeCycle(_)
+            | Self::SetLimitHighVolume { .. }
+            | Self::SetLimitHighVolumeRefreshRate(_)
+            | Self::SetDualConnections(_)
+            | Self::ForgetPeer { .. }
+            | Self::SetLdac(_)
+            | Self::SetAutoPlayPause(_)
+            | Self::SetBatteryAlert(_)
             | Self::SetVolume(_)
             | Self::SetVoicePrompt(_)
+            | Self::SetLowBatteryPrompt(_)
             | Self::ApplyQuickPreset(_) => Ok(()),
         }
     }
@@ -220,6 +322,20 @@ pub struct ResolvedWrite {
     pub expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
     /// The action half a read-back must report for a button write.
     pub expected_button: Option<ButtonExpectation>,
+    /// The value a read-back must report for a high-volume limiter write.
+    pub expected_limit_high_volume: Option<LimitHighVolume>,
+}
+
+/// The confirmation path of a write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Confirmation {
+    /// The device acknowledges the write with an empty response, then a state
+    /// response is read back.
+    Acknowledged,
+    /// The write has no acknowledgement; a state response is read back directly.
+    StateRead,
+    /// The write has no acknowledgement; the dedicated request confirms the flag.
+    Targeted([u8; 2]),
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -236,8 +352,31 @@ pub enum WriteTarget {
     AutoPowerOff(AutoPowerOffSetting),
     /// A volume change.
     Volume(u8),
+    /// A double-press button action change.
+    ButtonConfiguration(Option<ButtonAction>),
+    /// An ambient sound mode cycle change.
+    AmbientSoundModeCycle(AmbientSoundModeCycle),
+    /// A high-volume limiter enable flag and limit change.
+    LimitHighVolume {
+        /// Whether the limiter is enabled.
+        enabled: bool,
+        /// The limit in decibels.
+        db_limit: u8,
+    },
+    /// A high-volume limiter refresh-rate change.
+    LimitHighVolumeRefreshRate(VolumeLimitRefreshRate),
+    /// A dual-connections flag change.
+    DualConnections(bool),
+    /// An LDAC flag change.
+    Ldac(bool),
+    /// An auto play/pause flag change.
+    AutoPlayPause(bool),
+    /// A battery notice flag change.
+    BatteryAlert(bool),
     /// A voice prompt flag change.
     VoicePrompt(bool),
+    /// A low battery prompt flag change.
+    LowBatteryPrompt(bool),
     /// The power off action.
     PowerOff,
     /// An equalizer curve change.
@@ -262,9 +401,12 @@ impl WriteTarget {
     }
 
     /// The command whose response confirms the write.
+    ///
+    /// The A3116 voice prompt flag is read by its own targeted request; every
+    /// other acknowledged write is confirmed by the bulk state response.
     pub(crate) fn read_back_command(self, model: ModelDriver) -> [u8; 2] {
         match self {
-            Self::VoicePrompt(_) => A3116_VOICE_PROMPT_READ_COMMAND,
+            Self::VoicePrompt(_) if model == ModelDriver::A3116 => A3116_VOICE_PROMPT_READ_COMMAND,
             Self::SoundMode(_)
             | Self::AmbientMode(_)
             | Self::GamingMode(_)
@@ -273,7 +415,17 @@ impl WriteTarget {
             | Self::PowerOff
             | Self::Equalizer(_)
             | Self::ButtonAction { .. }
-            | Self::ResetButtons => model.state_command(),
+            | Self::ResetButtons
+            | Self::ButtonConfiguration(_)
+            | Self::AmbientSoundModeCycle(_)
+            | Self::LimitHighVolume { .. }
+            | Self::LimitHighVolumeRefreshRate(_)
+            | Self::DualConnections(_)
+            | Self::Ldac(_)
+            | Self::AutoPlayPause(_)
+            | Self::BatteryAlert(_)
+            | Self::VoicePrompt(_)
+            | Self::LowBatteryPrompt(_) => model.state_command(),
         }
     }
 
@@ -285,10 +437,38 @@ impl WriteTarget {
         }
     }
 
+    /// How the device reports the write's result.
+    ///
+    /// The legacy driver writes the flag-only commands of the A3035/A3040
+    /// family without waiting for a response and confirms the LDAC flag with the
+    /// dedicated `01 7F` request. The A3116 voice prompt is acknowledged and
+    /// then read by its own targeted request.
+    pub(crate) fn confirmation(self, model: ModelDriver) -> Confirmation {
+        match self {
+            Self::Ldac(_) => Confirmation::Targeted(LDAC_STATE_COMMAND),
+            Self::VoicePrompt(_) if model == ModelDriver::A3116 => Confirmation::Acknowledged,
+            Self::AutoPlayPause(_)
+            | Self::BatteryAlert(_)
+            | Self::VoicePrompt(_)
+            | Self::LowBatteryPrompt(_) => Confirmation::StateRead,
+            _ => Confirmation::Acknowledged,
+        }
+    }
+
+    /// Whether the write's body is the enabled flag alone, sent without a state
+    /// echo; used for the targeted LDAC confirmation.
+    pub(crate) fn targeted_expected(self) -> Option<bool> {
+        match self {
+            Self::Ldac(enabled) => Some(enabled),
+            _ => None,
+        }
+    }
+
     /// Builds the write requests from a fresh state response and its raw bytes.
     ///
     /// The equalizer write echoes the state's hear-id fields, so it needs the
-    /// raw response next to the decoded one.
+    /// raw response next to the decoded one. The high-volume limiter resolves
+    /// the field it leaves unchanged from the same response.
     pub(crate) fn write_body(
         self,
         state: DeviceState,
@@ -299,6 +479,7 @@ impl WriteTarget {
             expected_auto_power_off: None,
             expected_equalizer: None,
             expected_button: None,
+            expected_limit_high_volume: None,
         };
         let request = |command: [u8; 2], body: Vec<u8>| vec![(command, body)];
         resolved.requests = match self {
@@ -330,9 +511,17 @@ impl WriteTarget {
                 let (command, body) = state.volume_write(volume)?;
                 request(command, body)
             }
-            Self::VoicePrompt(enabled) => {
+            Self::VoicePrompt(enabled) if state.model == ModelDriver::A3116 => {
                 let (command, body) = state.voice_prompt_write(enabled)?;
                 request(command, body)
+            }
+            Self::VoicePrompt(enabled) => {
+                // The single-family flag is part of the state response; an
+                // unrecognized byte leaves it unavailable and admits no write.
+                if state.settings.voice_prompt.is_none() {
+                    return Err(ModelError::InvalidVoicePromptWrite);
+                }
+                request(VOICE_PROMPT_COMMAND, vec![u8::from(enabled)])
             }
             Self::PowerOff => {
                 let (command, body) = state.power_off_request()?;
@@ -356,6 +545,86 @@ impl WriteTarget {
                 state.button_reset()?;
                 request(BUTTON_RESET_COMMAND, Vec::new())
             }
+            Self::ButtonConfiguration(action) => {
+                // An unknown or absent configuration cannot admit a write.
+                if state.settings.button_double_press.is_none() {
+                    return Err(ModelError::InvalidButtonConfigurationWrite);
+                }
+                request(
+                    BUTTON_CONFIGURATION_COMMAND,
+                    vec![
+                        0,
+                        0,
+                        action.map_or(ButtonAction::DISABLED, ButtonAction::wire),
+                    ],
+                )
+            }
+            Self::AmbientSoundModeCycle(cycle) => {
+                if state.settings.ambient_sound_mode_cycle.is_none() {
+                    return Err(ModelError::InvalidAmbientSoundModeCycleWrite);
+                }
+                request(SOUND_MODE_CYCLE_COMMAND, vec![cycle.encode()])
+            }
+            Self::LimitHighVolume { enabled, db_limit } => {
+                let current = state
+                    .settings
+                    .limit_high_volume
+                    .ok_or(ModelError::InvalidLimitHighVolumeWrite)?;
+                if !(75..=100).contains(&db_limit) || db_limit % 5 != 0 {
+                    return Err(ModelError::InvalidLimitHighVolumeWrite);
+                }
+                resolved.expected_limit_high_volume = Some(LimitHighVolume {
+                    enabled,
+                    db_limit,
+                    refresh_rate: current.refresh_rate,
+                });
+                request(LIMIT_HIGH_VOLUME_COMMAND, vec![u8::from(enabled), db_limit])
+            }
+            Self::LimitHighVolumeRefreshRate(refresh_rate) => {
+                let current = state
+                    .settings
+                    .limit_high_volume
+                    .ok_or(ModelError::InvalidLimitHighVolumeWrite)?;
+                resolved.expected_limit_high_volume = Some(LimitHighVolume {
+                    enabled: current.enabled,
+                    db_limit: current.db_limit,
+                    refresh_rate,
+                });
+                request(
+                    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND,
+                    vec![refresh_rate.encode()],
+                )
+            }
+            Self::DualConnections(enabled) => {
+                if state.settings.dual_connections.is_none() {
+                    return Err(ModelError::InvalidDualConnectionsWrite);
+                }
+                request(DUAL_CONNECTIONS_COMMAND, vec![u8::from(enabled)])
+            }
+            Self::Ldac(enabled) => {
+                if state.settings.ldac.is_none() {
+                    return Err(ModelError::InvalidLdacWrite);
+                }
+                request(LDAC_COMMAND, vec![u8::from(enabled)])
+            }
+            Self::AutoPlayPause(enabled) => {
+                if state.settings.auto_play_pause.is_none() {
+                    return Err(ModelError::InvalidAutoPlayPauseWrite);
+                }
+                request(AUTO_PLAY_PAUSE_COMMAND, vec![u8::from(enabled)])
+            }
+            Self::BatteryAlert(enabled) => {
+                if state.settings.battery_alert.is_none() {
+                    return Err(ModelError::InvalidBatteryAlertWrite);
+                }
+                request(BATTERY_PROMPT_COMMAND, vec![u8::from(enabled)])
+            }
+            Self::LowBatteryPrompt(enabled) => {
+                if state.settings.low_battery_prompt.is_none() {
+                    return Err(ModelError::InvalidLowBatteryPromptWrite);
+                }
+                request(LOW_BATTERY_PROMPT_COMMAND, vec![u8::from(enabled)])
+            }
         };
         Ok(resolved)
     }
@@ -367,6 +636,7 @@ impl WriteTarget {
         expected_auto_power_off: Option<AutoPowerOff>,
         expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
         expected_button: Option<ButtonExpectation>,
+        expected_limit_high_volume: Option<LimitHighVolume>,
     ) -> bool {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
@@ -375,7 +645,9 @@ impl WriteTarget {
             Self::AutoPowerOff(_) => expected_auto_power_off
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
             Self::Volume(volume) => state.volume == Some(volume),
-            Self::VoicePrompt(enabled) => state.voice_prompt == Some(enabled),
+            Self::VoicePrompt(enabled) => {
+                state.voice_prompt.or(state.settings.voice_prompt) == Some(enabled)
+            }
             Self::Equalizer(_) => {
                 expected_equalizer.is_some_and(|expected| state.equalizer_matches(expected))
             }
@@ -388,6 +660,21 @@ impl WriteTarget {
             // The reset has no readable setting and is accepted by the device
             // acknowledgement only; a state read never confirms it.
             Self::ResetButtons => false,
+            Self::ButtonConfiguration(action) => {
+                button_configuration_matches(action, state.settings.button_double_press)
+            }
+            Self::AmbientSoundModeCycle(cycle) => {
+                state.settings.ambient_sound_mode_cycle == Some(cycle)
+            }
+            Self::LimitHighVolume { .. } | Self::LimitHighVolumeRefreshRate(_) => {
+                expected_limit_high_volume
+                    .is_some_and(|expected| state.settings.limit_high_volume == Some(expected))
+            }
+            Self::DualConnections(enabled) => state.settings.dual_connections == Some(enabled),
+            Self::Ldac(enabled) => state.settings.ldac == Some(enabled),
+            Self::AutoPlayPause(enabled) => state.settings.auto_play_pause == Some(enabled),
+            Self::BatteryAlert(enabled) => state.settings.battery_alert == Some(enabled),
+            Self::LowBatteryPrompt(enabled) => state.settings.low_battery_prompt == Some(enabled),
         }
     }
 
@@ -397,10 +684,31 @@ impl WriteTarget {
     }
 }
 
+/// Whether a read-back confirms the requested double-press configuration.
+///
+/// A disable request is confirmed only by the explicit disabled marker. An
+/// unknown byte is reported as `None`, which never confirms a request.
+fn button_configuration_matches(
+    requested: Option<ButtonAction>,
+    observed: Option<DoublePressConfiguration>,
+) -> bool {
+    match (requested, observed) {
+        (None, Some(DoublePressConfiguration::Disabled)) => true,
+        (Some(requested), Some(DoublePressConfiguration::Action(observed))) => {
+            requested == observed
+        }
+        _ => false,
+    }
+}
+
 /// Outcome backed by a device response.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandOutcome {
     /// A read-back confirmed the requested value.
+    ///
+    /// A [`SessionCommand::ForgetPeer`] reports it once a fresh peer-list read
+    /// confirms the removal; the refreshed list is published separately through
+    /// [`crate::SessionHandle::dual_connections_peers`].
     Applied(DeviceState),
     /// The device acknowledged an action that has no readable confirmation.
     ///
@@ -438,6 +746,21 @@ pub enum DispatchError {
     /// A gain in the live-equalizer curve is outside the writable range.
     #[error("equalizer gain is outside the writable range")]
     InvalidEqualizer,
+    /// The legacy driver sends this peer action without a response, so the
+    /// session has no measured acknowledgement contract to confirm it.
+    #[error("peer action has no confirmation contract for this device")]
+    UnconfirmedPeerAction,
+    /// No complete peer list is confirmed for the current connection.
+    #[error("the confirmed peer list is unavailable")]
+    PeerListUnavailable,
+    /// The requested position is outside the confirmed peer list.
+    #[error("peer position {slot} is outside the confirmed list of {peers} peers")]
+    PeerSlotOutOfRange {
+        /// The requested zero-based position.
+        slot: usize,
+        /// Number of peers in the confirmed list.
+        peers: usize,
+    },
 }
 
 /// One quick-preset field whose read-back did not match the request.
@@ -532,9 +855,95 @@ pub enum CommandError {
         /// The flag reported by the device, if it reported one.
         observed: Option<bool>,
     },
+    /// The read-back did not match the requested high-volume limiter value.
+    #[error(
+        "high-volume limiter did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    LimitHighVolumeMismatch {
+        /// The value requested by the command.
+        requested: Option<LimitHighVolume>,
+        /// The value reported by the device, if it reported one.
+        observed: Option<LimitHighVolume>,
+    },
+    /// The read-back did not match the requested double-press button action.
+    #[error(
+        "button configuration did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    ButtonConfigurationMismatch {
+        /// The action requested by the command, or `None` for a disable.
+        requested: Option<ButtonAction>,
+        /// The configuration reported by the device, if it reported a known one.
+        observed: Option<DoublePressConfiguration>,
+    },
+    /// The read-back did not match the requested ambient sound mode cycle.
+    #[error(
+        "ambient sound mode cycle did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    AmbientSoundModeCycleMismatch {
+        /// The flags requested by the command.
+        requested: AmbientSoundModeCycle,
+        /// The flags reported by the device, if it reported them.
+        observed: Option<AmbientSoundModeCycle>,
+    },
+    /// The read-back did not match the requested dual-connections flag.
+    #[error(
+        "dual connections did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    DualConnectionsMismatch {
+        /// The flag requested by the command.
+        requested: bool,
+        /// The flag reported by the device, if it reported one.
+        observed: Option<bool>,
+    },
     /// The power off action was not acknowledged by the device.
     #[error("power off was not acknowledged by the device")]
     PowerOffUnconfirmed,
+    /// No complete peer list is confirmed for the current connection.
+    #[error("the confirmed peer list is unavailable")]
+    PeerListUnavailable,
+    /// The requested position is outside the confirmed peer list.
+    #[error("peer position {slot} is outside the confirmed list of {peers} peers")]
+    PeerSlotOutOfRange {
+        /// The requested zero-based position.
+        slot: usize,
+        /// Number of peers in the confirmed list.
+        peers: usize,
+    },
+    /// The peer list re-read after the forget command did not confirm the
+    /// expected removal.
+    #[error(
+        "the peer list re-read did not confirm forgetting position {slot} (expected {expected} peers, observed {observed})"
+    )]
+    PeerListMismatch {
+        /// The requested zero-based position.
+        slot: usize,
+        /// Number of peers the confirmed removal would leave.
+        expected: usize,
+        /// Number of peers the device reported in the re-read list.
+        observed: usize,
+    },
+    /// The read-back did not match the requested flag.
+    #[error(
+        "{flag} did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    FlagMismatch {
+        /// The stable flag name.
+        flag: &'static str,
+        /// The flag requested by the command.
+        requested: bool,
+        /// The flag reported by the device, if it reported one.
+        observed: Option<bool>,
+    },
+    /// The dedicated LDAC request did not report the requested flag.
+    #[error(
+        "LDAC did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    LdacMismatch {
+        /// The flag requested by the command.
+        requested: bool,
+        /// The last flag reported by the dedicated request.
+        observed: Option<bool>,
+    },
     /// The read-back did not match the requested mode or position.
     #[error(
         "sound mode did not match the device read-back (requested {requested:?}, observed {observed:?})"

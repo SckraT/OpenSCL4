@@ -5,9 +5,9 @@ use openscl4_session::{
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
-    VirtualA3028, VirtualA3029, VirtualA3062, VirtualA3116, VirtualA3909, VirtualA3926,
-    VirtualA3930, VirtualA3949, VirtualA3951, VirtualIncompatibleA3954, VirtualSoundcoreDevice,
-    VirtualUnknownIdentity,
+    VirtualA3028, VirtualA3029, VirtualA3035, VirtualA3040, VirtualA3062, VirtualA3116,
+    VirtualA3909, VirtualA3926, VirtualA3930, VirtualA3949, VirtualA3951, VirtualIncompatibleA3954,
+    VirtualSoundcoreDevice, VirtualUnknownIdentity,
 };
 use serde_json::{Value, json};
 
@@ -28,6 +28,8 @@ pub async fn handle(
             _ => match mock_model {
                 ModelDriver::A3028 => SessionRunner::start(VirtualA3028, target),
                 ModelDriver::A3029 => SessionRunner::start(VirtualA3029, target),
+                ModelDriver::A3035 => SessionRunner::start(VirtualA3035, target),
+                ModelDriver::A3040 => SessionRunner::start(VirtualA3040, target),
                 ModelDriver::A3062 => SessionRunner::start(VirtualA3062, target),
                 ModelDriver::A3116 => SessionRunner::start(VirtualA3116, target),
                 ModelDriver::A3909 => SessionRunner::start(VirtualA3909, target),
@@ -93,19 +95,32 @@ async fn read_pilot(handle: &SessionHandle, cycle_mode: bool) -> anyhow::Result<
     };
 
     if !cycle_mode {
-        return Ok(snapshot_json(initial));
+        return Ok(pilot_snapshot(handle, initial));
     }
 
     let (change, restore) = mode_cycle_commands(initial)?;
     let changed = apply_mode(handle, change).await?;
     let restored = apply_mode(handle, restore).await?;
 
-    let mut output = snapshot_json(restored);
+    let mut output = pilot_snapshot(handle, restored);
     output["modeCycle"] = json!({
         "changed": applied_json(changed),
         "restored": applied_json(restored),
     });
     Ok(output)
+}
+
+/// The device snapshot plus the masked peer list when the model publishes one.
+///
+/// Every peer entry keeps only its connection state, in device order; the
+/// published list carries no address or name.
+fn pilot_snapshot(handle: &SessionHandle, device: DeviceState) -> Value {
+    let mut snapshot = snapshot_json(device);
+    if let Some(peers) = handle.dual_connections_peers() {
+        snapshot["dualConnectionsPeers"] =
+            json!(peers.iter().map(|peer| peer.connected).collect::<Vec<_>>());
+    }
+    snapshot
 }
 
 fn mode_cycle_commands(initial: DeviceState) -> anyhow::Result<(SessionCommand, SessionCommand)> {
@@ -198,7 +213,12 @@ fn unidentified_json(state: UnidentifiedState) -> Value {
 
 fn snapshot_json(device: DeviceState) -> Value {
     let (firmware, battery) = match device.model {
-        ModelDriver::A3028 | ModelDriver::A3029 | ModelDriver::A3062 | ModelDriver::A3116 => {
+        ModelDriver::A3028
+        | ModelDriver::A3029
+        | ModelDriver::A3035
+        | ModelDriver::A3040
+        | ModelDriver::A3062
+        | ModelDriver::A3116 => {
             let mut battery = json!({"devicePercent": device.battery.device});
             if let Some(charging) = device.battery_charging {
                 battery["charging"] = json!(charging);
