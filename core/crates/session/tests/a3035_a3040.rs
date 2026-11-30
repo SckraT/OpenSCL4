@@ -1940,6 +1940,150 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_queued_forget_never_removes_the_peer_that_shifted_into_its_position() {
+        // The lists shift between queued commands: forgetting A moves B out of
+        // position one, so a command that pinned B at submission must not
+        // forget the C that now occupies that position.
+        let a = [0x02, 0x00, 0x00, 0x00, 0x00, 0x01];
+        let b = [0x02, 0x00, 0x00, 0x00, 0x00, 0x02];
+        let c = [0x02, 0x00, 0x00, 0x00, 0x00, 0x03];
+        let connected = |address: [u8; 6]| (address, true);
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_page(&[connected(a), connected(b), connected(c)])),
+            ),
+            (
+                request(FORGET_COMMAND, &a),
+                Some(inbound(FORGET_COMMAND, &[])),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_page(&[connected(b), connected(c)])),
+            ),
+        ])));
+        ready(&handle).await;
+
+        let first = handle
+            .dispatch(SessionCommand::ForgetPeer { slot: 0 })
+            .expect("queue the first forget");
+        let second = handle
+            .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+            .expect("queue the second forget");
+
+        assert!(matches!(wait(first).await, Ok(CommandOutcome::Applied(_))));
+        assert_eq!(
+            wait(second).await,
+            Err(CommandError::PeerListChanged),
+            "the peer pinned at submission no longer occupies the position"
+        );
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(
+                [
+                    DualConnectionsPeer { connected: true },
+                    DualConnectionsPeer { connected: true },
+                ]
+                .as_slice()
+            ),
+            "the list keeps B and C; the shifted peer is never forgotten"
+        );
+        assert_eq!(
+            frames
+                .lock()
+                .expect("request trace")
+                .iter()
+                .filter(|frame| frame.get(5..7) == Some(FORGET_COMMAND.as_slice()))
+                .count(),
+            1,
+            "the rejected command sends no forget frame"
+        );
+        handle.close().await.expect("close replay link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_is_confirmed_when_the_remaining_peers_reconnect_and_reorder() {
+        // A neighbour can reconnect and move between the forget command and the
+        // control read. Neither its connection flag nor its position is part of
+        // the removal contract, so the fresh list still confirms the forget.
+        let a = [0x02, 0x00, 0x00, 0x00, 0x00, 0x01];
+        let b = [0x02, 0x00, 0x00, 0x00, 0x00, 0x02];
+        let c = [0x02, 0x00, 0x00, 0x00, 0x00, 0x03];
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_page(&[(a, true), (b, false), (c, true)])),
+            ),
+            (
+                request(FORGET_COMMAND, &a),
+                Some(inbound(FORGET_COMMAND, &[])),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_page(&[(c, false), (b, true)])),
+            ),
+        ])));
+        ready(&handle).await;
+
+        let applied = dispatch(&handle, SessionCommand::ForgetPeer { slot: 0 }).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(
+                [
+                    DualConnectionsPeer { connected: false },
+                    DualConnectionsPeer { connected: true },
+                ]
+                .as_slice()
+            ),
+            "the fresh list is published in its own order and flags"
+        );
+        assert_sent(&frames, FORGET_COMMAND, &a);
+        handle.close().await.expect("close replay link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn closing_after_the_forget_reached_the_device_reports_it_unconfirmed() {
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            // The device never answers the sent forget command.
+            (request(FORGET_COMMAND, &PEER_ADDRESSES[1]), None),
+        ])));
+        ready(&handle).await;
+        let pending = handle
+            .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+            .expect("queue the forget");
+        wait_for_sent(&frames, FORGET_COMMAND).await;
+
+        handle.close().await.expect("close the link");
+        assert_eq!(
+            wait(pending).await,
+            Err(CommandError::Unconfirmed(
+                openscl4_session::SessionError::Closed
+            )),
+            "a forget that already reached the device is not a clean close"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn the_virtual_a3040_forgets_the_fixture_peer_and_publishes_the_fixed_list() {
         let (handle, frames) = start(VirtualA3040);
         ready(&handle).await;
@@ -2092,6 +2236,16 @@ mod tests {
         Bytes::from(bodies)
     }
 
+    /// One synthetic single-page peer list in the fixed record container.
+    fn peer_page(entries: &[([u8; 6], bool)]) -> Bytes {
+        let mut body = vec![1, 1];
+        for (address, connected) in entries {
+            body.extend_from_slice(&[8, u8::from(*connected)]);
+            body.extend_from_slice(address);
+        }
+        inbound(PEERS_COMMAND, &body)
+    }
+
     fn request(command: [u8; 2], body: &[u8]) -> Bytes {
         encode_frame(Direction::Outbound, command, body).expect("outbound frame")
     }
@@ -2130,17 +2284,21 @@ mod tests {
     }
 
     async fn dispatch(handle: &SessionHandle, command: SessionCommand) -> DeviceState {
-        match wait(handle.dispatch(command).expect("queue command"))
-            .await
-            .expect("confirm command")
-        {
-            CommandOutcome::Applied(state) | CommandOutcome::Accepted(state) => state,
-        }
+        applied(
+            wait(handle.dispatch(command).expect("queue command"))
+                .await
+                .expect("confirm command"),
+        )
     }
 
+    /// A confirmed write to a readable setting reports `Applied`; `Accepted` is
+    /// reserved for actions that only a device acknowledgement confirms. Keeping
+    /// the helper strict means a read-back test cannot silently pass on an
+    /// acknowledgement-only result.
     fn applied(outcome: CommandOutcome) -> DeviceState {
         match outcome {
-            CommandOutcome::Applied(state) | CommandOutcome::Accepted(state) => state,
+            CommandOutcome::Applied(state) => state,
+            other => panic!("the readable setting was not confirmed by a read-back: {other:?}"),
         }
     }
 
@@ -2159,6 +2317,20 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(20), pending.wait())
             .await
             .expect("command deadline")
+    }
+
+    /// Yields until the recording transport has sent `command`.
+    ///
+    /// Paused time does not advance while the test task is runnable, so the
+    /// runner reaches the send without reaching any reply deadline.
+    async fn wait_for_sent(frames: &Arc<Mutex<Vec<Vec<u8>>>>, command: [u8; 2]) {
+        for _ in 0..1000 {
+            if commands(frames).contains(&command) {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+        panic!("the {command:?} frame was not sent");
     }
 
     async fn wait_for_equalizer(

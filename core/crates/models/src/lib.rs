@@ -53,7 +53,7 @@ pub use a3116::{
 pub use a3909::A3909_EQUALIZER_COMMAND;
 pub use a3949::A3949_GAMING_MODE;
 pub use dual_connections::{
-    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, PeerCommandBody,
+    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, PeerCommandBody, PeerIdentity,
     decode_dual_connections_page,
 };
 pub use separate_identity::{
@@ -251,6 +251,9 @@ impl ModelDriver {
             // The A3909 driver registers the per-button setting but not the
             // reset module.
             button_reset: matches!(self, Self::A3926 | Self::A3930 | Self::A3951),
+            // Only the A3035/A3040 family reports the single double-press
+            // configuration byte; the other button models have per-button state.
+            button_double_press_write: matches!(self, Self::A3035 | Self::A3040),
             ambient_sound_mode_cycle_write: matches!(self, Self::A3035 | Self::A3040),
             limit_high_volume_write: matches!(self, Self::A3035 | Self::A3040),
             wearing_detection_write: matches!(self, Self::A3033),
@@ -802,9 +805,11 @@ pub struct Capabilities {
     pub voice_prompt_write: bool,
     /// The session can accept the power off action.
     pub power_off: bool,
-    /// The session can confirm a per-button action write or the double-press
-    /// action of the single-byte models.
+    /// The session can confirm a per-button action write.
     pub button_configuration_write: bool,
+    /// The session can confirm the single double-press configuration byte the
+    /// A3035/A3040 family reports. Other button models keep per-button state.
+    pub button_double_press_write: bool,
     /// The session can request the reset-buttons action.
     pub button_reset: bool,
     /// The session can confirm writes of the ambient sound mode cycle flags.

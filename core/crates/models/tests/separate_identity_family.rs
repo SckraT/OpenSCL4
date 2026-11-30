@@ -108,8 +108,10 @@ mod tests {
             assert!(!capabilities.gaming_mode_write, "{model:?}");
             assert!(!capabilities.auto_power_off_write, "{model:?}");
             // Every family driver registers the legacy per-button setting; the
-            // A3909 registration has no reset module.
+            // A3909 registration has no reset module. None of them reports the
+            // single double-press configuration byte of the A3035/A3040 family.
             assert!(capabilities.button_configuration_write, "{model:?}");
+            assert!(!capabilities.button_double_press_write, "{model:?}");
             assert_eq!(
                 capabilities.button_reset,
                 model != ModelDriver::A3909,

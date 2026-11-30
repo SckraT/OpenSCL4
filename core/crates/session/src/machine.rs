@@ -4,8 +4,8 @@ use openscl4_models::{
     AutoPowerOff, ButtonExpectation, DUAL_CONNECTIONS_FORGET_COMMAND,
     DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState, DualConnectionsPage, DualConnectionsPeer,
     DualConnectionsPeers, EqualizerSetting, IDENTITY_COMMAND, IdentityFirmware, LDAC_STATE_COMMAND,
-    LimitHighVolume, ModelDriver, ModelError, STATE_COMMAND, decode_identity_firmware,
-    decode_ldac_state, registry,
+    LimitHighVolume, ModelDriver, ModelError, PeerIdentity, STATE_COMMAND,
+    decode_identity_firmware, decode_ldac_state, registry,
 };
 use openscl4_protocol::{ChecksumKind, Direction, Frame};
 use openscl4_transport::TransportError;
@@ -127,6 +127,9 @@ pub struct SessionView {
 pub struct QueuedCommand {
     pub id: CommandId,
     pub command: SessionCommand,
+    /// The peer identity pinned when a [`SessionCommand::ForgetPeer`] was
+    /// submitted, compared with the current list before the frame is sent.
+    pub pinned_peer: Option<PeerIdentity>,
     pub submitted_at: Duration,
 }
 
@@ -264,9 +267,8 @@ enum PeerSyncCompletion {
         id: CommandId,
         /// The zero-based position requested by the command.
         slot: usize,
-        /// The list the removal would leave, with the remaining identifiers in
-        /// device order.
-        expected: DualConnectionsPeers,
+        /// The identities the removal would leave, in device order.
+        expected: Vec<PeerIdentity>,
     },
 }
 
@@ -276,9 +278,10 @@ struct PeerAction {
     id: CommandId,
     /// The zero-based position requested by the command.
     slot: usize,
-    /// The list the removal would leave, with the remaining identifiers in
-    /// device order.
-    expected: DualConnectionsPeers,
+    /// The identities the removal would leave, in device order.
+    expected: Vec<PeerIdentity>,
+    /// Whether the forget frame was handed to the transport.
+    sent: bool,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -338,6 +341,26 @@ struct SyncExtras {
     state: DeviceState,
     command: [u8; 2],
     pending: Vec<[u8; 2]>,
+}
+
+/// The published dual-connections peer list of one confirmed connection.
+///
+/// The masked entries are what callers observe. The opaque identities are
+/// published together with them so a submitted [`SessionCommand::ForgetPeer`]
+/// pins the peer of the same snapshot it validated the position against.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PeerSnapshot {
+    pub peers: Arc<[DualConnectionsPeer]>,
+    pub identities: Arc<[PeerIdentity]>,
+}
+
+impl PeerSnapshot {
+    fn new(list: &DualConnectionsPeers) -> Self {
+        Self {
+            peers: list.peers().into(),
+            identities: list.identities().into(),
+        }
+    }
 }
 
 /// The state transition logic has no runtime or transport access.
@@ -417,12 +440,13 @@ impl SessionMachine {
         }
     }
 
-    /// The masked peer list read from the current confirmed connection.
+    /// The masked peer list and opaque identities read from the current
+    /// confirmed connection.
     ///
     /// The list is available only after a complete page sequence of a model
     /// that reports the conditional read and a state that enabled multipoint.
-    pub(crate) fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {
-        self.peer_list.as_ref().map(|list| list.peers().into())
+    pub(crate) fn peer_snapshot(&self) -> Option<Arc<PeerSnapshot>> {
+        self.peer_list.as_ref().map(PeerSnapshot::new).map(Arc::new)
     }
 
     pub fn open(&mut self, now: Duration) -> Effect {
@@ -626,7 +650,7 @@ impl SessionMachine {
                 );
             }
             if let SessionCommand::ForgetPeer { slot } = command.command {
-                return self.begin_forget(now, command.id, usize::from(slot));
+                return self.begin_forget(now, command.id, usize::from(slot), command.pinned_peer);
             }
             if matches!(
                 command.command,
@@ -1194,12 +1218,12 @@ impl SessionMachine {
         let pages = sync.pages.iter().flatten().cloned().collect::<Vec<_>>();
         let list = DualConnectionsPeers::from_pages(pages);
         let observed = list.len();
-        // A forget is confirmed only by the same remaining peers in the same
-        // order, including their retained identifiers. Comparing just the
-        // published flags could accept removing a different peer when two
-        // entries report the same connection state.
+        // A forget is confirmed only by the same remaining peer identities:
+        // a neighbour that reconnected (changing its flag) or moved between
+        // the command and the control read does not make a correct removal
+        // wrong, while a different or still-listed peer never confirms it.
         let verified = match &sync.completion {
-            PeerSyncCompletion::Forget { expected, .. } => list == *expected,
+            PeerSyncCompletion::Forget { expected, .. } => list.has_same_identities(expected),
             PeerSyncCompletion::Startup | PeerSyncCompletion::Toggle(_) => false,
         };
         self.peer_list = Some(list);
@@ -1246,24 +1270,41 @@ impl SessionMachine {
         }
     }
 
-    /// Starts the forget command for the peer at `slot` of the confirmed list.
-    fn begin_forget(&mut self, now: Duration, id: CommandId, slot: usize) -> Effect {
+    /// Starts the forget command for the peer pinned at submission.
+    ///
+    /// The position is re-checked against the pinned identity: the list can be
+    /// refreshed between submission and transmission, so the peer that moved
+    /// into the position is never forgotten instead of the one the caller asked
+    /// about. A mismatch is rejected before any frame is sent.
+    fn begin_forget(
+        &mut self,
+        now: Duration,
+        id: CommandId,
+        slot: usize,
+        pinned: Option<PeerIdentity>,
+    ) -> Effect {
         let Some(list) = self.peer_list.as_ref() else {
             return Effect::Complete(id, Err(CommandError::PeerListUnavailable));
         };
-        let Some(expected) = list.without(slot) else {
-            return Effect::Complete(
-                id,
-                Err(CommandError::PeerSlotOutOfRange {
-                    slot,
-                    peers: list.len(),
-                }),
-            );
+        let Some(pinned) = pinned else {
+            // A forget queued without a confirmed list was never admitted.
+            return Effect::Complete(id, Err(CommandError::PeerListUnavailable));
+        };
+        if list.peer_identity(slot) != Some(pinned) {
+            return Effect::Complete(id, Err(CommandError::PeerListChanged));
+        }
+        let Some(expected) = list.remaining_identities(slot) else {
+            return Effect::Complete(id, Err(CommandError::PeerListChanged));
         };
         let Ok(body) = list.peer_command_body(slot) else {
             return Effect::Complete(id, Err(CommandError::PeerListUnavailable));
         };
-        self.peer_action = Some(PeerAction { id, slot, expected });
+        self.peer_action = Some(PeerAction {
+            id,
+            slot,
+            expected,
+            sent: false,
+        });
         Effect::request(
             now,
             DUAL_CONNECTIONS_FORGET_COMMAND,
@@ -1669,6 +1710,11 @@ impl SessionMachine {
     }
 
     fn mark_write_attempt(&mut self) {
+        // A pending peer action is always the forget frame being sent: the
+        // session sends no other request while it waits for the reply.
+        if let Some(action) = &mut self.peer_action {
+            action.sent = true;
+        }
         if let Some(write) = &mut self.active
             && write.stage == WriteStage::Ack
         {
@@ -1689,7 +1735,7 @@ impl SessionMachine {
         let pending_peer = self
             .peer_action
             .as_ref()
-            .is_some_and(|action| action.id == id)
+            .is_some_and(|action| action.id == id && action.sent)
             || self.peer_sync.as_ref().is_some_and(|sync| {
                 matches!(
                     &sync.completion,
@@ -1800,9 +1846,17 @@ impl SessionMachine {
         } else {
             // The masked peer list belongs to one confirmed connection and is
             // not carried across a reconnect or a read-only fallback.
-            self.peer_sync = None;
-            self.peer_action = None;
             self.peer_list = None;
+            // A close still has to answer a peer operation that may have
+            // reached the device: the runner computes the terminal result after
+            // the state machine stops, so the in-flight operation is kept until
+            // then and reported as unconfirmed instead of a clean close. Every
+            // other non-ready transition drops it, because a reconnect finishes
+            // the pending commands as disconnected before any new frame.
+            if !matches!(connection, ConnectionState::Closed) {
+                self.peer_sync = None;
+                self.peer_action = None;
+            }
         }
         self.view.connection = connection;
         self.view.revision += 1;
@@ -2186,6 +2240,7 @@ mod tests {
             Input::Command(QueuedCommand {
                 id,
                 command: SessionCommand::SetSoundMode(requested),
+                pinned_peer: None,
                 submitted_at: now,
             }),
         );
@@ -2311,6 +2366,7 @@ mod tests {
             Input::Command(QueuedCommand {
                 id,
                 command: SessionCommand::SetAmbientSoundMode(SoundMode::Transparency),
+                pinned_peer: None,
                 submitted_at: now,
             }),
         );
@@ -2394,6 +2450,7 @@ mod tests {
             Input::Command(QueuedCommand {
                 id,
                 command: SessionCommand::SetSoundMode(SoundModeSetting::NOISE_CANCELING),
+                pinned_peer: None,
                 submitted_at: now,
             }),
         );
@@ -2436,6 +2493,7 @@ mod tests {
                 Input::Command(QueuedCommand {
                     id,
                     command,
+                    pinned_peer: None,
                     submitted_at: now,
                 }),
             );
@@ -2467,6 +2525,7 @@ mod tests {
             Input::Command(QueuedCommand {
                 id,
                 command: SessionCommand::SetAmbientSoundMode(SoundMode::NoiseCanceling),
+                pinned_peer: None,
                 submitted_at: now,
             }),
         );
@@ -2576,6 +2635,28 @@ mod tests {
                 machine.terminal_command_error(queued),
                 CommandError::Session(SessionError::Closed)
             );
+        }
+    }
+
+    #[test]
+    fn closing_reports_only_the_forget_that_reached_the_transport_as_unconfirmed() {
+        let id = CommandId(1);
+        for sent in [false, true] {
+            let mut machine = SessionMachine::new(ReconnectPolicy::External);
+            machine.peer_action = Some(PeerAction {
+                id,
+                slot: 0,
+                expected: Vec::new(),
+                sent,
+            });
+            let effect = machine.input(Duration::ZERO, Input::Close);
+            assert!(matches!(effect, Effect::Stop));
+            let expected = if sent {
+                CommandError::Unconfirmed(SessionError::Closed)
+            } else {
+                CommandError::Session(SessionError::Closed)
+            };
+            assert_eq!(machine.terminal_command_error(id), expected);
         }
     }
 
@@ -2699,6 +2780,7 @@ mod tests {
                     ambient_sound_mode: Some(SoundMode::Transparency),
                     equalizer: Some(preset_curve),
                 }),
+                pinned_peer: None,
                 submitted_at: now,
             }),
         );
@@ -2771,6 +2853,7 @@ mod tests {
                     ambient_sound_mode: Some(SoundMode::Transparency),
                     equalizer: None,
                 }),
+                pinned_peer: None,
                 submitted_at: now,
             }),
         );
@@ -2850,6 +2933,7 @@ mod tests {
                     ambient_sound_mode: Some(SoundMode::Transparency),
                     equalizer: Some(preset_curve),
                 }),
+                pinned_peer: None,
                 submitted_at: now,
             }),
         );
@@ -3229,6 +3313,7 @@ mod tests {
             Input::Command(QueuedCommand {
                 id,
                 command: SessionCommand::SetSoundMode(SoundModeSetting::NORMAL),
+                pinned_peer: None,
                 submitted_at: now,
             }),
         );

@@ -635,6 +635,7 @@ mod tests {
         assert!(a3035.equalizer_write);
         assert!(a3035.auto_power_off_write);
         assert!(a3035.button_configuration_write);
+        assert!(a3035.button_double_press_write);
         assert!(a3035.ambient_sound_mode_cycle_write);
         assert!(a3035.limit_high_volume_write);
         assert!(a3035.dual_connections_write);
@@ -757,8 +758,11 @@ mod tests {
 
     /// The six address bytes are released only as the outbound `0B 83` command
     /// body, and only with the `peer-frame-internals` feature the session crate
-    /// enables. No published peer value or `Debug` form formats them, so a future
-    /// field that carried an address would fail here.
+    /// enables. The hook is a build-wide integration seam, not a privacy
+    /// barrier: feature unification also compiles it for a crate that depends
+    /// on both models and session. No published peer value or `Debug` form
+    /// formats the bytes, so a future field that carried an address would fail
+    /// here.
     #[cfg(feature = "peer-frame-internals")]
     #[test]
     fn releases_a_peer_address_only_as_the_peer_command_body() {

@@ -117,6 +117,11 @@ pub enum SessionCommand {
     /// Enable or disable simultaneous connections to two devices.
     SetDualConnections(bool),
     /// Forget the remembered peer at a zero-based position of the confirmed list.
+    ///
+    /// The submission pins the identity of the peer at that position. If the
+    /// list is refreshed before the command is transmitted and another peer
+    /// occupies the position, the command fails with
+    /// [`CommandError::PeerListChanged`] before any frame is sent.
     ForgetPeer {
         /// Zero-based position in the confirmed dual-connections peer list.
         slot: u8,
@@ -202,7 +207,7 @@ impl SessionCommand {
             Self::SetWearingDetection(_) if !capabilities.wearing_detection_write => {
                 Err(ModelError::InvalidWearingDetectionWrite)
             }
-            Self::SetButtonDoublePress(_) if !capabilities.button_configuration_write => {
+            Self::SetButtonDoublePress(_) if !capabilities.button_double_press_write => {
                 Err(ModelError::InvalidButtonConfigurationWrite)
             }
             Self::SetAmbientSoundModeCycle(_) if !capabilities.ambient_sound_mode_cycle_write => {
@@ -292,12 +297,20 @@ impl SessionCommand {
     /// would need the separate `04 83` enabled frame cannot be expressed by the
     /// one-write contract. The button and equalizer checks run again on the
     /// fresh state read before the write, because the state can change between
-    /// the dispatch and the transmission.
+    /// the dispatch and the transmission. The double-press configuration is
+    /// also admitted by model: only the A3035/A3040 family reports the single
+    /// configuration byte, so the command is rejected before it enters the
+    /// queue on every other button model.
     pub(crate) fn check_state(self, state: DeviceState) -> Result<(), DispatchError> {
         if self.requested_equalizer().is_some() && !state.equalizer_write_available() {
             return Err(DispatchError::EqualizerUnavailable);
         }
         match self {
+            Self::SetButtonDoublePress(_)
+                if !state.model.capabilities().button_double_press_write =>
+            {
+                Err(DispatchError::UnsupportedButtonConfiguration)
+            }
             Self::SetButtonAction {
                 button,
                 gesture,
@@ -755,6 +768,9 @@ pub enum DispatchError {
     /// The confirmed TWS state does not admit an equalizer write.
     #[error("the equalizer is unavailable in the current TWS state")]
     EqualizerUnavailable,
+    /// The connected model does not report the double-press configuration byte.
+    #[error("the connected model does not support the double-press button configuration")]
+    UnsupportedButtonConfiguration,
     /// The confirmed state cannot support a single-frame button action write.
     #[error("the button action cannot be confirmed in the current device state")]
     ButtonsUnavailable,
@@ -926,14 +942,6 @@ pub enum CommandError {
     /// No complete peer list is confirmed for the current connection.
     #[error("the confirmed peer list is unavailable")]
     PeerListUnavailable,
-    /// The requested position is outside the confirmed peer list.
-    #[error("peer position {slot} is outside the confirmed list of {peers} peers")]
-    PeerSlotOutOfRange {
-        /// The requested zero-based position.
-        slot: usize,
-        /// Number of peers in the confirmed list.
-        peers: usize,
-    },
     /// The peer list re-read after the forget command did not confirm the
     /// expected removal.
     #[error(
@@ -947,6 +955,11 @@ pub enum CommandError {
         /// Number of peers the device reported in the re-read list.
         observed: usize,
     },
+    /// The peer list changed between the submission and the transmission of a
+    /// forget command, so the position no longer addresses the submitted peer.
+    /// The command is rejected before any frame is sent.
+    #[error("the confirmed peer at the submitted position changed before transmission")]
+    PeerListChanged,
     /// The read-back did not match the requested flag.
     #[error(
         "{flag} did not match the device read-back (requested {requested}, observed {observed:?})"

@@ -193,7 +193,9 @@ mod tests {
         // the internal `peer-frame-internals` feature, so the gated test below,
         // which runs when the session enables the feature, is the only one that
         // unwraps the address. The `compile_fail` doctest on `PeerCommandBody`
-        // also keeps a default consumer from calling the absent hook.
+        // covers a build whose feature set leaves the hook out; it is not a
+        // barrier against a crate that also depends on the session, because
+        // Cargo feature unification compiles the hook for the whole graph.
         let body = list
             .peer_command_body(1)
             .expect("position one has a command body");

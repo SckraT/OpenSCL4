@@ -23,7 +23,7 @@ use crate::{
     DispatchError, DualConnectionsPeer, EqualizerSetting, IoStage, ReconnectPolicy, SessionCommand,
     SessionError, SessionEvent, SessionView,
     diagnostics::{Capture, CaptureDecoder},
-    machine::{CLOSE_TIMEOUT, Effect, Input, QueuedCommand, SessionMachine},
+    machine::{CLOSE_TIMEOUT, Effect, Input, PeerSnapshot, QueuedCommand, SessionMachine},
 };
 
 const COMMAND_CAPACITY: usize = 8;
@@ -54,7 +54,7 @@ struct LiveEq {
 /// A shared handle for observing, controlling and closing one session.
 pub struct SessionHandle {
     view: watch::Receiver<Arc<SessionView>>,
-    peers: watch::Receiver<Option<Arc<[DualConnectionsPeer]>>>,
+    peers: watch::Receiver<Option<Arc<PeerSnapshot>>>,
     events: broadcast::Receiver<SessionEvent>,
     close_requested: watch::Sender<bool>,
     commands: mpsc::Sender<Dispatch>,
@@ -100,14 +100,19 @@ impl SessionHandle {
     /// state cannot have peers, and re-read after a confirmed toggle enables
     /// multipoint. Entries keep only their connection state, in device order;
     /// peer names are dropped while parsing and this accessor never publishes
-    /// peer addresses or names. The session keeps an address only inside the
-    /// opaque list entry that the `0B 83` forget command needs and never
-    /// publishes it: the models crate compiles its raw frame hook only with the
-    /// internal `peer-frame-internals` feature that this crate enables, so a
-    /// default consumer of `openscl4-models` cannot obtain an address at all.
-    /// `None` means the list is unavailable.
+    /// peer addresses or names. The session keeps each address only inside the
+    /// opaque list value and builds the `0B 83` forget frame through the
+    /// internal, doc-hidden `peer-frame-internals` hook that this crate
+    /// enables. That hook is an integration seam, not a barrier: Cargo unifies
+    /// features, so a crate that depends on both `openscl4-models` and this
+    /// crate compiles it too. The guarantee is that no published value, `Debug`
+    /// form, log or diagnostic export formats an address. `None` means the list
+    /// is unavailable.
     pub fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {
-        (*self.peers.borrow()).clone()
+        self.peers
+            .borrow()
+            .as_ref()
+            .map(|snapshot| Arc::clone(&snapshot.peers))
     }
 
     /// Enables or pauses capture of sanitized frames for this session.
@@ -164,6 +169,7 @@ impl SessionHandle {
         let mut last_command = self.last_command.lock().expect("session submission order");
         let (generation, device) = self.ready_device()?;
         command.check_state(device)?;
+        let mut pinned_peer = None;
         match command {
             // The legacy driver sends these actions without waiting for a
             // response and no measured acknowledgement contract exists, so the
@@ -172,16 +178,21 @@ impl SessionHandle {
                 return Err(DispatchError::UnconfirmedPeerAction);
             }
             SessionCommand::ForgetPeer { slot } => {
+                // Pin the peer of the same published snapshot that the
+                // position is validated against, so a refresh between
+                // submission and transmission is detected before any frame.
                 let peers = self.peers.borrow();
-                let Some(peers) = peers.as_ref() else {
+                let Some(snapshot) = peers.as_ref() else {
                     return Err(DispatchError::PeerListUnavailable);
                 };
-                if usize::from(slot) >= peers.len() {
+                let slot = usize::from(slot);
+                let Some(identity) = snapshot.identities.get(slot).copied() else {
                     return Err(DispatchError::PeerSlotOutOfRange {
-                        slot: usize::from(slot),
-                        peers: peers.len(),
+                        slot,
+                        peers: snapshot.identities.len(),
                     });
-                }
+                };
+                pinned_peer = Some(identity);
             }
             _ => {}
         }
@@ -196,6 +207,7 @@ impl SessionHandle {
                 command: QueuedCommand {
                     id,
                     command,
+                    pinned_peer,
                     submitted_at: self.started.elapsed(),
                 },
                 reply: PendingReply {
@@ -286,7 +298,7 @@ pub struct SessionRunner {
     machine: SessionMachine,
     capture: Capture,
     view: watch::Sender<Arc<SessionView>>,
-    peers: watch::Sender<Option<Arc<[DualConnectionsPeer]>>>,
+    peers: watch::Sender<Option<Arc<PeerSnapshot>>>,
     events: broadcast::Sender<SessionEvent>,
     close_requested: watch::Receiver<bool>,
     commands: mpsc::Receiver<Dispatch>,
@@ -308,7 +320,7 @@ impl SessionRunner {
     ) -> SessionHandle {
         let machine = SessionMachine::new(reconnect_policy);
         let (view, view_rx) = watch::channel(Arc::new(machine.view()));
-        let (peers, peers_rx) = watch::channel::<Option<Arc<[DualConnectionsPeer]>>>(None);
+        let (peers, peers_rx) = watch::channel::<Option<Arc<PeerSnapshot>>>(None);
         let (events, events_rx) = broadcast::channel(16);
         let (close, close_requested) = watch::channel(false);
         let (commands, incoming) = mpsc::channel(COMMAND_CAPACITY);
@@ -604,7 +616,7 @@ impl SessionRunner {
 
     fn publish(&self) {
         let next = self.machine.view();
-        let peers = self.machine.dual_connections_peers();
+        let peers = self.machine.peer_snapshot();
         let revision_changed = self.view.borrow().revision != next.revision;
         let peers_changed = *self.peers.borrow() != peers;
         if !revision_changed && !peers_changed {

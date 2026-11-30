@@ -547,22 +547,24 @@ list is the opaque identifier used by a peer command. Names are dropped while
 parsing. The six address bytes stay inside the opaque page and list values
 because the `0B 83` forget command needs them. They are returned only as the
 opaque `PeerCommandBody` that `DualConnectionsPeers::peer_command_body` produces,
-which exists so the session can build that outbound frame body. The body exposes
-no bytes: only its `#[doc(hidden)]` `into_frame_body` frame hook is compiled, and
-only with the `peer-frame-internals` Cargo feature; `openscl4-session` is the only
-crate that enables it, so a default consumer of `openscl4-models` cannot obtain a
-peer address at all. The address is never published as a peer
-entry, formatted by a `Debug` form or included in the diagnostic export. The
-diagnostic export keeps inbound pages as metadata only and masks the address of
-an outbound `0B 81`/`0B 82`/`0B 83` body. The outbound forget frame for the
-second position is the fixed `08 ee 00 00 00 0b 83 10 00 02 11 22 33 44 66 a6`
-from `dual_connections_forget`. No captured `0B 83` response body exists; the
-fixture reply is the same command with an empty body, and the session does not
-treat it as confirmation. It re-reads `0B 01` and confirms the expected removal
-from the after-forget page. The legacy driver sends `0B 81` and `0B 82` without
-a response and no measured acknowledgement contract exists for this family, so
-the session rejects those two actions instead of reporting an unconfirmed
-result.
+which exists so the session can build that outbound frame body. Without the
+internal feature the body exposes no bytes: the raw bytes are reachable only
+through the `#[doc(hidden)]` `into_frame_body` hook, compiled with the
+`peer-frame-internals` Cargo feature that `openscl4-session` enables. That hook
+is an internal integration seam, not a privacy barrier: Cargo unifies features,
+so a crate that depends on both `openscl4-models` and `openscl4-session` compiles
+it too. The guarantee is that the published interface, `Debug`, the logs and the
+diagnostic export stay address-free: an address is never published as a peer
+entry or formatted by a `Debug` form. The diagnostic export keeps inbound pages
+as metadata only and masks the address of an outbound `0B 81`/`0B 82`/`0B 83`
+body. The outbound forget frame for the second position is the fixed
+`08 ee 00 00 00 0b 83 10 00 02 11 22 33 44 66 a6` from `dual_connections_forget`.
+No captured `0B 83` response body exists; the fixture reply is the same command
+with an empty body, and the session does not treat it as confirmation. It
+re-reads `0B 01` and confirms the expected removal from the after-forget page.
+The legacy driver sends `0B 81` and `0B 82` without a response and no measured
+acknowledgement contract exists for this family, so the session rejects those
+two actions instead of reporting an unconfirmed result.
 
 The models tests
 `core/crates/models/tests/a3035_a3040.rs::reads_the_dual_connections_peer_pages_without_publishing_identifiers`
@@ -570,8 +572,8 @@ and `...::releases_a_peer_address_only_as_the_peer_command_body` parse both page
 and check that no address or name survives the published peers. The second test
 is compiled only with the `peer-frame-internals` feature, because the
 feature-gated `into_frame_body` frame hook is the only release path it exercises;
-without the
-feature the crate has no way to obtain an address. The session tests
+in a build that does not enable the feature the hook is not compiled at all. The
+session tests
 `core/crates/session/tests/a3035_a3040.rs::reads_the_a3040_peer_list_and_publishes_only_connection_flags`,
 `forgets_a_peer_and_confirms_it_from_a_fresh_list` and
 `exports_peer_pages_as_metadata_and_masks_the_peer_address` cover the conditional
@@ -684,13 +686,15 @@ hex, derivation and masking:
 The model parser publishes only each peer's connection flag; its position in the
 list is the opaque identifier used by a per-peer command. Names are dropped while
 parsing. The six address bytes stay inside the opaque list value because the
-`0B 83` forget command needs them. The opaque command body exposes no bytes by
-default: only the internal, doc-hidden frame hook unwraps the address, and it is
-compiled only with the `peer-frame-internals` feature. That feature is off by
-default and enabled only by `openscl4-session`, so a default consumer of
-`openscl4-models` cannot obtain the address at all, and no `Debug` form returns
-it. The diagnostic export keeps inbound pages as metadata only and masks the
-address of an outbound
+`0B 83` forget command needs them. The opaque command body exposes no bytes
+without the internal feature: the raw bytes are reachable only through the
+internal, doc-hidden frame hook, compiled with the `peer-frame-internals`
+feature that `openscl4-session` enables. The hook is an integration seam, not a
+barrier: Cargo unifies features, so a crate that depends on both
+`openscl4-models` and `openscl4-session` compiles it too. The guarantee is that
+the published values, `Debug`, the logs and the diagnostic export stay
+address-free. The diagnostic export keeps inbound pages as metadata only and
+masks the address of an outbound
 `0B 81`/`0B 82`/`0B 83` body. The outbound forget frame for the
 second position is the fixed
 `08 EE 00 00 00 0B 83 10 00 02 11 22 33 44 66 A6` from
@@ -707,7 +711,7 @@ The models test
 parses all three pages, checks the opaque list operations and checks that no
 address or name survives the published values. The feature-gated test
 `the_peer_frame_internals_feature_unwraps_the_a3005_peer_address`, which runs
-when the session enables the internal feature, checks the six bytes the hidden
+when the build enables the internal feature, checks the six bytes the hidden
 frame hook returns. The session tests
 `forgets_the_a3005_peer_at_a_confirmed_position_and_confirms_it_from_a_fresh_list`,
 `forget_is_confirmed_when_the_device_acknowledgement_is_missing`,

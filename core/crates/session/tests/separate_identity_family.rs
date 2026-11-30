@@ -15,7 +15,8 @@ mod tests {
     use async_trait::async_trait;
     use bytes::Bytes;
     use openscl4_models::{
-        Button, EQUALIZER_WITHOUT_HEAR_ID_COMMAND, EqualizerSetting, Gesture, ModelError,
+        Button, ButtonAction, EQUALIZER_WITHOUT_HEAR_ID_COMMAND, EqualizerSetting, Gesture,
+        ModelError,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
@@ -1503,6 +1504,41 @@ mod tests {
         handle.close().await.expect("close virtual link");
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn the_double_press_configuration_is_rejected_on_models_without_that_field() {
+        // The per-button family shares the `04 81` write command and its
+        // capability, but none of these models reports the single double-press
+        // configuration byte: only the A3035/A3040 family does. The command must
+        // be rejected by model before it enters the queue, so no state read is
+        // sent for it.
+        for provider in [
+            FamilyProvider::A3909,
+            FamilyProvider::A3926,
+            FamilyProvider::A3930,
+            FamilyProvider::A3951,
+        ] {
+            let (handle, frames) = start(provider);
+            ready(&handle).await;
+            let before = frames.lock().expect("request trace").len();
+            for command in [
+                SessionCommand::SetButtonDoublePress(None),
+                SessionCommand::SetButtonDoublePress(Some(ButtonAction::BassUp)),
+            ] {
+                assert_eq!(
+                    handle.dispatch(command).err(),
+                    Some(DispatchError::UnsupportedButtonConfiguration),
+                    "{provider:?}"
+                );
+            }
+            assert_eq!(
+                frames.lock().expect("request trace").len(),
+                before,
+                "{provider:?}: a rejected double-press command sends no frame"
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
     struct FamilyCase {
         provider: FamilyProvider,
         model: ModelDriver,
@@ -1520,7 +1556,7 @@ mod tests {
         tws_connected: Option<bool>,
     }
 
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, Debug)]
     enum FamilyProvider {
         A3909,
         A3926,

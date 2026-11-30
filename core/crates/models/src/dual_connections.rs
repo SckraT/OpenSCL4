@@ -11,12 +11,14 @@
 //! inside the opaque page and list values because the outbound `0B 83` forget
 //! command needs them; they are released only as the opaque
 //! [`PeerCommandBody`] returned by [`DualConnectionsPeers::peer_command_body`].
-//! The body exposes no byte accessor in a default build: the raw bytes are
-//! reachable only through `PeerCommandBody::into_frame_body`, which is compiled
-//! only for the `peer-frame-internals` Cargo feature that `openscl4-session`
-//! enables, so a default consumer of this crate cannot obtain a peer address.
-//! The name is dropped while parsing, so no published entry, `Debug` form or
-//! diagnostic export carries a peer identifier.
+//! The published interface, `Debug`, the logs and the diagnostic export keep
+//! addresses out: entries carry only the connection state, [`PeerIdentity`]
+//! exposes no bytes, the command body prints no field, and the name is dropped
+//! while parsing. The raw bytes are reachable only through the internal,
+//! doc-hidden `PeerCommandBody::into_frame_body` hook compiled with the
+//! `peer-frame-internals` Cargo feature. That hook is an integration seam, not
+//! a privacy barrier: Cargo unifies features, so a crate that depends on both
+//! `openscl4-models` and `openscl4-session` compiles it as well.
 //!
 //! The single `DualConnectionsPeers`/`PeerCommandBody` pair is shared by the
 //! A3035/A3040 family and the A3005, so every model that registers the legacy
@@ -31,21 +33,46 @@ use crate::ModelError;
 /// Bytes of a peer record before the name: length, flag and address.
 const PEER_RECORD_HEADER: usize = 8;
 
+/// The opaque identity of one remembered peer.
+///
+/// The value wraps the six address bytes with no accessor: it exists so the
+/// session can pin the peer a queued command addresses and compare that pin
+/// with the peer at the same position of the current list before transmitting.
+/// Equality compares the whole identity; [`fmt::Debug`] prints no field, so
+/// the token never reveals an address.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PeerIdentity {
+    address: [u8; 6],
+}
+
+impl PeerIdentity {
+    const fn new(address: [u8; 6]) -> Self {
+        Self { address }
+    }
+}
+
+impl fmt::Debug for PeerIdentity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted-peer-identity>")
+    }
+}
+
 /// The opaque body of one outbound per-peer command.
 ///
 /// The value carries the six address bytes the `0B 83` frame needs, but the
-/// default API exposes no bytes: `Debug` prints no field and no accessor
-/// available in a default build returns or formats an address. The raw bytes
-/// are reachable only through the internal, doc-hidden `into_frame_body` hook
-/// compiled with the `peer-frame-internals` feature. That feature is off by
-/// default; it is internal to `openscl4-session`, which enables it to build the
-/// `0B 83` frame, so a consumer that leaves the default features alone cannot
-/// obtain the address.
+/// published API exposes no bytes: `Debug` prints no field and no accessor
+/// available without the internal feature returns or formats an address. The
+/// raw bytes are reachable only through the internal, doc-hidden
+/// `into_frame_body` hook compiled with the `peer-frame-internals` feature. The
+/// feature is off by default and enabled by `openscl4-session`, which needs the
+/// bytes for the outbound frame; it is an internal integration seam, not a
+/// barrier, because Cargo unifies features and a crate that depends on both
+/// `openscl4-models` and `openscl4-session` compiles it too.
 #[cfg_attr(
     not(feature = "peer-frame-internals"),
     doc = r#"
-A default build compiles no method that converts the body to raw bytes, so this
-does not compile:
+A build of this crate that does not enable the internal feature compiles no
+method that converts the body to raw bytes, so this does not compile:
 
 ```compile_fail
 use openscl4_models::{DualConnectionsPage, DualConnectionsPeers};
@@ -75,12 +102,13 @@ impl PeerCommandBody {
     /// The six raw bytes of the `0B 83` frame body.
     ///
     /// This is an internal integration hook between `openscl4-models` and the
-    /// session, not part of the default published API: it is compiled only with
-    /// the `peer-frame-internals` feature, hidden from the generated
-    /// documentation because it returns the peer address, and the session is
-    /// the only crate that enables the feature. The session calls it only when
-    /// it prepares the outbound frame; no other accessor returns the address
-    /// and nothing formats it.
+    /// session, not part of the published API: it is compiled only with the
+    /// `peer-frame-internals` feature, hidden from the generated documentation
+    /// and called only when the session prepares the outbound frame. It is not
+    /// a privacy barrier: Cargo unifies features, so a crate that depends on
+    /// both `openscl4-models` and `openscl4-session` also compiles this hook.
+    /// The guarantee is that the published values, `Debug`, the logs and the
+    /// diagnostic export never format an address.
     #[cfg(feature = "peer-frame-internals")]
     #[doc(hidden)]
     pub const fn into_frame_body(self) -> [u8; 6] {
@@ -167,10 +195,11 @@ impl fmt::Debug for DualConnectionsPage {
 /// The reassembled peer list of one confirmed multipoint session.
 ///
 /// Pages are concatenated in device order. Each peer's address stays inside
-/// this value so the outbound `0B 83` forget command can address it. The address
-/// is released only as the opaque [`PeerCommandBody`] returned by
-/// [`Self::peer_command_body`]; it is never published as a peer entry,
-/// formatted by `Debug` or included in the diagnostic export.
+/// this value so the outbound `0B 83` forget command can address it. The
+/// published entries keep only the connection state, [`Self::peer_identity`]
+/// returns an equality-only [`PeerIdentity`], and the internal frame hook is
+/// the only place where the bytes leave the value. The `Debug` form and the
+/// diagnostic export never format an address.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DualConnectionsPeers {
     peers: Vec<PeerRecord>,
@@ -204,13 +233,72 @@ impl DualConnectionsPeers {
         self.peers.is_empty()
     }
 
+    /// The opaque identity of the peer at `slot`.
+    ///
+    /// The identity is an equality token for a confirmed position: the session
+    /// pins it when a command is submitted and compares the pin with the peer
+    /// at the same position of the current list before transmitting. It
+    /// exposes no bytes.
+    pub fn peer_identity(&self, slot: usize) -> Option<PeerIdentity> {
+        self.peers
+            .get(slot)
+            .map(|peer| PeerIdentity::new(peer.address))
+    }
+
+    /// The opaque identities of every remembered peer, in device order.
+    pub fn identities(&self) -> Vec<PeerIdentity> {
+        self.peers
+            .iter()
+            .map(|peer| PeerIdentity::new(peer.address))
+            .collect()
+    }
+
+    /// The identities remaining after removing the peer at `slot`.
+    ///
+    /// The value keeps the device order of the remaining peers; comparing it
+    /// with a fresh list through [`Self::has_same_identities`] confirms a
+    /// forget action without publishing any address. `None` means the position
+    /// is outside the list.
+    pub fn remaining_identities(&self, slot: usize) -> Option<Vec<PeerIdentity>> {
+        (slot < self.peers.len()).then(|| {
+            self.peers
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| *index != slot)
+                .map(|(_, peer)| PeerIdentity::new(peer.address))
+                .collect()
+        })
+    }
+
+    /// Whether this list remembers exactly the given peer identities.
+    ///
+    /// The comparison is a multiset comparison: the order of the peers and
+    /// their connection flags do not matter, so a neighbour that reconnected or
+    /// moved between the forget command and the control read never turns a
+    /// correct removal into a mismatch.
+    pub fn has_same_identities(&self, expected: &[PeerIdentity]) -> bool {
+        if self.peers.len() != expected.len() {
+            return false;
+        }
+        let mut unmatched = expected.to_vec();
+        for peer in &self.peers {
+            let identity = PeerIdentity::new(peer.address);
+            let Some(index) = unmatched.iter().position(|expected| *expected == identity) else {
+                return false;
+            };
+            unmatched.swap_remove(index);
+        }
+        true
+    }
+
     /// The opaque body of the per-peer command for the peer at `slot`.
     ///
     /// The returned value carries the address but exposes no bytes. The session
     /// prepares the command frame from it with the internal, doc-hidden
     /// `PeerCommandBody::into_frame_body` hook, which is compiled only with the
-    /// `peer-frame-internals` feature that `openscl4-session` enables; no public
-    /// accessor outside that hook returns or formats the address.
+    /// `peer-frame-internals` feature that `openscl4-session` enables. The hook
+    /// is an integration seam rather than a barrier against a crate that
+    /// already compiles the session.
     pub fn peer_command_body(&self, slot: usize) -> Result<PeerCommandBody, ModelError> {
         self.peers
             .get(slot)
@@ -220,9 +308,12 @@ impl DualConnectionsPeers {
 
     /// The same list without the peer at `slot`.
     ///
-    /// The remaining peers keep their order and identifiers, so a fresh list
-    /// read can be compared with this value to confirm a forget action without
-    /// publishing any address.
+    /// The remaining peers keep their order and identifiers. The session does
+    /// not compare this value with a fresh list to confirm a forget: a
+    /// neighbour can reconnect or move between the command and the control
+    /// read, so the confirmation compares identity sets through
+    /// [`Self::remaining_identities`] and [`Self::has_same_identities`]
+    /// instead.
     pub fn without(&self, slot: usize) -> Option<Self> {
         if slot >= self.peers.len() {
             return None;

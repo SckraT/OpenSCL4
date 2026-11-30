@@ -11,7 +11,10 @@
 //! dual-connections flag and the auto power off value in half-hour steps. It is
 //! the only model of this family that reads the dual-connections peer list; the
 //! shared [`crate::dual_connections`] module holds the page, list and opaque
-//! command-body types so the A3035/A3040 family reads the same container.
+//! command-body types so the A3035/A3040 family reads the same container. That
+//! module keeps each peer address inside the opaque values: the published
+//! entries and `Debug` forms carry only connection flags, and only the internal
+//! `peer-frame-internals` hook unwraps the six bytes for the outbound frame.
 
 use std::ops::Range;
 
