@@ -1,7 +1,10 @@
 use openscl4_models::{
-    AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, AutoPowerOffSetting,
-    Capabilities, EqualizerSetting, IMMERSIVE_EXPERIENCE_COMMAND, ImmersiveExperience, ModelError,
-    SOUND_MODE_COMMAND,
+    ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND, AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT,
+    AutoPowerOff, AutoPowerOffSetting, BUTTON_COMMAND, BUTTON_ENABLED_COMMAND, Button,
+    ButtonExpectation, Capabilities, EqualizerSetting, ExtendedSoundModeSetting,
+    ExtendedSoundModes, IMMERSIVE_EXPERIENCE_COMMAND, ImmersiveExperience, ModelError,
+    MultiSceneNoiseCanceling, NoiseCancelingMode, RESET_BUTTONS_COMMAND, SOUND_MODE_COMMAND,
+    TransparencyMode, TransportationMode,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -76,6 +79,31 @@ pub enum SessionCommand {
     SetAutoPowerOff(AutoPowerOffSetting),
     /// Set a write-only action that the state does not report back.
     SetImmersiveExperience(ImmersiveExperience),
+    /// Set the transparency sub-mode of the measured extended sound modes.
+    SetTransparencyMode(TransparencyMode),
+    /// Set the noise-canceling sub-mode.
+    SetNoiseCancelingMode(NoiseCancelingMode),
+    /// Set the manual noise-canceling level.
+    SetManualNoiseCanceling(u8),
+    /// Set the transportation scenario of the Liberty 4 NC.
+    SetTransportationMode(TransportationMode),
+    /// Set the multi-scene scenario of the P40i.
+    SetMultiSceneNoiseCanceling(MultiSceneNoiseCanceling),
+    /// Set the wind-noise suppression flag.
+    SetWindNoiseSuppression(bool),
+    /// Set the environment-detection flag of the Liberty 4 NC.
+    SetEnvironmentDetection(bool),
+    /// Set the P40i ear-canal ANC flag.
+    SetAncPersonalizedToEarCanal(bool),
+    /// Change one button's action; none disables the button.
+    SetButtonAction {
+        /// The button whose action changes.
+        button: Button,
+        /// The action id to apply, or none to disable the button.
+        action: Option<u8>,
+    },
+    /// Reset every button action to the device defaults.
+    ResetButtons,
     /// Apply the enabled fields of one quick preset, one write at a time.
     ApplyQuickPreset(QuickPresetValues),
 }
@@ -105,6 +133,37 @@ impl SessionCommand {
             Self::SetImmersiveExperience(_) if !capabilities.immersive_experience_write => {
                 Err(ModelError::InvalidImmersiveExperienceWrite)
             }
+            Self::SetTransparencyMode(value) => {
+                self.extended_submode(device, ExtendedSoundModeSetting::Transparency(value))
+            }
+            Self::SetNoiseCancelingMode(value) => {
+                self.extended_submode(device, ExtendedSoundModeSetting::NoiseCanceling(value))
+            }
+            Self::SetManualNoiseCanceling(level) => self.extended_submode(
+                device,
+                ExtendedSoundModeSetting::ManualNoiseCanceling(level),
+            ),
+            Self::SetTransportationMode(value) => {
+                self.extended_submode(device, ExtendedSoundModeSetting::Transportation(value))
+            }
+            Self::SetMultiSceneNoiseCanceling(value) => {
+                self.extended_submode(device, ExtendedSoundModeSetting::MultiScene(value))
+            }
+            Self::SetWindNoiseSuppression(enabled) => self.extended_submode(
+                device,
+                ExtendedSoundModeSetting::WindNoiseSuppression(enabled),
+            ),
+            Self::SetEnvironmentDetection(enabled) => self.extended_submode(
+                device,
+                ExtendedSoundModeSetting::EnvironmentDetection(enabled),
+            ),
+            Self::SetAncPersonalizedToEarCanal(enabled) => device
+                .anc_personalized_to_ear_canal_write(enabled)
+                .map(|_| ()),
+            Self::SetButtonAction { button, action } => {
+                device.button_write(button, action).map(|_| ())
+            }
+            Self::ResetButtons => device.button_reset(),
             Self::ApplyQuickPreset(preset) if preset.mode_unsupported(capabilities) => {
                 Err(ModelError::InvalidSoundModeWrite)
             }
@@ -123,6 +182,15 @@ impl SessionCommand {
     pub(crate) fn replaces_pending_equalizer(self) -> bool {
         matches!(self, Self::ApplyQuickPreset(preset) if preset.equalizer.is_some())
     }
+
+    /// Validates one extended sound-mode field against the confirmed state.
+    fn extended_submode(
+        self,
+        device: DeviceState,
+        setting: ExtendedSoundModeSetting,
+    ) -> Result<(), ModelError> {
+        device.extended_submode_write(setting).map(|_| ())
+    }
 }
 
 /// A requested write resolved against a fresh state response.
@@ -131,6 +199,10 @@ pub struct ResolvedWrite {
     pub body: Vec<u8>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The button status half a read-back must report for a button write.
+    pub expected_button: Option<ButtonExpectation>,
+    /// The second legacy frame of a two-frame button operation, when needed.
+    pub secondary: Option<([u8; 2], [u8; 3])>,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -149,6 +221,19 @@ pub enum WriteTarget {
     ImmersiveExperience(ImmersiveExperience),
     /// An equalizer curve change.
     Equalizer(EqualizerSetting),
+    /// One extended sound-mode sub-mode change.
+    ExtendedSoundMode(ExtendedSoundModeSetting),
+    /// The P40i ear-canal ANC flag change.
+    AncPersonalized(bool),
+    /// One button's action change.
+    ButtonAction {
+        /// The button whose action changes.
+        button: Button,
+        /// The requested action id, or none to disable the button.
+        action: Option<u8>,
+    },
+    /// The reset-buttons action.
+    ResetButtons,
 }
 
 impl WriteTarget {
@@ -160,6 +245,10 @@ impl WriteTarget {
             Self::AutoPowerOff(_) => AUTO_POWER_OFF_COMMAND,
             Self::ImmersiveExperience(_) => IMMERSIVE_EXPERIENCE_COMMAND,
             Self::Equalizer(_) => model.equalizer_command(),
+            Self::ExtendedSoundMode(_) => SOUND_MODE_COMMAND,
+            Self::AncPersonalized(_) => ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND,
+            Self::ButtonAction { .. } => BUTTON_COMMAND,
+            Self::ResetButtons => RESET_BUTTONS_COMMAND,
         }
     }
 
@@ -169,6 +258,15 @@ impl WriteTarget {
     /// matching acknowledgement is the confirmation the legacy driver accepts.
     pub(crate) fn is_ack_only(self) -> bool {
         matches!(self, Self::ImmersiveExperience(_))
+    }
+
+    /// Whether a matching acknowledgement is required and no value is compared.
+    ///
+    /// The button reset has no measured post-reset state; the legacy driver
+    /// accepts the action from the matching acknowledgement and then refreshes
+    /// the state.
+    pub(crate) fn confirms_with_ack(self) -> bool {
+        matches!(self, Self::ResetButtons)
     }
 
     /// Builds the write body from a fresh state response and its raw bytes.
@@ -183,6 +281,8 @@ impl WriteTarget {
         let mut resolved = ResolvedWrite {
             body: Vec::new(),
             expected_auto_power_off: None,
+            expected_button: None,
+            secondary: None,
         };
         resolved.body = match self {
             Self::SoundMode(setting) => state.sound_mode_write(setting)?.bytes().to_vec(),
@@ -206,6 +306,20 @@ impl WriteTarget {
             Self::ImmersiveExperience(experience) => {
                 state.immersive_experience_write(experience)?.to_vec()
             }
+            Self::ExtendedSoundMode(setting) => state.extended_submode_write(setting)?.to_vec(),
+            Self::AncPersonalized(enabled) => {
+                state.anc_personalized_to_ear_canal_write(enabled)?.to_vec()
+            }
+            Self::ButtonAction { button, action } => {
+                let write = state.button_write(button, action)?;
+                resolved.expected_button = Some(write.expected());
+                resolved.secondary = write.enabled().map(|body| (BUTTON_ENABLED_COMMAND, body));
+                write.body().to_vec()
+            }
+            Self::ResetButtons => {
+                state.button_reset()?;
+                Vec::new()
+            }
             Self::Equalizer(setting) => state.model.equalizer_write_body(setting, raw_state)?,
         };
         Ok(resolved)
@@ -216,6 +330,7 @@ impl WriteTarget {
         self,
         state: DeviceState,
         expected_auto_power_off: Option<AutoPowerOff>,
+        expected_button: Option<ButtonExpectation>,
     ) -> bool {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
@@ -227,6 +342,14 @@ impl WriteTarget {
             Self::ImmersiveExperience(_) => false,
             // A stereo write needs both channels to report the requested curve.
             Self::Equalizer(setting) => state.equalizer_matches(setting),
+            Self::ExtendedSoundMode(setting) => state.extended_submode_matches(setting),
+            Self::AncPersonalized(enabled) => state.anc_personalized_to_ear_canal_matches(enabled),
+            Self::ButtonAction { button, .. } => {
+                expected_button.is_some_and(|expected| state.button_write_matches(button, expected))
+            }
+            // The reset has no expected post-reset value; the acknowledgement
+            // confirms it and the following state read publishes the snapshot.
+            Self::ResetButtons => true,
         }
     }
 }
@@ -346,6 +469,38 @@ pub enum CommandError {
         requested: SoundMode,
         /// The mode reported by the device.
         observed: SoundMode,
+    },
+    /// The read-back did not match the requested extended sub-mode value.
+    #[error(
+        "extended sound mode did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    ExtendedSoundModeMismatch {
+        /// The sub-mode requested by the command.
+        requested: ExtendedSoundModeSetting,
+        /// The extended fields reported by the device, if it reported them.
+        observed: Option<ExtendedSoundModes>,
+    },
+    /// The read-back did not match the requested ear-canal ANC flag.
+    #[error(
+        "ear-canal ANC did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    AncPersonalizedMismatch {
+        /// The requested flag.
+        requested: bool,
+        /// The flag reported by the device, if it reported one.
+        observed: Option<bool>,
+    },
+    /// The read-back did not match the requested button action.
+    #[error(
+        "button action did not match the device read-back (button {button:?}, requested {requested:?}, observed {observed:?})"
+    )]
+    ButtonMismatch {
+        /// The button that was written.
+        button: Button,
+        /// The requested action id, or none to disable the button.
+        requested: Option<u8>,
+        /// The action reported for the written TWS half, if one was reported.
+        observed: Option<u8>,
     },
     /// A quick-preset field did not confirm; fields confirmed before it stay
     /// applied in the confirmed snapshot.

@@ -225,43 +225,76 @@ SHA-256 values are
 
 The A3947 body layout is the TWS status at 0–1, the two batteries at 2–3, both
 firmware versions at 6–15, the serial at 16–31, the equalizer preset at 37–38
-and its two channels at 39–58, the hear-id block at 60–107, the seven extended
-sound-mode fields at 126–132, the case battery at 139, the gaming flag at 143,
-auto power off at 154–155 and the remaining flags through 157. The A3955 body
-layout is the TWS status at 0–1, the two batteries at 2–3, both firmware versions
-at 6–15, the serial at 16–31, the case battery at 37, the equalizer preset at
-38–39 and its two channels at 40–59, the hear-id status and block at 60–108, the
-seven extended sound-mode fields at 119–125, auto power off at 139–140 and the
-remaining flags through 142. Neither device has a recorded `01 05` identity
-response, so the session selects both drivers from the measured state length and
-serial, like the A3028 family. A body with the TWS status byte at offset 1 set to
-zero is a test-only variant of the same layout: the legacy TWS equalizer module
-is unavailable while the earbuds are not both connected, and the session rejects
-equalizer writes before transmission.
+and its two channels at 39–58, the hear-id block at 60–107, the eight button
+statuses at 109–124, the seven extended sound-mode fields at 126–132, the case
+battery at 139, the gaming flag at 143, auto power off at 154–155 and the
+remaining flags through 157. The A3955 body layout is the TWS status at 0–1, the
+two batteries at 2–3, both firmware versions at 6–15, the serial at 16–31, the
+case battery at 37, the equalizer preset at 38–39 and its two channels at 40–59,
+the hear-id status and block at 60–108, the eight button action bytes at 110–117,
+the seven extended sound-mode fields at 119–125, the ear-canal ANC flag at 132,
+auto power off at 139–140 and the remaining flags through 142. Neither device
+has a recorded `01 05` identity response, so the session selects both drivers
+from the measured state length and serial, like the A3028 family. A body with
+the TWS status byte at offset 1 set to zero is a test-only variant of the same
+layout: the legacy TWS equalizer module is unavailable while the earbuds are
+not both connected, and the session rejects equalizer writes before
+transmission.
 
-The seven-byte `06 81` writes change only the ambient-mode byte and echo the
-other six measured controls. The A3947 Normal body `02 50 01 00 01 01 03` is the
-legacy `set_sound_mode_normal` golden value for the state above. The A3947 gaming
-write is the one-byte `10 85` body from
+The seven-byte `06 81` writes change only the field requested by the operation and
+echo the other six measured controls. The A3947 Normal body
+`02 50 01 00 01 01 03` is the legacy `set_sound_mode_normal` golden value for the
+state above. The A3947 gaming write is the one-byte `10 85` body from
 [its flag module](https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3947/modules/flag.rs),
 and the P40i immersive-experience write is the one-byte `12 81` body from
 [its outbound builder](https://github.com/SckraT/OpenSCL4/blob/1791f1518581271f95247272c05903b50df616b0/lib/src/devices/soundcore/a3955/packets/outbound.rs).
 The state does not report the current immersive experience, so no read-back
 fixture exists for it.
 
-Only the ambient-mode variant of `06 81` is ported. The legacy drivers write the
-other ANC sub-modes (A3947: transparency, noise-canceling mode
-Manual/Adaptive/Transportation, manual level, transportation mode, wind-noise
-suppression and environment detection; A3955: transparency, noise-canceling mode
-Manual/Adaptive/MultiScene, manual level, multi-scene mode, wind-noise
-suppression, plus the separate `03 90` ear-canal write) through the shared
-multi-step migration, and a parent change needs an ordered sequence of `06 81`
-frames. Neither a legacy golden frame nor a hardware capture records a sub-mode
-step body or its reply, so those variants stay `parityPending` in
-[the parity matrix](../../docs/model-parity-1.2.json) instead of being imitated.
+The extended sound-mode fields are now decoded from the measured layouts. A byte
+outside the documented set decodes as `None` (for example an out-of-range manual
+or adaptive level), never as the legacy parser's clamped default; an unknown
+ambient-mode byte still makes the whole state unusable. The legacy drivers write
+a sub-mode one `06 81` step at a time when its migration requirement is already
+met, and that single step is what the session ports: transparency mode requires
+ambient transparency, noise-canceling mode requires ambient noise canceling,
+manual level requires noise-canceling Manual, transportation mode requires
+noise-canceling Transportation, the P40i multi-scene mode requires noise-canceling
+MultiScene, wind-noise suppression requires noise canceling or transparency, and
+environment detection requires noise-canceling Adaptive. The outgoing body is the
+full re-encoded block from the legacy `SoundModes::bytes()` formula, written as a
+literal in
+[the model tests](../../core/crates/models/tests/a3947_a3955.rs) and
+[the session tests](../../core/crates/session/tests/a3947_a3955.rs); the write is
+confirmed by a fresh state reply whose documented offset carries the requested
+value. The separate P40i `03 90` ear-canal write is ported the same way and
+confirmed by the flag at body offset 132.
+
+A field whose parent requirement is not met needs an ordered sequence of `06 81`
+steps computed by the legacy migration planner (for example transparency while
+the ambient mode is noise canceling first needs an ambient step, then the
+transparency step). No legacy golden frame or hardware capture records those
+intermediate step bodies or their state replies, so the session returns the
+typed `ModelError::AncSubmodeMigration` before sending a frame instead of
+imitating the sequence; those variants stay `parityPending` in
+[the parity matrix](../../docs/model-parity-1.2.json).
+
 The button configuration of both models has the shared `04 81`/`04 83`/`04 82`
-commands, but no legacy golden frame or captured acknowledgement exists for
-either model, so gesture writes are pending for the same reason.
+commands and eight buttons with four press kinds. The `04 81` body is derived
+from the legacy per-button builder (side, button id from the model's
+`BUTTON_CONFIGURATION_SETTINGS`, action byte with the other TWS half preserved)
+and is written as a literal in the session tests. The read-back uses the measured
+button block, patched at the documented offsets by the write effect: 109–124 for
+A3947 (enabled byte and action byte per button) and 110–117 for A3955 (action byte
+per button). A3947 also reports an enabled flag, so a differing enabled half adds
+the `04 83` frame after `04 81` as one operation; `None` disables the button with
+the legacy `0F` action id. The reset `04 82` has no measured post-reset block, so
+its result is `Accepted` only after the empty acknowledgement of the same command
+followed by a fresh state read; without the acknowledgement it reports
+`Unconfirmed`. No captured acknowledgement or post-reset block exists for either
+model, so the acknowledgement form is the shared #137 empty-response contract and
+the post-write button block is assembled from the documented write effect rather
+than a separate capture.
 
 Both measured states report only the first equalizer channel: the second channel
 block at body offsets 49–58 (A3947) and 50–59 (A3955) begins with the absent

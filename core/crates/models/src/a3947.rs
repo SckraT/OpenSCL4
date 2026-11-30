@@ -1,7 +1,6 @@
 use crate::{
     AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting,
-    FirmwareVersion, ModelDriver, ModelError, RedactedSerial, SoundModeControls, battery_percent,
-    equalizer,
+    FirmwareVersion, ModelDriver, ModelError, RedactedSerial, battery_percent, equalizer,
 };
 
 /// Body length of the measured Liberty 4 NC state.
@@ -18,6 +17,8 @@ const FIRMWARE_RIGHT: std::ops::Range<usize> = 11..16;
 const CASE_BATTERY: usize = 139;
 /// Body offsets of the seven extended sound-mode fields.
 pub const A3947_SOUND_MODE_FIELDS: std::ops::Range<usize> = 126..133;
+/// Body offsets of the eight button statuses (enabled byte, action byte).
+pub const A3947_BUTTONS: std::ops::Range<usize> = 109..125;
 /// The measured Liberty 4 NC gaming-mode write command.
 pub const A3947_GAMING_MODE_COMMAND: [u8; 2] = [0x10, 0x85];
 /// Body offset of the measured gaming-mode flag.
@@ -54,6 +55,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         return Err(ModelError::UnknownModel);
     }
     let (equalizer_left, equalizer_right) = equalizer_settings(body);
+    let (sound_mode, extended_sound_modes) =
+        super::decode_extended_sound_modes(ModelDriver::A3947, body)?;
     Ok(DeviceState {
         model: ModelDriver::A3947,
         battery: BatteryLevels {
@@ -62,11 +65,14 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             right: battery_percent(body[3], BATTERY_SCALE, 0)?,
             case: battery_percent(body[CASE_BATTERY], BATTERY_SCALE, 0)?,
         },
-        sound_mode: Some(super::decode_extended_sound_mode(ModelDriver::A3947, body)?),
-        sound_mode_controls: body
-            .get(A3947_SOUND_MODE_FIELDS)
-            .and_then(|controls| controls.try_into().ok())
-            .map(SoundModeControls::Extended),
+        sound_mode: Some(sound_mode),
+        sound_mode_controls: None,
+        extended_sound_modes: Some(extended_sound_modes),
+        anc_personalized_to_ear_canal: None,
+        buttons: super::ButtonConfiguration::decode(
+            body.get(A3947_BUTTONS).unwrap_or_default(),
+            true,
+        ),
         equalizer: equalizer_left.or(equalizer_right),
         equalizer_left,
         equalizer_right,

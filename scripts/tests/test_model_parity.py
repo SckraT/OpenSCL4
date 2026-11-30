@@ -85,16 +85,24 @@ class ModelParityTest(unittest.TestCase):
             with self.subTest(operation="anc", model=model):
                 variant = variants.get((operation, (model,)))
                 self.assertIsNotNone(variant, model)
-                self.assertEqual(variant["result"], "parityPending")
-                for token in ("06 81", "migration", *fields):
+                # The single-step sub-mode writes are confirmed by a fresh
+                # state read-back; the ordered multi-step migration remains the
+                # documented blocker with its missing step bodies and replies.
+                self.assertEqual(variant["result"], "confirmedReadBack")
+                for token in ("read-back", "06 81", "migration", *fields):
                     self.assertIn(token, variant["missing"], model)
         for model in ("A3947", "A3955"):
             with self.subTest(operation="gestures", model=model):
                 variant = variants.get(("button_configuration", (model,)))
                 self.assertIsNotNone(variant, model)
-                self.assertEqual(variant["result"], "parityPending")
-                for token in ("04 81", "acknowledgement"):
+                # The per-button writes are confirmed from the measured button
+                # block; the reset has no measured post-reset value and is
+                # confirmed only by the matching acknowledgement.
+                self.assertEqual(variant["result"], "confirmedReadBack")
+                for token in ("04 81", "04 82", "read back", "acknowledgement"):
                     self.assertIn(token, variant["missing"], model)
+                if model == "A3947":
+                    self.assertIn("04 83", variant["missing"])
 
     def test_a3028_a3029_reference_frames(self):
         reference = json.loads(REFERENCE_PATH.read_text(encoding="utf-8"))

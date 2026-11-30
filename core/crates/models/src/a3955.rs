@@ -1,7 +1,7 @@
 use crate::{
     AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting,
-    FirmwareVersion, ImmersiveExperience, ModelDriver, ModelError, RedactedSerial,
-    SoundModeControls, battery_percent, equalizer,
+    FirmwareVersion, ImmersiveExperience, ModelDriver, ModelError, RedactedSerial, battery_percent,
+    equalizer,
 };
 
 /// Body length of the measured P40i state.
@@ -18,6 +18,10 @@ const FIRMWARE_RIGHT: std::ops::Range<usize> = 11..16;
 const CASE_BATTERY: usize = 37;
 /// Body offsets of the seven extended sound-mode fields.
 pub const A3955_SOUND_MODE_FIELDS: std::ops::Range<usize> = 119..126;
+/// Body offsets of the eight button statuses (one action byte each).
+pub const A3955_BUTTONS: std::ops::Range<usize> = 110..118;
+/// Body offset of the ear-canal ANC flag.
+pub const A3955_ANC_PERSONALIZED_TO_EAR_CANAL: usize = 132;
 /// Body offset of the auto power off flag and duration index.
 pub const A3955_AUTO_POWER_OFF: std::ops::Range<usize> = 139..141;
 /// Body offsets of the equalizer preset id.
@@ -56,6 +60,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         return Err(ModelError::UnknownModel);
     }
     let (equalizer_left, equalizer_right) = equalizer_settings(body);
+    let (sound_mode, extended_sound_modes) =
+        super::decode_extended_sound_modes(ModelDriver::A3955, body)?;
     Ok(DeviceState {
         model: ModelDriver::A3955,
         battery: BatteryLevels {
@@ -64,11 +70,18 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             right: battery_percent(body[3], BATTERY_SCALE, 0)?,
             case: battery_percent(body[CASE_BATTERY], BATTERY_SCALE, 0)?,
         },
-        sound_mode: Some(super::decode_extended_sound_mode(ModelDriver::A3955, body)?),
-        sound_mode_controls: body
-            .get(A3955_SOUND_MODE_FIELDS)
-            .and_then(|controls| controls.try_into().ok())
-            .map(SoundModeControls::Extended),
+        sound_mode: Some(sound_mode),
+        sound_mode_controls: None,
+        extended_sound_modes: Some(extended_sound_modes),
+        anc_personalized_to_ear_canal: match body[A3955_ANC_PERSONALIZED_TO_EAR_CANAL] {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        },
+        buttons: super::ButtonConfiguration::decode(
+            body.get(A3955_BUTTONS).unwrap_or_default(),
+            false,
+        ),
         equalizer: equalizer_left.or(equalizer_right),
         equalizer_left,
         equalizer_right,

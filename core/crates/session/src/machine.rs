@@ -1,8 +1,8 @@
 use std::{collections::VecDeque, time::Duration};
 
 use openscl4_models::{
-    AutoPowerOff, DeviceState, EqualizerSetting, IDENTITY_COMMAND, ModelDriver, ModelError,
-    STATE_COMMAND, registry,
+    AutoPowerOff, ButtonExpectation, DeviceState, EqualizerSetting, ExtendedSoundModeSetting,
+    IDENTITY_COMMAND, ModelDriver, ModelError, STATE_COMMAND, registry,
 };
 use openscl4_protocol::{Direction, Frame};
 use openscl4_transport::TransportError;
@@ -211,6 +211,19 @@ struct ActiveWrite {
     may_have_written: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
+    /// The button status half a read-back must report, when this is a button write.
+    expected_button: Option<ButtonExpectation>,
+    /// The second frame of a two-frame write, sent after the first acknowledgement.
+    secondary: Option<SecondaryFrame>,
+    /// The command of the frame currently awaiting its acknowledgement.
+    ack_command: [u8; 2],
+}
+
+/// A second device frame that belongs to the same accepted operation.
+#[derive(Clone, Copy)]
+struct SecondaryFrame {
+    command: [u8; 2],
+    body: [u8; 3],
 }
 
 impl ActiveWrite {
@@ -423,6 +436,47 @@ impl SessionMachine {
                 SessionCommand::SetImmersiveExperience(experience) => {
                     (WriteTarget::ImmersiveExperience(experience), None)
                 }
+                SessionCommand::SetTransparencyMode(value) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::Transparency(value)),
+                    None,
+                ),
+                SessionCommand::SetNoiseCancelingMode(value) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::NoiseCanceling(value)),
+                    None,
+                ),
+                SessionCommand::SetManualNoiseCanceling(level) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::ManualNoiseCanceling(
+                        level,
+                    )),
+                    None,
+                ),
+                SessionCommand::SetTransportationMode(value) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::Transportation(value)),
+                    None,
+                ),
+                SessionCommand::SetMultiSceneNoiseCanceling(value) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::MultiScene(value)),
+                    None,
+                ),
+                SessionCommand::SetWindNoiseSuppression(enabled) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::WindNoiseSuppression(
+                        enabled,
+                    )),
+                    None,
+                ),
+                SessionCommand::SetEnvironmentDetection(enabled) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::EnvironmentDetection(
+                        enabled,
+                    )),
+                    None,
+                ),
+                SessionCommand::SetAncPersonalizedToEarCanal(enabled) => {
+                    (WriteTarget::AncPersonalized(enabled), None)
+                }
+                SessionCommand::SetButtonAction { button, action } => {
+                    (WriteTarget::ButtonAction { button, action }, None)
+                }
+                SessionCommand::ResetButtons => (WriteTarget::ResetButtons, None),
                 SessionCommand::ApplyQuickPreset(preset) => match preset.first_field() {
                     Some((target, rest)) => (target, Some(rest)),
                     None => {
@@ -440,6 +494,9 @@ impl SessionMachine {
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
                 expected_auto_power_off: None,
+                expected_button: None,
+                secondary: None,
+                ack_command: target.command(device.model),
             });
             return Effect::read(now, device.model.state_command());
         }
@@ -474,6 +531,9 @@ impl SessionMachine {
                     stage: WriteStage::ReadCurrent,
                     may_have_written: false,
                     expected_auto_power_off: None,
+                    expected_button: None,
+                    secondary: None,
+                    ack_command: WriteTarget::Equalizer(pending.setting).command(device.model),
                 });
                 return Effect::read(now, device.model.state_command());
             }
@@ -482,7 +542,9 @@ impl SessionMachine {
 
         if let Some(write) = self.active {
             match write.stage {
-                WriteStage::Ack if write.target.is_ack_only() => {
+                WriteStage::Ack
+                    if write.target.is_ack_only() || write.target.confirms_with_ack() =>
+                {
                     return self.ack_timeout(now, write);
                 }
                 WriteStage::Ack => return self.read_back(now, write, None, None),
@@ -526,15 +588,21 @@ impl SessionMachine {
                     self.send_write(now, write, &frame.body)
                 }
                 WriteStage::Ack
-                    if frame.command == write.target.command(write.model)
-                        && write.target.is_ack_only() =>
+                    if frame.command == write.ack_command && write.target.is_ack_only() =>
                 {
                     self.finish_accepted(now, write)
                 }
-                WriteStage::Ack
-                    if frame.command == write.target.command(write.model)
-                        && frame.body.is_empty() =>
-                {
+                WriteStage::Ack if frame.command == write.ack_command && frame.body.is_empty() => {
+                    // A two-frame operation sends its second frame after the
+                    // first acknowledgement and reads back once at the end.
+                    if let Some(secondary) = write.secondary {
+                        self.active = Some(ActiveWrite {
+                            secondary: None,
+                            ack_command: secondary.command,
+                            ..write
+                        });
+                        return Effect::request(now, secondary.command, secondary.body.to_vec());
+                    }
                     self.read_back(now, write, None, None)
                 }
                 WriteStage::ReadBack {
@@ -636,12 +704,18 @@ impl SessionMachine {
 
         match write.target.write_body(state, body) {
             Ok(resolved) => {
+                let ack_command = write.target.command(write.model);
                 self.active = Some(ActiveWrite {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
+                    expected_button: resolved.expected_button,
+                    secondary: resolved
+                        .secondary
+                        .map(|(command, body)| SecondaryFrame { command, body }),
+                    ack_command,
                     ..write
                 });
-                Effect::request(now, write.target.command(write.model), resolved.body)
+                Effect::request(now, ack_command, resolved.body)
             }
             Err(error) => self.reject_write(now, write, error),
         }
@@ -692,7 +766,10 @@ impl SessionMachine {
             // Keep the confirmed state and the original deadline for a valid reply.
             return self.next_effect(now);
         };
-        if write.target.matches(state, write.expected_auto_power_off) {
+        if write
+            .target
+            .matches(state, write.expected_auto_power_off, write.expected_button)
+        {
             return self.finish_write(now, write, state);
         }
 
@@ -743,7 +820,20 @@ impl SessionMachine {
     fn finish_write(&mut self, now: Duration, write: ActiveWrite, state: DeviceState) -> Effect {
         self.transition(ConnectionState::Ready(state));
 
-        if !write.target.matches(state, write.expected_auto_power_off) {
+        // An acknowledgement-confirmed action has no expected read-back value;
+        // the fresh snapshot after the acknowledgement is published as accepted.
+        if write.target.confirms_with_ack() {
+            self.active = None;
+            return match write.id {
+                Some(id) => Effect::Complete(id, Ok(CommandOutcome::Accepted(state))),
+                None => self.next_effect(now),
+            };
+        }
+
+        if !write
+            .target
+            .matches(state, write.expected_auto_power_off, write.expected_button)
+        {
             self.active = None;
             return match write.id {
                 Some(id) => Effect::Complete(id, Err(write_failure(write, state))),
@@ -972,6 +1062,21 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::ImmersiveExperience(_) => {
             CommandError::Model(ModelError::InvalidImmersiveExperienceWrite)
         }
+        WriteTarget::ExtendedSoundMode(requested) => CommandError::ExtendedSoundModeMismatch {
+            requested,
+            observed: state.extended_sound_modes,
+        },
+        WriteTarget::AncPersonalized(requested) => CommandError::AncPersonalizedMismatch {
+            requested,
+            observed: state.anc_personalized_to_ear_canal,
+        },
+        WriteTarget::ButtonAction { button, action } => CommandError::ButtonMismatch {
+            button,
+            requested: action,
+            observed: state.button_action(button),
+        },
+        // The acknowledgement-confirmed reset never reaches this mapping.
+        WriteTarget::ResetButtons => CommandError::Model(ModelError::InvalidButtonReset),
     }
 }
 
@@ -1182,6 +1287,9 @@ mod tests {
             },
             may_have_written: true,
             expected_auto_power_off: None,
+            expected_button: None,
+            secondary: None,
+            ack_command: SOUND_MODE_COMMAND,
         });
         machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
         let retry = machine.input(Duration::ZERO, inbound(model.state_command(), &original));
@@ -1476,6 +1584,9 @@ mod tests {
                 stage: WriteStage::Ack,
                 may_have_written: false,
                 expected_auto_power_off: None,
+                expected_button: None,
+                secondary: None,
+                ack_command: SOUND_MODE_COMMAND,
             });
             let effect = machine.input(
                 Duration::ZERO,

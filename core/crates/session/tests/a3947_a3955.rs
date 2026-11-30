@@ -17,7 +17,9 @@ mod tests {
     use bytes::Bytes;
     use openscl4_models::{
         A3947_EQUALIZER_BANDS, A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND, A3955_EQUALIZER_BANDS,
-        AutoPowerOff, EqualizerSetting, ImmersiveExperience, ModelError, SoundMode,
+        AutoPowerOff, Button, EqualizerSetting, ImmersiveExperience, ModelError,
+        MultiSceneNoiseCanceling, NoiseCancelingMode, SoundMode, TransparencyMode,
+        TransportationMode,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
@@ -41,6 +43,10 @@ mod tests {
     const A3955_STATE: &[u8] = include_bytes!("../../../data/a3955-pilot-state.bin");
     const A3947_EQ_WRITE: &[u8] = include_bytes!("../../../data/a3947-eq-write.bin");
     const A3955_EQ_WRITE: &[u8] = include_bytes!("../../../data/a3955-eq-write.bin");
+    const BUTTON_COMMAND: [u8; 2] = [0x04, 0x81];
+    const BUTTON_ENABLED_COMMAND: [u8; 2] = [0x04, 0x83];
+    const RESET_BUTTONS_COMMAND: [u8; 2] = [0x04, 0x82];
+    const ANC_PERSONALIZED_COMMAND: [u8; 2] = [0x03, 0x90];
 
     const A3947_CURVE: EqualizerSetting = EqualizerSetting {
         preset_id: 0xfefe,
@@ -747,6 +753,533 @@ mod tests {
         );
         drop(view);
         handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a_liberty_noise_canceling_submode_write_from_a_fresh_state() {
+        let initial = fixture_body(A3947_STATE);
+        // The legacy migration step for a requirement that is already met is a
+        // single 06 81 write carrying the whole re-encoded block.
+        let adaptive = with_byte(&initial, 129, 0x01);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(
+                    SOUND_MODE_COMMAND,
+                    &[0x00, 0x50, 0x01, 0x01, 0x01, 0x01, 0x03],
+                ),
+                Some(ack(SOUND_MODE_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &adaptive)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetNoiseCancelingMode(
+                        NoiseCancelingMode::Adaptive,
+                    ))
+                    .expect("queue the sub-mode"),
+            )
+            .await
+            .expect("confirm the sub-mode"),
+        );
+        assert_eq!(
+            state
+                .extended_sound_modes
+                .expect("extended fields")
+                .noise_canceling_mode,
+            Some(NoiseCancelingMode::Adaptive)
+        );
+        // The fields the write does not change keep the measured values.
+        let modes = state.extended_sound_modes.expect("extended fields");
+        assert_eq!(modes.transportation_mode, Some(TransportationMode::Car));
+        assert_eq!(modes.manual_noise_canceling, Some(5));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_p40i_transparency_write_from_a_fresh_state() {
+        // The measured state is in noise canceling; the transparency sub-mode is
+        // a single migration step only while the ambient mode is transparency.
+        let initial = with_byte(&fixture_body(A3955_STATE), 119, 0x01);
+        let changed = with_byte(&initial, 121, 0x00);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(
+                    SOUND_MODE_COMMAND,
+                    &[0x01, 0x51, 0x00, 0x02, 0x01, 0xff, 0x01],
+                ),
+                Some(ack(SOUND_MODE_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &changed)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetTransparencyMode(
+                        TransparencyMode::FullyTransparent,
+                    ))
+                    .expect("queue the transparency write"),
+            )
+            .await
+            .expect("confirm the transparency write"),
+        );
+        assert_eq!(state.sound_mode, Some(SoundMode::Transparency));
+        assert_eq!(
+            state
+                .extended_sound_modes
+                .expect("extended fields")
+                .transparency_mode,
+            Some(TransparencyMode::FullyTransparent)
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a_liberty_manual_level_write_from_a_fresh_state() {
+        let initial = fixture_body(A3947_STATE);
+        // The measured state is in Manual noise canceling; the level is the high
+        // nibble and the read-only adaptive level keeps the low nibble.
+        let changed = with_byte(&initial, 127, 0x30);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(
+                    SOUND_MODE_COMMAND,
+                    &[0x00, 0x30, 0x01, 0x00, 0x01, 0x01, 0x03],
+                ),
+                Some(ack(SOUND_MODE_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &changed)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetManualNoiseCanceling(3))
+                    .expect("queue the manual level"),
+            )
+            .await
+            .expect("confirm the manual level"),
+        );
+        assert_eq!(
+            state
+                .extended_sound_modes
+                .expect("extended fields")
+                .manual_noise_canceling,
+            Some(3)
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_p40i_multi_scene_write_from_a_fresh_state() {
+        let initial = fixture_body(A3955_STATE);
+        let changed = with_byte(&initial, 125, 0x02);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(
+                    SOUND_MODE_COMMAND,
+                    &[0x00, 0x51, 0x01, 0x02, 0x01, 0xff, 0x02],
+                ),
+                Some(ack(SOUND_MODE_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &changed)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetMultiSceneNoiseCanceling(
+                        MultiSceneNoiseCanceling::Indoor,
+                    ))
+                    .expect("queue the multi-scene mode"),
+            )
+            .await
+            .expect("confirm the multi-scene mode"),
+        );
+        assert_eq!(
+            state
+                .extended_sound_modes
+                .expect("extended fields")
+                .multi_scene_noise_canceling,
+            Some(MultiSceneNoiseCanceling::Indoor)
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_p40i_ear_canal_anc_write_from_the_state() {
+        let initial = fixture_body(A3955_STATE);
+        let disabled = with_byte(&initial, 132, 0x00);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(ANC_PERSONALIZED_COMMAND, &[0x00]),
+                Some(ack(ANC_PERSONALIZED_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &disabled)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetAncPersonalizedToEarCanal(false))
+                    .expect("queue the ear-canal flag"),
+            )
+            .await
+            .expect("confirm the ear-canal flag"),
+        );
+        assert_eq!(state.anc_personalized_to_ear_canal, Some(false));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a_liberty_button_action_from_the_button_block() {
+        let initial = fixture_body(A3947_STATE);
+        // The connected half of the Left single press action byte changes from
+        // PlayPause (6) to VolumeDown (1); the disconnected half keeps 6.
+        let changed = with_byte(&initial, 110, 0x61);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(BUTTON_COMMAND, &[0x00, 0x02, 0x61]),
+                Some(ack(BUTTON_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &changed)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::LeftSinglePress,
+                        action: Some(1),
+                    })
+                    .expect("queue the button action"),
+            )
+            .await
+            .expect("confirm the button action"),
+        );
+        assert_eq!(state.button_action(Button::LeftSinglePress), Some(1));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn liberty_button_enable_sends_the_enabled_frame_as_one_operation() {
+        let initial = fixture_body(A3947_STATE);
+        // The measured triple-press buttons report enabled=false; enabling one
+        // needs the 04 83 frame after the 04 81 action frame, in legacy order.
+        let changed = with_byte(&with_byte(&initial, 121, 0x01), 122, 0x20);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(BUTTON_COMMAND, &[0x00, 0x05, 0x20]),
+                Some(ack(BUTTON_COMMAND)),
+            ),
+            (
+                request(BUTTON_ENABLED_COMMAND, &[0x00, 0x05, 0x01]),
+                Some(ack(BUTTON_ENABLED_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &changed)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::LeftTriplePress,
+                        action: Some(0),
+                    })
+                    .expect("queue the button action"),
+            )
+            .await
+            .expect("confirm the button action"),
+        );
+        assert_eq!(state.button_action(Button::LeftTriplePress), Some(0));
+        assert_eq!(state.button_enabled(Button::LeftTriplePress), Some(true));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn p40i_button_disable_writes_the_disabled_action_half() {
+        let initial = fixture_body(A3955_STATE);
+        let disabled = with_byte(&initial, 112, 0x6f);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(BUTTON_COMMAND, &[0x00, 0x00, 0x6f]),
+                Some(ack(BUTTON_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &disabled)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::LeftDoublePress,
+                        action: None,
+                    })
+                    .expect("queue the button disable"),
+            )
+            .await
+            .expect("confirm the button disable"),
+        );
+        assert_eq!(state.button_action(Button::LeftDoublePress), None);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reset_buttons_is_accepted_only_after_the_device_acknowledgement() {
+        let initial = fixture_body(A3947_STATE);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(RESET_BUTTONS_COMMAND, &[]),
+                Some(ack(RESET_BUTTONS_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let outcome = wait(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue reset"),
+        )
+        .await
+        .expect("acknowledged reset");
+        let CommandOutcome::Accepted(state) = outcome else {
+            panic!(
+                "reset has no measured post-reset state; the acknowledgement is the confirmation"
+            );
+        };
+        assert_eq!(state.model, openscl4_session::ModelDriver::A3947);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reset_buttons_without_an_acknowledgement_is_unconfirmed() {
+        let initial = fixture_body(A3947_STATE);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (request(RESET_BUTTONS_COMMAND, &[]), None),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue reset"),
+        )
+        .await;
+        assert!(
+            matches!(result, Err(CommandError::Unconfirmed(_))),
+            "a state read must not confirm the reset: {result:?}"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn submode_changes_that_need_the_legacy_migration_are_refused_before_the_frame() {
+        let cases = [
+            (
+                SessionCommand::SetTransparencyMode(TransparencyMode::FullyTransparent),
+                "transparency mode",
+            ),
+            (
+                SessionCommand::SetTransportationMode(TransportationMode::Bus),
+                "transportation mode",
+            ),
+            (
+                SessionCommand::SetEnvironmentDetection(false),
+                "environment detection",
+            ),
+        ];
+        // The measured Liberty state is in Manual noise canceling with a low
+        // ambient mode of NoiseCanceling; every case here needs a parent step the
+        // session cannot express.
+        for (command, field) in cases {
+            let initial = fixture_body(A3947_STATE);
+            let replay = Replay(VecDeque::from([
+                (request(IDENTITY_COMMAND, &[]), None),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(inbound(STATE_COMMAND, &initial)),
+                ),
+            ]));
+            let handle = SessionRunner::start(replay, target());
+            ready(&handle).await;
+            let result = wait(handle.dispatch(command).expect("queue the refused command")).await;
+            handle.close().await.expect("close virtual link");
+            assert_eq!(
+                result,
+                Err(CommandError::Model(ModelError::AncSubmodeMigration(field)))
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unknown_button_and_level_values_are_refused_before_the_frame() {
+        let initial = fixture_body(A3947_STATE);
+        for command in [
+            SessionCommand::SetManualNoiseCanceling(6),
+            SessionCommand::SetButtonAction {
+                button: Button::LeftSinglePress,
+                action: Some(9),
+            },
+        ] {
+            let replay = Replay(VecDeque::from([
+                (request(IDENTITY_COMMAND, &[]), None),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(inbound(STATE_COMMAND, &initial)),
+                ),
+            ]));
+            let handle = SessionRunner::start(replay, target());
+            ready(&handle).await;
+            let result = wait(handle.dispatch(command).expect("queue the refused value")).await;
+            handle.close().await.expect("close virtual link");
+            assert!(
+                matches!(
+                    result,
+                    Err(CommandError::Model(
+                        ModelError::InvalidSoundModeWrite | ModelError::InvalidButtonWrite
+                    ))
+                ),
+                "{result:?}"
+            );
+        }
     }
 
     fn applied(outcome: CommandOutcome) -> DeviceState {

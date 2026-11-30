@@ -8,8 +8,9 @@ mod tests {
         A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET, A3947_GAMING_MODE,
         A3947_GAMING_MODE_COMMAND, A3947_SOUND_MODE_FIELDS, A3955_EQUALIZER_BANDS,
         A3955_EQUALIZER_PRESET, A3955_SOUND_MODE_FIELDS, AUTO_POWER_OFF_DURATION_COUNT,
-        AutoPowerOff, EqualizerSetting, GAMING_MODE_COMMAND, IMMERSIVE_EXPERIENCE_COMMAND,
-        ImmersiveExperience, ModelDriver, ModelError, SoundMode, registry,
+        AutoPowerOff, EqualizerSetting, ExtendedSoundModeSetting, GAMING_MODE_COMMAND,
+        IMMERSIVE_EXPERIENCE_COMMAND, ImmersiveExperience, ModelDriver, ModelError, SoundMode,
+        TransparencyMode, registry,
     };
 
     /// The masked `01 01` state responses from `core/data`. Each fixture is a
@@ -253,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_state_with_an_unrecognized_extended_mode() {
+    fn rejects_a_state_with_an_unrecognized_ambient_mode() {
         for (frame, fields) in [
             (A3947_STATE, A3947_SOUND_MODE_FIELDS),
             (A3955_STATE, A3955_SOUND_MODE_FIELDS),
@@ -267,18 +268,47 @@ mod tests {
                 ),
                 Err(ModelError::UnknownSoundMode)
             );
-
-            let mut malformed = body(frame).to_vec();
-            // The transparency byte only accepts the documented values.
-            malformed[fields.start + 2] = 0x02;
-            assert_eq!(
-                ModelDriver::decode_state(
-                    registry::identify_state(&malformed).expect("model by length"),
-                    &malformed
-                ),
-                Err(ModelError::UnknownSoundMode)
-            );
         }
+    }
+
+    /// §7: an unrecognized sub-mode byte is unknown (`None`), never a coerced
+    /// known default, and it cannot satisfy a migration requirement.
+    #[test]
+    fn unknown_extended_submode_bytes_are_none_and_refuse_writes() {
+        let mut malformed = body(A3947_STATE).to_vec();
+        malformed[A3947_SOUND_MODE_FIELDS.start + 2] = 0x02;
+        let state = ModelDriver::A3947
+            .decode_confirmed_state(&malformed)
+            .expect("the other measured fields still decode");
+        assert_eq!(
+            state
+                .extended_sound_modes
+                .expect("extended fields")
+                .transparency_mode,
+            None
+        );
+        assert!(
+            !state.extended_submode_matches(ExtendedSoundModeSetting::Transparency(
+                TransparencyMode::FullyTransparent
+            ))
+        );
+
+        let mut malformed = body(A3955_STATE).to_vec();
+        malformed[A3955_SOUND_MODE_FIELDS.start + 3] = 0x03;
+        let state = ModelDriver::A3955
+            .decode_confirmed_state(&malformed)
+            .expect("the other measured fields still decode");
+        assert_eq!(
+            state
+                .extended_sound_modes
+                .expect("extended fields")
+                .noise_canceling_mode,
+            None
+        );
+        assert_eq!(
+            state.extended_submode_write(ExtendedSoundModeSetting::ManualNoiseCanceling(2)),
+            Err(ModelError::UnknownSoundModeField("noise canceling mode"))
+        );
     }
 
     #[test]

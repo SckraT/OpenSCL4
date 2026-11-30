@@ -18,12 +18,13 @@ pub use a3028::{
 };
 pub use a3062::{A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS};
 pub use a3947::{
-    A3947_AUTO_POWER_OFF, A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET, A3947_GAMING_MODE,
-    A3947_GAMING_MODE_COMMAND, A3947_SOUND_MODE_FIELDS,
+    A3947_AUTO_POWER_OFF, A3947_BUTTONS, A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET,
+    A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND, A3947_SOUND_MODE_FIELDS,
 };
 pub use a3949::A3949_GAMING_MODE;
 pub use a3955::{
-    A3955_AUTO_POWER_OFF, A3955_EQUALIZER_BANDS, A3955_EQUALIZER_PRESET, A3955_SOUND_MODE_FIELDS,
+    A3955_ANC_PERSONALIZED_TO_EAR_CANAL, A3955_AUTO_POWER_OFF, A3955_BUTTONS,
+    A3955_EQUALIZER_BANDS, A3955_EQUALIZER_PRESET, A3955_SOUND_MODE_FIELDS,
     IMMERSIVE_EXPERIENCE_COMMAND,
 };
 
@@ -44,6 +45,26 @@ pub const GAMING_MODE_COMMAND: [u8; 2] = [0x01, 0x87];
 
 /// Write the auto power off value of a model that reports its extra fields.
 pub const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
+
+/// Write one button's action for the earbuds of the reported TWS status.
+pub const BUTTON_COMMAND: [u8; 2] = [0x04, 0x81];
+
+/// Write one button's enabled flag for the reported TWS status.
+pub const BUTTON_ENABLED_COMMAND: [u8; 2] = [0x04, 0x83];
+
+/// Reset every button action to the device defaults.
+pub const RESET_BUTTONS_COMMAND: [u8; 2] = [0x04, 0x82];
+
+/// The measured P40i ear-canal ANC write.
+pub const ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND: [u8; 2] = [0x03, 0x90];
+
+/// The action ids the measured Liberty 4 NC and P40i button tables offer.
+///
+/// The ids come from the legacy `COMMON_ACTIONS` table shared by both drivers.
+pub const BUTTON_ACTIONS: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
+
+/// The action id the legacy table uses for a disabled button.
+const DISABLED_BUTTON_ACTION: u8 = 0x0f;
 
 const A3954_STATE_LENGTH: usize = 165;
 const A3954_CASE_BATTERY: usize = 37;
@@ -89,6 +110,95 @@ impl ModelDriver {
             gaming_mode_write: matches!(self, Self::A3947 | Self::A3949),
             auto_power_off_write: matches!(self, Self::A3028 | Self::A3029),
             immersive_experience_write: matches!(self, Self::A3955),
+            extended_sound_mode_write: matches!(self, Self::A3947 | Self::A3955),
+            anc_personalized_to_ear_canal_write: matches!(self, Self::A3955),
+            button_configuration_write: matches!(self, Self::A3947 | Self::A3955),
+            button_reset: matches!(self, Self::A3947 | Self::A3955),
+            button_enabled_flags: matches!(self, Self::A3947),
+        }
+    }
+
+    /// Whether the model's state stores the named extended sound-mode field.
+    pub const fn supports_extended_sound_mode(self, setting: ExtendedSoundModeSetting) -> bool {
+        match self {
+            Self::A3947 => matches!(
+                setting,
+                ExtendedSoundModeSetting::Transparency(_)
+                    | ExtendedSoundModeSetting::NoiseCanceling(
+                        NoiseCancelingMode::Manual
+                            | NoiseCancelingMode::Adaptive
+                            | NoiseCancelingMode::Transportation,
+                    )
+                    | ExtendedSoundModeSetting::ManualNoiseCanceling(_)
+                    | ExtendedSoundModeSetting::Transportation(_)
+                    | ExtendedSoundModeSetting::WindNoiseSuppression(_)
+                    | ExtendedSoundModeSetting::EnvironmentDetection(_)
+            ),
+            Self::A3955 => matches!(
+                setting,
+                ExtendedSoundModeSetting::Transparency(_)
+                    | ExtendedSoundModeSetting::NoiseCanceling(
+                        NoiseCancelingMode::Manual
+                            | NoiseCancelingMode::Adaptive
+                            | NoiseCancelingMode::MultiScene,
+                    )
+                    | ExtendedSoundModeSetting::ManualNoiseCanceling(_)
+                    | ExtendedSoundModeSetting::MultiScene(_)
+                    | ExtendedSoundModeSetting::WindNoiseSuppression(_)
+            ),
+            Self::A3028 | Self::A3029 | Self::A3062 | Self::A3949 | Self::A3954 => false,
+        }
+    }
+
+    /// The model-specific order of the eight measured buttons in the state block.
+    pub const fn button_state_index(self, button: Button) -> usize {
+        match self {
+            Self::A3955 => match button {
+                Button::LeftSinglePress => 0,
+                Button::RightSinglePress => 1,
+                Button::LeftDoublePress => 2,
+                Button::RightDoublePress => 3,
+                Button::LeftTriplePress => 4,
+                Button::RightTriplePress => 5,
+                Button::LeftLongPress => 6,
+                Button::RightLongPress => 7,
+            },
+            Self::A3947 | Self::A3028 | Self::A3029 | Self::A3062 | Self::A3949 | Self::A3954 => {
+                match button {
+                    Button::LeftSinglePress => 0,
+                    Button::RightSinglePress => 1,
+                    Button::LeftDoublePress => 2,
+                    Button::RightDoublePress => 3,
+                    Button::LeftLongPress => 4,
+                    Button::RightLongPress => 5,
+                    Button::LeftTriplePress => 6,
+                    Button::RightTriplePress => 7,
+                }
+            }
+        }
+    }
+
+    /// The button id of the legacy per-button frame.
+    pub const fn button_id(self, button: Button) -> u8 {
+        match button {
+            Button::LeftSinglePress | Button::RightSinglePress => 2,
+            Button::LeftDoublePress | Button::RightDoublePress => 0,
+            Button::LeftTriplePress | Button::RightTriplePress => 5,
+            Button::LeftLongPress | Button::RightLongPress => 1,
+        }
+    }
+
+    /// The legacy side byte: zero for the left earbud.
+    pub const fn button_side(self, button: Button) -> u8 {
+        match button {
+            Button::LeftSinglePress
+            | Button::LeftDoublePress
+            | Button::LeftTriplePress
+            | Button::LeftLongPress => 0,
+            Button::RightSinglePress
+            | Button::RightDoublePress
+            | Button::RightTriplePress
+            | Button::RightLongPress => 1,
         }
     }
 
@@ -242,6 +352,9 @@ impl ModelDriver {
             equalizer_right: None,
             gaming_mode: None,
             auto_power_off: None,
+            extended_sound_modes: None,
+            anc_personalized_to_ear_canal: None,
+            buttons: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
             firmware_right: FirmwareVersion::parse(&body[11..16])?,
             tws_connected: None,
@@ -285,6 +398,16 @@ pub struct Capabilities {
     pub auto_power_off_write: bool,
     /// The session can accept writes of a value the state does not report.
     pub immersive_experience_write: bool,
+    /// The session can confirm writes of the extended sound-mode sub-modes.
+    pub extended_sound_mode_write: bool,
+    /// The session can confirm the P40i ear-canal ANC write from the state.
+    pub anc_personalized_to_ear_canal_write: bool,
+    /// The session can write one button at a time and confirm it from the state.
+    pub button_configuration_write: bool,
+    /// The session can send the button reset action.
+    pub button_reset: bool,
+    /// The state reports a per-button enabled flag before the action byte.
+    pub button_enabled_flags: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -292,8 +415,6 @@ enum SoundModeControls {
     A3028([u8; 3]),
     A3062([u8; 5]),
     A3954(A3954SoundModeControls),
-    /// The seven extended sound-mode fields of the Liberty 4 NC and P40i.
-    Extended([u8; 7]),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -330,6 +451,12 @@ pub struct DeviceState {
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
     pub auto_power_off: Option<AutoPowerOff>,
+    /// The decoded extended sound-mode block of the Liberty 4 NC and P40i.
+    pub extended_sound_modes: Option<ExtendedSoundModes>,
+    /// The reported ear-canal ANC flag of the P40i, when the state carries it.
+    pub anc_personalized_to_ear_canal: Option<bool>,
+    /// The reported button block of the Liberty 4 NC and P40i.
+    pub buttons: Option<ButtonConfiguration>,
     /// The firmware of a device with a single battery, if reported.
     pub firmware_device: Option<FirmwareVersion>,
     /// Left earbud firmware, if reported.
@@ -410,13 +537,174 @@ impl DeviceState {
     /// The Liberty 4 NC and P40i share the seven-byte `06 81` layout; only the
     /// ambient-mode byte changes and the other measured controls are echoed.
     pub fn extended_sound_mode_write(self, mode: SoundMode) -> Result<[u8; 7], ModelError> {
-        if !self.model.capabilities().ambient_sound_mode_write {
+        if !self.model.capabilities().extended_sound_mode_write
+            || !matches!(
+                mode,
+                SoundMode::NoiseCanceling | SoundMode::Transparency | SoundMode::Normal
+            )
+        {
             return Err(ModelError::InvalidSoundModeWrite);
         }
-        let Some(SoundModeControls::Extended(controls)) = self.sound_mode_controls else {
+        let Some(mut modes) = self.extended_sound_modes else {
             return Err(ModelError::InvalidSoundModeWrite);
         };
-        extended_sound_mode_write(mode, controls)
+        modes.block[0] = mode.wire();
+        Ok(modes.block)
+    }
+
+    /// Builds one extended sound-mode sub-mode write from a fresh state.
+    ///
+    /// The legacy drivers change these fields through the ordered sound-mode
+    /// migration. A field whose migration requirement is already met is a
+    /// single `06 81` step, which is the write built here; a field that needs a
+    /// parent change first is refused with the named missing step instead of
+    /// imitating a multi-step sequence.
+    pub fn extended_submode_write(
+        self,
+        setting: ExtendedSoundModeSetting,
+    ) -> Result<[u8; 7], ModelError> {
+        if !self.model.supports_extended_sound_mode(setting) {
+            return Err(ModelError::InvalidSoundModeWrite);
+        }
+        let Some(modes) = self.extended_sound_modes else {
+            return Err(ModelError::InvalidSoundModeWrite);
+        };
+        let ambient = self.sound_mode.ok_or(ModelError::InvalidSoundModeWrite)?;
+        modes.with_change(self.model, setting, ambient)
+    }
+
+    /// Whether a fresh state reports the requested extended sub-mode value.
+    pub fn extended_submode_matches(self, setting: ExtendedSoundModeSetting) -> bool {
+        let Some(modes) = self.extended_sound_modes else {
+            return false;
+        };
+        match setting {
+            ExtendedSoundModeSetting::Transparency(value) => modes.transparency_mode == Some(value),
+            ExtendedSoundModeSetting::NoiseCanceling(value) => {
+                modes.noise_canceling_mode == Some(value)
+            }
+            ExtendedSoundModeSetting::ManualNoiseCanceling(level) => {
+                modes.manual_noise_canceling == Some(level)
+            }
+            ExtendedSoundModeSetting::Transportation(value) => {
+                modes.transportation_mode == Some(value)
+            }
+            ExtendedSoundModeSetting::MultiScene(value) => {
+                modes.multi_scene_noise_canceling == Some(value)
+            }
+            ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
+                modes.wind_noise_suppression == Some(enabled)
+            }
+            ExtendedSoundModeSetting::EnvironmentDetection(enabled) => {
+                modes.environment_detection == Some(enabled)
+            }
+        }
+    }
+
+    /// Builds the P40i ear-canal ANC write.
+    pub fn anc_personalized_to_ear_canal_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self
+            .model
+            .capabilities()
+            .anc_personalized_to_ear_canal_write
+            || self.anc_personalized_to_ear_canal.is_none()
+        {
+            return Err(ModelError::InvalidAncPersonalizedWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Whether a fresh state reports the requested ear-canal ANC flag.
+    pub fn anc_personalized_to_ear_canal_matches(self, enabled: bool) -> bool {
+        self.anc_personalized_to_ear_canal == Some(enabled)
+    }
+
+    /// The action the model reports for one button in the current TWS state.
+    ///
+    /// A disabled button and an action the legacy table does not offer both
+    /// report no action.
+    pub fn button_action(self, button: Button) -> Option<u8> {
+        let connected = self.tws_connected?;
+        let action = self
+            .buttons?
+            .status(self.model, button)
+            .reported(connected)?;
+        BUTTON_ACTIONS.contains(&action).then_some(action)
+    }
+
+    /// Whether the state reports the button as enabled, when it carries a flag.
+    pub fn button_enabled(self, button: Button) -> Option<bool> {
+        let connected = self.tws_connected?;
+        self.buttons?.status(self.model, button).enabled(connected)
+    }
+
+    /// Builds a per-button action write for the reported TWS state.
+    ///
+    /// The action byte preserves the other TWS half. `None` disables the button
+    /// with the legacy disabled id. Models that report an enabled flag also get
+    /// the `04 83` frame when the flag differs from the enabled target, so the
+    /// two legacy frames are sent as one operation.
+    pub fn button_write(
+        self,
+        button: Button,
+        action: Option<u8>,
+    ) -> Result<ButtonWrite, ModelError> {
+        if !self.model.capabilities().button_configuration_write {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        let connected = self.tws_connected.ok_or(ModelError::InvalidButtonWrite)?;
+        let buttons = self.buttons.ok_or(ModelError::InvalidButtonWrite)?;
+        if action.is_some_and(|action| !BUTTON_ACTIONS.contains(&action)) {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        let status = buttons.status(self.model, button);
+        let target_action = action.unwrap_or(DISABLED_BUTTON_ACTION);
+        let side = self.model.button_side(button);
+        let button_id = self.model.button_id(button);
+        let body = [
+            side,
+            button_id,
+            status.action_byte(connected, target_action),
+        ];
+        let expected_enabled = if self.model.capabilities().button_enabled_flags {
+            let current = status
+                .enabled(connected)
+                .ok_or(ModelError::InvalidButtonWrite)?;
+            let enabled =
+                (!current).then_some([side, button_id, status.enabled_byte(connected, true)]);
+            Some(enabled)
+        } else {
+            None
+        };
+        Ok(ButtonWrite {
+            body,
+            enabled: expected_enabled.flatten(),
+            expected: ButtonExpectation {
+                connected,
+                action: target_action,
+                enabled: expected_enabled.map(|_| true),
+            },
+        })
+    }
+
+    /// Whether a fresh state reports the expected button status half.
+    pub fn button_write_matches(self, button: Button, expected: ButtonExpectation) -> bool {
+        let Some(buttons) = self.buttons else {
+            return false;
+        };
+        let status = buttons.status(self.model, button);
+        status.action(expected.connected) == expected.action
+            && expected
+                .enabled
+                .is_none_or(|enabled| status.enabled(expected.connected) == Some(enabled))
+    }
+
+    /// Checks that the model can send the reset action.
+    pub fn button_reset(self) -> Result<(), ModelError> {
+        if !self.model.capabilities().button_reset {
+            return Err(ModelError::InvalidButtonReset);
+        }
+        Ok(())
     }
 
     /// Builds a write for an action the state does not report.
@@ -538,6 +826,500 @@ impl ImmersiveExperience {
             Self::MovieMode => "MovieMode",
         }
     }
+}
+
+/// Transparency sub-mode of the measured extended sound modes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransparencyMode {
+    /// Fully transparent.
+    FullyTransparent,
+    /// Vocal mode.
+    VocalMode,
+}
+
+impl TransparencyMode {
+    /// The wire value of the sub-mode.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::FullyTransparent => 0,
+            Self::VocalMode => 1,
+        }
+    }
+
+    /// Returns the stable code.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::FullyTransparent => "FullyTransparent",
+            Self::VocalMode => "VocalMode",
+        }
+    }
+
+    fn decode(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::FullyTransparent),
+            1 => Some(Self::VocalMode),
+            _ => None,
+        }
+    }
+}
+
+/// Noise-canceling sub-mode of the measured extended sound modes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoiseCancelingMode {
+    /// Manual level.
+    Manual,
+    /// Adaptive level.
+    Adaptive,
+    /// Transportation scenario selector.
+    Transportation,
+    /// Multi-scene scenario selector.
+    MultiScene,
+}
+
+impl NoiseCancelingMode {
+    /// The wire value of the sub-mode.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::Manual => 0,
+            Self::Adaptive => 1,
+            Self::Transportation | Self::MultiScene => 2,
+        }
+    }
+
+    /// Returns the stable code.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Manual => "Manual",
+            Self::Adaptive => "Adaptive",
+            Self::Transportation => "Transportation",
+            Self::MultiScene => "MultiScene",
+        }
+    }
+
+    fn decode(model: ModelDriver, byte: u8) -> Option<Self> {
+        match (model, byte) {
+            (ModelDriver::A3947, 0) | (ModelDriver::A3955, 0) => Some(Self::Manual),
+            (ModelDriver::A3947, 1) | (ModelDriver::A3955, 1) => Some(Self::Adaptive),
+            (ModelDriver::A3947, 2) => Some(Self::Transportation),
+            (ModelDriver::A3955, 2) => Some(Self::MultiScene),
+            _ => None,
+        }
+    }
+}
+
+/// Transportation scenario of the Liberty 4 NC noise-canceling sub-mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransportationMode {
+    /// Plane.
+    Plane,
+    /// Train.
+    Train,
+    /// Bus.
+    Bus,
+    /// Car.
+    Car,
+}
+
+impl TransportationMode {
+    /// The wire value of the scenario.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::Plane => 0,
+            Self::Train => 1,
+            Self::Bus => 2,
+            Self::Car => 3,
+        }
+    }
+
+    /// Returns the stable code.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Plane => "Plane",
+            Self::Train => "Train",
+            Self::Bus => "Bus",
+            Self::Car => "Car",
+        }
+    }
+
+    fn decode(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Plane),
+            1 => Some(Self::Train),
+            2 => Some(Self::Bus),
+            3 => Some(Self::Car),
+            _ => None,
+        }
+    }
+}
+
+/// Multi-scene scenario of the P40i noise-canceling sub-mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MultiSceneNoiseCanceling {
+    /// Transport.
+    Transport,
+    /// Outdoor.
+    Outdoor,
+    /// Indoor.
+    Indoor,
+    /// The legacy parser accepts the value but the setting table does not offer it.
+    Custom,
+}
+
+impl MultiSceneNoiseCanceling {
+    /// The wire value of the scenario.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::Transport => 0,
+            Self::Outdoor => 1,
+            Self::Indoor => 2,
+            Self::Custom => 3,
+        }
+    }
+
+    /// Whether the legacy setting table offers the scenario for a write.
+    pub const fn is_selectable(self) -> bool {
+        !matches!(self, Self::Custom)
+    }
+
+    /// Returns the stable code.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Transport => "Transport",
+            Self::Outdoor => "Outdoor",
+            Self::Indoor => "Indoor",
+            Self::Custom => "Custom",
+        }
+    }
+
+    fn decode(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Transport),
+            1 => Some(Self::Outdoor),
+            2 => Some(Self::Indoor),
+            3 => Some(Self::Custom),
+            _ => None,
+        }
+    }
+}
+
+/// One extended sound-mode field the session can write on its own step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtendedSoundModeSetting {
+    /// Transparency sub-mode.
+    Transparency(TransparencyMode),
+    /// Noise-canceling sub-mode.
+    NoiseCanceling(NoiseCancelingMode),
+    /// Manual noise-canceling level on the device's one-to-five scale.
+    ManualNoiseCanceling(u8),
+    /// Transportation scenario.
+    Transportation(TransportationMode),
+    /// Multi-scene scenario.
+    MultiScene(MultiSceneNoiseCanceling),
+    /// Wind-noise suppression flag.
+    WindNoiseSuppression(bool),
+    /// Environment detection flag.
+    EnvironmentDetection(bool),
+}
+
+impl ExtendedSoundModeSetting {
+    /// The field name used in the typed migration refusal and in diagnostics.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Transparency(_) => "transparency mode",
+            Self::NoiseCanceling(_) => "noise canceling mode",
+            Self::ManualNoiseCanceling(_) => "manual noise canceling",
+            Self::Transportation(_) => "transportation mode",
+            Self::MultiScene(_) => "multi-scene noise canceling",
+            Self::WindNoiseSuppression(_) => "wind noise suppression",
+            Self::EnvironmentDetection(_) => "environment detection",
+        }
+    }
+}
+
+/// The decoded seven-byte extended sound-mode block of the Liberty 4 NC and P40i.
+///
+/// Every field the legacy parser accepts is decoded into a value; a byte outside
+/// the documented set decodes as `None`, never as a known default. The raw block
+/// is kept so a sub-mode write can echo the fields it does not change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExtendedSoundModes {
+    block: [u8; 7],
+    /// Manual noise-canceling level, when the state reports a documented value.
+    pub manual_noise_canceling: Option<u8>,
+    /// Adaptive noise-canceling level, when the state reports a documented value.
+    pub adaptive_noise_canceling: Option<u8>,
+    /// Transparency sub-mode.
+    pub transparency_mode: Option<TransparencyMode>,
+    /// Noise-canceling sub-mode.
+    pub noise_canceling_mode: Option<NoiseCancelingMode>,
+    /// Wind-noise suppression flag.
+    pub wind_noise_suppression: Option<bool>,
+    /// Wind-noise detection flag.
+    pub wind_noise_detected: Option<bool>,
+    /// Environment-detection flag of the Liberty 4 NC.
+    pub environment_detection: Option<bool>,
+    /// Transportation scenario of the Liberty 4 NC.
+    pub transportation_mode: Option<TransportationMode>,
+    /// Multi-scene scenario of the P40i.
+    pub multi_scene_noise_canceling: Option<MultiSceneNoiseCanceling>,
+    /// Adaptive-sensitivity byte of the P40i, read-only for the pilot.
+    pub adaptive_sensitivity_level: Option<u8>,
+}
+
+impl ExtendedSoundModes {
+    /// Builds the single-step write for one sub-mode from a fresh block.
+    fn with_change(
+        self,
+        model: ModelDriver,
+        setting: ExtendedSoundModeSetting,
+        ambient: SoundMode,
+    ) -> Result<[u8; 7], ModelError> {
+        let mut block = self.block;
+        match setting {
+            ExtendedSoundModeSetting::Transparency(value) => {
+                if ambient != SoundMode::Transparency {
+                    return Err(ModelError::AncSubmodeMigration(setting.code()));
+                }
+                block[2] = value.wire();
+            }
+            ExtendedSoundModeSetting::NoiseCanceling(value) => {
+                if !model.supports_extended_sound_mode(setting) {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                }
+                if ambient != SoundMode::NoiseCanceling {
+                    return Err(ModelError::AncSubmodeMigration(setting.code()));
+                }
+                block[3] = value.wire();
+            }
+            ExtendedSoundModeSetting::ManualNoiseCanceling(level) => {
+                if !(1..=5).contains(&level) {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                }
+                if ambient != SoundMode::NoiseCanceling {
+                    return Err(ModelError::AncSubmodeMigration(setting.code()));
+                }
+                match self.noise_canceling_mode {
+                    Some(NoiseCancelingMode::Manual) => {}
+                    Some(_) => return Err(ModelError::AncSubmodeMigration(setting.code())),
+                    None => {
+                        return Err(ModelError::UnknownSoundModeField("noise canceling mode"));
+                    }
+                }
+                block[1] = (level << 4) | (block[1] & 0x0f);
+            }
+            ExtendedSoundModeSetting::Transportation(value) => {
+                if model != ModelDriver::A3947 {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                }
+                match self.noise_canceling_mode {
+                    Some(NoiseCancelingMode::Transportation) => {}
+                    Some(_) => return Err(ModelError::AncSubmodeMigration(setting.code())),
+                    None => {
+                        return Err(ModelError::UnknownSoundModeField("noise canceling mode"));
+                    }
+                }
+                block[6] = value.wire();
+            }
+            ExtendedSoundModeSetting::MultiScene(value) => {
+                if model != ModelDriver::A3955 || !value.is_selectable() {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                }
+                match self.noise_canceling_mode {
+                    Some(NoiseCancelingMode::MultiScene) => {}
+                    Some(_) => return Err(ModelError::AncSubmodeMigration(setting.code())),
+                    None => {
+                        return Err(ModelError::UnknownSoundModeField("noise canceling mode"));
+                    }
+                }
+                block[6] = value.wire();
+            }
+            ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
+                if !matches!(ambient, SoundMode::NoiseCanceling | SoundMode::Transparency) {
+                    return Err(ModelError::AncSubmodeMigration(setting.code()));
+                }
+                block[4] = (block[4] & !1) | u8::from(enabled);
+            }
+            ExtendedSoundModeSetting::EnvironmentDetection(enabled) => {
+                if model != ModelDriver::A3947 {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                }
+                match self.noise_canceling_mode {
+                    Some(NoiseCancelingMode::Adaptive) => {}
+                    Some(_) => return Err(ModelError::AncSubmodeMigration(setting.code())),
+                    None => {
+                        return Err(ModelError::UnknownSoundModeField("noise canceling mode"));
+                    }
+                }
+                block[5] = u8::from(enabled);
+            }
+        }
+        Ok(block)
+    }
+}
+
+/// One control button of the measured Liberty 4 NC and P40i layouts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    /// Left earbud single press.
+    LeftSinglePress,
+    /// Right earbud single press.
+    RightSinglePress,
+    /// Left earbud double press.
+    LeftDoublePress,
+    /// Right earbud double press.
+    RightDoublePress,
+    /// Left earbud triple press.
+    LeftTriplePress,
+    /// Right earbud triple press.
+    RightTriplePress,
+    /// Left earbud long press.
+    LeftLongPress,
+    /// Right earbud long press.
+    RightLongPress,
+}
+
+impl Button {
+    /// Every button in the order the legacy registration lists the press kinds.
+    pub const ALL: [Self; 8] = [
+        Self::LeftSinglePress,
+        Self::RightSinglePress,
+        Self::LeftDoublePress,
+        Self::RightDoublePress,
+        Self::LeftTriplePress,
+        Self::RightTriplePress,
+        Self::LeftLongPress,
+        Self::RightLongPress,
+    ];
+
+    /// Returns the stable code.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::LeftSinglePress => "LeftSinglePress",
+            Self::RightSinglePress => "RightSinglePress",
+            Self::LeftDoublePress => "LeftDoublePress",
+            Self::RightDoublePress => "RightDoublePress",
+            Self::LeftTriplePress => "LeftTriplePress",
+            Self::RightTriplePress => "RightTriplePress",
+            Self::LeftLongPress => "LeftLongPress",
+            Self::RightLongPress => "RightLongPress",
+        }
+    }
+}
+
+/// The TWS-aware enabled state and action ids of one button.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ButtonStatus {
+    enabled: Option<[bool; 2]>,
+    actions: [u8; 2],
+}
+
+impl ButtonStatus {
+    pub(crate) fn decode(enabled: Option<u8>, action: u8) -> Self {
+        Self {
+            enabled: enabled.map(|byte| [byte & 0x0f == 1, byte >> 4 == 1]),
+            actions: [action & 0x0f, action >> 4],
+        }
+    }
+
+    /// The action id for the reported TWS state.
+    pub fn action(self, connected: bool) -> u8 {
+        self.actions[Self::half(connected)]
+    }
+
+    /// The enabled flag for the reported TWS state, when the model reports one.
+    pub fn enabled(self, connected: bool) -> Option<bool> {
+        self.enabled.map(|enabled| enabled[Self::half(connected)])
+    }
+
+    /// The action the legacy reader reports, or `None` for a disabled button.
+    pub fn reported(self, connected: bool) -> Option<u8> {
+        let action = self.action(connected);
+        (action != DISABLED_BUTTON_ACTION).then_some(action)
+    }
+
+    pub(crate) fn action_byte(self, connected: bool, action: u8) -> u8 {
+        if connected {
+            (self.actions[1] << 4) | action
+        } else {
+            (action << 4) | self.actions[0]
+        }
+    }
+
+    pub(crate) fn enabled_byte(self, connected: bool, enabled: bool) -> u8 {
+        let flags = self.enabled.unwrap_or([false, false]);
+        let flags = if connected {
+            [enabled, flags[1]]
+        } else {
+            [flags[0], enabled]
+        };
+        (u8::from(flags[1]) << 4) | u8::from(flags[0])
+    }
+
+    fn half(connected: bool) -> usize {
+        usize::from(!connected)
+    }
+}
+
+/// The TWS-aware button block of the measured layouts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonConfiguration {
+    bytes: [u8; 16],
+    enabled_flags: bool,
+}
+
+impl ButtonConfiguration {
+    pub(crate) fn decode(body: &[u8], enabled_flags: bool) -> Option<Self> {
+        let width = if enabled_flags { 16 } else { 8 };
+        let mut bytes = [0u8; 16];
+        bytes[..width].copy_from_slice(body.get(..width)?);
+        Some(Self {
+            bytes,
+            enabled_flags,
+        })
+    }
+
+    /// The decoded status of one button.
+    pub fn status(self, model: ModelDriver, button: Button) -> ButtonStatus {
+        let index = model.button_state_index(button);
+        if self.enabled_flags {
+            ButtonStatus::decode(Some(self.bytes[index * 2]), self.bytes[index * 2 + 1])
+        } else {
+            ButtonStatus::decode(None, self.bytes[index])
+        }
+    }
+}
+
+/// A per-button write and the status half its read-back must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonWrite {
+    body: [u8; 3],
+    enabled: Option<[u8; 3]>,
+    expected: ButtonExpectation,
+}
+
+impl ButtonWrite {
+    /// The three-byte `04 81` body.
+    pub const fn body(self) -> [u8; 3] {
+        self.body
+    }
+
+    /// The optional three-byte `04 83` body of a model with an enabled flag.
+    pub const fn enabled(self) -> Option<[u8; 3]> {
+        self.enabled
+    }
+
+    /// The expectation for the read-back.
+    pub const fn expected(self) -> ButtonExpectation {
+        self.expected
+    }
+}
+
+/// The TWS half of a button status a read-back must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonExpectation {
+    connected: bool,
+    action: u8,
+    enabled: Option<bool>,
 }
 
 impl SoundMode {
@@ -809,46 +1591,96 @@ pub enum ModelError {
     /// A firmware string does not follow the reported version format.
     #[error("invalid device firmware version")]
     InvalidFirmware,
+    /// The extended sub-mode needs the ordered legacy migration sequence.
+    #[error("the {0} change needs the legacy ordered sound-mode migration")]
+    AncSubmodeMigration(&'static str),
+    /// The state does not report a recognized value for a field the write needs.
+    #[error("the {0} field is not a recognized device value")]
+    UnknownSoundModeField(&'static str),
+    /// The device does not support the P40i ear-canal ANC write.
+    #[error("unsupported device ear-canal ANC write")]
+    InvalidAncPersonalizedWrite,
+    /// The selected button action does not match the model's legacy table.
+    #[error("unsupported device button write")]
+    InvalidButtonWrite,
+    /// The device does not support the button reset action.
+    #[error("unsupported device button reset")]
+    InvalidButtonReset,
 }
 
-/// Decodes the ambient mode of the seven extended sound-mode fields.
+/// Decodes the seven extended sound-mode fields and their ambient mode.
 ///
-/// The legacy parsers reject values outside the documented sets, making the
-/// whole state unusable. The remaining control bytes are kept verbatim.
-fn decode_extended_sound_mode(model: ModelDriver, body: &[u8]) -> Result<SoundMode, ModelError> {
+/// A byte outside the documented set decodes as `None` where the field is
+/// readable, never as a known default: such a value does not confirm a write and
+/// cannot satisfy a sub-mode migration requirement. The raw block is retained so
+/// a single-step write can echo the fields it does not change. An unrecognized
+/// ambient byte leaves the whole state unusable, matching the existing decoder.
+fn decode_extended_sound_modes(
+    model: ModelDriver,
+    body: &[u8],
+) -> Result<(SoundMode, ExtendedSoundModes), ModelError> {
     let fields = match model {
         ModelDriver::A3947 => A3947_SOUND_MODE_FIELDS,
         ModelDriver::A3955 => A3955_SOUND_MODE_FIELDS,
         _ => return Err(ModelError::UnknownModel),
     };
-    let controls: [u8; 7] = body
+    let block: [u8; 7] = body
         .get(fields)
         .and_then(|controls| controls.try_into().ok())
         .ok_or(ModelError::IncompleteState)?;
-    let mode = match controls[0] {
+    let mode = match block[0] {
         0 => SoundMode::NoiseCanceling,
         1 => SoundMode::Transparency,
         2 => SoundMode::Normal,
         _ => return Err(ModelError::UnknownSoundMode),
     };
-    // The legacy parsers only accept these documented transparency,
-    // noise-canceling and transportation or multi-scene values.
-    if controls[2] > 1 || controls[3] > 2 || controls[6] > 3 {
-        return Err(ModelError::UnknownSoundMode);
-    }
-    Ok(mode)
-}
-
-/// Builds the seven-byte extended sound-mode write body.
-///
-/// Only the ambient-mode byte changes; the other measured controls are echoed.
-fn extended_sound_mode_write(mode: SoundMode, controls: [u8; 7]) -> Result<[u8; 7], ModelError> {
-    if mode == SoundMode::AirplaneMode || controls[2] > 1 || controls[3] > 2 || controls[6] > 3 {
-        return Err(ModelError::InvalidSoundModeWrite);
-    }
-    let mut bytes = controls;
-    bytes[0] = mode.wire();
-    Ok(bytes)
+    let (manual_noise_canceling, adaptive_noise_canceling) = match model {
+        ModelDriver::A3947 => (
+            Some(block[1] >> 4).filter(|level| *level <= 5),
+            Some(block[1] & 0x0f).filter(|level| *level <= 5),
+        ),
+        ModelDriver::A3955 => (
+            Some(block[1] >> 4).filter(|level| (1..=5).contains(level)),
+            Some(block[1] & 0x0f).filter(|level| (1..=3).contains(level)),
+        ),
+        _ => (None, None),
+    };
+    let (environment_detection, transportation_mode, multi_scene, adaptive_sensitivity_level) =
+        match model {
+            ModelDriver::A3947 => (
+                match block[5] {
+                    0 => Some(false),
+                    1 => Some(true),
+                    _ => None,
+                },
+                TransportationMode::decode(block[6]),
+                None,
+                None,
+            ),
+            ModelDriver::A3955 => (
+                None,
+                None,
+                MultiSceneNoiseCanceling::decode(block[6]),
+                Some(block[5]),
+            ),
+            _ => (None, None, None, None),
+        };
+    Ok((
+        mode,
+        ExtendedSoundModes {
+            block,
+            manual_noise_canceling,
+            adaptive_noise_canceling,
+            transparency_mode: TransparencyMode::decode(block[2]),
+            noise_canceling_mode: NoiseCancelingMode::decode(model, block[3]),
+            wind_noise_suppression: Some(block[4] & 1 != 0),
+            wind_noise_detected: Some(block[4] & 2 != 0),
+            environment_detection,
+            transportation_mode,
+            multi_scene_noise_canceling: multi_scene,
+            adaptive_sensitivity_level,
+        },
+    ))
 }
 
 fn a3954_state_serial_is_recognized(body: &[u8]) -> bool {
@@ -1008,6 +1840,432 @@ mod tests {
             ModelDriver::A3954
                 .decode_confirmed_state(&contradictory)
                 .is_some()
+        );
+    }
+
+    const A3947_STATE: &[u8] = include_bytes!("../../../data/a3947-pilot-state.bin");
+    const A3955_STATE: &[u8] = include_bytes!("../../../data/a3955-pilot-state.bin");
+
+    fn state_body(frame: &[u8]) -> Vec<u8> {
+        frame[9..frame.len() - 1].to_vec()
+    }
+
+    fn patched(frame: &[u8], edits: &[(usize, u8)]) -> Vec<u8> {
+        let mut body = state_body(frame);
+        for (offset, value) in edits {
+            body[*offset] = *value;
+        }
+        body
+    }
+
+    fn decode_body(model: ModelDriver, body: &[u8]) -> DeviceState {
+        model.decode_state(body).expect("measured state")
+    }
+
+    fn liberty() -> DeviceState {
+        decode_body(ModelDriver::A3947, &state_body(A3947_STATE))
+    }
+
+    fn p40i() -> DeviceState {
+        decode_body(ModelDriver::A3955, &state_body(A3955_STATE))
+    }
+
+    #[test]
+    fn extended_sound_modes_decode_the_measured_liberty_state() {
+        let state = liberty();
+        let modes = state.extended_sound_modes.expect("extended fields");
+        assert_eq!(modes.manual_noise_canceling, Some(5));
+        assert_eq!(modes.adaptive_noise_canceling, Some(0));
+        assert_eq!(modes.transparency_mode, Some(TransparencyMode::VocalMode));
+        assert_eq!(modes.noise_canceling_mode, Some(NoiseCancelingMode::Manual));
+        assert_eq!(modes.wind_noise_suppression, Some(true));
+        assert_eq!(modes.wind_noise_detected, Some(false));
+        assert_eq!(modes.environment_detection, Some(true));
+        assert_eq!(modes.transportation_mode, Some(TransportationMode::Car));
+        assert_eq!(modes.multi_scene_noise_canceling, None);
+        // The measured button block decodes in the legacy parse order.
+        assert_eq!(state.button_action(Button::LeftSinglePress), Some(6));
+        assert_eq!(state.button_action(Button::RightSinglePress), Some(5));
+        assert_eq!(state.button_action(Button::LeftDoublePress), Some(2));
+        assert_eq!(state.button_action(Button::RightDoublePress), Some(3));
+        assert_eq!(state.button_action(Button::LeftTriplePress), Some(1));
+        assert_eq!(state.button_action(Button::RightTriplePress), Some(0));
+        assert_eq!(state.button_action(Button::LeftLongPress), Some(4));
+        assert_eq!(state.button_action(Button::RightLongPress), Some(4));
+        // The enabled flag is decoded but the legacy driver ignores it for
+        // A3947, so the triple-press buttons still report their actions.
+        assert_eq!(state.button_enabled(Button::LeftTriplePress), Some(false));
+        assert_eq!(state.button_enabled(Button::LeftSinglePress), Some(true));
+    }
+
+    #[test]
+    fn extended_sound_modes_decode_the_measured_p40i_state() {
+        let state = p40i();
+        let modes = state.extended_sound_modes.expect("extended fields");
+        assert_eq!(modes.manual_noise_canceling, Some(5));
+        assert_eq!(modes.adaptive_noise_canceling, Some(1));
+        assert_eq!(modes.transparency_mode, Some(TransparencyMode::VocalMode));
+        assert_eq!(
+            modes.noise_canceling_mode,
+            Some(NoiseCancelingMode::MultiScene)
+        );
+        assert_eq!(modes.wind_noise_suppression, Some(true));
+        assert_eq!(modes.wind_noise_detected, Some(false));
+        assert_eq!(modes.environment_detection, None);
+        assert_eq!(
+            modes.multi_scene_noise_canceling,
+            Some(MultiSceneNoiseCanceling::Outdoor)
+        );
+        assert_eq!(modes.adaptive_sensitivity_level, Some(0xff));
+        assert_eq!(state.anc_personalized_to_ear_canal, Some(true));
+        assert_eq!(state.button_action(Button::LeftSinglePress), None);
+        assert_eq!(state.button_action(Button::RightSinglePress), None);
+        assert_eq!(state.button_action(Button::LeftDoublePress), Some(3));
+        assert_eq!(state.button_action(Button::RightDoublePress), Some(6));
+        assert_eq!(state.button_action(Button::LeftTriplePress), Some(4));
+        assert_eq!(state.button_action(Button::RightTriplePress), None);
+        assert_eq!(state.button_action(Button::LeftLongPress), Some(4));
+        assert_eq!(state.button_action(Button::RightLongPress), Some(4));
+    }
+
+    #[test]
+    fn liberty_submode_writes_change_one_field_and_echo_the_rest() {
+        let fields = A3947_SOUND_MODE_FIELDS.start;
+        let liberty =
+            |edits: &[(usize, u8)]| decode_body(ModelDriver::A3947, &patched(A3947_STATE, edits));
+        assert_eq!(
+            liberty(&[]).extended_submode_write(ExtendedSoundModeSetting::NoiseCanceling(
+                NoiseCancelingMode::Adaptive,
+            )),
+            Ok([0x00, 0x50, 0x01, 0x01, 0x01, 0x01, 0x03])
+        );
+        assert_eq!(
+            liberty(&[]).extended_submode_write(ExtendedSoundModeSetting::ManualNoiseCanceling(3)),
+            Ok([0x00, 0x30, 0x01, 0x00, 0x01, 0x01, 0x03])
+        );
+        assert_eq!(
+            liberty(&[])
+                .extended_submode_write(ExtendedSoundModeSetting::WindNoiseSuppression(false)),
+            Ok([0x00, 0x50, 0x01, 0x00, 0x00, 0x01, 0x03])
+        );
+        assert_eq!(
+            liberty(&[(fields, 0x01)]).extended_submode_write(
+                ExtendedSoundModeSetting::Transparency(TransparencyMode::FullyTransparent)
+            ),
+            Ok([0x01, 0x50, 0x00, 0x00, 0x01, 0x01, 0x03])
+        );
+        assert_eq!(
+            liberty(&[(fields + 3, 0x02)]).extended_submode_write(
+                ExtendedSoundModeSetting::Transportation(TransportationMode::Bus)
+            ),
+            Ok([0x00, 0x50, 0x01, 0x02, 0x01, 0x01, 0x02])
+        );
+        assert_eq!(
+            liberty(&[(fields + 3, 0x01)])
+                .extended_submode_write(ExtendedSoundModeSetting::EnvironmentDetection(false)),
+            Ok([0x00, 0x50, 0x01, 0x01, 0x01, 0x00, 0x03])
+        );
+    }
+
+    #[test]
+    fn liberty_submode_transitions_that_need_the_migration_are_refused() {
+        let fields = A3947_SOUND_MODE_FIELDS.start;
+        let liberty =
+            |edits: &[(usize, u8)]| decode_body(ModelDriver::A3947, &patched(A3947_STATE, edits));
+        assert_eq!(
+            liberty(&[]).extended_submode_write(ExtendedSoundModeSetting::Transparency(
+                TransparencyMode::VocalMode
+            )),
+            Err(ModelError::AncSubmodeMigration("transparency mode"))
+        );
+        assert_eq!(
+            liberty(&[]).extended_submode_write(ExtendedSoundModeSetting::Transportation(
+                TransportationMode::Plane
+            )),
+            Err(ModelError::AncSubmodeMigration("transportation mode"))
+        );
+        assert_eq!(
+            liberty(&[])
+                .extended_submode_write(ExtendedSoundModeSetting::EnvironmentDetection(true)),
+            Err(ModelError::AncSubmodeMigration("environment detection"))
+        );
+        assert_eq!(
+            liberty(&[(fields, 0x02)]).extended_submode_write(
+                ExtendedSoundModeSetting::NoiseCanceling(NoiseCancelingMode::Manual)
+            ),
+            Err(ModelError::AncSubmodeMigration("noise canceling mode"))
+        );
+        assert_eq!(
+            liberty(&[(fields, 0x02)])
+                .extended_submode_write(ExtendedSoundModeSetting::WindNoiseSuppression(true)),
+            Err(ModelError::AncSubmodeMigration("wind noise suppression"))
+        );
+        assert_eq!(
+            liberty(&[(fields + 3, 0x01)])
+                .extended_submode_write(ExtendedSoundModeSetting::ManualNoiseCanceling(4)),
+            Err(ModelError::AncSubmodeMigration("manual noise canceling"))
+        );
+    }
+
+    #[test]
+    fn p40i_submode_writes_change_one_field_and_echo_the_rest() {
+        let fields = A3955_SOUND_MODE_FIELDS.start;
+        let p40i =
+            |edits: &[(usize, u8)]| decode_body(ModelDriver::A3955, &patched(A3955_STATE, edits));
+        assert_eq!(
+            p40i(&[]).extended_submode_write(ExtendedSoundModeSetting::NoiseCanceling(
+                NoiseCancelingMode::Adaptive
+            )),
+            Ok([0x00, 0x51, 0x01, 0x01, 0x01, 0xff, 0x01])
+        );
+        assert_eq!(
+            p40i(&[(fields + 3, 0x00)])
+                .extended_submode_write(ExtendedSoundModeSetting::ManualNoiseCanceling(2)),
+            Ok([0x00, 0x21, 0x01, 0x00, 0x01, 0xff, 0x01])
+        );
+        assert_eq!(
+            p40i(&[]).extended_submode_write(ExtendedSoundModeSetting::MultiScene(
+                MultiSceneNoiseCanceling::Indoor
+            )),
+            Ok([0x00, 0x51, 0x01, 0x02, 0x01, 0xff, 0x02])
+        );
+        assert_eq!(
+            p40i(&[]).extended_submode_write(ExtendedSoundModeSetting::WindNoiseSuppression(false)),
+            Ok([0x00, 0x51, 0x01, 0x02, 0x00, 0xff, 0x01])
+        );
+        assert_eq!(
+            p40i(&[(fields, 0x01)]).extended_submode_write(ExtendedSoundModeSetting::Transparency(
+                TransparencyMode::FullyTransparent
+            )),
+            Ok([0x01, 0x51, 0x00, 0x02, 0x01, 0xff, 0x01])
+        );
+    }
+
+    #[test]
+    fn p40i_submode_transitions_that_need_the_migration_are_refused() {
+        let fields = A3955_SOUND_MODE_FIELDS.start;
+        let p40i =
+            |edits: &[(usize, u8)]| decode_body(ModelDriver::A3955, &patched(A3955_STATE, edits));
+        assert_eq!(
+            p40i(&[]).extended_submode_write(ExtendedSoundModeSetting::Transparency(
+                TransparencyMode::FullyTransparent
+            )),
+            Err(ModelError::AncSubmodeMigration("transparency mode"))
+        );
+        assert_eq!(
+            p40i(&[(fields, 0x02)]).extended_submode_write(
+                ExtendedSoundModeSetting::NoiseCanceling(NoiseCancelingMode::Manual)
+            ),
+            Err(ModelError::AncSubmodeMigration("noise canceling mode"))
+        );
+        assert_eq!(
+            p40i(&[(fields + 3, 0x00)]).extended_submode_write(
+                ExtendedSoundModeSetting::MultiScene(MultiSceneNoiseCanceling::Indoor)
+            ),
+            Err(ModelError::AncSubmodeMigration(
+                "multi-scene noise canceling"
+            ))
+        );
+        assert_eq!(
+            p40i(&[(fields, 0x02)])
+                .extended_submode_write(ExtendedSoundModeSetting::WindNoiseSuppression(false)),
+            Err(ModelError::AncSubmodeMigration("wind noise suppression"))
+        );
+        // The P40i has no transportation or environment-detection field.
+        assert_eq!(
+            p40i(&[]).extended_submode_write(ExtendedSoundModeSetting::Transportation(
+                TransportationMode::Car
+            )),
+            Err(ModelError::InvalidSoundModeWrite)
+        );
+        assert_eq!(
+            p40i(&[]).extended_submode_write(ExtendedSoundModeSetting::EnvironmentDetection(true)),
+            Err(ModelError::InvalidSoundModeWrite)
+        );
+    }
+
+    #[test]
+    fn unknown_submode_bytes_decode_as_none_and_do_not_confirm_a_write() {
+        let fields = A3947_SOUND_MODE_FIELDS.start;
+        let unknown_mode = decode_body(
+            ModelDriver::A3947,
+            &patched(A3947_STATE, &[(fields + 3, 0x03)]),
+        );
+        assert_eq!(
+            unknown_mode
+                .extended_sound_modes
+                .expect("extended fields")
+                .noise_canceling_mode,
+            None
+        );
+        assert_eq!(
+            unknown_mode.extended_submode_write(ExtendedSoundModeSetting::ManualNoiseCanceling(2)),
+            Err(ModelError::UnknownSoundModeField("noise canceling mode"))
+        );
+        assert!(
+            !unknown_mode
+                .extended_submode_matches(ExtendedSoundModeSetting::ManualNoiseCanceling(2))
+        );
+        // The measured P40i adaptive level byte is a documented read-only value,
+        // but an out-of-range level is unknown rather than a coerced default.
+        let p40i_fields = A3955_SOUND_MODE_FIELDS.start;
+        let unknown_adaptive = decode_body(
+            ModelDriver::A3955,
+            &patched(A3955_STATE, &[(p40i_fields + 1, 0x57)]),
+        );
+        assert_eq!(
+            unknown_adaptive
+                .extended_sound_modes
+                .expect("extended fields")
+                .adaptive_noise_canceling,
+            None
+        );
+        assert_eq!(
+            unknown_adaptive
+                .extended_sound_modes
+                .expect("extended fields")
+                .manual_noise_canceling,
+            Some(5)
+        );
+    }
+
+    #[test]
+    fn liberty_button_write_preserves_the_other_tws_half() {
+        let state = liberty();
+        let write = state
+            .button_write(Button::LeftSinglePress, Some(1))
+            .expect("button write");
+        assert_eq!(write.body(), [0, 2, 0x61]);
+        assert_eq!(write.enabled(), None);
+        let read_back = decode_body(ModelDriver::A3947, &patched(A3947_STATE, &[(110, 0x61)]));
+        assert!(read_back.button_write_matches(Button::LeftSinglePress, write.expected()));
+
+        let disabled = state
+            .button_write(Button::LeftSinglePress, None)
+            .expect("disable write");
+        assert_eq!(disabled.body(), [0, 2, 0x6f]);
+        assert_eq!(disabled.enabled(), None);
+        let read_back = decode_body(ModelDriver::A3947, &patched(A3947_STATE, &[(110, 0x6f)]));
+        assert!(read_back.button_write_matches(Button::LeftSinglePress, disabled.expected()));
+
+        // An enabled flag that differs from the enabled target needs the second
+        // legacy frame; both frames are one operation.
+        let enable = state
+            .button_write(Button::LeftTriplePress, Some(0))
+            .expect("enable write");
+        assert_eq!(enable.body(), [0, 5, 0x20]);
+        assert_eq!(enable.enabled(), Some([0, 5, 0x01]));
+    }
+
+    #[test]
+    fn liberty_button_read_back_must_report_the_written_half() {
+        let state = liberty();
+        let expected = state
+            .button_write(Button::LeftSinglePress, Some(1))
+            .expect("button write")
+            .expected();
+        let read_back = decode_body(ModelDriver::A3947, &patched(A3947_STATE, &[(110, 0x61)]));
+        assert!(read_back.button_write_matches(Button::LeftSinglePress, expected));
+        // Only the written TWS half confirms: the preserved disconnected half may
+        // change without breaking the confirmation.
+        let other_half = decode_body(ModelDriver::A3947, &patched(A3947_STATE, &[(110, 0x71)]));
+        assert!(other_half.button_write_matches(Button::LeftSinglePress, expected));
+        // A different action in the written half does not confirm.
+        let wrong = decode_body(ModelDriver::A3947, &patched(A3947_STATE, &[(110, 0x62)]));
+        assert!(!wrong.button_write_matches(Button::LeftSinglePress, expected));
+    }
+
+    #[test]
+    fn p40i_button_write_preserves_the_other_tws_half() {
+        let state = p40i();
+        let write = state
+            .button_write(Button::LeftDoublePress, Some(6))
+            .expect("button write");
+        assert_eq!(write.body(), [0, 0, 0x66]);
+        assert_eq!(write.enabled(), None);
+        let read_back = decode_body(ModelDriver::A3955, &patched(A3955_STATE, &[(112, 0x66)]));
+        assert!(read_back.button_write_matches(Button::LeftDoublePress, write.expected()));
+
+        let disabled = state
+            .button_write(Button::LeftDoublePress, None)
+            .expect("disable write");
+        assert_eq!(disabled.body(), [0, 0, 0x6f]);
+
+        // With the earbuds disconnected the high nibble is the active half.
+        let disconnected = decode_body(ModelDriver::A3955, &patched(A3955_STATE, &[(1, 0x00)]));
+        let write = disconnected
+            .button_write(Button::LeftDoublePress, Some(3))
+            .expect("disconnected button write");
+        assert_eq!(write.body(), [0, 0, 0x33]);
+    }
+
+    #[test]
+    fn every_button_and_press_kind_has_a_measured_identity() {
+        // Both drivers register eight buttons from four press kinds on two sides;
+        // the per-button frames use the legacy side, press-kind id and order.
+        let expected = [
+            (Button::LeftSinglePress, 0, 2, "Left", "SinglePress"),
+            (Button::RightSinglePress, 1, 2, "Right", "SinglePress"),
+            (Button::LeftDoublePress, 0, 0, "Left", "DoublePress"),
+            (Button::RightDoublePress, 1, 0, "Right", "DoublePress"),
+            (Button::LeftTriplePress, 0, 5, "Left", "TriplePress"),
+            (Button::RightTriplePress, 1, 5, "Right", "TriplePress"),
+            (Button::LeftLongPress, 0, 1, "Left", "LongPress"),
+            (Button::RightLongPress, 1, 1, "Right", "LongPress"),
+        ];
+        assert_eq!(expected.len(), Button::ALL.len());
+        for model in [ModelDriver::A3947, ModelDriver::A3955] {
+            for (button, side, button_id, side_name, press_name) in expected {
+                assert!(Button::ALL.contains(&button));
+                assert_eq!(model.button_side(button), side);
+                assert_eq!(model.button_id(button), button_id);
+                let code = button.code();
+                assert!(code.starts_with(side_name));
+                assert!(code.ends_with(press_name));
+            }
+        }
+        let liberty = liberty();
+        for button in Button::ALL {
+            let write = liberty.button_write(button, Some(6)).expect("button write");
+            assert_eq!(write.body()[0], ModelDriver::A3947.button_side(button));
+            assert_eq!(write.body()[1], ModelDriver::A3947.button_id(button));
+        }
+        let p40i = p40i();
+        for button in Button::ALL {
+            let write = p40i.button_write(button, Some(6)).expect("button write");
+            assert_eq!(write.body()[0], ModelDriver::A3955.button_side(button));
+            assert_eq!(write.body()[1], ModelDriver::A3955.button_id(button));
+        }
+    }
+
+    #[test]
+    fn button_writes_reject_actions_outside_the_legacy_table() {
+        for action in [7, 9, 0x0f] {
+            assert_eq!(
+                liberty().button_write(Button::LeftSinglePress, Some(action)),
+                Err(ModelError::InvalidButtonWrite)
+            );
+            assert_eq!(
+                p40i().button_write(Button::LeftDoublePress, Some(action)),
+                Err(ModelError::InvalidButtonWrite)
+            );
+        }
+    }
+
+    #[test]
+    fn p40i_ear_canal_anc_write_is_confirmed_from_the_state() {
+        let state = p40i();
+        assert_eq!(state.anc_personalized_to_ear_canal_write(false), Ok([0]));
+        assert!(state.anc_personalized_to_ear_canal_matches(true));
+        assert!(!state.anc_personalized_to_ear_canal_matches(false));
+        let disabled = decode_body(
+            ModelDriver::A3955,
+            &patched(A3955_STATE, &[(A3955_ANC_PERSONALIZED_TO_EAR_CANAL, 0x00)]),
+        );
+        assert!(disabled.anc_personalized_to_ear_canal_matches(false));
+        assert_eq!(
+            liberty().anc_personalized_to_ear_canal_write(true),
+            Err(ModelError::InvalidAncPersonalizedWrite)
         );
     }
 }
