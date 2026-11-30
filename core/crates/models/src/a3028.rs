@@ -85,6 +85,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         ldac: None,
         wearing_detection: None,
         dual_connections: None,
+        spatial_audio: None,
+        press_sensitivity: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
         firmware_left: None,
         firmware_right: None,

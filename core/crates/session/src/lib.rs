@@ -24,7 +24,8 @@ pub use openscl4_models::{
     ColorfulLights, ColorfulLightsMode, ColorfulLightsSetting, DeviceState,
     DoublePressConfiguration, DualButton, DualButtonConfiguration, DualButtonStatus,
     DualConnectionsPeer, EqualizerSetting, FamilyButton, Gesture, HostDevice, LimitHighVolume,
-    ModelDriver, PairedState, RgbColor, SettingsSnapshot, SoundMode, SoundModeSetting, TwsStatus,
+    ModelDriver, PairedState, RgbColor, SettingsSnapshot, SoundMode, SoundModeSetting,
+    SpatialAudioContentMode, SpatialAudioMode, SpatialAudioState, SpatialAudioWrite, TwsStatus,
     VolumeLimitRefreshRate, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};

@@ -9,9 +9,9 @@ use openscl4_transport_mock::{
     VirtualA3031, VirtualA3033, VirtualA3035, VirtualA3040, VirtualA3062, VirtualA3116,
     VirtualA3330, VirtualA3388, VirtualA3876, VirtualA3909, VirtualA3926, VirtualA3930,
     VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939, VirtualA3944,
-    VirtualA3945, VirtualA3948, VirtualA3949, VirtualA3951, VirtualA3952, VirtualA3959,
-    VirtualA3968, VirtualD1101, VirtualIncompatibleA3954, VirtualSoundcoreDevice,
-    VirtualUnknownIdentity, VirtualUnknownTws,
+    VirtualA3945, VirtualA3948, VirtualA3949, VirtualA3951, VirtualA3952, VirtualA3953,
+    VirtualA3957, VirtualA3959, VirtualA3968, VirtualD1101, VirtualIncompatibleA3954,
+    VirtualSoundcoreDevice, VirtualUnknownIdentity, VirtualUnknownTws,
 };
 use serde_json::{Value, json};
 
@@ -61,7 +61,9 @@ pub async fn handle(
                 ModelDriver::A3949 => SessionRunner::start(VirtualA3949, target),
                 ModelDriver::A3951 => SessionRunner::start(VirtualA3951, target),
                 ModelDriver::A3952 => SessionRunner::start(VirtualA3952, target),
+                ModelDriver::A3953 => SessionRunner::start(VirtualA3953, target),
                 ModelDriver::A3954 => SessionRunner::start(VirtualSoundcoreDevice, target),
+                ModelDriver::A3957 => SessionRunner::start(VirtualA3957, target),
                 ModelDriver::A3959 => SessionRunner::start(VirtualA3959, target),
                 ModelDriver::A3968 => SessionRunner::start(VirtualA3968, target),
                 ModelDriver::D1101 => SessionRunner::start(VirtualD1101, target),
@@ -376,7 +378,12 @@ fn snapshot_json(device: DeviceState) -> Value {
                 battery,
             )
         }
-        ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3954 | ModelDriver::A3968 => {
+        ModelDriver::A3936
+        | ModelDriver::A3952
+        | ModelDriver::A3953
+        | ModelDriver::A3954
+        | ModelDriver::A3957
+        | ModelDriver::A3968 => {
             let battery = json!({
                 "leftPercent": device.battery.left,
                 "rightPercent": device.battery.right,
@@ -454,6 +461,16 @@ fn snapshot_json(device: DeviceState) -> Value {
     }
     if let Some(enabled) = device.gaming_mode {
         snapshot["gamingMode"] = json!(enabled);
+    }
+    if let Some(spatial_audio) = device.spatial_audio {
+        snapshot["spatialAudio"] = json!({
+            "enabled": spatial_audio.enabled,
+            "mode": spatial_audio.mode.code(),
+            "contentMode": spatial_audio.content.code(),
+        });
+    }
+    if let Some(press_sensitivity) = device.press_sensitivity {
+        snapshot["pressSensitivity"] = json!(press_sensitivity);
     }
     if let Some(ldac) = device.ldac {
         snapshot["ldac"] = json!(ldac);

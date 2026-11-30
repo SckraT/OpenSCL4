@@ -145,6 +145,8 @@ pub fn decode_state(
         dual_connections: None,
         settings: SettingsSnapshot::default(),
         paired: None,
+        spatial_audio: None,
+        press_sensitivity: None,
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[layout.firmware..][..FIRMWARE_LENGTH])?,
         firmware_right: FirmwareVersion::parse(

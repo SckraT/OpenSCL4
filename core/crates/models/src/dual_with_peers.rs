@@ -575,6 +575,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         voice_prompt: None,
         wearing_detection: None,
         dual_connections: None,
+        spatial_audio: None,
+        press_sensitivity: None,
         firmware_device: None,
         firmware_left,
         firmware_right,

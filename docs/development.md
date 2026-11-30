@@ -248,10 +248,24 @@ naming the missing step.
 The virtual states and the golden write frames are described in
 [`core/data`](../core/data/README.md#a3944-a3945-a3948-and-a3959-state-reference).
 
+The Liberty 4 (A3953) pilot reports both earbud batteries, the case battery,
+firmware versions, the ambient mode, spatial audio and press sensitivity from a
+masked capture of the legacy driver test. Add `--cycle-mode` to switch the
+ambient mode and restore it, each confirmed by a fresh state response. The
+session also confirms spatial-audio and press-sensitivity writes in both
+directions; an equalizer write is confirmed only when the stereo read-back
+reports both channels and is unavailable while the earbuds are not paired. The
+Liberty 5 (A3957) pilot reports the ten-level earbud and case batteries, firmware
+versions, sound mode and gaming mode; `--cycle-mode` toggles gaming mode. The
+session confirms ambient-mode and gaming-mode writes by a fresh state response
+and applies the same stereo-equalizer and pairing rules.
+
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3944
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3945
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3948
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3953
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3957
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3959
 ```
 

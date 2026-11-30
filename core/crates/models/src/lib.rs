@@ -28,6 +28,8 @@ mod a3948;
 mod a3949;
 mod a3951;
 mod a3952;
+mod a3953;
+mod a3957;
 mod a3959;
 mod a3968;
 mod drc;
@@ -110,6 +112,14 @@ pub use a3952::{
     A3952_AMBIENT_SOUND_MODE_CYCLE, A3952_AUTO_POWER_OFF, A3952_BUTTONS, A3952_CASE_BATTERY,
     A3952_SOUND_MODE_FIELDS,
 };
+pub use a3953::{
+    A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET, A3953_EQUALIZER_RIGHT_BANDS,
+    A3953_PRESS_SENSITIVITY, A3953_SOUND_MODE_FIELDS, A3953_SPATIAL_AUDIO, SPATIAL_AUDIO_COMMAND,
+};
+pub use a3957::{
+    A3957_EQUALIZER_BANDS, A3957_EQUALIZER_PRESET, A3957_EQUALIZER_RIGHT_BANDS, A3957_GAMING_MODE,
+    A3957_SOUND_MODE_FIELDS,
+};
 pub use a3959::{
     A3959_AUTO_POWER_OFF, A3959_BUTTONS, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET,
     A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3959_TOUCH_TONE, A3959MultiScene,
@@ -155,8 +165,14 @@ pub const EQUALIZER_WITHOUT_HEAR_ID_COMMAND: [u8; 2] = [0x03, 0x86];
 /// Write the A3949 gaming-mode flag.
 pub const GAMING_MODE_COMMAND: [u8; 2] = [0x01, 0x87];
 
+/// Write the A3957 gaming-mode flag.
+pub const A3957_GAMING_MODE_COMMAND: [u8; 2] = [0x10, 0x85];
+
 /// Write the auto power off value of a model that reports its extra fields.
 pub const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
+
+/// Write the A3953 press sensitivity value.
+pub const PRESS_SENSITIVITY_COMMAND: [u8; 2] = [0x04, 0x85];
 
 /// Write the A3004/A3005 ten-band curve together with its DRC block.
 pub const EQUALIZER_WITH_DRC_COMMAND: [u8; 2] = [0x02, 0x83];
@@ -332,8 +348,12 @@ pub enum ModelDriver {
     A3951,
     /// Soundcore Liberty 3 Pro.
     A3952,
+    /// Soundcore Liberty 4.
+    A3953,
     /// Soundcore Liberty 4 Pro.
     A3954,
+    /// Soundcore Liberty 5.
+    A3957,
     /// Soundcore P30i.
     A3959,
     /// Soundcore Sport X20.
@@ -371,6 +391,8 @@ impl ModelDriver {
                     | Self::A3939
                     | Self::A3951
                     | Self::A3952
+                    | Self::A3953
+                    | Self::A3957
                     | Self::A3959
                     | Self::A3968
             ),
@@ -404,6 +426,8 @@ impl ModelDriver {
                     | Self::A3948
                     | Self::A3951
                     | Self::A3952
+                    | Self::A3953
+                    | Self::A3957
                     | Self::A3959
                     | Self::A3968
                     | Self::D1101
@@ -416,6 +440,7 @@ impl ModelDriver {
                     | Self::A3939
                     | Self::A3945
                     | Self::A3949
+                    | Self::A3957
                     | Self::A3959
             ),
             auto_power_off_write: matches!(
@@ -438,7 +463,14 @@ impl ModelDriver {
             ),
             case_battery: matches!(
                 self,
-                Self::A3330 | Self::A3388 | Self::A3933 | Self::A3939 | Self::A3945 | Self::A3954
+                Self::A3330
+                    | Self::A3388
+                    | Self::A3933
+                    | Self::A3939
+                    | Self::A3945
+                    | Self::A3953
+                    | Self::A3954
+                    | Self::A3957
             ),
             volume_write: matches!(self, Self::A3116),
             voice_prompt_write: matches!(self, Self::A3035 | Self::A3040 | Self::A3116),
@@ -527,6 +559,12 @@ impl ModelDriver {
             auto_play_pause_write: matches!(self, Self::A3035),
             battery_alert_write: matches!(self, Self::A3035),
             low_battery_prompt_write: matches!(self, Self::A3040),
+            // The session can confirm writes of the spatial-audio controls.
+            spatial_audio_write: matches!(self, Self::A3953),
+            // The session can confirm writes of the spatial-audio content profile.
+            spatial_audio_content_write: matches!(self, Self::A3953),
+            // The session can confirm writes of the earbud press sensitivity.
+            press_sensitivity_write: matches!(self, Self::A3953),
         }
     }
 
@@ -562,7 +600,9 @@ impl ModelDriver {
             Self::A3949 => "A3949",
             Self::A3951 => "A3951",
             Self::A3952 => "A3952",
+            Self::A3953 => "A3953",
             Self::A3954 => "A3954",
+            Self::A3957 => "A3957",
             Self::A3959 => "A3959",
             Self::A3968 => "A3968",
             Self::D1101 => "D1101",
@@ -604,7 +644,9 @@ impl ModelDriver {
             | Self::A3949
             | Self::A3951
             | Self::A3952
+            | Self::A3953
             | Self::A3954
+            | Self::A3957
             | Self::A3959
             | Self::A3968
             | Self::D1101 => ChecksumKind::Suffix,
@@ -655,6 +697,8 @@ impl ModelDriver {
             | Self::A3936
             | Self::A3939
             | Self::A3952
+            | Self::A3953
+            | Self::A3957
             | Self::A3959
             | Self::A3968 => !matches!(mode, SoundMode::AirplaneMode),
             Self::A3930 => a3930::supports_ambient_mode(mode),
@@ -694,6 +738,7 @@ impl ModelDriver {
                 separate_identity::EQUALIZER_BAND_COUNT
             }
             Self::A3931 | Self::A3935 => a3931::EQUALIZER_BAND_COUNT,
+            Self::A3953 | Self::A3957 => a3953::VISIBLE_EQUALIZER_BANDS,
             Self::A3062
             | Self::A3933
             | Self::A3936
@@ -740,7 +785,57 @@ impl ModelDriver {
             | Self::A3952
             | Self::A3968
             | Self::A3949
-            | Self::A3954 => EQUALIZER_COMMAND,
+            | Self::A3953
+            | Self::A3954
+            | Self::A3957 => EQUALIZER_COMMAND,
+        }
+    }
+
+    /// The wire command for the model's gaming-mode write.
+    pub const fn gaming_mode_command(self) -> [u8; 2] {
+        match self {
+            Self::A3957 => A3957_GAMING_MODE_COMMAND,
+            _ => GAMING_MODE_COMMAND,
+        }
+    }
+
+    /// Number of equalizer channels the model's write format carries.
+    ///
+    /// Every channel of a stereo format receives the requested curve, so a
+    /// confirmation must compare them separately.
+    pub const fn equalizer_write_channels(self) -> usize {
+        match self {
+            Self::A3953 | Self::A3957 => 2,
+            Self::A3028 | Self::A3029 | Self::A3031 | Self::A3062 => 1,
+            Self::A3004
+            | Self::A3005
+            | Self::A3027
+            | Self::A3030
+            | Self::A3033
+            | Self::A3035
+            | Self::A3040
+            | Self::A3116
+            | Self::A3330
+            | Self::A3388
+            | Self::A3876
+            | Self::A3909
+            | Self::A3926
+            | Self::A3930
+            | Self::A3931
+            | Self::A3933
+            | Self::A3935
+            | Self::A3936
+            | Self::A3939
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
+            | Self::A3949
+            | Self::A3951
+            | Self::A3952
+            | Self::A3954
+            | Self::A3959
+            | Self::A3968
+            | Self::D1101 => 1,
         }
     }
 
@@ -768,11 +863,13 @@ impl ModelDriver {
             | Self::A3944
             | Self::A3945
             | Self::A3948
+            | Self::A3949
             | Self::A3952
+            | Self::A3953
+            | Self::A3954
+            | Self::A3957
             | Self::A3959
             | Self::A3968
-            | Self::A3949
-            | Self::A3954
             | Self::A3330
             | Self::A3388
             | Self::A3876
@@ -806,7 +903,9 @@ impl ModelDriver {
             | Self::A3948
             | Self::A3949
             | Self::A3951
-            | Self::A3954 => 0,
+            | Self::A3953
+            | Self::A3954
+            | Self::A3957 => 0,
             Self::A3005
             | Self::A3028
             | Self::A3029
@@ -864,6 +963,8 @@ impl ModelDriver {
                 | Self::A3949
                 | Self::A3951
                 | Self::A3952
+                | Self::A3953
+                | Self::A3957
                 | Self::A3954
                 | Self::A3959
                 | Self::A3968
@@ -913,6 +1014,8 @@ impl ModelDriver {
                 | Self::A3951
                 | Self::A3031
                 | Self::A3952
+                | Self::A3953
+                | Self::A3957
                 | Self::A3968
         )
     }
@@ -923,7 +1026,7 @@ impl ModelDriver {
     /// curve to both channels, so a read-back must report both to confirm the
     /// write and a mismatch reports both channels.
     pub const fn equalizer_is_stereo(self) -> bool {
-        matches!(self, Self::A3031)
+        matches!(self, Self::A3031 | Self::A3953 | Self::A3957)
     }
 
     /// Whether the legacy equalizer module gates writes on the TWS status.
@@ -945,6 +1048,8 @@ impl ModelDriver {
                 | Self::A3948
                 | Self::A3031
                 | Self::A3951
+                | Self::A3953
+                | Self::A3957
                 | Self::A3959
         )
     }
@@ -995,6 +1100,13 @@ impl ModelDriver {
             Self::A3031 => StereoEqualizer {
                 left: Some(setting),
                 right: Some(setting),
+            },
+            // The Liberty state may report one channel as the absent marker
+            // before the first write, so only the first channel is required for
+            // admission; the fresh read-back confirms both written channels.
+            Self::A3953 | Self::A3957 => StereoEqualizer {
+                left: Some(setting),
+                right: None,
             },
             Self::A3027 | Self::A3030 => StereoEqualizer {
                 left: Some(setting),
@@ -1094,7 +1206,9 @@ impl ModelDriver {
             | Self::A3948
             | Self::A3949
             | Self::A3952
+            | Self::A3953
             | Self::A3954
+            | Self::A3957
             | Self::A3959
             | Self::A3968
             | Self::D1101 => None,
@@ -1155,7 +1269,9 @@ impl ModelDriver {
             | Self::A3948
             | Self::A3949
             | Self::A3952
+            | Self::A3953
             | Self::A3954
+            | Self::A3957
             | Self::A3959
             | Self::A3968
             | Self::D1101 => false,
@@ -1268,7 +1384,9 @@ impl ModelDriver {
             Self::A3949 => a3949::decode_state(body),
             Self::A3951 => a3951::decode_state(body),
             Self::A3952 => a3952::decode_state(body),
+            Self::A3953 => a3953::decode_state(body),
             Self::A3954 => self.decode_a3954_state(body),
+            Self::A3957 => a3957::decode_state(body),
             Self::A3959 => a3959::decode_state(body),
             Self::A3968 => a3968::decode_state(body),
             Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => {
@@ -1333,7 +1451,9 @@ impl ModelDriver {
             Self::A3949 => body.len() == a3949::STATE_LENGTH,
             Self::A3951 => a3951::has_confirmed_layout(body),
             Self::A3952 => a3952::has_confirmed_layout(body),
+            Self::A3953 => a3953::has_confirmed_layout(body),
             Self::A3954 => body.len() == A3954_STATE_LENGTH,
+            Self::A3957 => a3957::has_confirmed_layout(body),
             Self::A3959 => a3959::has_confirmed_layout(body),
             Self::A3968 => a3968::has_confirmed_layout(body),
             Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => {
@@ -1361,6 +1481,8 @@ impl ModelDriver {
             Self::A3945 => a3945::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3948 => a3948::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3952 => a3952::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
+            Self::A3953 => a3953::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
+            Self::A3957 => a3957::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3959 => a3959::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3968 => a3968::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3954 => a3954_state_serial_is_recognized(body),
@@ -1417,7 +1539,9 @@ impl ModelDriver {
             | Self::A3949
             | Self::A3951
             | Self::A3952
+            | Self::A3953
             | Self::A3954
+            | Self::A3957
             | Self::A3959
             | Self::A3968
             | Self::D1101 => Vec::new(),
@@ -1461,7 +1585,9 @@ impl ModelDriver {
             | Self::A3949
             | Self::A3951
             | Self::A3952
+            | Self::A3953
             | Self::A3954
+            | Self::A3957
             | Self::A3959
             | Self::A3968
             | Self::D1101 => Err(ModelError::IncompleteState),
@@ -1505,6 +1631,8 @@ impl ModelDriver {
             ambient_sound_mode_cycle: None,
             gaming_mode: None,
             auto_power_off: None,
+            spatial_audio: None,
+            press_sensitivity: None,
             ldac: None,
             voice_prompt: None,
             wearing_detection: None,
@@ -1571,6 +1699,14 @@ impl ModelDriver {
                 dual::equalizer_write_body(setting, state, &a3936::LAYOUT, true)?,
             )),
             Self::A3951 => a3951::equalizer_write(setting, state),
+            Self::A3953 => Ok(EqualizerWrite::new(
+                EQUALIZER_COMMAND,
+                a3953::equalizer_write_body(setting, state)?,
+            )),
+            Self::A3957 => Ok(EqualizerWrite::new(
+                EQUALIZER_COMMAND,
+                a3957::equalizer_write_body(setting, state)?,
+            )),
             Self::A3952 => Ok(EqualizerWrite::new(
                 EQUALIZER_COMMAND,
                 dual::equalizer_write_body(setting, state, &a3952::LAYOUT, false)?,
@@ -1677,6 +1813,12 @@ pub struct Capabilities {
     pub battery_alert_write: bool,
     /// The session can confirm writes of the low battery prompt flag.
     pub low_battery_prompt_write: bool,
+    /// The session can confirm writes of the spatial-audio controls.
+    pub spatial_audio_write: bool,
+    /// The session can confirm writes of the spatial-audio content profile.
+    pub spatial_audio_content_write: bool,
+    /// The session can confirm writes of the earbud press sensitivity.
+    pub press_sensitivity_write: bool,
 }
 
 /// The side of the pair that hosts the current connection.
@@ -2048,6 +2190,10 @@ enum SoundModeControls {
     A3035([u8; 4]),
     A3040([u8; 5]),
     A3062([u8; 5]),
+    /// The six-byte sound-mode block of the A3953 Liberty state.
+    A3953([u8; 6]),
+    /// The seven-byte sound-mode block of the A3957 Liberty state.
+    A3957([u8; 7]),
     /// The six-byte sound-mode block of a dual-battery model, as reported.
     Dual([u8; 6]),
     SeparateIdentity([u8; 4]),
@@ -2152,6 +2298,11 @@ pub struct DeviceState {
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
     pub auto_power_off: Option<AutoPowerOff>,
+    /// The reported spatial-audio controls, when the state carries them.
+    pub spatial_audio: Option<SpatialAudioState>,
+    /// The reported earbud press sensitivity, when the state carries a
+    /// recognized value.
+    pub press_sensitivity: Option<u8>,
     /// The separately reported LDAC flag, when the model reads it.
     pub ldac: Option<bool>,
     /// Whether voice prompts are enabled, when the model exposes the targeted flag.
@@ -2190,6 +2341,64 @@ impl DeviceState {
     pub fn with_ldac(mut self, ldac: bool) -> Self {
         self.ldac = Some(ldac);
         self
+    }
+
+    /// Builds a spatial-audio write, with the driver selecting the command and body.
+    ///
+    /// The shared request carries only the enabled flag and the mode; the driver
+    /// preserves the model's content mode from the confirmed state.
+    pub fn spatial_audio_write(
+        self,
+        write: SpatialAudioWrite,
+    ) -> Result<SpatialAudioWriteBody, ModelError> {
+        if !self.model.capabilities().spatial_audio_write {
+            return Err(ModelError::InvalidSpatialAudioWrite);
+        }
+        let current = self
+            .spatial_audio
+            .ok_or(ModelError::InvalidSpatialAudioWrite)?;
+        let body = match self.model {
+            ModelDriver::A3953 => a3953::spatial_audio_write(write, current).to_vec(),
+            _ => return Err(ModelError::InvalidSpatialAudioWrite),
+        };
+        Ok(SpatialAudioWriteBody {
+            command: a3953::SPATIAL_AUDIO_COMMAND,
+            body,
+        })
+    }
+
+    /// Builds a content-profile write for a device that reports a writable profile.
+    ///
+    /// The content profile is a separate model setting from the enabled flag and
+    /// the stage mode, so this write keeps the other two controls from the fresh
+    /// state exactly as the legacy setting handler does before its state
+    /// modifier serializes the whole three-byte block.
+    pub fn spatial_audio_content_write(
+        self,
+        content: SpatialAudioContentMode,
+    ) -> Result<SpatialAudioContentWrite, ModelError> {
+        if !self.model.capabilities().spatial_audio_content_write {
+            return Err(ModelError::InvalidSpatialAudioContentWrite);
+        }
+        let current = self
+            .spatial_audio
+            .ok_or(ModelError::InvalidSpatialAudioContentWrite)?;
+        let body = match self.model {
+            ModelDriver::A3953 => a3953::spatial_audio_content_write(content, current),
+            _ => return Err(ModelError::InvalidSpatialAudioContentWrite),
+        };
+        Ok(SpatialAudioContentWrite {
+            body,
+            expected: SpatialAudioState { content, ..current },
+        })
+    }
+
+    /// Builds a press-sensitivity write for a device that reports the value.
+    pub fn press_sensitivity_write(self, value: u8) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().press_sensitivity_write || self.press_sensitivity.is_none() {
+            return Err(ModelError::InvalidPressSensitivityWrite);
+        }
+        a3953::press_sensitivity_write(value)
     }
 
     /// The dual-connections flag the state reports, whichever layout carries it.
@@ -2231,7 +2440,11 @@ impl DeviceState {
         if self.model.equalizer_reports_both_channels()
             && !matches!(
                 self.model,
-                ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968
+                ModelDriver::A3936
+                    | ModelDriver::A3952
+                    | ModelDriver::A3968
+                    | ModelDriver::A3953
+                    | ModelDriver::A3957
             )
             && (self.equalizer_left.is_none() || self.equalizer_right.is_none())
         {
@@ -2297,6 +2510,12 @@ impl DeviceState {
             }
             Some(SoundModeControls::A3062(controls)) => {
                 a3062::ambient_sound_mode_write(mode, controls).map(|body| body.to_vec())
+            }
+            Some(SoundModeControls::A3953(controls)) => {
+                a3953::ambient_sound_mode_write(mode, controls).map(|body| body.to_vec())
+            }
+            Some(SoundModeControls::A3957(controls)) => {
+                a3957::ambient_sound_mode_write(mode, controls).map(|body| body.to_vec())
             }
             Some(SoundModeControls::SeparateIdentity(controls)) => {
                 separate_identity::ambient_sound_mode_write(self.model, mode, controls)
@@ -3084,6 +3303,156 @@ impl SoundModeSetting {
                 | (SoundMode::NoiseCanceling, 7..=11)
                 | (SoundMode::Transparency, 1..=5)
         )
+    }
+}
+
+/// Spatial-audio mode reported by an A3953.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpatialAudioMode {
+    /// The stage stays fixed to the head.
+    Fixed,
+    /// The stage follows head movement.
+    HeadTracking,
+}
+
+impl SpatialAudioMode {
+    /// Returns the stable CLI identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Fixed => "Fixed",
+            Self::HeadTracking => "HeadTracking",
+        }
+    }
+
+    const fn wire(self) -> u8 {
+        match self {
+            Self::Fixed => 1,
+            Self::HeadTracking => 2,
+        }
+    }
+
+    const fn decode(byte: u8) -> Result<Self, ModelError> {
+        match byte {
+            1 => Ok(Self::Fixed),
+            2 => Ok(Self::HeadTracking),
+            _ => Err(ModelError::InvalidSpatialAudioWrite),
+        }
+    }
+}
+
+/// Content type the spatial-audio stage is tuned for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpatialAudioContentMode {
+    /// Music.
+    Music,
+    /// Movie.
+    Movie,
+}
+
+impl SpatialAudioContentMode {
+    /// Returns the stable CLI identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Music => "Music",
+            Self::Movie => "Movie",
+        }
+    }
+
+    const fn wire(self) -> u8 {
+        match self {
+            Self::Music => 0,
+            Self::Movie => 1,
+        }
+    }
+
+    const fn decode(byte: u8) -> Result<Self, ModelError> {
+        match byte {
+            0 => Ok(Self::Music),
+            1 => Ok(Self::Movie),
+            _ => Err(ModelError::InvalidSpatialAudioWrite),
+        }
+    }
+}
+
+/// Three spatial-audio controls carried by the A3953 state and write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpatialAudioState {
+    /// Whether spatial audio is enabled.
+    pub enabled: bool,
+    /// The stage mode.
+    pub mode: SpatialAudioMode,
+    /// The content type the stage is tuned for.
+    pub content: SpatialAudioContentMode,
+}
+
+impl SpatialAudioState {
+    fn decode(bytes: [u8; 3]) -> Result<Self, ModelError> {
+        let enabled = match bytes[0] {
+            0 => false,
+            1 => true,
+            _ => return Err(ModelError::InvalidSpatialAudioWrite),
+        };
+        Ok(Self {
+            enabled,
+            mode: SpatialAudioMode::decode(bytes[1])?,
+            content: SpatialAudioContentMode::decode(bytes[2])?,
+        })
+    }
+
+    /// Encodes the three controls accepted by the device.
+    pub const fn bytes(self) -> [u8; 3] {
+        [self.enabled as u8, self.mode.wire(), self.content.wire()]
+    }
+}
+
+/// Shared spatial-audio request accepted by the session for every model.
+///
+/// The driver keeps the model's own mode values and its content mode: it
+/// preserves the confirmed content mode and encodes the command body itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpatialAudioWrite {
+    /// Whether spatial audio is enabled.
+    pub enabled: bool,
+    /// The requested spatial-audio mode of the model.
+    pub mode: SpatialAudioMode,
+}
+
+/// A resolved spatial-audio write: the command and body chosen by the driver.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpatialAudioWriteBody {
+    command: [u8; 2],
+    body: Vec<u8>,
+}
+
+impl SpatialAudioWriteBody {
+    /// The wire command the driver selected for this write.
+    pub const fn command(&self) -> [u8; 2] {
+        self.command
+    }
+
+    /// The command body the driver encoded.
+    pub fn body(&self) -> &[u8] {
+        &self.body
+    }
+}
+
+/// A resolved spatial-audio content-profile write and the controls its read-back
+/// must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpatialAudioContentWrite {
+    body: [u8; 3],
+    expected: SpatialAudioState,
+}
+
+impl SpatialAudioContentWrite {
+    /// The documented `10 81` body.
+    pub const fn body(self) -> [u8; 3] {
+        self.body
+    }
+
+    /// The three controls a fresh state response must report after the write.
+    pub const fn expected(self) -> SpatialAudioState {
+        self.expected
     }
 }
 
@@ -4133,6 +4502,142 @@ pub struct SettingsSnapshot {
     pub low_battery_prompt: Option<bool>,
 }
 
+/// Re-encodes raw band bytes through the measured gain scale.
+///
+/// The legacy structures clamp out-of-range raw values when they parse a curve,
+/// so echoing a state must echo the clamped value.
+pub(crate) fn canonical_band_bytes(bytes: &[u8]) -> [u8; EQUALIZER_BANDS] {
+    let mut canonical = [0; EQUALIZER_BANDS];
+    for (byte, raw) in canonical.iter_mut().zip(bytes) {
+        let gain = EqualizerSetting::band_gain(*raw).clamp(EQUALIZER_MIN_GAIN, EQUALIZER_MAX_GAIN);
+        *byte = EqualizerSetting::band_byte(gain);
+    }
+    canonical
+}
+
+/// Encodes the driver-compensated curve carried by a Liberty equalizer write.
+///
+/// The transform is a transcription of the legacy `VolumeAdjustments::apply_drc`
+/// for the ten-tenths scale (the decompiled application's `HearId2Utils.b`).
+/// The two invisible bands take that function's own defaults, not the requested
+/// curve, matching the driver byte for byte.
+pub(crate) fn drc_band_bytes(volume_adjustments: [i16; EQUALIZER_BANDS]) -> [u8; EQUALIZER_BANDS] {
+    const SMALLER_COEFFICIENT: f64 = 0.85;
+    const LARGER_COEFFICIENT: f64 = 0.95;
+    const BAND_COEFFICIENTS: [[f64; 8]; 8] = [
+        [
+            1.26,
+            -0.71 * SMALLER_COEFFICIENT,
+            0.177,
+            -0.0494,
+            0.0345,
+            -0.0197,
+            0.0075,
+            -0.00217,
+        ],
+        [
+            -0.71 * SMALLER_COEFFICIENT,
+            1.73 * LARGER_COEFFICIENT,
+            0.0,
+            0.204,
+            -0.068,
+            0.045,
+            -0.0235,
+            0.0075,
+        ],
+        [
+            0.177,
+            -0.81 * SMALLER_COEFFICIENT,
+            1.73 * LARGER_COEFFICIENT,
+            -0.81 * SMALLER_COEFFICIENT,
+            0.208,
+            -0.07,
+            0.045,
+            -0.0197,
+        ],
+        [
+            -0.0494,
+            0.204,
+            0.0,
+            1.73 * LARGER_COEFFICIENT,
+            -0.82 * SMALLER_COEFFICIENT,
+            0.208,
+            -0.068,
+            0.0345,
+        ],
+        [
+            0.0345,
+            -0.068,
+            0.208,
+            -0.82 * SMALLER_COEFFICIENT,
+            1.73 * LARGER_COEFFICIENT,
+            0.0,
+            0.204,
+            -0.0494,
+        ],
+        [
+            -0.0197,
+            0.045,
+            -0.07,
+            0.208,
+            -0.81 * SMALLER_COEFFICIENT,
+            1.73 * LARGER_COEFFICIENT,
+            -0.81 * SMALLER_COEFFICIENT,
+            0.177,
+        ],
+        [
+            0.0075,
+            -0.0235,
+            0.045,
+            -0.068,
+            0.204,
+            0.0,
+            1.83 * LARGER_COEFFICIENT,
+            -0.71 * SMALLER_COEFFICIENT,
+        ],
+        [
+            -0.00217,
+            0.0075,
+            -0.0197,
+            0.0345,
+            -0.0494,
+            0.177,
+            -0.71 * SMALLER_COEFFICIENT,
+            1.5,
+        ],
+    ];
+    let adjustments = volume_adjustments.map(|gain| f64::from(gain) / 10.0);
+    let lows_subtraction = adjustments[2] * 0.81 * SMALLER_COEFFICIENT;
+    let highs_subtraction = adjustments[5] * 0.81 * SMALLER_COEFFICIENT;
+    let compensated: [f64; 8] = std::array::from_fn(|band| {
+        BAND_COEFFICIENTS[band]
+            .iter()
+            .take(8)
+            .enumerate()
+            .fold(0.0, |acc, (index, coefficient)| {
+                if (band == 1 || band == 3) && index == 2 {
+                    acc - lows_subtraction
+                } else if (band == 4 || band == 6) && index == 5 {
+                    acc - highs_subtraction
+                } else {
+                    acc + adjustments[index] * coefficient
+                }
+            })
+    });
+    // The transform itself is a ten-band curve with the invisible bands at its
+    // own defaults, so they are written as 0 dB and the minimum gain.
+    const BAND_DEFAULTS: [i16; EQUALIZER_BANDS] = [0, 0, 0, 0, 0, 0, 0, 0, 0, EQUALIZER_MIN_GAIN];
+    let gains: [i16; EQUALIZER_BANDS] = std::array::from_fn(|band| {
+        compensated
+            .get(band)
+            .map_or(BAND_DEFAULTS[band], |adjustment| {
+                (adjustment / 10.0 * 10.0).round() as i16
+            })
+    });
+    gains
+        .map(|gain| EqualizerSetting::band_byte(gain.clamp(EQUALIZER_MIN_GAIN, EQUALIZER_MAX_GAIN)))
+}
+
 /// Auto power off value reported by the optional extra fields of the A3028
 /// family or by the A3116 duration byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4352,6 +4857,15 @@ pub enum ModelError {
     /// The device does not report a writable auto power off value.
     #[error("unsupported device auto power off write")]
     InvalidAutoPowerOffWrite,
+    /// The device does not report writable spatial-audio controls.
+    #[error("unsupported device spatial audio write")]
+    InvalidSpatialAudioWrite,
+    /// The device does not report a writable spatial-audio content profile.
+    #[error("unsupported device spatial audio content write")]
+    InvalidSpatialAudioContentWrite,
+    /// The requested press sensitivity is outside the documented scale.
+    #[error("unsupported device press sensitivity write")]
+    InvalidPressSensitivityWrite,
     /// The device does not report a writable wearing-detection flag.
     #[error("unsupported device wearing detection write")]
     InvalidWearingDetectionWrite,
@@ -4530,6 +5044,39 @@ mod tests {
     }
 
     #[test]
+    fn registry_selects_the_liberty_drivers_from_their_states() {
+        for (driver, fixture) in [
+            (
+                ModelDriver::A3953,
+                include_bytes!("../../../data/a3953-pilot-state.bin").as_slice(),
+            ),
+            (
+                ModelDriver::A3957,
+                include_bytes!("../../../data/a3957-pilot-state.bin").as_slice(),
+            ),
+        ] {
+            let body = &fixture[9..fixture.len() - 1];
+            assert_eq!(registry::identify_state(body), Ok(driver));
+            assert_eq!(registry::by_code(driver.code()), Some(driver));
+            assert!(!driver.capabilities().positioned_sound_mode_write);
+        }
+        assert!(ModelDriver::A3953.capabilities().spatial_audio_write);
+        assert!(
+            ModelDriver::A3953
+                .capabilities()
+                .spatial_audio_content_write
+        );
+        assert!(ModelDriver::A3953.capabilities().press_sensitivity_write);
+        assert!(ModelDriver::A3957.capabilities().gaming_mode_write);
+        assert!(!ModelDriver::A3957.capabilities().spatial_audio_write);
+        assert!(
+            !ModelDriver::A3957
+                .capabilities()
+                .spatial_audio_content_write
+        );
+    }
+
+    #[test]
     fn confirmed_layout_requires_the_measured_body_length() {
         for (driver, fixture) in [
             (
@@ -4539,6 +5086,14 @@ mod tests {
             (
                 ModelDriver::A3949,
                 include_bytes!("../../../data/a3949-pilot-state.bin").as_slice(),
+            ),
+            (
+                ModelDriver::A3953,
+                include_bytes!("../../../data/a3953-pilot-state.bin").as_slice(),
+            ),
+            (
+                ModelDriver::A3957,
+                include_bytes!("../../../data/a3957-pilot-state.bin").as_slice(),
             ),
             (
                 ModelDriver::A3954,
@@ -4558,6 +5113,59 @@ mod tests {
                 "trailing byte for {}",
                 driver.code()
             );
+        }
+    }
+
+    #[test]
+    fn liberty_confirmation_requires_the_model_serial() {
+        for (driver, fixture, other) in [
+            (
+                ModelDriver::A3953,
+                include_bytes!("../../../data/a3953-pilot-state.bin").as_slice(),
+                b"3957TEST00000000".as_slice(),
+            ),
+            (
+                ModelDriver::A3957,
+                include_bytes!("../../../data/a3957-pilot-state.bin").as_slice(),
+                b"3953TEST00000000".as_slice(),
+            ),
+        ] {
+            let body = &fixture[9..fixture.len() - 1];
+            assert!(driver.decode_confirmed_state(body).is_some());
+            let mut contradictory = body.to_vec();
+            contradictory[16..32].copy_from_slice(other);
+            assert!(
+                driver.decode_confirmed_state(&contradictory).is_none(),
+                "a contradictory serial must not admit writes for {}",
+                driver.code()
+            );
+            assert!(
+                driver.decode_state(&contradictory).is_err(),
+                "the model decoder rejects another model's serial"
+            );
+        }
+    }
+
+    #[test]
+    fn drc_compensation_matches_the_legacy_measurements() {
+        // Explicit results from the legacy `VolumeAdjustments::apply_drc` tests.
+        for (gains, expected) in [
+            (
+                [-60, 60, 23, 120, 22, -120, -4, 16, 0, 0],
+                [-11, 14, -8, 16, 3, -18, 6, 1, 0, -120],
+            ),
+            (
+                [120, 120, 120, 120, 120, 120, 120, 120, 0, 0],
+                [10, 6, 7, 7, 7, 7, 7, 13, 0, -120],
+            ),
+            (
+                [-120, -120, -120, -120, -120, -120, -120, -120, 0, 0],
+                [-10, -6, -7, -7, -7, -7, -7, -13, 0, -120],
+            ),
+        ] {
+            let bytes = drc_band_bytes(gains);
+            let decoded: [i16; EQUALIZER_BANDS] = bytes.map(EqualizerSetting::band_gain);
+            assert_eq!(decoded, expected);
         }
     }
 

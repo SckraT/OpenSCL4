@@ -2,11 +2,11 @@
 
 use crate::{
     ModelDriver, ModelError, RedactedSerial, a3004, a3005, a3027, a3028, a3033, a3035, a3040,
-    a3116, a3933, a3944, a3945, a3948, a3949, a3959, dual, dual_with_peers,
+    a3116, a3933, a3944, a3945, a3948, a3949, a3953, a3957, a3959, dual, dual_with_peers,
 };
 
 /// Models implemented by the new session.
-pub const DRIVERS: [ModelDriver; 33] = [
+pub const DRIVERS: [ModelDriver; 35] = [
     ModelDriver::A3004,
     ModelDriver::A3005,
     ModelDriver::A3027,
@@ -36,7 +36,9 @@ pub const DRIVERS: [ModelDriver; 33] = [
     ModelDriver::A3949,
     ModelDriver::A3951,
     ModelDriver::A3952,
+    ModelDriver::A3953,
     ModelDriver::A3954,
+    ModelDriver::A3957,
     ModelDriver::A3959,
     ModelDriver::A3968,
     ModelDriver::D1101,
@@ -96,6 +98,20 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
     if a3028::has_confirmed_layout(body) {
         return match from_serial(&a3028::state_serial(body)?)? {
             model @ (ModelDriver::A3028 | ModelDriver::A3029) => Ok(model),
+            _ => Err(ModelError::UnknownModel),
+        };
+    }
+    // The Liberty states have distinct measured lengths, so they cannot be
+    // confused with each other or with the other pilot layouts.
+    if a3953::has_confirmed_layout(body) {
+        return match from_serial(&a3953::state_serial(body)?)? {
+            model @ ModelDriver::A3953 => Ok(model),
+            _ => Err(ModelError::UnknownModel),
+        };
+    }
+    if a3957::has_confirmed_layout(body) {
+        return match from_serial(&a3957::state_serial(body)?)? {
+            model @ ModelDriver::A3957 => Ok(model),
             _ => Err(ModelError::UnknownModel),
         };
     }
@@ -229,7 +245,9 @@ fn has_confirmed_layout(model: ModelDriver, body: &[u8]) -> bool {
         | ModelDriver::A3939
         | ModelDriver::A3951
         | ModelDriver::A3952
+        | ModelDriver::A3953
         | ModelDriver::A3954
+        | ModelDriver::A3957
         | ModelDriver::A3968
         | ModelDriver::D1101 => false,
     }

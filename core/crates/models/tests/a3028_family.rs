@@ -4,7 +4,7 @@
 mod tests {
     use openscl4_models::{
         AutoPowerOff, AutoPowerOffSetting, EqualizerSetting, ModelDriver, ModelError, SoundMode,
-        registry,
+        SoundModeSetting, registry,
     };
 
     /// State bodies from `core/data/a3028-a3029-mode-reference.json`. The
@@ -116,6 +116,13 @@ mod tests {
         );
         assert_eq!(
             state.ambient_sound_mode_write(SoundMode::NoiseCanceling),
+            Err(ModelError::InvalidSoundModeWrite)
+        );
+        assert_eq!(
+            ModelDriver::A3028
+                .decode_confirmed_state(A3028_BODY)
+                .expect("confirmed state")
+                .sound_mode_write(SoundModeSetting::NORMAL),
             Err(ModelError::InvalidSoundModeWrite)
         );
     }

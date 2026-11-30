@@ -105,6 +105,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             _ => None,
         },
         auto_power_off: None,
+        spatial_audio: None,
+        press_sensitivity: None,
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE_LEFT])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?,

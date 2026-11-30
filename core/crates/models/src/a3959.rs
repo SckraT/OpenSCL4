@@ -380,6 +380,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         dual_connections: None,
         gaming_mode: gaming_mode(body, firmware_left, firmware_right),
         auto_power_off: auto_power_off(body),
+        spatial_audio: None,
+        press_sensitivity: None,
         firmware_device: None,
         firmware_left,
         firmware_right,

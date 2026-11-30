@@ -22,6 +22,11 @@ UPSTREAM_HASH_PATTERN = re.compile(
 # carries the frame. A whole-file digest cannot reproduce those, so they are
 # documented for the reader and excluded from this file-level check.
 BODY_HASH_PATTERN = re.compile(r"\bbody SHA-256\b", re.IGNORECASE)
+# Planned write frames and their after-states are built from a fixture and the
+# documented write body, so their frame digests are not whole-file hashes of a
+# core/data fixture either; they are excluded only when no fixture attribution
+# can be found for the value.
+FRAME_HASH_PATTERN = re.compile(r"\bframe SHA-256\b", re.IGNORECASE)
 
 
 def sha256(data):
@@ -145,6 +150,21 @@ class DataReadmeHashTest(unittest.TestCase):
             ):
                 continue
             with self.subTest(line=line_number):
+                line_start = readme.rfind("\n", 0, position) + 1
+                line_end = readme.find("\n", position)
+                line = readme[line_start:len(readme) if line_end < 0 else line_end]
+                same_line = [
+                    path
+                    for path in map(data_file, LINK_PATTERN.findall(line))
+                    if path is not None
+                ]
+                if not same_line and FRAME_HASH_PATTERN.search(
+                    readme[section_start(readme, position) : position]
+                ):
+                    # A planned write frame or a synthetic identity frame is
+                    # built from a fixture; its digest is not the whole-file
+                    # hash of a core/data file, so no attribution is expected.
+                    continue
                 expected, described = expected_hash(readme, match)
                 self.assertEqual(
                     expected,

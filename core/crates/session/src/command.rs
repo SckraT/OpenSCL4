@@ -5,12 +5,13 @@ use openscl4_models::{
     BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND,
     BUTTONS_ENABLED_COMMAND, Button, ButtonAction, ButtonExpectation, Capabilities,
     ColorfulLightsSetting, ColorfulLightsWrite, DUAL_CONNECTIONS_COMMAND, DoublePressConfiguration,
-    DualButton, DualButtonStatus, EqualizerSetting, FamilyButton, FamilyButtonExpectation,
-    GAMING_MODE_COMMAND, Gesture, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
+    DualButton, DualButtonStatus, EqualizerSetting, FamilyButton, FamilyButtonExpectation, Gesture,
+    LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
     LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
-    ModelError, PairedButtonExpectation, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
-    TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND, VolumeBalanceWrite,
-    VolumeLimitRefreshRate, WEARING_DETECTION_COMMAND,
+    ModelError, PRESS_SENSITIVITY_COMMAND, PairedButtonExpectation, SOUND_MODE_COMMAND,
+    SOUND_MODE_CYCLE_COMMAND, SPATIAL_AUDIO_COMMAND, SpatialAudioContentMode, SpatialAudioState,
+    SpatialAudioWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND,
+    VolumeBalanceWrite, VolumeLimitRefreshRate, WEARING_DETECTION_COMMAND,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -124,6 +125,18 @@ pub enum SessionCommand {
     },
     /// Set the auto power off value on a device that reports its extra fields.
     SetAutoPowerOff(AutoPowerOffSetting),
+    /// Set the spatial-audio controls on a device that reports them.
+    ///
+    /// The shared request carries the enabled flag and the model mode; the
+    /// driver selects the wire command and preserves the model's content mode.
+    SetSpatialAudio(SpatialAudioWrite),
+    /// Set the content profile of the spatial-audio stage.
+    ///
+    /// This is a separate setting from the enabled flag and the stage mode; the
+    /// driver keeps those from the fresh state and selects the wire command.
+    SetSpatialAudioContent(SpatialAudioContentMode),
+    /// Set the earbud press sensitivity on a device that reports it.
+    SetPressSensitivity(u8),
     /// Set the double-press button action of a model that reports the single
     /// configuration byte.
     SetButtonDoublePress(Option<ButtonAction>),
@@ -292,6 +305,23 @@ impl SessionCommand {
             Self::SetAutoPowerOff(_) if !capabilities.auto_power_off_write => {
                 Err(ModelError::InvalidAutoPowerOffWrite)
             }
+            Self::SetSpatialAudio(_)
+                if !capabilities.spatial_audio_write || device.spatial_audio.is_none() =>
+            {
+                Err(ModelError::InvalidSpatialAudioWrite)
+            }
+            Self::SetSpatialAudioContent(_)
+                if !capabilities.spatial_audio_content_write || device.spatial_audio.is_none() =>
+            {
+                Err(ModelError::InvalidSpatialAudioContentWrite)
+            }
+            Self::SetPressSensitivity(value)
+                if !capabilities.press_sensitivity_write
+                    || device.press_sensitivity.is_none()
+                    || value > 4 =>
+            {
+                Err(ModelError::InvalidPressSensitivityWrite)
+            }
             Self::SetVolume(volume)
                 if !capabilities.volume_write || !model.volume_is_writable(volume) =>
             {
@@ -368,6 +398,9 @@ impl SessionCommand {
             | Self::SetColorfulLights(_)
             | Self::SetVolumeBalance(_)
             | Self::SetAutoPowerOff(_)
+            | Self::SetSpatialAudio(_)
+            | Self::SetSpatialAudioContent(_)
+            | Self::SetPressSensitivity(_)
             | Self::SetButtonDoublePress(_)
             | Self::SetAmbientSoundModeCycle(_)
             | Self::SetLimitHighVolume { .. }
@@ -550,6 +583,8 @@ pub struct ResolvedWrite {
     pub requests: Vec<([u8; 2], Vec<u8>)>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The spatial-audio controls a read-back must report for a content write.
+    pub expected_spatial_audio: Option<SpatialAudioState>,
     /// The curve a read-back must report on each equalizer channel.
     pub expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
     /// The action half a read-back must report for a button write.
@@ -580,6 +615,8 @@ pub struct ResolvedWrite {
 pub struct ExpectedValues {
     /// The auto power off value a read-back must report.
     pub auto_power_off: Option<AutoPowerOff>,
+    /// The spatial-audio controls a read-back must report.
+    pub spatial_audio: Option<SpatialAudioState>,
     /// The curve a read-back must report on each equalizer channel.
     pub equalizer: Option<[Option<EqualizerSetting>; 2]>,
     /// The action half a read-back must report for a button write.
@@ -626,6 +663,12 @@ pub enum WriteTarget {
     GamingMode(bool),
     /// An auto power off value change.
     AutoPowerOff(AutoPowerOffSetting),
+    /// A spatial-audio controls change.
+    SpatialAudio(SpatialAudioWrite),
+    /// A spatial-audio content-profile change.
+    SpatialAudioContent(SpatialAudioContentMode),
+    /// A press sensitivity change.
+    PressSensitivity(u8),
     /// A volume change.
     Volume(u8),
     /// A double-press button action change.
@@ -713,6 +756,9 @@ impl WriteTarget {
             | Self::AmbientMode(_)
             | Self::GamingMode(_)
             | Self::AutoPowerOff(_)
+            | Self::SpatialAudio(_)
+            | Self::SpatialAudioContent(_)
+            | Self::PressSensitivity(_)
             | Self::Volume(_)
             | Self::PowerOff
             | Self::Equalizer(_)
@@ -784,6 +830,7 @@ impl WriteTarget {
         let mut resolved = ResolvedWrite {
             requests: Vec::new(),
             expected_auto_power_off: None,
+            expected_spatial_audio: None,
             expected_equalizer: None,
             expected_button: None,
             expected_paired_button: None,
@@ -832,7 +879,7 @@ impl WriteTarget {
                 request(SOUND_MODE_COMMAND, state.ambient_sound_mode_write(mode)?)
             }
             Self::GamingMode(enabled) => request(
-                GAMING_MODE_COMMAND,
+                state.model.gaming_mode_command(),
                 state.gaming_mode_write(enabled)?.to_vec(),
             ),
             Self::AutoPowerOff(setting) => {
@@ -840,6 +887,19 @@ impl WriteTarget {
                 resolved.expected_auto_power_off = Some(write.expected());
                 request(write.command(), write.body().to_vec())
             }
+            Self::SpatialAudio(write) => {
+                let write = state.spatial_audio_write(write)?;
+                request(write.command(), write.body().to_vec())
+            }
+            Self::SpatialAudioContent(content) => {
+                let write = state.spatial_audio_content_write(content)?;
+                resolved.expected_spatial_audio = Some(write.expected());
+                request(SPATIAL_AUDIO_COMMAND, write.body().to_vec())
+            }
+            Self::PressSensitivity(value) => request(
+                PRESS_SENSITIVITY_COMMAND,
+                state.press_sensitivity_write(value)?.to_vec(),
+            ),
             Self::Volume(volume) => {
                 let (command, body) = state.volume_write(volume)?;
                 request(command, body)
@@ -1024,6 +1084,13 @@ impl WriteTarget {
             Self::AutoPowerOff(_) => expected
                 .auto_power_off
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
+            Self::SpatialAudio(write) => state.spatial_audio.is_some_and(|observed| {
+                observed.enabled == write.enabled && observed.mode == write.mode
+            }),
+            Self::SpatialAudioContent(_) => expected
+                .spatial_audio
+                .is_some_and(|expected| state.spatial_audio == Some(expected)),
+            Self::PressSensitivity(value) => state.press_sensitivity == Some(value),
             Self::Volume(volume) => state.volume == Some(volume),
             Self::VoicePrompt(enabled) => {
                 state.voice_prompt.or(state.settings.voice_prompt) == Some(enabled)
@@ -1491,6 +1558,36 @@ pub enum CommandError {
         requested: bool,
         /// The last flag reported by the dedicated request.
         observed: Option<bool>,
+    },
+    /// The read-back did not match the requested spatial-audio controls.
+    #[error(
+        "spatial audio did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    SpatialAudioMismatch {
+        /// The controls requested by the command.
+        requested: SpatialAudioWrite,
+        /// The controls reported by the device, if it reported recognized ones.
+        observed: Option<SpatialAudioState>,
+    },
+    /// The read-back did not match the requested spatial-audio content profile.
+    #[error(
+        "spatial audio content did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    SpatialAudioContentMismatch {
+        /// The content profile requested by the command.
+        requested: SpatialAudioContentMode,
+        /// The controls reported by the device, if it reported recognized ones.
+        observed: Option<SpatialAudioState>,
+    },
+    /// The read-back did not match the requested press sensitivity.
+    #[error(
+        "press sensitivity did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    PressSensitivityMismatch {
+        /// The value requested by the command.
+        requested: u8,
+        /// The value reported by the device, if it reported a recognized one.
+        observed: Option<u8>,
     },
     /// The read-back did not match the requested mode or position.
     #[error(

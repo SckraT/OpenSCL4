@@ -547,6 +547,8 @@ pub fn shared_state(
         voice_prompt: None,
         wearing_detection: None,
         dual_connections: None,
+        spatial_audio: None,
+        press_sensitivity: None,
         firmware_device: None,
         firmware_left: None,
         firmware_right: None,

@@ -6,7 +6,7 @@ use openscl4_models::{
     DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting,
     FamilyButtonExpectation, IDENTITY_COMMAND, IdentityFirmware, LDAC_STATE_COMMAND,
     LimitHighVolume, ModelDriver, ModelError, PairedButtonExpectation, PeerIdentity, STATE_COMMAND,
-    VolumeBalanceWrite, decode_identity_firmware, decode_ldac_state, registry,
+    SpatialAudioState, VolumeBalanceWrite, decode_identity_firmware, decode_ldac_state, registry,
 };
 use openscl4_protocol::{ChecksumKind, Direction, Frame};
 use openscl4_transport::TransportError;
@@ -306,6 +306,8 @@ struct ActiveWrite {
     ack_received: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
+    /// The spatial-audio controls a read-back must report after a content write.
+    expected_spatial_audio: Option<SpatialAudioState>,
     /// The wire requests of this write, in order.
     requests: Vec<([u8; 2], Vec<u8>)>,
     /// Index of the request awaiting its acknowledgement.
@@ -339,6 +341,7 @@ impl ActiveWrite {
     fn expectations(&self) -> ExpectedValues {
         ExpectedValues {
             auto_power_off: self.expected_auto_power_off,
+            spatial_audio: self.expected_spatial_audio,
             equalizer: self.expected_equalizer,
             button: self.expected_button,
             paired_button: self.expected_paired_button,
@@ -745,6 +748,13 @@ impl SessionMachine {
                 SessionCommand::SetAutoPowerOff(setting) => {
                     (WriteTarget::AutoPowerOff(setting), None)
                 }
+                SessionCommand::SetSpatialAudio(write) => (WriteTarget::SpatialAudio(write), None),
+                SessionCommand::SetSpatialAudioContent(content) => {
+                    (WriteTarget::SpatialAudioContent(content), None)
+                }
+                SessionCommand::SetPressSensitivity(value) => {
+                    (WriteTarget::PressSensitivity(value), None)
+                }
                 SessionCommand::SetVolume(volume) => (WriteTarget::Volume(volume), None),
                 SessionCommand::SetButtonDoublePress(action) => {
                     (WriteTarget::ButtonConfiguration(action), None)
@@ -803,6 +813,7 @@ impl SessionMachine {
                 may_have_written: false,
                 ack_received: false,
                 expected_auto_power_off: None,
+                expected_spatial_audio: None,
                 requests: Vec::new(),
                 next_request: 0,
                 expected_equalizer: None,
@@ -851,6 +862,7 @@ impl SessionMachine {
                     may_have_written: false,
                     ack_received: false,
                     expected_auto_power_off: None,
+                    expected_spatial_audio: None,
                     requests: Vec::new(),
                     next_request: 0,
                     expected_equalizer: None,
@@ -1429,6 +1441,7 @@ impl SessionMachine {
                 self.active = Some(ActiveWrite {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
+                    expected_spatial_audio: resolved.expected_spatial_audio,
                     expected_equalizer: resolved.expected_equalizer,
                     expected_button: resolved.expected_button,
                     expected_paired_button: resolved.expected_paired_button,
@@ -1639,6 +1652,7 @@ impl SessionMachine {
                 may_have_written: false,
                 ack_received: false,
                 expected_auto_power_off: None,
+                expected_spatial_audio: None,
                 expected_equalizer: None,
                 expected_button: None,
                 expected_paired_button: None,
@@ -2030,6 +2044,18 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::AutoPowerOff(requested) => CommandError::AutoPowerOffMismatch {
             requested,
             observed: state.auto_power_off,
+        },
+        WriteTarget::SpatialAudio(requested) => CommandError::SpatialAudioMismatch {
+            requested,
+            observed: state.spatial_audio,
+        },
+        WriteTarget::SpatialAudioContent(requested) => CommandError::SpatialAudioContentMismatch {
+            requested,
+            observed: state.spatial_audio,
+        },
+        WriteTarget::PressSensitivity(requested) => CommandError::PressSensitivityMismatch {
+            requested,
+            observed: state.press_sensitivity,
         },
         WriteTarget::Volume(requested) => CommandError::VolumeMismatch {
             requested,
@@ -2429,6 +2455,7 @@ mod tests {
             may_have_written: true,
             ack_received: false,
             expected_auto_power_off: None,
+            expected_spatial_audio: None,
             requests: Vec::new(),
             next_request: 0,
             expected_equalizer: None,
@@ -2752,6 +2779,7 @@ mod tests {
                 may_have_written: false,
                 ack_received: false,
                 expected_auto_power_off: None,
+                expected_spatial_audio: None,
                 requests: Vec::new(),
                 next_request: 0,
                 expected_equalizer: None,
