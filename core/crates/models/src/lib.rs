@@ -18,10 +18,15 @@ mod a3909;
 mod a3926;
 mod a3930;
 mod a3936;
+mod a3944;
+mod a3945;
+mod a3948;
 mod a3949;
 mod a3951;
 mod a3952;
+mod a3959;
 mod a3968;
+mod drc;
 mod dual;
 mod dual_connections;
 mod equalizer_with_drc;
@@ -59,10 +64,24 @@ pub use a3936::{
     A3936_AMBIENT_SOUND_MODE_CYCLE, A3936_AUTO_POWER_OFF, A3936_BUTTONS, A3936_CASE_BATTERY,
     A3936_GAMING_MODE, A3936_SOUND_MODE_FIELDS,
 };
+pub use a3944::{
+    A3944_BUTTON_COUNT, A3944_BUTTONS, A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET,
+    A3944_TOUCH_TONE,
+};
+pub use a3945::{
+    A3945_BUTTONS, A3945_EQUALIZER_LEFT_BANDS, A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS,
+    A3945_GAMING_MODE, A3945_TOUCH_TONE, A3945_WEARING_DETECTION,
+};
+pub use a3948::{A3948_BUTTONS, A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3948_TOUCH_TONE};
 pub use a3949::A3949_GAMING_MODE;
 pub use a3952::{
     A3952_AMBIENT_SOUND_MODE_CYCLE, A3952_AUTO_POWER_OFF, A3952_BUTTONS, A3952_CASE_BATTERY,
     A3952_SOUND_MODE_FIELDS,
+};
+pub use a3959::{
+    A3959_AUTO_POWER_OFF, A3959_BUTTONS, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET,
+    A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3959_TOUCH_TONE, A3959MultiScene,
+    A3959NoiseCancelingMode, A3959SoundModeSetting, A3959SoundModes,
 };
 pub use a3968::{
     A3968_AMBIENT_SOUND_MODE_CYCLE, A3968_AUTO_POWER_OFF, A3968_BUTTONS, A3968_CASE_BATTERY,
@@ -106,8 +125,20 @@ pub const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
 /// Write the A3004/A3005 ten-band curve together with its DRC block.
 pub const EQUALIZER_WITH_DRC_COMMAND: [u8; 2] = [0x02, 0x83];
 
-/// Write the A3033 wearing-detection flag.
+/// Write the A3033 wearing-detection flag or the family's shared layout flag.
 pub const WEARING_DETECTION_COMMAND: [u8; 2] = [0x01, 0x81];
+
+/// Write the touch-tone flag of the family's shared layout.
+pub const TOUCH_TONE_COMMAND: [u8; 2] = [0x01, 0x83];
+
+/// Write one button action of the family's shared layout.
+///
+/// This is the same `04 81` request as [`BUTTON_CONFIGURATION_COMMAND`]; the
+/// family layout writes the side, the wire button id and the action byte.
+pub const BUTTON_COMMAND: [u8; 2] = [0x04, 0x81];
+
+/// Action byte of a disabled button in the TWS low-bits encoding.
+pub const DISABLED_ACTION: u8 = 0x0F;
 
 /// Write one button action: one gesture of the family's per-button state, or
 /// the double-press action of a model that reports the single configuration byte.
@@ -212,6 +243,12 @@ pub enum ModelDriver {
     A3930,
     /// Soundcore Space A40.
     A3936,
+    /// Soundcore Life P2 Mini.
+    A3944,
+    /// Soundcore Life Note 3S.
+    A3945,
+    /// Soundcore A20i.
+    A3948,
     /// Soundcore P20i, P25i and R50i.
     A3949,
     /// Soundcore Liberty Air 2 Pro.
@@ -220,6 +257,8 @@ pub enum ModelDriver {
     A3952,
     /// Soundcore Liberty 4 Pro.
     A3954,
+    /// Soundcore P30i.
+    A3959,
     /// Soundcore Sport X20.
     A3968,
 }
@@ -246,6 +285,7 @@ impl ModelDriver {
                     | Self::A3936
                     | Self::A3951
                     | Self::A3952
+                    | Self::A3959
                     | Self::A3968
             ),
             equalizer_write: matches!(
@@ -263,11 +303,18 @@ impl ModelDriver {
                     | Self::A3926
                     | Self::A3930
                     | Self::A3936
+                    | Self::A3944
+                    | Self::A3945
+                    | Self::A3948
                     | Self::A3951
                     | Self::A3952
+                    | Self::A3959
                     | Self::A3968
             ),
-            gaming_mode_write: matches!(self, Self::A3936 | Self::A3949),
+            gaming_mode_write: matches!(
+                self,
+                Self::A3936 | Self::A3945 | Self::A3949 | Self::A3959
+            ),
             auto_power_off_write: matches!(
                 self,
                 Self::A3005
@@ -278,6 +325,7 @@ impl ModelDriver {
                     | Self::A3116
                     | Self::A3936
                     | Self::A3952
+                    | Self::A3959
                     | Self::A3968
             ),
             volume_write: matches!(self, Self::A3116),
@@ -291,13 +339,19 @@ impl ModelDriver {
                     | Self::A3926
                     | Self::A3930
                     | Self::A3936
+                    | Self::A3944
+                    | Self::A3948
                     | Self::A3951
                     | Self::A3952
+                    | Self::A3959
                     | Self::A3968
             ),
             // The A3909 driver registers the per-button setting but not the
             // reset module.
-            button_reset: matches!(self, Self::A3926 | Self::A3930 | Self::A3951),
+            button_reset: matches!(
+                self,
+                Self::A3926 | Self::A3930 | Self::A3945 | Self::A3948 | Self::A3951 | Self::A3959
+            ),
             // Only the A3035/A3040 family reports the single double-press
             // configuration byte; the other button models have per-button state.
             button_double_press_write: matches!(self, Self::A3035 | Self::A3040),
@@ -306,7 +360,9 @@ impl ModelDriver {
                 Self::A3035 | Self::A3040 | Self::A3936 | Self::A3952 | Self::A3968
             ),
             limit_high_volume_write: matches!(self, Self::A3035 | Self::A3040),
-            wearing_detection_write: matches!(self, Self::A3033),
+            wearing_detection_write: matches!(self, Self::A3033 | Self::A3945),
+            // The family's shared layout reports and writes the touch-tone flag.
+            touch_tone_write: matches!(self, Self::A3944 | Self::A3945 | Self::A3948 | Self::A3959),
             dual_connections_write: matches!(self, Self::A3005 | Self::A3035 | Self::A3040),
             dual_connections_peer_read: matches!(self, Self::A3005 | Self::A3035 | Self::A3040),
             dual_connections_peer_forget: matches!(self, Self::A3005 | Self::A3035 | Self::A3040),
@@ -333,10 +389,14 @@ impl ModelDriver {
             Self::A3926 => "A3926",
             Self::A3930 => "A3930",
             Self::A3936 => "A3936",
+            Self::A3944 => "A3944",
+            Self::A3945 => "A3945",
+            Self::A3948 => "A3948",
             Self::A3949 => "A3949",
             Self::A3951 => "A3951",
             Self::A3952 => "A3952",
             Self::A3954 => "A3954",
+            Self::A3959 => "A3959",
             Self::A3968 => "A3968",
         }
     }
@@ -360,10 +420,14 @@ impl ModelDriver {
             | Self::A3926
             | Self::A3930
             | Self::A3936
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
             | Self::A3949
             | Self::A3951
             | Self::A3952
             | Self::A3954
+            | Self::A3959
             | Self::A3968 => ChecksumKind::Suffix,
         }
     }
@@ -390,6 +454,7 @@ impl ModelDriver {
             | Self::A3062
             | Self::A3936
             | Self::A3952
+            | Self::A3959
             | Self::A3968 => !matches!(mode, SoundMode::AirplaneMode),
             Self::A3930 => a3930::supports_ambient_mode(mode),
             Self::A3951 => a3951::supports_ambient_mode(mode),
@@ -398,6 +463,9 @@ impl ModelDriver {
             | Self::A3116
             | Self::A3909
             | Self::A3926
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
             | Self::A3949
             | Self::A3954 => false,
         }
@@ -419,9 +487,16 @@ impl ModelDriver {
             Self::A3909 | Self::A3926 | Self::A3930 | Self::A3951 => {
                 separate_identity::EQUALIZER_BAND_COUNT
             }
-            Self::A3062 | Self::A3936 | Self::A3949 | Self::A3952 | Self::A3954 | Self::A3968 => {
-                EQUALIZER_BANDS
-            }
+            Self::A3062
+            | Self::A3936
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
+            | Self::A3949
+            | Self::A3952
+            | Self::A3954
+            | Self::A3959
+            | Self::A3968 => EQUALIZER_BANDS,
         }
     }
 
@@ -433,7 +508,8 @@ impl ModelDriver {
     pub const fn equalizer_command(self) -> [u8; 2] {
         match self {
             Self::A3004 | Self::A3005 => EQUALIZER_WITH_DRC_COMMAND,
-            Self::A3028 | Self::A3029 | Self::A3033 => a3028::A3028_EQUALIZER_COMMAND,
+            Self::A3028 | Self::A3029 | Self::A3033 | Self::A3945 => a3028::A3028_EQUALIZER_COMMAND,
+            Self::A3944 | Self::A3948 | Self::A3959 => EQUALIZER_WITH_DRC_COMMAND,
             Self::A3116 => A3116_EQUALIZER_BANDS_COMMAND,
             Self::A3909 => a3909::A3909_EQUALIZER_COMMAND,
             Self::A3035
@@ -464,10 +540,45 @@ impl ModelDriver {
             | Self::A3033
             | Self::A3004
             | Self::A3936
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
             | Self::A3952
+            | Self::A3959
             | Self::A3968
             | Self::A3949
             | Self::A3954 => AUTO_POWER_OFF_COMMAND,
+        }
+    }
+
+    /// Number of entries in the model's auto power off duration table.
+    ///
+    /// The A3028 family table is the half-hour table shared by the models that
+    /// report the extra field pair; the A3116 and A3959 keep their own tables.
+    pub const fn auto_power_off_duration_count(self) -> u8 {
+        match self {
+            Self::A3116 => a3116::AUTO_POWER_OFF_DURATION_COUNT,
+            Self::A3959 => a3959::AUTO_POWER_OFF_DURATION_COUNT,
+            Self::A3004
+            | Self::A3033
+            | Self::A3062
+            | Self::A3909
+            | Self::A3926
+            | Self::A3930
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
+            | Self::A3949
+            | Self::A3951
+            | Self::A3954 => 0,
+            Self::A3005
+            | Self::A3028
+            | Self::A3029
+            | Self::A3035
+            | Self::A3040
+            | Self::A3936
+            | Self::A3952
+            | Self::A3968 => a3028::AUTO_POWER_OFF_DURATION_COUNT,
         }
     }
 
@@ -498,10 +609,14 @@ impl ModelDriver {
                 | Self::A3926
                 | Self::A3930
                 | Self::A3936
+                | Self::A3944
+                | Self::A3945
+                | Self::A3948
                 | Self::A3949
                 | Self::A3951
                 | Self::A3952
                 | Self::A3954
+                | Self::A3959
                 | Self::A3968 => true,
                 // The A3909 preset check returns above.
                 Self::A3909 => true,
@@ -536,13 +651,32 @@ impl ModelDriver {
     pub const fn equalizer_reports_both_channels(self) -> bool {
         matches!(
             self,
-            Self::A3926 | Self::A3930 | Self::A3936 | Self::A3951 | Self::A3952 | Self::A3968
+            Self::A3926
+                | Self::A3930
+                | Self::A3936
+                | Self::A3945
+                | Self::A3951
+                | Self::A3952
+                | Self::A3968
         )
     }
 
     /// Whether the legacy equalizer module gates writes on the TWS status.
+    ///
+    /// The shared family registration of the dual-state models and the
+    /// separate-identity earbuds refuse equalizer writes while the earbuds are
+    /// not connected to each other.
     pub const fn equalizer_requires_connected_earbuds(self) -> bool {
-        matches!(self, Self::A3926 | Self::A3930 | Self::A3951)
+        matches!(
+            self,
+            Self::A3926
+                | Self::A3930
+                | Self::A3944
+                | Self::A3945
+                | Self::A3948
+                | Self::A3951
+                | Self::A3959
+        )
     }
 
     /// The curve a fresh state must report on each equalizer channel.
@@ -560,6 +694,75 @@ impl ModelDriver {
             [Some(setting), Some(setting)]
         } else {
             [Some(setting), None]
+        }
+    }
+
+    /// The equalizer channels a fresh read-back must report after writing
+    /// `setting`.
+    ///
+    /// The A3945 registration writes the curve into two channels and reports
+    /// both separately. The A3944, A3948 and A3959 layouts report one curve that
+    /// the driver writes once. Every other driver confirms through the single
+    /// decoded curve.
+    pub fn equalizer_expected_state(self, setting: EqualizerSetting) -> StereoEqualizer {
+        match self {
+            Self::A3945 => StereoEqualizer {
+                left: Some(setting),
+                right: Some(setting),
+            },
+            Self::A3944 | Self::A3948 | Self::A3959 => StereoEqualizer {
+                left: Some(setting),
+                right: None,
+            },
+            _ => StereoEqualizer {
+                left: None,
+                right: None,
+            },
+        }
+    }
+
+    /// Whether the state reports the button, so a write can be confirmed.
+    pub const fn button_supported(self, button: FamilyButton) -> bool {
+        match self {
+            Self::A3944 | Self::A3945 | Self::A3948 => matches!(
+                button,
+                FamilyButton::LeftSinglePress
+                    | FamilyButton::RightSinglePress
+                    | FamilyButton::LeftDoublePress
+                    | FamilyButton::RightDoublePress
+                    | FamilyButton::LeftLongPress
+                    | FamilyButton::RightLongPress
+            ),
+            Self::A3959 => true,
+            _ => false,
+        }
+    }
+
+    /// The wire button id of this press kind for a model that writes buttons.
+    pub const fn button_wire_id(self, button: FamilyButton) -> Option<u8> {
+        if !self.button_supported(button) {
+            return None;
+        }
+        match button {
+            FamilyButton::LeftDoublePress | FamilyButton::RightDoublePress => Some(0),
+            FamilyButton::LeftLongPress | FamilyButton::RightLongPress => Some(1),
+            FamilyButton::LeftSinglePress | FamilyButton::RightSinglePress => Some(2),
+            FamilyButton::LeftTriplePress | FamilyButton::RightTriplePress => Some(5),
+        }
+    }
+
+    /// The action ids the model's legacy registration offers for this button.
+    ///
+    /// The A3944 and A3948 register `COMMON_ACTIONS_WITHOUT_SOUND_MODES`; the
+    /// A3959 registers `COMMON_ACTIONS`, which also offers the ambient mode.
+    pub fn family_button_actions(self, button: FamilyButton) -> Option<&'static [u8]> {
+        if !self.button_supported(button) {
+            return None;
+        }
+        match self {
+            Self::A3959 => Some(&[0, 1, 2, 3, 4, 5, 6]),
+            Self::A3944 | Self::A3948 => Some(&[0, 1, 2, 3, 5, 6]),
+            _ => None,
         }
     }
 
@@ -583,9 +786,13 @@ impl ModelDriver {
             | Self::A3062
             | Self::A3116
             | Self::A3936
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
             | Self::A3949
             | Self::A3952
             | Self::A3954
+            | Self::A3959
             | Self::A3968 => None,
         }
     }
@@ -615,9 +822,13 @@ impl ModelDriver {
             | Self::A3062
             | Self::A3116
             | Self::A3936
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
             | Self::A3949
             | Self::A3952
             | Self::A3954
+            | Self::A3959
             | Self::A3968 => false,
         }
     }
@@ -698,10 +909,14 @@ impl ModelDriver {
             Self::A3926 => a3926::decode_state(body),
             Self::A3930 => a3930::decode_state(body),
             Self::A3936 => a3936::decode_state(body),
+            Self::A3944 => a3944::decode_state(body),
+            Self::A3945 => a3945::decode_state(body),
+            Self::A3948 => a3948::decode_state(body),
             Self::A3949 => a3949::decode_state(body),
             Self::A3951 => a3951::decode_state(body),
             Self::A3952 => a3952::decode_state(body),
             Self::A3954 => self.decode_a3954_state(body),
+            Self::A3959 => a3959::decode_state(body),
             Self::A3968 => a3968::decode_state(body),
         }
     }
@@ -747,10 +962,14 @@ impl ModelDriver {
             Self::A3926 => a3926::has_confirmed_layout(body),
             Self::A3930 => a3930::has_confirmed_layout(body),
             Self::A3936 => a3936::has_confirmed_layout(body),
+            Self::A3944 => a3944::has_confirmed_layout(body),
+            Self::A3945 => a3945::has_confirmed_layout(body),
+            Self::A3948 => a3948::has_confirmed_layout(body),
             Self::A3949 => body.len() == a3949::STATE_LENGTH,
             Self::A3951 => a3951::has_confirmed_layout(body),
             Self::A3952 => a3952::has_confirmed_layout(body),
             Self::A3954 => body.len() == A3954_STATE_LENGTH,
+            Self::A3959 => a3959::has_confirmed_layout(body),
             Self::A3968 => a3968::has_confirmed_layout(body),
         };
         let serial_matches = match self {
@@ -764,7 +983,11 @@ impl ModelDriver {
             Self::A3040 => a3040::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3116 => a3116::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3936 => a3936::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
+            Self::A3944 => a3944::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
+            Self::A3945 => a3945::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
+            Self::A3948 => a3948::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3952 => a3952::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
+            Self::A3959 => a3959::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3968 => a3968::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3954 => a3954_state_serial_is_recognized(body),
             Self::A3062 | Self::A3909 | Self::A3926 | Self::A3930 | Self::A3949 | Self::A3951 => {
@@ -796,10 +1019,14 @@ impl ModelDriver {
             | Self::A3926
             | Self::A3930
             | Self::A3936
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
             | Self::A3949
             | Self::A3951
             | Self::A3952
             | Self::A3954
+            | Self::A3959
             | Self::A3968 => Vec::new(),
         }
     }
@@ -825,10 +1052,14 @@ impl ModelDriver {
             | Self::A3926
             | Self::A3930
             | Self::A3936
+            | Self::A3944
+            | Self::A3945
+            | Self::A3948
             | Self::A3949
             | Self::A3951
             | Self::A3952
             | Self::A3954
+            | Self::A3959
             | Self::A3968 => Err(ModelError::IncompleteState),
         }
     }
@@ -861,6 +1092,8 @@ impl ModelDriver {
             equalizer_right: None,
             tws_connected: None,
             buttons: None,
+            family_buttons: None,
+            touch_tone: None,
             tws_status: None,
             dual_buttons: None,
             ambient_sound_mode_cycle: None,
@@ -923,6 +1156,22 @@ impl ModelDriver {
                 EQUALIZER_COMMAND,
                 dual::equalizer_write_body(setting, state, &a3968::LAYOUT, true)?,
             )),
+            Self::A3944 => Ok(EqualizerWrite::new(
+                EQUALIZER_WITH_DRC_COMMAND,
+                a3944::equalizer_write_body(setting, state)?,
+            )),
+            Self::A3945 => Ok(EqualizerWrite::new(
+                a3028::A3028_EQUALIZER_COMMAND,
+                a3945::equalizer_write_body(setting, state)?,
+            )),
+            Self::A3948 => Ok(EqualizerWrite::new(
+                EQUALIZER_WITH_DRC_COMMAND,
+                a3948::equalizer_write_body(setting, state)?,
+            )),
+            Self::A3959 => Ok(EqualizerWrite::new(
+                EQUALIZER_WITH_DRC_COMMAND,
+                a3959::equalizer_write_body(setting, state)?,
+            )),
             Self::A3116 | Self::A3949 | Self::A3954 => Err(ModelError::InvalidEqualizerWrite),
         }
     }
@@ -973,6 +1222,8 @@ pub struct Capabilities {
     pub limit_high_volume_write: bool,
     /// The session can confirm writes of the wearing-detection flag.
     pub wearing_detection_write: bool,
+    /// The session can confirm writes of the touch-tone flag.
+    pub touch_tone_write: bool,
     /// The session can confirm writes of the dual-connections enabled flag.
     pub dual_connections_write: bool,
     /// The session can read the masked dual-connections peer list.
@@ -1000,6 +1251,7 @@ enum SoundModeControls {
     Dual([u8; 6]),
     SeparateIdentity([u8; 4]),
     A3954(A3954SoundModeControls),
+    A3959(a3959::A3959SoundModes),
 }
 
 /// A validated equalizer write for one model.
@@ -1070,6 +1322,14 @@ pub struct DeviceState {
     pub tws_connected: Option<bool>,
     /// The reported per-button configuration, when the model reports one.
     pub buttons: Option<ButtonConfiguration>,
+    /// The reported per-button configuration of the family's shared layout.
+    ///
+    /// The A3944/A3945/A3948/A3959 registration models each button as one
+    /// press kind instead of the earbud-side plus gesture pair, so the two
+    /// layouts keep separate types and fields.
+    pub family_buttons: Option<FamilyButtonConfiguration>,
+    /// Whether the touch-tone flag is on, when the model reports it.
+    pub touch_tone: Option<bool>,
     /// TWS status of a dual-battery device, if it reports one.
     pub tws_status: Option<TwsStatus>,
     /// The TWS-aware button block of a dual-battery device, if the state carries one.
@@ -1162,6 +1422,17 @@ impl DeviceState {
         self.equalizer_left == expected[0] && self.equalizer_right == expected[1]
     }
 
+    /// Whether the state reports every equalizer channel a write expects.
+    ///
+    /// A stereo write cannot be confirmed by a state that omits one of the
+    /// channels it changes.
+    pub fn reports_equalizer_channels(&self, expected: StereoEqualizer) -> bool {
+        expected.left.is_none_or(|_| self.equalizer_left.is_some())
+            && expected
+                .right
+                .is_none_or(|_| self.equalizer_right.is_some())
+    }
+
     /// Returns the reported setting for a model with a measured position scale.
     pub fn sound_mode_setting(self) -> Option<SoundModeSetting> {
         let Some(SoundModeControls::A3954(controls)) = self.sound_mode_controls else {
@@ -1219,6 +1490,59 @@ impl DeviceState {
         a3028::sound_mode_write(mode, controls)
     }
 
+    /// Builds an ambient-mode write from the latest A3959 controls.
+    pub fn a3959_sound_mode_write(self, mode: SoundMode) -> Result<[u8; 7], ModelError> {
+        let Some(SoundModeControls::A3959(controls)) = self.sound_mode_controls else {
+            return Err(ModelError::InvalidSoundModeWrite);
+        };
+        controls.block(mode)
+    }
+
+    /// The decoded A3959 sound-mode block, when the state carries one.
+    pub fn a3959_sound_modes(self) -> Option<A3959SoundModes> {
+        match self.sound_mode_controls {
+            Some(SoundModeControls::A3959(modes)) => Some(modes),
+            _ => None,
+        }
+    }
+
+    /// Builds one A3959 sub-field write from a fresh state.
+    ///
+    /// The legacy driver changes these fields through the ordered sound-mode
+    /// migration. A field whose migration requirement is already met by the
+    /// fresh state is a single `06 81` step, which is the write built here; a
+    /// field that needs a parent change first is refused with the named missing
+    /// step instead of imitating a multi-step sequence. Fields the write does
+    /// not change are echoed from the fresh state.
+    pub fn a3959_submode_write(
+        self,
+        setting: A3959SoundModeSetting,
+    ) -> Result<[u8; 7], ModelError> {
+        if self.model != ModelDriver::A3959 {
+            return Err(ModelError::InvalidSoundModeWrite);
+        }
+        let modes = self
+            .a3959_sound_modes()
+            .ok_or(ModelError::InvalidSoundModeWrite)?;
+        let ambient = self.sound_mode.ok_or(ModelError::InvalidSoundModeWrite)?;
+        modes.with_change(setting, ambient)
+    }
+
+    /// Whether a fresh state reports the requested A3959 sub-field value.
+    pub fn a3959_submode_matches(self, setting: A3959SoundModeSetting) -> bool {
+        self.a3959_sound_modes()
+            .is_some_and(|modes| modes.matches(setting))
+    }
+
+    /// The value a fresh state reports for the requested A3959 sub-field.
+    pub fn a3959_submode_observed(
+        self,
+        setting: A3959SoundModeSetting,
+    ) -> Option<A3959SoundModeSetting> {
+        let modes = self.a3959_sound_modes()?;
+        modes.observed(setting)
+    }
+
     /// Builds an ambient-mode write from the captured A3004 controls.
     ///
     /// The model exposes only the ambient mode, so its unexposed control bytes
@@ -1234,6 +1558,14 @@ impl DeviceState {
     pub fn wearing_detection_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
         if !self.model.capabilities().wearing_detection_write || self.wearing_detection.is_none() {
             return Err(ModelError::InvalidWearingDetectionWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Builds a touch-tone write for a device that reports the measured flag.
+    pub fn touch_tone_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().touch_tone_write || self.touch_tone.is_none() {
+            return Err(ModelError::InvalidTouchToneWrite);
         }
         Ok([u8::from(enabled)])
     }
@@ -1306,7 +1638,9 @@ impl DeviceState {
             return a3116::auto_power_off_write(setting);
         }
         let (body, expected) = match setting {
-            AutoPowerOffSetting::Enabled(index) if index < a3028::AUTO_POWER_OFF_DURATION_COUNT => {
+            AutoPowerOffSetting::Enabled(index)
+                if index < self.model.auto_power_off_duration_count() =>
+            {
                 (
                     vec![1, index],
                     AutoPowerOff {
@@ -1407,9 +1741,95 @@ impl DeviceState {
         }
     }
 
-    /// Checks that the model registers the reset-buttons action.
+    /// Builds one button write for the family's shared layout.
+    ///
+    /// The legacy state modifier updates the half of the action byte that the
+    /// current TWS status selects and keeps the other half. A disabled button
+    /// also changes its enabled state, which the legacy writes with a second
+    /// `04 83` frame; the one-write session contract cannot confirm that, so the
+    /// case stays typed. The enabled state comes from the reported flag or, for
+    /// a layout whose registration ignores the flag, from the disabled action
+    /// nibble.
+    pub fn family_button_write(
+        self,
+        button: FamilyButton,
+        action: Option<u8>,
+    ) -> Result<FamilyButtonWrite, ModelError> {
+        if !self.model.capabilities().button_configuration_write {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        let tws_connected = self.tws_connected.ok_or(ModelError::InvalidButtonWrite)?;
+        let Some(actions) = self.model.family_button_actions(button) else {
+            return Err(ModelError::InvalidButtonWrite);
+        };
+        if action.is_some_and(|action| !actions.contains(&action)) {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        let status = self
+            .family_buttons
+            .and_then(|buttons| buttons.status(button))
+            .ok_or(ModelError::InvalidButtonWrite)?;
+        if status.is_disabled(tws_connected) {
+            // Enabling the button additionally changes its enabled state, which
+            // needs a second `04 83` frame.
+            return Err(ModelError::ButtonUnavailable);
+        }
+        let requested = action.unwrap_or(DISABLED_ACTION);
+        let (connected_action, disconnected_action) = if tws_connected {
+            (requested, status.disconnected_action)
+        } else {
+            (status.connected_action, requested)
+        };
+        let wire_id = self
+            .model
+            .button_wire_id(button)
+            .ok_or(ModelError::InvalidButtonWrite)?;
+        Ok(FamilyButtonWrite {
+            body: vec![
+                button.side(),
+                wire_id,
+                (disconnected_action << 4) | connected_action,
+            ],
+            expected: FamilyButtonExpectation {
+                button,
+                tws_connected,
+                enabled: status.enabled,
+                action: Some(requested),
+            },
+        })
+    }
+
+    /// Whether a fresh state reports the family button's expected action.
+    ///
+    /// The write resolved the changed action half from the fresh state it was
+    /// encoded with, so the read-back compares that saved half. A reply that
+    /// reports another TWS status must not select the other half: the two halves
+    /// can carry different actions and the untouched one may already match. A
+    /// layout that ignores the legacy enabled flag reports no flag, so its
+    /// read-back is confirmed by the action alone; a reported flag must still
+    /// match.
+    pub fn family_button_write_matches(self, expected: FamilyButtonExpectation) -> bool {
+        let Some(status) = self
+            .family_buttons
+            .and_then(|buttons| buttons.status(expected.button))
+        else {
+            return false;
+        };
+        expected
+            .enabled
+            .is_none_or(|enabled| status.enabled == Some(enabled))
+            && expected
+                .action
+                .is_none_or(|action| status.action(expected.tws_connected) == action)
+    }
+
+    /// Checks that the model registers the reset-buttons action and reports the
+    /// button state the action resets.
     pub fn button_reset(self) -> Result<(), ModelError> {
         if !self.model.capabilities().button_reset {
+            return Err(ModelError::InvalidButtonReset);
+        }
+        if self.buttons.is_none() && self.family_buttons.is_none() {
             return Err(ModelError::InvalidButtonReset);
         }
         Ok(())
@@ -1986,6 +2406,190 @@ impl ButtonExpectation {
             Some(tws_connected) => status.action(tws_connected),
             None => status.raw_action(),
         })
+    }
+}
+
+/// The equalizer channels a write is confirmed against.
+///
+/// A driver that reports its channels separately requires every channel to match
+/// the requested curve; a driver with one reported curve leaves the second
+/// channel `None` and confirms through [`DeviceState::equalizer`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StereoEqualizer {
+    /// The curve the first equalizer channel must report, when it is confirmed.
+    pub left: Option<EqualizerSetting>,
+    /// The curve the second equalizer channel must report, when it is confirmed.
+    pub right: Option<EqualizerSetting>,
+}
+
+/// One physical button of the family's shared layout whose action can be
+/// reassigned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FamilyButton {
+    /// Left single press.
+    LeftSinglePress,
+    /// Right single press.
+    RightSinglePress,
+    /// Left double press.
+    LeftDoublePress,
+    /// Right double press.
+    RightDoublePress,
+    /// Left triple press.
+    LeftTriplePress,
+    /// Right triple press.
+    RightTriplePress,
+    /// Left long press.
+    LeftLongPress,
+    /// Right long press.
+    RightLongPress,
+}
+
+impl FamilyButton {
+    /// Position of this button in the canonical state order.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::LeftSinglePress => 0,
+            Self::RightSinglePress => 1,
+            Self::LeftDoublePress => 2,
+            Self::RightDoublePress => 3,
+            Self::LeftTriplePress => 4,
+            Self::RightTriplePress => 5,
+            Self::LeftLongPress => 6,
+            Self::RightLongPress => 7,
+        }
+    }
+
+    /// The wire side byte: left is zero and right is one.
+    pub const fn side(self) -> u8 {
+        match self {
+            Self::LeftSinglePress
+            | Self::LeftDoublePress
+            | Self::LeftTriplePress
+            | Self::LeftLongPress => 0,
+            Self::RightSinglePress
+            | Self::RightDoublePress
+            | Self::RightTriplePress
+            | Self::RightLongPress => 1,
+        }
+    }
+
+    /// The stable CLI identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::LeftSinglePress => "LeftSinglePress",
+            Self::RightSinglePress => "RightSinglePress",
+            Self::LeftDoublePress => "LeftDoublePress",
+            Self::RightDoublePress => "RightDoublePress",
+            Self::LeftTriplePress => "LeftTriplePress",
+            Self::RightTriplePress => "RightTriplePress",
+            Self::LeftLongPress => "LeftLongPress",
+            Self::RightLongPress => "RightLongPress",
+        }
+    }
+}
+
+/// One button entry reported by the family's shared state layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FamilyButtonStatus {
+    /// The reported enabled flag, when the layout carries one.
+    pub enabled: Option<bool>,
+    /// The action id used while both earbuds are connected.
+    pub connected_action: u8,
+    /// The action id used while the earbuds are not connected together.
+    pub disconnected_action: u8,
+}
+
+impl FamilyButtonStatus {
+    /// Splits a TWS low-bits action byte into its two halves.
+    pub(crate) const fn tws_low_bits(enabled: Option<bool>, byte: u8) -> Self {
+        Self {
+            enabled,
+            connected_action: byte & 0x0F,
+            disconnected_action: byte >> 4,
+        }
+    }
+
+    /// The action id the layout reports while both earbuds are connected, or
+    /// while they are not connected together.
+    pub const fn action(self, tws_connected: bool) -> u8 {
+        if tws_connected {
+            self.connected_action
+        } else {
+            self.disconnected_action
+        }
+    }
+
+    /// Whether the entry reports the button as disabled.
+    ///
+    /// A layout with an enabled flag reports the disabled state there. A layout
+    /// whose legacy registration ignores the flag encodes the disabled state in
+    /// the action nibble instead: the measured disabled action id.
+    pub const fn is_disabled(self, tws_connected: bool) -> bool {
+        match self.enabled {
+            Some(enabled) => !enabled,
+            None => self.action(tws_connected) == DISABLED_ACTION,
+        }
+    }
+}
+
+/// The family button entries a model's state reports, in canonical
+/// [`FamilyButton`] order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FamilyButtonConfiguration {
+    statuses: [Option<FamilyButtonStatus>; 8],
+}
+
+impl FamilyButtonConfiguration {
+    /// An empty configuration; a model's decoder fills the entries it reports.
+    pub(crate) fn new() -> Self {
+        Self {
+            statuses: [None; 8],
+        }
+    }
+
+    /// Records one reported button entry.
+    pub(crate) fn set(&mut self, button: FamilyButton, status: FamilyButtonStatus) {
+        self.statuses[button.index()] = Some(status);
+    }
+
+    /// The reported status of one button.
+    pub const fn status(self, button: FamilyButton) -> Option<FamilyButtonStatus> {
+        self.statuses[button.index()]
+    }
+}
+
+/// The value a fresh read-back must report for a family button write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FamilyButtonExpectation {
+    /// The button the write changed.
+    pub button: FamilyButton,
+    /// The TWS status that selected the changed action half when the write was
+    /// resolved. A read-back does not re-select the half from its own status.
+    pub tws_connected: bool,
+    /// The enabled flag the write was resolved from, or `None` when the model's
+    /// layout ignores the legacy flag. The write does not change the flag, so a
+    /// read-back must report the same one when the layout decodes it.
+    pub enabled: Option<bool>,
+    /// The expected action id in the half the write changed.
+    pub action: Option<u8>,
+}
+
+/// A resolved family button write: its wire body and the value that confirms it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FamilyButtonWrite {
+    body: Vec<u8>,
+    expected: FamilyButtonExpectation,
+}
+
+impl FamilyButtonWrite {
+    /// The `04 81` body.
+    pub fn body(&self) -> &[u8] {
+        &self.body
+    }
+
+    /// The value a fresh state response must report for this write.
+    pub const fn expected(&self) -> FamilyButtonExpectation {
+        self.expected
     }
 }
 
@@ -2594,6 +3198,11 @@ impl FirmwareVersion {
         Self { major, minor }
     }
 
+    /// Whether this version is at or above the given two-part decimal version.
+    pub(crate) const fn at_least(self, major: u8, minor: u8) -> bool {
+        self.major > major || (self.major == major && self.minor >= minor)
+    }
+
     pub(crate) fn parse(bytes: &[u8]) -> Result<Option<Self>, ModelError> {
         if matches!(bytes, [0, 0, 0, 0, 0] | [255, 255, 255, 255, 255]) {
             return Ok(None);
@@ -2668,6 +3277,13 @@ pub enum ModelError {
     /// The device does not report a writable wearing-detection flag.
     #[error("unsupported device wearing detection write")]
     InvalidWearingDetectionWrite,
+    /// The device does not report a writable touch-tone flag.
+    #[error("unsupported device touch tone write")]
+    InvalidTouchToneWrite,
+    /// The sub-mode needs the ordered legacy sound-mode migration sequence,
+    /// which the one-command session contract cannot express.
+    #[error("the {0} change needs the legacy ordered sound-mode migration")]
+    AncSubmodeMigration(&'static str),
     /// The device does not report a writable volume or the value is out of range.
     #[error("unsupported device volume write")]
     InvalidVolumeWrite,

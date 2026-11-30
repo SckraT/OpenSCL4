@@ -160,6 +160,121 @@ mod tests {
     }
 
     #[test]
+    fn clears_state_serials_for_the_dual_state_family() {
+        let mut tap = WireTap::new(NonZeroUsize::new(4).unwrap());
+        tap.set_enabled(true);
+        for (model, fixture, serial) in [
+            (
+                ModelDriver::A3944,
+                include_bytes!("../../../data/a3944-pilot-state.bin").as_slice(),
+                "3944TEST00000000",
+            ),
+            (
+                ModelDriver::A3945,
+                include_bytes!("../../../data/a3945-pilot-state.bin").as_slice(),
+                "3945TEST00000000",
+            ),
+            (
+                ModelDriver::A3948,
+                include_bytes!("../../../data/a3948-pilot-state.bin").as_slice(),
+                "3948TEST00000000",
+            ),
+            (
+                ModelDriver::A3959,
+                include_bytes!("../../../data/a3959-pilot-state.bin").as_slice(),
+                "3959TEST00000000",
+            ),
+        ] {
+            let frame = decode(fixture);
+            tap.record_frame(Duration::ZERO, Some(model), ChecksumKind::Suffix, &frame);
+            let record = tap.records().last().unwrap();
+            assert_eq!(record.metadata.outcome, CaptureOutcome::Sanitized);
+            assert_eq!(record.metadata.length, fixture.len());
+            let sanitized = decode(record.frame_bytes().unwrap());
+            let mut expected = frame.body.to_vec();
+            expected[16..32].fill(0);
+            assert_eq!(sanitized.body.as_ref(), expected);
+            let debug = format!("{tap:?}");
+            assert!(!debug.contains(serial), "{} serial leaked", model.code());
+        }
+    }
+
+    /// Regression: the review reproduced A3944 keeping a synthetic tail as
+    /// `Sanitized`. Only the complete measured layout is sanitized; every
+    /// unverified format is archived as metadata only.
+    #[test]
+    fn sanitizes_only_the_complete_dual_state_layouts() {
+        let mut tap = WireTap::new(NonZeroUsize::new(6).unwrap());
+        tap.set_enabled(true);
+        let fixture = decode(include_bytes!("../../../data/a3944-pilot-state.bin"));
+
+        // The complete measured response is sanitized with its serial masked.
+        tap.record_frame(
+            Duration::ZERO,
+            Some(ModelDriver::A3944),
+            ChecksumKind::Suffix,
+            &fixture,
+        );
+        let record = tap.records().last().unwrap();
+        assert_eq!(record.metadata.outcome, CaptureOutcome::Sanitized);
+        let sanitized = decode(record.frame_bytes().unwrap());
+        let mut expected = fixture.body.to_vec();
+        expected[16..32].fill(0);
+        assert_eq!(sanitized.body.as_ref(), expected);
+        assert!(!format!("{tap:?}").contains("3944TEST00000000"));
+
+        // The parser prefix alone is not a measured layout.
+        let prefix = make_frame(Direction::Inbound, [0x01, 0x01], &fixture.body[..73]);
+        tap.record_frame(
+            Duration::ZERO,
+            Some(ModelDriver::A3944),
+            ChecksumKind::Suffix,
+            &prefix,
+        );
+        let record = tap.records().last().unwrap();
+        assert_eq!(record.metadata.outcome, CaptureOutcome::MetadataOnly);
+        assert!(record.frame_bytes().is_none());
+
+        // A synthetic tail on top of the measured body must not be kept.
+        let mut extended_body = fixture.body.to_vec();
+        extended_body.extend_from_slice(b"SYNTHETIC-TAIL");
+        let extended = make_frame(Direction::Inbound, [0x01, 0x01], &extended_body);
+        tap.record_frame(
+            Duration::ZERO,
+            Some(ModelDriver::A3944),
+            ChecksumKind::Suffix,
+            &extended,
+        );
+        let record = tap.records().last().unwrap();
+        assert_eq!(record.metadata.outcome, CaptureOutcome::MetadataOnly);
+        assert!(record.frame_bytes().is_none());
+
+        // A body whose serial names another model stays metadata-only.
+        tap.record_frame(
+            Duration::ZERO,
+            Some(ModelDriver::A3945),
+            ChecksumKind::Suffix,
+            &fixture,
+        );
+        assert_eq!(
+            tap.records().last().unwrap().metadata.outcome,
+            CaptureOutcome::MetadataOnly
+        );
+
+        // A confirmed state recorded under an unrelated model stays metadata-only.
+        tap.record_frame(
+            Duration::ZERO,
+            Some(ModelDriver::A3954),
+            ChecksumKind::Suffix,
+            &fixture,
+        );
+        assert_eq!(
+            tap.records().last().unwrap().metadata.outcome,
+            CaptureOutcome::MetadataOnly
+        );
+    }
+
+    #[test]
     fn clears_identity_serial_and_outbound_mac_addresses() {
         let mut tap = WireTap::new(NonZeroUsize::new(4).unwrap());
         tap.set_enabled(true);

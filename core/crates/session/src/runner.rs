@@ -247,6 +247,11 @@ impl SessionHandle {
         if !device.model.equalizer_is_writable(setting) {
             return Err(DispatchError::InvalidEqualizer);
         }
+        if !device.equalizer_write_available()
+            || !device.reports_equalizer_channels(device.model.equalizer_expected_state(setting))
+        {
+            return Err(DispatchError::EqualizerUnavailable);
+        }
         self.live_eq.send_replace(Some(LiveEq {
             generation,
             after_command: *last_command,

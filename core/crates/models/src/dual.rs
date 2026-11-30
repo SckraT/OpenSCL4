@@ -128,6 +128,8 @@ pub fn decode_state(
         equalizer_right: equalizer_setting(body, layout, layout.equalizer_bands + EQUALIZER_BANDS),
         tws_connected: None,
         buttons: None,
+        family_buttons: None,
+        touch_tone: None,
         tws_status: tws_status(body, layout),
         dual_buttons: decode_buttons(body, layout),
         ambient_sound_mode_cycle: Some(ambient_sound_mode_cycle(body, layout)),

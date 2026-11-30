@@ -8,8 +8,9 @@ use virtual_device::Responder;
 pub use virtual_device::{
     SharedVirtualSoundcoreDevice, VirtualA3004, VirtualA3005, VirtualA3028, VirtualA3029,
     VirtualA3033, VirtualA3035, VirtualA3040, VirtualA3062, VirtualA3116, VirtualA3909,
-    VirtualA3926, VirtualA3930, VirtualA3936, VirtualA3949, VirtualA3951, VirtualA3952,
-    VirtualA3968, VirtualIncompatibleA3954, VirtualSoundcoreDevice, VirtualUnknownIdentity,
+    VirtualA3926, VirtualA3930, VirtualA3936, VirtualA3944, VirtualA3945, VirtualA3948,
+    VirtualA3949, VirtualA3951, VirtualA3952, VirtualA3959, VirtualA3968, VirtualIncompatibleA3954,
+    VirtualSoundcoreDevice, VirtualUnknownIdentity,
 };
 
 use async_trait::async_trait;

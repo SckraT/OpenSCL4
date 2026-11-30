@@ -3,9 +3,9 @@ use std::{collections::VecDeque, sync::Arc, time::Duration};
 use openscl4_models::{
     AmbientSoundModeCycleState, AutoPowerOff, ButtonExpectation, DUAL_CONNECTIONS_FORGET_COMMAND,
     DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState, DualButtonStatus, DualConnectionsPage,
-    DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting, IDENTITY_COMMAND,
-    IdentityFirmware, LDAC_STATE_COMMAND, LimitHighVolume, ModelDriver, ModelError, PeerIdentity,
-    STATE_COMMAND, decode_identity_firmware, decode_ldac_state, registry,
+    DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting, FamilyButtonExpectation,
+    IDENTITY_COMMAND, IdentityFirmware, LDAC_STATE_COMMAND, LimitHighVolume, ModelDriver,
+    ModelError, PeerIdentity, STATE_COMMAND, decode_identity_firmware, decode_ldac_state, registry,
 };
 use openscl4_protocol::{ChecksumKind, Direction, Frame};
 use openscl4_transport::TransportError;
@@ -313,6 +313,8 @@ struct ActiveWrite {
     expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
     /// The action half a read-back must report after a button write.
     expected_button: Option<ButtonExpectation>,
+    /// The action half a read-back must report after a family button write.
+    expected_family_button: Option<FamilyButtonExpectation>,
     /// The complete button status a read-back must report after a dual-battery
     /// button write.
     expected_dual_button: Option<DualButtonStatus>,
@@ -332,6 +334,7 @@ impl ActiveWrite {
             auto_power_off: self.expected_auto_power_off,
             equalizer: self.expected_equalizer,
             button: self.expected_button,
+            family_button: self.expected_family_button,
             dual_button: self.expected_dual_button,
             cycle: self.expected_cycle,
             limit_high_volume: self.expected_limit_high_volume,
@@ -578,7 +581,7 @@ impl SessionMachine {
             Input::Command(command) => {
                 if command.command.replaces_pending_equalizer()
                     && let ConnectionState::Ready(device) = self.view.connection
-                    && command.command.validate(device.model).is_ok()
+                    && command.command.validate(device).is_ok()
                     && device.equalizer_write_available()
                     && now < command.expires_at()
                 {
@@ -655,7 +658,7 @@ impl SessionMachine {
             && let ConnectionState::Ready(device) = self.view.connection
             && let Some(command) = self.queue.pop_front()
         {
-            if let Err(error) = command.command.validate(device.model) {
+            if let Err(error) = command.command.validate(device) {
                 return Effect::Complete(command.id, Err(error.into()));
             }
             // The TWS state can change between acceptance and transmission, so the
@@ -703,6 +706,23 @@ impl SessionMachine {
                 SessionCommand::SetDualButtonAction { button, action } => {
                     (WriteTarget::DualButtonAction { button, action }, None)
                 }
+                SessionCommand::SetFamilyButtonAction { button, action } => {
+                    (WriteTarget::FamilyButtonAction { button, action }, None)
+                }
+                SessionCommand::SetTouchTone(enabled) => (WriteTarget::TouchTone(enabled), None),
+                SessionCommand::SetNoiseCancelingMode(_)
+                | SessionCommand::SetManualNoiseCanceling(_)
+                | SessionCommand::SetAdaptiveNoiseCancelingSensitivity(_)
+                | SessionCommand::SetWindNoiseSuppression(_)
+                | SessionCommand::SetMultiSceneNoiseCanceling(_) => (
+                    WriteTarget::A3959Submode(
+                        command
+                            .command
+                            .a3959_submode()
+                            .expect("the arm lists every sub-mode command"),
+                    ),
+                    None,
+                ),
                 SessionCommand::SetAutoPowerOff(setting) => {
                     (WriteTarget::AutoPowerOff(setting), None)
                 }
@@ -768,6 +788,7 @@ impl SessionMachine {
                 next_request: 0,
                 expected_equalizer: None,
                 expected_button: None,
+                expected_family_button: None,
                 expected_dual_button: None,
                 expected_cycle: None,
                 expected_limit_high_volume: None,
@@ -812,6 +833,7 @@ impl SessionMachine {
                     next_request: 0,
                     expected_equalizer: None,
                     expected_button: None,
+                    expected_family_button: None,
                     expected_dual_button: None,
                     expected_cycle: None,
                     expected_limit_high_volume: None,
@@ -1384,6 +1406,7 @@ impl SessionMachine {
                     expected_auto_power_off: resolved.expected_auto_power_off,
                     expected_equalizer: resolved.expected_equalizer,
                     expected_button: resolved.expected_button,
+                    expected_family_button: resolved.expected_family_button,
                     expected_dual_button: resolved.expected_dual_button,
                     expected_cycle: resolved.expected_cycle,
                     expected_limit_high_volume: resolved.expected_limit_high_volume,
@@ -1590,6 +1613,7 @@ impl SessionMachine {
                 expected_auto_power_off: None,
                 expected_equalizer: None,
                 expected_button: None,
+                expected_family_button: None,
                 expected_dual_button: None,
                 expected_cycle: None,
                 requests: Vec::new(),
@@ -2001,6 +2025,30 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested: action,
             observed: state.dual_button_action(button),
         },
+        WriteTarget::TouchTone(requested) => CommandError::TouchToneMismatch {
+            requested,
+            observed: state.touch_tone,
+        },
+        WriteTarget::A3959Submode(requested) => CommandError::SoundModeSettingMismatch {
+            requested,
+            observed: state.a3959_submode_observed(requested),
+        },
+        WriteTarget::FamilyButtonAction { button, action } => CommandError::FamilyButtonMismatch {
+            button,
+            requested: action,
+            // Report the action half the write changed, not the half a reply
+            // with another TWS status would select. A disabled entry reports no
+            // effective action; a layout that ignores the legacy enabled flag is
+            // disabled by its action nibble.
+            observed: write.expected_family_button.and_then(|expected| {
+                let status = state.family_buttons?.status(expected.button)?;
+                if status.is_disabled(expected.tws_connected) {
+                    None
+                } else {
+                    Some(status.action(expected.tws_connected))
+                }
+            }),
+        },
         // A reset is only completed through `finish_write` with the recorded
         // acknowledgement, so a mismatching read-back never reaches this branch.
         WriteTarget::ResetButtons => {
@@ -2319,6 +2367,7 @@ mod tests {
             next_request: 0,
             expected_equalizer: None,
             expected_button: None,
+            expected_family_button: None,
             expected_dual_button: None,
             expected_cycle: None,
             expected_limit_high_volume: None,
@@ -2638,6 +2687,7 @@ mod tests {
                 next_request: 0,
                 expected_equalizer: None,
                 expected_button: None,
+                expected_family_button: None,
                 expected_dual_button: None,
                 expected_cycle: None,
                 expected_limit_high_volume: None,

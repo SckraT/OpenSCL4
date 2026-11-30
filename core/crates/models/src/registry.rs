@@ -2,11 +2,11 @@
 
 use crate::{
     ModelDriver, ModelError, RedactedSerial, a3004, a3005, a3028, a3033, a3035, a3040, a3116,
-    a3949, dual,
+    a3944, a3945, a3948, a3949, a3959, dual,
 };
 
 /// Models implemented by the new session.
-pub const DRIVERS: [ModelDriver; 18] = [
+pub const DRIVERS: [ModelDriver; 22] = [
     ModelDriver::A3004,
     ModelDriver::A3005,
     ModelDriver::A3028,
@@ -20,10 +20,14 @@ pub const DRIVERS: [ModelDriver; 18] = [
     ModelDriver::A3926,
     ModelDriver::A3930,
     ModelDriver::A3936,
+    ModelDriver::A3944,
+    ModelDriver::A3945,
+    ModelDriver::A3948,
     ModelDriver::A3949,
     ModelDriver::A3951,
     ModelDriver::A3952,
     ModelDriver::A3954,
+    ModelDriver::A3959,
     ModelDriver::A3968,
 ];
 
@@ -86,6 +90,15 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
         }
         _ => {}
     }
+    // The dual-state models carry the serial and the model prefix at the same
+    // offsets, so the prefix selects the driver and the layout has to match.
+    if let Some(serial) = body.get(16..32)
+        && let Ok(serial) = RedactedSerial::parse(serial)
+        && let Ok(model) = from_serial(&serial)
+        && has_confirmed_layout(model, body)
+    {
+        return Ok(model);
+    }
     if a3116::has_confirmed_layout(body) {
         // The A3116 state is 36 bytes, the same length as the A3909 state,
         // which carries no serial. Only the measured serial selects the A3116;
@@ -129,6 +142,38 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
         return Ok(ModelDriver::A3949);
     }
     Err(ModelError::UnknownModel)
+}
+
+/// Whether the body carries the layout documented for a dual-state model.
+///
+/// A state body is selected by its serial prefix only when the length also
+/// matches the measured layout of the model the prefix names; a body with an
+/// unexpected length stays unidentified instead of admitting writes.
+fn has_confirmed_layout(model: ModelDriver, body: &[u8]) -> bool {
+    match model {
+        ModelDriver::A3944 => a3944::has_confirmed_layout(body),
+        ModelDriver::A3945 => a3945::has_confirmed_layout(body),
+        ModelDriver::A3948 => a3948::has_confirmed_layout(body),
+        ModelDriver::A3949 => body.len() >= a3949::STATE_LENGTH,
+        ModelDriver::A3959 => a3959::has_confirmed_layout(body),
+        ModelDriver::A3004
+        | ModelDriver::A3005
+        | ModelDriver::A3028
+        | ModelDriver::A3029
+        | ModelDriver::A3033
+        | ModelDriver::A3035
+        | ModelDriver::A3040
+        | ModelDriver::A3062
+        | ModelDriver::A3116
+        | ModelDriver::A3909
+        | ModelDriver::A3926
+        | ModelDriver::A3930
+        | ModelDriver::A3936
+        | ModelDriver::A3951
+        | ModelDriver::A3952
+        | ModelDriver::A3954
+        | ModelDriver::A3968 => false,
+    }
 }
 
 fn from_serial(serial: &RedactedSerial<'_>) -> Result<ModelDriver, ModelError> {

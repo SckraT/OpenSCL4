@@ -56,6 +56,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         equalizer_right: None,
         tws_connected: None,
         buttons: None,
+        family_buttons: None,
+        touch_tone: None,
         gaming_mode: None,
         auto_power_off: None,
         voice_prompt: None,

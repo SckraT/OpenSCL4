@@ -205,6 +205,15 @@ fn sanitized_frame(
 
 fn state_identifiers(model: ModelDriver, body: &[u8]) -> Option<&'static [(usize, usize)]> {
     // Use only the measured state layouts cited in core/data/README.md.
+    // The dual-state layouts carry their serial at body offsets 16-31. A3944
+    // keeps a 15-byte trailing block the legacy parser ignores, so only the
+    // complete measured response is a confirmed layout; A3945 documents its full
+    // body, and A3948 and A3959 document their full body including padding.
+    const DUAL_STATE_SERIAL: (usize, usize) = (16, 32);
+    const A3944_DOCUMENTED_LENGTH: usize = 88;
+    const A3945_DOCUMENTED_LENGTH: usize = 72;
+    const A3948_DOCUMENTED_LENGTH: usize = 88;
+    const A3959_DOCUMENTED_LENGTH: usize = 91;
     let fields: &[(usize, usize)] = match model {
         // The captured Q20i state is 61 bytes; the legacy parser reads a
         // 39-byte prefix and the 16-byte serial sits at 7-22.
@@ -219,12 +228,18 @@ fn state_identifiers(model: ModelDriver, body: &[u8]) -> Option<&'static [(usize
         ModelDriver::A3062 if body.len() == 95 => &[(7, 23)],
         // The measured A3116 layout: a 36-byte body with the serial at 10–26.
         ModelDriver::A3116 if body.len() == 36 => &[(10, 26)],
+        ModelDriver::A3944 if body.len() == A3944_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
+        ModelDriver::A3945 if body.len() == A3945_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
+        ModelDriver::A3948 if body.len() == A3948_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
         ModelDriver::A3949 if body.len() == 88 => &[(16, 32)],
         ModelDriver::A3954 if body.len() == 165 && a3954_serial_is_recognized(&body[16..32]) => {
             &[(16, 32), (38, 44)]
         }
+        ModelDriver::A3959 if body.len() == A3959_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
         _ => return None,
     };
+    // The decoder admits only states whose serial names this model, so an
+    // A3944-sized body with another model's serial stays metadata-only.
     model.decode_state(body).ok()?;
     Some(fields)
 }

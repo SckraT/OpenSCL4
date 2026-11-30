@@ -537,6 +537,8 @@ pub fn shared_state(
         equalizer_right,
         tws_connected: decode_tws_status(body)?,
         buttons,
+        family_buttons: None,
+        touch_tone: None,
         gaming_mode: None,
         auto_power_off: None,
         ldac: None,

@@ -7,8 +7,9 @@ use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
     VirtualA3004, VirtualA3005, VirtualA3028, VirtualA3029, VirtualA3033, VirtualA3035,
     VirtualA3040, VirtualA3062, VirtualA3116, VirtualA3909, VirtualA3926, VirtualA3930,
-    VirtualA3936, VirtualA3949, VirtualA3951, VirtualA3952, VirtualA3968, VirtualIncompatibleA3954,
-    VirtualSoundcoreDevice, VirtualUnknownIdentity,
+    VirtualA3936, VirtualA3944, VirtualA3945, VirtualA3948, VirtualA3949, VirtualA3951,
+    VirtualA3952, VirtualA3959, VirtualA3968, VirtualIncompatibleA3954, VirtualSoundcoreDevice,
+    VirtualUnknownIdentity,
 };
 use serde_json::{Value, json};
 
@@ -40,10 +41,14 @@ pub async fn handle(
                 ModelDriver::A3926 => SessionRunner::start(VirtualA3926, target),
                 ModelDriver::A3930 => SessionRunner::start(VirtualA3930, target),
                 ModelDriver::A3936 => SessionRunner::start(VirtualA3936, target),
+                ModelDriver::A3944 => SessionRunner::start(VirtualA3944, target),
+                ModelDriver::A3945 => SessionRunner::start(VirtualA3945, target),
+                ModelDriver::A3948 => SessionRunner::start(VirtualA3948, target),
                 ModelDriver::A3949 => SessionRunner::start(VirtualA3949, target),
                 ModelDriver::A3951 => SessionRunner::start(VirtualA3951, target),
                 ModelDriver::A3952 => SessionRunner::start(VirtualA3952, target),
                 ModelDriver::A3954 => SessionRunner::start(VirtualSoundcoreDevice, target),
+                ModelDriver::A3959 => SessionRunner::start(VirtualA3959, target),
                 ModelDriver::A3968 => SessionRunner::start(VirtualA3968, target),
             },
         },
@@ -255,6 +260,16 @@ fn snapshot_json(device: DeviceState) -> Value {
                 "leftPercent": device.battery.left,
                 "rightPercent": device.battery.right,
             });
+            (dual_firmware_json(device), battery)
+        }
+        ModelDriver::A3944 | ModelDriver::A3945 | ModelDriver::A3948 | ModelDriver::A3959 => {
+            let mut battery = json!({
+                "leftPercent": device.battery.left,
+                "rightPercent": device.battery.right,
+            });
+            if device.model == ModelDriver::A3945 {
+                battery["casePercent"] = json!(device.battery.case);
+            }
             (dual_firmware_json(device), battery)
         }
     };

@@ -1,13 +1,14 @@
 use openscl4_models::{
-    A3116_VOICE_PROMPT_READ_COMMAND, AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT,
+    A3116_VOICE_PROMPT_READ_COMMAND, A3959MultiScene, A3959NoiseCancelingMode,
+    A3959SoundModeSetting, AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT,
     AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting,
     BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, Button,
     ButtonAction, ButtonExpectation, Capabilities, DUAL_CONNECTIONS_COMMAND,
-    DoublePressConfiguration, DualButton, DualButtonStatus, EqualizerSetting, GAMING_MODE_COMMAND,
-    Gesture, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
-    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
-    ModelError, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, VOICE_PROMPT_COMMAND,
-    VolumeLimitRefreshRate, WEARING_DETECTION_COMMAND,
+    DoublePressConfiguration, DualButton, DualButtonStatus, EqualizerSetting, FamilyButton,
+    FamilyButtonExpectation, GAMING_MODE_COMMAND, Gesture, LDAC_COMMAND, LDAC_STATE_COMMAND,
+    LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND,
+    LimitHighVolume, ModelError, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, TOUCH_TONE_COMMAND,
+    VOICE_PROMPT_COMMAND, VolumeLimitRefreshRate, WEARING_DETECTION_COMMAND,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -118,6 +119,27 @@ pub enum SessionCommand {
     /// Set the double-press button action of a model that reports the single
     /// configuration byte.
     SetButtonDoublePress(Option<ButtonAction>),
+    /// Change one button's action for the family's shared layout.
+    ///
+    /// `None` disables the button, matching the measured disabled action.
+    SetFamilyButtonAction {
+        /// The button whose action changes.
+        button: FamilyButton,
+        /// The action id to apply, or none to disable the button.
+        action: Option<u8>,
+    },
+    /// Enable or disable touch tones on a supported device.
+    SetTouchTone(bool),
+    /// Set the A3959 noise-canceling sub-mode.
+    SetNoiseCancelingMode(A3959NoiseCancelingMode),
+    /// Set the A3959 manual noise-canceling strength (1-5).
+    SetManualNoiseCanceling(u8),
+    /// Set the A3959 adaptive noise-canceling sensitivity level (0-10).
+    SetAdaptiveNoiseCancelingSensitivity(u8),
+    /// Set the A3959 wind-noise suppression flag.
+    SetWindNoiseSuppression(bool),
+    /// Set the A3959 multi-scene noise-canceling scenario.
+    SetMultiSceneNoiseCanceling(A3959MultiScene),
     /// Set which modes the ambient-mode cycle includes.
     ///
     /// A model with one shared cycle replaces it. A model with separate TWS
@@ -187,7 +209,8 @@ pub enum SessionCommand {
 }
 
 impl SessionCommand {
-    pub(crate) fn validate(self, model: ModelDriver) -> Result<(), ModelError> {
+    pub(crate) fn validate(self, device: DeviceState) -> Result<(), ModelError> {
+        let model = device.model;
         let capabilities = model.capabilities();
         match self {
             Self::SetSoundMode(_) if !capabilities.positioned_sound_mode_write => {
@@ -218,6 +241,27 @@ impl SessionCommand {
                     }) =>
             {
                 Err(ModelError::InvalidButtonWrite)
+            }
+            Self::SetFamilyButtonAction { button, action }
+                if !capabilities.button_configuration_write
+                    || model
+                        .family_button_actions(button)
+                        .is_none_or(|actions| action.is_some_and(|a| !actions.contains(&a))) =>
+            {
+                Err(ModelError::InvalidButtonWrite)
+            }
+            Self::SetTouchTone(_) if !capabilities.touch_tone_write => {
+                Err(ModelError::InvalidTouchToneWrite)
+            }
+            Self::SetNoiseCancelingMode(_)
+            | Self::SetManualNoiseCanceling(_)
+            | Self::SetAdaptiveNoiseCancelingSensitivity(_)
+            | Self::SetWindNoiseSuppression(_)
+            | Self::SetMultiSceneNoiseCanceling(_) => {
+                let setting = self
+                    .a3959_submode()
+                    .expect("the arm lists every sub-mode command");
+                device.a3959_submode_write(setting).map(|_| ())
             }
             Self::ResetButtons if !capabilities.button_reset => Err(ModelError::InvalidButtonReset),
             Self::SetAutoPowerOff(AutoPowerOffSetting::Enabled(index))
@@ -297,6 +341,8 @@ impl SessionCommand {
             | Self::SetGamingMode(_)
             | Self::SetButtonAction { .. }
             | Self::SetDualButtonAction { .. }
+            | Self::SetFamilyButtonAction { .. }
+            | Self::SetTouchTone(_)
             | Self::ResetButtons
             | Self::SetAutoPowerOff(_)
             | Self::SetButtonDoublePress(_)
@@ -342,6 +388,26 @@ impl SessionCommand {
         matches!(self, Self::ApplyQuickPreset(preset) if preset.equalizer.is_some())
     }
 
+    /// The single-command A3959 sub-field this command changes, if any.
+    pub(crate) const fn a3959_submode(self) -> Option<A3959SoundModeSetting> {
+        match self {
+            Self::SetNoiseCancelingMode(mode) => Some(A3959SoundModeSetting::NoiseCanceling(mode)),
+            Self::SetManualNoiseCanceling(level) => {
+                Some(A3959SoundModeSetting::ManualNoiseCanceling(level))
+            }
+            Self::SetAdaptiveNoiseCancelingSensitivity(level) => {
+                Some(A3959SoundModeSetting::AdaptiveSensitivity(level))
+            }
+            Self::SetWindNoiseSuppression(enabled) => {
+                Some(A3959SoundModeSetting::WindNoiseSuppression(enabled))
+            }
+            Self::SetMultiSceneNoiseCanceling(scene) => {
+                Some(A3959SoundModeSetting::MultiScene(scene))
+            }
+            _ => None,
+        }
+    }
+
     /// Rejects a command the current confirmed state cannot confirm.
     ///
     /// The equalizer is unavailable with one earbud, and a button whose action
@@ -351,7 +417,9 @@ impl SessionCommand {
     /// the dispatch and the transmission. The double-press configuration is
     /// also admitted by model: only the A3035/A3040 family reports the single
     /// configuration byte, so the command is rejected before it enters the
-    /// queue on every other button model.
+    /// queue on every other button model. An unrecognized wearing-detection
+    /// byte refuses the write before the frame; the family layouts report an
+    /// unknown byte as `None`.
     pub(crate) fn check_state(self, state: DeviceState) -> Result<(), DispatchError> {
         if self.requested_equalizer().is_some() && !state.equalizer_write_available() {
             return Err(DispatchError::EqualizerUnavailable);
@@ -370,6 +438,26 @@ impl SessionCommand {
                 Ok(_) => Ok(()),
                 Err(ModelError::ButtonUnavailable) => Err(DispatchError::ButtonsUnavailable),
                 // An unknown id is rejected by `validate` before any frame.
+                Err(_) => Ok(()),
+            },
+            Self::SetFamilyButtonAction { button, action } => {
+                match state.family_button_write(button, action) {
+                    Ok(_) => Ok(()),
+                    Err(ModelError::ButtonUnavailable) => Err(DispatchError::ButtonsUnavailable),
+                    // An unknown id is rejected by `validate` before any frame.
+                    Err(_) => Ok(()),
+                }
+            }
+            Self::SetWearingDetection(enabled) => match state.wearing_detection_write(enabled) {
+                Ok(_) => Ok(()),
+                // Only a model that registers the flag but reports a value the
+                // decoder cannot confirm is refused here; a model without the
+                // capability is rejected by `validate` as a typed model error.
+                Err(ModelError::InvalidWearingDetectionWrite)
+                    if state.model.capabilities().wearing_detection_write =>
+                {
+                    Err(DispatchError::WearingDetectionUnavailable)
+                }
                 Err(_) => Ok(()),
             },
             _ => Ok(()),
@@ -395,6 +483,8 @@ pub struct ResolvedWrite {
     pub expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
     /// The action half a read-back must report for a button write.
     pub expected_button: Option<ButtonExpectation>,
+    /// The action half a read-back must report for a family button write.
+    pub expected_family_button: Option<FamilyButtonExpectation>,
     /// The complete button status a read-back must report for a dual-battery
     /// button write.
     pub expected_dual_button: Option<DualButtonStatus>,
@@ -417,6 +507,8 @@ pub struct ExpectedValues {
     pub equalizer: Option<[Option<EqualizerSetting>; 2]>,
     /// The action half a read-back must report for a button write.
     pub button: Option<ButtonExpectation>,
+    /// The action half a read-back must report for a family button write.
+    pub family_button: Option<FamilyButtonExpectation>,
     /// The complete button status a read-back must report for a dual-battery
     /// button write.
     pub dual_button: Option<DualButtonStatus>,
@@ -468,6 +560,17 @@ pub enum WriteTarget {
     LimitHighVolumeRefreshRate(VolumeLimitRefreshRate),
     /// A wearing-detection flag change.
     WearingDetection(bool),
+    /// A touch-tone flag change.
+    TouchTone(bool),
+    /// One A3959 sound-mode sub-field change.
+    A3959Submode(A3959SoundModeSetting),
+    /// One family button's action change.
+    FamilyButtonAction {
+        /// The button whose action changes.
+        button: FamilyButton,
+        /// The requested action id, or none to disable the button.
+        action: Option<u8>,
+    },
     /// A dual-connections flag change.
     DualConnections(bool),
     /// An LDAC flag change.
@@ -526,6 +629,9 @@ impl WriteTarget {
             | Self::Equalizer(_)
             | Self::ButtonAction { .. }
             | Self::DualButtonAction { .. }
+            | Self::FamilyButtonAction { .. }
+            | Self::TouchTone(_)
+            | Self::A3959Submode(_)
             | Self::ResetButtons
             | Self::ButtonConfiguration(_)
             | Self::AmbientSoundModeCycle(_)
@@ -591,6 +697,7 @@ impl WriteTarget {
             expected_auto_power_off: None,
             expected_equalizer: None,
             expected_button: None,
+            expected_family_button: None,
             expected_dual_button: None,
             expected_cycle: None,
             expected_limit_high_volume: None,
@@ -617,6 +724,10 @@ impl WriteTarget {
             {
                 request(SOUND_MODE_COMMAND, state.dual_sound_mode_write(mode)?)
             }
+            Self::AmbientMode(mode) if state.model == ModelDriver::A3959 => request(
+                SOUND_MODE_COMMAND,
+                state.a3959_sound_mode_write(mode)?.to_vec(),
+            ),
             Self::AmbientMode(mode) => {
                 request(SOUND_MODE_COMMAND, state.ambient_sound_mode_write(mode)?)
             }
@@ -766,6 +877,19 @@ impl WriteTarget {
                 let body = state.wearing_detection_write(enabled)?;
                 request(WEARING_DETECTION_COMMAND, body.to_vec())
             }
+            Self::TouchTone(enabled) => {
+                let body = state.touch_tone_write(enabled)?;
+                request(TOUCH_TONE_COMMAND, body.to_vec())
+            }
+            Self::A3959Submode(setting) => {
+                let body = state.a3959_submode_write(setting)?;
+                request(SOUND_MODE_COMMAND, body.to_vec())
+            }
+            Self::FamilyButtonAction { button, action } => {
+                let write = state.family_button_write(button, action)?;
+                resolved.expected_family_button = Some(write.expected());
+                request(BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
+            }
         };
         Ok(resolved)
     }
@@ -784,6 +908,11 @@ impl WriteTarget {
                 state.voice_prompt.or(state.settings.voice_prompt) == Some(enabled)
             }
             Self::WearingDetection(enabled) => state.wearing_detection == Some(enabled),
+            Self::TouchTone(enabled) => state.touch_tone == Some(enabled),
+            Self::A3959Submode(setting) => state.a3959_submode_matches(setting),
+            Self::FamilyButtonAction { .. } => expected
+                .family_button
+                .is_some_and(|expected| state.family_button_write_matches(expected)),
             Self::Equalizer(_) => expected
                 .equalizer
                 .is_some_and(|expected| state.equalizer_matches(expected)),
@@ -885,6 +1014,10 @@ pub enum DispatchError {
     /// The confirmed state cannot support a single-frame button action write.
     #[error("the button action cannot be confirmed in the current device state")]
     ButtonsUnavailable,
+    /// The confirmed state does not report a recognized wearing-detection flag,
+    /// so the write cannot be confirmed and is refused before the frame.
+    #[error("the wearing-detection flag is not a recognized device value")]
+    WearingDetectionUnavailable,
     /// A gain in the live-equalizer curve is outside the writable range.
     #[error("equalizer gain is outside the writable range")]
     InvalidEqualizer,
@@ -1051,6 +1184,39 @@ pub enum CommandError {
         requested: bool,
         /// The flag reported by the device, if it reported a recognized one.
         observed: Option<bool>,
+    },
+    /// The read-back did not match the requested touch-tone flag.
+    #[error(
+        "touch tone did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    TouchToneMismatch {
+        /// The requested flag.
+        requested: bool,
+        /// The last flag reported by the device.
+        observed: Option<bool>,
+    },
+    /// The read-back did not match the requested A3959 sound-mode sub-field.
+    #[error(
+        "sound mode sub-field did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    SoundModeSettingMismatch {
+        /// The sub-field requested by the command.
+        requested: A3959SoundModeSetting,
+        /// The sub-field value reported by the device, if it reported one.
+        observed: Option<A3959SoundModeSetting>,
+    },
+    /// The read-back did not match the requested family button action.
+    #[error(
+        "button action did not match the device read-back (button {}, requested {requested:?}, observed {observed:?})",
+        button.code()
+    )]
+    FamilyButtonMismatch {
+        /// The button that was written.
+        button: FamilyButton,
+        /// The action requested for the button, or none for disabled.
+        requested: Option<u8>,
+        /// The effective action reported by the device, or none for disabled.
+        observed: Option<u8>,
     },
     /// The read-back did not match the requested dual-connections flag.
     #[error(
