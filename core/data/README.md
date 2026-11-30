@@ -156,7 +156,9 @@ carries only the connection flag, an address is only read as an outbound command
 body, and neither an address nor a name reaches the session snapshot or its
 `Debug` form. A peer's position in the list is its opaque identifier. A
 multi-page response is published only after every advertised page arrived with a
-consistent page count and within one deadline. Diagnostics keep only the metadata
+consistent page count and within one deadline. That path follows the legacy page
+layout and is not measured: this capture advertises a single page, and the
+multi-page tests split it synthetically. Diagnostics keep only the metadata
 of `0B 01` responses, never the address-bearing payload, and mask the six-byte
 address of an outbound `0B 81`, `0B 82` or `0B 83` body. The virtual transport
 replays this fixture for the first A3062 connection.
@@ -170,13 +172,17 @@ outbound `0B 83` frame for the second position is the fixed
 `08 ee 00 00 00 0b 83 10 00 02 00 00 00 00 02 98` from
 [`dual_connections_forget`](../../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs):
 the body is the synthetic address recorded for that position, and the diagnostic
-export masks it. No captured `0B 83` response body exists, so the session confirms
-a forget only by re-reading `0B 01` and comparing the remaining recorded peers;
-an acknowledgement alone never reports the removal. The legacy driver sends
-`0B 81`/`0B 82` without waiting for a response and no measured acknowledgement
-contract exists, so the session rejects connect and disconnect before sending a
-frame. A confirmed `0B 84` toggle drops the list of the ended multipoint session,
-and an enabling toggle re-reads it before reporting.
+export masks it. No captured `0B 83` response body exists: the fixture
+acknowledgement has an empty body and is never treated as confirmation by
+itself, so the session confirms a forget only by re-reading `0B 01` and
+comparing the remaining recorded peers. The after-forget page is derived from
+the captured first record rather than measured after a physical forget. The
+legacy driver sends `0B 81`/`0B 82` without waiting for a response and no agreed
+acknowledgement or measured reply contract exists, so the session rejects
+connect and disconnect before sending a frame; that records a missing
+measurement rather than an observed lack of device support. A confirmed `0B 84`
+toggle drops the list of the ended multipoint session, and an enabling toggle
+re-reads it before reporting.
 
 ## A3062 parity settings
 
