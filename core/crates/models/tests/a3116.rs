@@ -40,9 +40,13 @@ mod tests {
         for length in [35, 37] {
             let mut body = state_body(PILOT_FRAME);
             body.resize(length, 0);
+            // The merged registry rejects a body that matches no measured
+            // layout with `UnknownModel`; it no longer forwards the A3062
+            // parser's length error, as the separate-identity state bodies can
+            // share a length with a measured model.
             assert_eq!(
                 registry::identify_state(&body),
-                Err(ModelError::IncompleteState)
+                Err(ModelError::UnknownModel)
             );
         }
     }

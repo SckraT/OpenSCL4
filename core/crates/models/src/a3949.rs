@@ -34,6 +34,10 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         sound_mode: None,
         sound_mode_controls: None,
         equalizer: None,
+        equalizer_left: None,
+        equalizer_right: None,
+        tws_connected: None,
+        buttons: None,
         gaming_mode: match (body.len(), body[A3949_GAMING_MODE]) {
             (STATE_LENGTH, 0) => Some(false),
             (STATE_LENGTH, 1) => Some(true),
@@ -41,6 +45,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         },
         auto_power_off: None,
         voice_prompt: None,
+        ldac: None,
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,

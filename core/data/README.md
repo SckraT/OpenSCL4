@@ -213,6 +213,186 @@ responder (`FixedA3116`) in the session tests, not against a hardware capture.
 **No physical A3116 capture exists** for these sessions; the fixtures are derived
 from the legacy driver test and its builders.
 
+## Separate-identity TWS reference
+
+The A3909, A3926, A3930 and A3951 drivers are the `separateIdentity` family: they
+read the state with `01 01` and read the two firmware versions and the serial with
+a separate `01 05` response. The state body carries no serial, so the new session
+selects the model from the identity response only and keeps the firmware versions
+from that same response.
+
+The **A3909** identity and state frames come from the legacy driver test
+`with_packet_from_issue_264` in
+[`lib/src/devices/soundcore/a3909.rs`](../../lib/src/devices/soundcore/a3909.rs),
+added with the driver in commit `f47d0a77` and referring to the upstream issue 264
+capture. The test registers the driver with a different `DeviceModel` label, but
+the captured `01 05` serial carries the 3909 model prefix, so the frames are used
+as A3909. The test's `01 05` body is `01.2801.28` followed by a real serial
+number; [a3909-identity.bin](a3909-identity.bin) replaces the serial with the
+synthetic `3909TEST00000000` value and recomputes the checksum.
+[a3909-state.bin](a3909-state.bin) keeps the captured 36-byte body and recomputes
+the checksum. The legacy parser consumes 35 bytes and leaves the last byte unread;
+the fixture keeps it and the session accepts both lengths. The body contains no
+serial, MAC or peer data that would need masking. Its layout is TwsStatus (2),
+DualBattery (4), the equalizer preset id (2), Gender (1), AgeRange (1), the HearId
+block (21) and four one-byte button entries (4). It carries **no equalizer band
+block**: the preset id is the only equalizer field, which is why the custom curve
+stays a blocker (below).
+
+**No physical A3926, A3930 or A3951 capture exists.** Their identity and state
+frames are derived from the documented layout of the legacy parsers and
+serializers at the same revision. The state body is TwsStatus (2), DualBattery
+(4), `CommonEqualizerConfiguration<2, 8>` (18), Gender (1), AgeRange (1), then the
+model block: the basic hear-id block (21) for the A3926 or the custom hear-id
+block (39) for the A3930 and A3951, `ButtonStatusCollection<6>` (12), and for the
+A3930 and A3951 SoundModes (4) and the side tone (1), plus wearing detection (1)
+and touch tone (1) for the A3951. The derived bodies were checked by parsing them with the
+legacy parsers and every value except the layout is a synthetic example. The firmware strings
+are synthetic (`01.60`, `01.70`, `01.80`), and the serials are
+`3926TEST00000000`, `3930TEST00000000` and `3951TEST00000000`. Checksums are the
+documented additive checksums.
+
+| Fixture                                  | Length | SHA-256                                                            |
+| ---------------------------------------- | ------ | ------------------------------------------------------------------ |
+| [a3909-identity.bin](a3909-identity.bin) | 36     | `97d4e26800e17451da1ad6ce8f41df6b747ca483f0da96fa75862cde852f177a` |
+| [a3909-state.bin](a3909-state.bin)       | 46     | `66997d55b6d3d5f6259ec888cd979b93b1121148fcc2eb174f5c40e271f7086a` |
+| [a3926-identity.bin](a3926-identity.bin) | 36     | `d8b1f149f556ca29d92a70050a93d24070a3cdf32500a9957e434d05dbe1328e` |
+| [a3926-state.bin](a3926-state.bin)       | 69     | `87b353c356a96054b6b2a8d4e23bb9073a341f702c7406dcbdcf0137c1b16088` |
+| [a3930-identity.bin](a3930-identity.bin) | 36     | `35dee0de0cc3d6e0d734bd43906064d0799b4039d1952f3f3883bb4dbba2cfd4` |
+| [a3930-state.bin](a3930-state.bin)       | 92     | `4c942577b64192db70c2e8ae518fa332e9bddc3a904586225329ead6ab1a43ab` |
+| [a3930-ldac.bin](a3930-ldac.bin)         | 11     | `9ba4f5f99489540db90fd1ef482bdf1e34e2956a0ef89596cb0b6c2c0f071d15` |
+| [a3951-identity.bin](a3951-identity.bin) | 36     | `36e4a32bebc2377d71303dababf2a2e76f854283d7d0759016dd7f3cd89b683e` |
+| [a3951-state.bin](a3951-state.bin)       | 94     | `8c5f1a0874cbc571263e85c3793c3f82c7d6e731bb7a5c27d692d3a7eedb61dd` |
+| [a3951-ldac.bin](a3951-ldac.bin)         | 11     | `d660ad97957993b54ac99d654d17977abfcdc27d3f170c5ed57dd24a35d68d0d` |
+
+The LDAC fixtures are the `01 7F` replies the A3930 and A3951 drivers request
+after the state: the A3930 fixture reports the flag off and the A3951 fixture
+reports it on. The A3909 and A3926 drivers do not read LDAC.
+
+The state begins with the family's TWS status: the host-device byte and the
+connected flag at body offsets 0 and 1. The A3909 capture reports the flag off
+(`01 00`), and the derived A3926, A3930 and A3951 bodies report it on (`00 01`,
+`01 01` and `00 01`). The new session keeps the flag in the confirmed snapshot and
+gates the equalizer exactly like the legacy `*_tws` modules: with one earbud
+disconnected a write is rejected before a frame is transmitted. The A3909
+equalizer module has no TWS gate in legacy, so its preset writes stay available.
+Because the A3926, A3930 and A3951 bodies are derived and not measured, their
+disconnected variants in the tests are produced by editing this documented flag
+byte; a physical capture of either TWS state would replace that derivation.
+
+The equalizer writes are derived from the legacy builders, not from a capture:
+
+- The A3909 writes a preset only: `02 81` carries the preset id and both
+  eight-band channels in the model's whole-decibel scale (`value + 12`), which is
+  the legacy `set_equalizer` body for the A3909 `EqualizerConfiguration`
+  bounds of -12 to 12 dB. The preset table is the legacy one. The A3909 capture
+  reports the `FE FE` custom preset, which is outside the table; the legacy parser
+  derives the zero curve for it. The write body for preset 1 (`Acoustic`) is
+  `01 00 10 0D 0E 0E 10 10 10 0E` repeated for both channels; no legacy golden
+  frame exists, so the test pins this literal from the documented layout and the
+  session confirms it from the preset id in a fresh `01 01` reply.
+- The A3926 basic hear-id variant writes the preset, the two eight-band channels,
+  the gender, the age range and the basic hear-id volume and time. The legacy
+  `EqualizerWithBasicHearIdStateModifier` adapts the basic block into the shared
+  `SetEqualizerAndCustomHearId` builder, which is the source of the field order.
+- The A3930 and A3951 custom hear-id variant writes the preset, the favorite music
+  genre, the two channels, the gender, the age range, the custom hear-id volume,
+  time, type and custom channel, and ends with the active compressed curve.
+- Both variants select `03 86` instead of `03 87` and replace the hear-id blocks
+  with absent markers when the state reports the age range `0xFF`.
+- The trailing active curve is the legacy dynamic-range-compression output, so the
+  models crate carries that algorithm. The legacy test
+  `set_equalizer_and_custom_hear_id.rs::it_matches_a_generated_packet_with_hear_id_set`
+  fixes a full `03 87` frame, and the models test
+  `reproduces_the_legacy_golden_equalizer_body` rebuilds that body from a state
+  with the same hear-id fields. The state carries the genre as one byte, so the
+  published two-byte genre `FE FE` becomes `FE 00` in a write built from a state.
+- The `06 81` sound-mode write repeats the state's noise-canceling, transparency
+  and custom fields and changes only the ambient byte. The A3930 driver offers the
+  normal and transparency ambient modes, the A3951 also offers noise canceling.
+- The A3930 driver explicitly selects the trailing checksum. The modular core
+  frames every model with that trailing checksum, so the fixture and identity
+  frames keep it without a separate mode.
+
+The session replay compares each outgoing write with the published body and
+confirms the result from a fresh `01 01` reply. The equalizer confirmation
+requires the same curve on both state channels: a reply that changed only the
+first channel does not produce `Applied`.
+
+**The A3926, A3930 and A3951 equalizer read-back is synthesized, not measured.**
+No physical `01 01` reply after `03 87` exists for these models. The session test
+builds its after-write body from the derived state by replacing the preset id and
+both eight-band channel blocks with the requested curve, so it shows that the
+codec decodes the requested bytes back to the requested curve, not that the
+device applies or reports them. The second channel and the curve the device
+actually applies are unmeasured. The `03 87` body ends with the DRC curve that
+[the `apply_drc` documentation](../crates/models/src/separate_identity.rs) calls
+the one the device puts in effect; if the device reports that curve in the fresh
+`01 01` reply, the requested-curve match on both channels fails and the write is
+not confirmed. A physical capture of the post-write `01 01` reply is required to
+lift this.
+
+The **A3909 custom curve stays a documented blocker.** The legacy registration
+does have the custom path: `EqualizerModuleSettings.custom_preset_id` is
+`Some(0xFEFE)` in `lib/src/devices/soundcore/a3909/modules/equalizer.rs`, and
+`EqualizerStateModifier` sends the custom profile through the same `02 81`
+builder as a preset, with the two eight-band channels after the `FE FE` marker.
+The state cannot confirm it: the captured `01 01` body carries the preset id at
+6–7 and no band block at all, and the legacy parser derives the curve from
+`guess_volume_adjustments(preset_id)`, which falls back to the zero curve for
+`0xFEFE`. Any custom write therefore reads back as `FE FE` plus the zero curve,
+so two different custom curves report the same snapshot and a read-back can never
+confirm the requested bands. The session refuses the write before a frame
+(`InvalidEqualizerWrite`). To lift the blocker, a capture of the A3909 `01 01`
+reply after a custom `02 81` write must show where the sixteen band bytes appear;
+no such capture exists. The matrix records the preset write as `confirmedReadBack`
+and names the missing state bytes for the custom curve.
+
+The **HearID variants follow the legacy registrations.** The A3909 state parses
+a HearId block, but the legacy driver registers no HearID setting and writes the
+equalizer with `set_equalizer`, not `SetEqualizerAndCustomHearId`; the A3909
+write is therefore preset-only and does not consume the captured HearID fields.
+The A3926 registers the basic HearID modifier: its `03 87` body repeats the
+state's volume and time with the default genre and type and an absent custom
+channel. The A3930 and A3951 register the custom HearID modifier: their `03 87`
+body also carries the state's genre (one byte), type and custom channel. Both
+variants switch to `03 86` and absent markers when the age range is `0xFF`. The
+models tests pin those bodies and verify that the state's HearID enable byte is
+not part of the write, as in the legacy builder.
+
+Gesture writes are ported from the legacy `button_configuration` module. The
+`04 81` body is the legacy `SetButtonConfiguration` body `[side, button_id,
+action_id]`. The A3909 registration lists four entries (left/right double and long
+presses) with the action table `{0, 1, 2, 3, 5}`, one action byte each and no
+enabled flag; a disabled entry is marked by the `0x0F` sentinel, which the same
+one-byte write re-enables. The A3926, A3930 and A3951 registrations list six
+entries (double, long and single press for each side). Their double and long
+presses use `ActionKind::TwsLowBits`, so the write replaces the half of the action
+byte the fresh TWS status selects and keeps the neighbouring half; their single
+presses carry one action id. The action tables are `COMMON_ACTIONS` (`{0..6}`) for
+the A3926 and A3951 and `COMMON_ACTIONS_WITHOUT_SOUND_MODES` (`{0,1,2,3,5,6}`) for
+the A3930. A read-back compares the half that was selected when the
+write was built, so a TWS change between the write and the reply cannot move the
+confirmation to the other half. The state button block is four one-byte entries
+at body offsets 31–34 for the A3909, or the twelve-byte enabled/action block at
+47–58 for the A3926 and 65–76 for the A3930 and A3951. The read-back fixtures are
+the published bodies with only those documented offsets changed, the same
+`protocolFixture` convention as the TWS flag; a physical capture would replace
+the derivation.
+
+A button the confirmed state reports disabled, or whose enabled flag or TWS
+status is not recognized, is refused before a frame
+(`DispatchError::ButtonsUnavailable`): re-enabling it also changes the enabled
+flag, which the legacy state modifier sends as the separate `04 83` frame — a
+two-frame operation (`04 81` + `04 83`) the one-write session contract does not
+express, so it stays a named blocker instead of a false `Applied`.
+
+The reset action is the legacy `04 82` request with an empty body. The
+post-reset button set is not measured, so A3926, A3930 and A3951 log it as
+`acceptedAck`: only the matching device acknowledgement accepts it, and a missed
+acknowledgement stays a typed `Unconfirmed(Timeout(Receive))` even after the
+state read that follows. The A3909 registration has no reset module, so
+`ResetButtons` is rejected for it with `InvalidButtonReset`.
 ## A3949 pilot state
 
 [a3949-pilot-state.bin](a3949-pilot-state.bin) is a 98-byte `01 01` state response

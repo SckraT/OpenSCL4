@@ -73,7 +73,7 @@ mod tests {
             .expect("queue preset");
         let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed")
         else {
-            panic!("expected a confirmed state")
+            panic!("expected a confirmed state");
         };
         assert_eq!(applied.sound_mode, Some(SoundMode::Transparency));
         assert_eq!(applied.equalizer, Some(preset_curve));
@@ -103,7 +103,7 @@ mod tests {
             .expect("queue preset");
         let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed")
         else {
-            panic!("expected a confirmed state")
+            panic!("expected a confirmed state");
         };
         assert_eq!(applied.sound_mode, Some(SoundMode::Transparency));
 
@@ -174,7 +174,7 @@ mod tests {
 
         let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed")
         else {
-            panic!("expected a confirmed state")
+            panic!("expected a confirmed state");
         };
         assert_eq!(applied.sound_mode, Some(SoundMode::Transparency));
         assert_eq!(applied.equalizer, Some(preset_curve));
@@ -226,7 +226,7 @@ mod tests {
             .expect("queue ambient preset");
         let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed")
         else {
-            panic!("expected a confirmed state")
+            panic!("expected a confirmed state");
         };
         assert_eq!(applied.sound_mode, Some(SoundMode::Transparency));
         assert_eq!(applied.equalizer, Some(live_curve));
@@ -330,13 +330,13 @@ mod tests {
             assert_eq!(queued.wait().await, Err(CommandError::Disconnected));
             let view = handle.subscribe();
             let view = view.borrow();
-            assert_eq!(view.last_confirmed, Some(confirmed));
+            assert_eq!(view.last_confirmed, Some(*confirmed));
             assert_eq!(
                 view.connection,
                 match policy {
                     ReconnectPolicy::External => ConnectionState::Failed(error),
                     ReconnectPolicy::Internal => ConnectionState::Reconnecting {
-                        last_confirmed: confirmed,
+                        last_confirmed: *confirmed,
                         reason: error,
                     },
                 }

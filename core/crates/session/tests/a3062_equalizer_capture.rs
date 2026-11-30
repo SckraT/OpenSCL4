@@ -90,7 +90,7 @@ mod tests {
             .await
             .expect("confirm the preset")
         else {
-            panic!("expected a confirmed state")
+            panic!("expected a confirmed state");
         };
         state.equalizer.expect("curve in the captured response")
     }

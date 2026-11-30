@@ -1,8 +1,9 @@
 use std::{collections::VecDeque, time::Duration};
 
 use openscl4_models::{
-    AutoPowerOff, DeviceState, EqualizerSetting, IDENTITY_COMMAND, ModelDriver, ModelError,
-    STATE_COMMAND, registry,
+    AutoPowerOff, ButtonExpectation, DeviceState, EqualizerSetting, IDENTITY_COMMAND,
+    IdentityFirmware, LDAC_STATE_COMMAND, ModelDriver, ModelError, STATE_COMMAND,
+    decode_identity_firmware, decode_ldac_state, registry,
 };
 use openscl4_protocol::{ChecksumKind, Direction, Frame};
 use openscl4_transport::TransportError;
@@ -54,6 +55,8 @@ pub enum ConnectionState {
     ProbingIdentity,
     /// A read-only state probe after the identity query failed.
     ProbingState(SessionError),
+    /// The model is known and its separate LDAC read is in progress.
+    SyncingLdac(ModelDriver),
     /// The model is known and the initial state read is in progress.
     SyncingState(ModelDriver),
     /// A validated state response has been parsed for the current link.
@@ -228,12 +231,18 @@ struct ActiveWrite {
     model: ModelDriver,
     stage: WriteStage,
     may_have_written: bool,
+    /// Whether the device acknowledged the write command.
+    ack_received: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
     /// The wire requests of this write, in order.
     requests: Vec<([u8; 2], Vec<u8>)>,
     /// Index of the request awaiting its acknowledgement.
     next_request: usize,
+    /// The curve a read-back must report on each equalizer channel.
+    expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
+    /// The action half a read-back must report after a button write.
+    expected_button: Option<ButtonExpectation>,
 }
 
 impl ActiveWrite {
@@ -241,7 +250,7 @@ impl ActiveWrite {
         Some(CommandError::PresetInterrupted {
             error,
             may_have_written: self.may_have_written,
-            confirmed: self.confirmed_preset?,
+            confirmed: Box::new(self.confirmed_preset?),
         })
     }
 }
@@ -280,6 +289,10 @@ pub struct SessionMachine {
     fallback_reason: Option<SessionError>,
     /// Extra model-specific reads that run before the state is confirmed.
     syncing_extras: Option<SyncExtras>,
+    /// Firmware read from the current connection's separate identity response.
+    identity_firmware: Option<IdentityFirmware>,
+    /// LDAC flag read from the current connection's separate LDAC response.
+    ldac: Option<bool>,
 }
 
 impl SessionMachine {
@@ -303,6 +316,8 @@ impl SessionMachine {
             alternate_probe: false,
             fallback_reason: None,
             syncing_extras: None,
+            identity_firmware: None,
+            ldac: None,
         }
     }
 
@@ -321,6 +336,9 @@ impl SessionMachine {
 
     pub fn open(&mut self, now: Duration) -> Effect {
         self.view.generation += 1;
+        // Firmware and LDAC evidence belong to one connection.
+        self.identity_firmware = None;
+        self.ldac = None;
         self.transition(ConnectionState::Connecting);
         self.limit_to_recovery(Effect::Open {
             deadline: now + CONNECT_TIMEOUT,
@@ -390,6 +408,7 @@ impl SessionMachine {
                 if command.command.replaces_pending_equalizer()
                     && let ConnectionState::Ready(device) = self.view.connection
                     && command.command.validate(device.model).is_ok()
+                    && device.equalizer_write_available()
                     && now < command.expires_at()
                 {
                     self.last_eq_preset = command.id;
@@ -409,6 +428,7 @@ impl SessionMachine {
             } => {
                 if after_command >= self.last_eq_preset
                     && let ConnectionState::Ready(device) = self.view.connection
+                    && device.equalizer_write_available()
                     && device.model.equalizer_is_writable(setting)
                 {
                     // Rapid values coalesce: the latest curve keeps the interval
@@ -465,10 +485,33 @@ impl SessionMachine {
             if let Err(error) = command.command.validate(device.model) {
                 return Effect::Complete(command.id, Err(error.into()));
             }
+            // The TWS state can change between acceptance and transmission, so the
+            // admitted write is checked again against the current confirmed state.
+            if command.command.requested_equalizer().is_some()
+                && !device.equalizer_write_available()
+            {
+                return Effect::Complete(
+                    command.id,
+                    Err(CommandError::Model(ModelError::EqualizerUnavailable)),
+                );
+            }
             let (target, preset) = match command.command {
                 SessionCommand::SetSoundMode(setting) => (WriteTarget::SoundMode(setting), None),
                 SessionCommand::SetAmbientSoundMode(mode) => (WriteTarget::AmbientMode(mode), None),
                 SessionCommand::SetGamingMode(enabled) => (WriteTarget::GamingMode(enabled), None),
+                SessionCommand::SetButtonAction {
+                    button,
+                    gesture,
+                    action,
+                } => (
+                    WriteTarget::ButtonAction {
+                        button,
+                        gesture,
+                        action,
+                    },
+                    None,
+                ),
+                SessionCommand::ResetButtons => (WriteTarget::ResetButtons, None),
                 SessionCommand::SetAutoPowerOff(setting) => {
                     (WriteTarget::AutoPowerOff(setting), None)
                 }
@@ -493,9 +536,12 @@ impl SessionMachine {
                 model: device.model,
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
                 requests: Vec::new(),
                 next_request: 0,
+                expected_equalizer: None,
+                expected_button: None,
             });
             return Effect::read(now, device.model.state_command());
         }
@@ -529,9 +575,12 @@ impl SessionMachine {
                     model: device.model,
                     stage: WriteStage::ReadCurrent,
                     may_have_written: false,
+                    ack_received: false,
                     expected_auto_power_off: None,
                     requests: Vec::new(),
                     next_request: 0,
+                    expected_equalizer: None,
+                    expected_button: None,
                 });
                 return Effect::read(now, device.model.state_command());
             }
@@ -630,10 +679,7 @@ impl SessionMachine {
                 if frame.command == IDENTITY_COMMAND && first_read > self.receive_cutoff =>
             {
                 match ModelDriver::identify(&frame.body) {
-                    Ok(model) => {
-                        self.transition(ConnectionState::SyncingState(model));
-                        Effect::read(now, model.state_command())
-                    }
+                    Ok(model) => self.begin_sync(now, model, &frame.body),
                     // A received identity naming no registered model is final:
                     // the state layout must not select a driver for it.
                     Err(ModelError::UnknownModel) => self.unidentified(
@@ -645,6 +691,15 @@ impl SessionMachine {
                     ),
                     Err(error) => self.probe_state(now, error.into()),
                 }
+            }
+            ConnectionState::SyncingLdac(model)
+                if frame.command == LDAC_STATE_COMMAND && first_read > self.receive_cutoff =>
+            {
+                // A malformed LDAC response leaves the flag unconfirmed instead
+                // of discarding the model; the state read still follows.
+                self.ldac = decode_ldac_state(&frame.body).ok();
+                self.transition(ConnectionState::SyncingState(model));
+                Effect::read(now, model.state_command())
             }
             ConnectionState::ProbingState(_)
                 if frame.command == STATE_COMMAND && first_read > self.receive_cutoff =>
@@ -675,6 +730,26 @@ impl SessionMachine {
         }
     }
 
+    /// Starts the model's startup reads after its identity was recognized.
+    ///
+    /// The separate-identity family reads its firmware from the identity body
+    /// and the models that report LDAC read that flag before the state. The
+    /// state is the only source of the confirmed snapshot.
+    fn begin_sync(&mut self, now: Duration, model: ModelDriver, identity: &[u8]) -> Effect {
+        self.identity_firmware = if model.has_separate_identity() {
+            decode_identity_firmware(identity).ok()
+        } else {
+            None
+        };
+        if model.reads_ldac_state() {
+            self.transition(ConnectionState::SyncingLdac(model));
+            Effect::read(now, LDAC_STATE_COMMAND)
+        } else {
+            self.transition(ConnectionState::SyncingState(model));
+            Effect::read(now, model.state_command())
+        }
+    }
+
     fn probe_state(&mut self, now: Duration, reason: SessionError) -> Effect {
         self.transition(ConnectionState::ProbingState(reason));
         Effect::read(now, STATE_COMMAND)
@@ -683,6 +758,7 @@ impl SessionMachine {
     fn confirm_state(&mut self, now: Duration, model: ModelDriver, body: &[u8]) -> Effect {
         match model.decode_confirmed_state(body) {
             Some(state) => {
+                let state = self.apply_evidence(state);
                 self.recovery = None;
                 self.checksum_kind = model.framing();
                 self.transition(ConnectionState::SyncingState(model));
@@ -734,6 +810,18 @@ impl SessionMachine {
         Effect::read(now, command)
     }
 
+    /// Adds the separately read firmware and LDAC flag to a decoded state.
+    fn apply_evidence(&self, state: DeviceState) -> DeviceState {
+        let state = match self.identity_firmware {
+            Some(firmware) => state.with_identity_firmware(firmware),
+            None => state,
+        };
+        match self.ldac {
+            Some(ldac) => state.with_ldac(ldac),
+            None => state,
+        }
+    }
+
     /// Publishes a read-only view and keeps only safe reads available.
     fn unidentified(&mut self, now: Duration, state: UnidentifiedState) -> Effect {
         // A read-only connection cannot recover a confirmed snapshot by retrying.
@@ -751,10 +839,18 @@ impl SessionMachine {
         // The bulk response does not carry the targeted fields, so their last
         // confirmed values are preserved between state reads.
         preserve_extra_state(&mut state, self.view.connection);
+        let state = self.apply_evidence(state);
         if self.view.connection == ConnectionState::Ready(state) {
             self.reply_deadline = None;
         } else {
             self.transition(ConnectionState::Ready(state));
+        }
+
+        // The fresh response is the admission point for the write: a TWS change
+        // after acceptance rejects the write before any frame is transmitted. A
+        // button that became unavailable is rejected by `write_body` below.
+        if write.target.requested_equalizer().is_some() && !state.equalizer_write_available() {
+            return self.reject_write(now, write, ModelError::EqualizerUnavailable);
         }
 
         match write.target.write_body(state, body) {
@@ -767,6 +863,8 @@ impl SessionMachine {
                 self.active = Some(ActiveWrite {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
+                    expected_equalizer: resolved.expected_equalizer,
+                    expected_button: resolved.expected_button,
                     requests: resolved.requests,
                     next_request: 0,
                     ..write
@@ -803,6 +901,9 @@ impl SessionMachine {
         }
 
         let mut write = write;
+        // The matching acknowledgement is recorded so an ack-only action is
+        // accepted even though its read-back carries no readable setting.
+        write.ack_received = true;
         write.next_request += 1;
         if write.next_request < write.requests.len() {
             let (command, body) = write.requests[write.next_request].clone();
@@ -858,7 +959,18 @@ impl SessionMachine {
             // Keep the confirmed state and the original deadline for a valid reply.
             return self.next_effect(now);
         };
-        if write.target.matches(state, write.expected_auto_power_off) {
+        let state = self.apply_evidence(state);
+        // An action without a readable setting is decided by the acknowledgement
+        // that arrived before this state read.
+        if write.target.confirms_with_ack() {
+            return self.finish_write(now, write, state);
+        }
+        if write.target.matches(
+            state,
+            write.expected_auto_power_off,
+            write.expected_equalizer,
+            write.expected_button,
+        ) {
             return self.finish_write(now, write, state);
         }
 
@@ -902,7 +1014,30 @@ impl SessionMachine {
     fn finish_write(&mut self, now: Duration, write: ActiveWrite, state: DeviceState) -> Effect {
         self.transition(ConnectionState::Ready(state));
 
-        if !write.target.matches(state, write.expected_auto_power_off) {
+        // A reset has no readable value: only the matching acknowledgement
+        // accepts it. A state read never turns a missed acknowledgement into a
+        // success, even when the state is unchanged.
+        if write.target.confirms_with_ack() {
+            self.active = None;
+            let result = if write.ack_received {
+                Ok(CommandOutcome::Accepted(state))
+            } else {
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                )))
+            };
+            return match write.id {
+                Some(id) => Effect::Complete(id, result),
+                None => self.continue_live_eq(now),
+            };
+        }
+
+        if !write.target.matches(
+            state,
+            write.expected_auto_power_off,
+            write.expected_equalizer,
+            write.expected_button,
+        ) {
             self.active = None;
             return match write.id {
                 Some(id) => Effect::Complete(id, Err(write_failure(write, state))),
@@ -920,7 +1055,10 @@ impl SessionMachine {
                 confirmed_preset: Some(state),
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
+                expected_equalizer: None,
+                expected_button: None,
                 requests: Vec::new(),
                 next_request: 0,
                 ..write
@@ -1113,7 +1251,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         requested,
                         observed,
                     },
-                    confirmed: state,
+                    confirmed: Box::new(state),
                 }
             } else {
                 CommandError::ModeMismatch {
@@ -1132,7 +1270,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         requested,
                         observed,
                     },
-                    confirmed: state,
+                    confirmed: Box::new(state),
                 }
             } else {
                 CommandError::AmbientModeMismatch {
@@ -1146,7 +1284,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 requested,
                 observed: state.equalizer,
             },
-            confirmed: state,
+            confirmed: Box::new(state),
         },
         WriteTarget::GamingMode(requested) => CommandError::GamingModeMismatch {
             requested,
@@ -1165,6 +1303,23 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             observed: state.voice_prompt,
         },
         WriteTarget::PowerOff => CommandError::PowerOffUnconfirmed,
+        WriteTarget::ButtonAction {
+            button,
+            gesture,
+            action,
+        } => CommandError::ButtonActionMismatch {
+            button,
+            gesture,
+            requested: action,
+            observed: write
+                .expected_button
+                .and_then(|expected| expected.observed_action(state)),
+        },
+        // A reset is only completed through `finish_write` with the recorded
+        // acknowledgement, so a mismatching read-back never reaches this branch.
+        WriteTarget::ResetButtons => {
+            CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))
+        }
     }
 }
 
@@ -1409,9 +1564,12 @@ mod tests {
                 observed: None,
             },
             may_have_written: true,
+            ack_received: false,
             expected_auto_power_off: None,
             requests: Vec::new(),
             next_request: 0,
+            expected_equalizer: None,
+            expected_button: None,
         });
         machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
         let retry = machine.input(Duration::ZERO, inbound(model.state_command(), &original));
@@ -1717,9 +1875,12 @@ mod tests {
                 model: ModelDriver::A3954,
                 stage: WriteStage::Ack,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
                 requests: Vec::new(),
                 next_request: 0,
+                expected_equalizer: None,
+                expected_button: None,
             });
             let effect = machine.input(
                 Duration::ZERO,

@@ -25,12 +25,12 @@ mod tests {
         assert_ne!(change.id(), restore.id());
 
         let CommandOutcome::Applied(changed) = change.wait().await.expect("confirm change") else {
-            panic!("expected a confirmed state")
+            panic!("expected a confirmed state");
         };
         assert_eq!(changed.sound_mode_setting(), Some(SoundModeSetting::NORMAL));
         let CommandOutcome::Applied(restored) = restore.wait().await.expect("confirm restore")
         else {
-            panic!("expected a confirmed state")
+            panic!("expected a confirmed state");
         };
         assert_eq!(restored.sound_mode_setting(), Some(original));
         assert_eq!(mode(&handle).await, original);
@@ -49,7 +49,7 @@ mod tests {
 
         let CommandOutcome::Applied(changed) = change.wait().await.expect("confirm without ACK")
         else {
-            panic!("expected a confirmed state")
+            panic!("expected a confirmed state");
         };
         assert!(dispatched_at.elapsed() >= Duration::from_millis(1500));
         assert_eq!(changed.sound_mode_setting(), Some(SoundModeSetting::NORMAL));
@@ -70,7 +70,7 @@ mod tests {
             .expect("queue transparency");
         let CommandOutcome::Applied(changed) = change.wait().await.expect("confirm transparency")
         else {
-            panic!("expected a confirmed state")
+            panic!("expected a confirmed state");
         };
         assert_eq!(changed.sound_mode, Some(SoundMode::Transparency));
         handle.close().await.expect("close virtual link");
@@ -88,7 +88,7 @@ mod tests {
         let CommandOutcome::Applied(changed) =
             change.wait().await.expect("confirm without subscriber")
         else {
-            panic!("expected a confirmed state")
+            panic!("expected a confirmed state");
         };
         assert_eq!(changed.sound_mode_setting(), Some(SoundModeSetting::NORMAL));
     }

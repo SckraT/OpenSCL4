@@ -118,7 +118,7 @@ mod tests {
             )
             .await
             .expect("confirm noise canceling") else {
-                panic!("expected a confirmed state")
+                panic!("expected a confirmed state");
             };
             assert_eq!(changed.sound_mode, Some(SoundMode::NoiseCanceling));
             assert_eq!(changed.equalizer, initial_state.equalizer);
@@ -130,7 +130,7 @@ mod tests {
             )
             .await
             .expect("confirm normal") else {
-                panic!("expected a confirmed state")
+                panic!("expected a confirmed state");
             };
             assert_eq!(restored.sound_mode, Some(SoundMode::Normal));
             assert_eq!(restored.equalizer, initial_state.equalizer);
@@ -206,7 +206,7 @@ mod tests {
             )
             .await
             .expect("confirm disable") else {
-                panic!("expected a confirmed state")
+                panic!("expected a confirmed state");
             };
             assert_eq!(
                 disabled.auto_power_off,
@@ -225,7 +225,7 @@ mod tests {
             )
             .await
             .expect("confirm enable") else {
-                panic!("expected a confirmed state")
+                panic!("expected a confirmed state");
             };
             assert_eq!(
                 enabled.auto_power_off,

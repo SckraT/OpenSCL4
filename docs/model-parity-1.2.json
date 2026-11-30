@@ -1642,6 +1642,319 @@
             "reference": "lib/src/devices/soundcore/d1301/packets/inbound/state_update.rs",
             "result": "parityPending",
             "missing": "Replay the captured PostSleepAudio variants with the three FF timer sentinels in the outgoing body and verify the selected action."
+        },
+        {
+            "models": [
+                "A3909"
+            ],
+            "operation": "serial_number_and_dual_firmware_version",
+            "inbound": "lib/src/devices/soundcore/common/packet/inbound/serial_number_and_firmware_version.rs::SerialNumberAndFirmwareVersion",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_serial_number_and_firmware_version.rs",
+            "command": "0105",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedState"
+        },
+        {
+            "models": [
+                "A3909"
+            ],
+            "operation": "dual_battery",
+            "inbound": "lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/models/tests/separate_identity_family.rs",
+            "result": "confirmedState"
+        },
+        {
+            "models": [
+                "A3909"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "evidence": "legacyFixture",
+            "result": "confirmedReadBack",
+            "missing": "The four one-byte entries and the action table {0, 1, 2, 3, 5} come from the legacy registration; the captured A3909 body carries them at offsets 31-34 with no enabled flag, and a disabled entry is the 0x0F sentinel that the same one-byte write re-enables. The write body is the legacy [side, button_id, action] and the read-back is the captured body with only that documented action byte changed. A button the confirmed state reports disabled, or whose TWS status is not recognized, is refused before the frame: enabling it also needs the separate 04 83 frame.",
+            "reference": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames"
+        },
+        {
+            "models": [
+                "A3926"
+            ],
+            "operation": "serial_number_and_dual_firmware_version",
+            "inbound": "lib/src/devices/soundcore/common/packet/inbound/serial_number_and_firmware_version.rs::SerialNumberAndFirmwareVersion",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_serial_number_and_firmware_version.rs",
+            "command": "0105",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedState"
+        },
+        {
+            "models": [
+                "A3926"
+            ],
+            "operation": "dual_battery",
+            "inbound": "lib/src/devices/soundcore/a3926/packets/state_update_packet.rs::A3926StateUpdatePacket",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/models/tests/separate_identity_family.rs",
+            "result": "confirmedState"
+        },
+        {
+            "models": [
+                "A3926"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3926/packets/state_update_packet.rs::A3926StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3926 capture exists: the six enabled/action entries, the press ids and the packed TWS action byte come from the legacy registration and sit at body offsets 47-58 of the derived body. The read-back is the derived body with only the documented action byte changed. A disabled button or an unrecognized enabled flag or TWS status is refused before the frame because enabling it also needs the separate 04 83 frame.",
+            "reference": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames"
+        },
+        {
+            "models": [
+                "A3926"
+            ],
+            "operation": "tws_status",
+            "inbound": "lib/src/devices/soundcore/a3926/packets/state_update_packet.rs::A3926StateUpdatePacket",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/models/tests/separate_identity_family.rs",
+            "result": "confirmedState",
+            "missing": "The connected flag gates the equalizer write; the derived fixture reports both earbuds connected and the session tests derive the disconnected variant at the documented offset."
+        },
+        {
+            "models": [
+                "A3930"
+            ],
+            "operation": "serial_number_and_dual_firmware_version",
+            "inbound": "lib/src/devices/soundcore/common/packet/inbound/serial_number_and_firmware_version.rs::SerialNumberAndFirmwareVersion",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_serial_number_and_firmware_version.rs",
+            "command": "0105",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedState"
+        },
+        {
+            "models": [
+                "A3930"
+            ],
+            "operation": "dual_battery",
+            "inbound": "lib/src/devices/soundcore/a3930/packets/state_update_packet.rs::A3930StateUpdatePacket",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/models/tests/separate_identity_family.rs",
+            "result": "confirmedState"
+        },
+        {
+            "models": [
+                "A3930"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3930/packets/state_update_packet.rs::A3930StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3930 capture exists: the six enabled/action entries and the packed TWS action byte come from the legacy registration and sit at body offsets 65-76 of the derived body. The action table is COMMON_ACTIONS_WITHOUT_SOUND_MODES, so the ambient-sound-mode id 4 is not assignable. A disabled button or an unrecognized enabled flag or TWS status is refused before the frame because enabling it also needs the separate 04 83 frame.",
+            "reference": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames"
+        },
+        {
+            "models": [
+                "A3930"
+            ],
+            "operation": "tws_status",
+            "inbound": "lib/src/devices/soundcore/a3930/packets/state_update_packet.rs::A3930StateUpdatePacket",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/models/tests/separate_identity_family.rs",
+            "result": "confirmedState",
+            "missing": "The connected flag gates the equalizer write; the derived fixture reports both earbuds connected and the session tests derive the disconnected variant at the documented offset."
+        },
+        {
+            "models": [
+                "A3951"
+            ],
+            "operation": "serial_number_and_dual_firmware_version",
+            "inbound": "lib/src/devices/soundcore/common/packet/inbound/serial_number_and_firmware_version.rs::SerialNumberAndFirmwareVersion",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_serial_number_and_firmware_version.rs",
+            "command": "0105",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedState"
+        },
+        {
+            "models": [
+                "A3951"
+            ],
+            "operation": "dual_battery",
+            "inbound": "lib/src/devices/soundcore/a3951/packets/state_update_packet.rs::A3951StateUpdatePacket",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/models/tests/separate_identity_family.rs",
+            "result": "confirmedState"
+        },
+        {
+            "models": [
+                "A3951"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3951/packets/state_update_packet.rs::A3951StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3951 capture exists: the six enabled/action entries and the packed TWS action byte come from the legacy registration and sit at body offsets 65-76 of the derived body. The action table is COMMON_ACTIONS, so the ambient-sound-mode id 4 is assignable. A disabled button or an unrecognized enabled flag or TWS status is refused before the frame because enabling it also needs the separate 04 83 frame.",
+            "reference": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames"
+        },
+        {
+            "models": [
+                "A3951"
+            ],
+            "operation": "tws_status",
+            "inbound": "lib/src/devices/soundcore/a3951/packets/state_update_packet.rs::A3951StateUpdatePacket",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/models/tests/separate_identity_family.rs",
+            "result": "confirmedState",
+            "missing": "The connected flag gates the equalizer write; the derived fixture reports both earbuds connected and the session tests derive the disconnected variant at the documented offset."
+        },
+        {
+            "models": [
+                "A3909"
+            ],
+            "operation": "a3909_equalizer",
+            "inbound": "lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/equalizer/setting_handler.rs",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "Only a preset from the legacy table is writable: the state carries the preset id at body offsets 6-7 and derives the curve from that table, so a fresh response confirms the preset. The custom 0xFEFE profile stays a blocker: the legacy driver sends it through the same 02 81 builder with both eight-band channels, but the A3909 state body has no band block and the legacy parser derives the zero curve for 0xFEFE, so the requested bands can never be read back. Lifting it needs a capture of the A3909 01 01 reply after a custom write showing where the sixteen band bytes appear."
+        },
+        {
+            "models": [
+                "A3926"
+            ],
+            "operation": "equalizer_with_basic_hear_id_tws",
+            "inbound": "lib/src/devices/soundcore/a3926/packets/state_update_packet.rs::A3926StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/equalizer/setting_handler.rs",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "The write is gated on a connected pair and confirmed by both state channels; the connected state variant is derived from the documented TWS offset because no physical A3926 capture exists. The post-write 01 01 read-back is not measured either: its after-state is derived with both channel blocks replaced by the requested curve, so the applied DRC curve is unverified."
+        },
+        {
+            "models": [
+                "A3930"
+            ],
+            "operation": "equalizer_with_custom_hear_id_tws",
+            "inbound": "lib/src/devices/soundcore/a3930/packets/state_update_packet.rs::A3930StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/equalizer/setting_handler.rs",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "The write is gated on a connected pair and confirmed by both state channels; the connected state variant is derived from the documented TWS offset because no physical A3930 capture exists. The post-write 01 01 read-back is not measured either: its after-state is derived with both channel blocks replaced by the requested curve, so the applied DRC curve is unverified."
+        },
+        {
+            "models": [
+                "A3930"
+            ],
+            "operation": "sound_modes",
+            "inbound": "lib/src/devices/soundcore/a3930/packets/state_update_packet.rs::A3930StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_sound_modes.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/sound_modes/setting_handler.rs",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "The A3930 driver offers only the normal and transparency ambient modes."
+        },
+        {
+            "models": [
+                "A3951"
+            ],
+            "operation": "equalizer_with_custom_hear_id_tws",
+            "inbound": "lib/src/devices/soundcore/a3951/packets/state_update_packet.rs::A3951StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/equalizer/setting_handler.rs",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "The write is gated on a connected pair and confirmed by both state channels; the connected state variant is derived from the documented TWS offset because no physical A3951 capture exists. The post-write 01 01 read-back is not measured either: its after-state is derived with both channel blocks replaced by the requested curve, so the applied DRC curve is unverified."
+        },
+        {
+            "models": [
+                "A3951"
+            ],
+            "operation": "sound_modes",
+            "inbound": "lib/src/devices/soundcore/a3951/packets/state_update_packet.rs::A3951StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_sound_modes.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/sound_modes/setting_handler.rs",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "The noise-canceling and transparency sub-modes are echoed from the state and are not selectable in the new session."
+        },
+        {
+            "models": [
+                "A3926"
+            ],
+            "operation": "reset_button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3926/packets/state_update_packet.rs::A3926StateUpdatePacket",
+            "evidence": "legacyFixture",
+            "result": "acceptedAck",
+            "missing": "The post-reset button set is not measured, so only an actual 04 82 acknowledgement accepts the action; a missed acknowledgement stays a typed Unconfirmed and a following state read never turns it into success. The A3909 registration has no reset module.",
+            "reference": "core/crates/session/tests/separate_identity_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+        },
+        {
+            "models": [
+                "A3930"
+            ],
+            "operation": "reset_button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3930/packets/state_update_packet.rs::A3930StateUpdatePacket",
+            "evidence": "legacyFixture",
+            "result": "acceptedAck",
+            "missing": "The post-reset button set is not measured, so only an actual 04 82 acknowledgement accepts the action; a missed acknowledgement stays a typed Unconfirmed and a following state read never turns it into success. The A3909 registration has no reset module.",
+            "reference": "core/crates/session/tests/separate_identity_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+        },
+        {
+            "models": [
+                "A3951"
+            ],
+            "operation": "reset_button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3951/packets/state_update_packet.rs::A3951StateUpdatePacket",
+            "evidence": "legacyFixture",
+            "result": "acceptedAck",
+            "missing": "The post-reset button set is not measured, so only an actual 04 82 acknowledgement accepts the action; a missed acknowledgement stays a typed Unconfirmed and a following state read never turns it into success. The A3909 registration has no reset module.",
+            "reference": "core/crates/session/tests/separate_identity_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+        },
+        {
+            "models": [
+                "A3951"
+            ],
+            "operation": "ldac",
+            "inbound": "lib/src/devices/soundcore/common/packet/inbound/ldac_state.rs",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_ldac_state.rs",
+            "command": "017F",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/separate_identity_family.rs",
+            "result": "confirmedState",
+            "missing": "The 01 FF flag write is not ported; the session reads the flag only."
+        },
+        {
+            "models": [
+                "A3951"
+            ],
+            "operation": "touch_tone",
+            "inbound": "lib/src/devices/soundcore/a3951/packets/state_update_packet.rs::A3951StateUpdatePacket",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The state field is not decoded into a setting yet."
+        },
+        {
+            "models": [
+                "A3951"
+            ],
+            "operation": "wearing_detection",
+            "inbound": "lib/src/devices/soundcore/a3951/packets/state_update_packet.rs::A3951StateUpdatePacket",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The state field is not decoded into a setting yet."
         }
     ],
     "models": [
@@ -2627,7 +2940,42 @@
                         "readIdentity"
                     ]
                 }
-            }
+            },
+            "coreCoverage": [
+                {
+                    "operation": "identify",
+                    "core": "legacyFixture",
+                    "firmware": "01.28",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_serial_number_and_firmware_version.rs",
+                    "inbound": "core/data/a3909-identity.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3909-state.bin",
+                    "inbound": "core/data/a3909-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::reads_the_family_snapshots_from_its_separate_reads"
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
+                    "inbound": "core/data/a3909-state.bin",
+                    "result": "confirmedReadBack",
+                    "missing": "The preset write 02 81 repeats the preset id and both eight-band channels and is confirmed by the preset id in a fresh 01 01 reply. The custom FEFE profile stays unavailable: the state carries only the preset id and no band block, and the legacy parser derives the zero curve for FEFE, so the requested bands cannot be read back. A capture of the 01 01 reply after a custom write is required.",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_a3909_preset_equalizer_write"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/data/a3909-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames"
+                }
+            ]
         },
         {
             "code": "A3926",
@@ -2639,7 +2987,6 @@
                 "readIdentity"
             ],
             "modules": [
-                "sound_modes",
                 "equalizer_with_basic_hear_id_tws",
                 "button_configuration",
                 "reset_button_configuration",
@@ -2685,7 +3032,49 @@
                         "readIdentity"
                     ]
                 }
-            }
+            },
+            "coreCoverage": [
+                {
+                    "operation": "identify",
+                    "core": "protocolFixture",
+                    "firmware": "01.60",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_serial_number_and_firmware_version.rs",
+                    "inbound": "core/data/a3926-identity.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readState",
+                    "core": "protocolFixture",
+                    "outbound": "core/data/a3926-state.bin",
+                    "inbound": "core/data/a3926-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::reads_the_family_snapshots_from_its_separate_reads"
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
+                    "inbound": "core/crates/models/tests/separate_identity_family.rs",
+                    "result": "confirmedReadBack",
+                    "missing": "No physical 01 01 reply after the 03 87 write has been captured, so the device-side result is not measured. The test after-state is the derived body with the preset id and both eight-band channel blocks replaced by the requested curve, so it proves only that the codec decodes the requested bytes back to the requested curve. The second channel and the curve the device actually applies are unmeasured: 03 87 ends with the DRC curve that the core documents as the one the device puts in effect, and a reply carrying that curve would not match the requested curve on both channels and would leave the write unconfirmed. A physical post-write 01 01 capture is required.",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_family_equalizer_write_from_read_back_replies"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames",
+                    "inbound": "core/data/a3926-state.bin"
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+                }
+            ]
         },
         {
             "code": "A3930",
@@ -2748,7 +3137,65 @@
                         "readIdentity"
                     ]
                 }
-            }
+            },
+            "coreCoverage": [
+                {
+                    "operation": "identify",
+                    "core": "protocolFixture",
+                    "firmware": "01.70",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_serial_number_and_firmware_version.rs",
+                    "inbound": "core/data/a3930-identity.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readState",
+                    "core": "protocolFixture",
+                    "outbound": "core/data/a3930-state.bin",
+                    "inbound": "core/data/a3930-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::reads_the_family_snapshots_from_its_separate_reads"
+                },
+                {
+                    "operation": "readLdacState",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_ldac_state.rs",
+                    "inbound": "core/data/a3930-ldac.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::reads_the_family_snapshots_from_its_separate_reads"
+                },
+                {
+                    "operation": "writeAmbientSoundMode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_sound_modes.rs",
+                    "inbound": "core/crates/session/tests/separate_identity_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_ambient_mode_cycle_from_read_back_replies"
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
+                    "inbound": "core/crates/models/tests/separate_identity_family.rs",
+                    "result": "confirmedReadBack",
+                    "missing": "No physical 01 01 reply after the 03 87 write has been captured, so the device-side result is not measured. The test after-state is the derived body with the preset id and both eight-band channel blocks replaced by the requested curve, so it proves only that the codec decodes the requested bytes back to the requested curve. The second channel and the curve the device actually applies are unmeasured: 03 87 ends with the DRC curve that the core documents as the one the device puts in effect, and a reply carrying that curve would not match the requested curve on both channels and would leave the write unconfirmed. A physical post-write 01 01 capture is required.",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_family_equalizer_write_from_read_back_replies"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames",
+                    "inbound": "core/data/a3930-state.bin"
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+                }
+            ]
         },
         {
             "code": "A3931",
@@ -3467,7 +3914,65 @@
                         "readLdacState"
                     ]
                 }
-            }
+            },
+            "coreCoverage": [
+                {
+                    "operation": "identify",
+                    "core": "protocolFixture",
+                    "firmware": "01.80",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_serial_number_and_firmware_version.rs",
+                    "inbound": "core/data/a3951-identity.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readState",
+                    "core": "protocolFixture",
+                    "outbound": "core/data/a3951-state.bin",
+                    "inbound": "core/data/a3951-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::reads_the_family_snapshots_from_its_separate_reads"
+                },
+                {
+                    "operation": "readLdacState",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_ldac_state.rs",
+                    "inbound": "core/data/a3951-ldac.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::reads_the_family_snapshots_from_its_separate_reads"
+                },
+                {
+                    "operation": "writeAmbientSoundMode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_sound_modes.rs",
+                    "inbound": "core/crates/session/tests/separate_identity_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_ambient_mode_cycle_from_read_back_replies"
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
+                    "inbound": "core/crates/models/tests/separate_identity_family.rs",
+                    "result": "confirmedReadBack",
+                    "missing": "No physical 01 01 reply after the 03 87 write has been captured, so the device-side result is not measured. The test after-state is the derived body with the preset id and both eight-band channel blocks replaced by the requested curve, so it proves only that the codec decodes the requested bytes back to the requested curve. The second channel and the curve the device actually applies are unmeasured: 03 87 ends with the DRC curve that the core documents as the one the device puts in effect, and a reply carrying that curve would not match the requested curve on both channels and would leave the write unconfirmed. A physical post-write 01 01 capture is required.",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_family_equalizer_write_from_read_back_replies"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames",
+                    "inbound": "core/data/a3951-state.bin"
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+                }
+            ]
         },
         {
             "code": "A3952",

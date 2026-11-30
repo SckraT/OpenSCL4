@@ -3,12 +3,16 @@
 use crate::{ModelDriver, ModelError, RedactedSerial, a3028, a3062, a3116, a3949};
 
 /// Models implemented by the new session.
-pub const DRIVERS: [ModelDriver; 6] = [
+pub const DRIVERS: [ModelDriver; 10] = [
     ModelDriver::A3028,
     ModelDriver::A3029,
     ModelDriver::A3062,
     ModelDriver::A3116,
+    ModelDriver::A3909,
+    ModelDriver::A3926,
+    ModelDriver::A3930,
     ModelDriver::A3949,
+    ModelDriver::A3951,
     ModelDriver::A3954,
 ];
 
@@ -29,6 +33,13 @@ pub(crate) fn identify_identity(body: &[u8]) -> Result<ModelDriver, ModelError> 
 }
 
 /// Identifies a model from the serial at the offset in its measured state layout.
+///
+/// The separate-identity family has no serial in its state body, so a state
+/// response alone cannot select one of its models. A body that also matches a
+/// model with a measured serial is identified from that serial first: the A3949
+/// state is 88 bytes, the same length as an A3951 state with its new battery
+/// fields. The remaining family bodies are rejected here, and the session keeps
+/// the model from the `01 05` identity response.
 pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
     if a3028::has_confirmed_layout(body) {
         return match from_serial(&a3028::state_serial(body)?)? {
@@ -37,21 +48,24 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
         };
     }
     if a3116::has_confirmed_layout(body) {
-        return match from_serial(&a3116::state_serial(body)?)? {
-            ModelDriver::A3116 => Ok(ModelDriver::A3116),
-            _ => Err(ModelError::UnknownModel),
-        };
-    }
-    match a3062::state_serial(body).and_then(|serial| from_serial(&serial)) {
-        Ok(ModelDriver::A3062) => Ok(ModelDriver::A3062),
-        _ if a3949::state_serial(body)
-            .is_ok_and(|serial| serial.identifies(ModelDriver::A3949)) =>
+        // The A3116 state is 36 bytes, the same length as the A3909 state,
+        // which carries no serial. Only the measured serial selects the A3116;
+        // a body that fails or contradicts it falls through so a family state
+        // body is not reported as a malformed A3116.
+        if let Ok(serial) = a3116::state_serial(body)
+            && serial.identifies(ModelDriver::A3116)
         {
-            Ok(ModelDriver::A3949)
+            return Ok(ModelDriver::A3116);
         }
-        Ok(_) => Err(ModelError::UnknownModel),
-        Err(error) => Err(error),
     }
+    let a3062 = a3062::state_serial(body).and_then(|serial| from_serial(&serial));
+    if a3062 == Ok(ModelDriver::A3062) {
+        return Ok(ModelDriver::A3062);
+    }
+    if a3949::state_serial(body).is_ok_and(|serial| serial.identifies(ModelDriver::A3949)) {
+        return Ok(ModelDriver::A3949);
+    }
+    Err(ModelError::UnknownModel)
 }
 
 fn from_serial(serial: &RedactedSerial<'_>) -> Result<ModelDriver, ModelError> {

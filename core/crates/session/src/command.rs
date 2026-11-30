@@ -1,6 +1,7 @@
 use openscl4_models::{
     A3116_VOICE_PROMPT_READ_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff,
-    AutoPowerOffSetting, Capabilities, EqualizerSetting, GAMING_MODE_COMMAND, ModelError,
+    AutoPowerOffSetting, BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, Button,
+    ButtonExpectation, Capabilities, EqualizerSetting, GAMING_MODE_COMMAND, Gesture, ModelError,
     SOUND_MODE_COMMAND,
 };
 
@@ -72,6 +73,25 @@ pub enum SessionCommand {
     SetAmbientSoundMode(SoundMode),
     /// Enable or disable gaming mode on a supported device.
     SetGamingMode(bool),
+    /// Change one button gesture's action for the earbuds currently in use.
+    ///
+    /// The action id must be one the model's legacy action table offers. The
+    /// write replaces the half of the action byte the reported TWS status
+    /// selects and keeps the neighbouring half as the device reported it.
+    SetButtonAction {
+        /// The earbud whose button changes.
+        button: Button,
+        /// The press gesture of that button.
+        gesture: Gesture,
+        /// The action id from the model's legacy table.
+        action: u8,
+    },
+    /// Reset every button action to the device defaults.
+    ///
+    /// The action has no readable setting: only a device acknowledgement that
+    /// matches the frame accepts it, and a missed acknowledgement is a typed
+    /// [`CommandError::Unconfirmed`].
+    ResetButtons,
     /// Set the auto power off value on a device that reports its extra fields.
     SetAutoPowerOff(AutoPowerOffSetting),
     /// Set the reported volume on a model that carries it in its state.
@@ -91,12 +111,25 @@ impl SessionCommand {
             Self::SetSoundMode(_) if !capabilities.positioned_sound_mode_write => {
                 Err(ModelError::InvalidSoundModeWrite)
             }
-            Self::SetAmbientSoundMode(_) if !capabilities.ambient_sound_mode_write => {
+            Self::SetAmbientSoundMode(mode)
+                if !capabilities.ambient_sound_mode_write || !model.supports_ambient_mode(mode) =>
+            {
                 Err(ModelError::InvalidSoundModeWrite)
             }
             Self::SetGamingMode(_) if !capabilities.gaming_mode_write => {
                 Err(ModelError::InvalidGamingModeWrite)
             }
+            Self::SetButtonAction {
+                button: _,
+                gesture,
+                action,
+            } if !capabilities.button_configuration_write
+                || !model.button_gesture_supported(gesture)
+                || !model.button_action_supported(action) =>
+            {
+                Err(ModelError::InvalidButtonWrite)
+            }
+            Self::ResetButtons if !capabilities.button_reset => Err(ModelError::InvalidButtonReset),
             Self::SetAutoPowerOff(AutoPowerOffSetting::Enabled(index))
                 if !capabilities.auto_power_off_write || index >= AUTO_POWER_OFF_DURATION_COUNT =>
             {
@@ -128,6 +161,8 @@ impl SessionCommand {
             | Self::SetSoundMode(_)
             | Self::SetAmbientSoundMode(_)
             | Self::SetGamingMode(_)
+            | Self::SetButtonAction { .. }
+            | Self::ResetButtons
             | Self::SetAutoPowerOff(_)
             | Self::SetVolume(_)
             | Self::SetVoicePrompt(_)
@@ -139,6 +174,40 @@ impl SessionCommand {
     pub(crate) fn replaces_pending_equalizer(self) -> bool {
         matches!(self, Self::ApplyQuickPreset(preset) if preset.equalizer.is_some())
     }
+
+    /// Rejects a command the current confirmed state cannot confirm.
+    ///
+    /// The equalizer is unavailable with one earbud, and a button whose action
+    /// would need the separate `04 83` enabled frame cannot be expressed by the
+    /// one-write contract. The button and equalizer checks run again on the
+    /// fresh state read before the write, because the state can change between
+    /// the dispatch and the transmission.
+    pub(crate) fn check_state(self, state: DeviceState) -> Result<(), DispatchError> {
+        if self.requested_equalizer().is_some() && !state.equalizer_write_available() {
+            return Err(DispatchError::EqualizerUnavailable);
+        }
+        match self {
+            Self::SetButtonAction {
+                button,
+                gesture,
+                action,
+            } => match state.button_write(button, gesture, action) {
+                Ok(_) => Ok(()),
+                Err(ModelError::ButtonUnavailable) => Err(DispatchError::ButtonsUnavailable),
+                // An unknown id is rejected by `validate` before any frame.
+                Err(_) => Ok(()),
+            },
+            _ => Ok(()),
+        }
+    }
+
+    /// The equalizer curve this command requests, if it requests one.
+    pub(crate) fn requested_equalizer(self) -> Option<EqualizerSetting> {
+        match self {
+            Self::ApplyQuickPreset(preset) => preset.equalizer,
+            _ => None,
+        }
+    }
 }
 
 /// A requested write resolved against a fresh state response.
@@ -147,6 +216,10 @@ pub struct ResolvedWrite {
     pub requests: Vec<([u8; 2], Vec<u8>)>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The curve a read-back must report on each equalizer channel.
+    pub expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
+    /// The action half a read-back must report for a button write.
+    pub expected_button: Option<ButtonExpectation>,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -169,6 +242,17 @@ pub enum WriteTarget {
     PowerOff,
     /// An equalizer curve change.
     Equalizer(EqualizerSetting),
+    /// One button's action change.
+    ButtonAction {
+        /// The earbud whose button changes.
+        button: Button,
+        /// The press gesture of that button.
+        gesture: Gesture,
+        /// The requested action id.
+        action: u8,
+    },
+    /// The reset-buttons action, accepted by the device acknowledgement only.
+    ResetButtons,
 }
 
 impl WriteTarget {
@@ -187,7 +271,17 @@ impl WriteTarget {
             | Self::AutoPowerOff(_)
             | Self::Volume(_)
             | Self::PowerOff
-            | Self::Equalizer(_) => model.state_command(),
+            | Self::Equalizer(_)
+            | Self::ButtonAction { .. }
+            | Self::ResetButtons => model.state_command(),
+        }
+    }
+
+    /// The equalizer curve this write changes, if it changes one.
+    pub(crate) fn requested_equalizer(self) -> Option<EqualizerSetting> {
+        match self {
+            Self::Equalizer(setting) => Some(setting),
+            _ => None,
         }
     }
 
@@ -203,6 +297,8 @@ impl WriteTarget {
         let mut resolved = ResolvedWrite {
             requests: Vec::new(),
             expected_auto_power_off: None,
+            expected_equalizer: None,
+            expected_button: None,
         };
         let request = |command: [u8; 2], body: Vec<u8>| vec![(command, body)];
         resolved.requests = match self {
@@ -218,10 +314,9 @@ impl WriteTarget {
                     state.family_sound_mode_write(mode)?.to_vec(),
                 )
             }
-            Self::AmbientMode(mode) => request(
-                SOUND_MODE_COMMAND,
-                state.ambient_sound_mode_write(mode)?.to_vec(),
-            ),
+            Self::AmbientMode(mode) => {
+                request(SOUND_MODE_COMMAND, state.ambient_sound_mode_write(mode)?)
+            }
             Self::GamingMode(enabled) => request(
                 GAMING_MODE_COMMAND,
                 state.gaming_mode_write(enabled)?.to_vec(),
@@ -243,7 +338,24 @@ impl WriteTarget {
                 let (command, body) = state.power_off_request()?;
                 request(command, body)
             }
-            Self::Equalizer(setting) => state.model.equalizer_write_requests(setting, raw_state)?,
+            Self::Equalizer(setting) => {
+                resolved.expected_equalizer =
+                    Some(state.model.equalizer_expected_channels(setting));
+                state.model.equalizer_write_requests(setting, raw_state)?
+            }
+            Self::ButtonAction {
+                button,
+                gesture,
+                action,
+            } => {
+                let write = state.button_write(button, gesture, action)?;
+                resolved.expected_button = Some(write.expected());
+                request(BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
+            }
+            Self::ResetButtons => {
+                state.button_reset()?;
+                request(BUTTON_RESET_COMMAND, Vec::new())
+            }
         };
         Ok(resolved)
     }
@@ -253,6 +365,8 @@ impl WriteTarget {
         self,
         state: DeviceState,
         expected_auto_power_off: Option<AutoPowerOff>,
+        expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
+        expected_button: Option<ButtonExpectation>,
     ) -> bool {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
@@ -262,11 +376,24 @@ impl WriteTarget {
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
             Self::Volume(volume) => state.volume == Some(volume),
             Self::VoicePrompt(enabled) => state.voice_prompt == Some(enabled),
-            Self::Equalizer(setting) => state.equalizer == Some(setting),
+            Self::Equalizer(_) => {
+                expected_equalizer.is_some_and(|expected| state.equalizer_matches(expected))
+            }
+            Self::ButtonAction { .. } => {
+                expected_button.is_some_and(|expected| state.button_write_matches(expected))
+            }
             // The power off action has no readable state; its acknowledgement
             // completes the command instead of a read-back.
             Self::PowerOff => false,
+            // The reset has no readable setting and is accepted by the device
+            // acknowledgement only; a state read never confirms it.
+            Self::ResetButtons => false,
         }
+    }
+
+    /// Whether only a matching empty acknowledgement accepts this target.
+    pub(crate) fn confirms_with_ack(self) -> bool {
+        matches!(self, Self::ResetButtons)
     }
 }
 
@@ -277,7 +404,10 @@ pub enum CommandOutcome {
     Applied(DeviceState),
     /// The device acknowledged an action that has no readable confirmation.
     ///
-    /// The snapshot is the last state confirmed before the action.
+    /// Only a received acknowledgement produces this outcome: a state read
+    /// after a missed acknowledgement reports [`CommandError::Unconfirmed`].
+    /// The snapshot is the last state confirmed before the action (a power
+    /// off), or the fresh state read after the acknowledgement (a button reset).
     Accepted(DeviceState),
 }
 
@@ -299,6 +429,12 @@ pub enum DispatchError {
     /// The connected model does not support equalizer writes.
     #[error("the connected model does not support equalizer writes")]
     UnsupportedEqualizer,
+    /// The confirmed TWS state does not admit an equalizer write.
+    #[error("the equalizer is unavailable in the current TWS state")]
+    EqualizerUnavailable,
+    /// The confirmed state cannot support a single-frame button action write.
+    #[error("the button action cannot be confirmed in the current device state")]
+    ButtonsUnavailable,
     /// A gain in the live-equalizer curve is outside the writable range.
     #[error("equalizer gain is outside the writable range")]
     InvalidEqualizer,
@@ -334,7 +470,7 @@ pub enum PresetFieldMismatch {
 }
 
 /// Failure of an accepted command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CommandError {
     /// The device reported a different gaming-mode flag at the confirmation deadline.
     #[error(
@@ -352,6 +488,20 @@ pub enum CommandError {
     /// The requested device value could not be encoded.
     #[error(transparent)]
     Model(#[from] ModelError),
+    /// The read-back did not report the requested action in the changed half.
+    #[error(
+        "button action did not match the device read-back (button {button:?} {gesture:?}, requested {requested}, observed {observed:?})"
+    )]
+    ButtonActionMismatch {
+        /// The earbud whose button was written.
+        button: Button,
+        /// The press gesture that was written.
+        gesture: Gesture,
+        /// The action id requested by the command.
+        requested: u8,
+        /// The action id reported for the changed half, if the state reports it.
+        observed: Option<u8>,
+    },
     /// The read-back did not match the requested auto power off value.
     #[error(
         "auto power off did not match the device read-back (requested {requested:?}, observed {observed:?})"
@@ -412,7 +562,7 @@ pub enum CommandError {
         /// The field that did not confirm, with the requested and observed values.
         field: PresetFieldMismatch,
         /// The snapshot with every field confirmed before the failure.
-        confirmed: DeviceState,
+        confirmed: Box<DeviceState>,
     },
     /// A preset stopped after confirming at least one field.
     #[error("quick preset interrupted: {error}")]
@@ -423,7 +573,7 @@ pub enum CommandError {
         /// Whether the unfinished write may have reached the device.
         may_have_written: bool,
         /// The snapshot from the confirmation of the last completed field.
-        confirmed: DeviceState,
+        confirmed: Box<DeviceState>,
     },
     /// The device link was lost before the command could be confirmed.
     #[error("device disconnected")]
