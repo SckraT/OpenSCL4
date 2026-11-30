@@ -1831,7 +1831,7 @@
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/separate_identity_family.rs",
             "result": "confirmedReadBack",
-            "missing": "The write is gated on a connected pair and confirmed by both state channels; the connected state variant is derived from the documented TWS offset because no physical A3926 capture exists."
+            "missing": "The write is gated on a connected pair and confirmed by both state channels; the connected state variant is derived from the documented TWS offset because no physical A3926 capture exists. The post-write 01 01 read-back is not measured either: its after-state is derived with both channel blocks replaced by the requested curve, so the applied DRC curve is unverified."
         },
         {
             "models": [
@@ -1844,7 +1844,7 @@
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/separate_identity_family.rs",
             "result": "confirmedReadBack",
-            "missing": "The write is gated on a connected pair and confirmed by both state channels; the connected state variant is derived from the documented TWS offset because no physical A3930 capture exists."
+            "missing": "The write is gated on a connected pair and confirmed by both state channels; the connected state variant is derived from the documented TWS offset because no physical A3930 capture exists. The post-write 01 01 read-back is not measured either: its after-state is derived with both channel blocks replaced by the requested curve, so the applied DRC curve is unverified."
         },
         {
             "models": [
@@ -1870,7 +1870,7 @@
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/separate_identity_family.rs",
             "result": "confirmedReadBack",
-            "missing": "The write is gated on a connected pair and confirmed by both state channels; the connected state variant is derived from the documented TWS offset because no physical A3951 capture exists."
+            "missing": "The write is gated on a connected pair and confirmed by both state channels; the connected state variant is derived from the documented TWS offset because no physical A3951 capture exists. The post-write 01 01 read-back is not measured either: its after-state is derived with both channel blocks replaced by the requested curve, so the applied DRC curve is unverified."
         },
         {
             "models": [
@@ -2983,6 +2983,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
                     "inbound": "core/crates/models/tests/separate_identity_family.rs",
                     "result": "confirmedReadBack",
+                    "missing": "No physical 01 01 reply after the 03 87 write has been captured, so the device-side result is not measured. The test after-state is the derived body with the preset id and both eight-band channel blocks replaced by the requested curve, so it proves only that the codec decodes the requested bytes back to the requested curve. The second channel and the curve the device actually applies are unmeasured: 03 87 ends with the DRC curve that the core documents as the one the device puts in effect, and a reply carrying that curve would not match the requested curve on both channels and would leave the write unconfirmed. A physical post-write 01 01 capture is required.",
                     "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_family_equalizer_write_from_read_back_replies"
                 },
                 {
@@ -3103,6 +3104,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
                     "inbound": "core/crates/models/tests/separate_identity_family.rs",
                     "result": "confirmedReadBack",
+                    "missing": "No physical 01 01 reply after the 03 87 write has been captured, so the device-side result is not measured. The test after-state is the derived body with the preset id and both eight-band channel blocks replaced by the requested curve, so it proves only that the codec decodes the requested bytes back to the requested curve. The second channel and the curve the device actually applies are unmeasured: 03 87 ends with the DRC curve that the core documents as the one the device puts in effect, and a reply carrying that curve would not match the requested curve on both channels and would leave the write unconfirmed. A physical post-write 01 01 capture is required.",
                     "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_family_equalizer_write_from_read_back_replies"
                 },
                 {
@@ -3879,6 +3881,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
                     "inbound": "core/crates/models/tests/separate_identity_family.rs",
                     "result": "confirmedReadBack",
+                    "missing": "No physical 01 01 reply after the 03 87 write has been captured, so the device-side result is not measured. The test after-state is the derived body with the preset id and both eight-band channel blocks replaced by the requested curve, so it proves only that the codec decodes the requested bytes back to the requested curve. The second channel and the curve the device actually applies are unmeasured: 03 87 ends with the DRC curve that the core documents as the one the device puts in effect, and a reply carrying that curve would not match the requested curve on both channels and would leave the write unconfirmed. A physical post-write 01 01 capture is required.",
                     "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_family_equalizer_write_from_read_back_replies"
                 },
                 {

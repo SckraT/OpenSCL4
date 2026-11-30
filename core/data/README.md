@@ -263,6 +263,19 @@ confirms the result from a fresh `01 01` reply. The equalizer confirmation
 requires the same curve on both state channels: a reply that changed only the
 first channel does not produce `Applied`.
 
+**The A3926, A3930 and A3951 equalizer read-back is synthesized, not measured.**
+No physical `01 01` reply after `03 87` exists for these models. The session test
+builds its after-write body from the derived state by replacing the preset id and
+both eight-band channel blocks with the requested curve, so it shows that the
+codec decodes the requested bytes back to the requested curve, not that the
+device applies or reports them. The second channel and the curve the device
+actually applies are unmeasured. The `03 87` body ends with the DRC curve that
+[the `apply_drc` documentation](../crates/models/src/separate_identity.rs) calls
+the one the device puts in effect; if the device reports that curve in the fresh
+`01 01` reply, the requested-curve match on both channels fails and the write is
+not confirmed. A physical capture of the post-write `01 01` reply is required to
+lift this.
+
 The **A3909 custom curve stays a documented blocker.** The legacy registration
 does have the custom path: `EqualizerModuleSettings.custom_preset_id` is
 `Some(0xFEFE)` in `lib/src/devices/soundcore/a3909/modules/equalizer.rs`, and
