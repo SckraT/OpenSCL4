@@ -3448,8 +3448,9 @@
                 {
                     "operation": "writeGamingMode",
                     "core": "legacyFixture",
+                    "availability": "Refused for every A3944 state: the state has no gaming-mode flag and the driver does not register the gaming mode module, so the session returns `InvalidGamingModeWrite` before a frame is built.",
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
-                    "inbound": "core/data/a3959-gaming-unavailable-state.bin",
+                    "inbound": "none: no inbound frame exists for a refused write",
                     "result": "rejectedBeforeTransmission",
                     "test": "core/crates/session/tests/a3944_family.rs::a3944_rejects_gaming_and_ambient_writes_before_transmission"
                 },
@@ -4542,7 +4543,7 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
                     "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_that_need_the_ordered_migration_are_refused_before_the_frame"
+                    "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_write_one_frame_and_confirm_by_read_back"
                 },
                 {
                     "operation": "writeManualNoiseCanceling",
