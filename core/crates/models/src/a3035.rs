@@ -114,6 +114,9 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
         firmware_left: None,
         firmware_right: None,
+        tws_status: None,
+        dual_buttons: None,
+        ambient_sound_mode_cycle: None,
         settings: SettingsSnapshot {
             button_double_press: DoublePressConfiguration::decode(body[A3035_BUTTON_CONFIGURATION]),
             ambient_sound_mode_cycle: Some(AmbientSoundModeCycle::decode(

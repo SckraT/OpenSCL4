@@ -546,6 +546,9 @@ pub fn shared_state(
         firmware_device: None,
         firmware_left: None,
         firmware_right: None,
+        tws_status: None,
+        dual_buttons: None,
+        ambient_sound_mode_cycle: None,
         settings: SettingsSnapshot::default(),
     })
 }

@@ -1,9 +1,10 @@
 use openscl4_models::{
     A3116_VOICE_PROMPT_READ_COMMAND, AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT,
-    AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, BATTERY_PROMPT_COMMAND,
-    BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, Button, ButtonAction, ButtonExpectation,
-    Capabilities, DUAL_CONNECTIONS_COMMAND, DoublePressConfiguration, EqualizerSetting,
-    GAMING_MODE_COMMAND, Gesture, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
+    AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting,
+    BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, Button,
+    ButtonAction, ButtonExpectation, Capabilities, DUAL_CONNECTIONS_COMMAND,
+    DoublePressConfiguration, DualButton, DualButtonStatus, EqualizerSetting, GAMING_MODE_COMMAND,
+    Gesture, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
     LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
     ModelError, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, VOICE_PROMPT_COMMAND,
     VolumeLimitRefreshRate, WEARING_DETECTION_COMMAND,
@@ -96,12 +97,32 @@ pub enum SessionCommand {
     /// matches the frame accepts it, and a missed acknowledgement is a typed
     /// [`CommandError::Unconfirmed`].
     ResetButtons,
+    /// Change one dual-battery button's action for the earbuds currently in use.
+    ///
+    /// The action id must be one the model's legacy registration offers:
+    /// A3952 accepts `{0, 1, 2, 3, 4, 5, 6}` for every press kind, while
+    /// A3936 and A3968 accept `{0, 1, 2, 3, 4, 5, 6}` on double and long
+    /// presses and `{0, 1, 2, 3, 6}` on single presses (A3936 also offers `9`
+    /// on double and long presses). `None` disables the button: a model whose
+    /// legacy action marks a disabled button with `0x0F` writes that sentinel,
+    /// and a model with a separate enabled byte writes the `04 83` flag. A
+    /// disabled button that is enabled again sends both frames.
+    SetDualButtonAction {
+        /// The button whose action changes.
+        button: DualButton,
+        /// The action id to apply, or none to disable the button.
+        action: Option<u8>,
+    },
     /// Set the auto power off value on a device that reports its extra fields.
     SetAutoPowerOff(AutoPowerOffSetting),
     /// Set the double-press button action of a model that reports the single
     /// configuration byte.
     SetButtonDoublePress(Option<ButtonAction>),
     /// Set which modes the ambient-mode cycle includes.
+    ///
+    /// A model with one shared cycle replaces it. A model with separate TWS
+    /// cycles changes the variant of the currently reported TWS state and keeps
+    /// the other variant as the device reported it.
     SetAmbientSoundModeCycle(AmbientSoundModeCycle),
     /// Enable or disable the high-volume limiter and set its limit.
     SetLimitHighVolume {
@@ -190,6 +211,14 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidButtonWrite)
             }
+            Self::SetDualButtonAction { button, action }
+                if !capabilities.button_configuration_write
+                    || action.is_some_and(|action| {
+                        !model.dual_button_action_supported(button, action)
+                    }) =>
+            {
+                Err(ModelError::InvalidButtonWrite)
+            }
             Self::ResetButtons if !capabilities.button_reset => Err(ModelError::InvalidButtonReset),
             Self::SetAutoPowerOff(AutoPowerOffSetting::Enabled(index))
                 if !capabilities.auto_power_off_write || index >= AUTO_POWER_OFF_DURATION_COUNT =>
@@ -267,6 +296,7 @@ impl SessionCommand {
             | Self::SetAmbientSoundMode(_)
             | Self::SetGamingMode(_)
             | Self::SetButtonAction { .. }
+            | Self::SetDualButtonAction { .. }
             | Self::ResetButtons
             | Self::SetAutoPowerOff(_)
             | Self::SetButtonDoublePress(_)
@@ -283,6 +313,27 @@ impl SessionCommand {
             | Self::SetVoicePrompt(_)
             | Self::SetLowBatteryPrompt(_)
             | Self::ApplyQuickPreset(_) => Ok(()),
+        }
+    }
+
+    /// Whether the current device state makes this command unavailable.
+    ///
+    /// A command rejected here completes with [`CommandError::Unavailable`]
+    /// before any frame is sent, so the device setting is preserved. The same
+    /// model checks run again on the fresh state read before the write, so a
+    /// TWS state that changed after acceptance is refused as well.
+    pub(crate) fn unavailable(self, state: DeviceState) -> bool {
+        match self {
+            Self::SetDualButtonAction { .. } => {
+                // The written action half depends on the reported TWS state.
+                state.tws_status.is_none() || state.dual_buttons.is_none()
+            }
+            Self::SetAmbientSoundModeCycle(_) => match state.ambient_sound_mode_cycle {
+                Some(AmbientSoundModeCycleState::Tws { .. }) => state.tws_status.is_none(),
+                Some(AmbientSoundModeCycleState::Shared(_)) => false,
+                None => state.settings.ambient_sound_mode_cycle.is_none(),
+            },
+            _ => false,
         }
     }
 
@@ -344,8 +395,36 @@ pub struct ResolvedWrite {
     pub expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
     /// The action half a read-back must report for a button write.
     pub expected_button: Option<ButtonExpectation>,
+    /// The complete button status a read-back must report for a dual-battery
+    /// button write.
+    pub expected_dual_button: Option<DualButtonStatus>,
+    /// How a read-back must report the ambient sound mode cycle of a dual-battery
+    /// model.
+    pub expected_cycle: Option<AmbientSoundModeCycleState>,
     /// The value a read-back must report for a high-volume limiter write.
     pub expected_limit_high_volume: Option<LimitHighVolume>,
+}
+
+/// The values a fresh state response must report for a resolved write.
+///
+/// The fields are the resolved expectations of one write; absent values are
+/// writes whose confirmation does not compare them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExpectedValues {
+    /// The auto power off value a read-back must report.
+    pub auto_power_off: Option<AutoPowerOff>,
+    /// The curve a read-back must report on each equalizer channel.
+    pub equalizer: Option<[Option<EqualizerSetting>; 2]>,
+    /// The action half a read-back must report for a button write.
+    pub button: Option<ButtonExpectation>,
+    /// The complete button status a read-back must report for a dual-battery
+    /// button write.
+    pub dual_button: Option<DualButtonStatus>,
+    /// How a read-back must report the ambient sound mode cycle of a dual-battery
+    /// model.
+    pub cycle: Option<AmbientSoundModeCycleState>,
+    /// The high-volume limiter value a read-back must report.
+    pub limit_high_volume: Option<LimitHighVolume>,
 }
 
 /// The confirmation path of a write.
@@ -414,6 +493,13 @@ pub enum WriteTarget {
         /// The requested action id.
         action: u8,
     },
+    /// One dual-battery button's action change.
+    DualButtonAction {
+        /// The button whose action changes.
+        button: DualButton,
+        /// The requested action id, or none to disable the button.
+        action: Option<u8>,
+    },
     /// The reset-buttons action, accepted by the device acknowledgement only.
     ResetButtons,
 }
@@ -439,6 +525,7 @@ impl WriteTarget {
             | Self::PowerOff
             | Self::Equalizer(_)
             | Self::ButtonAction { .. }
+            | Self::DualButtonAction { .. }
             | Self::ResetButtons
             | Self::ButtonConfiguration(_)
             | Self::AmbientSoundModeCycle(_)
@@ -504,6 +591,8 @@ impl WriteTarget {
             expected_auto_power_off: None,
             expected_equalizer: None,
             expected_button: None,
+            expected_dual_button: None,
+            expected_cycle: None,
             expected_limit_high_volume: None,
         };
         let request = |command: [u8; 2], body: Vec<u8>| vec![(command, body)];
@@ -519,6 +608,14 @@ impl WriteTarget {
                     SOUND_MODE_COMMAND,
                     state.family_sound_mode_write(mode)?.to_vec(),
                 )
+            }
+            Self::AmbientMode(mode)
+                if matches!(
+                    state.model,
+                    ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968
+                ) =>
+            {
+                request(SOUND_MODE_COMMAND, state.dual_sound_mode_write(mode)?)
             }
             Self::AmbientMode(mode) => {
                 request(SOUND_MODE_COMMAND, state.ambient_sound_mode_write(mode)?)
@@ -566,6 +663,15 @@ impl WriteTarget {
                 resolved.expected_button = Some(write.expected());
                 request(BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
             }
+            Self::DualButtonAction { button, action } => {
+                let write = state.dual_button_write(button, action)?;
+                resolved.expected_dual_button = Some(write.expected);
+                let mut requests = vec![(write.command, write.body.to_vec())];
+                if let Some(follow_up) = write.follow_up {
+                    requests.push((follow_up.command, follow_up.body.to_vec()));
+                }
+                requests
+            }
             Self::ResetButtons => {
                 state.button_reset()?;
                 request(BUTTON_RESET_COMMAND, Vec::new())
@@ -585,10 +691,18 @@ impl WriteTarget {
                 )
             }
             Self::AmbientSoundModeCycle(cycle) => {
-                if state.settings.ambient_sound_mode_cycle.is_none() {
-                    return Err(ModelError::InvalidAmbientSoundModeCycleWrite);
+                if state.ambient_sound_mode_cycle.is_some() {
+                    // The dual-battery models report a TWS-aware cycle and
+                    // preserve the variant of the other TWS state.
+                    let write = state.ambient_sound_mode_cycle_write(cycle)?;
+                    resolved.expected_cycle = Some(write.expected);
+                    request(SOUND_MODE_CYCLE_COMMAND, write.body.to_vec())
+                } else {
+                    if state.settings.ambient_sound_mode_cycle.is_none() {
+                        return Err(ModelError::InvalidAmbientSoundModeCycleWrite);
+                    }
+                    request(SOUND_MODE_CYCLE_COMMAND, vec![cycle.encode()])
                 }
-                request(SOUND_MODE_CYCLE_COMMAND, vec![cycle.encode()])
             }
             Self::LimitHighVolume { enabled, db_limit } => {
                 let current = state
@@ -657,31 +771,28 @@ impl WriteTarget {
     }
 
     /// Whether the confirmed state already carries this write's requested value.
-    pub(crate) fn matches(
-        self,
-        state: DeviceState,
-        expected_auto_power_off: Option<AutoPowerOff>,
-        expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
-        expected_button: Option<ButtonExpectation>,
-        expected_limit_high_volume: Option<LimitHighVolume>,
-    ) -> bool {
+    pub(crate) fn matches(self, state: DeviceState, expected: ExpectedValues) -> bool {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
             Self::AmbientMode(mode) => state.sound_mode == Some(mode),
             Self::GamingMode(enabled) => state.gaming_mode == Some(enabled),
-            Self::AutoPowerOff(_) => expected_auto_power_off
+            Self::AutoPowerOff(_) => expected
+                .auto_power_off
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
             Self::Volume(volume) => state.volume == Some(volume),
             Self::VoicePrompt(enabled) => {
                 state.voice_prompt.or(state.settings.voice_prompt) == Some(enabled)
             }
             Self::WearingDetection(enabled) => state.wearing_detection == Some(enabled),
-            Self::Equalizer(_) => {
-                expected_equalizer.is_some_and(|expected| state.equalizer_matches(expected))
-            }
-            Self::ButtonAction { .. } => {
-                expected_button.is_some_and(|expected| state.button_write_matches(expected))
-            }
+            Self::Equalizer(_) => expected
+                .equalizer
+                .is_some_and(|expected| state.equalizer_matches(expected)),
+            Self::ButtonAction { .. } => expected
+                .button
+                .is_some_and(|expected| state.button_write_matches(expected)),
+            Self::DualButtonAction { button, .. } => expected.dual_button.is_some_and(|expected| {
+                state.dual_button_write_matches(button, expected) == Some(true)
+            }),
             // The power off action has no readable state; its acknowledgement
             // completes the command instead of a read-back.
             Self::PowerOff => false,
@@ -691,13 +802,13 @@ impl WriteTarget {
             Self::ButtonConfiguration(action) => {
                 button_configuration_matches(action, state.settings.button_double_press)
             }
-            Self::AmbientSoundModeCycle(cycle) => {
-                state.settings.ambient_sound_mode_cycle == Some(cycle)
-            }
-            Self::LimitHighVolume { .. } | Self::LimitHighVolumeRefreshRate(_) => {
-                expected_limit_high_volume
-                    .is_some_and(|expected| state.settings.limit_high_volume == Some(expected))
-            }
+            Self::AmbientSoundModeCycle(cycle) => match expected.cycle {
+                Some(expected) => state.ambient_sound_mode_cycle_matches(expected),
+                None => state.settings.ambient_sound_mode_cycle == Some(cycle),
+            },
+            Self::LimitHighVolume { .. } | Self::LimitHighVolumeRefreshRate(_) => expected
+                .limit_high_volume
+                .is_some_and(|expected| state.settings.limit_high_volume == Some(expected)),
             Self::DualConnections(enabled) => state.dual_connections_enabled() == Some(enabled),
             Self::Ldac(enabled) => state.settings.ldac == Some(enabled),
             Self::AutoPlayPause(enabled) => state.settings.auto_play_pause == Some(enabled),
@@ -856,6 +967,18 @@ pub enum CommandError {
         /// The action id reported for the changed half, if the state reports it.
         observed: Option<u8>,
     },
+    /// The read-back did not match the requested dual-battery button action.
+    #[error(
+        "button action did not match the device read-back (button {button:?}, requested {requested:?}, observed {observed:?})"
+    )]
+    ButtonMismatch {
+        /// The button whose action was requested.
+        button: DualButton,
+        /// The requested action id, or none for a disable request.
+        requested: Option<u8>,
+        /// The action reported by the device, if it reported a recognized one.
+        observed: Option<u8>,
+    },
     /// The read-back did not match the requested auto power off value.
     #[error(
         "auto power off did not match the device read-back (requested {requested:?}, observed {observed:?})"
@@ -913,9 +1036,12 @@ pub enum CommandError {
     AmbientSoundModeCycleMismatch {
         /// The flags requested by the command.
         requested: AmbientSoundModeCycle,
-        /// The flags reported by the device, if it reported them.
-        observed: Option<AmbientSoundModeCycle>,
+        /// The cycle reported by the device, if it reported one.
+        observed: Option<AmbientSoundModeCycleState>,
     },
+    /// The current device state makes the requested setting unavailable.
+    #[error("the requested setting is unavailable in the current device state")]
+    Unavailable,
     /// The read-back did not match the requested wearing-detection flag.
     #[error(
         "wearing detection did not match the device read-back (requested {requested}, observed {observed:?})"

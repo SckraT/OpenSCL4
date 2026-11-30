@@ -17,8 +17,12 @@ mod a3116;
 mod a3909;
 mod a3926;
 mod a3930;
+mod a3936;
 mod a3949;
 mod a3951;
+mod a3952;
+mod a3968;
+mod dual;
 mod dual_connections;
 mod equalizer_with_drc;
 pub mod registry;
@@ -51,7 +55,19 @@ pub use a3116::{
     A3116_VOLUME_COMMAND, A3116_VOLUME_FIELD, VOLUME_MAX,
 };
 pub use a3909::A3909_EQUALIZER_COMMAND;
+pub use a3936::{
+    A3936_AMBIENT_SOUND_MODE_CYCLE, A3936_AUTO_POWER_OFF, A3936_BUTTONS, A3936_CASE_BATTERY,
+    A3936_GAMING_MODE, A3936_SOUND_MODE_FIELDS,
+};
 pub use a3949::A3949_GAMING_MODE;
+pub use a3952::{
+    A3952_AMBIENT_SOUND_MODE_CYCLE, A3952_AUTO_POWER_OFF, A3952_BUTTONS, A3952_CASE_BATTERY,
+    A3952_SOUND_MODE_FIELDS,
+};
+pub use a3968::{
+    A3968_AMBIENT_SOUND_MODE_CYCLE, A3968_AUTO_POWER_OFF, A3968_BUTTONS, A3968_CASE_BATTERY,
+    A3968_SOUND_MODE_FIELDS,
+};
 pub use dual_connections::{
     DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, PeerCommandBody, PeerIdentity,
     decode_dual_connections_page,
@@ -96,6 +112,9 @@ pub const WEARING_DETECTION_COMMAND: [u8; 2] = [0x01, 0x81];
 /// Write one button action: one gesture of the family's per-button state, or
 /// the double-press action of a model that reports the single configuration byte.
 pub const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
+
+/// Write the enabled flag of one button on a model that reports per-button flags.
+pub const BUTTON_ENABLED_COMMAND: [u8; 2] = [0x04, 0x83];
 
 /// Reset every button action to the device defaults.
 pub const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
@@ -191,12 +210,18 @@ pub enum ModelDriver {
     A3926,
     /// Soundcore Liberty 2 Pro+.
     A3930,
+    /// Soundcore Space A40.
+    A3936,
     /// Soundcore P20i, P25i and R50i.
     A3949,
     /// Soundcore Liberty Air 2 Pro.
     A3951,
+    /// Soundcore Liberty 3 Pro.
+    A3952,
     /// Soundcore Liberty 4 Pro.
     A3954,
+    /// Soundcore Sport X20.
+    A3968,
 }
 
 impl ModelDriver {
@@ -218,7 +243,10 @@ impl ModelDriver {
                     | Self::A3040
                     | Self::A3062
                     | Self::A3930
+                    | Self::A3936
                     | Self::A3951
+                    | Self::A3952
+                    | Self::A3968
             ),
             equalizer_write: matches!(
                 self,
@@ -234,19 +262,38 @@ impl ModelDriver {
                     | Self::A3909
                     | Self::A3926
                     | Self::A3930
+                    | Self::A3936
                     | Self::A3951
+                    | Self::A3952
+                    | Self::A3968
             ),
-            gaming_mode_write: matches!(self, Self::A3949),
+            gaming_mode_write: matches!(self, Self::A3936 | Self::A3949),
             auto_power_off_write: matches!(
                 self,
-                Self::A3005 | Self::A3028 | Self::A3029 | Self::A3035 | Self::A3040 | Self::A3116
+                Self::A3005
+                    | Self::A3028
+                    | Self::A3029
+                    | Self::A3035
+                    | Self::A3040
+                    | Self::A3116
+                    | Self::A3936
+                    | Self::A3952
+                    | Self::A3968
             ),
             volume_write: matches!(self, Self::A3116),
             voice_prompt_write: matches!(self, Self::A3035 | Self::A3040 | Self::A3116),
             power_off: matches!(self, Self::A3116),
             button_configuration_write: matches!(
                 self,
-                Self::A3035 | Self::A3040 | Self::A3909 | Self::A3926 | Self::A3930 | Self::A3951
+                Self::A3035
+                    | Self::A3040
+                    | Self::A3909
+                    | Self::A3926
+                    | Self::A3930
+                    | Self::A3936
+                    | Self::A3951
+                    | Self::A3952
+                    | Self::A3968
             ),
             // The A3909 driver registers the per-button setting but not the
             // reset module.
@@ -254,7 +301,10 @@ impl ModelDriver {
             // Only the A3035/A3040 family reports the single double-press
             // configuration byte; the other button models have per-button state.
             button_double_press_write: matches!(self, Self::A3035 | Self::A3040),
-            ambient_sound_mode_cycle_write: matches!(self, Self::A3035 | Self::A3040),
+            ambient_sound_mode_cycle_write: matches!(
+                self,
+                Self::A3035 | Self::A3040 | Self::A3936 | Self::A3952 | Self::A3968
+            ),
             limit_high_volume_write: matches!(self, Self::A3035 | Self::A3040),
             wearing_detection_write: matches!(self, Self::A3033),
             dual_connections_write: matches!(self, Self::A3005 | Self::A3035 | Self::A3040),
@@ -282,9 +332,12 @@ impl ModelDriver {
             Self::A3909 => "A3909",
             Self::A3926 => "A3926",
             Self::A3930 => "A3930",
+            Self::A3936 => "A3936",
             Self::A3949 => "A3949",
             Self::A3951 => "A3951",
+            Self::A3952 => "A3952",
             Self::A3954 => "A3954",
+            Self::A3968 => "A3968",
         }
     }
 
@@ -306,9 +359,12 @@ impl ModelDriver {
             | Self::A3909
             | Self::A3926
             | Self::A3930
+            | Self::A3936
             | Self::A3949
             | Self::A3951
-            | Self::A3954 => ChecksumKind::Suffix,
+            | Self::A3952
+            | Self::A3954
+            | Self::A3968 => ChecksumKind::Suffix,
         }
     }
 
@@ -326,9 +382,15 @@ impl ModelDriver {
     /// Whether the model can select the given ambient sound mode.
     pub const fn supports_ambient_mode(self, mode: SoundMode) -> bool {
         match self {
-            Self::A3004 | Self::A3028 | Self::A3029 | Self::A3035 | Self::A3040 | Self::A3062 => {
-                !matches!(mode, SoundMode::AirplaneMode)
-            }
+            Self::A3004
+            | Self::A3028
+            | Self::A3029
+            | Self::A3035
+            | Self::A3040
+            | Self::A3062
+            | Self::A3936
+            | Self::A3952
+            | Self::A3968 => !matches!(mode, SoundMode::AirplaneMode),
             Self::A3930 => a3930::supports_ambient_mode(mode),
             Self::A3951 => a3951::supports_ambient_mode(mode),
             Self::A3005
@@ -357,7 +419,9 @@ impl ModelDriver {
             Self::A3909 | Self::A3926 | Self::A3930 | Self::A3951 => {
                 separate_identity::EQUALIZER_BAND_COUNT
             }
-            Self::A3062 | Self::A3949 | Self::A3954 => EQUALIZER_BANDS,
+            Self::A3062 | Self::A3936 | Self::A3949 | Self::A3952 | Self::A3954 | Self::A3968 => {
+                EQUALIZER_BANDS
+            }
         }
     }
 
@@ -377,7 +441,10 @@ impl ModelDriver {
             | Self::A3062
             | Self::A3926
             | Self::A3930
+            | Self::A3936
             | Self::A3951
+            | Self::A3952
+            | Self::A3968
             | Self::A3949
             | Self::A3954 => EQUALIZER_COMMAND,
         }
@@ -396,6 +463,9 @@ impl ModelDriver {
             | Self::A3062
             | Self::A3033
             | Self::A3004
+            | Self::A3936
+            | Self::A3952
+            | Self::A3968
             | Self::A3949
             | Self::A3954 => AUTO_POWER_OFF_COMMAND,
         }
@@ -427,9 +497,12 @@ impl ModelDriver {
                 | Self::A3062
                 | Self::A3926
                 | Self::A3930
+                | Self::A3936
                 | Self::A3949
                 | Self::A3951
-                | Self::A3954 => true,
+                | Self::A3952
+                | Self::A3954
+                | Self::A3968 => true,
                 // The A3909 preset check returns above.
                 Self::A3909 => true,
             }
@@ -461,7 +534,10 @@ impl ModelDriver {
 
     /// Whether the state reports one curve per earbud for the equalizer.
     pub const fn equalizer_reports_both_channels(self) -> bool {
-        matches!(self, Self::A3926 | Self::A3930 | Self::A3951)
+        matches!(
+            self,
+            Self::A3926 | Self::A3930 | Self::A3936 | Self::A3951 | Self::A3952 | Self::A3968
+        )
     }
 
     /// Whether the legacy equalizer module gates writes on the TWS status.
@@ -506,8 +582,11 @@ impl ModelDriver {
             | Self::A3040
             | Self::A3062
             | Self::A3116
+            | Self::A3936
             | Self::A3949
-            | Self::A3954 => None,
+            | Self::A3952
+            | Self::A3954
+            | Self::A3968 => None,
         }
     }
 
@@ -535,8 +614,11 @@ impl ModelDriver {
             | Self::A3040
             | Self::A3062
             | Self::A3116
+            | Self::A3936
             | Self::A3949
-            | Self::A3954 => false,
+            | Self::A3952
+            | Self::A3954
+            | Self::A3968 => false,
         }
     }
 
@@ -558,6 +640,49 @@ impl ModelDriver {
         matches!(self, Self::A3926 | Self::A3930 | Self::A3951)
     }
 
+    /// The action ids the legacy registration offers for one dual-battery button.
+    ///
+    /// A3936 and A3968 expose only the documented minimal set on the single
+    /// press; A3952 offers the common set on every press kind.
+    pub fn dual_button_actions(self, button: DualButton) -> &'static [u8] {
+        const MINIMAL: [u8; 5] = [0, 1, 2, 3, 6];
+        const COMMON: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
+        const WITH_GAME_MODE: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 9];
+        match self {
+            Self::A3936 => {
+                if button.is_single_press() {
+                    &MINIMAL
+                } else {
+                    &WITH_GAME_MODE
+                }
+            }
+            Self::A3952 => &COMMON,
+            Self::A3968 => {
+                if button.is_single_press() {
+                    &MINIMAL
+                } else {
+                    &COMMON
+                }
+            }
+            _ => &[],
+        }
+    }
+
+    /// Whether the legacy registration offers an action for one dual-battery
+    /// button.
+    pub fn dual_button_action_supported(self, button: DualButton, action: u8) -> bool {
+        self.capabilities().button_configuration_write
+            && self.dual_button_actions(button).contains(&action)
+    }
+
+    /// Whether a button change also needs the separate enabled-flag command.
+    ///
+    /// A3936 and A3952 report a per-button enabled byte, so a disabled button
+    /// needs the `04 83` write in addition to the `04 81` action write.
+    pub const fn button_enabled_flags(self) -> bool {
+        matches!(self, Self::A3936 | Self::A3952)
+    }
+
     /// Decodes the state response for the selected model.
     pub fn decode_state(self, body: &[u8]) -> Result<DeviceState, ModelError> {
         match self {
@@ -572,9 +697,12 @@ impl ModelDriver {
             Self::A3909 => a3909::decode_state(body),
             Self::A3926 => a3926::decode_state(body),
             Self::A3930 => a3930::decode_state(body),
+            Self::A3936 => a3936::decode_state(body),
             Self::A3949 => a3949::decode_state(body),
             Self::A3951 => a3951::decode_state(body),
+            Self::A3952 => a3952::decode_state(body),
             Self::A3954 => self.decode_a3954_state(body),
+            Self::A3968 => a3968::decode_state(body),
         }
     }
 
@@ -618,9 +746,12 @@ impl ModelDriver {
             Self::A3909 => a3909::has_confirmed_layout(body),
             Self::A3926 => a3926::has_confirmed_layout(body),
             Self::A3930 => a3930::has_confirmed_layout(body),
+            Self::A3936 => a3936::has_confirmed_layout(body),
             Self::A3949 => body.len() == a3949::STATE_LENGTH,
             Self::A3951 => a3951::has_confirmed_layout(body),
+            Self::A3952 => a3952::has_confirmed_layout(body),
             Self::A3954 => body.len() == A3954_STATE_LENGTH,
+            Self::A3968 => a3968::has_confirmed_layout(body),
         };
         let serial_matches = match self {
             Self::A3004 => a3004::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
@@ -632,6 +763,9 @@ impl ModelDriver {
             Self::A3035 => a3035::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3040 => a3040::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3116 => a3116::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
+            Self::A3936 => a3936::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
+            Self::A3952 => a3952::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
+            Self::A3968 => a3968::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3954 => a3954_state_serial_is_recognized(body),
             Self::A3062 | Self::A3909 | Self::A3926 | Self::A3930 | Self::A3949 | Self::A3951 => {
                 true
@@ -661,9 +795,12 @@ impl ModelDriver {
             | Self::A3909
             | Self::A3926
             | Self::A3930
+            | Self::A3936
             | Self::A3949
             | Self::A3951
-            | Self::A3954 => Vec::new(),
+            | Self::A3952
+            | Self::A3954
+            | Self::A3968 => Vec::new(),
         }
     }
 
@@ -687,9 +824,12 @@ impl ModelDriver {
             | Self::A3909
             | Self::A3926
             | Self::A3930
+            | Self::A3936
             | Self::A3949
             | Self::A3951
-            | Self::A3954 => Err(ModelError::IncompleteState),
+            | Self::A3952
+            | Self::A3954
+            | Self::A3968 => Err(ModelError::IncompleteState),
         }
     }
 
@@ -721,6 +861,9 @@ impl ModelDriver {
             equalizer_right: None,
             tws_connected: None,
             buttons: None,
+            tws_status: None,
+            dual_buttons: None,
+            ambient_sound_mode_cycle: None,
             gaming_mode: None,
             auto_power_off: None,
             ldac: None,
@@ -767,7 +910,19 @@ impl ModelDriver {
             Self::A3909 => a3909::equalizer_write(setting),
             Self::A3926 => a3926::equalizer_write(setting, state),
             Self::A3930 => a3930::equalizer_write(setting, state),
+            Self::A3936 => Ok(EqualizerWrite::new(
+                EQUALIZER_COMMAND,
+                dual::equalizer_write_body(setting, state, &a3936::LAYOUT, true)?,
+            )),
             Self::A3951 => a3951::equalizer_write(setting, state),
+            Self::A3952 => Ok(EqualizerWrite::new(
+                EQUALIZER_COMMAND,
+                dual::equalizer_write_body(setting, state, &a3952::LAYOUT, false)?,
+            )),
+            Self::A3968 => Ok(EqualizerWrite::new(
+                EQUALIZER_COMMAND,
+                dual::equalizer_write_body(setting, state, &a3968::LAYOUT, true)?,
+            )),
             Self::A3116 | Self::A3949 | Self::A3954 => Err(ModelError::InvalidEqualizerWrite),
         }
     }
@@ -841,6 +996,8 @@ enum SoundModeControls {
     A3035([u8; 4]),
     A3040([u8; 5]),
     A3062([u8; 5]),
+    /// The six-byte sound-mode block of a dual-battery model, as reported.
+    Dual([u8; 6]),
     SeparateIdentity([u8; 4]),
     A3954(A3954SoundModeControls),
 }
@@ -913,6 +1070,12 @@ pub struct DeviceState {
     pub tws_connected: Option<bool>,
     /// The reported per-button configuration, when the model reports one.
     pub buttons: Option<ButtonConfiguration>,
+    /// TWS status of a dual-battery device, if it reports one.
+    pub tws_status: Option<TwsStatus>,
+    /// The TWS-aware button block of a dual-battery device, if the state carries one.
+    pub dual_buttons: Option<DualButtonConfiguration>,
+    /// How a dual-battery model stores its ambient sound mode cycle, if reported.
+    pub ambient_sound_mode_cycle: Option<AmbientSoundModeCycleState>,
     /// Whether gaming mode is on, when the device reports a recognized flag.
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
@@ -971,7 +1134,10 @@ impl DeviceState {
     ///
     /// The legacy family gates the equalizer on a connected pair of earbuds and
     /// reports both channels, so a single-earbud snapshot or a snapshot without
-    /// a confirmed second channel cannot confirm the write.
+    /// a confirmed second channel cannot confirm the write. The dual-battery
+    /// family writes both channels from a state whose second block may be the
+    /// absent marker; the fresh read-back after the write still has to report
+    /// both channels, so the absent initial block does not block the write.
     pub fn equalizer_write_available(&self) -> bool {
         if !self.model.capabilities().equalizer_write {
             return false;
@@ -980,6 +1146,10 @@ impl DeviceState {
             return false;
         }
         if self.model.equalizer_reports_both_channels()
+            && !matches!(
+                self.model,
+                ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968
+            )
             && (self.equalizer_left.is_none() || self.equalizer_right.is_none())
         {
             return false;
@@ -1243,6 +1413,176 @@ impl DeviceState {
             return Err(ModelError::InvalidButtonReset);
         }
         Ok(())
+    }
+
+    /// Builds the six-byte ambient-mode write of a dual-battery model.
+    ///
+    /// The device receives the whole sound-mode block; only the ambient mode
+    /// changes and every other byte keeps the value the device reported.
+    pub fn dual_sound_mode_write(self, mode: SoundMode) -> Result<Vec<u8>, ModelError> {
+        let Some(SoundModeControls::Dual(block)) = self.sound_mode_controls else {
+            return Err(ModelError::InvalidSoundModeWrite);
+        };
+        let body = match self.model {
+            ModelDriver::A3936 => a3936::sound_mode_write(mode, block)?,
+            ModelDriver::A3952 => a3952::sound_mode_write(mode, block)?,
+            ModelDriver::A3968 => a3968::sound_mode_write(mode, block)?,
+            _ => return Err(ModelError::InvalidSoundModeWrite),
+        };
+        Ok(body.to_vec())
+    }
+
+    /// The action the model reports for one dual-battery button in the current
+    /// TWS state.
+    ///
+    /// A disabled button and an action the legacy registration does not offer
+    /// both report no action.
+    pub fn dual_button_action(self, button: DualButton) -> Option<u8> {
+        let tws = self.tws_status?;
+        let action = self.dual_buttons?.status(button).reported_action(tws)?;
+        self.model
+            .dual_button_action_supported(button, action)
+            .then_some(action)
+    }
+
+    /// Builds the per-button write sequence for the reported TWS state.
+    ///
+    /// The written action byte preserves the other TWS half. A model whose
+    /// legacy registration marks a disabled button with `0x0F` changes only the
+    /// action byte; a model that reports per-button enabled bytes changes the
+    /// enabled byte with `04 83` as well. Enabling a disabled button and changing
+    /// its action at once is the legacy two-frame sequence: the action frame
+    /// followed by the enabled-flag frame. A fresh read-back must report the
+    /// complete expected status, including the preserved other half.
+    pub fn dual_button_write(
+        self,
+        button: DualButton,
+        action: Option<u8>,
+    ) -> Result<DualButtonWrite, ModelError> {
+        if !self.model.capabilities().button_configuration_write {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        let tws = self.tws_status.ok_or(ModelError::ButtonUnavailable)?;
+        let statuses = self.dual_buttons.ok_or(ModelError::ButtonUnavailable)?;
+        let current = statuses.status(button);
+        let enabled_flags = self.model.button_enabled_flags();
+        let write = match action {
+            Some(action) => {
+                if !self.model.dual_button_action_supported(button, action) {
+                    return Err(ModelError::InvalidButtonWrite);
+                }
+                let with_action = current.with_current_action(tws, action);
+                if !enabled_flags || current.is_enabled(tws) {
+                    DualButtonWrite {
+                        command: BUTTON_CONFIGURATION_COMMAND,
+                        body: [button.side(), button.button_id(), with_action.action_byte()],
+                        follow_up: None,
+                        expected: with_action,
+                    }
+                } else {
+                    // The legacy sequence writes the action first and enables the
+                    // button afterwards.
+                    let expected = with_action.with_current_enabled(tws, true);
+                    let enabled = expected
+                        .enabled_byte()
+                        .ok_or(ModelError::InvalidButtonWrite)?;
+                    DualButtonWrite {
+                        command: BUTTON_CONFIGURATION_COMMAND,
+                        body: [button.side(), button.button_id(), expected.action_byte()],
+                        follow_up: Some(ButtonWriteFrame {
+                            command: BUTTON_ENABLED_COMMAND,
+                            body: [button.side(), button.button_id(), enabled],
+                        }),
+                        expected,
+                    }
+                }
+            }
+            None if enabled_flags => {
+                // Disabling keeps the action byte and clears only the enabled
+                // half of the reported TWS state.
+                let expected = current.with_current_enabled(tws, false);
+                let enabled = expected
+                    .enabled_byte()
+                    .ok_or(ModelError::InvalidButtonWrite)?;
+                DualButtonWrite {
+                    command: BUTTON_ENABLED_COMMAND,
+                    body: [button.side(), button.button_id(), enabled],
+                    follow_up: None,
+                    expected,
+                }
+            }
+            None => {
+                let expected = current.with_current_action(tws, ButtonAction::DISABLED);
+                DualButtonWrite {
+                    command: BUTTON_CONFIGURATION_COMMAND,
+                    body: [button.side(), button.button_id(), expected.action_byte()],
+                    follow_up: None,
+                    expected,
+                }
+            }
+        };
+        Ok(write)
+    }
+
+    /// Whether a fresh state reports the expected dual-battery button status.
+    pub fn dual_button_write_matches(
+        self,
+        button: DualButton,
+        expected: DualButtonStatus,
+    ) -> Option<bool> {
+        Some(self.dual_buttons?.status(button) == expected)
+    }
+
+    /// Builds the ambient sound mode cycle write for the reported TWS state.
+    ///
+    /// A TWS-variant model changes the cycle of the currently reported TWS
+    /// state and preserves the other variant; the shared-variant models carry
+    /// one cycle for both TWS states. The expected value is what a fresh
+    /// read-back must report.
+    pub fn ambient_sound_mode_cycle_write(
+        self,
+        cycle: AmbientSoundModeCycle,
+    ) -> Result<AmbientSoundModeCycleWrite, ModelError> {
+        if !self.model.capabilities().ambient_sound_mode_cycle_write {
+            return Err(ModelError::InvalidAmbientSoundModeCycleWrite);
+        }
+        let current = self
+            .ambient_sound_mode_cycle
+            .ok_or(ModelError::InvalidAmbientSoundModeCycleWrite)?;
+        let (body, expected) = match current {
+            AmbientSoundModeCycleState::Shared(_) => {
+                (cycle.encode(), AmbientSoundModeCycleState::Shared(cycle))
+            }
+            AmbientSoundModeCycleState::Tws {
+                enabled,
+                disconnected,
+            } => {
+                let tws = self
+                    .tws_status
+                    .ok_or(ModelError::InvalidAmbientSoundModeCycleWrite)?;
+                let (enabled, disconnected) = if tws.connected {
+                    (cycle, disconnected)
+                } else {
+                    (enabled, cycle)
+                };
+                (
+                    (disconnected.encode() << 4) | enabled.encode(),
+                    AmbientSoundModeCycleState::Tws {
+                        enabled,
+                        disconnected,
+                    },
+                )
+            }
+        };
+        Ok(AmbientSoundModeCycleWrite {
+            body: [body],
+            expected,
+        })
+    }
+
+    /// Whether a fresh state reports the expected ambient sound mode cycle.
+    pub fn ambient_sound_mode_cycle_matches(self, expected: AmbientSoundModeCycleState) -> bool {
+        self.ambient_sound_mode_cycle == Some(expected)
     }
 }
 
@@ -1647,6 +1987,225 @@ impl ButtonExpectation {
             None => status.raw_action(),
         })
     }
+}
+
+/// TWS status a dual-battery model reports in its state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TwsStatus {
+    /// Whether the left earbud is the host when both are connected.
+    pub host_is_left: bool,
+    /// Whether both earbuds are connected to each other.
+    pub connected: bool,
+}
+
+/// One control button of a dual-battery model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DualButton {
+    /// Left earbud single press.
+    LeftSinglePress,
+    /// Right earbud single press.
+    RightSinglePress,
+    /// Left earbud double press.
+    LeftDoublePress,
+    /// Right earbud double press.
+    RightDoublePress,
+    /// Left earbud long press.
+    LeftLongPress,
+    /// Right earbud long press.
+    RightLongPress,
+}
+
+impl DualButton {
+    /// Every button in the order the state block stores them.
+    pub const ALL: [Self; 6] = [
+        Self::LeftSinglePress,
+        Self::RightSinglePress,
+        Self::LeftDoublePress,
+        Self::RightDoublePress,
+        Self::LeftLongPress,
+        Self::RightLongPress,
+    ];
+
+    /// The button id the legacy per-button write carries.
+    pub const fn button_id(self) -> u8 {
+        match self {
+            Self::LeftSinglePress | Self::RightSinglePress => 2,
+            Self::LeftDoublePress | Self::RightDoublePress => 0,
+            Self::LeftLongPress | Self::RightLongPress => 1,
+        }
+    }
+
+    /// The legacy side byte: zero for the left earbud.
+    pub const fn side(self) -> u8 {
+        match self {
+            Self::LeftSinglePress | Self::LeftDoublePress | Self::LeftLongPress => 0,
+            Self::RightSinglePress | Self::RightDoublePress | Self::RightLongPress => 1,
+        }
+    }
+
+    /// Whether this button reacts to a single press.
+    pub const fn is_single_press(self) -> bool {
+        matches!(self, Self::LeftSinglePress | Self::RightSinglePress)
+    }
+
+    pub(crate) const fn index(self) -> usize {
+        match self {
+            Self::LeftSinglePress => 0,
+            Self::RightSinglePress => 1,
+            Self::LeftDoublePress => 2,
+            Self::RightDoublePress => 3,
+            Self::LeftLongPress => 4,
+            Self::RightLongPress => 5,
+        }
+    }
+}
+
+/// The TWS-aware enabled state and action ids of one dual-battery button.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DualButtonStatus {
+    /// Enabled flags for the connected and disconnected earbuds, when reported.
+    enabled: Option<[bool; 2]>,
+    /// Action ids for the connected and disconnected earbuds.
+    actions: [u8; 2],
+}
+
+impl DualButtonStatus {
+    pub(crate) fn decode(enabled: Option<u8>, action: u8) -> Self {
+        Self {
+            enabled: enabled.map(|byte| [byte & 0x0f == 1, byte >> 4 == 1]),
+            actions: [action & 0x0f, action >> 4],
+        }
+    }
+
+    /// The per-button write byte: the disconnected action in the high nibble.
+    pub(crate) fn action_byte(self) -> u8 {
+        (self.actions[1] << 4) | self.actions[0]
+    }
+
+    /// The action id for the reported TWS state.
+    pub fn action(self, tws: TwsStatus) -> u8 {
+        self.actions[Self::half(tws)]
+    }
+
+    /// Whether the button reacts in the reported TWS state.
+    pub fn is_enabled(self, tws: TwsStatus) -> bool {
+        self.enabled
+            .map_or(self.action(tws) != ButtonAction::DISABLED, |enabled| {
+                enabled[Self::half(tws)]
+            })
+    }
+
+    /// The action the legacy reader reports, or `None` for a disabled button.
+    pub fn reported_action(self, tws: TwsStatus) -> Option<u8> {
+        self.is_enabled(tws)
+            .then_some(self.action(tws))
+            .filter(|action| *action != ButtonAction::DISABLED)
+    }
+
+    /// Sets the action for the reported TWS state, preserving the other half.
+    pub(crate) fn with_current_action(self, tws: TwsStatus, action: u8) -> Self {
+        let mut actions = self.actions;
+        actions[Self::half(tws)] = action;
+        Self { actions, ..self }
+    }
+
+    /// Sets the enabled flag for the reported TWS state, preserving the other half.
+    pub(crate) fn with_current_enabled(self, tws: TwsStatus, enabled: bool) -> Self {
+        let enabled_flags = self.enabled.map(|mut flags| {
+            flags[Self::half(tws)] = enabled;
+            flags
+        });
+        Self {
+            enabled: enabled_flags,
+            ..self
+        }
+    }
+
+    /// The enabled byte the `04 83` command carries, when the model reports one.
+    pub(crate) fn enabled_byte(self) -> Option<u8> {
+        self.enabled
+            .map(|enabled| ((enabled[1] as u8) << 4) | u8::from(enabled[0]))
+    }
+
+    fn half(tws: TwsStatus) -> usize {
+        usize::from(!tws.connected)
+    }
+}
+
+/// The TWS-aware button block of a dual-battery model, as decoded from its state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DualButtonConfiguration {
+    /// The recorded bytes: enabled/action pairs or action bytes only.
+    bytes: [u8; 12],
+    /// Whether each button carries an enabled byte before its action byte.
+    enabled_flags: bool,
+}
+
+impl DualButtonConfiguration {
+    pub(crate) fn new(bytes: [u8; 12], enabled_flags: bool) -> Self {
+        Self {
+            bytes,
+            enabled_flags,
+        }
+    }
+
+    /// The decoded status of one button.
+    pub fn status(self, button: DualButton) -> DualButtonStatus {
+        let width = if self.enabled_flags { 2 } else { 1 };
+        let bytes = &self.bytes[button.index() * width..][..width];
+        if self.enabled_flags {
+            DualButtonStatus::decode(Some(bytes[0]), bytes[1])
+        } else {
+            DualButtonStatus::decode(None, bytes[0])
+        }
+    }
+}
+
+/// One frame of a per-button write: the command and its three-byte body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonWriteFrame {
+    /// The wire command that carries the body.
+    pub command: [u8; 2],
+    /// The three-byte body of the legacy per-button command.
+    pub body: [u8; 3],
+}
+
+/// A per-button write of a dual-battery model and the status its read-back must
+/// report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DualButtonWrite {
+    /// The wire command that carries the first body.
+    pub command: [u8; 2],
+    /// The three-byte body of the first legacy per-button command.
+    pub body: [u8; 3],
+    /// The enabled-flag frame that follows the action frame, when the change
+    /// also enables a disabled button.
+    pub follow_up: Option<ButtonWriteFrame>,
+    /// The complete button status, including the preserved other TWS half.
+    pub expected: DualButtonStatus,
+}
+
+/// An ambient sound mode cycle write body and the value its read-back reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AmbientSoundModeCycleWrite {
+    /// The one-byte body of the legacy cycle command.
+    pub body: [u8; 1],
+    /// The complete cycle, including the preserved other TWS variant.
+    pub expected: AmbientSoundModeCycleState,
+}
+
+/// How a dual-battery model stores its ambient sound mode cycle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AmbientSoundModeCycleState {
+    /// One cycle shared by both TWS states.
+    Shared(AmbientSoundModeCycle),
+    /// Separate cycles for connected and disconnected earbuds.
+    Tws {
+        /// The cycle used while both earbuds are connected.
+        enabled: AmbientSoundModeCycle,
+        /// The cycle used while the earbuds are disconnected from each other.
+        disconnected: AmbientSoundModeCycle,
+    },
 }
 
 /// Encodes one band gain in the measured wire scale.

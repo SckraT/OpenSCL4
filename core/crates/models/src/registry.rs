@@ -1,11 +1,12 @@
 //! Selection of the measured model drivers supported by the pilot.
 
 use crate::{
-    ModelDriver, ModelError, RedactedSerial, a3004, a3005, a3028, a3033, a3035, a3040, a3116, a3949,
+    ModelDriver, ModelError, RedactedSerial, a3004, a3005, a3028, a3033, a3035, a3040, a3116,
+    a3949, dual,
 };
 
 /// Models implemented by the new session.
-pub const DRIVERS: [ModelDriver; 15] = [
+pub const DRIVERS: [ModelDriver; 18] = [
     ModelDriver::A3004,
     ModelDriver::A3005,
     ModelDriver::A3028,
@@ -18,10 +19,17 @@ pub const DRIVERS: [ModelDriver; 15] = [
     ModelDriver::A3909,
     ModelDriver::A3926,
     ModelDriver::A3930,
+    ModelDriver::A3936,
     ModelDriver::A3949,
     ModelDriver::A3951,
+    ModelDriver::A3952,
     ModelDriver::A3954,
+    ModelDriver::A3968,
 ];
+
+/// Models whose state keeps the serial at body offset 16, in registry order.
+const DUAL_BATTERY_DRIVERS: [ModelDriver; 3] =
+    [ModelDriver::A3936, ModelDriver::A3952, ModelDriver::A3968];
 
 /// Finds a registered driver by its stable model code.
 pub fn by_code(code: &str) -> Option<ModelDriver> {
@@ -88,6 +96,17 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
         {
             return Ok(ModelDriver::A3116);
         }
+    }
+    // The dual-battery family keeps the serial at body offset 16. The models are
+    // checked before the models whose serial sits at offset 7 because their
+    // confirmed bodies are long enough for that read to succeed with unrelated
+    // bytes; the serial prefix decides them.
+    if let Ok(serial) = dual::state_serial(body)
+        && let Some(model) = DUAL_BATTERY_DRIVERS
+            .into_iter()
+            .find(|driver| serial.identifies(*driver))
+    {
+        return Ok(model);
     }
     // A3035, A3040 and A3062 keep the serial at the same state offset.
     if let Ok(serial) = a3035::state_serial(body) {

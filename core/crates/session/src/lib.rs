@@ -19,9 +19,10 @@ pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
 };
 pub use openscl4_models::{
-    AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, Button, ButtonAction, DeviceState,
-    DoublePressConfiguration, DualConnectionsPeer, EqualizerSetting, Gesture, LimitHighVolume,
-    ModelDriver, SettingsSnapshot, SoundMode, SoundModeSetting, VolumeLimitRefreshRate, registry,
+    AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, Button,
+    ButtonAction, DeviceState, DoublePressConfiguration, DualButton, DualButtonConfiguration,
+    DualButtonStatus, DualConnectionsPeer, EqualizerSetting, Gesture, LimitHighVolume, ModelDriver,
+    SettingsSnapshot, SoundMode, SoundModeSetting, TwsStatus, VolumeLimitRefreshRate, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;

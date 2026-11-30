@@ -1,11 +1,11 @@
 use std::{collections::VecDeque, sync::Arc, time::Duration};
 
 use openscl4_models::{
-    AutoPowerOff, ButtonExpectation, DUAL_CONNECTIONS_FORGET_COMMAND,
-    DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState, DualConnectionsPage, DualConnectionsPeer,
-    DualConnectionsPeers, EqualizerSetting, IDENTITY_COMMAND, IdentityFirmware, LDAC_STATE_COMMAND,
-    LimitHighVolume, ModelDriver, ModelError, PeerIdentity, STATE_COMMAND,
-    decode_identity_firmware, decode_ldac_state, registry,
+    AmbientSoundModeCycleState, AutoPowerOff, ButtonExpectation, DUAL_CONNECTIONS_FORGET_COMMAND,
+    DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState, DualButtonStatus, DualConnectionsPage,
+    DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting, IDENTITY_COMMAND,
+    IdentityFirmware, LDAC_STATE_COMMAND, LimitHighVolume, ModelDriver, ModelError, PeerIdentity,
+    STATE_COMMAND, decode_identity_firmware, decode_ldac_state, registry,
 };
 use openscl4_protocol::{ChecksumKind, Direction, Frame};
 use openscl4_transport::TransportError;
@@ -13,6 +13,7 @@ use openscl4_transport::TransportError;
 use crate::{
     CommandError, CommandId, CommandOutcome, CommandResult, IoStage, PresetFieldMismatch,
     QuickPresetValues, SessionCommand, SessionError, WriteTarget, command::Confirmation,
+    command::ExpectedValues,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -312,6 +313,12 @@ struct ActiveWrite {
     expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
     /// The action half a read-back must report after a button write.
     expected_button: Option<ButtonExpectation>,
+    /// The complete button status a read-back must report after a dual-battery
+    /// button write.
+    expected_dual_button: Option<DualButtonStatus>,
+    /// How a read-back must report the ambient sound mode cycle of a dual-battery
+    /// model.
+    expected_cycle: Option<AmbientSoundModeCycleState>,
     /// The high-volume limiter value a read-back must report.
     expected_limit_high_volume: Option<LimitHighVolume>,
     /// The last flag value a targeted request reported.
@@ -319,6 +326,18 @@ struct ActiveWrite {
 }
 
 impl ActiveWrite {
+    /// The values the write's read-back must report.
+    fn expectations(&self) -> ExpectedValues {
+        ExpectedValues {
+            auto_power_off: self.expected_auto_power_off,
+            equalizer: self.expected_equalizer,
+            button: self.expected_button,
+            dual_button: self.expected_dual_button,
+            cycle: self.expected_cycle,
+            limit_high_volume: self.expected_limit_high_volume,
+        }
+    }
+
     fn interrupted_preset(self, error: SessionError) -> Option<CommandError> {
         Some(CommandError::PresetInterrupted {
             error,
@@ -649,6 +668,9 @@ impl SessionMachine {
                     Err(CommandError::Model(ModelError::EqualizerUnavailable)),
                 );
             }
+            if command.command.unavailable(device) {
+                return Effect::Complete(command.id, Err(CommandError::Unavailable));
+            }
             if let SessionCommand::ForgetPeer { slot } = command.command {
                 return self.begin_forget(now, command.id, usize::from(slot), command.pinned_peer);
             }
@@ -678,6 +700,9 @@ impl SessionMachine {
                     None,
                 ),
                 SessionCommand::ResetButtons => (WriteTarget::ResetButtons, None),
+                SessionCommand::SetDualButtonAction { button, action } => {
+                    (WriteTarget::DualButtonAction { button, action }, None)
+                }
                 SessionCommand::SetAutoPowerOff(setting) => {
                     (WriteTarget::AutoPowerOff(setting), None)
                 }
@@ -743,6 +768,8 @@ impl SessionMachine {
                 next_request: 0,
                 expected_equalizer: None,
                 expected_button: None,
+                expected_dual_button: None,
+                expected_cycle: None,
                 expected_limit_high_volume: None,
                 targeted_observed: None,
             });
@@ -785,6 +812,8 @@ impl SessionMachine {
                     next_request: 0,
                     expected_equalizer: None,
                     expected_button: None,
+                    expected_dual_button: None,
+                    expected_cycle: None,
                     expected_limit_high_volume: None,
                     targeted_observed: None,
                 });
@@ -1355,6 +1384,8 @@ impl SessionMachine {
                     expected_auto_power_off: resolved.expected_auto_power_off,
                     expected_equalizer: resolved.expected_equalizer,
                     expected_button: resolved.expected_button,
+                    expected_dual_button: resolved.expected_dual_button,
+                    expected_cycle: resolved.expected_cycle,
                     expected_limit_high_volume: resolved.expected_limit_high_volume,
                     requests: resolved.requests,
                     next_request: 0,
@@ -1456,13 +1487,7 @@ impl SessionMachine {
         if write.target.confirms_with_ack() {
             return self.finish_write(now, write, state);
         }
-        if write.target.matches(
-            state,
-            write.expected_auto_power_off,
-            write.expected_equalizer,
-            write.expected_button,
-            write.expected_limit_high_volume,
-        ) {
+        if write.target.matches(state, write.expectations()) {
             return self.finish_write(now, write, state);
         }
 
@@ -1525,13 +1550,7 @@ impl SessionMachine {
             };
         }
 
-        if !write.target.matches(
-            state,
-            write.expected_auto_power_off,
-            write.expected_equalizer,
-            write.expected_button,
-            write.expected_limit_high_volume,
-        ) {
+        if !write.target.matches(state, write.expectations()) {
             // A confirmed toggle that observed multipoint disabled cannot keep
             // the list of an earlier enabled session, even when the write
             // itself did not confirm.
@@ -1571,6 +1590,8 @@ impl SessionMachine {
                 expected_auto_power_off: None,
                 expected_equalizer: None,
                 expected_button: None,
+                expected_dual_button: None,
+                expected_cycle: None,
                 requests: Vec::new(),
                 next_request: 0,
                 ..write
@@ -1648,13 +1669,7 @@ impl SessionMachine {
             self.reply_deadline = Some((now + READ_BACK_INTERVAL).min(deadline));
             return self.next_effect(now);
         };
-        if write.target.matches(
-            state,
-            write.expected_auto_power_off,
-            write.expected_equalizer,
-            write.expected_button,
-            write.expected_limit_high_volume,
-        ) {
+        if write.target.matches(state, write.expectations()) {
             self.transition(ConnectionState::Ready(state));
             return self.finish_confirmed(now, write, state);
         }
@@ -1981,6 +1996,11 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 .expected_button
                 .and_then(|expected| expected.observed_action(state)),
         },
+        WriteTarget::DualButtonAction { button, action } => CommandError::ButtonMismatch {
+            button,
+            requested: action,
+            observed: state.dual_button_action(button),
+        },
         // A reset is only completed through `finish_write` with the recorded
         // acknowledgement, so a mismatching read-back never reaches this branch.
         WriteTarget::ResetButtons => {
@@ -1993,7 +2013,10 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::AmbientSoundModeCycle(requested) => {
             CommandError::AmbientSoundModeCycleMismatch {
                 requested,
-                observed: state.settings.ambient_sound_mode_cycle,
+                observed: state.ambient_sound_mode_cycle.or(state
+                    .settings
+                    .ambient_sound_mode_cycle
+                    .map(AmbientSoundModeCycleState::Shared)),
             }
         }
         WriteTarget::LimitHighVolume { .. } | WriteTarget::LimitHighVolumeRefreshRate(_) => {
@@ -2296,6 +2319,8 @@ mod tests {
             next_request: 0,
             expected_equalizer: None,
             expected_button: None,
+            expected_dual_button: None,
+            expected_cycle: None,
             expected_limit_high_volume: None,
             targeted_observed: None,
         });
@@ -2613,6 +2638,8 @@ mod tests {
                 next_request: 0,
                 expected_equalizer: None,
                 expected_button: None,
+                expected_dual_button: None,
+                expected_cycle: None,
                 expected_limit_high_volume: None,
                 targeted_observed: None,
             });

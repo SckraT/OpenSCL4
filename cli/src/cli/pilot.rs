@@ -1,14 +1,14 @@
 use openscl4_session::{
-    CommandOutcome, ConnectionState, DeviceState, ModelDriver, SessionCommand, SessionError,
-    SessionHandle, SessionRunner, SoundMode, SoundModeSetting, UnidentifiedReason,
-    UnidentifiedState,
+    AmbientSoundModeCycle, AmbientSoundModeCycleState, CommandOutcome, ConnectionState,
+    DeviceState, ModelDriver, SessionCommand, SessionError, SessionHandle, SessionRunner,
+    SoundMode, SoundModeSetting, UnidentifiedReason, UnidentifiedState,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
     VirtualA3004, VirtualA3005, VirtualA3028, VirtualA3029, VirtualA3033, VirtualA3035,
     VirtualA3040, VirtualA3062, VirtualA3116, VirtualA3909, VirtualA3926, VirtualA3930,
-    VirtualA3949, VirtualA3951, VirtualIncompatibleA3954, VirtualSoundcoreDevice,
-    VirtualUnknownIdentity,
+    VirtualA3936, VirtualA3949, VirtualA3951, VirtualA3952, VirtualA3968, VirtualIncompatibleA3954,
+    VirtualSoundcoreDevice, VirtualUnknownIdentity,
 };
 use serde_json::{Value, json};
 
@@ -39,9 +39,12 @@ pub async fn handle(
                 ModelDriver::A3909 => SessionRunner::start(VirtualA3909, target),
                 ModelDriver::A3926 => SessionRunner::start(VirtualA3926, target),
                 ModelDriver::A3930 => SessionRunner::start(VirtualA3930, target),
+                ModelDriver::A3936 => SessionRunner::start(VirtualA3936, target),
                 ModelDriver::A3949 => SessionRunner::start(VirtualA3949, target),
                 ModelDriver::A3951 => SessionRunner::start(VirtualA3951, target),
+                ModelDriver::A3952 => SessionRunner::start(VirtualA3952, target),
                 ModelDriver::A3954 => SessionRunner::start(VirtualSoundcoreDevice, target),
+                ModelDriver::A3968 => SessionRunner::start(VirtualA3968, target),
             },
         },
     };
@@ -235,7 +238,7 @@ fn snapshot_json(device: DeviceState) -> Value {
                 battery,
             )
         }
-        ModelDriver::A3954 => {
+        ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3954 | ModelDriver::A3968 => {
             let battery = json!({
                 "leftPercent": device.battery.left,
                 "rightPercent": device.battery.right,
@@ -295,7 +298,41 @@ fn snapshot_json(device: DeviceState) -> Value {
     if let Some(enabled) = device.dual_connections {
         snapshot["dualConnections"] = json!(enabled);
     }
+    if let Some(tws) = device.tws_status {
+        snapshot["twsStatus"] = json!({
+            "connected": tws.connected,
+            "host": if tws.host_is_left { "Left" } else { "Right" },
+        });
+    }
+    if let Some(cycle) = device.ambient_sound_mode_cycle {
+        snapshot["ambientCycle"] = ambient_cycle_json(cycle);
+    }
     snapshot
+}
+
+fn ambient_cycle_json(cycle: AmbientSoundModeCycleState) -> Value {
+    match cycle {
+        AmbientSoundModeCycleState::Shared(cycle) => {
+            json!({"shared": sound_mode_cycle_json(cycle)})
+        }
+        AmbientSoundModeCycleState::Tws {
+            enabled,
+            disconnected,
+        } => json!({
+            "tws": {
+                "enabled": sound_mode_cycle_json(enabled),
+                "disconnected": sound_mode_cycle_json(disconnected),
+            },
+        }),
+    }
+}
+
+fn sound_mode_cycle_json(cycle: AmbientSoundModeCycle) -> Value {
+    json!({
+        "noiseCanceling": cycle.noise_canceling,
+        "transparency": cycle.transparency,
+        "normal": cycle.normal,
+    })
 }
 
 fn dual_firmware_json(device: DeviceState) -> Value {

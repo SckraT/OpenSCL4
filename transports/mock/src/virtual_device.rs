@@ -17,7 +17,9 @@ use openscl4_models::{
     A3062_SOUND_MODE_FIELDS, A3116_AUTO_POWER_OFF_COMMAND, A3116_AUTO_POWER_OFF_FIELD,
     A3116_EQUALIZER_BANDS, A3116_EQUALIZER_BANDS_COMMAND, A3116_EQUALIZER_PRESET,
     A3116_EQUALIZER_PRESET_COMMAND, A3116_POWER_OFF_COMMAND, A3116_VOICE_PROMPT_COMMAND,
-    A3116_VOICE_PROMPT_READ_COMMAND, A3116_VOLUME_COMMAND, A3116_VOLUME_FIELD, A3949_GAMING_MODE,
+    A3116_VOICE_PROMPT_READ_COMMAND, A3116_VOLUME_COMMAND, A3116_VOLUME_FIELD,
+    A3936_AUTO_POWER_OFF, A3936_GAMING_MODE, A3936_SOUND_MODE_FIELDS, A3949_GAMING_MODE,
+    A3952_AUTO_POWER_OFF, A3952_SOUND_MODE_FIELDS, A3968_AUTO_POWER_OFF, A3968_SOUND_MODE_FIELDS,
     AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_COMMAND, BATTERY_PROMPT_COMMAND,
     BUTTON_CONFIGURATION_COMMAND, DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND,
     EQUALIZER_COMMAND, EQUALIZER_PRESET, EQUALIZER_WITH_DRC_COMMAND, GAMING_MODE_COMMAND,
@@ -39,6 +41,9 @@ const A3033_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3033-pilot-
 const A3035_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3035-state-reference.bin");
 const A3040_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3040-state-reference.bin");
 const A3949_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3949-pilot-state.bin");
+const A3936_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3936-pilot-state.bin");
+const A3952_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3952-pilot-state.bin");
+const A3968_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3968-pilot-state.bin");
 /// The two fixed A3005 peer-list pages from `core/data`.
 const A3005_PEER_PAGES: [&[u8]; 2] = [
     include_bytes!("../../../core/data/a3005-peers-page-1.bin"),
@@ -228,6 +233,15 @@ impl TransportProvider for A3116OldFirmware {
 
 /// A virtual P20i with a gaming-mode flag backed by measured responses.
 pub struct VirtualA3949;
+
+/// A virtual Space A40 that answers state reads from its recorded layout.
+pub struct VirtualA3936;
+
+/// A virtual Liberty 3 Pro that answers state reads from its recorded layout.
+pub struct VirtualA3952;
+
+/// A virtual Sport X20 that answers state reads from its recorded layout.
+pub struct VirtualA3968;
 
 /// A virtual Q20i that answers state reads from the captured reference.
 pub struct VirtualA3004;
@@ -477,6 +491,51 @@ impl TransportProvider for VirtualA3949 {
     }
 }
 
+/// A virtual dual-battery device that answers state reads from its fixture and
+/// applies the sound-mode, auto power off and gaming-mode writes the session can
+/// confirm.
+fn dual_link(model: ModelDriver) -> Box<dyn TransportLink> {
+    open_link(Some(Responder::with_state(
+        model,
+        ResponderOptions {
+            acknowledge_writes: true,
+            apply_equalizer: false,
+        },
+        initial_state(model),
+    )))
+    .0
+}
+
+#[async_trait]
+impl TransportProvider for VirtualA3936 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(dual_link(ModelDriver::A3936))
+    }
+}
+
+#[async_trait]
+impl TransportProvider for VirtualA3952 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(dual_link(ModelDriver::A3952))
+    }
+}
+
+#[async_trait]
+impl TransportProvider for VirtualA3968 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(dual_link(ModelDriver::A3968))
+    }
+}
+
 /// A virtual device whose state is shared by successive connections.
 pub struct SharedVirtualSoundcoreDevice {
     state: Arc<Mutex<Vec<u8>>>,
@@ -710,7 +769,7 @@ impl DeviceResponder {
                 && let Ok(ack) = encode_frame(Direction::Inbound, EQUALIZER_WITH_DRC_COMMAND, &[])
             {
                 replies.extend_from_slice(&ack);
-            } else if self.model == ModelDriver::A3949
+            } else if matches!(self.model, ModelDriver::A3936 | ModelDriver::A3949)
                 && frame.command == GAMING_MODE_COMMAND
                 && self.apply_gaming_mode(&frame.body)
                 && self.options.acknowledge_writes
@@ -724,6 +783,9 @@ impl DeviceResponder {
                     | ModelDriver::A3029
                     | ModelDriver::A3035
                     | ModelDriver::A3040
+                    | ModelDriver::A3936
+                    | ModelDriver::A3952
+                    | ModelDriver::A3968
             ) && frame.command == AUTO_POWER_OFF_COMMAND
                 && self.auto_power_off_applied(&frame.body)
                 && self.options.acknowledge_writes
@@ -880,10 +942,20 @@ impl DeviceResponder {
         let [enabled @ 0..=1] = body else {
             return false;
         };
-        let captured = fixture_body(self.model, A3949_GAMING_REPLIES[usize::from(*enabled)]);
         let mut state = self.state.lock().expect("virtual state lock");
-        state[A3949_GAMING_MODE] = captured[A3949_GAMING_MODE];
-        true
+        match self.model {
+            ModelDriver::A3949 => {
+                let captured =
+                    fixture_body(self.model, A3949_GAMING_REPLIES[usize::from(*enabled)]);
+                state[A3949_GAMING_MODE] = captured[A3949_GAMING_MODE];
+                true
+            }
+            ModelDriver::A3936 => {
+                state[A3936_GAMING_MODE] = *enabled;
+                true
+            }
+            _ => false,
+        }
     }
 
     fn apply_sound_mode(&self, body: &[u8]) -> bool {
@@ -955,6 +1027,18 @@ impl DeviceResponder {
                     return false;
                 }
                 state[SOUND_MODES].copy_from_slice(body);
+                true
+            }
+            model @ (ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968) => {
+                let [_mode @ 0..=2, _, _, _, _, _] = body else {
+                    return false;
+                };
+                let range = match model {
+                    ModelDriver::A3936 => A3936_SOUND_MODE_FIELDS,
+                    ModelDriver::A3952 => A3952_SOUND_MODE_FIELDS,
+                    _ => A3968_SOUND_MODE_FIELDS,
+                };
+                state[range].copy_from_slice(body);
                 true
             }
             ModelDriver::A3005
@@ -1046,24 +1130,41 @@ impl DeviceResponder {
                 state[band_offsets].copy_from_slice(bands);
                 true
             }
-            ModelDriver::A3949 | ModelDriver::A3954 | ModelDriver::A3116 => false,
+            ModelDriver::A3936
+            | ModelDriver::A3949
+            | ModelDriver::A3952
+            | ModelDriver::A3954
+            | ModelDriver::A3968
+            | ModelDriver::A3116 => false,
         }
     }
 
-    /// Applies an auto power off write only when the state carries the field.
+    /// Applies an auto power off write only when the state carries the pair.
     fn auto_power_off_applied(&self, body: &[u8]) -> bool {
         let [_enabled @ 0..=1, _duration] = body else {
             return false;
         };
-        let offset = match self.model {
-            ModelDriver::A3028 | ModelDriver::A3029 => A3028_AUTO_POWER_OFF.start,
-            ModelDriver::A3035 => A3035_AUTO_POWER_OFF.start,
-            ModelDriver::A3040 => A3040_AUTO_POWER_OFF.start,
-            ModelDriver::A3005 => A3005_AUTO_POWER_OFF.start,
-            _ => return false,
+        let range = match self.model {
+            ModelDriver::A3028 | ModelDriver::A3029 => A3028_AUTO_POWER_OFF,
+            ModelDriver::A3035 => A3035_AUTO_POWER_OFF,
+            ModelDriver::A3040 => A3040_AUTO_POWER_OFF,
+            ModelDriver::A3005 => A3005_AUTO_POWER_OFF,
+            ModelDriver::A3936 => A3936_AUTO_POWER_OFF,
+            ModelDriver::A3952 => A3952_AUTO_POWER_OFF,
+            ModelDriver::A3968 => A3968_AUTO_POWER_OFF,
+            ModelDriver::A3062
+            | ModelDriver::A3949
+            | ModelDriver::A3954
+            | ModelDriver::A3116
+            | ModelDriver::A3004
+            | ModelDriver::A3033
+            | ModelDriver::A3909
+            | ModelDriver::A3926
+            | ModelDriver::A3930
+            | ModelDriver::A3951 => return false,
         };
         let mut state = self.state.lock().expect("virtual state lock");
-        state[offset..offset + 2].copy_from_slice(body);
+        state[range].copy_from_slice(body);
         true
     }
 
@@ -1373,7 +1474,10 @@ fn identity_reply(model: ModelDriver) -> Option<&'static [u8]> {
         | ModelDriver::A3040
         | ModelDriver::A3062
         | ModelDriver::A3116
-        | ModelDriver::A3949 => None,
+        | ModelDriver::A3936
+        | ModelDriver::A3949
+        | ModelDriver::A3952
+        | ModelDriver::A3968 => None,
     }
 }
 
@@ -1391,9 +1495,12 @@ fn initial_state(model: ModelDriver) -> Arc<Mutex<Vec<u8>>> {
         ModelDriver::A3909 => fixture_body(model, A3909_STATE_REPLY),
         ModelDriver::A3926 => fixture_body(model, A3926_STATE_REPLY),
         ModelDriver::A3930 => fixture_body(model, A3930_STATE_REPLY),
+        ModelDriver::A3936 => fixture_body(model, A3936_STATE_REPLY),
         ModelDriver::A3949 => fixture_body(model, A3949_STATE_REPLY),
         ModelDriver::A3951 => fixture_body(model, A3951_STATE_REPLY),
+        ModelDriver::A3952 => fixture_body(model, A3952_STATE_REPLY),
         ModelDriver::A3954 => fixture_body(model, A3954_STATE_REPLY),
+        ModelDriver::A3968 => fixture_body(model, A3968_STATE_REPLY),
     };
     Arc::new(Mutex::new(bytes))
 }

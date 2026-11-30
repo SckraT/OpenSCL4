@@ -51,6 +51,9 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,
+        tws_status: None,
+        dual_buttons: None,
+        ambient_sound_mode_cycle: None,
         settings: SettingsSnapshot::default(),
     })
 }

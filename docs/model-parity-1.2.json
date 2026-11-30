@@ -4188,7 +4188,113 @@
                     "resetButtonsToDefault"
                 ]
             },
-            "stateParserSource": "lib/src/devices/soundcore/a3936/packets/state_update_packet.rs::A3936StateUpdatePacket"
+            "stateParserSource": "lib/src/devices/soundcore/a3936/packets/state_update_packet.rs::A3936StateUpdatePacket",
+            "coreCoverage": [
+                {
+                    "operation": "identify",
+                    "core": "legacyFixture",
+                    "firmware": "04.19",
+                    "outbound": "core/data/a3936-pilot-state.bin",
+                    "inbound": "core/data/a3936-pilot-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/models/tests/dual_battery_family.rs::identifies_every_registered_dual_battery_code_from_its_state"
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "firmware": "04.19",
+                    "outbound": "core/data/a3936-pilot-state.bin",
+                    "inbound": "core/data/a3936-pilot-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::reads_the_recorded_state_of_each_dual_battery_model"
+                },
+                {
+                    "operation": "writeAmbientSoundMode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::confirms_an_ambient_mode_change_from_an_independent_state_reply"
+                },
+                {
+                    "operation": "writeAutoPowerOff",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::confirms_the_auto_power_off_pair_from_a_state_reply"
+                },
+                {
+                    "operation": "writeGamingMode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/write.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::confirms_the_space_a40_gaming_mode_flag_from_a_state_reply"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_a_button_action_from_the_legacy_body"
+                },
+                {
+                    "operation": "writeAmbientSoundModeCycle",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_shared_ambient_sound_mode_cycle_from_the_legacy_body"
+                },
+                {
+                    "operation": "writeButtonEnabled",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::enables_a_disabled_button_with_two_confirmed_frames",
+                    "missing": "No `04 83` acknowledgement was captured for these models; the empty ACK form is borrowed from the measured A3062 `06 81` reply."
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
+                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
+                },
+                {
+                    "operation": "ldac",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy LDAC read (`01 7F`) and write are not transferred to the new session."
+                },
+                {
+                    "operation": "touch_tone",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy touch tone flag read and write are not transferred to the new session."
+                },
+                {
+                    "operation": "reset_button_configuration",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy reset buttons action is not transferred to the new session."
+                },
+                {
+                    "operation": "dual_connections",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy dual connections read (`0B 01`) and write are not transferred to the new session."
+                }
+            ]
         },
         {
             "code": "A3939",
@@ -4766,7 +4872,105 @@
                     "resetButtonsToDefault"
                 ]
             },
-            "stateParserSource": "lib/src/devices/soundcore/a3952/packets/inbound/state_update.rs::A3952StateUpdatePacket"
+            "stateParserSource": "lib/src/devices/soundcore/a3952/packets/inbound/state_update.rs::A3952StateUpdatePacket",
+            "coreCoverage": [
+                {
+                    "operation": "identify",
+                    "core": "legacyFixture",
+                    "firmware": "04.96",
+                    "outbound": "core/data/a3952-pilot-state.bin",
+                    "inbound": "core/data/a3952-pilot-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/models/tests/dual_battery_family.rs::identifies_every_registered_dual_battery_code_from_its_state"
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "firmware": "04.96",
+                    "outbound": "core/data/a3952-pilot-state.bin",
+                    "inbound": "core/data/a3952-pilot-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::reads_the_recorded_state_of_each_dual_battery_model"
+                },
+                {
+                    "operation": "writeAmbientSoundMode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::confirms_an_ambient_mode_change_from_an_independent_state_reply"
+                },
+                {
+                    "operation": "writeAutoPowerOff",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::confirms_the_auto_power_off_pair_from_a_state_reply"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_a_button_action_from_the_legacy_body"
+                },
+                {
+                    "operation": "writeAmbientSoundModeCycle",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_shared_ambient_sound_mode_cycle_from_the_legacy_body"
+                },
+                {
+                    "operation": "writeButtonEnabled",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::enables_a_disabled_liberty_3_pro_button_with_two_confirmed_frames",
+                    "missing": "No `04 83` acknowledgement was captured for these models; the empty ACK form is borrowed from the measured A3062 `06 81` reply."
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
+                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
+                },
+                {
+                    "operation": "ldac",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy LDAC read (`01 7F`) and write are not transferred to the new session."
+                },
+                {
+                    "operation": "touch_tone",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy touch tone flag read and write are not transferred to the new session."
+                },
+                {
+                    "operation": "wearing_detection",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy wearing detection flag read and write are not transferred to the new session."
+                },
+                {
+                    "operation": "reset_button_configuration",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy reset buttons action is not transferred to the new session."
+                }
+            ]
         },
         {
             "code": "A3953",
@@ -5305,7 +5509,82 @@
                 ],
                 "actions": []
             },
-            "stateParserSource": "lib/src/devices/soundcore/a3968/packets/inbound/state_update.rs::A3968StateUpdatePacket"
+            "stateParserSource": "lib/src/devices/soundcore/a3968/packets/inbound/state_update.rs::A3968StateUpdatePacket",
+            "coreCoverage": [
+                {
+                    "operation": "identify",
+                    "core": "legacyFixture",
+                    "firmware": "01.65",
+                    "outbound": "core/data/a3968-pilot-state.bin",
+                    "inbound": "core/data/a3968-pilot-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/models/tests/dual_battery_family.rs::identifies_every_registered_dual_battery_code_from_its_state"
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "firmware": "01.65",
+                    "outbound": "core/data/a3968-pilot-state.bin",
+                    "inbound": "core/data/a3968-pilot-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::reads_the_recorded_state_of_each_dual_battery_model"
+                },
+                {
+                    "operation": "writeAmbientSoundMode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::confirms_an_ambient_mode_change_from_an_independent_state_reply"
+                },
+                {
+                    "operation": "writeAutoPowerOff",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::confirms_the_auto_power_off_pair_from_a_state_reply"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::disables_a_button_on_the_action_only_model"
+                },
+                {
+                    "operation": "writeAmbientSoundModeCycle",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_tws_cycle_and_preserves_the_disconnected_cycle"
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
+                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
+                },
+                {
+                    "operation": "touch_tone",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy touch tone flag read and write are not transferred to the new session."
+                },
+                {
+                    "operation": "dual_connections",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy dual connections read (`0B 01`) and write are not transferred to the new session."
+                }
+            ]
         },
         {
             "code": "D1101",
