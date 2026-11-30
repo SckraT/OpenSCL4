@@ -2868,8 +2868,8 @@ fn parse_flag_body(body: &[u8]) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
-        A3062_LDAC, EQUALIZER_COMMAND, LDAC_COMMAND, SOUND_MODE_COMMAND, SoundMode,
-        SoundModeSetting,
+        A3062_LDAC, BUTTON_RESET_COMMAND, EQUALIZER_COMMAND, LDAC_COMMAND, SOUND_MODE_COMMAND,
+        SoundMode, SoundModeSetting,
     };
     use openscl4_protocol::encode_frame;
 
@@ -3558,6 +3558,97 @@ mod tests {
             ));
         }
         assert_eq!(machine.view().connection, ConnectionState::Ready(state));
+    }
+
+    #[test]
+    fn reset_buttons_needs_the_device_acknowledgement_to_be_accepted() {
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let id = CommandId(1);
+        let reset = SessionCommand::ResetButtons;
+
+        // The acknowledgement deadline expires.
+        let mut machine = ready_a3949();
+        let refresh = machine.input(
+            Duration::ZERO,
+            Input::Command(QueuedCommand {
+                id,
+                command: reset,
+                pinned_peer: None,
+                submitted_at: Duration::ZERO,
+            }),
+        );
+        assert!(
+            matches!(refresh, Effect::Request { command, body, .. } if command == STATE_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        let write = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &state_body(A3949_STATE)),
+        );
+        assert!(
+            matches!(write, Effect::Request { command, body, .. } if command == BUTTON_RESET_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        // A reset without a readable value is decided only by the matching
+        // acknowledgement: a missed one completes as unconfirmed without a
+        // fallback read-back.
+        let unconfirmed = machine.input(REPLY_TIMEOUT, Input::TimerElapsed);
+        assert!(matches!(
+            unconfirmed,
+            Effect::Complete(completed, Err(CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))))
+                if completed == id
+        ));
+
+        // A matching acknowledgement confirms the action and the following
+        // state read publishes the fresh snapshot.
+        let mut machine = ready_a3949();
+        let refresh = machine.input(
+            Duration::ZERO,
+            Input::Command(QueuedCommand {
+                id,
+                command: reset,
+                pinned_peer: None,
+                submitted_at: Duration::ZERO,
+            }),
+        );
+        assert!(
+            matches!(refresh, Effect::Request { command, body, .. } if command == STATE_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        let write = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &state_body(A3949_STATE)),
+        );
+        assert!(
+            matches!(write, Effect::Request { command, body, .. } if command == BUTTON_RESET_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        let read_back = machine.input(Duration::ZERO, inbound(BUTTON_RESET_COMMAND, &[]));
+        assert!(
+            matches!(read_back, Effect::Request { command, body, .. } if command == STATE_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        let accepted = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &state_body(A3949_STATE)),
+        );
+        assert!(matches!(
+            accepted,
+            Effect::Complete(completed, Ok(CommandOutcome::Accepted(state)))
+                if completed == id && state.model == ModelDriver::A3949
+        ));
+    }
+
+    fn ready_a3949() -> SessionMachine {
+        let now = Duration::ZERO;
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let mut machine = SessionMachine::new(ReconnectPolicy::External);
+        machine.input(now, Input::Opened);
+        machine.input(now, sent());
+        machine.input(now, inbound(IDENTITY_COMMAND, &[]));
+        machine.input(now, sent());
+        machine.input(now, inbound(STATE_COMMAND, &state_body(A3949_STATE)));
+        machine
     }
 
     #[test]

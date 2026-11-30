@@ -31,8 +31,11 @@ use openscl4_models::{
     A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET, A3945_EQUALIZER_LEFT_BANDS,
     A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE,
     A3945_WEARING_DETECTION, A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET, A3947_GAMING_MODE,
-    A3947_SOUND_MODE_FIELDS, A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3949_GAMING_MODE,
-    A3952_AUTO_POWER_OFF, A3952_SOUND_MODE_FIELDS, A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET,
+    A3947_SOUND_MODE_FIELDS, A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3949_BUTTON_COMMAND,
+    A3949_BUTTONS, A3949_EQUALIZER_BANDS, A3949_EQUALIZER_COMMAND, A3949_EQUALIZER_PRESET,
+    A3949_EQUALIZER_WRITE_BANDS, A3949_EQUALIZER_WRITE_PRESET, A3949_GAMING_MODE,
+    A3949_RESET_BUTTONS_COMMAND, A3949_TOUCH_TONE, A3949_TOUCH_TONE_COMMAND, A3952_AUTO_POWER_OFF,
+    A3952_SOUND_MODE_FIELDS, A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET,
     A3953_EQUALIZER_RIGHT_BANDS, A3953_PRESS_SENSITIVITY, A3953_SOUND_MODE_FIELDS,
     A3953_SPATIAL_AUDIO, A3954_AUTO_POWER_OFF, A3954_BUTTONS, A3954_BUTTONS_MAIN,
     A3954_BUTTONS_SLIDE, A3954_CASE_FEATURES, A3954_CASE_LANGUAGE, A3954_DUAL_CONNECTIONS,
@@ -858,7 +861,7 @@ impl TransportProvider for VirtualA3949 {
             model,
             ResponderOptions {
                 acknowledge_writes: true,
-                apply_equalizer: false,
+                apply_equalizer: true,
             },
             initial_state(model),
         )))
@@ -1372,6 +1375,36 @@ impl DeviceResponder {
                 && self.equalizer_applied(&frame.body)
                 && let Ok(ack) = encode_frame(Direction::Inbound, EQUALIZER_WITH_DRC_COMMAND, &[])
             {
+                replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::A3949
+                && frame.command == A3949_EQUALIZER_COMMAND
+                && self.options.acknowledge_writes
+                && self.equalizer_applied(&frame.body)
+                && let Ok(ack) = encode_frame(Direction::Inbound, A3949_EQUALIZER_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::A3949
+                && frame.command == A3949_TOUCH_TONE_COMMAND
+                && self.apply_touch_tone(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, A3949_TOUCH_TONE_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::A3949
+                && frame.command == A3949_BUTTON_COMMAND
+                && self.apply_button_action(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, A3949_BUTTON_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::A3949
+                && frame.command == A3949_RESET_BUTTONS_COMMAND
+                && frame.body.is_empty()
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, A3949_RESET_BUTTONS_COMMAND, &[])
+            {
+                // The reset result has no measured post-action state; the
+                // acknowledgement is the documented confirmation.
                 replies.extend_from_slice(&ack);
             } else if self.model.capabilities().gaming_mode_write
                 && frame.command == self.model.gaming_mode_command()
@@ -2398,8 +2431,20 @@ impl DeviceResponder {
                 state[A3957_EQUALIZER_RIGHT_BANDS].copy_from_slice(right);
                 true
             }
+            ModelDriver::A3949 => {
+                // The write is the preset, the ten raw bands, and the DRC bytes.
+                let (Some(preset), Some(bands)) = (
+                    body.get(A3949_EQUALIZER_WRITE_PRESET.clone()),
+                    body.get(A3949_EQUALIZER_WRITE_BANDS.start..A3949_EQUALIZER_WRITE_BANDS.end),
+                ) else {
+                    return false;
+                };
+                state[A3949_EQUALIZER_PRESET.clone()].copy_from_slice(preset);
+                state[A3949_EQUALIZER_BANDS.start..A3949_EQUALIZER_BANDS.start + 10]
+                    .copy_from_slice(bands);
+                true
+            }
             ModelDriver::A3936
-            | ModelDriver::A3949
             | ModelDriver::A3952
             | ModelDriver::A3954
             | ModelDriver::A3968
@@ -2474,24 +2519,28 @@ impl DeviceResponder {
 
     /// Applies one `04 81` action write to the model's twelve-byte button block.
     ///
-    /// The entry order is the legacy registration order: left double, left long,
-    /// right double, right long, left single and right single. Each entry is the
-    /// enabled flag byte followed by the raw action byte.
+    /// The family entry order is the legacy registration order: left double,
+    /// left long, right double, right long, left single and right single. Each
+    /// entry is the enabled flag byte followed by the raw action byte. The
+    /// A3949 measured layout uses its own order: left and right single presses,
+    /// double presses, then long presses.
     fn apply_button_action(&self, body: &[u8]) -> bool {
         let [side @ 0..=1, button_id, action] = body else {
             return false;
         };
-        let order: [(u8, u8); 6] = [(0, 0), (0, 1), (1, 0), (1, 1), (0, 2), (1, 2)];
+        const FAMILY_ORDER: [(u8, u8); 6] = [(0, 0), (0, 1), (1, 0), (1, 1), (0, 2), (1, 2)];
+        const A3949_ORDER: [(u8, u8); 6] = [(0, 2), (1, 2), (0, 0), (1, 0), (0, 1), (1, 1)];
+        let (order, range) = match self.model {
+            ModelDriver::A3931 | ModelDriver::A3935 => (&FAMILY_ORDER, A3931_BUTTON_CONFIGURATION),
+            ModelDriver::A3933 | ModelDriver::A3939 => (&FAMILY_ORDER, A3933_BUTTON_CONFIGURATION),
+            ModelDriver::A3949 => (&A3949_ORDER, A3949_BUTTONS),
+            _ => return false,
+        };
         let Some(index) = order
             .iter()
             .position(|(entry_side, entry_id)| entry_side == side && entry_id == button_id)
         else {
             return false;
-        };
-        let range = match self.model {
-            ModelDriver::A3931 | ModelDriver::A3935 => A3931_BUTTON_CONFIGURATION,
-            ModelDriver::A3933 | ModelDriver::A3939 => A3933_BUTTON_CONFIGURATION,
-            _ => return false,
         };
         let mut state = self.state.lock().expect("virtual state lock");
         let Some(value) = state.get_mut(range.start + 2 * index + 1) else {
@@ -2679,6 +2728,7 @@ impl DeviceResponder {
         };
         let offset = match self.model {
             ModelDriver::A3031 => A3031_TOUCH_TONE,
+            ModelDriver::A3949 => A3949_TOUCH_TONE,
             _ => return false,
         };
         let mut state = self.state.lock().expect("virtual state lock");

@@ -124,13 +124,15 @@ pub enum SessionCommand {
     /// The action id must be one the model's legacy action table offers. The
     /// write replaces the half of the action byte the reported TWS status
     /// selects and keeps the neighbouring half as the device reported it.
+    /// `None` disables the button: the model's legacy registration encodes the
+    /// disabled action in that same half.
     SetButtonAction {
         /// The earbud whose button changes.
         button: Button,
         /// The press gesture of that button.
         gesture: Gesture,
-        /// The action id from the model's legacy table.
-        action: u8,
+        /// The action id from the model's legacy table, or none to disable it.
+        action: Option<u8>,
     },
     /// Reset every button action to the device defaults.
     ///
@@ -346,10 +348,13 @@ impl SessionCommand {
                 action,
             } if !capabilities.button_configuration_write
                 || (model.has_paired_layout()
-                    && !model.paired_button_action_supported(button, gesture, action))
+                    && action.is_none_or(|action| {
+                        !model.paired_button_action_supported(button, gesture, action)
+                    }))
                 || (!model.has_paired_layout()
                     && (!model.button_gesture_supported(gesture)
-                        || !model.button_action_supported(action))) =>
+                        || action
+                            .is_some_and(|action| !model.button_action_supported(action)))) =>
             {
                 Err(ModelError::InvalidButtonWrite)
             }
@@ -694,7 +699,11 @@ impl SessionCommand {
             } => {
                 if state.model.has_paired_layout() {
                     // A paired action outside the model's legacy table cannot be
-                    // expressed by the one-write contract.
+                    // expressed by the one-write contract. A paired layout has
+                    // no disabled sentinel in its action byte.
+                    let Some(action) = action else {
+                        return Err(DispatchError::ButtonsUnavailable);
+                    };
                     state
                         .paired_button_write(button, gesture, action)
                         .map(|_| ())
@@ -944,8 +953,8 @@ pub enum WriteTarget {
         button: Button,
         /// The press gesture of that button.
         gesture: Gesture,
-        /// The requested action id.
-        action: u8,
+        /// The requested action id, or none to disable the button.
+        action: Option<u8>,
     },
     /// One dual-battery button's action change.
     DualButtonAction {
@@ -1234,6 +1243,7 @@ impl WriteTarget {
                 action,
             } => {
                 if state.model.has_paired_layout() {
+                    let action = action.ok_or(ModelError::InvalidButtonWrite)?;
                     let write = state.paired_button_write(button, gesture, action)?;
                     resolved.expected_paired_button = Some(write.expected());
                     request(BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
@@ -1713,15 +1723,15 @@ pub enum CommandError {
     Model(#[from] ModelError),
     /// The read-back did not report the requested action in the changed half.
     #[error(
-        "button action did not match the device read-back (button {button:?} {gesture:?}, requested {requested}, observed {observed:?})"
+        "button action did not match the device read-back (button {button:?} {gesture:?}, requested {requested:?}, observed {observed:?})"
     )]
     ButtonActionMismatch {
         /// The earbud whose button was written.
         button: Button,
         /// The press gesture that was written.
         gesture: Gesture,
-        /// The action id requested by the command.
-        requested: u8,
+        /// The action id requested by the command, or none for a disable request.
+        requested: Option<u8>,
         /// The action id reported for the changed half, if the state reports it.
         observed: Option<u8>,
     },

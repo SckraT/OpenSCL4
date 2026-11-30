@@ -513,7 +513,8 @@ mod tests {
             .decode_confirmed_state(A3931_BODY)
             .expect("confirmed state");
         assert_eq!(state.button_reset(), Ok(()));
-        assert!(!ModelDriver::A3949.capabilities().button_reset);
+        // The A3944 registration has no reset module.
+        assert!(!ModelDriver::A3944.capabilities().button_reset);
         assert!(ModelDriver::A3931.button_action_supported(0));
         assert!(!ModelDriver::A3931.button_action_supported(7));
     }

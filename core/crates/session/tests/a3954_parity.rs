@@ -1436,8 +1436,8 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn rejects_button_writes_on_a_model_without_the_capability() {
-        // The A3949 state carries none of the A3954 button fields.
-        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        // The D1301 sleep state has no button settings at all.
+        let state = include_bytes!("../../../data/d1301-post-sleep-keep.bin");
         let mut decoder = FrameDecoder::default();
         decoder.push(state);
         let body = decoder.next_frame().expect("frame").expect("state").body;
@@ -1445,7 +1445,7 @@ mod tests {
             (request(IDENTITY_COMMAND, &[]), None),
             (request(STATE_COMMAND, &[]), Some(inbound(&body))),
         ]));
-        assert_eq!(ready(&handle).await.model, ModelDriver::A3949);
+        assert_eq!(ready(&handle).await.model, ModelDriver::D1301);
         assert_eq!(
             wait(
                 handle

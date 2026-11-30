@@ -508,7 +508,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 4,
+                    action: Some(4),
                 })
                 .expect("queue the button action"),
         )

@@ -596,7 +596,7 @@ mod tests {
                     .dispatch(SessionCommand::SetButtonAction {
                         button: Button::Left,
                         gesture: Gesture::Double,
-                        action: 4,
+                        action: Some(4),
                     })
                     .expect("queue the button action"),
             )
@@ -650,7 +650,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 4,
+                    action: Some(4),
                 })
                 .expect("the confirmed snapshot admits the write"),
         )
@@ -695,7 +695,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 4,
+                    action: Some(4),
                 })
                 .expect("queue the button action"),
         )
@@ -705,7 +705,7 @@ mod tests {
             Err(CommandError::ButtonActionMismatch {
                 button: Button::Left,
                 gesture: Gesture::Double,
-                requested: 4,
+                requested: Some(4),
                 observed: Some(0),
             })
         );
@@ -730,7 +730,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 4,
+                    action: Some(4),
                 })
                 .err(),
             Some(DispatchError::ButtonsUnavailable),
@@ -758,7 +758,7 @@ mod tests {
                     .dispatch(SessionCommand::SetButtonAction {
                         button: Button::Left,
                         gesture: Gesture::Double,
-                        action: 4,
+                        action: Some(4),
                     })
                     .expect("the confirmed snapshot admits the write"),
             )

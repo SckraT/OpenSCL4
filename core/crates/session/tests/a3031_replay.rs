@@ -286,7 +286,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 2,
+                    action: Some(2),
                 })
                 .expect("queue the typed rejection"),
         )

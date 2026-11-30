@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn pilot_settings_cycle_is_rejected_for_a_model_without_the_settings() {
-        let output = run(&["pilot", "--mock-model", "A3949", "--cycle-settings"]);
+        let output = run(&["pilot", "--mock-model", "A3004", "--cycle-settings"]);
         assert!(!output.status.success());
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(

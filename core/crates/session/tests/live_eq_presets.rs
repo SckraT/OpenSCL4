@@ -18,7 +18,9 @@ mod tests {
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
         TransportProvider,
     };
-    use openscl4_transport_mock::{VirtualA3062, VirtualA3949, VirtualSoundcoreDevice};
+    use openscl4_transport_mock::{
+        VirtualA3062, VirtualA3949, VirtualD1301, VirtualSoundcoreDevice,
+    };
     use tokio::time::Instant;
 
     #[tokio::test(start_paused = true)]
@@ -276,16 +278,30 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn live_eq_reports_unsupported_models_on_submission() {
-        // The A3954 now writes the shared curve; the A3949 registration still
-        // has no measurable equalizer write and reports the typed refusal.
-        for handle in [start(VirtualA3949)] {
-            handle.confirmed_view().await.expect("initial state");
-            assert_eq!(
-                handle.set_eq_live(curve(0xfefe, 60)),
-                Err(DispatchError::UnsupportedEqualizer)
-            );
-            handle.close().await.expect("release the link");
-        }
+        // The A3949 registration now writes the measured equalizer with DRC; a
+        // model without the equalizer write reports the typed refusal.
+        let handle = start(VirtualD1301);
+        handle.confirmed_view().await.expect("initial state");
+        assert_eq!(
+            handle.set_eq_live(curve(0xfefe, 60)),
+            Err(DispatchError::UnsupportedEqualizer)
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    /// The legacy A3949 registration has no custom preset (`custom_preset_id:
+    /// None`), so a live curve carrying the custom-profile marker is rejected at
+    /// submission and the confirmed state keeps the measured preset curve.
+    #[tokio::test(start_paused = true)]
+    async fn a_connected_a3949_rejects_a_custom_live_curve() {
+        let handle = start(VirtualA3949);
+        let initial = handle.confirmed_view().await.expect("initial state");
+        assert_eq!(
+            handle.set_eq_live(curve(0xfefe, 60)),
+            Err(DispatchError::InvalidEqualizer)
+        );
+        assert_eq!(handle.subscribe().borrow().connection, initial.connection);
+        handle.close().await.expect("release the link");
     }
 
     #[tokio::test(start_paused = true)]

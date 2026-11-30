@@ -1,9 +1,10 @@
 use openscl4_session::{
     A3954_BUTTONS, AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff,
     AutoPowerOffSetting, Button, CaseFeatures, CaseLanguage, CommandOutcome, ConnectionState,
-    DISABLED_ACTION, DeviceState, FamilyButton, Gesture, ModelDriver, PostSleepAudio,
-    SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode, SoundModeSetting,
-    SpatialAudioMusicMode, SpatialAudioWrite, UnidentifiedReason, UnidentifiedState,
+    DISABLED_ACTION, DeviceState, EqualizerSetting, FamilyButton, Gesture, ModelDriver,
+    PostSleepAudio, QuickPresetValues, SessionCommand, SessionError, SessionHandle, SessionRunner,
+    SoundMode, SoundModeSetting, SpatialAudioMusicMode, SpatialAudioWrite, UnidentifiedReason,
+    UnidentifiedState,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
@@ -180,6 +181,9 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
         }
         return Ok(Value::Object(cycle));
     }
+    if state.model == ModelDriver::A3949 {
+        return a3949_settings_cycle(handle, state).await;
+    }
     if !state.model.capabilities().touch_tone_write
         && !state.model.capabilities().button_configuration_write
         && !state.model.capabilities().button_reset
@@ -220,7 +224,7 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
             SessionCommand::SetButtonAction {
                 button,
                 gesture,
-                action: target,
+                action: Some(target),
             },
         )
         .await?;
@@ -229,7 +233,7 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
             SessionCommand::SetButtonAction {
                 button,
                 gesture,
-                action: original,
+                action: Some(original),
             },
         )
         .await?;
@@ -259,6 +263,171 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     }
 
     Ok(Value::Object(cycle))
+}
+
+/// The measured SoundcoreSignature preset the A3949 pilot capture reports.
+const SIGNATURE_PRESET: EqualizerSetting = EqualizerSetting {
+    preset_id: 0,
+    volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, -120],
+};
+
+/// The legacy Piano preset body from `r50i_set_eq_matches_soundcore_app`.
+const PIANO_PRESET: EqualizerSetting = EqualizerSetting {
+    preset_id: 0x000e,
+    volume_adjustments: [0, 30, 30, 20, 40, 50, 30, 40, 0, -120],
+};
+
+/// Switches and restores every A3949 setting the session can confirm.
+///
+/// The measured capture reports the Signature preset, the left single press
+/// disabled and the touch tone off; each value is changed and restored. The
+/// reset-buttons action has no readable post-action state, so it is accepted
+/// only through the device acknowledgement.
+async fn a3949_settings_cycle(handle: &SessionHandle, state: DeviceState) -> anyhow::Result<Value> {
+    let mut cycle = serde_json::Map::new();
+
+    if state.equalizer_write_available() {
+        let original = state
+            .equalizer
+            .ok_or_else(|| anyhow::anyhow!("device reports no equalizer curve"))?;
+        let target = if original == PIANO_PRESET {
+            SIGNATURE_PRESET
+        } else {
+            PIANO_PRESET
+        };
+        let changed = apply(
+            handle,
+            SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                equalizer: Some(target),
+                ..QuickPresetValues::default()
+            }),
+        )
+        .await?;
+        let restored = apply(
+            handle,
+            SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                equalizer: Some(original),
+                ..QuickPresetValues::default()
+            }),
+        )
+        .await?;
+        cycle.insert(
+            "equalizer".into(),
+            json!({
+                "changed": a3949_equalizer_json(changed, target),
+                "restored": a3949_equalizer_json(restored, original),
+            }),
+        );
+    }
+
+    if let Some(original) = state.touch_tone {
+        let changed = apply_mode(handle, SessionCommand::SetTouchTone(!original)).await?;
+        let restored = apply_mode(handle, SessionCommand::SetTouchTone(original)).await?;
+        cycle.insert(
+            "touchTone".into(),
+            json!({
+                "changed": bool_json("touchTone", changed.touch_tone, !original),
+                "restored": bool_json("touchTone", restored.touch_tone, original),
+            }),
+        );
+    }
+
+    if state.model.capabilities().button_configuration_write
+        && let Some(buttons) = state.buttons
+    {
+        let button = Button::Left;
+        let gesture = Gesture::Single;
+        let tws_connected = state
+            .tws_connected
+            .ok_or_else(|| anyhow::anyhow!("the device reports no known TWS state"))?;
+        let original = buttons
+            .status(button, gesture)
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "the device reports no {} {} action",
+                    button.code(),
+                    gesture.code()
+                )
+            })?
+            .action(tws_connected);
+        let original = (original != DISABLED_ACTION).then_some(original);
+        let target = if original == Some(2) { None } else { Some(2) };
+        let changed = apply_mode(
+            handle,
+            SessionCommand::SetButtonAction {
+                button,
+                gesture,
+                action: target,
+            },
+        )
+        .await?;
+        let restored = apply_mode(
+            handle,
+            SessionCommand::SetButtonAction {
+                button,
+                gesture,
+                action: original,
+            },
+        )
+        .await?;
+        cycle.insert(
+            "buttonAction".into(),
+            json!({
+                "changed": a3949_button_json(changed, button, gesture, target),
+                "restored": a3949_button_json(restored, button, gesture, original),
+            }),
+        );
+    }
+
+    if state.model.capabilities().button_reset {
+        match handle
+            .dispatch(SessionCommand::ResetButtons)?
+            .wait()
+            .await?
+        {
+            CommandOutcome::Accepted(_) => {
+                cycle.insert("resetButtons".into(), json!({"result": "Accepted"}));
+            }
+            CommandOutcome::Applied(_) => {
+                anyhow::bail!("the reset action must not be confirmed by a state read-back");
+            }
+            other => anyhow::bail!("the reset action returned an unexpected outcome: {other:?}"),
+        }
+    }
+
+    Ok(Value::Object(cycle))
+}
+
+/// The applied result of one A3949 equalizer write, read from its fresh snapshot.
+fn a3949_equalizer_json(state: DeviceState, requested: EqualizerSetting) -> Value {
+    json!({
+        "result": if state.equalizer == Some(requested) { "Applied" } else { "Unconfirmed" },
+        "presetId": state.equalizer.map(|equalizer| equalizer.preset_id),
+        "bands": state.equalizer.map(|equalizer| equalizer.volume_adjustments.to_vec()),
+    })
+}
+
+/// The applied result of one A3949 button write, read from its fresh snapshot.
+///
+/// The measured disabled action is reported as no action, matching the
+/// requested `None` of a disable write.
+fn a3949_button_json(
+    state: DeviceState,
+    button: Button,
+    gesture: Gesture,
+    requested: Option<u8>,
+) -> Value {
+    let observed = state
+        .buttons
+        .zip(state.tws_connected)
+        .and_then(|(buttons, tws_connected)| buttons.action(button, gesture, tws_connected))
+        .and_then(|action| (action != DISABLED_ACTION).then_some(action));
+    json!({
+        "result": if observed == requested { "Applied" } else { "Unconfirmed" },
+        "button": button.code(),
+        "gesture": gesture.code(),
+        "action": observed,
+    })
 }
 
 /// The A3954 settings cycle: each supported setting written to a different

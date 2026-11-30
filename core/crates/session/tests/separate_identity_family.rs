@@ -1096,7 +1096,7 @@ mod tests {
                     .dispatch(SessionCommand::SetButtonAction {
                         button: case.button,
                         gesture: case.gesture,
-                        action: case.action,
+                        action: Some(case.action),
                     })
                     .expect("queue the button action"),
             )
@@ -1148,7 +1148,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 1,
+                    action: Some(1),
                 })
                 .expect("queue the button action"),
         )
@@ -1158,7 +1158,7 @@ mod tests {
             Err(CommandError::ButtonActionMismatch {
                 button: Button::Left,
                 gesture: Gesture::Double,
-                requested: 1,
+                requested: Some(1),
                 observed: Some(5),
             }),
             "the other TWS half already carries the requested action"
@@ -1189,7 +1189,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 1,
+                    action: Some(1),
                 })
                 .expect("queue the button action"),
         )
@@ -1349,7 +1349,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 7,
+                    action: Some(7),
                 })
                 .expect("queue the rejected action"),
         )
@@ -1383,7 +1383,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Single,
-                    action: 2,
+                    action: Some(2),
                 })
                 .expect("queue the rejected gesture"),
         )
@@ -1417,7 +1417,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 4,
+                    action: Some(4),
                 })
                 .expect("queue the rejected action"),
         )
@@ -1443,7 +1443,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 2,
+                    action: Some(2),
                 })
                 .err(),
             Some(DispatchError::ButtonsUnavailable)
@@ -1462,7 +1462,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 2,
+                    action: Some(2),
                 })
                 .err(),
             Some(DispatchError::ButtonsUnavailable)
@@ -1488,7 +1488,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 2,
+                    action: Some(2),
                 })
                 .expect("the one-byte entry needs no TWS status"),
         )

@@ -120,7 +120,14 @@ pub use a3947::{
     A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND, A3947_SOUND_MODE_FIELDS,
 };
 pub use a3948::{A3948_BUTTONS, A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3948_TOUCH_TONE};
-pub use a3949::A3949_GAMING_MODE;
+pub use a3949::{
+    A3949_EQUALIZER_BANDS, A3949_EQUALIZER_PRESET, A3949_EQUALIZER_WRITE_BANDS,
+    A3949_EQUALIZER_WRITE_DRC, A3949_EQUALIZER_WRITE_PRESET, A3949_GAMING_MODE, A3949_TOUCH_TONE,
+    BUTTON_COMMAND as A3949_BUTTON_COMMAND, BUTTONS as A3949_BUTTONS,
+    DISABLED_ACTION as A3949_DISABLED_ACTION, EQUALIZER_COMMAND as A3949_EQUALIZER_COMMAND,
+    PRESETS as A3949_PRESETS, RESET_BUTTONS_COMMAND as A3949_RESET_BUTTONS_COMMAND,
+    TOUCH_TONE_COMMAND as A3949_TOUCH_TONE_COMMAND,
+};
 pub use a3952::{
     A3952_AMBIENT_SOUND_MODE_CYCLE, A3952_AUTO_POWER_OFF, A3952_BUTTONS, A3952_CASE_BATTERY,
     A3952_SOUND_MODE_FIELDS,
@@ -542,6 +549,7 @@ impl ModelDriver {
                     | Self::A3944
                     | Self::A3945
                     | Self::A3948
+                    | Self::A3949
                     | Self::A3951
                     | Self::A3952
                     | Self::A3953
@@ -622,6 +630,7 @@ impl ModelDriver {
                     | Self::A3944
                     | Self::A3947
                     | Self::A3948
+                    | Self::A3949
                     | Self::A3955
                     | Self::A3951
                     | Self::A3952
@@ -647,6 +656,7 @@ impl ModelDriver {
                     | Self::A3945
                     | Self::A3947
                     | Self::A3948
+                    | Self::A3949
                     | Self::A3955
                     | Self::A3951
                     | Self::A3954
@@ -687,6 +697,7 @@ impl ModelDriver {
                     | Self::A3944
                     | Self::A3945
                     | Self::A3948
+                    | Self::A3949
                     | Self::A3959
             ),
             dual_connections_write: matches!(
@@ -989,6 +1000,7 @@ impl ModelDriver {
             Self::A3933 | Self::A3939 => a3933::EQUALIZER_COMMAND,
             Self::A3330 | Self::A3388 | Self::A3876 => [0x02, 0x83],
             Self::D1101 => [0x02, 0x81],
+            Self::A3949 => a3949::EQUALIZER_COMMAND,
             Self::A3035
             | Self::A3040
             | Self::A3062
@@ -998,7 +1010,6 @@ impl ModelDriver {
             | Self::A3951
             | Self::A3952
             | Self::A3968
-            | Self::A3949
             | Self::A3947
             | Self::A3955
             | Self::A3953
@@ -1184,7 +1195,6 @@ impl ModelDriver {
                 | Self::A3944
                 | Self::A3945
                 | Self::A3948
-                | Self::A3949
                 | Self::A3951
                 | Self::A3952
                 | Self::A3953
@@ -1195,8 +1205,11 @@ impl ModelDriver {
                 | Self::A3955
                 | Self::A3968
                 | Self::D1101 => true,
-                // The A3909 preset check returns above.
+                // The A3909 preset check returns above. The A3949 has no custom
+                // preset in its legacy registration, so only the preset-table
+                // curves are writable.
                 Self::A3909 => true,
+                Self::A3949 => a3949::is_legacy_preset(setting),
                 Self::D1301 => false,
             }
     }
@@ -1220,7 +1233,6 @@ impl ModelDriver {
         }
         match self {
             Self::A3116 => a3116::equalizer_write_requests(setting, state),
-            Self::A3949 => Err(ModelError::InvalidEqualizerWrite),
             _ => Ok(vec![self.equalizer_write(setting, state)?.into_parts()]),
         }
     }
@@ -1278,6 +1290,7 @@ impl ModelDriver {
                 | Self::A3945
                 | Self::A3947
                 | Self::A3948
+                | Self::A3949
                 | Self::A3031
                 | Self::A3951
                 | Self::A3953
@@ -1350,6 +1363,11 @@ impl ModelDriver {
                 right: None,
             },
             Self::A3027 | Self::A3030 => StereoEqualizer {
+                left: Some(setting),
+                right: None,
+            },
+            // The A3949 reports one measured curve that the driver writes once.
+            Self::A3949 => StereoEqualizer {
                 left: Some(setting),
                 right: None,
             },
@@ -1441,6 +1459,9 @@ impl ModelDriver {
                 Some(&COMMON_BUTTON_ACTIONS[..])
             }
             Self::A3930 => Some(&COMMON_BUTTON_ACTIONS_WITHOUT_SOUND_MODES[..]),
+            // The A3949 legacy registration offers `COMMON_ACTIONS_WITHOUT_SOUND_MODES`
+            // for every one of its six gestures.
+            Self::A3949 => Some(&a3949::ACTION_IDS[..]),
             Self::A3004
             | Self::A3005
             | Self::A3027
@@ -1460,7 +1481,6 @@ impl ModelDriver {
             | Self::A3944
             | Self::A3945
             | Self::A3948
-            | Self::A3949
             | Self::A3952
             | Self::A3953
             | Self::A3954
@@ -1507,6 +1527,8 @@ impl ModelDriver {
             Self::A3909 => matches!(gesture, Gesture::Double | Gesture::Long),
             Self::A3926 | Self::A3930 | Self::A3951 => true,
             Self::A3931 | Self::A3933 | Self::A3935 | Self::A3939 => true,
+            // The A3949 registration configures single, double and long presses.
+            Self::A3949 => matches!(gesture, Gesture::Single | Gesture::Double | Gesture::Long),
             Self::A3004
             | Self::A3005
             | Self::A3027
@@ -1526,7 +1548,6 @@ impl ModelDriver {
             | Self::A3944
             | Self::A3945
             | Self::A3948
-            | Self::A3949
             | Self::A3952
             | Self::A3953
             | Self::A3954
@@ -1544,18 +1565,20 @@ impl ModelDriver {
     ///
     /// The six-entry registrations parse the double and long presses with
     /// `ActionKind::TwsLowBits`; their single presses and every A3909 entry
-    /// carry one action id.
+    /// carry one action id. The A3949 state packs both halves for every one of
+    /// its six gestures.
     pub const fn button_packs_action_halves(self, gesture: Gesture) -> bool {
-        matches!(
-            self,
-            Self::A3926
-                | Self::A3930
-                | Self::A3931
-                | Self::A3933
-                | Self::A3935
-                | Self::A3939
-                | Self::A3951
-        ) && matches!(gesture, Gesture::Double | Gesture::Long)
+        matches!(self, Self::A3949)
+            || (matches!(
+                self,
+                Self::A3926
+                    | Self::A3930
+                    | Self::A3931
+                    | Self::A3933
+                    | Self::A3935
+                    | Self::A3939
+                    | Self::A3951
+            ) && matches!(gesture, Gesture::Double | Gesture::Long))
     }
 
     /// Whether the model's button entries carry an enabled flag byte.
@@ -2066,7 +2089,11 @@ impl ModelDriver {
                 EQUALIZER_COMMAND,
                 a3955::equalizer_write_body(setting, state)?,
             )),
-            Self::A3116 | Self::A3949 | Self::D1301 => Err(ModelError::InvalidEqualizerWrite),
+            Self::A3949 => Ok(EqualizerWrite::new(
+                a3949::EQUALIZER_COMMAND,
+                a3949::equalizer_write_body(setting, state)?,
+            )),
+            Self::A3116 | Self::D1301 => Err(ModelError::InvalidEqualizerWrite),
             Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => Ok(EqualizerWrite::new(
                 self.equalizer_command(),
                 dual_with_peers::equalizer_write_body(self, setting)?,
@@ -2979,6 +3006,12 @@ impl DeviceState {
         if self.model.has_paired_layout() && self.tws_connected == Some(false) {
             return false;
         }
+        // The A3949 state parser reads the ten-band block through the legacy
+        // `take_optional`: a first band byte of `FF` means the block is absent,
+        // so there is no curve the write could rewrite.
+        if self.model == ModelDriver::A3949 && self.equalizer.is_none() {
+            return false;
+        }
         if self.model.equalizer_reports_both_channels()
             && !matches!(
                 self.model,
@@ -3398,15 +3431,21 @@ impl DeviceState {
     /// disabled is refused: enabling it also changes the enabled flag, which the
     /// legacy driver sends as the separate `04 83` frame that a single write
     /// does not express.
+    ///
+    /// `action` is `None` to disable the button: the write carries the legacy
+    /// disabled sentinel for the selected half. Only a model whose registration
+    /// encodes disabling in the action byte itself accepts it; a model with a
+    /// separate enabled flag needs the `04 83` frame and is refused.
     pub fn button_write(
         self,
         button: Button,
         gesture: Gesture,
-        action: u8,
+        action: impl Into<Option<u8>>,
     ) -> Result<ButtonWrite, ModelError> {
+        let action = action.into();
         if !self.model.capabilities().button_configuration_write
             || !self.model.button_gesture_supported(gesture)
-            || !self.model.button_action_supported(action)
+            || action.is_some_and(|action| !self.model.button_action_supported(action))
         {
             return Err(ModelError::InvalidButtonWrite);
         }
@@ -3414,19 +3453,27 @@ impl DeviceState {
         let status = buttons
             .status(button, gesture)
             .ok_or(ModelError::InvalidButtonWrite)?;
-        if self.model.button_reports_enabled_flag() && status.enabled() != Some(true) {
-            // The enabled flag would have to change too, which needs `04 83`.
-            return Err(ModelError::ButtonUnavailable);
+        if self.model.button_reports_enabled_flag() {
+            if status.enabled() != Some(true) {
+                // The enabled flag would have to change too, which needs `04 83`.
+                return Err(ModelError::ButtonUnavailable);
+            }
+            if action.is_none() {
+                // Disabling also changes the enabled flag, which is the separate
+                // `04 83` frame a single action write does not express.
+                return Err(ModelError::ButtonUnavailable);
+            }
         }
+        let requested = action.unwrap_or(DISABLED_ACTION);
         let tws_connected = if self.model.button_packs_action_halves(gesture) {
             Some(self.tws_connected.ok_or(ModelError::ButtonUnavailable)?)
         } else {
             None
         };
         let packed = match tws_connected {
-            Some(true) => (status.raw_action() & 0xF0) | action,
-            Some(false) => (action << 4) | (status.raw_action() & 0x0F),
-            None => action,
+            Some(true) => (status.raw_action() & 0xF0) | requested,
+            Some(false) => (requested << 4) | (status.raw_action() & 0x0F),
+            None => requested,
         };
         Ok(ButtonWrite {
             body: [button.side(), gesture.button_id(), packed],
@@ -3434,7 +3481,7 @@ impl DeviceState {
                 button,
                 gesture,
                 tws_connected,
-                action,
+                action: requested,
             },
         })
     }
@@ -3444,7 +3491,9 @@ impl DeviceState {
     /// The write selected the changed action half from the TWS status of the
     /// state it was built from, so the read-back compares that saved half rather
     /// than re-selecting one from its own status. A state where the button is
-    /// unknown or disabled does not confirm the write.
+    /// unknown or disabled does not confirm the write. The enabled flag is only
+    /// compared for a registration that reports one: the A3949 ignores its
+    /// measured flag and reads the action alone.
     pub fn button_write_matches(self, expected: ButtonExpectation) -> bool {
         if !self.model.capabilities().button_configuration_write {
             return false;
@@ -3455,7 +3504,7 @@ impl DeviceState {
         else {
             return false;
         };
-        if status.enabled() != Some(true) {
+        if self.model.button_reports_enabled_flag() && status.enabled() != Some(true) {
             return false;
         }
         match (status.packed(), expected.tws_connected) {
@@ -7630,10 +7679,8 @@ mod tests {
         let a3949_state = ModelDriver::A3949
             .decode_state(a3949_body)
             .expect("measured A3949 state");
-        assert_eq!(
-            a3949_state.button_reset(),
-            Err(ModelError::InvalidButtonReset)
-        );
+        // The A3949 registers the reset module and reports its button block.
+        assert_eq!(a3949_state.button_reset(), Ok(()));
         assert_eq!(
             a3949_state.dual_connections_write(true),
             Err(ModelError::InvalidDualConnectionsWrite)

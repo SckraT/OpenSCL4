@@ -1215,7 +1215,7 @@ mod tests {
                     .dispatch(SessionCommand::SetButtonAction {
                         button,
                         gesture,
-                        action,
+                        action: Some(action),
                     })
                     .expect("queue the button action"),
             )
@@ -1265,7 +1265,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 3,
+                    action: Some(3),
                 })
                 .expect("the confirmed snapshot admits the write"),
         )
@@ -1308,7 +1308,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 3,
+                    action: Some(3),
                 })
                 .expect("queue the button action"),
         )
@@ -1318,7 +1318,7 @@ mod tests {
             Err(CommandError::ButtonActionMismatch {
                 button: Button::Left,
                 gesture: Gesture::Double,
-                requested: 3,
+                requested: Some(3),
                 observed: Some(1),
             }),
             "an unchanged action does not confirm the write"
@@ -1346,7 +1346,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 4,
+                    action: Some(4),
                 })
                 .err(),
             Some(DispatchError::ButtonsUnavailable),
@@ -1375,7 +1375,7 @@ mod tests {
                     .dispatch(SessionCommand::SetButtonAction {
                         button: Button::Left,
                         gesture: Gesture::Double,
-                        action: 3,
+                        action: Some(3),
                     })
                     .expect("the confirmed snapshot admits the write"),
             )
@@ -1406,7 +1406,7 @@ mod tests {
                     .dispatch(SessionCommand::SetButtonAction {
                         button: Button::Left,
                         gesture: Gesture::Double,
-                        action: 3,
+                        action: Some(3),
                     })
                     .expect("the confirmed snapshot admits the write"),
             )
@@ -1728,7 +1728,7 @@ mod tests {
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: 3,
+                    action: Some(3),
                 })
                 .expect("queue the button action"),
         )
