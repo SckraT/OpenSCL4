@@ -1,7 +1,7 @@
 {
     "legacyRevision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
     "evidence": "legacyFixture for the A3004 and A3005 state bodies; protocolFixture for A3033 and for the A3005 peer pages",
-    "masking": "Every published state and reply replaces the device serial at the parser's serial offsets with the synthetic ASCII value 3004TEST00000000, 3005TEST00000000 or 3033TEST00000000 and recalculates the frame checksum. The A3004 capture carried a MAC-derived serial; no real serial or MAC is published. The A3005 peer-list pages carry synthetic peer addresses and names only, and the driver clears both at parse time.",
+    "masking": "Every published state and reply replaces the device serial at the parser's serial offsets with the synthetic ASCII value 3004TEST00000000, 3005TEST00000000 or 3033TEST00000000 and recalculates the frame checksum. The A3004 capture carried a MAC-derived serial; no real serial or MAC is published. The A3005 peer-list pages carry synthetic peer addresses and names only; the driver drops the names while parsing and keeps the addresses only inside the opaque peer list that the outbound `0B 83` forget body needs.",
     "checksum": "Soundcore additive checksum over every preceding frame byte.",
     "sources": {
         "A3004": "tools/soundcore-device-faker/devices/a3004.toml (captured Soundcore Q20i state, added in 7bf41ef3)",

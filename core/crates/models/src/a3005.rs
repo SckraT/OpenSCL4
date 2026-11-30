@@ -46,10 +46,11 @@ const PEER_RECORD_HEADER: usize = 8;
 ///
 /// The legacy container is the common `DualConnectionsDevicePacket` body: the
 /// total page count, the one-based page index and then the peer records. The
-/// parser keeps each record's address inside this value because the `0B 83`
-/// forget command addresses a peer by it; the published entries and the `Debug`
-/// form expose only the connection states, and the name is dropped while
-/// parsing.
+/// parser keeps each record's address inside this value so the reassembled list
+/// can address the peer with the `0B 83` forget command; the published entries
+/// and the `Debug` form expose only the connection states, the address leaves
+/// the crate only as the opaque [`PeerCommandBody`], and the name is dropped
+/// while parsing.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DualConnectionsPage {
     total: u8,
@@ -61,6 +62,48 @@ pub struct DualConnectionsPage {
 struct PeerRecord {
     connected: bool,
     address: [u8; 6],
+}
+
+/// The opaque body of one outbound per-peer command.
+///
+/// The value carries the six address bytes the `0B 83` frame needs, but the
+/// published API exposes no bytes: `Debug` prints no field, no published
+/// accessor returns or formats an address, and the session obtains the bytes
+/// only through the internal, doc-hidden `into_frame_body` hook while it builds
+/// the frame.
+///
+/// The published API has no conversion to the raw bytes, so this does not
+/// compile:
+///
+/// ```compile_fail
+/// use openscl4_models::{DualConnectionsPage, DualConnectionsPeers};
+///
+/// let peers = DualConnectionsPeers::from_pages(Vec::<DualConnectionsPage>::new());
+/// let _body: [u8; 6] = peers.peer_command_body(0).expect("missing peer");
+/// ```
+#[derive(Clone, Copy)]
+pub struct PeerCommandBody {
+    body: [u8; 6],
+}
+
+impl fmt::Debug for PeerCommandBody {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted-peer-command-body>")
+    }
+}
+
+impl PeerCommandBody {
+    /// The six raw bytes of the `0B 83` frame body.
+    ///
+    /// This is an internal integration hook between `openscl4-models` and the
+    /// session, not part of the published API: it is hidden from the generated
+    /// documentation because it returns the peer address, and the session calls
+    /// it only when it prepares the outbound frame. No other accessor returns
+    /// the address and nothing formats it.
+    #[doc(hidden)]
+    pub const fn into_frame_body(self) -> [u8; 6] {
+        self.body
+    }
 }
 
 /// One entry of the published dual-connections peer list.
@@ -119,9 +162,11 @@ impl fmt::Debug for DualConnectionsPage {
 /// The reassembled peer list of one confirmed multipoint session.
 ///
 /// Pages are concatenated in device order. Each peer's address stays inside
-/// this value so the `0B 83` forget command can address it; no accessor returns
-/// or formats an address, and the published entries keep only the connection
-/// state.
+/// this value so the `0B 83` forget command can address it, and the value
+/// returns it only as the opaque [`PeerCommandBody`]. The published entries keep
+/// only the connection state, no published accessor returns or formats an
+/// address, and the bytes leave the crate only through the internal, doc-hidden
+/// [`PeerCommandBody::into_frame_body`] hook the session uses to build the frame.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DualConnectionsPeers {
     peers: Vec<PeerRecord>,
@@ -155,14 +200,16 @@ impl DualConnectionsPeers {
         self.peers.is_empty()
     }
 
-    /// The six address bytes of the peer at `slot`, for an outbound peer command.
+    /// The opaque body of the `0B 83` forget frame for the peer at `slot`.
     ///
-    /// The body is written straight into the command frame; the address never
-    /// leaves the session and is never published.
-    pub fn peer_command_body(&self, slot: usize) -> Result<[u8; 6], ModelError> {
+    /// The returned value carries the address but exposes no bytes. The session
+    /// prepares the command frame from it with the internal, doc-hidden
+    /// `PeerCommandBody::into_frame_body` hook; no published accessor returns or
+    /// formats the address.
+    pub fn peer_command_body(&self, slot: usize) -> Result<PeerCommandBody, ModelError> {
         self.peers
             .get(slot)
-            .map(|peer| peer.address)
+            .map(|peer| PeerCommandBody { body: peer.address })
             .ok_or(ModelError::InvalidDualConnectionsPeer)
     }
 

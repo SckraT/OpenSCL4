@@ -188,13 +188,23 @@ mod tests {
                 DualConnectionsPeer { connected: false },
             ]
         );
+        // The command body is opaque: its `Debug` form prints no field, and the
+        // only way to obtain the bytes is the explicitly internal, doc-hidden
+        // hook the session uses to build the `0B 83` frame. The `compile_fail`
+        // doctest on `PeerCommandBody` also keeps a consumer from coercing the
+        // value into the six bytes through the published API.
+        let body = list
+            .peer_command_body(1)
+            .expect("position one has a command body");
+        assert_eq!(format!("{body:?}"), "<redacted-peer-command-body>");
         assert_eq!(
-            list.peer_command_body(1),
-            Ok([0x02, 0x11, 0x22, 0x33, 0x44, 0x66])
+            body.into_frame_body(),
+            [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
+            "only the internal frame hook yields the address"
         );
         assert_eq!(
-            list.peer_command_body(3),
-            Err(ModelError::InvalidDualConnectionsPeer)
+            list.peer_command_body(3).err(),
+            Some(ModelError::InvalidDualConnectionsPeer)
         );
         let remaining = list.without(1).expect("position one is in the list");
         assert_eq!(remaining.len(), 2);
@@ -206,12 +216,18 @@ mod tests {
             ]
         );
         assert_eq!(
-            remaining.peer_command_body(0),
-            Ok([0x02, 0x11, 0x22, 0x33, 0x44, 0x55])
+            remaining
+                .peer_command_body(0)
+                .expect("position zero has a command body")
+                .into_frame_body(),
+            [0x02, 0x11, 0x22, 0x33, 0x44, 0x55]
         );
         assert_eq!(
-            remaining.peer_command_body(1),
-            Ok([0x02, 0x11, 0x22, 0x33, 0x44, 0x77])
+            remaining
+                .peer_command_body(1)
+                .expect("position one has a command body")
+                .into_frame_body(),
+            [0x02, 0x11, 0x22, 0x33, 0x44, 0x77]
         );
         assert_eq!(list.without(3), None);
 
@@ -224,8 +240,9 @@ mod tests {
         assert_eq!((after.total(), after.index()), (1, 1));
         assert_eq!(DualConnectionsPeers::from_pages(vec![after]), remaining);
 
-        // No published page or list formats an address or a name.
-        let rendered = format!("{first:?}{second:?}{list:?}{remaining:?}").to_ascii_lowercase();
+        // No published page, list or command body formats an address or a name.
+        let rendered =
+            format!("{first:?}{second:?}{list:?}{remaining:?}{body:?}").to_ascii_lowercase();
         for identifier in [
             "021122334455",
             "021122334466",

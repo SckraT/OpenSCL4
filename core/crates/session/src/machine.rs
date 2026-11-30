@@ -938,7 +938,14 @@ impl SessionMachine {
             return Effect::Complete(id, Err(CommandError::PeerListUnavailable));
         };
         self.peer_action = Some(PeerAction { id, slot, expected });
-        Effect::request(now, DUAL_CONNECTIONS_FORGET_COMMAND, body.to_vec())
+        // The models crate returns the address only as an opaque body. It is
+        // unwrapped here, where the outbound request is prepared, and no
+        // session snapshot or Debug form exposes the bytes.
+        Effect::request(
+            now,
+            DUAL_CONNECTIONS_FORGET_COMMAND,
+            body.into_frame_body().to_vec(),
+        )
     }
 
     fn send_write(&mut self, now: Duration, write: ActiveWrite, body: &[u8]) -> Effect {

@@ -100,8 +100,10 @@ impl SessionHandle {
     /// enables multipoint reads it again before reporting the applied state, a
     /// confirmed disable leaves no list, and a confirmed forget publishes the
     /// refreshed list. Entries keep only their connection state, in device
-    /// order; peer addresses and names are never retained. `None` means the
-    /// list is unavailable.
+    /// order; peer names are dropped while parsing and no published value
+    /// returns or formats an address. The session keeps an address only inside
+    /// the opaque list entry that the `0B 83` forget command needs and never
+    /// publishes it. `None` means the list is unavailable.
     pub fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {
         (*self.peers.borrow()).clone()
     }

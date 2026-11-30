@@ -16,7 +16,7 @@ pub mod registry;
 pub use a3004::{A3004_EQUALIZER_BANDS, A3004_EQUALIZER_PRESET, A3004_SOUND_MODE_FIELDS};
 pub use a3005::{
     A3005_AUTO_POWER_OFF, A3005_DUAL_CONNECTIONS, A3005_EQUALIZER_BANDS, A3005_EQUALIZER_PRESET,
-    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers,
+    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, PeerCommandBody,
 };
 pub use a3028::{
     A3028_AUTO_POWER_OFF, A3028_EQUALIZER_BANDS, A3028_EQUALIZER_COMMAND, A3028_EQUALIZER_PRESET,

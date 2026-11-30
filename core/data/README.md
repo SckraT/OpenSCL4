@@ -271,9 +271,11 @@ hex, derivation and masking:
 The model parser publishes only each peer's connection flag; its position in the
 list is the opaque identifier used by a per-peer command. Names are dropped while
 parsing. The six address bytes stay inside the opaque list value because the
-`0B 83` forget command needs them; no accessor or `Debug` form returns them, and
-the diagnostic export keeps inbound pages as metadata only and masks the address
-of an outbound `0B 81`/`0B 82`/`0B 83` body. The outbound forget frame for the
+`0B 83` forget command needs them; the public API returns them only as an opaque
+command body with no byte accessor, only the internal, doc-hidden frame hook
+unwraps them, and no `Debug` form returns them. The diagnostic export keeps
+inbound pages as metadata only and masks the address of an outbound
+`0B 81`/`0B 82`/`0B 83` body. The outbound forget frame for the
 second position is the fixed
 `08 EE 00 00 00 0B 83 10 00 02 11 22 33 44 66 A6` from
 `dual_connections_forget`. No captured `0B 83` response body exists; the fixture
