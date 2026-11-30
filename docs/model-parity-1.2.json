@@ -1676,6 +1676,300 @@
             "result": "confirmedReadBack",
             "missing": "The wind-noise suppression field is preserved on write but the session does not change it separately from the ambient mode.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3953"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3953/packets/state_update.rs::A3953StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs",
+            "command": "0481",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The legacy registration writes one button at a time with a three-byte 04 81 body (side, button_id, TwsLowBits-packed action); the six configured buttons are the measured state bytes at body offsets 104-111 and 116-119, while the long-press bytes 112-115 are not configurable. The session has no button command and its decoder does not expose those bytes, and the real-hardware presses recorded in the driver comment have no checked-in outbound frame or after-write state reply. The transfer needs the reference frame and a 01 01 reply whose addressed half changed.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3953"
+            ],
+            "operation": "reset_button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3953/packets/state_update.rs::A3953StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/reset_button_configuration/setting_handler.rs",
+            "command": "0482",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "Reset is the empty-body 04 82 command and no state field reports it, so the legacy modifier can only re-read 01 01 after the acknowledgement. The session has no reset command and no recorded 04 82 acknowledgement for the model. The transfer needs an acknowledgement fixture and an acknowledgement-only confirmation contract.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3953"
+            ],
+            "operation": "ambient_sound_mode_cycle",
+            "inbound": "lib/src/devices/soundcore/a3953/packets/state_update.rs::A3953StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/ambient_sound_mode_cycle/setting_handler.rs",
+            "command": "0682",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The cycle is a one-byte 06 82 mask (bit 0 noise canceling, bit 1 transparency, bit 2 normal); the measured state reports it at body offset 120. The session has no cycle command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the requested mask.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3953"
+            ],
+            "operation": "dual_connections",
+            "inbound": "lib/src/devices/soundcore/a3953/packets/state_update.rs::A3953StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/dual_connections/setting_handler.rs",
+            "command": "0b01",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The legacy module reads the peer list with the multi-page 0B 01 request (masked MAC addresses and UTF-8 names), writes the enable flag with one byte on 0B 84, forgets a peer with 0B 83, and connects or disconnects with a six-byte MAC body on 0B 82/0B 81 without waiting for a response. The state carries only the enabled flag at body offset 139, the session has neither the conditional peers read nor any dual-connection command, no masked peer-list capture is recorded for this model, and 0B 81/0B 82 have no acknowledgement contract. The transfer needs the peers reply, the enable write with a confirming 01 01 reply, and a confirmation contract for connect and disconnect.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3953"
+            ],
+            "operation": "ldac",
+            "inbound": "lib/src/devices/soundcore/a3953/packets/state_update.rs::A3953StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
+            "command": "01ff",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "LDAC writes the shared one-byte flag on 01 FF and the shared verification then reads the value with a targeted 01 7F request; the state also reports the flag at body offset 138. The session has no LDAC command and no 01 7F read, its decoder does not expose the state byte, and no 01 7F reply is recorded for this model (the driver performs no separate LDAC read at connect). The transfer needs the targeted reply reference and the write frame.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3953"
+            ],
+            "operation": "auto_power_off",
+            "inbound": "lib/src/devices/soundcore/a3953/packets/state_update.rs::A3953StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/auto_power_off/setting_handler.rs",
+            "command": "0186",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The legacy module writes 01 86 with a two-byte body (is_enabled, duration index) over the ten/twenty/thirty/sixty-minute table at indexes 0-3; the measured state carries 01 02 (30 minutes) at body offsets 140-141. The session's decoder leaves auto power off absent for this model and no command is exposed for it, and no reference frame or after-write 01 01 reply is recorded. The transfer needs the decoded offsets, the write frame and a confirming reply.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3953"
+            ],
+            "operation": "wearing_detection",
+            "inbound": "lib/src/devices/soundcore/a3953/packets/state_update.rs::A3953StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
+            "command": "0181",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The flag is a one-byte 01 81 write and the measured state reports it at body offset 133. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3953"
+            ],
+            "operation": "wearing_tone",
+            "inbound": "lib/src/devices/soundcore/a3953/packets/state_update.rs::A3953StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
+            "command": "018c",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The flag is a one-byte 01 8C write and the measured state reports it at body offset 143. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3953"
+            ],
+            "operation": "low_battery_prompt",
+            "inbound": "lib/src/devices/soundcore/a3953/packets/state_update.rs::A3953StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
+            "command": "1082",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The flag is a one-byte 10 82 write and the measured state reports it at body offset 144. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3957"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs::A3957StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs",
+            "command": "0481",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The legacy registration writes one button at a time with a three-byte 04 81 body (side, button_id, packed action); the eight buttons (single, double, triple and long press on both earbuds) are the measured state bytes at body offsets 110-117. The session has no button command and its decoder does not expose those bytes, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply whose addressed half changed.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3957"
+            ],
+            "operation": "reset_button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs::A3957StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/reset_button_configuration/setting_handler.rs",
+            "command": "0482",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "Reset is the empty-body 04 82 command and no state field reports it, so the legacy modifier can only re-read 01 01 after the acknowledgement. The session has no reset command and no recorded 04 82 acknowledgement for the model. The transfer needs an acknowledgement fixture and an acknowledgement-only confirmation contract.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3957"
+            ],
+            "operation": "ambient_sound_mode_cycle",
+            "inbound": "lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs::A3957StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/ambient_sound_mode_cycle/setting_handler.rs",
+            "command": "0682",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The cycle is a one-byte 06 82 mask (bit 0 noise canceling, bit 1 transparency, bit 2 normal); the measured state reports it at body offset 118. The session has no cycle command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the requested mask.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3957"
+            ],
+            "operation": "dual_connections",
+            "inbound": "lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs::A3957StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/dual_connections/setting_handler.rs",
+            "command": "0b01",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The legacy module reads the peer list with the multi-page 0B 01 request (masked MAC addresses and UTF-8 names), writes the enable flag with one byte on 0B 84, forgets a peer with 0B 83, and connects or disconnects with a six-byte MAC body on 0B 82/0B 81 without waiting for a response. The state carries only the enabled flag at body offset 130, the session has neither the conditional peers read nor any dual-connection command, no masked peer-list capture is recorded for this model, and 0B 81/0B 82 have no acknowledgement contract. The transfer needs the peers reply, the enable write with a confirming 01 01 reply, and a confirmation contract for connect and disconnect.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3957"
+            ],
+            "operation": "ldac",
+            "inbound": "lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs::A3957StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
+            "command": "01ff",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "LDAC writes the shared one-byte flag on 01 FF and the shared verification then reads the value with a targeted 01 7F request; the state also reports the flag at body offset 129. The session has no LDAC command and no 01 7F read, its decoder does not expose the state byte, and no 01 7F reply is recorded for this model (the driver performs no separate LDAC read at connect). The transfer needs the targeted reply reference and the write frame.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3957"
+            ],
+            "operation": "auto_power_off",
+            "inbound": "lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs::A3957StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/auto_power_off/setting_handler.rs",
+            "command": "0186",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The legacy module writes 01 86 with a two-byte body (is_enabled, duration index) over the ten/twenty/thirty/sixty-minute table at indexes 0-3; the measured state carries 01 02 (30 minutes) at body offsets 131-132. The session's decoder leaves auto power off absent for this model and no command is exposed for it, and no reference frame or after-write 01 01 reply is recorded. The transfer needs the decoded offsets, the write frame and a confirming reply.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3957"
+            ],
+            "operation": "limit_high_volume",
+            "inbound": "lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs::A3957StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/limit_high_volume/setting_handler.rs",
+            "command": "2082",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The block needs two writes: 20 82 with a two-byte body (is_enabled, dB limit, a multiple of five between 75 and 100) and 20 81 with a one-byte refresh rate (real time, 10 seconds, 1 minute). The measured state carries three bytes at body offsets 133-135 (disabled, 90 dB, real time). The session has no command for either write and its decoder does not expose the block, and no outbound frame or after-write 01 01 reply is recorded. The transfer needs both reference frames and a confirming reply.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3957"
+            ],
+            "operation": "touch_tone",
+            "inbound": "lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs::A3957StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
+            "command": "0183",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The flag is a one-byte 01 83 write and the measured state reports it at body offset 145. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3957"
+            ],
+            "operation": "low_battery_prompt",
+            "inbound": "lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs::A3957StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
+            "command": "1082",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The flag is a one-byte 10 82 write and the measured state reports it at body offset 128. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3957"
+            ],
+            "operation": "wearing_tone",
+            "inbound": "lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs::A3957StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
+            "command": "018c",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The flag is a one-byte 01 8C write and the measured state reports it at body offset 127. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3957"
+            ],
+            "operation": "wearing_detection",
+            "inbound": "lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs::A3957StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
+            "command": "0181",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The flag is a one-byte 01 81 write and the measured state reports it at body offset 144. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
+        },
+        {
+            "models": [
+                "A3957"
+            ],
+            "operation": "sound_leak_compensation",
+            "inbound": "lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs::A3957StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
+            "command": "1086",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "missing": "The flag is a one-byte 10 86 write and the measured state reports it at body offset 143. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "reference": "core/crates/session/tests/a3953_a3957.rs"
         }
     ],
     "models": [
