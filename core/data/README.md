@@ -267,7 +267,13 @@ literal in
 [the model tests](../../core/crates/models/tests/a3947_a3955.rs) and
 [the session tests](../../core/crates/session/tests/a3947_a3955.rs); the write is
 confirmed by a fresh state reply whose documented offset carries the requested
-value. The separate P40i `03 90` ear-canal write is ported the same way and
+value. The parent sub-mode some of these fields need (noise canceling
+Transportation for the transportation scenario, Adaptive for environment
+detection, ambient Transparency for the transparency sub-mode) is set by patching
+the documented sub-mode byte of the same captured frame; those variants are
+derived from the captured layout, not separate captures. A read-back that keeps
+the old field value is reported as the typed `ExtendedSoundModeMismatch`, never as
+applied. The separate P40i `03 90` ear-canal write is ported the same way and
 confirmed by the flag at body offset 132.
 
 A field whose parent requirement is not met needs an ordered sequence of `06 81`
@@ -283,7 +289,10 @@ The button configuration of both models has the shared `04 81`/`04 83`/`04 82`
 commands and eight buttons with four press kinds. The `04 81` body is derived
 from the legacy per-button builder (side, button id from the model's
 `BUTTON_CONFIGURATION_SETTINGS`, action byte with the other TWS half preserved)
-and is written as a literal in the session tests. The read-back uses the measured
+and is written as a literal in the session tests. The written TWS half follows
+the status of the fresh state, so the session tests cover both the connected and
+the disconnected half; an unrecognized status byte refuses the write before any
+frame. The read-back uses the measured
 button block, patched at the documented offsets by the write effect: 109–124 for
 A3947 (enabled byte and action byte per button) and 110–117 for A3955 (action byte
 per button). A3947 also reports an enabled flag, so a differing enabled half adds

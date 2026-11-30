@@ -16,9 +16,10 @@ mod tests {
 
     use bytes::Bytes;
     use openscl4_models::{
-        A3947_EQUALIZER_BANDS, A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND, A3955_EQUALIZER_BANDS,
-        AutoPowerOff, Button, EqualizerSetting, ImmersiveExperience, ModelError,
-        MultiSceneNoiseCanceling, NoiseCancelingMode, SoundMode, TransparencyMode,
+        A3947_BUTTONS, A3947_EQUALIZER_BANDS, A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND,
+        A3947_SOUND_MODE_FIELDS, A3955_BUTTONS, A3955_EQUALIZER_BANDS, A3955_SOUND_MODE_FIELDS,
+        AutoPowerOff, Button, EqualizerSetting, ExtendedSoundModeSetting, ImmersiveExperience,
+        ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode, SoundMode, TransparencyMode,
         TransportationMode,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
@@ -1280,6 +1281,461 @@ mod tests {
                 "{result:?}"
             );
         }
+    }
+
+    // -- Single-step ANC sub-mode writes found untested by the review --------
+
+    /// The Liberty 4 NC transportation scenario is one `06 81` step: the legacy
+    /// `SoundModes::bytes()` formula re-encodes the whole block from the fresh
+    /// state, so only the transportation byte changes. The fresh state is the
+    /// captured frame with the documented noise-canceling sub-mode byte set to
+    /// Transportation (`02`), and the read-back repeats it with only the
+    /// documented transportation byte set to Bus (`02`).
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a_liberty_transportation_mode_write_from_a_fresh_state() {
+        let initial = with_byte(
+            &fixture_body(A3947_STATE),
+            A3947_SOUND_MODE_FIELDS.start + 3,
+            0x02,
+        );
+        let changed = with_byte(&initial, A3947_SOUND_MODE_FIELDS.start + 6, 0x02);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(
+                    SOUND_MODE_COMMAND,
+                    &[0x00, 0x50, 0x01, 0x02, 0x01, 0x01, 0x02],
+                ),
+                Some(ack(SOUND_MODE_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &changed)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        let baseline = ready(&handle).await;
+        let before = baseline.extended_sound_modes.expect("extended fields");
+        assert_eq!(
+            before.noise_canceling_mode,
+            Some(NoiseCancelingMode::Transportation)
+        );
+        assert_eq!(before.transportation_mode, Some(TransportationMode::Car));
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetTransportationMode(
+                        TransportationMode::Bus,
+                    ))
+                    .expect("queue the transportation scenario"),
+            )
+            .await
+            .expect("confirm the transportation scenario"),
+        );
+        let modes = state.extended_sound_modes.expect("extended fields");
+        assert_eq!(modes.transportation_mode, Some(TransportationMode::Bus));
+        // The write echoes the other six measured bytes.
+        assert_eq!(
+            modes.noise_canceling_mode,
+            Some(NoiseCancelingMode::Transportation)
+        );
+        assert_eq!(modes.manual_noise_canceling, Some(5));
+        assert_eq!(modes.wind_noise_suppression, Some(true));
+        assert_eq!(modes.environment_detection, Some(true));
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// Environment detection is one `06 81` step while the noise-canceling
+    /// sub-mode is Adaptive; the fresh state is the captured frame with the
+    /// documented sub-mode byte patched to `01` and the read-back clears the
+    /// documented environment-detection byte.
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a_liberty_environment_detection_write_from_a_fresh_state() {
+        let initial = with_byte(
+            &fixture_body(A3947_STATE),
+            A3947_SOUND_MODE_FIELDS.start + 3,
+            0x01,
+        );
+        let changed = with_byte(&initial, A3947_SOUND_MODE_FIELDS.start + 5, 0x00);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(
+                    SOUND_MODE_COMMAND,
+                    &[0x00, 0x50, 0x01, 0x01, 0x01, 0x00, 0x03],
+                ),
+                Some(ack(SOUND_MODE_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &changed)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        let baseline = ready(&handle).await;
+        let before = baseline.extended_sound_modes.expect("extended fields");
+        assert_eq!(
+            before.noise_canceling_mode,
+            Some(NoiseCancelingMode::Adaptive)
+        );
+        assert_eq!(before.environment_detection, Some(true));
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetEnvironmentDetection(false))
+                    .expect("queue the environment detection"),
+            )
+            .await
+            .expect("confirm the environment detection"),
+        );
+        let modes = state.extended_sound_modes.expect("extended fields");
+        assert_eq!(modes.environment_detection, Some(false));
+        assert_eq!(
+            modes.noise_canceling_mode,
+            Some(NoiseCancelingMode::Adaptive)
+        );
+        assert_eq!(modes.transportation_mode, Some(TransportationMode::Car));
+        assert_eq!(modes.wind_noise_suppression, Some(true));
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// Wind-noise suppression is one `06 81` step on the captured Liberty
+    /// state: only the low bit of the documented wind byte is cleared and the
+    /// read-only detected bit stays.
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a_liberty_wind_noise_suppression_write_from_a_fresh_state() {
+        let initial = fixture_body(A3947_STATE);
+        let changed = with_byte(&initial, A3947_SOUND_MODE_FIELDS.start + 4, 0x00);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(
+                    SOUND_MODE_COMMAND,
+                    &[0x00, 0x50, 0x01, 0x00, 0x00, 0x01, 0x03],
+                ),
+                Some(ack(SOUND_MODE_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &changed)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        let baseline = ready(&handle).await;
+        let before = baseline.extended_sound_modes.expect("extended fields");
+        assert_eq!(before.wind_noise_suppression, Some(true));
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetWindNoiseSuppression(false))
+                    .expect("queue the wind-noise suppression"),
+            )
+            .await
+            .expect("confirm the wind-noise suppression"),
+        );
+        let modes = state.extended_sound_modes.expect("extended fields");
+        assert_eq!(modes.wind_noise_suppression, Some(false));
+        assert_eq!(modes.wind_noise_detected, Some(false));
+        assert_eq!(modes.noise_canceling_mode, Some(NoiseCancelingMode::Manual));
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// The same one-step wind-noise write on the P40i: the body is the legacy
+    /// seven-byte block with the documented wind byte cleared, and the
+    /// read-only adaptive-sensitivity byte is echoed.
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_p40i_wind_noise_suppression_write_from_a_fresh_state() {
+        let initial = fixture_body(A3955_STATE);
+        let changed = with_byte(&initial, A3955_SOUND_MODE_FIELDS.start + 4, 0x00);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(
+                    SOUND_MODE_COMMAND,
+                    &[0x00, 0x51, 0x01, 0x02, 0x00, 0xff, 0x01],
+                ),
+                Some(ack(SOUND_MODE_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &changed)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        let baseline = ready(&handle).await;
+        assert_eq!(
+            baseline
+                .extended_sound_modes
+                .expect("extended fields")
+                .wind_noise_suppression,
+            Some(true)
+        );
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetWindNoiseSuppression(false))
+                    .expect("queue the wind-noise suppression"),
+            )
+            .await
+            .expect("confirm the wind-noise suppression"),
+        );
+        let modes = state.extended_sound_modes.expect("extended fields");
+        assert_eq!(modes.wind_noise_suppression, Some(false));
+        assert_eq!(
+            modes.multi_scene_noise_canceling,
+            Some(MultiSceneNoiseCanceling::Outdoor)
+        );
+        assert_eq!(modes.adaptive_sensitivity_level, Some(0xff));
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// A read-back that keeps the old value does not confirm a single-step
+    /// sub-mode write: the session reports the typed extended sound-mode
+    /// mismatch at the reply deadline instead of `Applied`.
+    #[tokio::test(start_paused = true)]
+    async fn a_single_step_submode_read_back_that_keeps_the_old_value_is_a_typed_mismatch() {
+        let cases: [(Vec<u8>, SessionCommand, [u8; 7], ExtendedSoundModeSetting); 4] = [
+            (
+                with_byte(
+                    &fixture_body(A3947_STATE),
+                    A3947_SOUND_MODE_FIELDS.start + 3,
+                    0x02,
+                ),
+                SessionCommand::SetTransportationMode(TransportationMode::Bus),
+                [0x00, 0x50, 0x01, 0x02, 0x01, 0x01, 0x02],
+                ExtendedSoundModeSetting::Transportation(TransportationMode::Bus),
+            ),
+            (
+                with_byte(
+                    &fixture_body(A3947_STATE),
+                    A3947_SOUND_MODE_FIELDS.start + 3,
+                    0x01,
+                ),
+                SessionCommand::SetEnvironmentDetection(false),
+                [0x00, 0x50, 0x01, 0x01, 0x01, 0x00, 0x03],
+                ExtendedSoundModeSetting::EnvironmentDetection(false),
+            ),
+            (
+                fixture_body(A3947_STATE),
+                SessionCommand::SetWindNoiseSuppression(false),
+                [0x00, 0x50, 0x01, 0x00, 0x00, 0x01, 0x03],
+                ExtendedSoundModeSetting::WindNoiseSuppression(false),
+            ),
+            (
+                fixture_body(A3955_STATE),
+                SessionCommand::SetWindNoiseSuppression(false),
+                [0x00, 0x51, 0x01, 0x02, 0x00, 0xff, 0x01],
+                ExtendedSoundModeSetting::WindNoiseSuppression(false),
+            ),
+        ];
+        for (initial, command, write, requested) in cases {
+            let mut exchanges = VecDeque::from([
+                (request(IDENTITY_COMMAND, &[]), None),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(inbound(STATE_COMMAND, &initial)),
+                ),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(inbound(STATE_COMMAND, &initial)),
+                ),
+                (
+                    request(SOUND_MODE_COMMAND, &write),
+                    Some(ack(SOUND_MODE_COMMAND)),
+                ),
+            ]);
+            // Every read-back up to the deadline still reports the old value.
+            for _ in 0..15 {
+                exchanges.push_back((
+                    request(STATE_COMMAND, &[]),
+                    Some(inbound(STATE_COMMAND, &initial)),
+                ));
+            }
+            let handle = SessionRunner::start(Replay(exchanges), target());
+            ready(&handle).await;
+            let result = wait(handle.dispatch(command).expect("queue the sub-mode")).await;
+            handle.close().await.expect("close virtual link");
+            let Err(CommandError::ExtendedSoundModeMismatch {
+                requested: observed_request,
+                observed,
+            }) = result
+            else {
+                panic!("an unchanged read-back must not confirm {requested:?}: {result:?}");
+            };
+            assert_eq!(observed_request, requested);
+            assert!(observed.is_some(), "{requested:?}");
+        }
+    }
+
+    // -- Gestures in the disconnected TWS half -------------------------------
+
+    /// The legacy per-button builder chooses the TWS half from the reported
+    /// status: with the earbuds disconnected the action goes into the high
+    /// nibble of the documented action byte and the connected half is kept.
+    #[tokio::test(start_paused = true)]
+    async fn a_liberty_button_action_is_written_to_the_disconnected_tws_half() {
+        // The measured TWS status is the second state byte; zero reports a
+        // disconnected link.
+        let initial = with_byte(&fixture_body(A3947_STATE), 1, 0x00);
+        let changed = with_byte(&initial, A3947_BUTTONS.start + 1, 0x16);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(BUTTON_COMMAND, &[0x00, 0x02, 0x16]),
+                Some(ack(BUTTON_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &changed)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        let baseline = ready(&handle).await;
+        assert_eq!(baseline.tws_connected, Some(false));
+        // The measured disconnected half reports action id 6 and stays intact
+        // when the write changes the connected half.
+        assert_eq!(baseline.button_action(Button::LeftSinglePress), Some(6));
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::LeftSinglePress,
+                        action: Some(1),
+                    })
+                    .expect("queue the disconnected button action"),
+            )
+            .await
+            .expect("confirm the disconnected button action"),
+        );
+        assert_eq!(state.button_action(Button::LeftSinglePress), Some(1));
+        assert_eq!(state.button_enabled(Button::LeftSinglePress), Some(true));
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// The P40i reports one action byte per button and no enabled flag: with the
+    /// earbuds disconnected the written action occupies the high nibble of the
+    /// documented action byte.
+    #[tokio::test(start_paused = true)]
+    async fn a_p40i_button_action_is_written_to_the_disconnected_tws_half() {
+        let initial = with_byte(&fixture_body(A3955_STATE), 1, 0x00);
+        let changed = with_byte(&initial, A3955_BUTTONS.start + 2, 0x13);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(BUTTON_COMMAND, &[0x00, 0x00, 0x13]),
+                Some(ack(BUTTON_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &changed)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        let baseline = ready(&handle).await;
+        assert_eq!(baseline.tws_connected, Some(false));
+        assert_eq!(baseline.button_action(Button::LeftDoublePress), Some(6));
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::LeftDoublePress,
+                        action: Some(1),
+                    })
+                    .expect("queue the disconnected button action"),
+            )
+            .await
+            .expect("confirm the disconnected button action"),
+        );
+        assert_eq!(state.button_action(Button::LeftDoublePress), Some(1));
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// An unrecognized TWS status byte leaves the written half unknown: the
+    /// gesture write is refused before any frame instead of guessing a half.
+    #[tokio::test(start_paused = true)]
+    async fn an_unrecognized_tws_status_refuses_a_button_action_before_the_frame() {
+        let initial = with_byte(&fixture_body(A3947_STATE), 1, 0x02);
+        // No button frame is queued: a refused write must not transmit.
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        let baseline = ready(&handle).await;
+        assert_eq!(baseline.tws_connected, None);
+        assert_eq!(baseline.button_action(Button::LeftSinglePress), None);
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::LeftSinglePress,
+                    action: Some(1),
+                })
+                .expect("queue the refused button action"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::InvalidButtonWrite))
+        );
+        handle.close().await.expect("close virtual link");
     }
 
     fn applied(outcome: CommandOutcome) -> DeviceState {
