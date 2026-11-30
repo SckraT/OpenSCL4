@@ -164,7 +164,7 @@ inherited device-faker responses for commands `01 01` and `01 05` at the
 repository revision `1791f151`. The faker config is
 [`tools/soundcore-device-faker/devices/a3931.toml`](../../tools/soundcore-device-faker/devices/a3931.toml)
 and both models share the driver. The file SHA-256 is
-`dbbb9152e5144f46c050d7a0eed296c37bc5248bb5b5541c78b251199f6b0656`.
+`6e24ed7ea049972c2c10c6be81b1a5119e77b5c1d94819b25c379e21cee60223`.
 
 Its `01 01` state body is 44 bytes: TWS status at 0, two five-step battery
 levels at 2, the eight-band equalizer preset at 6 and both channels at 8–23, the
@@ -241,7 +241,7 @@ inherited device-faker responses for command `01 01` at the repository revision
 [`a3933.toml`](../../tools/soundcore-device-faker/devices/a3933.toml) and
 [`a3939.toml`](../../tools/soundcore-device-faker/devices/a3939.toml); they share
 the driver and their state bodies are byte-identical. The file SHA-256 is
-`31022929295575b235cf8cfc9fbd95851edb63c5f545ce889a3881c05308bb3d`.
+`a539cf5ede757cac2ddf43985fa6293606c5eaab2c2ddd38e6786b943f469417`.
 
 The 132-byte body carries TWS status at 0, two five-step battery levels at 2,
 both firmware versions at 6–15, the serial at 16–31, the equalizer preset at 32
