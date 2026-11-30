@@ -2907,6 +2907,203 @@
             "reference": "core/crates/session/tests/dual_with_peers.rs",
             "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_a3876_volume_balance_write",
             "readBack": "The read-back compares the balance byte; a byte outside 94..106 is unknown and does not confirm."
+        },
+        {
+            "models": [
+                "A3931",
+                "A3935"
+            ],
+            "operation": "equalizer_with_drc_tws",
+            "inbound": "lib/src/devices/soundcore/a3931/packets/state_update_packet.rs::A3931StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs",
+            "command": "0283",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/a3931_family.rs::confirms_both_stereo_channels_from_fixed_reference_frames",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3931 or A3935 capture exists; the DRC echo is verified against the legacy encoder output on the virtual transport. The write is gated on the TWS connected flag in both state bytes 0-1 and confirmed only when both `02 83` channels report the requested curve; a first-channel-only read-back is a typed mismatch. The disconnected state variant is derived by editing the documented flag byte."
+        },
+        {
+            "models": [
+                "A3933",
+                "A3939"
+            ],
+            "operation": "equalizer_tws",
+            "inbound": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
+            "command": "0281",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/a3933_family.rs::confirms_both_stereo_channels_from_fixed_reference_frames",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3933 or A3939 capture exists. The write is gated on the TWS connected flag in both state bytes 0-1 and confirmed only when both `02 81` ten-band channels report the requested curve; a first-channel-only read-back is a typed mismatch. The public equalizer stays the first confirmed channel. The disconnected state variant is derived by editing the documented flag byte."
+        },
+        {
+            "models": [
+                "A3933",
+                "A3939"
+            ],
+            "operation": "gaming_mode",
+            "inbound": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs::GamingMode",
+            "command": "0187",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/a3933_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "The gaming-mode flag lives in the optional extra fields: a 122-byte state reports no confirmed value and the write is rejected before transmission."
+        },
+        {
+            "models": [
+                "A3931",
+                "A3935"
+            ],
+            "operation": "auto_power_off",
+            "inbound": "lib/src/devices/soundcore/a3931/packets/state_update_packet.rs::A3931StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs::SetAutoPowerOff",
+            "command": "0186",
+            "evidence": "legacyFixture",
+            "reference": "core/data/a3931-a3935-state-reference.json",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3931 or A3935 capture exists; the four-duration table and the preserved duration index are verified on the virtual transport."
+        },
+        {
+            "models": [
+                "A3931",
+                "A3935"
+            ],
+            "operation": "tws_status",
+            "inbound": "lib/src/devices/soundcore/a3931/packets/state_update_packet.rs::A3931StateUpdatePacket",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/equalizer/setting_handler.rs",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/a3931_family.rs::a_disconnected_second_earbud_rejects_the_equalizer_before_transmission",
+            "result": "confirmedState",
+            "missing": "The pair status is the legacy TWS status at state body bytes 0-1; the connected flag gates the equalizer write. The reference body reports the pair connected, and the disconnected test variant is derived by editing the documented byte 1 because no physical disconnected capture exists."
+        },
+        {
+            "models": [
+                "A3933",
+                "A3939"
+            ],
+            "operation": "tws_status",
+            "inbound": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/equalizer/setting_handler.rs",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/a3933_family.rs::a_disconnected_second_earbud_rejects_the_equalizer_before_transmission",
+            "result": "confirmedState",
+            "missing": "The pair status is the legacy TWS status at state body bytes 0-1; the connected flag gates the equalizer write. The reference bodies report the pair connected, and the disconnected test variant is derived by editing the documented byte 1 because no physical disconnected capture exists."
+        },
+        {
+            "models": [
+                "A3931",
+                "A3935"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3931/packets/state_update_packet.rs::A3931StateUpdatePacket",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "evidence": "legacyFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3931 or A3935 capture exists: the six button entries, the press ids and the packed TWS action byte come from the legacy registration. The reference block reports every button disabled, so the positive scenario derives an enabled button by editing the documented enabled byte. A button the confirmed state reports disabled is refused before the frame: enabling it takes the separate `04 83` frame, a multi-write sequence the session contract does not express.",
+            "reference": "core/crates/session/tests/a3931_family.rs::confirms_a_button_action_from_fixed_reference_frames"
+        },
+        {
+            "models": [
+                "A3933",
+                "A3939"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "evidence": "legacyFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3933 or A3939 capture exists: the six button entries and the packed TWS action byte come from the shared legacy registration at body offsets 103-114. A button the confirmed state reports disabled is refused before the frame: enabling it takes the separate `04 83` frame, a multi-write sequence the session contract does not express.",
+            "reference": "core/crates/session/tests/a3933_family.rs::confirms_a_button_action_from_fixed_reference_frames"
+        },
+        {
+            "models": [
+                "A3931",
+                "A3935"
+            ],
+            "operation": "reset_button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3931/packets/state_update_packet.rs::A3931StateUpdatePacket",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/reset_button_configuration/setting_handler.rs",
+            "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+            "evidence": "legacyFixture",
+            "result": "acceptedAck",
+            "missing": "The post-reset button set is not measured, so only an actual `04 82` acknowledgement accepts the action; a missed acknowledgement stays a typed Unconfirmed and a following state read never turns it into success.",
+            "reference": "core/crates/session/tests/a3931_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+        },
+        {
+            "models": [
+                "A3933",
+                "A3939"
+            ],
+            "operation": "reset_button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/reset_button_configuration/setting_handler.rs",
+            "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+            "evidence": "legacyFixture",
+            "result": "acceptedAck",
+            "missing": "The post-reset button set is not measured, so only an actual `04 82` acknowledgement accepts the action; a missed acknowledgement stays a typed Unconfirmed and a following state read never turns it into success.",
+            "reference": "core/crates/session/tests/a3933_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+        },
+        {
+            "models": [
+                "A3931",
+                "A3935"
+            ],
+            "operation": "touch_tone",
+            "inbound": "lib/src/devices/soundcore/a3931/packets/state_update_packet.rs::A3931StateUpdatePacket",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "command": "0183",
+            "evidence": "legacyFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3931 or A3935 capture exists: the one-byte `01 83` body follows the shared flag writer and the read-back replays the reference flag at body offset 41. An unrecognized byte is unavailable and refuses the write before the frame.",
+            "reference": "core/crates/session/tests/a3931_family.rs::confirms_a_touch_tone_write_from_the_flag_read_back"
+        },
+        {
+            "models": [
+                "A3933",
+                "A3939"
+            ],
+            "operation": "touch_tone",
+            "inbound": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "command": "0183",
+            "evidence": "legacyFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3933 or A3939 capture exists: the one-byte `01 83` body follows the shared flag writer and the read-back replays the reference flag at body offset 122 of the optional extra fields. The 122-byte layout reports no flag and refuses the write before the frame; an unrecognized byte is unavailable as well.",
+            "reference": "core/crates/session/tests/a3933_family.rs::confirms_touch_tone_from_the_optional_extra_fields"
+        },
+        {
+            "models": [
+                "A3933",
+                "A3939"
+            ],
+            "operation": "ambient_sound_mode_cycle",
+            "inbound": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/ambient_sound_mode_cycle/setting_handler.rs",
+            "outbound": "lib/src/devices/soundcore/common/modules/ambient_sound_mode_cycle/state_modifier.rs",
+            "evidence": "legacyFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3933 or A3939 capture exists: the one-byte `06 82` body follows the legacy cycle builder and encodes the three low bits (noise canceling, transparency, normal). The read-back replays the reference cycle at body offset 115 in both confirmed layouts; an unrecognized high bit is unavailable and refuses the write.",
+            "reference": "core/crates/session/tests/a3933_family.rs::confirms_the_ambient_sound_mode_cycle_from_the_cycle_read_back"
+        },
+        {
+            "models": [
+                "A3933",
+                "A3939"
+            ],
+            "operation": "wearing_detection",
+            "inbound": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "command": "0181",
+            "evidence": "legacyFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3933 or A3939 capture exists: the one-byte `01 81` body follows the shared flag writer and the read-back replays the reference flag at body offset 123 of the optional extra fields. The 122-byte layout reports no flag and refuses the write before the frame.",
+            "reference": "core/crates/session/tests/a3933_family.rs::confirms_wearing_detection_from_the_optional_extra_fields"
         }
     ],
     "models": [

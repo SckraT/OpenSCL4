@@ -18,6 +18,11 @@ use openscl4_models::{
     A3116_EQUALIZER_BANDS, A3116_EQUALIZER_BANDS_COMMAND, A3116_EQUALIZER_PRESET,
     A3116_EQUALIZER_PRESET_COMMAND, A3116_POWER_OFF_COMMAND, A3116_VOICE_PROMPT_COMMAND,
     A3116_VOICE_PROMPT_READ_COMMAND, A3116_VOLUME_COMMAND, A3116_VOLUME_FIELD,
+    A3931_AUTO_POWER_OFF, A3931_BUTTON_CONFIGURATION, A3931_EQUALIZER_CHANNEL_1,
+    A3931_EQUALIZER_CHANNEL_2, A3931_EQUALIZER_COMMAND, A3931_EQUALIZER_PRESET,
+    A3931_SOUND_MODE_FIELDS, A3931_STATE_LENGTH, A3933_BUTTON_CONFIGURATION,
+    A3933_EQUALIZER_CHANNEL_1, A3933_EQUALIZER_CHANNEL_2, A3933_EQUALIZER_COMMAND,
+    A3933_EQUALIZER_PRESET, A3933_GAMING_MODE, A3933_SOUND_MODE_FIELDS, A3933_STATE_LENGTH,
     A3936_AUTO_POWER_OFF, A3936_GAMING_MODE, A3936_SOUND_MODE_FIELDS, A3944_EQUALIZER_BANDS,
     A3944_EQUALIZER_PRESET, A3945_EQUALIZER_LEFT_BANDS, A3945_EQUALIZER_PRESET,
     A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE, A3945_WEARING_DETECTION, A3948_EQUALIZER_BANDS,
@@ -123,6 +128,49 @@ const A3029_STATE_BODY: &[u8] = &[
 /// ambient and battery alert prompt tones. The matrix lists this block as
 /// derived from the known layout, not a separate capture.
 const AUTO_POWER_OFF_EXTRA_FIELDS: [u8; 7] = [0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x01];
+/// A3931 and A3935 state body from `core/data/a3931-a3935-state-reference.json`.
+/// The inherited device-faker config carries a synthetic MAC and no serial in
+/// its `01 01` state, so both public codes share the body.
+const A3931_STATE_BODY: &[u8] = &[
+    0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78,
+    0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+];
+/// The faker `01 05` identity body with the synthetic A3931 serial.
+const A3931_IDENTITY_BODY: &[u8] = &[
+    0x30, 0x30, 0x2e, 0x30, 0x30, 0x30, 0x30, 0x2e, 0x30, 0x30, 0x33, 0x39, 0x33, 0x31, 0x54, 0x45,
+    0x53, 0x54, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30,
+];
+/// The same identity body with the synthetic A3935 serial.
+const A3935_IDENTITY_BODY: &[u8] = &[
+    0x30, 0x30, 0x2e, 0x30, 0x30, 0x30, 0x30, 0x2e, 0x30, 0x30, 0x33, 0x39, 0x33, 0x35, 0x54, 0x45,
+    0x53, 0x54, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30,
+];
+/// The A3933 state body from `core/data/a3933-a3939-state-reference.json` with
+/// the synthetic A3933 serial.
+const A3933_STATE_BODY: &[u8] = &[
+    0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x30, 0x30, 0x2e, 0x30, 0x30, 0x30, 0x30, 0x2e, 0x30, 0x30,
+    0x33, 0x39, 0x33, 0x33, 0x54, 0x45, 0x53, 0x54, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30,
+    0xfe, 0xfe, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78,
+    0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x00, 0x00, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78,
+    0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78,
+    0x78, 0x78, 0x78, 0x78, 0x78, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01,
+    0x00, 0x01, 0x00, 0x07, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00,
+];
+/// The same faker body with the synthetic A3939 serial.
+const A3939_STATE_BODY: &[u8] = &[
+    0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x30, 0x30, 0x2e, 0x30, 0x30, 0x30, 0x30, 0x2e, 0x30, 0x30,
+    0x33, 0x39, 0x33, 0x39, 0x54, 0x45, 0x53, 0x54, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30,
+    0xfe, 0xfe, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78,
+    0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x00, 0x00, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78,
+    0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78,
+    0x78, 0x78, 0x78, 0x78, 0x78, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01,
+    0x00, 0x01, 0x00, 0x07, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00,
+];
 const DUAL_CONNECTIONS_READ_COMMAND: [u8; 2] = [0x0b, 0x01];
 /// Fixed inbound `0B 01` pages replayed for the A3035/A3040 multipoint list.
 /// The records and flags come from the A3035 legacy two-peer list; identifiers
@@ -566,6 +614,62 @@ impl TransportProvider for VirtualA3951 {
     }
 }
 
+/// A virtual Life Dot 2 NC that answers the shared driver's identity and state
+/// reads from the faker reference.
+pub struct VirtualA3931;
+
+/// A virtual Life A2 NC that answers the shared driver's identity and state
+/// reads from the faker reference.
+pub struct VirtualA3935;
+
+/// A virtual Life Note 3 that answers the shared driver's state reads from the
+/// faker reference.
+pub struct VirtualA3933;
+
+/// A virtual Life P3 that answers the shared driver's state reads from the
+/// faker reference.
+pub struct VirtualA3939;
+
+#[async_trait]
+impl TransportProvider for VirtualA3931 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(separate_identity_link(ModelDriver::A3931))
+    }
+}
+
+#[async_trait]
+impl TransportProvider for VirtualA3935 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(separate_identity_link(ModelDriver::A3935))
+    }
+}
+
+#[async_trait]
+impl TransportProvider for VirtualA3933 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(single_battery_link(ModelDriver::A3933))
+    }
+}
+
+#[async_trait]
+impl TransportProvider for VirtualA3939 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(single_battery_link(ModelDriver::A3939))
+    }
+}
+
 #[async_trait]
 impl TransportProvider for VirtualA3949 {
     async fn connect(
@@ -850,6 +954,11 @@ impl DeviceResponder {
             if frame.command == IDENTITY_COMMAND && frame.body.is_empty() {
                 if let Some(identity) = identity_reply(self.model) {
                     replies.extend_from_slice(identity);
+                } else if let Some(body) = identity_body(self.model)
+                    && let Ok(identity) =
+                        encode_frame_with(checksum_kind, Direction::Inbound, IDENTITY_COMMAND, body)
+                {
+                    replies.extend_from_slice(&identity);
                 } else if paired_layout(self.model).is_some() {
                     // A paired model's identity carries the synthetic serial and
                     // firmware the state fixture reports.
@@ -948,6 +1057,20 @@ impl DeviceResponder {
                 && let Ok(ack) = encode_frame(Direction::Inbound, A3028_EQUALIZER_COMMAND, &[])
             {
                 replies.extend_from_slice(&ack);
+            } else if matches!(self.model, ModelDriver::A3931 | ModelDriver::A3935)
+                && frame.command == A3931_EQUALIZER_COMMAND
+                && self.options.acknowledge_writes
+                && self.equalizer_applied(&frame.body)
+                && let Ok(ack) = encode_frame(Direction::Inbound, A3931_EQUALIZER_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if matches!(self.model, ModelDriver::A3933 | ModelDriver::A3939)
+                && frame.command == A3933_EQUALIZER_COMMAND
+                && self.options.acknowledge_writes
+                && self.equalizer_applied(&frame.body)
+                && let Ok(ack) = encode_frame(Direction::Inbound, A3933_EQUALIZER_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
             } else if matches!(
                 self.model,
                 ModelDriver::A3926 | ModelDriver::A3930 | ModelDriver::A3951
@@ -986,6 +1109,8 @@ impl DeviceResponder {
                     | ModelDriver::A3029
                     | ModelDriver::A3035
                     | ModelDriver::A3040
+                    | ModelDriver::A3931
+                    | ModelDriver::A3935
                     | ModelDriver::A3936
                     | ModelDriver::A3952
                     | ModelDriver::A3959
@@ -1078,6 +1203,15 @@ impl DeviceResponder {
             } else if matches!(self.model, ModelDriver::A3035 | ModelDriver::A3040)
                 && frame.command == BUTTON_CONFIGURATION_COMMAND
                 && self.apply_button_configuration(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_CONFIGURATION_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if matches!(
+                self.model,
+                ModelDriver::A3931 | ModelDriver::A3933 | ModelDriver::A3935 | ModelDriver::A3939
+            ) && frame.command == BUTTON_CONFIGURATION_COMMAND
+                && self.apply_button_action(&frame.body)
                 && self.options.acknowledge_writes
                 && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_CONFIGURATION_COMMAND, &[])
             {
@@ -1320,6 +1454,10 @@ impl DeviceResponder {
                 state[A3949_GAMING_MODE] = captured[A3949_GAMING_MODE];
                 true
             }
+            ModelDriver::A3933 | ModelDriver::A3939 => {
+                state[A3933_GAMING_MODE] = *enabled;
+                true
+            }
             ModelDriver::A3936 => {
                 state[A3936_GAMING_MODE] = *enabled;
                 true
@@ -1394,6 +1532,20 @@ impl DeviceResponder {
                 } else {
                     state[fields].copy_from_slice(body);
                 }
+                true
+            }
+            ModelDriver::A3931 | ModelDriver::A3935 => {
+                let [_mode @ 0..=2, _nc @ 0..=3, _transparency @ 0..=1, _custom] = body else {
+                    return false;
+                };
+                state[A3931_SOUND_MODE_FIELDS].copy_from_slice(body);
+                true
+            }
+            ModelDriver::A3933 | ModelDriver::A3939 => {
+                let [_mode @ 0..=2, _nc @ 0..=3, _transparency @ 0..=1, _custom] = body else {
+                    return false;
+                };
+                state[A3933_SOUND_MODE_FIELDS].copy_from_slice(body);
                 true
             }
             ModelDriver::A3930 | ModelDriver::A3951 => {
@@ -1485,6 +1637,30 @@ impl DeviceResponder {
                 };
                 state[A3028_EQUALIZER_PRESET].copy_from_slice(preset);
                 state[A3028_EQUALIZER_BANDS].copy_from_slice(bands);
+                true
+            }
+            ModelDriver::A3931 | ModelDriver::A3935 => {
+                // Preset, both eight-band channels, then the DRC echo of each channel.
+                let (Some(preset), Some(left), Some(right)) =
+                    (body.get(0..2), body.get(2..10), body.get(10..18))
+                else {
+                    return false;
+                };
+                state[A3931_EQUALIZER_PRESET].copy_from_slice(preset);
+                state[A3931_EQUALIZER_CHANNEL_1].copy_from_slice(left);
+                state[A3931_EQUALIZER_CHANNEL_2].copy_from_slice(right);
+                true
+            }
+            ModelDriver::A3933 | ModelDriver::A3939 => {
+                // Preset followed by both ten-band channels.
+                let (Some(preset), Some(left), Some(right)) =
+                    (body.get(0..2), body.get(2..12), body.get(12..22))
+                else {
+                    return false;
+                };
+                state[A3933_EQUALIZER_PRESET].copy_from_slice(preset);
+                state[A3933_EQUALIZER_CHANNEL_1].copy_from_slice(left);
+                state[A3933_EQUALIZER_CHANNEL_2].copy_from_slice(right);
                 true
             }
             ModelDriver::A3909 => {
@@ -1596,11 +1772,14 @@ impl DeviceResponder {
             ModelDriver::A3035 => A3035_AUTO_POWER_OFF,
             ModelDriver::A3040 => A3040_AUTO_POWER_OFF,
             ModelDriver::A3005 => A3005_AUTO_POWER_OFF,
+            ModelDriver::A3931 | ModelDriver::A3935 => A3931_AUTO_POWER_OFF,
             ModelDriver::A3936 => A3936_AUTO_POWER_OFF,
             ModelDriver::A3952 => A3952_AUTO_POWER_OFF,
             ModelDriver::A3968 => A3968_AUTO_POWER_OFF,
             ModelDriver::A3959 => A3959_AUTO_POWER_OFF,
             ModelDriver::A3062
+            | ModelDriver::A3933
+            | ModelDriver::A3939
             | ModelDriver::A3944
             | ModelDriver::A3945
             | ModelDriver::A3948
@@ -1632,6 +1811,35 @@ impl DeviceResponder {
         };
         let mut state = self.state.lock().expect("virtual state lock");
         state[offset] = *action;
+        true
+    }
+
+    /// Applies one `04 81` action write to the model's twelve-byte button block.
+    ///
+    /// The entry order is the legacy registration order: left double, left long,
+    /// right double, right long, left single and right single. Each entry is the
+    /// enabled flag byte followed by the raw action byte.
+    fn apply_button_action(&self, body: &[u8]) -> bool {
+        let [side @ 0..=1, button_id, action] = body else {
+            return false;
+        };
+        let order: [(u8, u8); 6] = [(0, 0), (0, 1), (1, 0), (1, 1), (0, 2), (1, 2)];
+        let Some(index) = order
+            .iter()
+            .position(|(entry_side, entry_id)| entry_side == side && entry_id == button_id)
+        else {
+            return false;
+        };
+        let range = match self.model {
+            ModelDriver::A3931 | ModelDriver::A3935 => A3931_BUTTON_CONFIGURATION,
+            ModelDriver::A3933 | ModelDriver::A3939 => A3933_BUTTON_CONFIGURATION,
+            _ => return false,
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(value) = state.get_mut(range.start + 2 * index + 1) else {
+            return false;
+        };
+        *value = *action;
         true
     }
 
@@ -1940,6 +2148,10 @@ fn identity_reply(model: ModelDriver) -> Option<&'static [u8]> {
         | ModelDriver::A3330
         | ModelDriver::A3388
         | ModelDriver::A3876
+        | ModelDriver::A3931
+        | ModelDriver::A3933
+        | ModelDriver::A3935
+        | ModelDriver::A3939
         | ModelDriver::A3936
         | ModelDriver::A3944
         | ModelDriver::A3945
@@ -1949,6 +2161,16 @@ fn identity_reply(model: ModelDriver) -> Option<&'static [u8]> {
         | ModelDriver::A3959
         | ModelDriver::A3968
         | ModelDriver::D1101 => None,
+    }
+}
+
+/// The raw `01 05` identity body of a model whose response is built from the
+/// faker reference instead of a captured frame.
+fn identity_body(model: ModelDriver) -> Option<&'static [u8]> {
+    match model {
+        ModelDriver::A3931 => Some(A3931_IDENTITY_BODY),
+        ModelDriver::A3935 => Some(A3935_IDENTITY_BODY),
+        _ => None,
     }
 }
 
@@ -1979,6 +2201,18 @@ fn initial_state(model: ModelDriver) -> Arc<Mutex<Vec<u8>>> {
         ModelDriver::A3909 => fixture_body(model, A3909_STATE_REPLY),
         ModelDriver::A3926 => fixture_body(model, A3926_STATE_REPLY),
         ModelDriver::A3930 => fixture_body(model, A3930_STATE_REPLY),
+        ModelDriver::A3931 | ModelDriver::A3935 => {
+            debug_assert_eq!(A3931_STATE_BODY.len(), A3931_STATE_LENGTH);
+            A3931_STATE_BODY.to_vec()
+        }
+        ModelDriver::A3933 => {
+            debug_assert_eq!(A3933_STATE_BODY.len(), A3933_STATE_LENGTH);
+            A3933_STATE_BODY.to_vec()
+        }
+        ModelDriver::A3939 => {
+            debug_assert_eq!(A3939_STATE_BODY.len(), A3933_STATE_LENGTH);
+            A3939_STATE_BODY.to_vec()
+        }
         ModelDriver::A3936 => fixture_body(model, A3936_STATE_REPLY),
         ModelDriver::A3944 => fixture_body(model, A3944_STATE_REPLY),
         ModelDriver::A3945 => fixture_body(model, A3945_STATE_REPLY),

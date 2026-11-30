@@ -2,11 +2,11 @@
 
 use crate::{
     ModelDriver, ModelError, RedactedSerial, a3004, a3005, a3028, a3033, a3035, a3040, a3116,
-    a3944, a3945, a3948, a3949, a3959, dual, dual_with_peers,
+    a3933, a3944, a3945, a3948, a3949, a3959, dual, dual_with_peers,
 };
 
 /// Models implemented by the new session.
-pub const DRIVERS: [ModelDriver; 26] = [
+pub const DRIVERS: [ModelDriver; 30] = [
     ModelDriver::A3004,
     ModelDriver::A3005,
     ModelDriver::A3028,
@@ -22,7 +22,11 @@ pub const DRIVERS: [ModelDriver; 26] = [
     ModelDriver::A3909,
     ModelDriver::A3926,
     ModelDriver::A3930,
+    ModelDriver::A3931,
+    ModelDriver::A3933,
+    ModelDriver::A3935,
     ModelDriver::A3936,
+    ModelDriver::A3939,
     ModelDriver::A3944,
     ModelDriver::A3945,
     ModelDriver::A3948,
@@ -67,6 +71,15 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
     if a3028::has_confirmed_layout(body) {
         return match from_serial(&a3028::state_serial(body)?)? {
             model @ (ModelDriver::A3028 | ModelDriver::A3029) => Ok(model),
+            _ => Err(ModelError::UnknownModel),
+        };
+    }
+    // The A3933 pair carries the model serial in its own state, at the offset
+    // shared by the dual-state models. Its measured body lengths are unique, so
+    // the layout selects the family before any other serial offset is tried.
+    if a3933::has_confirmed_layout(body) {
+        return match from_serial(&a3933::state_serial(body)?)? {
+            model @ (ModelDriver::A3933 | ModelDriver::A3939) => Ok(model),
             _ => Err(ModelError::UnknownModel),
         };
     }
@@ -181,7 +194,11 @@ fn has_confirmed_layout(model: ModelDriver, body: &[u8]) -> bool {
         | ModelDriver::A3909
         | ModelDriver::A3926
         | ModelDriver::A3930
+        | ModelDriver::A3931
+        | ModelDriver::A3933
+        | ModelDriver::A3935
         | ModelDriver::A3936
+        | ModelDriver::A3939
         | ModelDriver::A3951
         | ModelDriver::A3952
         | ModelDriver::A3954

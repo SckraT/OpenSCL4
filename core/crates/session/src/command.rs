@@ -464,7 +464,7 @@ impl SessionCommand {
                 gesture,
                 action,
             } => {
-                let result = if state.model.has_paired_layout() {
+                if state.model.has_paired_layout() {
                     // A paired action outside the model's legacy table cannot be
                     // expressed by the one-write contract.
                     state
@@ -480,8 +480,7 @@ impl SessionCommand {
                         // An unknown id is rejected by `validate` before any frame.
                         Err(_) => Ok(()),
                     }
-                };
-                result
+                }
             }
             Self::SetFamilyButtonAction { button, action } => {
                 match state.family_button_write(button, action) {
@@ -514,6 +513,15 @@ impl SessionCommand {
                 }
                 Err(_) => Ok(()),
             },
+            Self::SetTouchTone(_) if state.touch_tone.is_none() => {
+                Err(DispatchError::TouchToneUnavailable)
+            }
+            Self::SetAmbientSoundModeCycle(_)
+                if state.ambient_sound_mode_cycle.is_none()
+                    && state.settings.ambient_sound_mode_cycle.is_none() =>
+            {
+                Err(DispatchError::AmbientSoundModeCycleUnavailable)
+            }
             _ => Ok(()),
         }
     }
@@ -784,7 +792,15 @@ impl WriteTarget {
                 state.sound_mode_write(setting)?.bytes().to_vec(),
             ),
             Self::AmbientMode(mode)
-                if matches!(state.model, ModelDriver::A3028 | ModelDriver::A3029) =>
+                if matches!(
+                    state.model,
+                    ModelDriver::A3028
+                        | ModelDriver::A3029
+                        | ModelDriver::A3931
+                        | ModelDriver::A3933
+                        | ModelDriver::A3935
+                        | ModelDriver::A3939
+                ) =>
             {
                 request(
                     SOUND_MODE_COMMAND,
@@ -1161,6 +1177,14 @@ pub enum DispatchError {
     /// so the write cannot be confirmed and is refused before the frame.
     #[error("the wearing-detection flag is not a recognized device value")]
     WearingDetectionUnavailable,
+    /// The confirmed state does not report the touch-tone flag, so the write
+    /// cannot be confirmed and is refused before the frame.
+    #[error("the touch-tone flag is not reported by the current device state")]
+    TouchToneUnavailable,
+    /// The confirmed state does not report the ambient sound mode cycle, so the
+    /// write cannot be confirmed and is refused before the frame.
+    #[error("the ambient sound mode cycle is not reported by the current device state")]
+    AmbientSoundModeCycleUnavailable,
     /// A gain in the live-equalizer curve is outside the writable range.
     #[error("equalizer gain is outside the writable range")]
     InvalidEqualizer,

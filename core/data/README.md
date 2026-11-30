@@ -200,11 +200,11 @@ the layouts carries a Bluetooth address; the only identifier is the serial.
 | [a3876-paired-state.bin](a3876-paired-state.bin)     | 94   | 82            | 104        | `f42ab56f2b44af3273743bcd1f515da852d65fd1e76cb522c20da5c598eaab0a` |
 | [d1101-paired-state.bin](d1101-paired-state.bin)     | 69   | 58            | 79         | `bfd402562130a1efa0bd7ea7b1694929d64b8a930fd510dd25393ee2d697b54a` |
 
-The body SHA-256 values, in the same order, are
-`ca2c90b79aef84536e87e50c2f623391fb7e59380a27479f552006bcc30286f5`,
-`4b00317e76da8b4359b2b5a3e074d23a4095d965a4bad6244eb66b02707ec291`,
-`299e315a18223696bbef3a2778ac71190980cf3e175a9714a7963fbab747d868` and
-`648077dd9e48406bf6261cdde22b112d62635e0be620c634bfc42c5f0e5df202`.
+The body SHA-256 values, in the same order, are:
+[a3330-paired-state.bin](a3330-paired-state.bin) body SHA-256 `ca2c90b79aef84536e87e50c2f623391fb7e59380a27479f552006bcc30286f5`;
+[a3388-paired-state.bin](a3388-paired-state.bin) body SHA-256 `4b00317e76da8b4359b2b5a3e074d23a4095d965a4bad6244eb66b02707ec291`;
+[a3876-paired-state.bin](a3876-paired-state.bin) body SHA-256 `299e315a18223696bbef3a2778ac71190980cf3e175a9714a7963fbab747d868`;
+[d1101-paired-state.bin](d1101-paired-state.bin) body SHA-256 `648077dd9e48406bf6261cdde22b112d62635e0be620c634bfc42c5f0e5df202`.
 The traced layout starts with the TWS status at 0–1, the left and right battery
 levels at 2 and 3, the two firmware strings at 4–13 and the serial at 14–29:
 
@@ -337,10 +337,9 @@ Firmware below 38.39 does not answer the targeted `01 10` voice prompt read, so
 the new session reports the flag as unavailable and rejects its write before
 transmission. Firmware 38.39 and newer is read once during synchronization and
 read back after the `01 90` write.
-[The voice-prompt on reply](a3116-voice-prompt-on.bin) and
-[the off reply](a3116-voice-prompt-off.bin) are 10-byte inbound `01 10` frames
-with a one-byte flag; their SHA-256 values are
-`5cda820c414c0d179977a3117eb42bfa8d1467fd7dc5dc9bf471b03ca51b1256` and
+[The voice-prompt on reply](a3116-voice-prompt-on.bin) is a 10-byte inbound `01 10` frame with a one-byte flag; its SHA-256 is
+`5cda820c414c0d179977a3117eb42bfa8d1467fd7dc5dc9bf471b03ca51b1256`.
+[The voice-prompt off reply](a3116-voice-prompt-off.bin) is the same frame with the flag cleared; its SHA-256 is
 `ac8777331aaea8d907783db8e84fd0ae323eab5ebec19c1957c28ec0fadb8876`.
 
 The golden write frames in the reference come from the legacy builders:
@@ -559,8 +558,8 @@ serial includes the reversed Bluetooth address, so both serials are replaced
 with the synthetic model-prefixed values `3035TEST00000000` and
 `3040TEST00000000` at the same offsets and each checksum is recalculated. No
 real serial number or MAC address is committed. The frame SHA-256 values are
-A3035 `8b363db428a9fc91e1847c13ae360b1ff416eadd1795f21ad4582fd40e3d73ae`
-and A3040 `e51f12a778001a8c3b20b2ee73976e010fbe70585c478bed635bdea67115a55f`.
+[A3035](a3035-state-reference.bin) `8b363db428a9fc91e1847c13ae360b1ff416eadd1795f21ad4582fd40e3d73ae`
+and [A3040](a3040-state-reference.bin) `e51f12a778001a8c3b20b2ee73976e010fbe70585c478bed635bdea67115a55f`.
 
 The A3035 reference reports firmware `06.87`, 100% device battery, noise
 canceling, the SoundcoreSignature curve, auto power off `90m`, the BassUp
@@ -945,6 +944,150 @@ example the noise-canceling mode while the ambient mode is Normal — is refused
 with `AncSubmodeMigration` naming the missing parent step. The ordered legacy
 migration sequence is not imitated. The adaptive strength and the wind-noise
 detection bit stay read-only, as in the legacy setting handler.
+
+## A3931 and A3935 state reference
+
+[a3931-a3935-state-reference.json](a3931-a3935-state-reference.json) records the
+inherited device-faker responses for commands `01 01` and `01 05` at the
+repository revision `1791f151`. The faker config is
+[`tools/soundcore-device-faker/devices/a3931.toml`](../../tools/soundcore-device-faker/devices/a3931.toml)
+and both models share the driver. The file SHA-256 is
+`6e24ed7ea049972c2c10c6be81b1a5119e77b5c1d94819b25c379e21cee60223`.
+
+Its `01 01` state body is 44 bytes: TWS status at 0, two five-step battery
+levels at 2, the eight-band equalizer preset at 6 and both channels at 8–23, the
+twelve button-configuration bytes at 24–35, the sound modes at 36–39, side tone
+at 40, touch tone at 41 and auto power off at 42–43. The faker config carries the
+synthetic MAC `00:00:00:00:39:31`; the state body itself has no device or peer
+identifier. The frame checksum is recomputed.
+
+The `01 05` identity body is ten firmware bytes (`00.00` twice) followed by the
+sixteen-byte serial. The faker's all-zero serial is replaced with the synthetic
+model-prefixed `3931TEST00000000` or `3935TEST00000000` value, and each frame
+checksum is recomputed. The state is identical for both public codes because the
+A3931 driver reads the code from the separate identity response.
+
+The eight-band equalizer write is `02 83`: it carries the preset, both channels
+and the DRC-applied curve of each channel. The custom frame uses preset `FEFE`
+and `[-60, 60, 23, 40, 22, 60, -4, 16]` in both channels; the DRC echo
+`6D 85 74 7E 74 82 72 7C` was generated by the legacy `set_equalizer_with_drc`
+builder. The `06 81` cycle keeps the other three sound-mode bytes and the
+four-byte `06 81` body is identical to the A3028 family's. The `01 86`
+auto power off write keeps the previous duration index when it disables the
+feature. **No physical A3931 or A3935 capture exists** for these sessions; the
+virtual transport replays the reference bodies with their checksums recomputed.
+
+The state body starts with the legacy TWS status: the host-device byte at 0 and
+the connected flag at 1. The reference body reports the earbuds connected
+(`00 01`). The legacy `equalizer_with_drc_tws` registration makes the equalizer
+unavailable while the pair is disconnected, so the new session keeps the flag in
+the confirmed snapshot and rejects an equalizer write with one earbud, both when
+the command is accepted and again on the fresh state before the frame. The
+disconnected test variant is produced by editing this documented byte; a
+physical capture of the disconnected state would replace that derivation.
+
+Both `02 83` channels are decoded, and a write is confirmed only when each
+channel reports the requested curve. The public `equalizer` field stays the
+first confirmed channel, matching the legacy `volume_adjustments_channel_1`
+projection. A read-back that changed only the first channel is a typed mismatch
+and never `Applied`.
+
+The separate `01 05` response selects the public code from its serial and is
+also the only source of the two firmware versions: the `01 01` state carries
+neither a serial nor firmware bytes. The session reports the firmware versions
+from the identity response and keeps the serial redacted.
+
+Gesture configuration (`04 81`), reset (`04 82`) and touch tone (`01 83`) are
+ported. The button body is the legacy `[side, button_id, action]`: the enablers
+are double press (button id 0), long press (1) and single press (2), and the
+double/long action byte packs the connected id in the low nibble and the
+disconnected id in the high nibble. A write changes the half the fresh state's
+TWS flag selects and keeps the other half as reported; the read-back compares
+that half only. The reference state reports every button disabled, so the
+positive tests derive an enabled variant by editing the documented enabled byte.
+A button the confirmed state reports disabled is refused before the frame with a
+typed `ButtonUnavailable`: enabling it takes the separate `04 83` frame, a
+multi-write sequence the single-write session contract does not express, so the
+matrix keeps that blocker. Touch tone is the one-byte `01 83` body; an
+unrecognized flag byte decodes as unavailable and refuses the write before the
+frame. The reset has no readable setting: only an actual `04 82`
+acknowledgement accepts it, and a missed acknowledgement is a typed
+`Unconfirmed` even when a state read follows.
+
+The outbound `04 81`, `04 82` and `01 83` frames and the empty
+acknowledgements in [the reference file](a3931-a3935-state-reference.json) are
+derived from the legacy builders and `Outbound::ack()`; the state bodies are the
+fixed reference frames. The A3931 state carries a side-tone byte, but the legacy
+driver registers no side-tone setting and defines no write body for it, so it
+remains an unexposed state field.
+
+## A3933 and A3939 state reference
+
+[a3933-a3939-state-reference.json](a3933-a3939-state-reference.json) records the
+inherited device-faker responses for command `01 01` at the repository revision
+`1791f151`. The configs are
+[`a3933.toml`](../../tools/soundcore-device-faker/devices/a3933.toml) and
+[`a3939.toml`](../../tools/soundcore-device-faker/devices/a3939.toml); they share
+the driver and their state bodies are byte-identical. The file SHA-256 is
+`a539cf5ede757cac2ddf43985fa6293606c5eaab2c2ddd38e6786b943f469417`.
+
+The 132-byte body carries TWS status at 0, two five-step battery levels at 2,
+both firmware versions at 6–15, the serial at 16–31, the equalizer preset at 32
+and both ten-band channels at 34–53, the age range at 54, the 48-byte hear-id
+block at 55–102, the twelve button-configuration bytes at 103–114, the ambient
+sound-mode cycle at 115, the sound modes at 116–119 and the optional extra fields
+at 120–131: touch tone 122, wearing detection 123, gaming mode 124, case battery
+level 125, device color 127 and wind-noise detection 128.
+
+The faker configs carry the synthetic MACs `00:00:00:00:39:33` and
+`00:00:00:00:39:39` and an all-zero serial. Each published variant replaces the
+full serial at body offsets 16–31 with the synthetic model-prefixed
+`3933TEST00000000` or `3939TEST00000000` value and recomputes the checksum. The
+`01 01` body without the optional extra block is documented by the legacy parser
+as 122 bytes; that layout reports no gaming mode and no case level. The reference
+carries the 132-byte form.
+
+The ten-band equalizer write is `02 81` with the preset and both channels. The
+custom frame uses preset `FEFE` and `[-60, 60, 23, 40, 22, 60, -4, 16, 0, -120]`;
+the TrebleReducer frame uses preset `0015` and its legacy ten-band values. The
+gaming-mode write is the one-byte `01 87` body from the legacy flag module.
+**No physical A3933 or A3939 capture exists** for these sessions; the virtual
+transport replays the reference bodies with their checksums recomputed.
+
+The state body starts with the legacy TWS status: the host-device byte at 0 and
+the connected flag at 1. The reference bodies report the earbuds connected
+(`00 01`). The legacy `equalizer_tws` registration makes the equalizer
+unavailable while the pair is disconnected, so the new session keeps the flag in
+the confirmed snapshot and rejects an equalizer write with one earbud, both when
+the command is accepted and again on the fresh state before the frame. The
+disconnected test variant is produced by editing this documented byte; a
+physical capture of the disconnected state would replace that derivation.
+
+Both `02 81` channels are decoded, and a write is confirmed only when each
+channel reports the requested curve. The public `equalizer` field stays the
+first confirmed channel, matching the legacy `volume_adjustments_channel_1`
+projection. A read-back that changed only the first channel is a typed mismatch
+and never `Applied`.
+
+The new session does not expose hear id. Gesture configuration, reset, touch
+tone, wearing detection and the ambient sound mode cycle are ported through the
+same legacy formats as the A3931 pair: the `04 81` button body
+`[side, button_id, action]` over the common button table at body offsets 103–114,
+the acknowledgement-only `04 82` reset, the one-byte `01 83` and `01 81` flags,
+and the one-byte `06 82` cycle whose low three bits are noise canceling,
+transparency and normal at body offset 115. Double and long actions pack the
+connected id in the low nibble and the disconnected id in the high nibble; a
+write changes the half the fresh state's TWS flag selects and a read-back
+compares that half only. Touch tone and wearing detection live in the optional
+extra fields at 122 and 123: the 122-byte layout reports them as unavailable and
+refuses the writes before the frame, while the cycle remains readable and
+writable at 115 in both layouts. An unrecognized flag or cycle byte decodes as
+unavailable and refuses the write before the frame. A button the confirmed state
+reports disabled is refused with a typed `ButtonUnavailable` because enabling it
+needs the separate `04 83` frame, which the single-write session contract does
+not express; the matrix records that blocker. The outbound frames and empty
+acknowledgements in [the reference file](a3933-a3939-state-reference.json) are
+derived from the legacy builders and `Outbound::ack()`.
 
 ## A3949 pilot state
 
