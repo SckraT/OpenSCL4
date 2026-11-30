@@ -12,7 +12,7 @@ mod tests {
             pilot("A3931", &[]),
             json!({
                 "model": "A3931",
-                "firmware": {"left": null, "right": null},
+                "firmware": {"left": "00.00", "right": "00.00"},
                 "battery": {"leftPercent": 0, "rightPercent": 0},
                 "soundMode": "NoiseCanceling",
             })
@@ -25,7 +25,7 @@ mod tests {
             pilot("A3935", &[]),
             json!({
                 "model": "A3935",
-                "firmware": {"left": null, "right": null},
+                "firmware": {"left": "00.00", "right": "00.00"},
                 "battery": {"leftPercent": 0, "rightPercent": 0},
                 "soundMode": "NoiseCanceling",
             })

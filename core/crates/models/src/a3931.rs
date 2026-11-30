@@ -2,7 +2,8 @@ use std::ops::Range;
 
 use crate::{
     AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting, ModelDriver, ModelError, SoundMode,
-    SoundModeControls, ambient_sound_mode_controls, battery_percent,
+    SoundModeControls, ambient_sound_mode_controls, battery_percent, button_configuration,
+    strict_bool,
 };
 
 /// Body length of the A3931/A3935 state response.
@@ -20,6 +21,10 @@ pub const EQUALIZER_CHANNEL_1: Range<usize> = 8..16;
 pub const EQUALIZER_CHANNEL_2: Range<usize> = 16..24;
 /// Body offsets of the auto power off value in the measured layout.
 pub const AUTO_POWER_OFF: Range<usize> = 42..44;
+/// Body offsets of the twelve-byte button configuration block.
+pub const BUTTON_CONFIGURATION: Range<usize> = 24..36;
+/// Body offset of the touch-tone flag.
+pub const TOUCH_TONE: usize = 41;
 
 const SOUND_MODE: usize = SOUND_MODE_FIELDS.start;
 const SOUND_MODE_CONTROLS: Range<usize> = 37..40;
@@ -69,6 +74,10 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         firmware_device: None,
         firmware_left: None,
         firmware_right: None,
+        buttons: button_configuration(body, BUTTON_CONFIGURATION),
+        touch_tone: strict_bool(body[TOUCH_TONE]),
+        wearing_detection: None,
+        ambient_sound_mode_cycle: None,
     })
 }
 

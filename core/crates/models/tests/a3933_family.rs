@@ -3,8 +3,8 @@
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
-        A3933_STATE_LENGTH, A3933_STATE_LENGTH_WITHOUT_EXTRA_FIELDS, EqualizerSetting, ModelDriver,
-        ModelError, SoundMode, registry,
+        A3933_STATE_LENGTH, A3933_STATE_LENGTH_WITHOUT_EXTRA_FIELDS, Button, EqualizerSetting,
+        Gesture, ModelDriver, ModelError, SoundMode, SoundModeCycle, registry,
     };
 
     /// The A3933 faker state body from `core/data/a3933-a3939-state-reference.json`.
@@ -248,9 +248,151 @@ mod tests {
         for model in [ModelDriver::A3933, ModelDriver::A3939] {
             assert!(model.capabilities().ambient_sound_mode_write);
             assert!(model.capabilities().equalizer_write);
+            assert!(model.capabilities().button_configuration_write);
+            assert!(model.capabilities().button_reset);
+            assert!(model.capabilities().touch_tone_write);
+            assert!(model.capabilities().wearing_detection_write);
+            assert!(model.capabilities().ambient_sound_mode_cycle_write);
             assert!(!model.capabilities().positioned_sound_mode_write);
             assert_eq!(model.auto_power_off_duration_count(), 0);
         }
+        for model in [ModelDriver::A3931, ModelDriver::A3935] {
+            assert!(model.capabilities().button_configuration_write);
+            assert!(model.capabilities().button_reset);
+            assert!(model.capabilities().touch_tone_write);
+            assert!(!model.capabilities().wearing_detection_write);
+            assert!(!model.capabilities().ambient_sound_mode_cycle_write);
+        }
+    }
+
+    #[test]
+    fn reads_the_button_block_the_cycle_and_the_extra_flags() {
+        let state = ModelDriver::A3933
+            .decode_confirmed_state(A3933_BODY)
+            .expect("confirmed state");
+        let buttons = state.buttons.expect("the state carries the button block");
+        let left_double = buttons
+            .status(Button::Left, Gesture::Double)
+            .expect("left double press");
+        assert!(left_double.is_enabled());
+        assert_eq!(left_double.action(Gesture::Double, true), 0);
+        let left_single = buttons
+            .status(Button::Left, Gesture::Single)
+            .expect("left single press");
+        assert_eq!(left_single.action(Gesture::Single, true), 0);
+        assert_eq!(state.touch_tone, Some(false));
+        assert_eq!(state.wearing_detection, Some(false));
+        assert_eq!(
+            state.ambient_sound_mode_cycle,
+            Some(SoundModeCycle {
+                noise_canceling: true,
+                transparency: true,
+                normal: true,
+            })
+        );
+    }
+
+    #[test]
+    fn unrecognized_flag_and_cycle_bytes_are_not_confirmed_values() {
+        for (offset, expected_error) in [
+            (122, ModelError::InvalidTouchToneWrite),
+            (123, ModelError::InvalidWearingDetectionWrite),
+        ] {
+            let mut body = A3933_BODY.to_vec();
+            body[offset] = 2;
+            let state = ModelDriver::A3933
+                .decode_confirmed_state(&body)
+                .expect("the rest of the state is still readable");
+            let error = if offset == 122 {
+                assert_eq!(state.touch_tone, None);
+                state.touch_tone_write(true).unwrap_err()
+            } else {
+                assert_eq!(state.wearing_detection, None);
+                state.wearing_detection_write(true).unwrap_err()
+            };
+            assert_eq!(error, expected_error);
+        }
+
+        let mut body = A3933_BODY.to_vec();
+        body[115] = 0x08;
+        let state = ModelDriver::A3933
+            .decode_confirmed_state(&body)
+            .expect("the rest of the state is still readable");
+        assert_eq!(state.ambient_sound_mode_cycle, None);
+        assert_eq!(
+            state.ambient_sound_mode_cycle_write(SoundModeCycle {
+                noise_canceling: true,
+                transparency: false,
+                normal: true,
+            }),
+            Err(ModelError::InvalidAmbientSoundModeCycleWrite)
+        );
+    }
+
+    #[test]
+    fn the_state_without_extra_fields_reports_no_flags_but_keeps_the_cycle() {
+        let state = ModelDriver::A3933
+            .decode_confirmed_state(&A3933_BODY[..A3933_STATE_LENGTH_WITHOUT_EXTRA_FIELDS])
+            .expect("confirmed state without the optional block");
+        assert_eq!(state.touch_tone, None);
+        assert_eq!(state.wearing_detection, None);
+        assert_eq!(
+            state.touch_tone_write(true),
+            Err(ModelError::InvalidTouchToneWrite)
+        );
+        assert_eq!(
+            state.wearing_detection_write(true),
+            Err(ModelError::InvalidWearingDetectionWrite)
+        );
+        assert!(state.ambient_sound_mode_cycle.is_some());
+        assert_eq!(
+            state.ambient_sound_mode_cycle_write(SoundModeCycle {
+                noise_canceling: true,
+                transparency: true,
+                normal: true,
+            }),
+            Ok([0x07])
+        );
+    }
+
+    #[test]
+    fn writes_the_legacy_flag_and_cycle_bodies() {
+        let state = ModelDriver::A3933
+            .decode_confirmed_state(A3933_BODY)
+            .expect("confirmed state");
+        assert_eq!(state.touch_tone_write(true), Ok([1]));
+        assert_eq!(state.touch_tone_write(false), Ok([0]));
+        assert_eq!(state.wearing_detection_write(true), Ok([1]));
+        assert_eq!(state.wearing_detection_write(false), Ok([0]));
+
+        let cycle = SoundModeCycle {
+            noise_canceling: true,
+            transparency: false,
+            normal: true,
+        };
+        assert_eq!(cycle.encode(), 0x05);
+        assert_eq!(state.ambient_sound_mode_cycle_write(cycle), Ok([0x05]));
+    }
+
+    #[test]
+    fn writes_a_button_action_from_the_button_block() {
+        let state = ModelDriver::A3933
+            .decode_confirmed_state(A3933_BODY)
+            .expect("confirmed state");
+        // The connected half is the low nibble of the double/long action byte.
+        let write = state
+            .button_write(Button::Left, Gesture::Double, 4)
+            .expect("supported action");
+        assert_eq!(write.body(), [0, 0, 0x04]);
+        let write = state
+            .button_write(Button::Right, Gesture::Single, 3)
+            .expect("supported action");
+        assert_eq!(write.body(), [1, 2, 0x03]);
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Double, 7),
+            Err(ModelError::InvalidButtonWrite)
+        );
+        assert_eq!(state.button_reset(), Ok(()));
     }
 
     #[test]

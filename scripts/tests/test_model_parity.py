@@ -115,9 +115,33 @@ class ModelParityTest(unittest.TestCase):
             ("writeSignatureEqualizer", bytes.fromhex("02 83")),
             ("writeAutoPowerOffDisabled", bytes.fromhex("01 86")),
             ("writeAutoPowerOffEnabledDuration3", bytes.fromhex("01 86")),
+            ("writeButtonLeftDoubleAction4", bytes.fromhex("04 81")),
+            ("resetButtons", bytes.fromhex("04 82")),
+            ("writeTouchToneOn", bytes.fromhex("01 83")),
+            ("writeTouchToneOff", bytes.fromhex("01 83")),
         ):
             with self.subTest(command=name):
                 self.assert_frame(outgoing[name], bytes.fromhex("08 ee"), command)
+
+        button = self.assert_frame(
+            outgoing["writeButtonLeftDoubleAction4"], bytes.fromhex("08 ee"), bytes.fromhex("04 81")
+        )        # The legacy per-button body is side 0, button id 0 and the packed action.
+        self.assertEqual(button[9:-1], bytes.fromhex("00 00 04"))
+        self.assertEqual(self.assert_frame(outgoing["resetButtons"], bytes.fromhex("08 ee"), bytes.fromhex("04 82"))[9:-1], b"")
+        self.assertEqual(self.assert_frame(outgoing["writeTouchToneOn"], bytes.fromhex("08 ee"), bytes.fromhex("01 83"))[9:-1], bytes([1]))
+        self.assertEqual(self.assert_frame(outgoing["writeTouchToneOff"], bytes.fromhex("08 ee"), bytes.fromhex("01 83"))[9:-1], bytes([0]))
+
+        for name, command in (
+            ("buttonAction", bytes.fromhex("04 81")),
+            ("resetButtons", bytes.fromhex("04 82")),
+        ):
+            with self.subTest(acknowledgement=name):
+                ack = self.assert_frame(
+                    reference["inbound"]["acknowledgements"][name],
+                    bytes.fromhex("09 ff"),
+                    command,
+                )
+                self.assertEqual(ack[9:-1], b"")
 
         offsets = reference["stateBodyOffsets"]
         state = self.assert_frame(
@@ -137,6 +161,11 @@ class ModelParityTest(unittest.TestCase):
             body[offsets["autoPowerOff"]:offsets["autoPowerOff"] + 2],
             bytes.fromhex("00 00"),
         )
+        self.assertEqual(
+            len(body[offsets["buttonConfiguration"]:offsets["buttonConfiguration"] + 12]),
+            12,
+        )
+        self.assertEqual(body[offsets["touchTone"]], 0)
 
         equalizer = self.assert_frame(
             outgoing["writeCustomEqualizer"], bytes.fromhex("08 ee"), bytes.fromhex("02 83")
@@ -171,13 +200,55 @@ class ModelParityTest(unittest.TestCase):
             ("writeTrebleReducerEqualizer", bytes.fromhex("02 81")),
             ("writeGamingModeOff", bytes.fromhex("01 87")),
             ("writeGamingModeOn", bytes.fromhex("01 87")),
+            ("writeButtonLeftDoubleAction4", bytes.fromhex("04 81")),
+            ("resetButtons", bytes.fromhex("04 82")),
+            ("writeTouchToneOn", bytes.fromhex("01 83")),
+            ("writeWearingDetectionOn", bytes.fromhex("01 81")),
+            ("writeCycleNoTransparency", bytes.fromhex("06 82")),
         ):
             with self.subTest(command=name):
                 self.assert_frame(outgoing[name], bytes.fromhex("08 ee"), command)
 
+        for name, command, expected_body in (
+            ("writeButtonLeftDoubleAction4", "04 81", "00 00 04"),
+            ("writeTouchToneOn", "01 83", "01"),
+            ("writeWearingDetectionOn", "01 81", "01"),
+            ("writeCycleNoTransparency", "06 82", "05"),
+        ):
+            with self.subTest(command=name):
+                frame = self.assert_frame(
+                    outgoing[name],
+                    bytes.fromhex("08 ee"),
+                    bytes.fromhex(command),
+                )
+                self.assertEqual(frame[9:-1], bytes.fromhex(expected_body))
+        self.assertEqual(
+            self.assert_frame(
+                outgoing["resetButtons"], bytes.fromhex("08 ee"), bytes.fromhex("04 82")
+            )[9:-1],
+            b"",
+        )
+
+        for name, command in (
+            ("buttonAction", bytes.fromhex("04 81")),
+            ("resetButtons", bytes.fromhex("04 82")),
+            ("touchTone", bytes.fromhex("01 83")),
+            ("wearingDetection", bytes.fromhex("01 81")),
+            ("ambientSoundModeCycle", bytes.fromhex("06 82")),
+        ):
+            with self.subTest(acknowledgement=name):
+                ack = self.assert_frame(
+                    reference["inbound"]["acknowledgements"][name],
+                    bytes.fromhex("09 ff"),
+                    command,
+                )
+                self.assertEqual(ack[9:-1], b"")
+
         offsets = reference["stateBodyOffsets"]
-        self.assertEqual(set(reference["inbound"]), {"A3933", "A3939"})
+        self.assertEqual(set(reference["inbound"]), {"A3933", "A3939", "acknowledgements"})
         for code, state_hex in reference["inbound"].items():
+            if code == "acknowledgements":
+                continue
             with self.subTest(model=code):
                 expected_serial = f"{code[1:]}TEST00000000".encode("ascii")
                 state = self.assert_frame(
@@ -196,6 +267,13 @@ class ModelParityTest(unittest.TestCase):
                     bytes.fromhex("00 00 01 00"),
                 )
                 self.assertEqual(body[offsets["gamingMode"]], 0)
+                self.assertEqual(
+                    len(body[offsets["buttonConfiguration"]:offsets["buttonConfiguration"] + 12]),
+                    12,
+                )
+                self.assertEqual(body[offsets["ambientSoundModeCycle"]], 7)
+                self.assertEqual(body[offsets["touchTone"]], 0)
+                self.assertEqual(body[offsets["wearingDetection"]], 0)
 
         equalizer = self.assert_frame(
             outgoing["writeCustomEqualizer"], bytes.fromhex("08 ee"), bytes.fromhex("02 81")

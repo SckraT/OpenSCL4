@@ -3,8 +3,8 @@
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
-        AutoPowerOff, AutoPowerOffSetting, EqualizerSetting, ModelDriver, ModelError, SoundMode,
-        StereoEqualizer, registry,
+        AutoPowerOff, AutoPowerOffSetting, Button, EqualizerSetting, Gesture, Identity,
+        ModelDriver, ModelError, SoundMode, StereoEqualizer, registry,
     };
 
     /// The A3931 faker state body from `core/data/a3931-a3935-state-reference.json`.
@@ -79,6 +79,11 @@ mod tests {
         assert!(expected.ambient_sound_mode_write);
         assert!(expected.equalizer_write);
         assert!(expected.auto_power_off_write);
+        assert!(expected.button_configuration_write);
+        assert!(expected.button_reset);
+        assert!(expected.touch_tone_write);
+        assert!(!expected.wearing_detection_write);
+        assert!(!expected.ambient_sound_mode_cycle_write);
         assert!(!expected.gaming_mode_write);
         assert!(!expected.positioned_sound_mode_write);
         assert_eq!(
@@ -328,6 +333,244 @@ mod tests {
         }
     }
 
+    #[test]
+    fn reads_the_button_block_from_the_documented_offsets() {
+        let state = ModelDriver::A3931
+            .decode_confirmed_state(&body_with_buttons(REFERENCE_BUTTONS))
+            .expect("confirmed state");
+        let buttons = state.buttons.expect("the state carries the button block");
+        let left_double = buttons
+            .status(Button::Left, Gesture::Double)
+            .expect("left double press");
+        assert!(left_double.is_enabled());
+        assert_eq!(left_double.action(Gesture::Double, true), 1);
+        assert_eq!(left_double.action(Gesture::Double, false), 2);
+        let left_long = buttons
+            .status(Button::Left, Gesture::Long)
+            .expect("left long press");
+        assert!(!left_long.is_enabled());
+        assert_eq!(left_long.action(Gesture::Long, true), 2);
+        assert_eq!(left_long.action(Gesture::Long, false), 3);
+        let right_double = buttons
+            .status(Button::Right, Gesture::Double)
+            .expect("right double press");
+        assert!(right_double.is_enabled());
+        assert_eq!(right_double.action(Gesture::Double, true), 3);
+        assert_eq!(right_double.action(Gesture::Double, false), 4);
+        let left_single = buttons
+            .status(Button::Left, Gesture::Single)
+            .expect("left single press");
+        assert_eq!(left_single.action(Gesture::Single, true), 0x65);
+        assert_eq!(left_single.action(Gesture::Single, false), 0x65);
+        let right_single = buttons
+            .status(Button::Right, Gesture::Single)
+            .expect("right single press");
+        assert!(!right_single.is_enabled());
+        assert_eq!(right_single.action(Gesture::Single, true), 0x76);
+        assert_eq!(state.touch_tone, Some(false));
+    }
+
+    #[test]
+    fn unrecognized_button_and_touch_tone_bytes_are_not_confirmed_values() {
+        let mut body = body_with_buttons(REFERENCE_BUTTONS);
+        body[24] = 2;
+        let state = ModelDriver::A3931
+            .decode_confirmed_state(&body)
+            .expect("the rest of the state is still readable");
+        assert!(state.buttons.is_none());
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Double, 2),
+            Err(ModelError::InvalidButtonWrite)
+        );
+
+        let mut body = A3931_BODY.to_vec();
+        body[41] = 2;
+        let state = ModelDriver::A3931
+            .decode_confirmed_state(&body)
+            .expect("the rest of the state is still readable");
+        assert_eq!(state.touch_tone, None);
+        assert_eq!(
+            state.touch_tone_write(true),
+            Err(ModelError::InvalidTouchToneWrite)
+        );
+    }
+
+    #[test]
+    fn writes_a_button_action_with_the_legacy_side_and_button_id() {
+        for (button, gesture, [side, button_id]) in [
+            (Button::Left, Gesture::Double, [0, 0]),
+            (Button::Left, Gesture::Long, [0, 1]),
+            (Button::Right, Gesture::Double, [1, 0]),
+            (Button::Right, Gesture::Long, [1, 1]),
+            (Button::Left, Gesture::Single, [0, 2]),
+            (Button::Right, Gesture::Single, [1, 2]),
+        ] {
+            let state = ModelDriver::A3931
+                .decode_confirmed_state(&body_with_buttons(ENABLED_BUTTONS))
+                .expect("confirmed state");
+            let write = state
+                .button_write(button, gesture, 4)
+                .expect("supported action");
+            assert_eq!(
+                [write.body()[0], write.body()[1]],
+                [side, button_id],
+                "{button:?} {gesture:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn packs_the_selected_tws_half_and_keeps_the_neighbouring_half() {
+        let mut packed_buttons = ENABLED_BUTTONS;
+        packed_buttons[0] = [1, 0x21];
+        let connected = ModelDriver::A3931
+            .decode_confirmed_state(&body_with_buttons(packed_buttons))
+            .expect("confirmed state");
+        let write = connected
+            .button_write(Button::Left, Gesture::Double, 4)
+            .expect("connected write");
+        // The connected half is the low nibble; the disconnected half is preserved.
+        assert_eq!(write.body(), [0, 0, 0x24]);
+
+        let mut disconnected_body = body_with_buttons(packed_buttons);
+        disconnected_body[1] = 0;
+        let disconnected = ModelDriver::A3931
+            .decode_confirmed_state(&disconnected_body)
+            .expect("confirmed disconnected state");
+        let write = disconnected
+            .button_write(Button::Left, Gesture::Double, 4)
+            .expect("disconnected write");
+        // The disconnected half is the high nibble; the connected half is preserved.
+        assert_eq!(write.body(), [0, 0, 0x41]);
+    }
+
+    #[test]
+    fn button_write_expectation_follows_the_write_time_tws_half() {
+        let state = ModelDriver::A3931
+            .decode_confirmed_state(&body_with_buttons(ENABLED_BUTTONS))
+            .expect("confirmed state");
+        let write = state
+            .button_write(Button::Left, Gesture::Double, 4)
+            .expect("connected write");
+        let expected = write.expected();
+
+        // Only the half selected at write time must match the read-back.
+        let mut twice = body_with_buttons(ENABLED_BUTTONS);
+        twice[25] = 0x24;
+        assert!(
+            expected.matches(
+                ModelDriver::A3931
+                    .decode_confirmed_state(&twice)
+                    .expect("read-back")
+            )
+        );
+        let mut neighbouring = body_with_buttons(ENABLED_BUTTONS);
+        neighbouring[25] = 0x34;
+        assert!(
+            expected.matches(
+                ModelDriver::A3931
+                    .decode_confirmed_state(&neighbouring)
+                    .expect("read-back")
+            ),
+            "the half the write did not change must not matter"
+        );
+        let mut unchanged = body_with_buttons(ENABLED_BUTTONS);
+        unchanged[25] = 0x21;
+        assert!(
+            !expected.matches(
+                ModelDriver::A3931
+                    .decode_confirmed_state(&unchanged)
+                    .expect("read-back")
+            )
+        );
+    }
+
+    #[test]
+    fn refuses_a_disabled_button_and_an_unknown_action() {
+        let state = ModelDriver::A3931
+            .decode_confirmed_state(A3931_BODY)
+            .expect("confirmed state");
+        // The reference block reports every button disabled for the active TWS half.
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Double, 2),
+            Err(ModelError::ButtonUnavailable)
+        );
+
+        let enabled = ModelDriver::A3931
+            .decode_confirmed_state(&body_with_buttons(ENABLED_BUTTONS))
+            .expect("confirmed state");
+        assert_eq!(
+            enabled.button_write(Button::Left, Gesture::Double, 7),
+            Err(ModelError::InvalidButtonWrite)
+        );
+    }
+
+    #[test]
+    fn reset_buttons_needs_the_model_registration() {
+        let state = ModelDriver::A3931
+            .decode_confirmed_state(A3931_BODY)
+            .expect("confirmed state");
+        assert_eq!(state.button_reset(), Ok(()));
+        assert!(!ModelDriver::A3949.capabilities().button_reset);
+        assert!(ModelDriver::A3931.button_action_supported(0));
+        assert!(!ModelDriver::A3931.button_action_supported(7));
+    }
+
+    #[test]
+    fn reads_both_firmware_versions_from_the_separate_identity_response() {
+        for (mut identity, model) in [
+            (A3931_IDENTITY.to_vec(), ModelDriver::A3931),
+            (A3935_IDENTITY.to_vec(), ModelDriver::A3935),
+        ] {
+            identity[0..5].copy_from_slice(b"12.34");
+            identity[5..10].copy_from_slice(b"56.78");
+            let decoded = Identity::decode(&identity).expect("valid identity");
+            assert_eq!(decoded.model, model);
+            assert_eq!(
+                decoded.firmware_left.map(|version| version.to_string()),
+                Some("12.34".to_owned())
+            );
+            assert_eq!(
+                decoded.firmware_right.map(|version| version.to_string()),
+                Some("56.78".to_owned())
+            );
+
+            let state = model
+                .decode_confirmed_state(A3931_BODY)
+                .expect("confirmed state");
+            assert_eq!(state.firmware_left, None);
+            let state = state.with_identity_firmware(decoded);
+            assert_eq!(
+                state.firmware_left.map(|version| version.to_string()),
+                Some("12.34".to_owned())
+            );
+            assert_eq!(
+                state.firmware_right.map(|version| version.to_string()),
+                Some("56.78".to_owned())
+            );
+        }
+    }
+
+    /// One state-block entry per button: the enabled flag and the action byte.
+    /// The order is left double, left long, right double, right long, left
+    /// single, right single, as the legacy registration parses it.
+    const REFERENCE_BUTTONS: [[u8; 2]; 6] = [
+        [1, 0x21],
+        [0, 0x32],
+        [1, 0x43],
+        [0, 0x54],
+        [1, 0x65],
+        [0, 0x76],
+    ];
+    const ENABLED_BUTTONS: [[u8; 2]; 6] = [
+        [1, 0x00],
+        [1, 0x00],
+        [1, 0x00],
+        [1, 0x00],
+        [1, 0x00],
+        [1, 0x00],
+    ];
+
     fn reference_curve() -> EqualizerSetting {
         EqualizerSetting {
             preset_id: 0xfefe,
@@ -348,6 +591,14 @@ mod tests {
     fn body_with_auto_power_off(enabled: bool, duration: u8) -> Vec<u8> {
         let mut body = A3931_BODY.to_vec();
         body[42..44].copy_from_slice(&[u8::from(enabled), duration]);
+        body
+    }
+
+    fn body_with_buttons(entries: [[u8; 2]; 6]) -> Vec<u8> {
+        let mut body = A3931_BODY.to_vec();
+        for (index, entry) in entries.iter().enumerate() {
+            body[24 + 2 * index..24 + 2 * index + 2].copy_from_slice(entry);
+        }
         body
     }
 }

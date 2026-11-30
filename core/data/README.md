@@ -204,14 +204,34 @@ first confirmed channel, matching the legacy `volume_adjustments_channel_1`
 projection. A read-back that changed only the first channel is a typed mismatch
 and never `Applied`.
 
-The new session does not read firmware or serial from the separate `01 05`
-response yet. Gesture configuration (`04 81`), reset (`04 82`) and touch tone
-(`01 83` bodies) are not ported: the modular core has no button action table,
-button setting surface or flag command contract, and no independent state
-capture after a write exists, so a read-back cannot be confirmed. The A3931
-state carries a side-tone byte, but the legacy driver registers no side-tone
-setting and defines no write body for it, so it remains an unexposed state
-field.
+The separate `01 05` response selects the public code from its serial and is
+also the only source of the two firmware versions: the `01 01` state carries
+neither a serial nor firmware bytes. The session reports the firmware versions
+from the identity response and keeps the serial redacted.
+
+Gesture configuration (`04 81`), reset (`04 82`) and touch tone (`01 83`) are
+ported. The button body is the legacy `[side, button_id, action]`: the enablers
+are double press (button id 0), long press (1) and single press (2), and the
+double/long action byte packs the connected id in the low nibble and the
+disconnected id in the high nibble. A write changes the half the fresh state's
+TWS flag selects and keeps the other half as reported; the read-back compares
+that half only. The reference state reports every button disabled, so the
+positive tests derive an enabled variant by editing the documented enabled byte.
+A button the confirmed state reports disabled is refused before the frame with a
+typed `ButtonUnavailable`: enabling it takes the separate `04 83` frame, a
+multi-write sequence the single-write session contract does not express, so the
+matrix keeps that blocker. Touch tone is the one-byte `01 83` body; an
+unrecognized flag byte decodes as unavailable and refuses the write before the
+frame. The reset has no readable setting: only an actual `04 82`
+acknowledgement accepts it, and a missed acknowledgement is a typed
+`Unconfirmed` even when a state read follows.
+
+The outbound `04 81`, `04 82` and `01 83` frames and the empty
+acknowledgements in [the reference file](a3931-a3935-state-reference.json) are
+derived from the legacy builders and `Outbound::ack()`; the state bodies are the
+fixed reference frames. The A3931 state carries a side-tone byte, but the legacy
+driver registers no side-tone setting and defines no write body for it, so it
+remains an unexposed state field.
 
 ## A3933 and A3939 state reference
 
@@ -261,13 +281,25 @@ first confirmed channel, matching the legacy `volume_adjustments_channel_1`
 projection. A read-back that changed only the first channel is a typed mismatch
 and never `Applied`.
 
-The new session does not expose hear id and does not port gesture configuration
-(`04 81`), reset (`04 82`), ambient sound-mode cycle (`06 81` body of the cycle
-module), touch tone (`01 83`), wearing detection (`01 81`) or the firmware and
-serial fields of the state. The modular core has no button action table, button
-setting surface or flag command contract, and no independent state capture after
-a write exists, so those read-backs cannot be confirmed and the matrix keeps
-them pending with these exact blockers.
+The new session does not expose hear id. Gesture configuration, reset, touch
+tone, wearing detection and the ambient sound mode cycle are ported through the
+same legacy formats as the A3931 pair: the `04 81` button body
+`[side, button_id, action]` over the common button table at body offsets 103–114,
+the acknowledgement-only `04 82` reset, the one-byte `01 83` and `01 81` flags,
+and the one-byte `06 82` cycle whose low three bits are noise canceling,
+transparency and normal at body offset 115. Double and long actions pack the
+connected id in the low nibble and the disconnected id in the high nibble; a
+write changes the half the fresh state's TWS flag selects and a read-back
+compares that half only. Touch tone and wearing detection live in the optional
+extra fields at 122 and 123: the 122-byte layout reports them as unavailable and
+refuses the writes before the frame, while the cycle remains readable and
+writable at 115 in both layouts. An unrecognized flag or cycle byte decodes as
+unavailable and refuses the write before the frame. A button the confirmed state
+reports disabled is refused with a typed `ButtonUnavailable` because enabling it
+needs the separate `04 83` frame, which the single-write session contract does
+not express; the matrix records that blocker. The outbound frames and empty
+acknowledgements in [the reference file](a3933-a3939-state-reference.json) are
+derived from the legacy builders and `Outbound::ack()`.
 
 ## A3949 pilot state
 

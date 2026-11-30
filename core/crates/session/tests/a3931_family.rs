@@ -13,13 +13,16 @@ mod tests {
     use std::{collections::VecDeque, time::Duration};
 
     use bytes::Bytes;
-    use openscl4_models::{A3931_EQUALIZER_COMMAND, AutoPowerOff, AutoPowerOffSetting, ModelError};
+    use openscl4_models::{
+        A3931_EQUALIZER_COMMAND, AutoPowerOff, AutoPowerOffSetting, BUTTON_CONFIGURATION_COMMAND,
+        BUTTON_RESET_COMMAND, Button, Gesture, ModelError, TOUCH_TONE_COMMAND,
+    };
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError,
-        EqualizerSetting, ModelDriver, PendingCommand, PresetFieldMismatch, QuickPresetValues,
-        SessionCommand, SessionHandle, SessionRunner, SoundMode, UnidentifiedReason,
-        UnidentifiedState,
+        EqualizerSetting, IoStage, ModelDriver, PendingCommand, PresetFieldMismatch,
+        QuickPresetValues, SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode,
+        UnidentifiedReason, UnidentifiedState,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
@@ -52,7 +55,18 @@ mod tests {
     const WRITE_CUSTOM_EQUALIZER: &str = "08 EE 00 00 00 02 83 2C 00 FE FE 3C B4 8F A0 8E B4 74 88 3C B4 8F A0 8E B4 74 88 6D 85 74 7E 74 82 72 7C 6D 85 74 7E 74 82 72 7C ED";
     const WRITE_AUTO_POWER_OFF_DISABLED: &str = "08 EE 00 00 00 01 86 0C 00 00 01 8A";
     const WRITE_AUTO_POWER_OFF_ENABLED_3: &str = "08 EE 00 00 00 01 86 0C 00 01 03 8D";
+    // Legacy `04 81` frame: side 0 (left), button id 0 (double press), action 4.
+    // `40` packs action 4 into the disconnected high nibble.
+    const WRITE_BUTTON_LEFT_DOUBLE_ACTION_4: &str = "08 EE 00 00 00 04 81 0D 00 00 00 04 8C";
+    const WRITE_BUTTON_LEFT_DOUBLE_DISCONNECTED_ACTION_4: &str =
+        "08 EE 00 00 00 04 81 0D 00 00 00 40 C8";
+    // Legacy `01 83` one-byte touch-tone flag body.
+    const WRITE_TOUCH_TONE_ON: &str = "08 EE 00 00 00 01 83 0B 00 01 86";
+    // Legacy `04 82` reset frame: the action has no body.
+    const WRITE_RESET_BUTTONS: &str = "08 EE 00 00 00 04 82 0A 00 86";
     const REFERENCE_CURVE: [i16; 10] = [-60, 60, 23, 40, 22, 60, -4, 16, 0, 0];
+    /// One state-block entry per button: the enabled flag and the action byte.
+    const ENABLED_BUTTONS: [[u8; 2]; 6] = [[1, 0], [1, 0], [1, 0], [1, 0], [1, 0], [1, 0]];
 
     #[tokio::test(start_paused = true)]
     async fn reads_the_reference_state_for_each_public_code() {
@@ -118,7 +132,9 @@ mod tests {
                     .expect("queue normal"),
             )
             .await
-            .expect("confirm normal");
+            .expect("confirm normal") else {
+                panic!("expected an applied command");
+            };
             assert_eq!(changed.sound_mode, Some(SoundMode::Normal));
             assert_eq!(changed.equalizer, initial_state.equalizer);
 
@@ -130,7 +146,9 @@ mod tests {
                     .expect("queue noise canceling"),
             )
             .await
-            .expect("confirm noise canceling");
+            .expect("confirm noise canceling") else {
+                panic!("expected an applied command");
+            };
             assert_eq!(restored.sound_mode, Some(SoundMode::NoiseCanceling));
             assert_eq!(ready(&handle).await, restored);
             handle.close().await.expect("close virtual link");
@@ -205,7 +223,9 @@ mod tests {
                     .expect("the connected pair admits the curve"),
             )
             .await
-            .expect("both channels confirm the curve");
+            .expect("both channels confirm the curve") else {
+                panic!("expected an applied command");
+            };
             assert_eq!(applied.equalizer, Some(requested));
             assert_eq!(applied.equalizer_left, Some(requested));
             assert_eq!(applied.equalizer_right, Some(requested));
@@ -437,7 +457,9 @@ mod tests {
                     .expect("queue disable"),
             )
             .await
-            .expect("confirm disable");
+            .expect("confirm disable") else {
+                panic!("expected an applied command");
+            };
             assert_eq!(
                 disabled.auto_power_off,
                 Some(AutoPowerOff {
@@ -454,7 +476,9 @@ mod tests {
                     .expect("queue enable"),
             )
             .await
-            .expect("confirm enable");
+            .expect("confirm enable") else {
+                panic!("expected an applied command");
+            };
             assert_eq!(
                 enabled.auto_power_off,
                 Some(AutoPowerOff {
@@ -551,6 +575,383 @@ mod tests {
         handle.close().await.expect("close the read-only link");
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a_button_action_from_fixed_reference_frames() {
+        for identity in [A3931_IDENTITY, A3935_IDENTITY] {
+            let initial = body_with_buttons(STATE_BODY, ENABLED_BUTTONS);
+            let mut applied = initial.clone();
+            applied[25] = 4;
+            let device = FixedDevice::new(
+                Some(identity.to_vec()),
+                vec![initial.clone(), initial, applied],
+            )
+            .acknowledge(BUTTON_CONFIGURATION_COMMAND);
+            let recording = Recording::new(device);
+            let frames = recording.frames();
+            let handle = SessionRunner::start(recording, target());
+            ready(&handle).await;
+
+            let CommandOutcome::Applied(state) = wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::Left,
+                        gesture: Gesture::Double,
+                        action: 4,
+                    })
+                    .expect("queue the button action"),
+            )
+            .await
+            .expect("confirm the button action") else {
+                panic!("a button write is confirmed by a read-back")
+            };
+            let status = state
+                .buttons
+                .expect("the state carries the button block")
+                .status(Button::Left, Gesture::Double)
+                .expect("left double press");
+            assert_eq!(status.action(Gesture::Double, true), 4);
+            assert_eq!(ready(&handle).await, state);
+            assert_eq!(
+                frames.lock().expect("request trace").clone(),
+                vec![
+                    golden(READ_IDENTITY).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(WRITE_BUTTON_LEFT_DOUBLE_ACTION_4).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                ]
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_button_write_uses_the_fresh_tws_half_and_confirms_only_that_half() {
+        let initial = body_with_buttons(STATE_BODY, ENABLED_BUTTONS);
+        let mut fresh = initial.clone();
+        // The pair separates between admission and the fresh state read.
+        fresh[1] = 0;
+        let mut applied = fresh.clone();
+        // The disconnected half changes to action 4; the connected half also
+        // changed, but only the half selected at write time is compared.
+        applied[25] = 0x42;
+        let device = FixedDevice::new(
+            Some(A3931_IDENTITY.to_vec()),
+            vec![initial.clone(), fresh, applied],
+        )
+        .acknowledge(BUTTON_CONFIGURATION_COMMAND);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 4,
+                })
+                .expect("the confirmed snapshot admits the write"),
+        )
+        .await
+        .expect("the disconnected half confirms the write") else {
+            panic!("a button write is confirmed by a read-back")
+        };
+        let status = state
+            .buttons
+            .expect("the state carries the button block")
+            .status(Button::Left, Gesture::Double)
+            .expect("left double press");
+        assert_eq!(status.action(Gesture::Double, false), 4);
+        assert_eq!(
+            frames.lock().expect("request trace").clone(),
+            vec![
+                golden(READ_IDENTITY).to_vec(),
+                golden(READ_STATE).to_vec(),
+                golden(READ_STATE).to_vec(),
+                golden(WRITE_BUTTON_LEFT_DOUBLE_DISCONNECTED_ACTION_4).to_vec(),
+                golden(READ_STATE).to_vec(),
+            ]
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_button_read_back_that_keeps_the_old_action_is_a_typed_mismatch() {
+        let initial = body_with_buttons(STATE_BODY, ENABLED_BUTTONS);
+        let device = FixedDevice::new(
+            Some(A3931_IDENTITY.to_vec()),
+            vec![initial.clone(), initial.clone(), initial],
+        )
+        .acknowledge(BUTTON_CONFIGURATION_COMMAND);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 4,
+                })
+                .expect("queue the button action"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::ButtonActionMismatch {
+                button: Button::Left,
+                gesture: Gesture::Double,
+                requested: 4,
+                observed: Some(0),
+            })
+        );
+        assert_eq!(
+            count_command(&frames, BUTTON_CONFIGURATION_COMMAND),
+            1,
+            "the write reached the device once and was not confirmed"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_disabled_button_is_refused_before_the_frame() {
+        let device = FixedDevice::new(Some(A3931_IDENTITY.to_vec()), vec![STATE_BODY.to_vec()]);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 4,
+                })
+                .err(),
+            Some(DispatchError::ButtonsUnavailable),
+            "the reference block reports the button disabled"
+        );
+        assert_eq!(count_command(&frames, BUTTON_CONFIGURATION_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unrecognized_button_block_rejects_the_write_before_the_frame() {
+        let initial = body_with_buttons(STATE_BODY, ENABLED_BUTTONS);
+        let mut fresh = initial.clone();
+        // An unrecognized enabled byte leaves the block unavailable.
+        fresh[24] = 2;
+        let device = FixedDevice::new(Some(A3931_IDENTITY.to_vec()), vec![initial, fresh]);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::Left,
+                        gesture: Gesture::Double,
+                        action: 4,
+                    })
+                    .expect("the confirmed snapshot admits the write"),
+            )
+            .await,
+            Err(CommandError::Model(ModelError::InvalidButtonWrite))
+        );
+        assert_eq!(count_command(&frames, BUTTON_CONFIGURATION_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a_touch_tone_write_from_the_flag_read_back() {
+        for identity in [A3931_IDENTITY, A3935_IDENTITY] {
+            let applied = body_with_touch_tone(STATE_BODY, 1);
+            let device = FixedDevice::new(
+                Some(identity.to_vec()),
+                vec![STATE_BODY.to_vec(), STATE_BODY.to_vec(), applied],
+            )
+            .acknowledge(TOUCH_TONE_COMMAND);
+            let recording = Recording::new(device);
+            let frames = recording.frames();
+            let handle = SessionRunner::start(recording, target());
+            ready(&handle).await;
+
+            let CommandOutcome::Applied(state) = wait(
+                handle
+                    .dispatch(SessionCommand::SetTouchTone(true))
+                    .expect("queue the flag"),
+            )
+            .await
+            .expect("confirm the flag") else {
+                panic!("a flag write is confirmed by a read-back")
+            };
+            assert_eq!(state.touch_tone, Some(true));
+            assert_eq!(
+                frames.lock().expect("request trace").clone(),
+                vec![
+                    golden(READ_IDENTITY).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(WRITE_TOUCH_TONE_ON).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                ]
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_touch_tone_write_without_an_acknowledgement_is_confirmed_by_the_read_back() {
+        let applied = body_with_touch_tone(STATE_BODY, 1);
+        let device = FixedDevice::new(
+            Some(A3931_IDENTITY.to_vec()),
+            vec![STATE_BODY.to_vec(), STATE_BODY.to_vec(), applied],
+        );
+        let recording = Recording::new(device);
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetTouchTone(true))
+                .expect("queue the flag"),
+        )
+        .await
+        .expect("the read-back confirms the flag without a write acknowledgement") else {
+            panic!("a flag write is confirmed by a read-back")
+        };
+        assert_eq!(state.touch_tone, Some(true));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unrecognized_touch_tone_flag_is_refused_before_the_frame() {
+        let unknown = body_with_touch_tone(STATE_BODY, 2);
+        let device = FixedDevice::new(Some(A3931_IDENTITY.to_vec()), vec![unknown.clone()]);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+        assert_eq!(
+            handle.dispatch(SessionCommand::SetTouchTone(true)).err(),
+            Some(DispatchError::TouchToneUnavailable)
+        );
+        assert_eq!(count_command(&frames, TOUCH_TONE_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+
+        // The same unrecognized byte seen on the fresh state read refuses the
+        // write before its frame as well.
+        let device = FixedDevice::new(
+            Some(A3931_IDENTITY.to_vec()),
+            vec![STATE_BODY.to_vec(), unknown],
+        );
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetTouchTone(true))
+                    .expect("the confirmed snapshot admits the flag"),
+            )
+            .await,
+            Err(CommandError::Model(ModelError::InvalidTouchToneWrite))
+        );
+        assert_eq!(count_command(&frames, TOUCH_TONE_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reset_buttons_is_accepted_only_with_the_device_acknowledgement() {
+        for identity in [A3931_IDENTITY, A3935_IDENTITY] {
+            let device = FixedDevice::new(
+                Some(identity.to_vec()),
+                vec![STATE_BODY.to_vec(), STATE_BODY.to_vec()],
+            )
+            .acknowledge(BUTTON_RESET_COMMAND);
+            let recording = Recording::new(device);
+            let frames = recording.frames();
+            let handle = SessionRunner::start(recording, target());
+            let initial = ready(&handle).await;
+
+            let CommandOutcome::Accepted(state) = wait(
+                handle
+                    .dispatch(SessionCommand::ResetButtons)
+                    .expect("queue the reset"),
+            )
+            .await
+            .expect("the acknowledgement accepts the reset") else {
+                panic!("only a device acknowledgement accepts a reset")
+            };
+            assert_eq!(state, initial);
+            assert_eq!(
+                frames.lock().expect("request trace").clone(),
+                vec![
+                    golden(READ_IDENTITY).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(WRITE_RESET_BUTTONS).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                ]
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reset_buttons_without_an_acknowledgement_is_unconfirmed() {
+        let device = FixedDevice::new(Some(A3931_IDENTITY.to_vec()), vec![STATE_BODY.to_vec()]);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::ResetButtons)
+                    .expect("queue the reset"),
+            )
+            .await,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive
+            ))),
+            "a state read after the missed acknowledgement must not accept the reset"
+        );
+        assert_eq!(count_command(&frames, BUTTON_RESET_COMMAND), 1);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_separate_identity_response_supplies_the_firmware_versions() {
+        for identity in [A3931_IDENTITY, A3935_IDENTITY] {
+            let mut identity = identity.to_vec();
+            identity[0..5].copy_from_slice(b"12.34");
+            identity[5..10].copy_from_slice(b"56.78");
+            let device = FixedDevice::new(Some(identity), vec![STATE_BODY.to_vec()]);
+            let recording = Recording::new(device);
+            let handle = SessionRunner::start(recording, target());
+            let state = ready(&handle).await;
+            assert_eq!(
+                state.firmware_left.map(|version| version.to_string()),
+                Some("12.34".to_owned())
+            );
+            assert_eq!(
+                state.firmware_right.map(|version| version.to_string()),
+                Some("56.78".to_owned())
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
     async fn ready(handle: &SessionHandle) -> DeviceState {
         let view = tokio::time::timeout(Duration::from_secs(3), handle.confirmed_view())
             .await
@@ -632,6 +1033,20 @@ mod tests {
     fn body_with_auto_power_off(initial: &[u8], enabled: bool, duration: u8) -> Vec<u8> {
         let mut body = initial.to_vec();
         body[42..44].copy_from_slice(&[u8::from(enabled), duration]);
+        body
+    }
+
+    fn body_with_buttons(initial: &[u8], entries: [[u8; 2]; 6]) -> Vec<u8> {
+        let mut body = initial.to_vec();
+        for (index, entry) in entries.iter().enumerate() {
+            body[24 + 2 * index..24 + 2 * index + 2].copy_from_slice(entry);
+        }
+        body
+    }
+
+    fn body_with_touch_tone(initial: &[u8], value: u8) -> Vec<u8> {
+        let mut body = initial.to_vec();
+        body[41] = value;
         body
     }
 }

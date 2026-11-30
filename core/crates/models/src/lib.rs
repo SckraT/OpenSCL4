@@ -17,13 +17,16 @@ pub use a3028::{
 };
 pub use a3062::{A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS};
 pub use a3931::{
-    AUTO_POWER_OFF as A3931_AUTO_POWER_OFF, EQUALIZER_BAND_COUNT as A3931_EQUALIZER_BAND_COUNT,
+    AUTO_POWER_OFF as A3931_AUTO_POWER_OFF, BUTTON_CONFIGURATION as A3931_BUTTON_CONFIGURATION,
+    EQUALIZER_BAND_COUNT as A3931_EQUALIZER_BAND_COUNT,
     EQUALIZER_CHANNEL_1 as A3931_EQUALIZER_CHANNEL_1,
     EQUALIZER_CHANNEL_2 as A3931_EQUALIZER_CHANNEL_2, EQUALIZER_COMMAND as A3931_EQUALIZER_COMMAND,
     EQUALIZER_PRESET as A3931_EQUALIZER_PRESET, SOUND_MODE_FIELDS as A3931_SOUND_MODE_FIELDS,
-    STATE_LENGTH as A3931_STATE_LENGTH,
+    STATE_LENGTH as A3931_STATE_LENGTH, TOUCH_TONE as A3931_TOUCH_TONE,
 };
 pub use a3933::{
+    AMBIENT_SOUND_MODE_CYCLE as A3933_AMBIENT_SOUND_MODE_CYCLE,
+    BUTTON_CONFIGURATION as A3933_BUTTON_CONFIGURATION,
     CASE_BATTERY_LEVEL as A3933_CASE_BATTERY_LEVEL,
     EQUALIZER_BAND_COUNT as A3933_EQUALIZER_BAND_COUNT,
     EQUALIZER_CHANNEL_1 as A3933_EQUALIZER_CHANNEL_1,
@@ -32,6 +35,7 @@ pub use a3933::{
     GAMING_MODE as A3933_GAMING_MODE, SERIAL as A3933_SERIAL,
     SOUND_MODE_FIELDS as A3933_SOUND_MODE_FIELDS, STATE_LENGTH as A3933_STATE_LENGTH,
     STATE_LENGTH_WITHOUT_EXTRA_FIELDS as A3933_STATE_LENGTH_WITHOUT_EXTRA_FIELDS,
+    TOUCH_TONE as A3933_TOUCH_TONE, WEARING_DETECTION as A3933_WEARING_DETECTION,
 };
 pub use a3949::A3949_GAMING_MODE;
 
@@ -52,6 +56,24 @@ pub const GAMING_MODE_COMMAND: [u8; 2] = [0x01, 0x87];
 
 /// Write the auto power off value of a model that reports its extra fields.
 pub const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
+
+/// Write one button's action on a model with a configurable button table.
+pub const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
+
+/// Reset every button action to the device defaults.
+pub const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
+
+/// Write the touch-tone flag.
+pub const TOUCH_TONE_COMMAND: [u8; 2] = [0x01, 0x83];
+
+/// Write the wearing-detection flag.
+pub const WEARING_DETECTION_COMMAND: [u8; 2] = [0x01, 0x81];
+
+/// Write the ambient sound mode cycle.
+pub const SOUND_MODE_CYCLE_COMMAND: [u8; 2] = [0x06, 0x82];
+
+/// Action ids the legacy `COMMON_ACTIONS` table offers to the button families.
+pub const BUTTON_ACTION_IDS: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
 
 const A3954_STATE_LENGTH: usize = 165;
 const A3954_CASE_BATTERY: usize = 37;
@@ -115,7 +137,23 @@ impl ModelDriver {
                 self,
                 Self::A3028 | Self::A3029 | Self::A3931 | Self::A3935
             ),
+            button_configuration_write: matches!(
+                self,
+                Self::A3931 | Self::A3935 | Self::A3933 | Self::A3939
+            ),
+            button_reset: matches!(self, Self::A3931 | Self::A3935 | Self::A3933 | Self::A3939),
+            touch_tone_write: matches!(self, Self::A3931 | Self::A3935 | Self::A3933 | Self::A3939),
+            wearing_detection_write: matches!(self, Self::A3933 | Self::A3939),
+            ambient_sound_mode_cycle_write: matches!(self, Self::A3933 | Self::A3939),
         }
+    }
+
+    /// Whether the legacy button table of this model offers an action id.
+    ///
+    /// Both button families register the shared `COMMON_ACTIONS` table, whose
+    /// ids the write passes through unchanged.
+    pub fn button_action_supported(self, action: u8) -> bool {
+        self.capabilities().button_configuration_write && BUTTON_ACTION_IDS.contains(&action)
     }
 
     /// Returns the stable model code.
@@ -274,6 +312,10 @@ impl ModelDriver {
             auto_power_off: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
             firmware_right: FirmwareVersion::parse(&body[11..16])?,
+            buttons: None,
+            touch_tone: None,
+            wearing_detection: None,
+            ambient_sound_mode_cycle: None,
         })
     }
 
@@ -311,6 +353,16 @@ pub struct Capabilities {
     pub gaming_mode_write: bool,
     /// The session can confirm writes of the auto power off value.
     pub auto_power_off_write: bool,
+    /// The session can confirm writes of one button's action.
+    pub button_configuration_write: bool,
+    /// The session can confirm a button reset through the device acknowledgement.
+    pub button_reset: bool,
+    /// The session can confirm writes of the touch-tone flag.
+    pub touch_tone_write: bool,
+    /// The session can confirm writes of the wearing-detection flag.
+    pub wearing_detection_write: bool,
+    /// The session can confirm writes of the ambient sound mode cycle.
+    pub ambient_sound_mode_cycle_write: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -367,6 +419,15 @@ pub struct DeviceState {
     pub firmware_left: Option<FirmwareVersion>,
     /// Right earbud firmware, if reported.
     pub firmware_right: Option<FirmwareVersion>,
+    /// The reported button entries, when the state carries the configuration
+    /// block. An unrecognized enabled byte leaves the whole block unavailable.
+    pub buttons: Option<ButtonConfiguration>,
+    /// The reported touch-tone flag, when the state carries it.
+    pub touch_tone: Option<bool>,
+    /// The reported wearing-detection flag, when the state carries it.
+    pub wearing_detection: Option<bool>,
+    /// The reported ambient sound mode cycle, when the state carries it.
+    pub ambient_sound_mode_cycle: Option<SoundModeCycle>,
 }
 
 impl DeviceState {
@@ -476,6 +537,105 @@ impl DeviceState {
             && expected
                 .right
                 .is_none_or(|_| self.equalizer_right.is_some())
+    }
+
+    /// Builds one button action write and the half a read-back must report.
+    ///
+    /// The action id is packed into the half byte the reported TWS status
+    /// selects, keeping the other half as the device reported it. A button the
+    /// device reports disabled for the active half is refused: enabling it takes
+    /// the separate `04 83` frame, which a single write does not express.
+    pub fn button_write(
+        self,
+        button: Button,
+        gesture: Gesture,
+        action: u8,
+    ) -> Result<ButtonWrite, ModelError> {
+        if !self.model.button_action_supported(action) {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        let buttons = self.buttons.ok_or(ModelError::InvalidButtonWrite)?;
+        let status = buttons
+            .status(button, gesture)
+            .ok_or(ModelError::InvalidButtonWrite)?;
+        let tws_connected = self.tws_connected.ok_or(ModelError::InvalidButtonWrite)?;
+        if !status.is_enabled() {
+            return Err(ModelError::ButtonUnavailable);
+        }
+        let packed = if gesture.packs_tws_halves() {
+            if tws_connected {
+                (status.raw_action() & 0xF0) | action
+            } else {
+                (action << 4) | (status.raw_action() & 0x0F)
+            }
+        } else {
+            action
+        };
+        Ok(ButtonWrite {
+            body: [button.side(), gesture.button_id(), packed],
+            expected: ButtonExpectation {
+                button,
+                gesture,
+                tws_connected,
+                action,
+            },
+        })
+    }
+
+    /// Validates the reset-button action for the connected model.
+    pub fn button_reset(self) -> Result<(), ModelError> {
+        if !self.model.capabilities().button_reset {
+            return Err(ModelError::InvalidButtonReset);
+        }
+        Ok(())
+    }
+
+    /// Builds the one-byte touch-tone flag write.
+    ///
+    /// The flag is unavailable when the state does not report it; an unknown
+    /// byte decodes as `None` and refuses the write before any frame is sent.
+    pub fn touch_tone_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().touch_tone_write || self.touch_tone.is_none() {
+            return Err(ModelError::InvalidTouchToneWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Builds the one-byte wearing-detection flag write.
+    pub fn wearing_detection_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().wearing_detection_write || self.wearing_detection.is_none() {
+            return Err(ModelError::InvalidWearingDetectionWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Builds the one-byte ambient sound mode cycle write.
+    pub fn ambient_sound_mode_cycle_write(
+        self,
+        cycle: SoundModeCycle,
+    ) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().ambient_sound_mode_cycle_write
+            || self.ambient_sound_mode_cycle.is_none()
+        {
+            return Err(ModelError::InvalidAmbientSoundModeCycleWrite);
+        }
+        Ok([cycle.encode()])
+    }
+
+    /// Fills firmware fields from the separate identity response.
+    ///
+    /// The A3931 and A3935 states carry no firmware versions: the pair reads
+    /// them from the `01 05` response that also selects the public code. A state
+    /// that reports its own firmware versions keeps them.
+    pub fn with_identity_firmware(self, identity: Identity) -> Self {
+        if identity.model != self.model {
+            return self;
+        }
+        Self {
+            firmware_left: self.firmware_left.or(identity.firmware_left),
+            firmware_right: self.firmware_right.or(identity.firmware_right),
+            ..self
+        }
     }
 }
 
@@ -717,6 +877,253 @@ impl AutoPowerOffWrite {
     }
 }
 
+/// One earbud side whose button is configured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    /// The left earbud's button.
+    Left,
+    /// The right earbud's button.
+    Right,
+}
+
+impl Button {
+    /// The side byte of the legacy per-button write: zero for the left earbud.
+    pub const fn side(self) -> u8 {
+        match self {
+            Self::Left => 0,
+            Self::Right => 1,
+        }
+    }
+}
+
+/// One press gesture of a button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gesture {
+    /// A single press.
+    Single,
+    /// A double press.
+    Double,
+    /// A long press.
+    Long,
+}
+
+impl Gesture {
+    /// The button id byte of the legacy per-button write.
+    pub const fn button_id(self) -> u8 {
+        match self {
+            Self::Double => 0,
+            Self::Long => 1,
+            Self::Single => 2,
+        }
+    }
+
+    /// Whether the action byte packs the connected and disconnected ids.
+    ///
+    /// The legacy registration parses double and long presses with
+    /// `ActionKind::TwsLowBits`; single presses carry one id.
+    pub const fn packs_tws_halves(self) -> bool {
+        matches!(self, Self::Double | Self::Long)
+    }
+
+    const fn state_index(self, button: Button) -> usize {
+        match (button, self) {
+            (Button::Left, Self::Double) => 0,
+            (Button::Left, Self::Long) => 1,
+            (Button::Right, Self::Double) => 2,
+            (Button::Right, Self::Long) => 3,
+            (Button::Left, Self::Single) => 4,
+            (Button::Right, Self::Single) => 5,
+        }
+    }
+}
+
+/// Number of button entries in the state configuration block.
+pub const BUTTON_COUNT: usize = 6;
+
+/// Reported state of one button entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonStatus {
+    enabled: bool,
+    action: u8,
+}
+
+impl ButtonStatus {
+    /// Whether the button reacts in the reported TWS state.
+    pub const fn is_enabled(self) -> bool {
+        self.enabled
+    }
+
+    /// The action id for the reported TWS state.
+    pub const fn action(self, gesture: Gesture, tws_connected: bool) -> u8 {
+        if !gesture.packs_tws_halves() {
+            self.action
+        } else if tws_connected {
+            self.action & 0x0F
+        } else {
+            self.action >> 4
+        }
+    }
+
+    const fn raw_action(self) -> u8 {
+        self.action
+    }
+}
+
+/// Button entries of a state that carries the twelve-byte configuration block.
+///
+/// The entries are ordered by the legacy registration: left double, left long,
+/// right double, right long, left single and right single. Every entry is the
+/// single enabled flag followed by the raw action byte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonConfiguration {
+    statuses: [ButtonStatus; BUTTON_COUNT],
+}
+
+impl ButtonConfiguration {
+    fn decode(bytes: &[u8]) -> Option<Self> {
+        let bytes: &[u8; BUTTON_COUNT * 2] = bytes.try_into().ok()?;
+        let mut statuses = Vec::with_capacity(BUTTON_COUNT);
+        for index in 0..BUTTON_COUNT {
+            statuses.push(ButtonStatus {
+                enabled: strict_bool(bytes[index * 2])?,
+                action: bytes[index * 2 + 1],
+            });
+        }
+        Some(Self {
+            statuses: statuses.try_into().ok()?,
+        })
+    }
+
+    /// The reported entry for one button gesture.
+    pub fn status(self, button: Button, gesture: Gesture) -> Option<ButtonStatus> {
+        self.statuses.get(gesture.state_index(button)).copied()
+    }
+}
+
+/// The legacy `set_ambient_sound_mode_cycle` body flags.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SoundModeCycle {
+    /// Noise canceling participates in the cycle.
+    pub noise_canceling: bool,
+    /// Transparency participates in the cycle.
+    pub transparency: bool,
+    /// Normal mode participates in the cycle.
+    pub normal: bool,
+}
+
+impl SoundModeCycle {
+    const NOISE_CANCELING_BIT: u8 = 1 << 0;
+    const TRANSPARENCY_BIT: u8 = 1 << 1;
+    const NORMAL_BIT: u8 = 1 << 2;
+
+    fn decode(byte: u8) -> Option<Self> {
+        if byte & !(Self::NOISE_CANCELING_BIT | Self::TRANSPARENCY_BIT | Self::NORMAL_BIT) != 0 {
+            return None;
+        }
+        Some(Self {
+            noise_canceling: byte & Self::NOISE_CANCELING_BIT != 0,
+            transparency: byte & Self::TRANSPARENCY_BIT != 0,
+            normal: byte & Self::NORMAL_BIT != 0,
+        })
+    }
+
+    /// Encodes the legacy cycle byte.
+    pub const fn encode(self) -> u8 {
+        (self.noise_canceling as u8) | ((self.transparency as u8) << 1) | ((self.normal as u8) << 2)
+    }
+}
+
+/// A button action write and the half a read-back must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonWrite {
+    body: [u8; 3],
+    expected: ButtonExpectation,
+}
+
+impl ButtonWrite {
+    /// The `04 81` body: the side, the button id and the packed action byte.
+    pub const fn body(self) -> [u8; 3] {
+        self.body
+    }
+
+    /// The half of the action byte a read-back must report.
+    pub const fn expected(self) -> ButtonExpectation {
+        self.expected
+    }
+}
+
+/// The action half of a button write a fresh read-back must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonExpectation {
+    button: Button,
+    gesture: Gesture,
+    tws_connected: bool,
+    action: u8,
+}
+
+impl ButtonExpectation {
+    /// Whether the write selected the connected half of the TWS action byte.
+    pub const fn tws_connected(self) -> bool {
+        self.tws_connected
+    }
+
+    /// Whether the state reports the requested action in the changed half.
+    ///
+    /// Only the half selected when the write was built is compared, matching
+    /// the legacy read-back of the button the user changed.
+    pub fn matches(self, state: DeviceState) -> bool {
+        state.buttons.is_some_and(|buttons| {
+            buttons
+                .status(self.button, self.gesture)
+                .is_some_and(|status| {
+                    status.action(self.gesture, self.tws_connected) == self.action
+                })
+        })
+    }
+}
+
+/// A decoded `01 05` identity response.
+///
+/// The 26-byte layout is ten firmware bytes followed by the model serial: the
+/// serial selects the public code and the firmware versions belong to the two
+/// earbuds. A model whose state reports its own identifiers does not use them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Identity {
+    /// The driver selected by the serial in the response.
+    pub model: ModelDriver,
+    /// Left earbud firmware, when the response carries a recognized version.
+    pub firmware_left: Option<FirmwareVersion>,
+    /// Right earbud firmware, when the response carries a recognized version.
+    pub firmware_right: Option<FirmwareVersion>,
+}
+
+impl Identity {
+    /// Decodes an identity response.
+    pub fn decode(body: &[u8]) -> Result<Self, ModelError> {
+        let model = ModelDriver::identify(body)?;
+        // The 31-byte A3954 identity does not use the same firmware layout; its
+        // state response carries the versions.
+        let (firmware_left, firmware_right) = if body.len() == 26 {
+            (
+                identity_firmware(&body[0..5]),
+                identity_firmware(&body[5..10]),
+            )
+        } else {
+            (None, None)
+        };
+        Ok(Self {
+            model,
+            firmware_left,
+            firmware_right,
+        })
+    }
+}
+
+/// Parses one identity firmware string, treating an unrecognized one as absent.
+fn identity_firmware(bytes: &[u8]) -> Option<FirmwareVersion> {
+    FirmwareVersion::parse(bytes).ok().flatten()
+}
+
 /// A validated firmware version in the device's two-part decimal format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FirmwareVersion {
@@ -786,9 +1193,45 @@ pub enum ModelError {
     /// The device does not report a writable auto power off value.
     #[error("unsupported device auto power off write")]
     InvalidAutoPowerOffWrite,
+    /// The selected button action or its state is not writable.
+    #[error("unsupported device button action write")]
+    InvalidButtonWrite,
+    /// The button is disabled for the active TWS half and needs the separate
+    /// enabled-flag frame that a single write does not carry.
+    #[error("device button is disabled and cannot be enabled by a single write")]
+    ButtonUnavailable,
+    /// The device does not register the reset-buttons action.
+    #[error("unsupported device button reset")]
+    InvalidButtonReset,
+    /// The device does not report a writable touch-tone flag.
+    #[error("unsupported device touch tone write")]
+    InvalidTouchToneWrite,
+    /// The device does not report a writable wearing-detection flag.
+    #[error("unsupported device wearing detection write")]
+    InvalidWearingDetectionWrite,
+    /// The device does not report a writable ambient sound mode cycle.
+    #[error("unsupported device ambient sound mode cycle write")]
+    InvalidAmbientSoundModeCycleWrite,
     /// A firmware string does not follow the reported version format.
     #[error("invalid device firmware version")]
     InvalidFirmware,
+}
+
+/// Decodes one strict flag byte: only `0` and `1` are recognized values.
+pub(crate) fn strict_bool(byte: u8) -> Option<bool> {
+    match byte {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+/// Reads the twelve-byte button configuration block at the model's offsets.
+pub(crate) fn button_configuration(
+    body: &[u8],
+    offsets: std::ops::Range<usize>,
+) -> Option<ButtonConfiguration> {
+    ButtonConfiguration::decode(body.get(offsets)?)
 }
 
 fn a3954_state_serial_is_recognized(body: &[u8]) -> bool {

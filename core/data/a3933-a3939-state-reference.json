@@ -9,7 +9,12 @@
         "outboundState": "lib/src/devices/soundcore/common/packet/outbound/request_state.rs",
         "outboundSoundMode": "lib/src/devices/soundcore/common/packet/outbound/set_sound_modes.rs",
         "outboundEqualizer": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
-        "outboundGamingMode": "lib/src/devices/soundcore/common/modules/flag.rs::GamingMode"
+        "outboundGamingMode": "lib/src/devices/soundcore/common/modules/flag.rs::GamingMode",
+        "outboundButtonConfiguration": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+        "outboundResetButtons": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
+        "outboundTouchTone": "lib/src/devices/soundcore/common/modules/flag.rs::TouchTone",
+        "outboundWearingDetection": "lib/src/devices/soundcore/common/modules/flag.rs::WearingDetection",
+        "outboundAmbientSoundModeCycle": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs::SetAmbientSoundModeCycle"
     },
     "stateBodyOffsets": {
         "twsStatus": 0,
@@ -58,10 +63,22 @@
         "writeCustomEqualizer": "08 EE 00 00 00 02 81 20 00 FE FE 3C B4 8F A0 8E B4 74 88 78 00 3C B4 8F A0 8E B4 74 88 78 00 3F",
         "writeTrebleReducerEqualizer": "08 EE 00 00 00 02 81 20 00 15 00 78 78 78 64 5A 50 50 3C 78 00 78 78 78 64 5A 50 50 3C 78 00 A2",
         "writeGamingModeOff": "08 EE 00 00 00 01 87 0B 00 00 89",
-        "writeGamingModeOn": "08 EE 00 00 00 01 87 0B 00 01 8A"
+        "writeGamingModeOn": "08 EE 00 00 00 01 87 0B 00 01 8A",
+        "writeButtonLeftDoubleAction4": "08 EE 00 00 00 04 81 0D 00 00 00 04 8C",
+        "resetButtons": "08 EE 00 00 00 04 82 0A 00 86",
+        "writeTouchToneOn": "08 EE 00 00 00 01 83 0B 00 01 86",
+        "writeWearingDetectionOn": "08 EE 00 00 00 01 81 0B 00 01 84",
+        "writeCycleNoTransparency": "08 EE 00 00 00 06 82 0B 00 05 8E"
     },
     "inbound": {
         "A3933": "09 FF 00 00 01 01 01 8E 00 00 01 00 00 00 00 30 30 2E 30 30 30 30 2E 30 30 33 39 33 33 54 45 53 54 30 30 30 30 30 30 30 30 FE FE 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 00 00 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 00 00 00 00 00 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 00 00 01 00 01 00 01 00 01 00 01 00 01 00 07 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 32",
-        "A3939": "09 FF 00 00 01 01 01 8E 00 00 01 00 00 00 00 30 30 2E 30 30 30 30 2E 30 30 33 39 33 39 54 45 53 54 30 30 30 30 30 30 30 30 FE FE 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 00 00 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 00 00 00 00 00 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 00 00 01 00 01 00 01 00 01 00 01 00 01 00 07 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 38"
+        "A3939": "09 FF 00 00 01 01 01 8E 00 00 01 00 00 00 00 30 30 2E 30 30 30 30 2E 30 30 33 39 33 39 54 45 53 54 30 30 30 30 30 30 30 30 FE FE 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 00 00 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 00 00 00 00 00 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 00 00 01 00 01 00 01 00 01 00 01 00 01 00 07 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 38",
+        "acknowledgements": {
+            "buttonAction": "09 FF 00 00 01 04 81 0A 00 98",
+            "resetButtons": "09 FF 00 00 01 04 82 0A 00 99",
+            "touchTone": "09 FF 00 00 01 01 83 0A 00 97",
+            "wearingDetection": "09 FF 00 00 01 01 81 0A 00 95",
+            "ambientSoundModeCycle": "09 FF 00 00 01 06 82 0A 00 9B"
+        }
     }
 }

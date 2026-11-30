@@ -13,12 +13,16 @@ mod tests {
     use std::collections::VecDeque;
 
     use bytes::Bytes;
-    use openscl4_models::{A3933_EQUALIZER_COMMAND, ModelError};
+    use openscl4_models::{
+        A3933_EQUALIZER_COMMAND, BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, Button,
+        Gesture, ModelError, SOUND_MODE_CYCLE_COMMAND, SoundModeCycle, TOUCH_TONE_COMMAND,
+        WEARING_DETECTION_COMMAND,
+    };
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError,
-        EqualizerSetting, ModelDriver, PendingCommand, PresetFieldMismatch, QuickPresetValues,
-        SessionCommand, SessionHandle, SessionRunner, SoundMode,
+        EqualizerSetting, IoStage, ModelDriver, PendingCommand, PresetFieldMismatch,
+        QuickPresetValues, SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
@@ -59,6 +63,15 @@ mod tests {
     const WRITE_CUSTOM_EQUALIZER: &str = "08 EE 00 00 00 02 81 20 00 FE FE 3C B4 8F A0 8E B4 74 88 78 00 3C B4 8F A0 8E B4 74 88 78 00 3F";
     const WRITE_GAMING_ON: &str = "08 EE 00 00 00 01 87 0B 00 01 8A";
     const WRITE_GAMING_OFF: &str = "08 EE 00 00 00 01 87 0B 00 00 89";
+    // Legacy `04 81` frame: side 0 (left), button id 0 (double press), action 4.
+    const WRITE_BUTTON_LEFT_DOUBLE_ACTION_4: &str = "08 EE 00 00 00 04 81 0D 00 00 00 04 8C";
+    // Legacy one-byte flag bodies for `01 83` and `01 81`.
+    const WRITE_TOUCH_TONE_ON: &str = "08 EE 00 00 00 01 83 0B 00 01 86";
+    const WRITE_WEARING_DETECTION_ON: &str = "08 EE 00 00 00 01 81 0B 00 01 84";
+    // Legacy `06 82` cycle body without transparency: noise canceling and normal.
+    const WRITE_CYCLE_NO_TRANSPARENCY: &str = "08 EE 00 00 00 06 82 0B 00 05 8E";
+    // Legacy `04 82` reset frame: the action has no body.
+    const WRITE_RESET_BUTTONS: &str = "08 EE 00 00 00 04 82 0A 00 86";
     const GAMING_ACK: &str = "09 FF 00 00 01 01 87 0A 00 9B";
     const REFERENCE_CURVE: [i16; 10] = [-60, 60, 23, 40, 22, 60, -4, 16, 0, -120];
 
@@ -128,7 +141,9 @@ mod tests {
                     .expect("queue normal"),
             )
             .await
-            .expect("confirm normal");
+            .expect("confirm normal") else {
+                panic!("expected an applied command");
+            };
             assert_eq!(changed.sound_mode, Some(SoundMode::Normal));
 
             let CommandOutcome::Applied(restored) = wait(
@@ -139,7 +154,9 @@ mod tests {
                     .expect("queue noise canceling"),
             )
             .await
-            .expect("confirm noise canceling");
+            .expect("confirm noise canceling") else {
+                panic!("expected an applied command");
+            };
             assert_eq!(restored.sound_mode, Some(SoundMode::NoiseCanceling));
             assert_eq!(ready(&handle).await, restored);
             handle.close().await.expect("close virtual link");
@@ -213,7 +230,9 @@ mod tests {
                     .expect("the connected pair admits the curve"),
             )
             .await
-            .expect("both channels confirm the curve");
+            .expect("both channels confirm the curve") else {
+                panic!("expected an applied command");
+            };
             assert_eq!(applied.equalizer, Some(requested));
             assert_eq!(applied.equalizer_left, Some(requested));
             assert_eq!(applied.equalizer_right, Some(requested));
@@ -425,7 +444,9 @@ mod tests {
                     .expect("queue gaming on"),
             )
             .await
-            .expect("confirm gaming on");
+            .expect("confirm gaming on") else {
+                panic!("expected an applied command");
+            };
             assert_eq!(enabled.gaming_mode, Some(true));
 
             let CommandOutcome::Applied(disabled) = wait(
@@ -434,7 +455,9 @@ mod tests {
                     .expect("queue gaming off"),
             )
             .await
-            .expect("confirm gaming off");
+            .expect("confirm gaming off") else {
+                panic!("expected an applied command");
+            };
             assert_eq!(disabled.gaming_mode, Some(false));
             assert_eq!(ready(&handle).await, disabled);
             handle.close().await.expect("close virtual link");
@@ -465,6 +488,358 @@ mod tests {
             Err(CommandError::Model(ModelError::InvalidGamingModeWrite))
         );
         assert_eq!(ready(&handle).await, initial_state);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a_button_action_from_fixed_reference_frames() {
+        let initial = A3933_BODY.to_vec();
+        let mut applied = initial.clone();
+        applied[104] = 4;
+        let device = FixedDevice::new(None, vec![initial.clone(), initial, applied])
+            .acknowledge(BUTTON_CONFIGURATION_COMMAND);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 4,
+                })
+                .expect("queue the button action"),
+        )
+        .await
+        .expect("confirm the button action") else {
+            panic!("a button write is confirmed by a read-back")
+        };
+        let status = state
+            .buttons
+            .expect("the state carries the button block")
+            .status(Button::Left, Gesture::Double)
+            .expect("left double press");
+        assert_eq!(status.action(Gesture::Double, true), 4);
+        assert_eq!(
+            frames.lock().expect("request trace").clone(),
+            vec![
+                golden(READ_IDENTITY).to_vec(),
+                golden(READ_STATE).to_vec(),
+                golden(READ_STATE).to_vec(),
+                golden(WRITE_BUTTON_LEFT_DOUBLE_ACTION_4).to_vec(),
+                golden(READ_STATE).to_vec(),
+            ]
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_touch_tone_from_the_optional_extra_fields() {
+        for initial in [A3933_BODY, A3939_BODY] {
+            let mut applied = initial.to_vec();
+            applied[122] = 1;
+            let device = FixedDevice::new(None, vec![initial.to_vec(), initial.to_vec(), applied])
+                .acknowledge(TOUCH_TONE_COMMAND);
+            let recording = Recording::new(device);
+            let frames = recording.frames();
+            let handle = SessionRunner::start(recording, target());
+            ready(&handle).await;
+
+            let CommandOutcome::Applied(state) = wait(
+                handle
+                    .dispatch(SessionCommand::SetTouchTone(true))
+                    .expect("queue the flag"),
+            )
+            .await
+            .expect("confirm the flag") else {
+                panic!("a flag write is confirmed by a read-back")
+            };
+            assert_eq!(state.touch_tone, Some(true));
+            assert_eq!(
+                frames.lock().expect("request trace").clone(),
+                vec![
+                    golden(READ_IDENTITY).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(WRITE_TOUCH_TONE_ON).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                ]
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_wearing_detection_from_the_optional_extra_fields() {
+        for initial in [A3933_BODY, A3939_BODY] {
+            let mut applied = initial.to_vec();
+            applied[123] = 1;
+            let device = FixedDevice::new(None, vec![initial.to_vec(), initial.to_vec(), applied])
+                .acknowledge(WEARING_DETECTION_COMMAND);
+            let recording = Recording::new(device);
+            let frames = recording.frames();
+            let handle = SessionRunner::start(recording, target());
+            ready(&handle).await;
+
+            let CommandOutcome::Applied(state) = wait(
+                handle
+                    .dispatch(SessionCommand::SetWearingDetection(true))
+                    .expect("queue the flag"),
+            )
+            .await
+            .expect("confirm the flag") else {
+                panic!("a flag write is confirmed by a read-back")
+            };
+            assert_eq!(state.wearing_detection, Some(true));
+            assert_eq!(
+                frames.lock().expect("request trace").clone(),
+                vec![
+                    golden(READ_IDENTITY).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(WRITE_WEARING_DETECTION_ON).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                ]
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_ambient_sound_mode_cycle_from_the_cycle_read_back() {
+        let initial = A3933_BODY.to_vec();
+        let mut applied = initial.clone();
+        applied[115] = 0x05;
+        let device = FixedDevice::new(None, vec![initial.clone(), initial, applied])
+            .acknowledge(SOUND_MODE_CYCLE_COMMAND);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetAmbientSoundModeCycle(SoundModeCycle {
+                    noise_canceling: true,
+                    transparency: false,
+                    normal: true,
+                }))
+                .expect("queue the cycle"),
+        )
+        .await
+        .expect("confirm the cycle") else {
+            panic!("a cycle write is confirmed by a read-back")
+        };
+        assert_eq!(
+            state.ambient_sound_mode_cycle,
+            Some(SoundModeCycle {
+                noise_canceling: true,
+                transparency: false,
+                normal: true,
+            })
+        );
+        assert_eq!(
+            frames.lock().expect("request trace").clone(),
+            vec![
+                golden(READ_IDENTITY).to_vec(),
+                golden(READ_STATE).to_vec(),
+                golden(READ_STATE).to_vec(),
+                golden(WRITE_CYCLE_NO_TRANSPARENCY).to_vec(),
+                golden(READ_STATE).to_vec(),
+            ]
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_state_without_extra_fields_refuses_flags_before_the_frame() {
+        let body = &A3933_BODY[..122];
+        let device = FixedDevice::new(None, vec![body.to_vec()]);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        assert_eq!(
+            handle.dispatch(SessionCommand::SetTouchTone(true)).err(),
+            Some(DispatchError::TouchToneUnavailable)
+        );
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetWearingDetection(true))
+                .err(),
+            Some(DispatchError::WearingDetectionUnavailable)
+        );
+        assert_eq!(count_command(&frames, TOUCH_TONE_COMMAND), 0);
+        assert_eq!(count_command(&frames, WEARING_DETECTION_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_state_without_extra_fields_keeps_the_cycle_writable() {
+        let initial = A3933_BODY[..122].to_vec();
+        let mut applied = initial.clone();
+        applied[115] = 0x05;
+        let device = FixedDevice::new(None, vec![initial.clone(), initial, applied])
+            .acknowledge(SOUND_MODE_CYCLE_COMMAND);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetAmbientSoundModeCycle(SoundModeCycle {
+                    noise_canceling: true,
+                    transparency: false,
+                    normal: true,
+                }))
+                .expect("the cycle is reported without the extra fields"),
+        )
+        .await
+        .expect("confirm the cycle") else {
+            panic!("a cycle write is confirmed by a read-back")
+        };
+        assert_eq!(state.touch_tone, None);
+        assert_eq!(
+            state.ambient_sound_mode_cycle,
+            Some(SoundModeCycle {
+                noise_canceling: true,
+                transparency: false,
+                normal: true,
+            })
+        );
+        assert_eq!(count_command(&frames, SOUND_MODE_CYCLE_COMMAND), 1);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unrecognized_cycle_is_refused_before_the_frame() {
+        let mut unknown = A3933_BODY.to_vec();
+        unknown[115] = 0x08;
+        let device = FixedDevice::new(None, vec![unknown.clone()]);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetAmbientSoundModeCycle(SoundModeCycle {
+                    noise_canceling: true,
+                    transparency: false,
+                    normal: true,
+                }))
+                .err(),
+            Some(DispatchError::AmbientSoundModeCycleUnavailable)
+        );
+        assert_eq!(count_command(&frames, SOUND_MODE_CYCLE_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+
+        // The same unrecognized byte on the fresh state read refuses the write.
+        let device = FixedDevice::new(None, vec![A3933_BODY.to_vec(), unknown]);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetAmbientSoundModeCycle(SoundModeCycle {
+                        noise_canceling: true,
+                        transparency: false,
+                        normal: true,
+                    }))
+                    .expect("the confirmed snapshot admits the cycle"),
+            )
+            .await,
+            Err(CommandError::Model(
+                ModelError::InvalidAmbientSoundModeCycleWrite
+            ))
+        );
+        assert_eq!(count_command(&frames, SOUND_MODE_CYCLE_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unrecognized_wearing_detection_flag_is_refused_before_the_frame() {
+        let mut unknown = A3933_BODY.to_vec();
+        unknown[123] = 2;
+        let device = FixedDevice::new(None, vec![A3933_BODY.to_vec(), unknown]);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetWearingDetection(true))
+                    .expect("the confirmed snapshot admits the flag"),
+            )
+            .await,
+            Err(CommandError::Model(
+                ModelError::InvalidWearingDetectionWrite
+            ))
+        );
+        assert_eq!(count_command(&frames, WEARING_DETECTION_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reset_buttons_is_accepted_only_with_the_device_acknowledgement() {
+        let device = FixedDevice::new(None, vec![A3933_BODY.to_vec(), A3933_BODY.to_vec()])
+            .acknowledge(BUTTON_RESET_COMMAND);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        let initial = ready(&handle).await;
+
+        let CommandOutcome::Accepted(state) = wait(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue the reset"),
+        )
+        .await
+        .expect("the acknowledgement accepts the reset") else {
+            panic!("only a device acknowledgement accepts a reset")
+        };
+        assert_eq!(state, initial);
+        assert_eq!(
+            frames.lock().expect("request trace").clone(),
+            vec![
+                golden(READ_IDENTITY).to_vec(),
+                golden(READ_STATE).to_vec(),
+                golden(READ_STATE).to_vec(),
+                golden(WRITE_RESET_BUTTONS).to_vec(),
+                golden(READ_STATE).to_vec(),
+            ]
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reset_buttons_without_an_acknowledgement_is_unconfirmed() {
+        let device = FixedDevice::new(None, vec![A3933_BODY.to_vec()]);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::ResetButtons)
+                    .expect("queue the reset"),
+            )
+            .await,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive
+            ))),
+            "a state read after the missed acknowledgement must not accept the reset"
+        );
+        assert_eq!(count_command(&frames, BUTTON_RESET_COMMAND), 1);
         handle.close().await.expect("close virtual link");
     }
 

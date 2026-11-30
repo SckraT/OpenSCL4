@@ -1729,9 +1729,10 @@
             "inbound": "lib/src/devices/soundcore/a3931/packets/state_update_packet.rs::A3931StateUpdatePacket",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs",
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "A3931/A3935 gestures: no port. The legacy set is `04 81` with the body `[side, button_id, action_id]` and a family-specific six-button table (`ActionKind::TwsLowBits`, order left/right double, long, single) over `COMMON_ACTIONS`. The modular core has no button action table, button setting surface or gesture command, and no independent capture of the state after `04 81`, so a read-back cannot be confirmed. Porting needs a new session command, the family action table and a recorded post-write state."
+            "evidence": "legacyFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3931 or A3935 capture exists: the six button entries, the press ids and the packed TWS action byte come from the legacy registration. The reference block reports every button disabled, so the positive scenario derives an enabled button by editing the documented enabled byte. A button the confirmed state reports disabled is refused before the frame: enabling it takes the separate `04 83` frame, a multi-write sequence the session contract does not express.",
+            "reference": "core/crates/session/tests/a3931_family.rs::confirms_a_button_action_from_fixed_reference_frames"
         },
         {
             "models": [
@@ -1742,9 +1743,10 @@
             "inbound": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs",
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "A3933/A3939 gestures: no port. The format is the common `04 81` frame with `[side, button_id, action_id]` and the common action list, while the state bytes are 103-114; the modular core has no button action table or setting surface and no independent capture of the state after `04 81`. Porting needs a new session command, the action table and a recorded post-write state; the common scenario can be shared with A3931/A3935, the button bytes and availability must be checked per model."
+            "evidence": "legacyFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3933 or A3939 capture exists: the six button entries and the packed TWS action byte come from the shared legacy registration at body offsets 103-114. A button the confirmed state reports disabled is refused before the frame: enabling it takes the separate `04 83` frame, a multi-write sequence the session contract does not express.",
+            "reference": "core/crates/session/tests/a3933_family.rs::confirms_a_button_action_from_fixed_reference_frames"
         },
         {
             "models": [
@@ -1755,9 +1757,10 @@
             "inbound": "lib/src/devices/soundcore/a3931/packets/state_update_packet.rs::A3931StateUpdatePacket",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/reset_button_configuration/setting_handler.rs",
             "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "A3931/A3935 reset: the legacy `04 82` command has no readable state, so the session needs the #137 acknowledgement contract. No captured ACK or post-reset state exists for the pair, so the action cannot be confirmed."
+            "evidence": "legacyFixture",
+            "result": "acceptedAck",
+            "missing": "The post-reset button set is not measured, so only an actual `04 82` acknowledgement accepts the action; a missed acknowledgement stays a typed Unconfirmed and a following state read never turns it into success.",
+            "reference": "core/crates/session/tests/a3931_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
         },
         {
             "models": [
@@ -1768,9 +1771,10 @@
             "inbound": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/reset_button_configuration/setting_handler.rs",
             "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "A3933/A3939 reset: the legacy `04 82` command has no readable state, so the session needs the #137 acknowledgement contract. No captured ACK or post-reset state exists for the pair, so the action cannot be confirmed."
+            "evidence": "legacyFixture",
+            "result": "acceptedAck",
+            "missing": "The post-reset button set is not measured, so only an actual `04 82` acknowledgement accepts the action; a missed acknowledgement stays a typed Unconfirmed and a following state read never turns it into success.",
+            "reference": "core/crates/session/tests/a3933_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
         },
         {
             "models": [
@@ -1782,9 +1786,10 @@
             "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "command": "0183",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "A3931/A3935 touch tone: the legacy flag module sends the one-byte `01 83` body and the state carries the flag at byte 41, but the modular core has no flag command contract and no independent state capture after the write. Porting needs a flag command, its confirmation rule and the post-write state."
+            "evidence": "legacyFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3931 or A3935 capture exists: the one-byte `01 83` body follows the shared flag writer and the read-back replays the reference flag at body offset 41. An unrecognized byte is unavailable and refuses the write before the frame.",
+            "reference": "core/crates/session/tests/a3931_family.rs::confirms_a_touch_tone_write_from_the_flag_read_back"
         },
         {
             "models": [
@@ -1796,9 +1801,10 @@
             "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "command": "0183",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "A3933/A3939 touch tone: the legacy flag module sends the one-byte `01 83` body and the state carries the flag in the optional extra fields at byte 122; the flag is unavailable in the 122-byte state without them. No flag command contract or independent post-write capture exists."
+            "evidence": "legacyFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3933 or A3939 capture exists: the one-byte `01 83` body follows the shared flag writer and the read-back replays the reference flag at body offset 122 of the optional extra fields. The 122-byte layout reports no flag and refuses the write before the frame; an unrecognized byte is unavailable as well.",
+            "reference": "core/crates/session/tests/a3933_family.rs::confirms_touch_tone_from_the_optional_extra_fields"
         },
         {
             "models": [
@@ -1809,9 +1815,10 @@
             "inbound": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/ambient_sound_mode_cycle/setting_handler.rs",
             "outbound": "lib/src/devices/soundcore/common/modules/ambient_sound_mode_cycle/state_modifier.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "A3933/A3939 ambient cycle: the legacy state carries the cycle byte at 115 and the module writes the cycle flags in a `06 81` body, but the modular core has no cycle setting surface or command and no independent post-write state. Porting needs the cycle command contract and a recorded reply."
+            "evidence": "legacyFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3933 or A3939 capture exists: the one-byte `06 82` body follows the legacy cycle builder and encodes the three low bits (noise canceling, transparency, normal). The read-back replays the reference cycle at body offset 115 in both confirmed layouts; an unrecognized high bit is unavailable and refuses the write.",
+            "reference": "core/crates/session/tests/a3933_family.rs::confirms_the_ambient_sound_mode_cycle_from_the_cycle_read_back"
         },
         {
             "models": [
@@ -1823,9 +1830,10 @@
             "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "command": "0181",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "A3933/A3939 wearing detection: the legacy flag module sends a one-byte `01 81` body and the state carries the flag in the optional extra fields at byte 123; the flag is unavailable in the 122-byte state. No flag command contract or independent post-write capture exists."
+            "evidence": "legacyFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3933 or A3939 capture exists: the one-byte `01 81` body follows the shared flag writer and the read-back replays the reference flag at body offset 123 of the optional extra fields. The 122-byte layout reports no flag and refuses the write before the frame.",
+            "reference": "core/crates/session/tests/a3933_family.rs::confirms_wearing_detection_from_the_optional_extra_fields"
         }
     ],
     "models": [
@@ -2970,6 +2978,37 @@
                     "inbound": "core/data/a3931-a3935-state-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3931_family.rs::confirms_enable_and_disable_from_preset_replies"
+                },
+                {
+                    "operation": "readIdentityFirmware",
+                    "core": "legacyFixture",
+                    "inbound": "core/data/a3931-a3935-state-reference.json",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3931_family.rs::the_separate_identity_response_supplies_the_firmware_versions",
+                    "note": "The state carries no serial or firmware; the separate 01 05 response selects the public code and supplies both firmware versions."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3931-a3935-state-reference.json",
+                    "inbound": "core/data/a3931-a3935-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3931_family.rs::confirms_a_button_action_from_fixed_reference_frames"
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "outbound": "core/data/a3931-a3935-state-reference.json",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/a3931_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+                },
+                {
+                    "operation": "writeTouchTone",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3931-a3935-state-reference.json",
+                    "inbound": "core/data/a3931-a3935-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3931_family.rs::confirms_a_touch_tone_write_from_the_flag_read_back"
                 }
             ]
         },
@@ -3073,6 +3112,52 @@
                     "inbound": "core/data/a3933-a3939-state-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3933_family.rs::confirms_and_restores_gaming_mode_from_independent_replies"
+                },
+                {
+                    "operation": "readStateExtensions",
+                    "core": "legacyFixture",
+                    "inbound": "core/data/a3933-a3939-state-reference.json",
+                    "result": "confirmedState",
+                    "note": "The twelve button bytes at 103-114, the cycle at 115 and the optional touch-tone and wearing-detection flags at 122-123 are decoded; hear id remains unexposed."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3933-a3939-state-reference.json",
+                    "inbound": "core/data/a3933-a3939-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::confirms_a_button_action_from_fixed_reference_frames"
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "outbound": "core/data/a3933-a3939-state-reference.json",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/a3933_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+                },
+                {
+                    "operation": "writeTouchTone",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3933-a3939-state-reference.json",
+                    "inbound": "core/data/a3933-a3939-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::confirms_touch_tone_from_the_optional_extra_fields"
+                },
+                {
+                    "operation": "writeWearingDetection",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3933-a3939-state-reference.json",
+                    "inbound": "core/data/a3933-a3939-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::confirms_wearing_detection_from_the_optional_extra_fields"
+                },
+                {
+                    "operation": "writeAmbientSoundModeCycle",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3933-a3939-state-reference.json",
+                    "inbound": "core/data/a3933-a3939-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::confirms_the_ambient_sound_mode_cycle_from_the_cycle_read_back"
                 }
             ]
         },
@@ -3180,6 +3265,37 @@
                     "inbound": "core/data/a3931-a3935-state-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3931_family.rs::confirms_enable_and_disable_from_preset_replies"
+                },
+                {
+                    "operation": "readIdentityFirmware",
+                    "core": "legacyFixture",
+                    "inbound": "core/data/a3931-a3935-state-reference.json",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3931_family.rs::the_separate_identity_response_supplies_the_firmware_versions",
+                    "note": "The state carries no serial or firmware; the separate 01 05 response selects the public code and supplies both firmware versions."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3931-a3935-state-reference.json",
+                    "inbound": "core/data/a3931-a3935-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3931_family.rs::confirms_a_button_action_from_fixed_reference_frames"
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "outbound": "core/data/a3931-a3935-state-reference.json",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/a3931_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+                },
+                {
+                    "operation": "writeTouchTone",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3931-a3935-state-reference.json",
+                    "inbound": "core/data/a3931-a3935-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3931_family.rs::confirms_a_touch_tone_write_from_the_flag_read_back"
                 }
             ]
         },
@@ -3359,6 +3475,52 @@
                     "inbound": "core/data/a3933-a3939-state-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3933_family.rs::confirms_and_restores_gaming_mode_from_independent_replies"
+                },
+                {
+                    "operation": "readStateExtensions",
+                    "core": "legacyFixture",
+                    "inbound": "core/data/a3933-a3939-state-reference.json",
+                    "result": "confirmedState",
+                    "note": "The twelve button bytes at 103-114, the cycle at 115 and the optional touch-tone and wearing-detection flags at 122-123 are decoded; hear id remains unexposed."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3933-a3939-state-reference.json",
+                    "inbound": "core/data/a3933-a3939-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::confirms_a_button_action_from_fixed_reference_frames"
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "outbound": "core/data/a3933-a3939-state-reference.json",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/a3933_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+                },
+                {
+                    "operation": "writeTouchTone",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3933-a3939-state-reference.json",
+                    "inbound": "core/data/a3933-a3939-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::confirms_touch_tone_from_the_optional_extra_fields"
+                },
+                {
+                    "operation": "writeWearingDetection",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3933-a3939-state-reference.json",
+                    "inbound": "core/data/a3933-a3939-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::confirms_wearing_detection_from_the_optional_extra_fields"
+                },
+                {
+                    "operation": "writeAmbientSoundModeCycle",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3933-a3939-state-reference.json",
+                    "inbound": "core/data/a3933-a3939-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::confirms_the_ambient_sound_mode_cycle_from_the_cycle_read_back"
                 }
             ]
         },

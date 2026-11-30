@@ -1,8 +1,8 @@
 use std::{collections::VecDeque, time::Duration};
 
 use openscl4_models::{
-    AutoPowerOff, DeviceState, EqualizerSetting, IDENTITY_COMMAND, ModelDriver, ModelError,
-    STATE_COMMAND, registry,
+    AutoPowerOff, ButtonExpectation, DeviceState, EqualizerSetting, IDENTITY_COMMAND, Identity,
+    ModelDriver, ModelError, STATE_COMMAND, registry,
 };
 use openscl4_protocol::{Direction, Frame};
 use openscl4_transport::TransportError;
@@ -209,8 +209,12 @@ struct ActiveWrite {
     model: ModelDriver,
     stage: WriteStage,
     may_have_written: bool,
+    /// Whether the device acknowledged the write command.
+    ack_received: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
+    /// The half of a button action byte a read-back must report.
+    expected_button: Option<ButtonExpectation>,
 }
 
 impl ActiveWrite {
@@ -238,6 +242,8 @@ pub struct SessionMachine {
     reply_deadline: Option<Duration>,
     receive_cutoff: u64,
     active: Option<ActiveWrite>,
+    /// The decoded separate identity response, kept until the state confirms.
+    identity: Option<Identity>,
     pending_eq: Option<PendingEq>,
     last_eq_preset: CommandId,
     queue: VecDeque<QueuedCommand>,
@@ -257,6 +263,7 @@ impl SessionMachine {
             reply_deadline: None,
             receive_cutoff: 0,
             active: None,
+            identity: None,
             pending_eq: None,
             last_eq_preset: CommandId(0),
             queue: VecDeque::new(),
@@ -278,6 +285,9 @@ impl SessionMachine {
 
     pub fn open(&mut self, now: Duration) -> Effect {
         self.view.generation += 1;
+        // A new link starts from a fresh identity probe; the previous response
+        // must not supply firmware for a state read on the new link.
+        self.identity = None;
         self.transition(ConnectionState::Connecting);
         self.limit_to_recovery(Effect::Open {
             deadline: now + CONNECT_TIMEOUT,
@@ -433,6 +443,26 @@ impl SessionMachine {
                         }
                     }
                 }
+                SessionCommand::SetButtonAction {
+                    button,
+                    gesture,
+                    action,
+                } => (
+                    WriteTarget::ButtonAction {
+                        button,
+                        gesture,
+                        action,
+                    },
+                    None,
+                ),
+                SessionCommand::ResetButtons => (WriteTarget::ResetButtons, None),
+                SessionCommand::SetTouchTone(enabled) => (WriteTarget::TouchTone(enabled), None),
+                SessionCommand::SetWearingDetection(enabled) => {
+                    (WriteTarget::WearingDetection(enabled), None)
+                }
+                SessionCommand::SetAmbientSoundModeCycle(cycle) => {
+                    (WriteTarget::AmbientSoundModeCycle(cycle), None)
+                }
             };
             self.active = Some(ActiveWrite {
                 id: Some(command.id),
@@ -442,7 +472,9 @@ impl SessionMachine {
                 model: device.model,
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
+                expected_button: None,
             });
             return Effect::read(now, device.model.state_command());
         }
@@ -479,7 +511,9 @@ impl SessionMachine {
                     model: device.model,
                     stage: WriteStage::ReadCurrent,
                     may_have_written: false,
+                    ack_received: false,
                     expected_auto_power_off: None,
+                    expected_button: None,
                 });
                 return Effect::read(now, device.model.state_command());
             }
@@ -532,7 +566,15 @@ impl SessionMachine {
                     if frame.command == write.target.command(write.model)
                         && frame.body.is_empty() =>
                 {
-                    self.read_back(now, write, None, None)
+                    self.read_back(
+                        now,
+                        ActiveWrite {
+                            ack_received: true,
+                            ..write
+                        },
+                        None,
+                        None,
+                    )
                 }
                 WriteStage::ReadBack {
                     deadline: Some(deadline),
@@ -548,10 +590,11 @@ impl SessionMachine {
             ConnectionState::ProbingIdentity
                 if frame.command == IDENTITY_COMMAND && first_read > self.receive_cutoff =>
             {
-                match ModelDriver::identify(&frame.body) {
-                    Ok(model) => {
-                        self.transition(ConnectionState::SyncingState(model));
-                        Effect::read(now, model.state_command())
+                match Identity::decode(&frame.body) {
+                    Ok(identity) => {
+                        self.identity = Some(identity);
+                        self.transition(ConnectionState::SyncingState(identity.model));
+                        Effect::read(now, identity.model.state_command())
                     }
                     // A received identity naming no registered model is final:
                     // the state layout must not select a driver for it.
@@ -597,6 +640,10 @@ impl SessionMachine {
     fn confirm_state(&mut self, now: Duration, model: ModelDriver, body: &[u8]) -> Effect {
         match model.decode_confirmed_state(body) {
             Some(state) => {
+                // The separate identity response is the only source of the
+                // A3931/A3935 firmware versions; a state that reports its own
+                // versions keeps them.
+                let state = self.apply_identity(state);
                 self.recovery = None;
                 self.transition(ConnectionState::Ready(state));
                 self.next_effect(now)
@@ -611,10 +658,19 @@ impl SessionMachine {
         }
     }
 
+    /// Fills the identity firmware into a state that does not report it.
+    fn apply_identity(&self, state: DeviceState) -> DeviceState {
+        match self.identity {
+            Some(identity) => state.with_identity_firmware(identity),
+            None => state,
+        }
+    }
+
     /// Publishes a read-only view and keeps only safe reads available.
     fn unidentified(&mut self, now: Duration, state: UnidentifiedState) -> Effect {
         // A read-only connection cannot recover a confirmed snapshot by retrying.
         self.recovery = None;
+        self.identity = None;
         self.transition(ConnectionState::Unidentified(state));
         self.next_effect(now)
     }
@@ -625,6 +681,7 @@ impl SessionMachine {
             // state and the original deadline; the command waits for a valid reply.
             return self.next_effect(now);
         };
+        let state = self.apply_identity(state);
         if self.view.connection == ConnectionState::Ready(state) {
             self.reply_deadline = None;
         } else {
@@ -642,6 +699,7 @@ impl SessionMachine {
                 self.active = Some(ActiveWrite {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
+                    expected_button: resolved.expected_button,
                     ..write
                 });
                 Effect::request(now, write.target.command(write.model), resolved.body)
@@ -695,7 +753,16 @@ impl SessionMachine {
             // Keep the confirmed state and the original deadline for a valid reply.
             return self.next_effect(now);
         };
-        if write.target.matches(state, write.expected_auto_power_off) {
+        let state = self.apply_identity(state);
+        // An action without a readable setting is decided by the acknowledgement
+        // that arrived before this state read.
+        if write.target.confirms_with_ack() {
+            return self.finish_write(now, write, state);
+        }
+        if write
+            .target
+            .matches(state, write.expected_auto_power_off, write.expected_button)
+        {
             return self.finish_write(now, write, state);
         }
 
@@ -714,7 +781,28 @@ impl SessionMachine {
     fn finish_write(&mut self, now: Duration, write: ActiveWrite, state: DeviceState) -> Effect {
         self.transition(ConnectionState::Ready(state));
 
-        if !write.target.matches(state, write.expected_auto_power_off) {
+        // A reset has no readable value: only the matching acknowledgement
+        // accepts it. A state read never turns a missed acknowledgement into a
+        // success, even when the state is unchanged.
+        if write.target.confirms_with_ack() {
+            self.active = None;
+            let result = if write.ack_received {
+                Ok(CommandOutcome::Accepted(state))
+            } else {
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                )))
+            };
+            return match write.id {
+                Some(id) => Effect::Complete(id, result),
+                None => self.continue_live_eq(now),
+            };
+        }
+
+        if !write
+            .target
+            .matches(state, write.expected_auto_power_off, write.expected_button)
+        {
             self.active = None;
             return match write.id {
                 Some(id) => Effect::Complete(id, Err(write_failure(write, state))),
@@ -732,6 +820,8 @@ impl SessionMachine {
                 confirmed_preset: Some(state),
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ack_received: false,
+                expected_button: None,
                 ..write
             });
             return Effect::read(now, write.model.state_command());
@@ -939,6 +1029,41 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested,
             observed: state.auto_power_off,
         },
+        WriteTarget::ButtonAction {
+            button,
+            gesture,
+            action,
+        } => CommandError::ButtonActionMismatch {
+            button,
+            gesture,
+            requested: action,
+            observed: state
+                .buttons
+                .and_then(|buttons| buttons.status(button, gesture))
+                .map(|status| match write.expected_button {
+                    Some(expected) => status.action(gesture, expected.tws_connected()),
+                    None => status.action(gesture, state.tws_connected.unwrap_or(true)),
+                }),
+        },
+        // A reset is decided by the acknowledgement path and never reaches the
+        // read-back mismatch mapping.
+        WriteTarget::ResetButtons => {
+            CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))
+        }
+        WriteTarget::TouchTone(requested) => CommandError::TouchToneMismatch {
+            requested,
+            observed: state.touch_tone,
+        },
+        WriteTarget::WearingDetection(requested) => CommandError::WearingDetectionMismatch {
+            requested,
+            observed: state.wearing_detection,
+        },
+        WriteTarget::AmbientSoundModeCycle(requested) => {
+            CommandError::AmbientSoundModeCycleMismatch {
+                requested,
+                observed: state.ambient_sound_mode_cycle,
+            }
+        }
     }
 }
 
@@ -1148,7 +1273,9 @@ mod tests {
                 observed: None,
             },
             may_have_written: true,
+            ack_received: false,
             expected_auto_power_off: None,
+            expected_button: None,
         });
         machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
         let retry = machine.input(Duration::ZERO, inbound(model.state_command(), &original));
@@ -1442,7 +1569,9 @@ mod tests {
                 model: ModelDriver::A3954,
                 stage: WriteStage::Ack,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
+                expected_button: None,
             });
             let effect = machine.input(
                 Duration::ZERO,

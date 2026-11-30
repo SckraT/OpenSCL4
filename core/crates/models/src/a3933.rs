@@ -2,7 +2,8 @@ use std::ops::Range;
 
 use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError,
-    RedactedSerial, SoundMode, SoundModeControls, ambient_sound_mode_controls, battery_percent,
+    RedactedSerial, SoundMode, SoundModeControls, SoundModeCycle, ambient_sound_mode_controls,
+    battery_percent, button_configuration, strict_bool,
 };
 
 /// Body length of the measured A3933/A3939 state with the optional extra fields.
@@ -27,6 +28,14 @@ pub const SOUND_MODE_FIELDS: Range<usize> = 116..120;
 pub const GAMING_MODE: usize = 124;
 /// Body offset of the case battery level inside the optional extra fields.
 pub const CASE_BATTERY_LEVEL: usize = 125;
+/// Body offsets of the twelve-byte button configuration block.
+pub const BUTTON_CONFIGURATION: Range<usize> = 103..115;
+/// Body offset of the ambient sound mode cycle in both confirmed layouts.
+pub const AMBIENT_SOUND_MODE_CYCLE: usize = 115;
+/// Body offset of the touch-tone flag inside the optional extra fields.
+pub const TOUCH_TONE: usize = 122;
+/// Body offset of the wearing-detection flag inside the optional extra fields.
+pub const WEARING_DETECTION: usize = 123;
 
 const SOUND_MODE: usize = SOUND_MODE_FIELDS.start;
 const SOUND_MODE_CONTROLS: Range<usize> = 117..120;
@@ -85,7 +94,19 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE.start..FIRMWARE.start + 5])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE.start + 5..FIRMWARE.end])?,
+        buttons: button_configuration(body, BUTTON_CONFIGURATION),
+        touch_tone: extra_flag(body, TOUCH_TONE),
+        wearing_detection: extra_flag(body, WEARING_DETECTION),
+        ambient_sound_mode_cycle: SoundModeCycle::decode(body[AMBIENT_SOUND_MODE_CYCLE]),
     })
+}
+
+/// Reads one flag from the optional extra fields only when they are present.
+fn extra_flag(body: &[u8], offset: usize) -> Option<bool> {
+    if body.len() != STATE_LENGTH {
+        return None;
+    }
+    strict_bool(body[offset])
 }
 
 /// Reads the case battery level only when the optional extra fields are present.
