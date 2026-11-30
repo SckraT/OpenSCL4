@@ -3,15 +3,17 @@ use openscl4_models::{
     A3959SoundModeSetting, AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT,
     AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting,
     BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND,
-    BUTTONS_ENABLED_COMMAND, Button, ButtonAction, ButtonExpectation, Capabilities,
-    ColorfulLightsSetting, ColorfulLightsWrite, DUAL_CONNECTIONS_COMMAND, DoublePressConfiguration,
-    DualButton, DualButtonStatus, EqualizerSetting, FamilyButton, FamilyButtonExpectation, Gesture,
+    BUTTONS_ENABLED_COMMAND, Button, ButtonAction, ButtonExpectation, CASE_FEATURES_COMMAND,
+    CASE_LANGUAGE_COMMAND, Capabilities, CaseFeatures, CaseLanguage, ColorfulLightsSetting,
+    ColorfulLightsWrite, DUAL_CONNECTIONS_COMMAND, DoublePressConfiguration, DualButton,
+    DualButtonStatus, EqualizerSetting, FamilyButton, FamilyButtonExpectation, Gesture,
     LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
     LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
-    ModelError, PRESS_SENSITIVITY_COMMAND, PairedButtonExpectation, SOUND_MODE_COMMAND,
-    SOUND_MODE_CYCLE_COMMAND, SPATIAL_AUDIO_COMMAND, SpatialAudioContentMode, SpatialAudioState,
-    SpatialAudioWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND,
-    VolumeBalanceWrite, VolumeLimitRefreshRate, WEARING_DETECTION_COMMAND,
+    ModelError, PRESS_SENSITIVITY_COMMAND, PairedButtonExpectation,
+    SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
+    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
+    TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND, VolumeBalanceWrite,
+    VolumeLimitRefreshRate, WEARING_DETECTION_COMMAND,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -125,16 +127,26 @@ pub enum SessionCommand {
     },
     /// Set the auto power off value on a device that reports its extra fields.
     SetAutoPowerOff(AutoPowerOffSetting),
+    /// Set the case-feature toggles on a model that reports them.
+    SetCaseFeatures(CaseFeatures),
     /// Set the spatial-audio controls on a device that reports them.
     ///
-    /// The shared request carries the enabled flag and the model mode; the
-    /// driver selects the wire command and preserves the model's content mode.
+    /// The shared request carries the enabled flag and the controls it changes;
+    /// a control left `None` keeps the fresh confirmed value. The driver selects
+    /// the wire command and the frames the model needs.
     SetSpatialAudio(SpatialAudioWrite),
-    /// Set the content profile of the spatial-audio stage.
+    /// Set the playback profile of the spatial-audio stage.
     ///
-    /// This is a separate setting from the enabled flag and the stage mode; the
-    /// driver keeps those from the fresh state and selects the wire command.
-    SetSpatialAudioContent(SpatialAudioContentMode),
+    /// This is a separate setting from the enabled flag and the stage variant;
+    /// the driver keeps those from the fresh state.
+    SetSpatialAudioContent(SpatialAudioMode),
+    /// Change the stage variant (fixed or head tracking) of the spatial-audio
+    /// controls.
+    ///
+    /// On a model that turns spatial audio off by resending its equalizer
+    /// configuration, a change while it is off resolves to the legacy
+    /// enable-then-disable sequence of the same confirmed request.
+    SetSpatialAudioTracking(SpatialAudioMusicMode),
     /// Set the earbud press sensitivity on a device that reports it.
     SetPressSensitivity(u8),
     /// Set the double-press button action of a model that reports the single
@@ -180,6 +192,10 @@ pub enum SessionCommand {
     SetWearingDetection(bool),
     /// Enable or disable simultaneous connections to two devices.
     SetDualConnections(bool),
+    /// Enable or disable sound leak compensation on a model that reports it.
+    SetSoundLeakCompensation(bool),
+    /// Set the charging-case language on a model that reports it.
+    SetCaseLanguage(CaseLanguage),
     /// Forget the remembered peer at a zero-based position of the confirmed list.
     ///
     /// The submission pins the identity of the peer at that position. If the
@@ -305,15 +321,37 @@ impl SessionCommand {
             Self::SetAutoPowerOff(_) if !capabilities.auto_power_off_write => {
                 Err(ModelError::InvalidAutoPowerOffWrite)
             }
-            Self::SetSpatialAudio(_)
-                if !capabilities.spatial_audio_write || device.spatial_audio.is_none() =>
+            Self::SetCaseFeatures(_) if !capabilities.case_features_write => {
+                Err(ModelError::InvalidCaseFeaturesWrite)
+            }
+            Self::SetSpatialAudio(write)
+                if !capabilities.spatial_audio_write
+                    || device.spatial_audio.is_none()
+                    || write
+                        .mode
+                        .is_some_and(|mode| !model.spatial_audio_modes().contains(&mode)) =>
             {
                 Err(ModelError::InvalidSpatialAudioWrite)
             }
-            Self::SetSpatialAudioContent(_)
-                if !capabilities.spatial_audio_content_write || device.spatial_audio.is_none() =>
+            Self::SetSpatialAudioContent(mode)
+                if !capabilities.spatial_audio_content_write
+                    || device.spatial_audio.is_none()
+                    || !model.spatial_audio_modes().contains(&mode) =>
             {
                 Err(ModelError::InvalidSpatialAudioContentWrite)
+            }
+            Self::SetSpatialAudioTracking(mode)
+                if !capabilities.spatial_audio_write
+                    || device.spatial_audio.is_none()
+                    || !model.spatial_audio_music_modes().contains(&mode) =>
+            {
+                Err(ModelError::InvalidSpatialAudioWrite)
+            }
+            Self::SetSoundLeakCompensation(_) if !capabilities.sound_leak_compensation_write => {
+                Err(ModelError::InvalidSoundLeakCompensationWrite)
+            }
+            Self::SetCaseLanguage(_) if !capabilities.case_language_write => {
+                Err(ModelError::InvalidCaseLanguageWrite)
             }
             Self::SetPressSensitivity(value)
                 if !capabilities.press_sensitivity_write
@@ -398,8 +436,12 @@ impl SessionCommand {
             | Self::SetColorfulLights(_)
             | Self::SetVolumeBalance(_)
             | Self::SetAutoPowerOff(_)
+            | Self::SetCaseFeatures(_)
             | Self::SetSpatialAudio(_)
             | Self::SetSpatialAudioContent(_)
+            | Self::SetSpatialAudioTracking(_)
+            | Self::SetSoundLeakCompensation(_)
+            | Self::SetCaseLanguage(_)
             | Self::SetPressSensitivity(_)
             | Self::SetButtonDoublePress(_)
             | Self::SetAmbientSoundModeCycle(_)
@@ -519,6 +561,14 @@ impl SessionCommand {
                 match state.family_button_write(button, action) {
                     Ok(_) => Ok(()),
                     Err(ModelError::ButtonUnavailable) => Err(DispatchError::ButtonsUnavailable),
+                    // A layout that reports no button block cannot confirm the
+                    // write; the model capability alone does not prove the state.
+                    Err(ModelError::InvalidButtonWrite)
+                        if state.model.capabilities().button_configuration_write
+                            && state.family_buttons.is_none() =>
+                    {
+                        Err(DispatchError::ButtonsUnavailable)
+                    }
                     // An unknown id is rejected by `validate` before any frame.
                     Err(_) => Ok(()),
                 }
@@ -663,10 +713,18 @@ pub enum WriteTarget {
     GamingMode(bool),
     /// An auto power off value change.
     AutoPowerOff(AutoPowerOffSetting),
+    /// A case-feature toggle change.
+    CaseFeatures(CaseFeatures),
     /// A spatial-audio controls change.
     SpatialAudio(SpatialAudioWrite),
-    /// A spatial-audio content-profile change.
-    SpatialAudioContent(SpatialAudioContentMode),
+    /// A spatial-audio playback-profile change.
+    SpatialAudioContent(SpatialAudioMode),
+    /// A spatial-audio stage-variant change.
+    SpatialAudioTracking(SpatialAudioMusicMode),
+    /// A sound leak compensation flag change.
+    SoundLeakCompensation(bool),
+    /// A charging-case language change.
+    CaseLanguage(CaseLanguage),
     /// A press sensitivity change.
     PressSensitivity(u8),
     /// A volume change.
@@ -756,8 +814,12 @@ impl WriteTarget {
             | Self::AmbientMode(_)
             | Self::GamingMode(_)
             | Self::AutoPowerOff(_)
+            | Self::CaseFeatures(_)
             | Self::SpatialAudio(_)
             | Self::SpatialAudioContent(_)
+            | Self::SpatialAudioTracking(_)
+            | Self::SoundLeakCompensation(_)
+            | Self::CaseLanguage(_)
             | Self::PressSensitivity(_)
             | Self::Volume(_)
             | Self::PowerOff
@@ -887,15 +949,55 @@ impl WriteTarget {
                 resolved.expected_auto_power_off = Some(write.expected());
                 request(write.command(), write.body().to_vec())
             }
+            Self::CaseFeatures(setting) => request(
+                CASE_FEATURES_COMMAND,
+                state.case_features_write(setting)?.to_vec(),
+            ),
             Self::SpatialAudio(write) => {
-                let write = state.spatial_audio_write(write)?;
-                request(write.command(), write.body().to_vec())
+                let commands = state.spatial_audio_commands(write, raw_state)?;
+                let expected = commands
+                    .last()
+                    .ok_or(ModelError::InvalidSpatialAudioWrite)?
+                    .expected();
+                resolved.expected_spatial_audio = Some(expected);
+                commands
+                    .into_iter()
+                    .map(|write| (write.command(), write.body().to_vec()))
+                    .collect()
             }
             Self::SpatialAudioContent(content) => {
                 let write = state.spatial_audio_content_write(content)?;
                 resolved.expected_spatial_audio = Some(write.expected());
-                request(SPATIAL_AUDIO_COMMAND, write.body().to_vec())
+                request(write.command(), write.body().to_vec())
             }
+            Self::SpatialAudioTracking(tracking) => {
+                let current = state
+                    .spatial_audio
+                    .ok_or(ModelError::InvalidSpatialAudioWrite)?;
+                let write = SpatialAudioWrite {
+                    enabled: current.enabled,
+                    mode: None,
+                    music_mode: Some(tracking),
+                };
+                let commands = state.spatial_audio_commands(write, raw_state)?;
+                let expected = commands
+                    .last()
+                    .ok_or(ModelError::InvalidSpatialAudioWrite)?
+                    .expected();
+                resolved.expected_spatial_audio = Some(expected);
+                commands
+                    .into_iter()
+                    .map(|write| (write.command(), write.body().to_vec()))
+                    .collect()
+            }
+            Self::SoundLeakCompensation(enabled) => request(
+                SOUND_LEAK_COMPENSATION_COMMAND,
+                state.sound_leak_compensation_write(enabled)?.to_vec(),
+            ),
+            Self::CaseLanguage(language) => request(
+                CASE_LANGUAGE_COMMAND,
+                state.case_language_write(language)?.to_vec(),
+            ),
             Self::PressSensitivity(value) => request(
                 PRESS_SENSITIVITY_COMMAND,
                 state.press_sensitivity_write(value)?.to_vec(),
@@ -1084,12 +1186,15 @@ impl WriteTarget {
             Self::AutoPowerOff(_) => expected
                 .auto_power_off
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
-            Self::SpatialAudio(write) => state.spatial_audio.is_some_and(|observed| {
-                observed.enabled == write.enabled && observed.mode == write.mode
-            }),
+            Self::CaseFeatures(setting) => state.case_features == Some(setting),
+            Self::SpatialAudio(_) | Self::SpatialAudioTracking(_) => expected
+                .spatial_audio
+                .is_some_and(|expected| state.spatial_audio == Some(expected)),
             Self::SpatialAudioContent(_) => expected
                 .spatial_audio
                 .is_some_and(|expected| state.spatial_audio == Some(expected)),
+            Self::SoundLeakCompensation(enabled) => state.sound_leak_compensation == Some(enabled),
+            Self::CaseLanguage(language) => state.case_language == Some(language),
             Self::PressSensitivity(value) => state.press_sensitivity == Some(value),
             Self::Volume(volume) => state.volume == Some(volume),
             Self::VoicePrompt(enabled) => {
@@ -1559,6 +1664,16 @@ pub enum CommandError {
         /// The last flag reported by the dedicated request.
         observed: Option<bool>,
     },
+    /// The read-back did not match the requested case-feature toggles.
+    #[error(
+        "case features did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    CaseFeaturesMismatch {
+        /// The toggles requested by the command.
+        requested: CaseFeatures,
+        /// The toggles reported by the device, if it reported recognized ones.
+        observed: Option<CaseFeatures>,
+    },
     /// The read-back did not match the requested spatial-audio controls.
     #[error(
         "spatial audio did not match the device read-back (requested {requested:?}, observed {observed:?})"
@@ -1575,9 +1690,39 @@ pub enum CommandError {
     )]
     SpatialAudioContentMismatch {
         /// The content profile requested by the command.
-        requested: SpatialAudioContentMode,
+        requested: SpatialAudioMode,
         /// The controls reported by the device, if it reported recognized ones.
         observed: Option<SpatialAudioState>,
+    },
+    /// The read-back did not match the requested spatial-audio stage variant.
+    #[error(
+        "spatial audio tracking did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    SpatialAudioTrackingMismatch {
+        /// The stage variant requested by the command.
+        requested: SpatialAudioMusicMode,
+        /// The stage variant reported by the device, if it reported one.
+        observed: Option<SpatialAudioMusicMode>,
+    },
+    /// The read-back did not match the requested sound leak compensation flag.
+    #[error(
+        "sound leak compensation did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    SoundLeakCompensationMismatch {
+        /// The flag requested by the command.
+        requested: bool,
+        /// The flag reported by the device, if it reported a recognized one.
+        observed: Option<bool>,
+    },
+    /// The read-back did not match the requested case language.
+    #[error(
+        "case language did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    CaseLanguageMismatch {
+        /// The language requested by the command.
+        requested: CaseLanguage,
+        /// The language reported by the device, if it reported a recognized one.
+        observed: Option<CaseLanguage>,
     },
     /// The read-back did not match the requested press sensitivity.
     #[error(

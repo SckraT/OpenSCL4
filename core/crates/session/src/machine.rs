@@ -20,6 +20,12 @@ use crate::{
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const SEND_TIMEOUT: Duration = Duration::from_secs(2);
 const REPLY_TIMEOUT: Duration = Duration::from_millis(1500);
+/// How long the legacy packet controller waits for a complete multi-page
+/// response (`MULTI_RESPONSE_TIMEOUT`).
+const MULTI_RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
+/// The wait one packet of a multi-page response grants, matching the legacy
+/// `MULTI_RESPONSE_PACKET_TIMEOUT`.
+const MULTI_RESPONSE_PACKET_TIMEOUT: Duration = Duration::from_secs(2);
 const READ_BACK_INTERVAL: Duration = Duration::from_millis(100);
 const QUEUE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -248,6 +254,10 @@ struct PeerSync {
     /// The confirmed state published when the list is finished or the read is
     /// abandoned.
     state: DeviceState,
+    /// The overall deadline of the read, from its request. Each accepted page
+    /// extends the shared reply deadline by one packet window, but the
+    /// extension never passes this deadline.
+    deadline: Duration,
     /// Page count reported by the first accepted page.
     total: Option<u8>,
     /// One slot per advertised page, in device order.
@@ -562,7 +572,13 @@ impl SessionMachine {
                     let effect = self.next_effect(now);
                     return self.limit_to_recovery(effect);
                 }
-                let timeout = now + REPLY_TIMEOUT;
+                // A multi-page peer read waits the legacy per-packet window
+                // for its next page instead of the single-reply deadline; its
+                // overall deadline remains the bound on the whole sequence.
+                let timeout = match self.peer_sync.as_ref() {
+                    Some(sync) => (now + MULTI_RESPONSE_PACKET_TIMEOUT).min(sync.deadline),
+                    None => now + REPLY_TIMEOUT,
+                };
                 let deadline = match &mut self.active {
                     Some(ActiveWrite {
                         stage: WriteStage::ReadBack { deadline, .. },
@@ -748,9 +764,21 @@ impl SessionMachine {
                 SessionCommand::SetAutoPowerOff(setting) => {
                     (WriteTarget::AutoPowerOff(setting), None)
                 }
+                SessionCommand::SetCaseFeatures(setting) => {
+                    (WriteTarget::CaseFeatures(setting), None)
+                }
                 SessionCommand::SetSpatialAudio(write) => (WriteTarget::SpatialAudio(write), None),
                 SessionCommand::SetSpatialAudioContent(content) => {
                     (WriteTarget::SpatialAudioContent(content), None)
+                }
+                SessionCommand::SetSpatialAudioTracking(tracking) => {
+                    (WriteTarget::SpatialAudioTracking(tracking), None)
+                }
+                SessionCommand::SetSoundLeakCompensation(enabled) => {
+                    (WriteTarget::SoundLeakCompensation(enabled), None)
+                }
+                SessionCommand::SetCaseLanguage(language) => {
+                    (WriteTarget::CaseLanguage(language), None)
                 }
                 SessionCommand::SetPressSensitivity(value) => {
                     (WriteTarget::PressSensitivity(value), None)
@@ -1213,6 +1241,7 @@ impl SessionMachine {
         self.peer_sync = Some(PeerSync {
             model,
             state,
+            deadline: now + MULTI_RESPONSE_TIMEOUT,
             total: None,
             pages: Vec::new(),
             completion,
@@ -1258,6 +1287,13 @@ impl SessionMachine {
         }
         *slot = Some(page);
         if sync.pages.iter().any(Option::is_none) {
+            // Each accepted page grants one more packet window for the next
+            // page; the overall deadline keeps the read bounded.
+            let extended = self
+                .reply_deadline
+                .unwrap_or(now)
+                .saturating_add(MULTI_RESPONSE_PACKET_TIMEOUT);
+            self.reply_deadline = Some(extended.min(sync.deadline));
             return self.next_effect(now);
         }
         self.finish_peer_sync(now)
@@ -2045,6 +2081,10 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested,
             observed: state.auto_power_off,
         },
+        WriteTarget::CaseFeatures(requested) => CommandError::CaseFeaturesMismatch {
+            requested,
+            observed: state.case_features,
+        },
         WriteTarget::SpatialAudio(requested) => CommandError::SpatialAudioMismatch {
             requested,
             observed: state.spatial_audio,
@@ -2052,6 +2092,22 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::SpatialAudioContent(requested) => CommandError::SpatialAudioContentMismatch {
             requested,
             observed: state.spatial_audio,
+        },
+        WriteTarget::SpatialAudioTracking(requested) => {
+            CommandError::SpatialAudioTrackingMismatch {
+                requested,
+                observed: state.spatial_audio.map(|controls| controls.music_mode),
+            }
+        }
+        WriteTarget::SoundLeakCompensation(requested) => {
+            CommandError::SoundLeakCompensationMismatch {
+                requested,
+                observed: state.sound_leak_compensation,
+            }
+        }
+        WriteTarget::CaseLanguage(requested) => CommandError::CaseLanguageMismatch {
+            requested,
+            observed: state.case_language,
         },
         WriteTarget::PressSensitivity(requested) => CommandError::PressSensitivityMismatch {
             requested,
@@ -2249,7 +2305,7 @@ mod tests {
         let mut machine = SessionMachine::new(ReconnectPolicy::Internal);
         let now = Duration::ZERO;
         let identity = b"04.2904.29A3954DEMO0000000";
-        let state = state_body(STATE);
+        let state = state_without_peers();
         let sent = || Input::RequestSent { receive_cutoff: 0 };
 
         assert!(matches!(machine.open(now), Effect::Open { .. }));
@@ -2369,7 +2425,7 @@ mod tests {
     fn ack_requests_read_back_and_never_completes_without_a_matching_mode() {
         let now = Duration::ZERO;
         let model = ModelDriver::A3954;
-        let state = state_body(STATE);
+        let state = state_without_peers();
         let original = model.decode_state(&state).expect("decode baseline fixture");
         assert_eq!(
             original
@@ -2493,6 +2549,15 @@ mod tests {
             Effect::Complete(completed_id, Ok(CommandOutcome::Applied(state)))
                 if completed_id == id && state.sound_mode_setting() == Some(requested)
         ));
+    }
+
+    /// The A3954 fixture with multipoint disabled, so a confirmed state does
+    /// not start the legacy peer-list read. Tests that do not exercise the peer
+    /// list use it.
+    fn state_without_peers() -> Vec<u8> {
+        let mut body = state_body(STATE).to_vec();
+        body[openscl4_models::A3954_DUAL_CONNECTIONS] = 0;
+        body
     }
 
     fn state_body(fixture: &[u8]) -> bytes::Bytes {
@@ -3433,7 +3498,7 @@ mod tests {
         machine.input(now, sent());
         machine.input(now, inbound(IDENTITY_COMMAND, identity));
         machine.input(now, sent());
-        machine.input(now, inbound(STATE_COMMAND, &state_body(STATE)));
+        machine.input(now, inbound(STATE_COMMAND, &state_without_peers()));
         let ConnectionState::Ready(confirmed) = machine.view().connection else {
             panic!("expected a confirmed state");
         };
@@ -3472,7 +3537,7 @@ mod tests {
     fn an_active_write_ignores_foreign_and_matching_unusable_state_frames() {
         let now = Duration::ZERO;
         let sent = || Input::RequestSent { receive_cutoff: 0 };
-        let state = state_body(STATE);
+        let state = state_without_peers();
         let mut machine = SessionMachine::new(ReconnectPolicy::External);
         machine.input(now, Input::Opened);
         machine.input(now, sent());

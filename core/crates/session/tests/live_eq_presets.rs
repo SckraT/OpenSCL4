@@ -276,7 +276,9 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn live_eq_reports_unsupported_models_on_submission() {
-        for handle in [start(VirtualA3949), start(VirtualSoundcoreDevice)] {
+        // The A3954 now writes the shared curve; the A3949 registration still
+        // has no measurable equalizer write and reports the typed refusal.
+        for handle in [start(VirtualA3949)] {
             handle.confirmed_view().await.expect("initial state");
             assert_eq!(
                 handle.set_eq_live(curve(0xfefe, 60)),

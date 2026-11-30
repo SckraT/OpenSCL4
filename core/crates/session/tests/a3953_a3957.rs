@@ -24,7 +24,7 @@ mod tests {
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError,
         EqualizerSetting, ModelDriver, PresetFieldMismatch, QuickPresetValues, SessionCommand,
-        SessionRunner, SpatialAudioContentMode, SpatialAudioMode, SpatialAudioState,
+        SessionRunner, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
         SpatialAudioWrite,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
@@ -148,8 +148,8 @@ mod tests {
             state.spatial_audio,
             Some(SpatialAudioState {
                 enabled: false,
-                mode: SpatialAudioMode::Fixed,
-                content: SpatialAudioContentMode::Music,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::Fixed,
             })
         );
         assert_eq!(state.press_sensitivity, Some(0));
@@ -261,7 +261,8 @@ mod tests {
 
         let write = SpatialAudioWrite {
             enabled: true,
-            mode: SpatialAudioMode::Fixed,
+            mode: None,
+            music_mode: Some(SpatialAudioMusicMode::Fixed),
         };
         let CommandOutcome::Applied(state) = handle
             .dispatch(SessionCommand::SetSpatialAudio(write))
@@ -277,15 +278,16 @@ mod tests {
             state.spatial_audio,
             Some(SpatialAudioState {
                 enabled: true,
-                mode: SpatialAudioMode::Fixed,
-                content: SpatialAudioContentMode::Music,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::Fixed,
             })
         );
 
         let CommandOutcome::Applied(state) = handle
             .dispatch(SessionCommand::SetSpatialAudio(SpatialAudioWrite {
                 enabled: false,
-                mode: SpatialAudioMode::Fixed,
+                mode: None,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             }))
             .expect("accept the disable")
             .wait()
@@ -318,7 +320,8 @@ mod tests {
         let result = handle
             .dispatch(SessionCommand::SetSpatialAudio(SpatialAudioWrite {
                 enabled: true,
-                mode: SpatialAudioMode::Fixed,
+                mode: None,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             }))
             .expect("accept the spatial write")
             .wait()
@@ -328,12 +331,13 @@ mod tests {
             Err(CommandError::SpatialAudioMismatch {
                 requested: SpatialAudioWrite {
                     enabled: true,
-                    mode: SpatialAudioMode::Fixed,
+                    mode: None,
+                    music_mode: Some(SpatialAudioMusicMode::Fixed),
                 },
                 observed: Some(SpatialAudioState {
                     enabled: false,
-                    mode: SpatialAudioMode::Fixed,
-                    content: SpatialAudioContentMode::Music,
+                    mode: SpatialAudioMode::Music,
+                    music_mode: SpatialAudioMusicMode::Fixed,
                 }),
             })
         );
@@ -363,7 +367,7 @@ mod tests {
 
         let CommandOutcome::Applied(state) = handle
             .dispatch(SessionCommand::SetSpatialAudioContent(
-                SpatialAudioContentMode::Movie,
+                SpatialAudioMode::Movie,
             ))
             .expect("accept the content write")
             .wait()
@@ -376,8 +380,8 @@ mod tests {
             state.spatial_audio,
             Some(SpatialAudioState {
                 enabled: false,
-                mode: SpatialAudioMode::Fixed,
-                content: SpatialAudioContentMode::Movie,
+                mode: SpatialAudioMode::Movie,
+                music_mode: SpatialAudioMusicMode::Fixed,
             })
         );
         handle.close().await.expect("release the link");
@@ -409,7 +413,7 @@ mod tests {
 
         let CommandOutcome::Applied(state) = handle
             .dispatch(SessionCommand::SetSpatialAudioContent(
-                SpatialAudioContentMode::Movie,
+                SpatialAudioMode::Movie,
             ))
             .expect("accept the content write")
             .wait()
@@ -422,8 +426,8 @@ mod tests {
             state.spatial_audio,
             Some(SpatialAudioState {
                 enabled: true,
-                mode: SpatialAudioMode::HeadTracking,
-                content: SpatialAudioContentMode::Movie,
+                mode: SpatialAudioMode::Movie,
+                music_mode: SpatialAudioMusicMode::HeadTracking,
             })
         );
         handle.close().await.expect("release the link");
@@ -448,7 +452,7 @@ mod tests {
 
         let result = handle
             .dispatch(SessionCommand::SetSpatialAudioContent(
-                SpatialAudioContentMode::Movie,
+                SpatialAudioMode::Movie,
             ))
             .expect("accept the content write")
             .wait()
@@ -456,11 +460,11 @@ mod tests {
         assert_eq!(
             result,
             Err(CommandError::SpatialAudioContentMismatch {
-                requested: SpatialAudioContentMode::Movie,
+                requested: SpatialAudioMode::Movie,
                 observed: Some(SpatialAudioState {
                     enabled: false,
-                    mode: SpatialAudioMode::Fixed,
-                    content: SpatialAudioContentMode::Music,
+                    mode: SpatialAudioMode::Music,
+                    music_mode: SpatialAudioMusicMode::Fixed,
                 }),
             })
         );
@@ -483,7 +487,7 @@ mod tests {
 
         let result = handle
             .dispatch(SessionCommand::SetSpatialAudioContent(
-                SpatialAudioContentMode::Movie,
+                SpatialAudioMode::Movie,
             ))
             .expect("the command reaches validation")
             .wait()
@@ -517,7 +521,7 @@ mod tests {
 
         let result = handle
             .dispatch(SessionCommand::SetSpatialAudioContent(
-                SpatialAudioContentMode::Movie,
+                SpatialAudioMode::Movie,
             ))
             .expect("accept the content write")
             .wait()
@@ -988,7 +992,8 @@ mod tests {
         let spatial = handle
             .dispatch(SessionCommand::SetSpatialAudio(SpatialAudioWrite {
                 enabled: true,
-                mode: SpatialAudioMode::Fixed,
+                mode: None,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             }))
             .expect("the command reaches validation")
             .wait()
@@ -996,7 +1001,7 @@ mod tests {
         assert!(spatial.is_err(), "A3957 reports no spatial-audio controls");
         let content = handle
             .dispatch(SessionCommand::SetSpatialAudioContent(
-                SpatialAudioContentMode::Movie,
+                SpatialAudioMode::Movie,
             ))
             .expect("the command reaches validation")
             .wait()

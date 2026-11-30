@@ -15,7 +15,7 @@ mod tests {
                 "firmware": {"left": "03.23", "right": "03.23"},
                 "battery": {"leftPercent": 100, "rightPercent": 100, "casePercent": 100},
                 "soundMode": "Normal",
-                "spatialAudio": {"enabled": false, "mode": "Fixed", "contentMode": "Music"},
+                "spatialAudio": {"enabled": false, "mode": "Music", "musicMode": "Fixed"},
                 "pressSensitivity": 0,
             })
         );

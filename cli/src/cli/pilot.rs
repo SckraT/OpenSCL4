@@ -1,7 +1,9 @@
 use openscl4_session::{
-    AmbientSoundModeCycle, AmbientSoundModeCycleState, Button, CommandOutcome, ConnectionState,
-    DeviceState, Gesture, ModelDriver, SessionCommand, SessionError, SessionHandle, SessionRunner,
-    SoundMode, SoundModeSetting, UnidentifiedReason, UnidentifiedState,
+    A3954_BUTTONS, AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff,
+    AutoPowerOffSetting, Button, CaseFeatures, CaseLanguage, CommandOutcome, ConnectionState,
+    DISABLED_ACTION, DeviceState, FamilyButton, Gesture, ModelDriver, SessionCommand, SessionError,
+    SessionHandle, SessionRunner, SoundMode, SoundModeSetting, SpatialAudioMusicMode,
+    SpatialAudioWrite, UnidentifiedReason, UnidentifiedState,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
@@ -146,20 +148,39 @@ async fn read_pilot(
 
 /// Switches and restores every setting of the model the session can confirm.
 ///
-/// The touch tone is written from the shared legacy flag builder and each result
-/// comes from a fresh state response. The button action and reset branches need
-/// a model whose legacy driver registers the setting; no pilot model does, so
-/// the A3031 cycle contains only the touch tone.
+/// The A3954 has its own measured setting block: the case toggles, the spatial
+/// audio controls and their tracking variant, one button action, the
+/// dual-connections flag, the sound leak compensation flag, the auto power off
+/// value and the case language are each written to a different value and
+/// restored. Every other model confirms only the touch tone and its button
+/// action, whose legacy driver registers the setting; each result comes from a
+/// fresh state response.
 async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     let snapshot = handle.confirmed_view().await?;
     let ConnectionState::Ready(state) = snapshot.connection else {
         anyhow::bail!("device is not ready for the settings cycle");
     };
+    if state.model == ModelDriver::A3954 {
+        let mut cycle = serde_json::Map::new();
+        for (setting, change, restore) in a3954_settings_cycle_commands(state)? {
+            let changed = apply(handle, change).await?;
+            let restored = apply(handle, restore).await?;
+            // Each result is `Applied` only after a fresh read-back matched.
+            cycle.insert(
+                setting.into(),
+                json!({
+                    "changed": applied_json_named(setting, changed),
+                    "restored": applied_json_named(setting, restored),
+                }),
+            );
+        }
+        return Ok(Value::Object(cycle));
+    }
     if !state.model.capabilities().touch_tone_write
         && !state.model.capabilities().button_configuration_write
         && !state.model.capabilities().button_reset
     {
-        anyhow::bail!("the pilot model has no touch-tone or button settings");
+        anyhow::bail!("the pilot model has no touch-tone, button or A3954 settings");
     }
     let mut cycle = serde_json::Map::new();
 
@@ -233,6 +254,198 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     }
 
     Ok(Value::Object(cycle))
+}
+
+/// The A3954 settings cycle: each supported setting written to a different
+/// value and restored to the confirmed original, one read-back at a time.
+fn a3954_settings_cycle_commands(
+    initial: DeviceState,
+) -> anyhow::Result<Vec<(&'static str, SessionCommand, SessionCommand)>> {
+    let mut commands = Vec::new();
+
+    let features = initial
+        .case_features
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its case features"))?;
+    let toggled = CaseFeatures {
+        atmospheric: !features.atmospheric,
+        ..features
+    };
+    commands.push((
+        "caseFeatures",
+        SessionCommand::SetCaseFeatures(toggled),
+        SessionCommand::SetCaseFeatures(features),
+    ));
+
+    let spatial_audio = initial
+        .spatial_audio
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its spatial audio"))?;
+    commands.push((
+        "spatialAudio",
+        SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+            enabled: !spatial_audio.enabled,
+            mode: None,
+            music_mode: None,
+        }),
+        SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+            enabled: spatial_audio.enabled,
+            mode: None,
+            music_mode: None,
+        }),
+    ));
+
+    // The tracking control is part of the measured spatial-audio controls; a
+    // change while it is off is the legacy two-write transition.
+    let next_tracking = match spatial_audio.music_mode {
+        SpatialAudioMusicMode::Fixed => SpatialAudioMusicMode::HeadTracking,
+        SpatialAudioMusicMode::HeadTracking => SpatialAudioMusicMode::Fixed,
+    };
+    commands.push((
+        "spatialAudioTracking",
+        SessionCommand::SetSpatialAudioTracking(next_tracking),
+        SessionCommand::SetSpatialAudioTracking(spatial_audio.music_mode),
+    ));
+
+    let buttons = initial
+        .family_buttons
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its button configuration"))?;
+    let button = FamilyButton::LeftDoublePress;
+    let status = buttons
+        .status(button)
+        .ok_or_else(|| anyhow::anyhow!("the device did not report the {} action", button.code()))?;
+    let original_action = status.connected_action;
+    let toggled_action = if original_action == 0 { 1 } else { 0 };
+    commands.push((
+        "buttonAction",
+        SessionCommand::SetFamilyButtonAction {
+            button,
+            action: Some(toggled_action),
+        },
+        SessionCommand::SetFamilyButtonAction {
+            button,
+            action: (original_action != DISABLED_ACTION).then_some(original_action),
+        },
+    ));
+
+    let dual_connections = initial
+        .dual_connections
+        .ok_or_else(|| anyhow::anyhow!("the device did not report dual connections"))?;
+    commands.push((
+        "dualConnections",
+        SessionCommand::SetDualConnections(!dual_connections),
+        SessionCommand::SetDualConnections(dual_connections),
+    ));
+
+    let sound_leak_compensation = initial
+        .sound_leak_compensation
+        .ok_or_else(|| anyhow::anyhow!("the device did not report sound leak compensation"))?;
+    commands.push((
+        "soundLeakCompensation",
+        SessionCommand::SetSoundLeakCompensation(!sound_leak_compensation),
+        SessionCommand::SetSoundLeakCompensation(sound_leak_compensation),
+    ));
+
+    let auto_power_off = initial
+        .auto_power_off
+        .ok_or_else(|| anyhow::anyhow!("the device did not report auto power off"))?;
+    commands.push((
+        "autoPowerOff",
+        SessionCommand::SetAutoPowerOff(AutoPowerOffSetting::Enabled(
+            (auto_power_off.duration + 1) % 4,
+        )),
+        SessionCommand::SetAutoPowerOff(restore_auto_power_off(auto_power_off)),
+    ));
+
+    let case_language = initial
+        .case_language
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its case language"))?;
+    commands.push((
+        "caseLanguage",
+        SessionCommand::SetCaseLanguage(next_case_language(case_language)),
+        SessionCommand::SetCaseLanguage(case_language),
+    ));
+
+    Ok(commands)
+}
+
+fn restore_auto_power_off(value: AutoPowerOff) -> AutoPowerOffSetting {
+    if value.enabled {
+        AutoPowerOffSetting::Enabled(value.duration)
+    } else {
+        AutoPowerOffSetting::Disabled
+    }
+}
+
+fn next_case_language(language: CaseLanguage) -> CaseLanguage {
+    match language {
+        CaseLanguage::Japanese => CaseLanguage::English,
+        CaseLanguage::English => CaseLanguage::Chinese,
+        CaseLanguage::Chinese => CaseLanguage::Japanese,
+    }
+}
+
+async fn apply(handle: &SessionHandle, command: SessionCommand) -> anyhow::Result<DeviceState> {
+    match handle.dispatch(command)?.wait().await? {
+        CommandOutcome::Applied(state) | CommandOutcome::Accepted(state) => Ok(state),
+    }
+}
+
+/// The applied result of one A3954 setting, read from its fresh snapshot.
+fn applied_json_named(setting: &str, state: DeviceState) -> Value {
+    let mut applied = json!({"result": "Applied"});
+    match setting {
+        "caseFeatures" => {
+            if let Some(features) = state.case_features {
+                applied["caseFeatures"] = json!({
+                    "atmospheric": features.atmospheric,
+                    "remoteCamera": features.remote_camera,
+                    "findDevice": features.find_device,
+                    "caseSpatialAudio": features.case_spatial_audio,
+                });
+            }
+        }
+        "spatialAudio" => {
+            if let Some(spatial_audio) = state.spatial_audio {
+                applied["spatialAudio"] = json!({
+                    "enabled": spatial_audio.enabled,
+                    "mode": spatial_audio.mode.code(),
+                    "musicMode": spatial_audio.music_mode.code(),
+                });
+            }
+        }
+        "spatialAudioTracking" => {
+            if let Some(spatial_audio) = state.spatial_audio {
+                applied["spatialAudioTracking"] = json!(spatial_audio.music_mode.code());
+            }
+        }
+        "buttonAction" => {
+            let button = FamilyButton::LeftDoublePress;
+            let observed = state
+                .family_buttons
+                .and_then(|buttons| buttons.status(button))
+                .zip(state.tws_connected)
+                .map(|(status, tws_connected)| status.action(tws_connected));
+            applied["buttonAction"] = json!(observed);
+        }
+        "dualConnections" => {
+            applied["dualConnections"] = json!(state.dual_connections);
+        }
+        "soundLeakCompensation" => {
+            applied["soundLeakCompensation"] = json!(state.sound_leak_compensation);
+        }
+        "autoPowerOff" => {
+            if let Some(auto_power_off) = state.auto_power_off {
+                applied["autoPowerOff"] = json!({
+                    "enabled": auto_power_off.enabled,
+                    "duration": auto_power_off.duration,
+                });
+            }
+        }
+        "caseLanguage" => {
+            applied["caseLanguage"] = json!(state.case_language.map(CaseLanguage::code));
+        }
+        _ => {}
+    }
+    applied
 }
 
 fn bool_json(field: &str, observed: Option<bool>, requested: bool) -> Value {
@@ -384,12 +597,19 @@ fn snapshot_json(device: DeviceState) -> Value {
         | ModelDriver::A3954
         | ModelDriver::A3957
         | ModelDriver::A3968 => {
-            let battery = json!({
+            let mut battery = json!({
                 "leftPercent": device.battery.left,
                 "rightPercent": device.battery.right,
                 "casePercent": device.battery.case,
             });
-            (dual_firmware_json(device), battery)
+            let mut firmware = dual_firmware_json(device);
+            if device.model == ModelDriver::A3954 {
+                firmware["case"] = json!(device.firmware_case.map(|version| version.to_string()));
+                if let Some(casing) = device.battery_charging {
+                    battery["charging"] = json!(casing);
+                }
+            }
+            (firmware, battery)
         }
         ModelDriver::A3330
         | ModelDriver::A3388
@@ -466,7 +686,7 @@ fn snapshot_json(device: DeviceState) -> Value {
         snapshot["spatialAudio"] = json!({
             "enabled": spatial_audio.enabled,
             "mode": spatial_audio.mode.code(),
-            "contentMode": spatial_audio.content.code(),
+            "musicMode": spatial_audio.music_mode.code(),
         });
     }
     if let Some(press_sensitivity) = device.press_sensitivity {
@@ -498,7 +718,9 @@ fn snapshot_json(device: DeviceState) -> Value {
             snapshot["sideTone"] = json!(enabled);
         }
     }
-    if let Some(enabled) = device.dual_connections {
+    if device.model == ModelDriver::A3954 {
+        a3954_settings_json(&mut snapshot, device);
+    } else if let Some(enabled) = device.dual_connections {
         snapshot["dualConnections"] = json!(enabled);
     }
     if let Some(tws) = device.tws_status {
@@ -566,6 +788,55 @@ fn snapshot_json(device: DeviceState) -> Value {
         }
     }
     snapshot
+}
+
+/// Reports the A3954 settings that the session reads from the measured state.
+fn a3954_settings_json(snapshot: &mut Value, device: DeviceState) {
+    if let Some(equalizer) = device.equalizer {
+        snapshot["equalizer"] = json!({
+            "presetId": equalizer.preset_id,
+            "volumeAdjustments": equalizer.volume_adjustments,
+        });
+    }
+    if let Some(auto_power_off) = device.auto_power_off {
+        snapshot["autoPowerOff"] = json!({
+            "enabled": auto_power_off.enabled,
+            "duration": auto_power_off.duration,
+        });
+    }
+    if let Some(features) = device.case_features {
+        snapshot["caseFeatures"] = json!({
+            "atmospheric": features.atmospheric,
+            "remoteCamera": features.remote_camera,
+            "findDevice": features.find_device,
+            "caseSpatialAudio": features.case_spatial_audio,
+        });
+    }
+    if let Some(enabled) = device.sound_leak_compensation {
+        snapshot["soundLeakCompensation"] = json!(enabled);
+    }
+    if let Some(language) = device.case_language {
+        snapshot["caseLanguage"] = json!(language.code());
+    }
+    if let Some(enabled) = device.dual_connections {
+        snapshot["dualConnections"] = json!(enabled);
+    }
+    if let Some(buttons) = device.family_buttons {
+        let mut actions = serde_json::Map::new();
+        for button in A3954_BUTTONS {
+            // A button whose action byte carries an unrecognized id is
+            // unavailable on its own; the rest of the configuration stays
+            // reported.
+            let value = buttons.status(button).map_or(Value::Null, |status| {
+                json!([status.connected_action, status.disconnected_action])
+            });
+            actions.insert(button.code().to_string(), value);
+        }
+        snapshot["buttons"] = json!(actions);
+    }
+    if let Some(connected) = device.tws_connected {
+        snapshot["twsConnected"] = json!(connected);
+    }
 }
 
 fn ambient_cycle_json(cycle: AmbientSoundModeCycleState) -> Value {

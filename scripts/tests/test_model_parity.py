@@ -11,6 +11,7 @@ REFERENCE_PATH = ROOT / "core/data/a3028-a3029-mode-reference.json"
 A3931_REFERENCE_PATH = ROOT / "core/data/a3931-a3935-state-reference.json"
 A3933_REFERENCE_PATH = ROOT / "core/data/a3933-a3939-state-reference.json"
 PEERS_REFERENCE_PATH = ROOT / "core/data/a3035-a3040-peers-reference.json"
+A3954_PEERS_REFERENCE_PATH = ROOT / "core/data/a3954-peers-reference.json"
 Q20I_Q11I_LIFE2NEO_PATH = ROOT / "core/data/a3004-a3005-a3033-reference.json"
 
 
@@ -75,6 +76,28 @@ class ModelParityTest(unittest.TestCase):
                         self.assert_source_exists(variant[field])
                 self.assertTrue(variant["evidence"])
                 self.assertTrue(variant["result"])
+        for code, model in models.items():
+            for entry in model.get("coreCoverage", []):
+                with self.subTest(model=code, operation=entry.get("operation")):
+                    for field in ("outbound", "inbound"):
+                        reference = entry.get(field)
+                        # A refused operation documents the absence of a
+                        # frame with an explicit sentinel instead of a path.
+                        if reference and not reference.startswith("none:"):
+                            self.assert_source_exists(reference.split("#", 1)[0])
+                    test = entry.get("test")
+                    if test:
+                        path, _, symbol = test.partition("::")
+                        source = ROOT / path
+                        self.assertTrue(source.is_file(), test)
+                        if symbol:
+                            # Nested items such as 	ests::name are checked
+                            # by their final segment.
+                            self.assertIn(
+                                symbol.rsplit("::", 1)[-1],
+                                source.read_text(encoding="utf-8"),
+                                test,
+                            )
 
     def test_a3028_a3029_reference_frames(self):
         reference = json.loads(REFERENCE_PATH.read_text(encoding="utf-8"))
@@ -510,6 +533,106 @@ class ModelParityTest(unittest.TestCase):
                 outgoing[name], bytes.fromhex("08 ee"), bytes.fromhex("01 87")
             )
             self.assertEqual(frame[9:-1], bytes([enabled]))
+
+    def test_a3954_peer_frames(self):
+        reference = json.loads(A3954_PEERS_REFERENCE_PATH.read_text(encoding="utf-8"))
+        pages = reference["peerPages"]
+        self.assertEqual(reference["models"], ["A3954"])
+        self.assertEqual(pages["evidence"], "protocolFixture")
+        self.assertIn(
+            "request_dual_connections_devices", pages["formatSource"]
+        )
+        self.assertIn("DualConnectionsDevice", pages["pageLayoutSource"])
+        self.assertIn(
+            "parses_a_name_truncated_mid_utf8_character", pages["measurementSource"]
+        )
+        self.assertIn("synthetic", pages["masking"].lower())
+
+        bodies = {}
+        for name in ("page1", "page2", "afterForget"):
+            frame = self.assert_frame(
+                pages["frames"][name], bytes.fromhex("09 ff"), bytes.fromhex("0b 01")
+            )
+            fixture = A3954_PEERS_REFERENCE_PATH.parent / pages["frameFiles"][name]
+            self.assertEqual(
+                fixture.read_bytes(), frame, f"{name} matches the published hex"
+            )
+            self.assertEqual(
+                hashlib.sha256(frame).hexdigest(),
+                pages["checksums"][name],
+                f"{name} SHA-256",
+            )
+            bodies[name] = frame[9:-1]
+
+        def records(body):
+            parsed = []
+            rest = body[2:]
+            while rest:
+                self.assertGreaterEqual(len(rest), 8, "record header fits")
+                length = rest[0]
+                self.assertGreaterEqual(length, 8, "length byte covers a record")
+                record = rest[:length]
+                self.assertEqual(len(record), length, "record length is honest")
+                parsed.append(record)
+                rest = rest[length:]
+            return parsed
+
+        first, second, after = (
+            records(bodies["page1"]),
+            records(bodies["page2"]),
+            records(bodies["afterForget"]),
+        )
+        self.assertEqual(
+            (bodies["page1"][0], bodies["page1"][1]), (2, 1), "page one header"
+        )
+        self.assertEqual(
+            (bodies["page2"][0], bodies["page2"][1]), (2, 2), "page two header"
+        )
+        self.assertEqual(
+            (bodies["afterForget"][0], bodies["afterForget"][1]),
+            (1, 1),
+            "the after-forget list is one page",
+        )
+        self.assertEqual((len(first), len(second), len(after)), (2, 2, 3))
+        addresses = [record[2:8] for record in first + second]
+        self.assertEqual(
+            addresses,
+            [
+                bytes.fromhex("02 11 22 33 44 55"),
+                bytes.fromhex("02 11 22 33 44 66"),
+                bytes.fromhex("02 11 22 33 44 77"),
+                bytes.fromhex("02 11 22 33 44 88"),
+            ],
+        )
+        self.assertEqual([record[1] for record in first + second], [1, 1, 0, 0])
+        names = [
+            record[8:].rstrip(b"\x00").decode("ascii") for record in first + second
+        ]
+        self.assertEqual(
+            names,
+            [
+                "Synthetic Peer One",
+                "Synthetic Peer Two",
+                "Synthetic Peer Three",
+                "Synthetic Peer Four",
+            ],
+        )
+        self.assertEqual(
+            after,
+            [first[0], second[0], second[1]],
+            "the after-forget page keeps the remaining peers in order",
+        )
+
+        forget = pages["forget"]
+        self.assertIn("dual_connections_forget", forget["source"])
+        self.assertEqual(forget["command"], "0b83")
+        self.assertEqual(forget["body"], "02 11 22 33 44 66")
+        frame = self.assert_frame(
+            forget["frame"], bytes.fromhex("08 ee"), bytes.fromhex("0b 83")
+        )
+        self.assertEqual(frame[9:-1], bytes.fromhex(forget["body"]))
+        self.assertIn("missing", forget)
+        self.assertIn("0b 01", forget["missing"].lower())
 
     def assert_frame(self, hex_frame, prefix, command):
         frame = bytes.fromhex(hex_frame)

@@ -1572,8 +1572,16 @@ mod tests {
                 Some(Bytes::from_static(PEERS_PAGE_1)),
             ),
         ])));
-        // The shared peer-page deadline still admits the confirmed state.
-        ready(&handle).await;
+        // The identity fallback holds one reply timeout and the partial page
+        // sequence waits the legacy multi-response deadline (5 s) before the
+        // list is abandoned, so the state is confirmed after both.
+        let view = tokio::time::timeout(Duration::from_secs(7), handle.confirmed_view())
+            .await
+            .expect("sync deadline")
+            .expect("confirmed state");
+        let ConnectionState::Ready(_) = view.connection else {
+            panic!("expected a confirmed state");
+        };
         assert_eq!(
             handle.dual_connections_peers(),
             None,

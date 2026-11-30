@@ -316,7 +316,6 @@ mod tests {
             ModelDriver::A3033,
             ModelDriver::A3062,
             ModelDriver::A3949,
-            ModelDriver::A3954,
         ] {
             assert!(
                 !model.capabilities().dual_connections_peer_read,

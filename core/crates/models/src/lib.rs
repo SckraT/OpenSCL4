@@ -278,8 +278,80 @@ pub const BATTERY_PROMPT_COMMAND: [u8; 2] = [0x01, 0xaf];
 pub const LOW_BATTERY_PROMPT_COMMAND: [u8; 2] = [0x01, 0xaf];
 
 const A3954_STATE_LENGTH: usize = 165;
+const A3954_TWS_CONNECTED: usize = 1;
+const A3954_CASE_FIRMWARE: std::ops::Range<usize> = 32..37;
 const A3954_CASE_BATTERY: usize = 37;
+/// Body offsets of the equalizer preset id and the two measured channels.
+pub const A3954_EQUALIZER_PRESET: std::ops::Range<usize> = 44..46;
+pub const A3954_EQUALIZER_BANDS: std::ops::Range<usize> = 46..56;
+pub const A3954_EQUALIZER_BANDS_SECOND: std::ops::Range<usize> = 56..66;
+/// Body offset of the hear-id enable flag in the measured state layout.
+pub const A3954_HEAR_ID_ENABLED: usize = 67;
+/// Body offsets of the custom hear-id block echoed by an equalizer write.
+const A3954_HEAR_ID_VOLUME: std::ops::Range<usize> = 68..88;
+const A3954_HEAR_ID_TIME: std::ops::Range<usize> = 88..92;
+const A3954_HEAR_ID_TYPE: usize = 92;
+/// The measured hear-id type value of a custom curve.
+const A3954_HEAR_ID_TYPE_CUSTOM: u8 = 1;
+const A3954_HEAR_ID_CUSTOM: std::ops::Range<usize> = 93..113;
+const A3954_HEAR_ID_GENRE: std::ops::Range<usize> = 113..115;
 const A3954_SOUND_MODE: usize = 125;
+/// Body offsets of the eight non-slide button action bytes in state order.
+pub const A3954_BUTTONS_MAIN: std::ops::Range<usize> = 116..124;
+/// Body offsets of the four slide button action bytes in state order.
+pub const A3954_BUTTONS_SLIDE: std::ops::Range<usize> = 161..165;
+/// Number of button actions reported by the A3954 state.
+pub const A3954_BUTTON_COUNT: usize = 12;
+/// The action ids the legacy A3954 driver offers for every non-slide button.
+pub const A3954_BUTTON_ACTIONS: &[u8] = &COMMON_BUTTON_ACTIONS;
+/// The only action the legacy A3954 driver offers for a slide-up gesture.
+pub const A3954_SLIDE_UP_ACTIONS: &[u8] = &[0];
+/// The only action the legacy A3954 driver offers for a slide-down gesture.
+pub const A3954_SLIDE_DOWN_ACTIONS: &[u8] = &[1];
+/// Every A3954 button in the measured state order.
+pub const A3954_BUTTONS: [FamilyButton; A3954_BUTTON_COUNT] = [
+    FamilyButton::LeftSinglePress,
+    FamilyButton::RightSinglePress,
+    FamilyButton::LeftDoublePress,
+    FamilyButton::RightDoublePress,
+    FamilyButton::LeftTriplePress,
+    FamilyButton::RightTriplePress,
+    FamilyButton::LeftLongPress,
+    FamilyButton::RightLongPress,
+    FamilyButton::LeftSlideUp,
+    FamilyButton::RightSlideUp,
+    FamilyButton::LeftSlideDown,
+    FamilyButton::RightSlideDown,
+];
+/// Body offsets of the case-feature toggles.
+pub const A3954_CASE_FEATURES: std::ops::Range<usize> = 132..136;
+/// Body offset of the dual-connections enable flag.
+pub const A3954_DUAL_CONNECTIONS: usize = 142;
+/// Body offsets of the auto power off value.
+pub const A3954_AUTO_POWER_OFF: std::ops::Range<usize> = 143..145;
+/// Body offsets of the earbud spatial-audio controls.
+pub const A3954_SPATIAL_AUDIO: std::ops::Range<usize> = 148..151;
+/// Body offset of the sound leak compensation flag.
+pub const A3954_SOUND_LEAK_COMPENSATION: usize = 153;
+/// Body offset of the case language.
+pub const A3954_CASE_LANGUAGE: usize = 157;
+/// Length of the measured A3954 equalizer write body.
+const A3954_EQUALIZER_WRITE_LENGTH: usize = 114;
+/// Offsets of the preset and the two channel curves inside the equalizer write.
+pub const A3954_EQUALIZER_WRITE_PRESET: std::ops::Range<usize> = 0..2;
+/// Offsets of the two channel curves inside the equalizer write.
+pub const A3954_EQUALIZER_WRITE_BANDS: std::ops::Range<usize> = 4..24;
+/// Offset of the disabled hear-id flag inside the equalizer write.
+pub const A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED: usize = 26;
+
+/// Write the A3954 case toggles.
+pub const CASE_FEATURES_COMMAND: [u8; 2] = [0x07, 0x87];
+
+/// Write the A3954 case language.
+pub const CASE_LANGUAGE_COMMAND: [u8; 2] = [0x07, 0x8A];
+
+/// Write the A3954-specific sound leak compensation flag.
+pub const SOUND_LEAK_COMPENSATION_COMMAND: [u8; 2] = [0x10, 0x9A];
 
 /// One wire request: the command and the body to transmit.
 pub type WireRequest = ([u8; 2], Vec<u8>);
@@ -427,6 +499,7 @@ impl ModelDriver {
                     | Self::A3951
                     | Self::A3952
                     | Self::A3953
+                    | Self::A3954
                     | Self::A3957
                     | Self::A3959
                     | Self::A3968
@@ -457,6 +530,7 @@ impl ModelDriver {
                     | Self::A3935
                     | Self::A3936
                     | Self::A3952
+                    | Self::A3954
                     | Self::A3959
                     | Self::A3968
                     | Self::D1101
@@ -494,6 +568,7 @@ impl ModelDriver {
                     | Self::A3948
                     | Self::A3951
                     | Self::A3952
+                    | Self::A3954
                     | Self::A3959
                     | Self::A3968
                     | Self::D1101
@@ -515,6 +590,7 @@ impl ModelDriver {
                     | Self::A3945
                     | Self::A3948
                     | Self::A3951
+                    | Self::A3954
                     | Self::A3959
             ),
             // Only the A3035/A3040 family reports the single double-press
@@ -552,17 +628,32 @@ impl ModelDriver {
                     | Self::A3948
                     | Self::A3959
             ),
-            dual_connections_write: matches!(self, Self::A3005 | Self::A3035 | Self::A3040),
-            dual_connections_peer_read: matches!(self, Self::A3005 | Self::A3035 | Self::A3040),
-            dual_connections_peer_forget: matches!(self, Self::A3005 | Self::A3035 | Self::A3040),
+            dual_connections_write: matches!(
+                self,
+                Self::A3005 | Self::A3035 | Self::A3040 | Self::A3954
+            ),
+            dual_connections_peer_read: matches!(
+                self,
+                Self::A3005 | Self::A3035 | Self::A3040 | Self::A3954
+            ),
+            dual_connections_peer_forget: matches!(
+                self,
+                Self::A3005 | Self::A3035 | Self::A3040 | Self::A3954
+            ),
             ldac_write: matches!(self, Self::A3035 | Self::A3040 | Self::D1101),
             auto_play_pause_write: matches!(self, Self::A3035),
             battery_alert_write: matches!(self, Self::A3035),
             low_battery_prompt_write: matches!(self, Self::A3040),
             // The session can confirm writes of the spatial-audio controls.
-            spatial_audio_write: matches!(self, Self::A3953),
+            spatial_audio_write: matches!(self, Self::A3953 | Self::A3954),
             // The session can confirm writes of the spatial-audio content profile.
-            spatial_audio_content_write: matches!(self, Self::A3953),
+            spatial_audio_content_write: matches!(self, Self::A3953 | Self::A3954),
+            // The session can confirm writes of the A3954 case toggles.
+            case_features_write: matches!(self, Self::A3954),
+            // The session can confirm writes of the A3954 sound leak compensation.
+            sound_leak_compensation_write: matches!(self, Self::A3954),
+            // The session can confirm writes of the A3954 case language.
+            case_language_write: matches!(self, Self::A3954),
             // The session can confirm writes of the earbud press sensitivity.
             press_sensitivity_write: matches!(self, Self::A3953),
         }
@@ -805,7 +896,7 @@ impl ModelDriver {
     /// confirmation must compare them separately.
     pub const fn equalizer_write_channels(self) -> usize {
         match self {
-            Self::A3953 | Self::A3957 => 2,
+            Self::A3953 | Self::A3954 | Self::A3957 => 2,
             Self::A3028 | Self::A3029 | Self::A3031 | Self::A3062 => 1,
             Self::A3004
             | Self::A3005
@@ -832,7 +923,6 @@ impl ModelDriver {
             | Self::A3949
             | Self::A3951
             | Self::A3952
-            | Self::A3954
             | Self::A3959
             | Self::A3968
             | Self::D1101 => 1,
@@ -904,7 +994,6 @@ impl ModelDriver {
             | Self::A3949
             | Self::A3951
             | Self::A3953
-            | Self::A3954
             | Self::A3957 => 0,
             Self::A3005
             | Self::A3028
@@ -915,6 +1004,7 @@ impl ModelDriver {
             | Self::A3876
             | Self::A3936
             | Self::A3952
+            | Self::A3954
             | Self::A3968
             | Self::D1101 => a3028::AUTO_POWER_OFF_DURATION_COUNT,
         }
@@ -993,7 +1083,7 @@ impl ModelDriver {
         }
         match self {
             Self::A3116 => a3116::equalizer_write_requests(setting, state),
-            Self::A3949 | Self::A3954 => Err(ModelError::InvalidEqualizerWrite),
+            Self::A3949 => Err(ModelError::InvalidEqualizerWrite),
             _ => Ok(vec![self.equalizer_write(setting, state)?.into_parts()]),
         }
     }
@@ -1015,6 +1105,7 @@ impl ModelDriver {
                 | Self::A3031
                 | Self::A3952
                 | Self::A3953
+                | Self::A3954
                 | Self::A3957
                 | Self::A3968
         )
@@ -1026,7 +1117,7 @@ impl ModelDriver {
     /// curve to both channels, so a read-back must report both to confirm the
     /// write and a mismatch reports both channels.
     pub const fn equalizer_is_stereo(self) -> bool {
-        matches!(self, Self::A3031 | Self::A3953 | Self::A3957)
+        matches!(self, Self::A3031 | Self::A3953 | Self::A3954 | Self::A3957)
     }
 
     /// Whether the legacy equalizer module gates writes on the TWS status.
@@ -1049,6 +1140,7 @@ impl ModelDriver {
                 | Self::A3031
                 | Self::A3951
                 | Self::A3953
+                | Self::A3954
                 | Self::A3957
                 | Self::A3959
         )
@@ -1070,7 +1162,7 @@ impl ModelDriver {
         // value is not a second measurement but it is the value the state shows.
         if self == Self::A3909
             || self.equalizer_reports_both_channels()
-            || matches!(self, Self::A3388 | Self::D1101)
+            || matches!(self, Self::A3388 | Self::A3954 | Self::D1101)
         {
             [Some(setting), Some(setting)]
         } else {
@@ -1104,7 +1196,11 @@ impl ModelDriver {
             // The Liberty state may report one channel as the absent marker
             // before the first write, so only the first channel is required for
             // admission; the fresh read-back confirms both written channels.
-            Self::A3953 | Self::A3957 => StereoEqualizer {
+            // The measured capture may report the second channel as the
+            // absent marker before the first write, so only the first channel
+            // is required for admission; the fresh read-back confirms both
+            // written channels.
+            Self::A3953 | Self::A3954 | Self::A3957 => StereoEqualizer {
                 left: Some(setting),
                 right: None,
             },
@@ -1130,6 +1226,9 @@ impl ModelDriver {
     /// Whether the state reports the button, so a write can be confirmed.
     pub const fn button_supported(self, button: FamilyButton) -> bool {
         match self {
+            // The A3954 reports the full measured layout, including the two
+            // slide gestures of each earbud.
+            Self::A3954 => true,
             Self::A3944 | Self::A3945 | Self::A3948 => matches!(
                 button,
                 FamilyButton::LeftSinglePress
@@ -1154,6 +1253,8 @@ impl ModelDriver {
             FamilyButton::LeftLongPress | FamilyButton::RightLongPress => Some(1),
             FamilyButton::LeftSinglePress | FamilyButton::RightSinglePress => Some(2),
             FamilyButton::LeftTriplePress | FamilyButton::RightTriplePress => Some(5),
+            FamilyButton::LeftSlideUp | FamilyButton::RightSlideUp => Some(6),
+            FamilyButton::LeftSlideDown | FamilyButton::RightSlideDown => Some(7),
         }
     }
 
@@ -1166,6 +1267,15 @@ impl ModelDriver {
             return None;
         }
         match self {
+            Self::A3954 => match button {
+                FamilyButton::LeftSlideUp | FamilyButton::RightSlideUp => {
+                    Some(A3954_SLIDE_UP_ACTIONS)
+                }
+                FamilyButton::LeftSlideDown | FamilyButton::RightSlideDown => {
+                    Some(A3954_SLIDE_DOWN_ACTIONS)
+                }
+                _ => Some(A3954_BUTTON_ACTIONS),
+            },
             Self::A3959 => Some(&[0, 1, 2, 3, 4, 5, 6]),
             Self::A3944 | Self::A3948 => Some(&[0, 1, 2, 3, 5, 6]),
             _ => None,
@@ -1354,6 +1464,34 @@ impl ModelDriver {
     /// needs the `04 83` write in addition to the `04 81` action write.
     pub const fn button_enabled_flags(self) -> bool {
         matches!(self, Self::A3936 | Self::A3952)
+    }
+
+    /// The playback modes the model's spatial-audio setting accepts.
+    pub const fn spatial_audio_modes(self) -> &'static [SpatialAudioMode] {
+        const LIBERTY: [SpatialAudioMode; 2] = [SpatialAudioMode::Music, SpatialAudioMode::Movie];
+        const LIBERTY_PRO: [SpatialAudioMode; 4] = [
+            SpatialAudioMode::Music,
+            SpatialAudioMode::Podcast,
+            SpatialAudioMode::Movie,
+            SpatialAudioMode::Gaming,
+        ];
+        match self {
+            Self::A3953 => &LIBERTY,
+            Self::A3954 => &LIBERTY_PRO,
+            _ => &[],
+        }
+    }
+
+    /// The stage variants the model's spatial-audio controls carry.
+    pub const fn spatial_audio_music_modes(self) -> &'static [SpatialAudioMusicMode] {
+        const BOTH: [SpatialAudioMusicMode; 2] = [
+            SpatialAudioMusicMode::Fixed,
+            SpatialAudioMusicMode::HeadTracking,
+        ];
+        match self {
+            Self::A3953 | Self::A3954 => &BOTH,
+            _ => &[],
+        }
     }
 
     /// Decodes the state response for the selected model.
@@ -1604,7 +1742,15 @@ impl ModelDriver {
             right: battery_percent(body[3], 100, 0)?,
             case: battery_percent(body[A3954_CASE_BATTERY], 10, 1)?,
         };
+        let tws_connected = optional_bool(body[A3954_TWS_CONNECTED]);
         let sound_mode = SoundMode::decode(body[A3954_SOUND_MODE])?;
+        // The legacy driver marks the curve unavailable until both earbuds are
+        // connected; a write then must be rejected before transmission.
+        let (equalizer_left, equalizer_right) = if tws_connected == Some(true) {
+            a3954_equalizer_channels(body)
+        } else {
+            (None, None)
+        };
         Ok(DeviceState {
             model: self,
             battery,
@@ -1616,29 +1762,33 @@ impl ModelDriver {
                 airplane_mode: body[A3954_SOUND_MODE + 2],
                 wind_noise_suppression: body[A3954_SOUND_MODE + 3] & 1 != 0,
             })),
-            firmware_device: None,
-            equalizer: None,
-            equalizer_left: None,
-            equalizer_right: None,
-            tws_connected: None,
+            equalizer: equalizer_left.or(equalizer_right),
+            equalizer_left,
+            equalizer_right,
+            tws_connected,
             host_device: None,
             buttons: None,
-            family_buttons: None,
+            family_buttons: a3954_buttons(body),
             touch_tone: None,
             side_tone: None,
             tws_status: None,
             dual_buttons: None,
             ambient_sound_mode_cycle: None,
             gaming_mode: None,
-            auto_power_off: None,
-            spatial_audio: None,
+            auto_power_off: a3954_auto_power_off(body),
+            case_features: CaseFeatures::decode(&body[A3954_CASE_FEATURES]),
+            spatial_audio: a3954_spatial_audio(body),
+            sound_leak_compensation: optional_bool(body[A3954_SOUND_LEAK_COMPENSATION]),
+            case_language: CaseLanguage::decode(body[A3954_CASE_LANGUAGE]),
             press_sensitivity: None,
             ldac: None,
             voice_prompt: None,
             wearing_detection: None,
-            dual_connections: None,
+            dual_connections: optional_bool(body[A3954_DUAL_CONNECTIONS]),
+            firmware_device: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
             firmware_right: FirmwareVersion::parse(&body[11..16])?,
+            firmware_case: FirmwareVersion::parse(&body[A3954_CASE_FIRMWARE])?,
             settings: SettingsSnapshot::default(),
             paired: None,
         })
@@ -1731,7 +1881,11 @@ impl ModelDriver {
                 EQUALIZER_WITH_DRC_COMMAND,
                 a3959::equalizer_write_body(setting, state)?,
             )),
-            Self::A3116 | Self::A3949 | Self::A3954 => Err(ModelError::InvalidEqualizerWrite),
+            Self::A3954 => Ok(EqualizerWrite::new(
+                EQUALIZER_COMMAND,
+                a3954_equalizer_write_body(setting, state)?,
+            )),
+            Self::A3116 | Self::A3949 => Err(ModelError::InvalidEqualizerWrite),
             Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => Ok(EqualizerWrite::new(
                 self.equalizer_command(),
                 dual_with_peers::equalizer_write_body(self, setting)?,
@@ -1817,8 +1971,99 @@ pub struct Capabilities {
     pub spatial_audio_write: bool,
     /// The session can confirm writes of the spatial-audio content profile.
     pub spatial_audio_content_write: bool,
+    /// The session can confirm writes of the case-feature toggles.
+    pub case_features_write: bool,
+    /// The session can confirm writes of the sound leak compensation flag.
+    pub sound_leak_compensation_write: bool,
+    /// The session can confirm writes of the case language.
+    pub case_language_write: bool,
     /// The session can confirm writes of the earbud press sensitivity.
     pub press_sensitivity_write: bool,
+}
+
+/// Case toggles carried by one A3954 case-feature write.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CaseFeatures {
+    /// Atmospheric pressure detection during descent.
+    pub atmospheric: bool,
+    /// Remote camera shutter from the case.
+    pub remote_camera: bool,
+    /// Find-my-device ringing from the case.
+    pub find_device: bool,
+    /// Spatial audio controlled from the case.
+    pub case_spatial_audio: bool,
+}
+
+impl CaseFeatures {
+    /// Encodes the four toggles in the measured wire order.
+    pub const fn bytes(self) -> [u8; 4] {
+        [
+            self.atmospheric as u8,
+            self.remote_camera as u8,
+            self.find_device as u8,
+            self.case_spatial_audio as u8,
+        ]
+    }
+
+    /// Reads the four toggles; a non-boolean byte makes the field unknown.
+    fn decode(body: &[u8]) -> Option<Self> {
+        let [
+            atmospheric @ 0..=1,
+            remote_camera @ 0..=1,
+            find_device @ 0..=1,
+            case_spatial_audio @ 0..=1,
+        ] = body
+        else {
+            return None;
+        };
+        Some(Self {
+            atmospheric: *atmospheric == 1,
+            remote_camera: *remote_camera == 1,
+            find_device: *find_device == 1,
+            case_spatial_audio: *case_spatial_audio == 1,
+        })
+    }
+}
+
+/// Language of the A3954 charging case prompts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CaseLanguage {
+    /// Japanese.
+    #[default]
+    Japanese,
+    /// English.
+    English,
+    /// Chinese.
+    Chinese,
+}
+
+impl CaseLanguage {
+    /// The measured value for a valid wire byte.
+    const fn decode(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Japanese),
+            1 => Some(Self::English),
+            2 => Some(Self::Chinese),
+            _ => None,
+        }
+    }
+
+    const fn wire(self) -> u8 {
+        match self {
+            Self::Japanese => 0,
+            Self::English => 1,
+            Self::Chinese => 2,
+        }
+    }
+
+    /// Returns the stable identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Japanese => "Japanese",
+            Self::English => "English",
+            Self::Chinese => "Chinese",
+        }
+    }
 }
 
 /// The side of the pair that hosts the current connection.
@@ -2298,8 +2543,14 @@ pub struct DeviceState {
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
     pub auto_power_off: Option<AutoPowerOff>,
+    /// The reported case-feature toggles, if the state carries them.
+    pub case_features: Option<CaseFeatures>,
     /// The reported spatial-audio controls, when the state carries them.
     pub spatial_audio: Option<SpatialAudioState>,
+    /// Whether sound leak compensation is on, if the state reports the flag.
+    pub sound_leak_compensation: Option<bool>,
+    /// The reported case language, if the state carries it.
+    pub case_language: Option<CaseLanguage>,
     /// The reported earbud press sensitivity, when the state carries a
     /// recognized value.
     pub press_sensitivity: Option<u8>,
@@ -2323,6 +2574,8 @@ pub struct DeviceState {
     pub firmware_left: Option<FirmwareVersion>,
     /// Right earbud firmware, if reported.
     pub firmware_right: Option<FirmwareVersion>,
+    /// Charging-case firmware, if reported.
+    pub firmware_case: Option<FirmwareVersion>,
     /// Additional settings the model's state reports.
     pub settings: SettingsSnapshot,
     /// Read-only paired-model settings, when the model reports them.
@@ -2343,54 +2596,124 @@ impl DeviceState {
         self
     }
 
-    /// Builds a spatial-audio write, with the driver selecting the command and body.
+    /// Builds the spatial-audio requests for a model that reports the controls.
     ///
-    /// The shared request carries only the enabled flag and the mode; the driver
-    /// preserves the model's content mode from the confirmed state.
-    pub fn spatial_audio_write(
+    /// Both measured models carry the same three controls, but not the same
+    /// write path: the A3953 writes them with `10 81`, while the A3954 turns
+    /// spatial audio off by resending the equalizer configuration, which
+    /// carries no control. A request that changes a control while disabling
+    /// therefore resolves to the enable frame first and the disable frame after
+    /// it; the last frame's expected controls are the final read-back.
+    pub fn spatial_audio_commands(
         self,
         write: SpatialAudioWrite,
-    ) -> Result<SpatialAudioWriteBody, ModelError> {
+        raw_state: &[u8],
+    ) -> Result<Vec<SpatialAudioCommand>, ModelError> {
         if !self.model.capabilities().spatial_audio_write {
             return Err(ModelError::InvalidSpatialAudioWrite);
         }
         let current = self
             .spatial_audio
             .ok_or(ModelError::InvalidSpatialAudioWrite)?;
-        let body = match self.model {
-            ModelDriver::A3953 => a3953::spatial_audio_write(write, current).to_vec(),
-            _ => return Err(ModelError::InvalidSpatialAudioWrite),
+        let requested = SpatialAudioState {
+            enabled: write.enabled,
+            mode: write.mode.unwrap_or(current.mode),
+            music_mode: write.music_mode.unwrap_or(current.music_mode),
         };
-        Ok(SpatialAudioWriteBody {
-            command: a3953::SPATIAL_AUDIO_COMMAND,
-            body,
-        })
+        if !self.model.spatial_audio_modes().contains(&requested.mode) {
+            return Err(ModelError::InvalidSpatialAudioWrite);
+        }
+        match self.model {
+            ModelDriver::A3953 => Ok(vec![a3953::spatial_audio_command(requested)?]),
+            ModelDriver::A3954 => self.a3954_spatial_audio_commands(requested, current, raw_state),
+            _ => Err(ModelError::InvalidSpatialAudioWrite),
+        }
     }
 
-    /// Builds a content-profile write for a device that reports a writable profile.
+    /// Resolves one A3954 spatial-audio request to its measured frames.
     ///
-    /// The content profile is a separate model setting from the enabled flag and
-    /// the stage mode, so this write keeps the other two controls from the fresh
-    /// state exactly as the legacy setting handler does before its state
-    /// modifier serializes the whole three-byte block.
+    /// Enabling is one `10 81` write. Disabling is the legacy state modifier
+    /// that resends the state's equalizer configuration, so it needs the raw
+    /// response and a confirmed curve; a request that also changes a control
+    /// first enables with the requested controls.
+    fn a3954_spatial_audio_commands(
+        self,
+        requested: SpatialAudioState,
+        current: SpatialAudioState,
+        raw_state: &[u8],
+    ) -> Result<Vec<SpatialAudioCommand>, ModelError> {
+        if requested.enabled {
+            return Ok(vec![a3954_spatial_audio_enable_command(requested)]);
+        }
+        // The disable frame carries no control, so a request that also changes
+        // one first sends the enable command with every requested control.
+        let enable = SpatialAudioState {
+            enabled: true,
+            ..requested
+        };
+        if self.equalizer.is_none() {
+            return Err(ModelError::InvalidSpatialAudioWrite);
+        }
+        let disable = SpatialAudioCommand::new(
+            self.model.equalizer_command(),
+            a3954_spatial_audio_disable_body(raw_state)?,
+            SpatialAudioState {
+                enabled: false,
+                ..requested
+            },
+        );
+        if requested.mode == current.mode && requested.music_mode == current.music_mode {
+            return Ok(vec![disable]);
+        }
+        Ok(vec![a3954_spatial_audio_enable_command(enable), disable])
+    }
+
+    /// Builds a content-profile write for a device that reports a writable
+    /// profile while its enabled flag and stage variant stay confirmed.
     pub fn spatial_audio_content_write(
         self,
-        content: SpatialAudioContentMode,
-    ) -> Result<SpatialAudioContentWrite, ModelError> {
+        mode: SpatialAudioMode,
+    ) -> Result<SpatialAudioCommand, ModelError> {
         if !self.model.capabilities().spatial_audio_content_write {
             return Err(ModelError::InvalidSpatialAudioContentWrite);
         }
         let current = self
             .spatial_audio
             .ok_or(ModelError::InvalidSpatialAudioContentWrite)?;
-        let body = match self.model {
-            ModelDriver::A3953 => a3953::spatial_audio_content_write(content, current),
-            _ => return Err(ModelError::InvalidSpatialAudioContentWrite),
+        let write = SpatialAudioWrite {
+            enabled: current.enabled,
+            mode: Some(mode),
+            music_mode: None,
         };
-        Ok(SpatialAudioContentWrite {
-            body,
-            expected: SpatialAudioState { content, ..current },
-        })
+        self.spatial_audio_commands(write, &[])?
+            .pop()
+            .ok_or(ModelError::InvalidSpatialAudioContentWrite)
+    }
+
+    /// Builds a case-feature write for a device that reports the toggles.
+    pub fn case_features_write(self, setting: CaseFeatures) -> Result<[u8; 4], ModelError> {
+        if !self.model.capabilities().case_features_write || self.case_features.is_none() {
+            return Err(ModelError::InvalidCaseFeaturesWrite);
+        }
+        Ok(setting.bytes())
+    }
+
+    /// Builds a sound leak compensation write for a device that reports the flag.
+    pub fn sound_leak_compensation_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().sound_leak_compensation_write
+            || self.sound_leak_compensation.is_none()
+        {
+            return Err(ModelError::InvalidSoundLeakCompensationWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Builds a case language write for a device that reports the language.
+    pub fn case_language_write(self, language: CaseLanguage) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().case_language_write || self.case_language.is_none() {
+            return Err(ModelError::InvalidCaseLanguageWrite);
+        }
+        Ok([language.wire()])
     }
 
     /// Builds a press-sensitivity write for a device that reports the value.
@@ -2444,6 +2767,7 @@ impl DeviceState {
                     | ModelDriver::A3952
                     | ModelDriver::A3968
                     | ModelDriver::A3953
+                    | ModelDriver::A3954
                     | ModelDriver::A3957
             )
             && (self.equalizer_left.is_none() || self.equalizer_right.is_none())
@@ -2817,9 +3141,11 @@ impl DeviceState {
             .family_buttons
             .and_then(|buttons| buttons.status(button))
             .ok_or(ModelError::InvalidButtonWrite)?;
-        if status.is_disabled(tws_connected) {
-            // Enabling the button additionally changes its enabled state, which
-            // needs a second `04 83` frame.
+        if status.is_disabled(tws_connected) && self.model != ModelDriver::A3954 {
+            // Enabling a family button whose layout reports a separate enabled
+            // state needs a second `04 83` frame. The A3954 layout has no
+            // enabled flag: the measured disabled action is the sentinel the
+            // same `04 81` write replaces.
             return Err(ModelError::ButtonUnavailable);
         }
         let requested = action.unwrap_or(DISABLED_ACTION);
@@ -3306,16 +3632,45 @@ impl SoundModeSetting {
     }
 }
 
-/// Spatial-audio mode reported by an A3953.
+/// Playback mode of the spatial-audio stage.
+///
+/// The enum is the shared spelling of the setting, not a wire format: the
+/// A3953 offers `Music` and `Movie`, the A3954 offers the whole measured set,
+/// and each driver accepts only the values its legacy registration exposes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpatialAudioMode {
+    /// Music.
+    Music,
+    /// Podcast.
+    Podcast,
+    /// Movie.
+    Movie,
+    /// Gaming.
+    Gaming,
+}
+
+impl SpatialAudioMode {
+    /// Returns the stable CLI identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Music => "Music",
+            Self::Podcast => "Podcast",
+            Self::Movie => "Movie",
+            Self::Gaming => "Gaming",
+        }
+    }
+}
+
+/// The stage variant of the spatial-audio controls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpatialAudioMusicMode {
     /// The stage stays fixed to the head.
     Fixed,
     /// The stage follows head movement.
     HeadTracking,
 }
 
-impl SpatialAudioMode {
+impl SpatialAudioMusicMode {
     /// Returns the stable CLI identifier.
     pub const fn code(self) -> &'static str {
         match self {
@@ -3324,108 +3679,58 @@ impl SpatialAudioMode {
         }
     }
 
-    const fn wire(self) -> u8 {
+    pub(crate) const fn wire(self) -> u8 {
         match self {
             Self::Fixed => 1,
             Self::HeadTracking => 2,
         }
     }
-
-    const fn decode(byte: u8) -> Result<Self, ModelError> {
-        match byte {
-            1 => Ok(Self::Fixed),
-            2 => Ok(Self::HeadTracking),
-            _ => Err(ModelError::InvalidSpatialAudioWrite),
-        }
-    }
 }
 
-/// Content type the spatial-audio stage is tuned for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SpatialAudioContentMode {
-    /// Music.
-    Music,
-    /// Movie.
-    Movie,
-}
-
-impl SpatialAudioContentMode {
-    /// Returns the stable CLI identifier.
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Music => "Music",
-            Self::Movie => "Movie",
-        }
-    }
-
-    const fn wire(self) -> u8 {
-        match self {
-            Self::Music => 0,
-            Self::Movie => 1,
-        }
-    }
-
-    const fn decode(byte: u8) -> Result<Self, ModelError> {
-        match byte {
-            0 => Ok(Self::Music),
-            1 => Ok(Self::Movie),
-            _ => Err(ModelError::InvalidSpatialAudioWrite),
-        }
-    }
-}
-
-/// Three spatial-audio controls carried by the A3953 state and write.
+/// Spatial-audio controls carried by a model's state and write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpatialAudioState {
     /// Whether spatial audio is enabled.
     pub enabled: bool,
-    /// The stage mode.
+    /// The playback mode the stage is tuned for.
     pub mode: SpatialAudioMode,
-    /// The content type the stage is tuned for.
-    pub content: SpatialAudioContentMode,
-}
-
-impl SpatialAudioState {
-    fn decode(bytes: [u8; 3]) -> Result<Self, ModelError> {
-        let enabled = match bytes[0] {
-            0 => false,
-            1 => true,
-            _ => return Err(ModelError::InvalidSpatialAudioWrite),
-        };
-        Ok(Self {
-            enabled,
-            mode: SpatialAudioMode::decode(bytes[1])?,
-            content: SpatialAudioContentMode::decode(bytes[2])?,
-        })
-    }
-
-    /// Encodes the three controls accepted by the device.
-    pub const fn bytes(self) -> [u8; 3] {
-        [self.enabled as u8, self.mode.wire(), self.content.wire()]
-    }
+    /// The stage variant: fixed or head tracking.
+    pub music_mode: SpatialAudioMusicMode,
 }
 
 /// Shared spatial-audio request accepted by the session for every model.
 ///
-/// The driver keeps the model's own mode values and its content mode: it
-/// preserves the confirmed content mode and encodes the command body itself.
+/// The request names only the controls it changes: a field left `None` keeps
+/// the value of the fresh confirmed state, so a request never substitutes a
+/// default for a control the caller did not ask to change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpatialAudioWrite {
     /// Whether spatial audio is enabled.
     pub enabled: bool,
-    /// The requested spatial-audio mode of the model.
-    pub mode: SpatialAudioMode,
+    /// The requested playback mode, or none to keep the confirmed one.
+    pub mode: Option<SpatialAudioMode>,
+    /// The requested stage variant, or none to keep the confirmed one.
+    pub music_mode: Option<SpatialAudioMusicMode>,
 }
 
-/// A resolved spatial-audio write: the command and body chosen by the driver.
+/// One resolved spatial-audio request and the controls its read-back must report.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SpatialAudioWriteBody {
+pub struct SpatialAudioCommand {
     command: [u8; 2],
     body: Vec<u8>,
+    expected: SpatialAudioState,
 }
 
-impl SpatialAudioWriteBody {
-    /// The wire command the driver selected for this write.
+impl SpatialAudioCommand {
+    pub(crate) fn new(command: [u8; 2], body: Vec<u8>, expected: SpatialAudioState) -> Self {
+        Self {
+            command,
+            body,
+            expected,
+        }
+    }
+
+    /// The wire command the driver selected for this request.
     pub const fn command(&self) -> [u8; 2] {
         self.command
     }
@@ -3434,24 +3739,9 @@ impl SpatialAudioWriteBody {
     pub fn body(&self) -> &[u8] {
         &self.body
     }
-}
 
-/// A resolved spatial-audio content-profile write and the controls its read-back
-/// must report.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SpatialAudioContentWrite {
-    body: [u8; 3],
-    expected: SpatialAudioState,
-}
-
-impl SpatialAudioContentWrite {
-    /// The documented `10 81` body.
-    pub const fn body(self) -> [u8; 3] {
-        self.body
-    }
-
-    /// The three controls a fresh state response must report after the write.
-    pub const fn expected(self) -> SpatialAudioState {
+    /// The controls a fresh state response must report after the request.
+    pub const fn expected(&self) -> SpatialAudioState {
         self.expected
     }
 }
@@ -3848,6 +4138,14 @@ pub enum FamilyButton {
     LeftLongPress,
     /// Right long press.
     RightLongPress,
+    /// Left slide up, a gesture of the A3954 layout.
+    LeftSlideUp,
+    /// Right slide up, a gesture of the A3954 layout.
+    RightSlideUp,
+    /// Left slide down, a gesture of the A3954 layout.
+    LeftSlideDown,
+    /// Right slide down, a gesture of the A3954 layout.
+    RightSlideDown,
 }
 
 impl FamilyButton {
@@ -3862,6 +4160,10 @@ impl FamilyButton {
             Self::RightTriplePress => 5,
             Self::LeftLongPress => 6,
             Self::RightLongPress => 7,
+            Self::LeftSlideUp => 8,
+            Self::RightSlideUp => 9,
+            Self::LeftSlideDown => 10,
+            Self::RightSlideDown => 11,
         }
     }
 
@@ -3871,11 +4173,15 @@ impl FamilyButton {
             Self::LeftSinglePress
             | Self::LeftDoublePress
             | Self::LeftTriplePress
-            | Self::LeftLongPress => 0,
+            | Self::LeftLongPress
+            | Self::LeftSlideUp
+            | Self::LeftSlideDown => 0,
             Self::RightSinglePress
             | Self::RightDoublePress
             | Self::RightTriplePress
-            | Self::RightLongPress => 1,
+            | Self::RightLongPress
+            | Self::RightSlideUp
+            | Self::RightSlideDown => 1,
         }
     }
 
@@ -3890,6 +4196,10 @@ impl FamilyButton {
             Self::RightTriplePress => "RightTriplePress",
             Self::LeftLongPress => "LeftLongPress",
             Self::RightLongPress => "RightLongPress",
+            Self::LeftSlideUp => "LeftSlideUp",
+            Self::RightSlideUp => "RightSlideUp",
+            Self::LeftSlideDown => "LeftSlideDown",
+            Self::RightSlideDown => "RightSlideDown",
         }
     }
 }
@@ -3940,16 +4250,22 @@ impl FamilyButtonStatus {
 
 /// The family button entries a model's state reports, in canonical
 /// [`FamilyButton`] order.
+/// Number of button entries the canonical family layout can carry.
+///
+/// The shared layout lists the eight press kinds; the A3954 adds the two slide
+/// gestures of each earbud, so the container has a slot for every button.
+pub const FAMILY_BUTTON_COUNT: usize = 12;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FamilyButtonConfiguration {
-    statuses: [Option<FamilyButtonStatus>; 8],
+    statuses: [Option<FamilyButtonStatus>; FAMILY_BUTTON_COUNT],
 }
 
 impl FamilyButtonConfiguration {
     /// An empty configuration; a model's decoder fills the entries it reports.
     pub(crate) fn new() -> Self {
         Self {
-            statuses: [None; 8],
+            statuses: [None; FAMILY_BUTTON_COUNT],
         }
     }
 
@@ -4863,6 +5179,15 @@ pub enum ModelError {
     /// The device does not report a writable spatial-audio content profile.
     #[error("unsupported device spatial audio content write")]
     InvalidSpatialAudioContentWrite,
+    /// The device does not report writable case-feature toggles.
+    #[error("unsupported device case features write")]
+    InvalidCaseFeaturesWrite,
+    /// The device does not report a writable sound leak compensation flag.
+    #[error("unsupported device sound leak compensation write")]
+    InvalidSoundLeakCompensationWrite,
+    /// The device does not report a writable case language.
+    #[error("unsupported device case language write")]
+    InvalidCaseLanguageWrite,
     /// The requested press sensitivity is outside the documented scale.
     #[error("unsupported device press sensitivity write")]
     InvalidPressSensitivityWrite,
@@ -4943,6 +5268,233 @@ pub enum ModelError {
     /// A firmware string does not follow the reported version format.
     #[error("invalid device firmware version")]
     InvalidFirmware,
+}
+
+/// Reads both measured A3954 equalizer channels. A channel that starts with the
+/// absent marker is unknown; the preset is shared by the two channels.
+pub(crate) fn a3954_equalizer_channels(
+    body: &[u8],
+) -> (Option<EqualizerSetting>, Option<EqualizerSetting>) {
+    let Some(preset_id) = a3954_equalizer_preset(body) else {
+        return (None, None);
+    };
+    (
+        a3954_equalizer_channel(body, A3954_EQUALIZER_BANDS, preset_id),
+        a3954_equalizer_channel(body, A3954_EQUALIZER_BANDS_SECOND, preset_id),
+    )
+}
+
+fn a3954_equalizer_preset(body: &[u8]) -> Option<u16> {
+    let preset_id: [u8; 2] = body.get(A3954_EQUALIZER_PRESET)?.try_into().ok()?;
+    Some(u16::from_le_bytes(preset_id))
+}
+
+fn a3954_equalizer_channel(
+    body: &[u8],
+    range: std::ops::Range<usize>,
+    preset_id: u16,
+) -> Option<EqualizerSetting> {
+    let bands: [u8; 10] = body.get(range)?.try_into().ok()?;
+    if bands[0] == u8::MAX {
+        return None;
+    }
+    Some(EqualizerSetting {
+        preset_id,
+        volume_adjustments: bands.map(EqualizerSetting::band_gain),
+    })
+}
+
+/// Reads the A3954 auto power off value. An unrecognized flag or duration index
+/// is not reported as a confirmed value.
+fn a3954_auto_power_off(body: &[u8]) -> Option<AutoPowerOff> {
+    let [enabled, duration] = body.get(A3954_AUTO_POWER_OFF)?.try_into().ok()?;
+    let enabled = optional_bool(enabled)?;
+    (duration < a3028::AUTO_POWER_OFF_DURATION_COUNT).then_some(AutoPowerOff { enabled, duration })
+}
+
+/// The mode byte of the measured A3954 spatial-audio controls.
+pub(crate) const fn a3954_spatial_audio_mode_wire(mode: SpatialAudioMode) -> u8 {
+    match mode {
+        SpatialAudioMode::Music => 0,
+        SpatialAudioMode::Podcast => 1,
+        SpatialAudioMode::Movie => 2,
+        SpatialAudioMode::Gaming => 3,
+    }
+}
+
+const fn a3954_spatial_audio_mode(byte: u8) -> Option<SpatialAudioMode> {
+    match byte {
+        0 => Some(SpatialAudioMode::Music),
+        1 => Some(SpatialAudioMode::Podcast),
+        2 => Some(SpatialAudioMode::Movie),
+        3 => Some(SpatialAudioMode::Gaming),
+        _ => None,
+    }
+}
+
+/// The A3954 music (stage) byte. The captured state reports zero while spatial
+/// audio is off; the legacy parser normalizes that byte to its default `Fixed`,
+/// so zero is a known encoding of the fixed mode.
+const fn a3954_spatial_audio_music_mode(byte: u8) -> Option<SpatialAudioMusicMode> {
+    match byte {
+        0 | 1 => Some(SpatialAudioMusicMode::Fixed),
+        2 => Some(SpatialAudioMusicMode::HeadTracking),
+        _ => None,
+    }
+}
+
+/// Reads the three A3954 spatial-audio controls when every field is measured.
+fn a3954_spatial_audio(body: &[u8]) -> Option<SpatialAudioState> {
+    let bytes: [u8; 3] = body.get(A3954_SPATIAL_AUDIO)?.try_into().ok()?;
+    Some(SpatialAudioState {
+        enabled: optional_bool(bytes[0])?,
+        mode: a3954_spatial_audio_mode(bytes[2])?,
+        music_mode: a3954_spatial_audio_music_mode(bytes[1])?,
+    })
+}
+
+/// Encodes the `10 81` enable body from the requested measured controls.
+fn a3954_spatial_audio_enable_command(controls: SpatialAudioState) -> SpatialAudioCommand {
+    SpatialAudioCommand::new(
+        SPATIAL_AUDIO_COMMAND,
+        vec![
+            u8::from(controls.enabled),
+            controls.music_mode.wire(),
+            a3954_spatial_audio_mode_wire(controls.mode),
+        ],
+        controls,
+    )
+}
+
+/// The action ids the A3954 registration offers for one button.
+fn a3954_button_actions(button: FamilyButton) -> &'static [u8] {
+    match button {
+        FamilyButton::LeftSlideUp | FamilyButton::RightSlideUp => A3954_SLIDE_UP_ACTIONS,
+        FamilyButton::LeftSlideDown | FamilyButton::RightSlideDown => A3954_SLIDE_DOWN_ACTIONS,
+        _ => A3954_BUTTON_ACTIONS,
+    }
+}
+
+/// Reads the twelve A3954 button action bytes.
+///
+/// Each byte packs the action used while both earbuds are connected into the
+/// low nibble and the action used while they are separated into the high
+/// nibble. A half that is neither an assignable action of that button nor the
+/// disabled sentinel cannot confirm a write, so only that button is reported
+/// as unknown: the other buttons stay readable and writable.
+fn a3954_buttons(body: &[u8]) -> Option<FamilyButtonConfiguration> {
+    let main = body.get(A3954_BUTTONS_MAIN)?;
+    let slide = body.get(A3954_BUTTONS_SLIDE)?;
+    let mut buttons = FamilyButtonConfiguration::new();
+    for (index, button) in A3954_BUTTONS.into_iter().enumerate() {
+        let byte = if index < main.len() {
+            main[index]
+        } else {
+            slide[index - main.len()]
+        };
+        let status = FamilyButtonStatus::tws_low_bits(None, byte);
+        let known = |action: u8| {
+            action == DISABLED_ACTION || a3954_button_actions(button).contains(&action)
+        };
+        if known(status.connected_action) && known(status.disconnected_action) {
+            buttons.set(button, status);
+        }
+    }
+    Some(buttons)
+}
+
+/// Builds the measured A3954 equalizer write from the current state.
+///
+/// The write repeats the requested curve on both channels, carries the state's
+/// hear-id fields with hear-id disabled so the curve takes effect, and ends with
+/// the active curve interleaved with zeroes. Both earbuds must be connected for
+/// the legacy driver to expose the curve, so a state that reports only one
+/// earbud rejects the write before transmission.
+fn a3954_equalizer_write_body(
+    setting: EqualizerSetting,
+    state: &[u8],
+) -> Result<Vec<u8>, ModelError> {
+    if !setting.is_writable() {
+        return Err(ModelError::InvalidEqualizerWrite);
+    }
+    if state.len() < A3954_STATE_LENGTH {
+        return Err(ModelError::IncompleteState);
+    }
+    if state[A3954_TWS_CONNECTED] != 1 {
+        return Err(ModelError::InvalidEqualizerWrite);
+    }
+    let bands = setting.volume_adjustments.map(EqualizerSetting::band_byte);
+    let mut body = Vec::with_capacity(A3954_EQUALIZER_WRITE_LENGTH);
+    body.extend_from_slice(&setting.preset_id.to_le_bytes());
+    // The favorite music genre precedes the curve on the write.
+    body.extend_from_slice(&state[A3954_HEAR_ID_GENRE]);
+    body.extend_from_slice(&bands);
+    body.extend_from_slice(&bands);
+    body.extend_from_slice(&[0, 0]);
+    // The measured write disables hear id so the requested curve is in effect.
+    body.push(0);
+    body.extend_from_slice(&state[A3954_HEAR_ID_VOLUME]);
+    body.extend_from_slice(&state[A3954_HEAR_ID_TIME]);
+    body.push(state[A3954_HEAR_ID_TYPE]);
+    body.extend_from_slice(&state[A3954_HEAR_ID_CUSTOM]);
+    // The active curve repeats as interleaved gain/zero pairs after the hear-id fields.
+    for _ in 0..2 {
+        for band in bands {
+            body.push(band);
+            body.push(0);
+        }
+    }
+    body.extend_from_slice(&[0, 0]);
+    debug_assert_eq!(body.len(), A3954_EQUALIZER_WRITE_LENGTH);
+    Ok(body)
+}
+
+/// Builds the measured A3954 spatial-audio disable body from the current state.
+///
+/// The legacy `handle_spatial_audio` turns spatial audio off by resending the
+/// current equalizer configuration unchanged (`03 87`): the state's preset and
+/// genre, both measured channel curves (an absent channel stays `FF`), the
+/// hear-id block with its enable flag, and the curve the enabled hear id makes
+/// effective interleaved with zeroes. The common equalizer writer cannot be
+/// used because it disables hear id and duplicates the requested curve.
+fn a3954_spatial_audio_disable_body(state: &[u8]) -> Result<Vec<u8>, ModelError> {
+    if state.len() < A3954_STATE_LENGTH {
+        return Err(ModelError::IncompleteState);
+    }
+    // The legacy decoder reads the flag as `byte == 1` and normalizes an
+    // unrecognized hear-id type to its default.
+    let hear_id_enabled = state[A3954_HEAR_ID_ENABLED] == 1;
+    let hear_id_type = match state[A3954_HEAR_ID_TYPE] {
+        0 | A3954_HEAR_ID_TYPE_CUSTOM | 2 => state[A3954_HEAR_ID_TYPE],
+        _ => 0,
+    };
+    let active: &[u8] = if hear_id_enabled {
+        if hear_id_type == A3954_HEAR_ID_TYPE_CUSTOM {
+            &state[A3954_HEAR_ID_CUSTOM]
+        } else {
+            &state[A3954_HEAR_ID_VOLUME]
+        }
+    } else {
+        &state[A3954_EQUALIZER_BANDS.start..A3954_EQUALIZER_BANDS_SECOND.end]
+    };
+    let mut body = Vec::with_capacity(A3954_EQUALIZER_WRITE_LENGTH);
+    body.extend_from_slice(&state[A3954_EQUALIZER_PRESET]);
+    body.extend_from_slice(&state[A3954_HEAR_ID_GENRE]);
+    body.extend_from_slice(&state[A3954_EQUALIZER_BANDS]);
+    body.extend_from_slice(&state[A3954_EQUALIZER_BANDS_SECOND]);
+    body.extend_from_slice(&[0, 0]);
+    body.push(u8::from(hear_id_enabled));
+    body.extend_from_slice(&state[A3954_HEAR_ID_VOLUME]);
+    body.extend_from_slice(&state[A3954_HEAR_ID_TIME]);
+    body.push(hear_id_type);
+    body.extend_from_slice(&state[A3954_HEAR_ID_CUSTOM]);
+    for byte in active {
+        body.push(*byte);
+        body.push(0);
+    }
+    body.extend_from_slice(&[0, 0]);
+    debug_assert_eq!(body.len(), A3954_EQUALIZER_WRITE_LENGTH);
+    Ok(body)
 }
 
 fn a3954_state_serial_is_recognized(body: &[u8]) -> bool {
@@ -5201,5 +5753,1078 @@ mod tests {
                 .decode_confirmed_state(&contradictory)
                 .is_some()
         );
+    }
+
+    /// The single-frame view of one spatial-audio request.
+    ///
+    /// Production resolves a request to the frames a model needs; the model
+    /// tests check the one-frame encodings, so this helper refuses a request
+    /// that needs more than one frame.
+    impl FamilyButtonExpectation {
+        fn connected(self) -> bool {
+            self.tws_connected
+        }
+
+        fn action(self) -> Option<u8> {
+            self.action
+        }
+    }
+
+    impl DeviceState {
+        fn spatial_audio_write(
+            self,
+            write: SpatialAudioWrite,
+            raw_state: &[u8],
+        ) -> Result<SpatialAudioCommand, ModelError> {
+            let mut commands = self.spatial_audio_commands(write, raw_state)?;
+            if commands.len() == 1 {
+                Ok(commands.remove(0))
+            } else {
+                Err(ModelError::InvalidSpatialAudioWrite)
+            }
+        }
+
+        fn spatial_audio_enable_with_tracking(
+            self,
+            tracking: SpatialAudioMusicMode,
+        ) -> Result<SpatialAudioCommand, ModelError> {
+            let current = self
+                .spatial_audio
+                .ok_or(ModelError::InvalidSpatialAudioWrite)?;
+            let mut commands = self.spatial_audio_commands(
+                SpatialAudioWrite {
+                    enabled: true,
+                    mode: None,
+                    music_mode: Some(tracking),
+                },
+                &[],
+            )?;
+            debug_assert_eq!(commands.len(), 1);
+            let command = commands.remove(0);
+            debug_assert_eq!(command.expected().music_mode, tracking);
+            debug_assert!(command.expected().enabled);
+            let _ = current;
+            Ok(command)
+        }
+
+        fn spatial_audio_tracking_write(
+            self,
+            tracking: SpatialAudioMusicMode,
+            raw_state: &[u8],
+        ) -> Result<SpatialAudioCommand, ModelError> {
+            let current = self
+                .spatial_audio
+                .ok_or(ModelError::InvalidSpatialAudioWrite)?;
+            let mut commands = self.spatial_audio_commands(
+                SpatialAudioWrite {
+                    enabled: current.enabled,
+                    mode: None,
+                    music_mode: Some(tracking),
+                },
+                raw_state,
+            )?;
+            if commands.len() == 1 {
+                Ok(commands.remove(0))
+            } else {
+                Err(ModelError::InvalidSpatialAudioWrite)
+            }
+        }
+
+        fn equalizer_write_expected(
+            self,
+            setting: EqualizerSetting,
+        ) -> Result<StereoEqualizer, ModelError> {
+            if !self.equalizer_write_available() {
+                return Err(ModelError::InvalidEqualizerWrite);
+            }
+            let [left, right] = self.model.equalizer_expected_channels(setting);
+            Ok(StereoEqualizer { left, right })
+        }
+
+        fn button_action(self, expected: FamilyButtonExpectation) -> Option<u8> {
+            let status = self.family_buttons?.status(expected.button)?;
+            Some(status.action(expected.tws_connected))
+        }
+    }
+
+    /// The state body of a complete inbound fixture frame.
+    fn fixture_body(fixture: &[u8]) -> &[u8] {
+        &fixture[9..fixture.len() - 1]
+    }
+
+    /// The enable step of a spatial-audio transition.
+    fn spatial_audio_enable_step(
+        state: DeviceState,
+        tracking: SpatialAudioMusicMode,
+    ) -> Result<SpatialAudioCommand, ModelError> {
+        state
+            .spatial_audio_commands(
+                SpatialAudioWrite {
+                    enabled: true,
+                    mode: None,
+                    music_mode: Some(tracking),
+                },
+                &[],
+            )
+            .map(|mut commands| commands.pop().expect("one resolved frame"))
+    }
+
+    /// The frames a tracking change resolves to.
+    fn spatial_audio_tracking_commands(
+        state: DeviceState,
+        tracking: SpatialAudioMusicMode,
+        raw: &[u8],
+    ) -> Result<Vec<SpatialAudioCommand>, ModelError> {
+        let current = state
+            .spatial_audio
+            .ok_or(ModelError::InvalidSpatialAudioWrite)?;
+        state.spatial_audio_commands(
+            SpatialAudioWrite {
+                enabled: current.enabled,
+                mode: None,
+                music_mode: Some(tracking),
+            },
+            raw,
+        )
+    }
+
+    /// The action half a state reports for one button write.
+    fn observed_button_action(state: DeviceState, expected: FamilyButtonExpectation) -> Option<u8> {
+        let status = state.family_buttons?.status(expected.button)?;
+        Some(status.action(expected.tws_connected))
+    }
+
+    #[test]
+    fn reads_the_measured_a3954_capture() {
+        let state = ModelDriver::A3954
+            .decode_state(fixture_body(include_bytes!(
+                "../../../data/a3954-pilot-state.bin"
+            )))
+            .expect("captured A3954 state");
+        assert_eq!(state.tws_connected, Some(true));
+        assert_eq!(state.battery.left, Some(96));
+        assert_eq!(state.battery.right, Some(98));
+        assert_eq!(state.battery.case, Some(100));
+        assert_eq!(
+            state.firmware_left.map(|version| version.to_string()),
+            Some("04.29".to_owned())
+        );
+        assert_eq!(
+            state.firmware_right.map(|version| version.to_string()),
+            Some("04.29".to_owned())
+        );
+        assert_eq!(
+            state.firmware_case.map(|version| version.to_string()),
+            Some("01.58".to_owned())
+        );
+        assert_eq!(state.sound_mode, Some(SoundMode::NoiseCanceling));
+        assert_eq!(
+            state.equalizer,
+            Some(EqualizerSetting {
+                preset_id: 0xfefe,
+                volume_adjustments: [18, 8, 0, 0, 0, 0, 0, 0, 0, 0],
+            })
+        );
+        // The measured capture reports only the first channel; the write
+        // duplicates the curve, and the read-back of a write must carry both.
+        assert_eq!(state.equalizer_left, state.equalizer);
+        assert_eq!(state.equalizer_right, None);
+        assert_eq!(
+            state.auto_power_off,
+            Some(AutoPowerOff {
+                enabled: true,
+                duration: 2,
+            })
+        );
+        assert_eq!(
+            state.case_features,
+            Some(CaseFeatures {
+                atmospheric: false,
+                remote_camera: false,
+                find_device: true,
+                case_spatial_audio: false,
+            })
+        );
+        assert_eq!(
+            state.spatial_audio,
+            Some(SpatialAudioState {
+                enabled: false,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::Fixed,
+            })
+        );
+        assert_eq!(state.sound_leak_compensation, Some(false));
+        assert_eq!(state.case_language, Some(CaseLanguage::English));
+    }
+
+    #[test]
+    fn reads_the_legacy_a3954_reference_state() {
+        let state = ModelDriver::A3954
+            .decode_state(fixture_body(include_bytes!(
+                "../../../data/a3954-legacy-state.bin"
+            )))
+            .expect("legacy reference state");
+        assert_eq!(state.battery.left, Some(99));
+        assert_eq!(state.battery.right, Some(100));
+        assert_eq!(state.battery.case, Some(100));
+        assert_eq!(state.sound_mode, Some(SoundMode::Normal));
+        assert_eq!(
+            state.equalizer,
+            Some(EqualizerSetting {
+                preset_id: 0xfefe,
+                volume_adjustments: [0; 10],
+            })
+        );
+        assert_eq!(state.equalizer_left, state.equalizer);
+        assert_eq!(state.equalizer_right, None);
+        assert!(state.equalizer_write_available());
+        assert_eq!(
+            state.auto_power_off,
+            Some(AutoPowerOff {
+                enabled: true,
+                duration: 0,
+            })
+        );
+        assert_eq!(state.case_features, Some(CaseFeatures::default()));
+        assert_eq!(state.sound_leak_compensation, Some(false));
+        assert_eq!(state.case_language, Some(CaseLanguage::English));
+    }
+
+    #[test]
+    fn a3954_equalizer_write_matches_the_legacy_reference_frame() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let curve = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [60, 0, 0, 0, 0, 0, 0, -60, 0, 0],
+        };
+        let write = ModelDriver::A3954
+            .equalizer_write_body(curve, body)
+            .expect("legacy equalizer write");
+        let expected: [u8; 114] = [
+            0xfe, 0xfe, 0x00, 0x00, 0xb4, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78,
+            0xb4, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78, 0x00, 0x00, 0x00, 0x91,
+            0x93, 0x8b, 0x8d, 0x7a, 0x6f, 0x69, 0x64, 0x3c, 0x3c, 0x91, 0x93, 0x8b, 0x8d, 0x7a,
+            0x6f, 0x69, 0x64, 0x3c, 0x3c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x91, 0x93, 0x8b, 0x82,
+            0x7a, 0x85, 0x85, 0x72, 0x3c, 0x3c, 0x91, 0x93, 0x8b, 0x82, 0x7a, 0x85, 0x85, 0x72,
+            0x3c, 0x3c, 0xb4, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00,
+            0x78, 0x00, 0x3c, 0x00, 0x78, 0x00, 0x78, 0x00, 0xb4, 0x00, 0x78, 0x00, 0x78, 0x00,
+            0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x78, 0x00, 0x3c, 0x00, 0x78, 0x00, 0x78, 0x00,
+            0x00, 0x00,
+        ];
+        assert_eq!(write, expected);
+    }
+
+    #[test]
+    fn a3954_equalizer_requires_both_earbuds() {
+        let mut body = fixture_body(include_bytes!("../../../data/a3954-pilot-state.bin")).to_vec();
+        body[1] = 0;
+        let state = ModelDriver::A3954
+            .decode_state(&body)
+            .expect("one-earbud state");
+        assert_eq!(state.tws_connected, Some(false));
+        assert_eq!(state.equalizer, None);
+        assert_eq!(state.equalizer_left, None);
+        assert_eq!(state.equalizer_right, None);
+        assert!(!state.equalizer_write_available());
+        assert_eq!(
+            state.equalizer_write_expected(EqualizerSetting {
+                preset_id: 0xfefe,
+                volume_adjustments: [0; 10],
+            }),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
+        assert_eq!(
+            ModelDriver::A3954.equalizer_write_body(
+                EqualizerSetting {
+                    preset_id: 0xfefe,
+                    volume_adjustments: [0; 10],
+                },
+                &body,
+            ),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
+    }
+
+    #[test]
+    fn a3954_equalizer_write_expects_both_channels() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        let curve = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [60, 0, 0, 0, 0, 0, 0, -60, 0, 0],
+        };
+        assert_eq!(
+            state.equalizer_write_expected(curve),
+            Ok(StereoEqualizer {
+                left: Some(curve),
+                right: Some(curve),
+            })
+        );
+    }
+
+    #[test]
+    fn a3954_writes_use_the_legacy_wire_formats() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        assert_eq!(
+            state
+                .case_features_write(CaseFeatures {
+                    case_spatial_audio: true,
+                    ..CaseFeatures::default()
+                })
+                .expect("case feature write"),
+            [0x00, 0x00, 0x00, 0x01]
+        );
+        assert_eq!(
+            state
+                .spatial_audio_write(
+                    SpatialAudioWrite {
+                        enabled: true,
+                        mode: Some(SpatialAudioMode::Music),
+                        music_mode: None,
+                    },
+                    body,
+                )
+                .expect("spatial audio enable"),
+            SpatialAudioCommand {
+                command: SPATIAL_AUDIO_COMMAND,
+                body: vec![0x01, 0x01, 0x00],
+                expected: SpatialAudioState {
+                    enabled: true,
+                    mode: SpatialAudioMode::Music,
+                    music_mode: SpatialAudioMusicMode::Fixed,
+                },
+            }
+        );
+        assert_eq!(
+            state
+                .sound_leak_compensation_write(true)
+                .expect("sound leak compensation write"),
+            [0x01]
+        );
+        assert_eq!(
+            state
+                .case_language_write(CaseLanguage::Chinese)
+                .expect("case language write"),
+            [0x02]
+        );
+        let enabled = state
+            .auto_power_off_write(AutoPowerOffSetting::Enabled(3))
+            .expect("auto power off write");
+        assert_eq!(enabled.body(), [0x01, 0x03]);
+        assert_eq!(
+            enabled.expected(),
+            AutoPowerOff {
+                enabled: true,
+                duration: 3,
+            }
+        );
+        let disabled = state
+            .auto_power_off_write(AutoPowerOffSetting::Disabled)
+            .expect("auto power off disable");
+        assert_eq!(disabled.body(), [0x00, 0x00]);
+        assert_eq!(
+            disabled.expected(),
+            AutoPowerOff {
+                enabled: false,
+                duration: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn a3954_disabling_spatial_audio_resends_the_hear_id_and_both_curves() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        let write = state
+            .spatial_audio_write(
+                SpatialAudioWrite {
+                    enabled: false,
+                    mode: Some(SpatialAudioMode::Music),
+                    music_mode: None,
+                },
+                body,
+            )
+            .expect("legacy spatial audio disable");
+        assert_eq!(write.command, EQUALIZER_COMMAND);
+        assert_eq!(
+            write.expected,
+            SpatialAudioState {
+                enabled: false,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::Fixed,
+            }
+        );
+        // Independent re-derivation of the legacy `set_equalizer_configuration`
+        // call in `handle_spatial_audio`: the state's preset and genre, both
+        // measured channel curves (an absent channel stays `FF`), the hear-id
+        // block with its enable flag, and the effective curve of the enabled
+        // hear id interleaved with zeroes.
+        let expected: [u8; 114] = [
+            0xfe, 0xfe, 0x00, 0x00, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78,
+            0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x01, 0x91,
+            0x93, 0x8b, 0x8d, 0x7a, 0x6f, 0x69, 0x64, 0x3c, 0x3c, 0x91, 0x93, 0x8b, 0x8d, 0x7a,
+            0x6f, 0x69, 0x64, 0x3c, 0x3c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x91, 0x93, 0x8b, 0x82,
+            0x7a, 0x85, 0x85, 0x72, 0x3c, 0x3c, 0x91, 0x93, 0x8b, 0x82, 0x7a, 0x85, 0x85, 0x72,
+            0x3c, 0x3c, 0x91, 0x00, 0x93, 0x00, 0x8b, 0x00, 0x82, 0x00, 0x7a, 0x00, 0x85, 0x00,
+            0x85, 0x00, 0x72, 0x00, 0x3c, 0x00, 0x3c, 0x00, 0x91, 0x00, 0x93, 0x00, 0x8b, 0x00,
+            0x82, 0x00, 0x7a, 0x00, 0x85, 0x00, 0x85, 0x00, 0x72, 0x00, 0x3c, 0x00, 0x3c, 0x00,
+            0x00, 0x00,
+        ];
+        assert_eq!(write.body, expected);
+    }
+
+    #[test]
+    fn a3954_disabling_spatial_audio_keeps_hear_id_and_different_curves() {
+        let reference = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let mut body = reference.to_vec();
+        let left = [0xb4, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78];
+        let right = [0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0xb4];
+        body[A3954_EQUALIZER_BANDS].copy_from_slice(&left);
+        body[A3954_EQUALIZER_BANDS_SECOND].copy_from_slice(&right);
+        // Hear id enabled with its custom curve: the legacy resend keeps the
+        // flag and both curves and makes the custom curve effective.
+        assert_eq!(body[A3954_HEAR_ID_ENABLED], 1);
+        assert_eq!(body[92], 1);
+        let state = ModelDriver::A3954
+            .decode_state(&body)
+            .expect("hear-id-enabled state");
+        let write = state
+            .spatial_audio_write(
+                SpatialAudioWrite {
+                    enabled: false,
+                    mode: Some(SpatialAudioMode::Music),
+                    music_mode: None,
+                },
+                &body,
+            )
+            .expect("legacy spatial audio disable");
+        assert_eq!(write.body.len(), 114);
+        // The write's 26-byte prefix carries the preset, the genre, both
+        // channel curves and two unknown bytes; the hear-id block then follows
+        // as flag, volume, time, type and custom curve before the effective
+        // curve interleaved with zeroes.
+        assert_eq!(&write.body[4..14], &left);
+        assert_eq!(&write.body[14..24], &right);
+        assert_eq!(
+            write.body[A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED],
+            body[A3954_HEAR_ID_ENABLED]
+        );
+        assert_eq!(&write.body[27..47], &body[A3954_HEAR_ID_VOLUME]);
+        assert_eq!(&write.body[47..51], &body[A3954_HEAR_ID_TIME]);
+        assert_eq!(write.body[51], body[A3954_HEAR_ID_TYPE]);
+        assert_eq!(&write.body[52..72], &body[A3954_HEAR_ID_CUSTOM]);
+        // The effective curve is the enabled custom hear-id curve, not one of
+        // the two equalizer channels.
+        let mut active = Vec::new();
+        for byte in &body[A3954_HEAR_ID_CUSTOM] {
+            active.push(*byte);
+            active.push(0);
+        }
+        assert_eq!(&write.body[72..112], active.as_slice());
+        assert_eq!(&write.body[112..], &[0, 0]);
+        // The common equalizer writer resets the hear-id flag and copies one
+        // curve to both channels, so it cannot produce this frame.
+        assert_ne!(
+            write.body,
+            ModelDriver::A3954
+                .equalizer_write_body(state.equalizer.expect("first curve"), &body)
+                .expect("common equalizer writer")
+        );
+    }
+
+    #[test]
+    fn a3954_spatial_audio_disable_cannot_encode_a_mode_change() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        // The disable path resends the equalizer, which carries no spatial
+        // mode; the session applies a requested mode with the enable command
+        // before disabling.
+        assert_eq!(
+            state.spatial_audio_write(
+                SpatialAudioWrite {
+                    enabled: false,
+                    mode: Some(SpatialAudioMode::Gaming),
+                    music_mode: None,
+                },
+                body,
+            ),
+            Err(ModelError::InvalidSpatialAudioWrite)
+        );
+    }
+
+    #[test]
+    fn a3954_legacy_reference_fixture_masks_both_serials() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        // `core/data/README.md` documents the masking: the device serial is
+        // sixteen ASCII zeroes and the case serial is six zero bytes.
+        assert_eq!(&body[16..32], &[b'0'; 16]);
+        assert_eq!(&body[38..44], &[0u8; 6]);
+        assert_eq!(
+            ModelDriver::A3954
+                .decode_confirmed_state(body)
+                .map(|state| state.model),
+            Some(ModelDriver::A3954)
+        );
+    }
+
+    #[test]
+    fn a3954_unknown_fields_are_not_reported_as_confirmed() {
+        let captured = fixture_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        let decode = |offset: usize, value: u8| {
+            let mut body = captured.to_vec();
+            body[offset] = value;
+            ModelDriver::A3954
+                .decode_state(&body)
+                .expect("measured layout with one changed field")
+        };
+
+        assert_eq!(decode(A3954_CASE_FEATURES.start, 2).case_features, None);
+        assert_eq!(decode(A3954_SPATIAL_AUDIO.start, 2).spatial_audio, None);
+        assert_eq!(decode(A3954_SPATIAL_AUDIO.start + 2, 4).spatial_audio, None);
+        // Zero is the captured encoding of the fixed mode while spatial audio
+        // is off; any other unrecognized music byte is unknown.
+        assert_eq!(
+            decode(A3954_SPATIAL_AUDIO.start + 1, 0).spatial_audio,
+            Some(SpatialAudioState {
+                enabled: false,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::Fixed,
+            })
+        );
+        assert_eq!(decode(A3954_SPATIAL_AUDIO.start + 1, 3).spatial_audio, None);
+        assert_eq!(
+            decode(A3954_SOUND_LEAK_COMPENSATION, 2).sound_leak_compensation,
+            None
+        );
+        assert_eq!(decode(A3954_CASE_LANGUAGE, 3).case_language, None);
+        assert_eq!(
+            decode(A3954_AUTO_POWER_OFF.start + 1, 4).auto_power_off,
+            None
+        );
+        assert_eq!(decode(A3954_DUAL_CONNECTIONS, 2).dual_connections, None);
+    }
+
+    /// The legacy reference state reports the measured action bytes
+    /// `66 66 32 33 FF FF 44 44` and `00 00 11 11` with the TwsLowBits layout:
+    /// the low nibble is the action while both earbuds are connected and the
+    /// high nibble the action while they are separated.
+    #[test]
+    fn a3954_button_actions_are_read_from_the_measured_state() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        let buttons = state.family_buttons.expect("measured button configuration");
+        let expected = [
+            (
+                FamilyButton::LeftSinglePress,
+                FamilyButtonStatus {
+                    connected_action: 6,
+                    enabled: None,
+                    disconnected_action: 6,
+                },
+            ),
+            (
+                FamilyButton::RightSinglePress,
+                FamilyButtonStatus {
+                    connected_action: 6,
+                    enabled: None,
+                    disconnected_action: 6,
+                },
+            ),
+            (
+                FamilyButton::LeftDoublePress,
+                FamilyButtonStatus {
+                    connected_action: 2,
+                    enabled: None,
+                    disconnected_action: 3,
+                },
+            ),
+            (
+                FamilyButton::RightDoublePress,
+                FamilyButtonStatus {
+                    connected_action: 3,
+                    enabled: None,
+                    disconnected_action: 3,
+                },
+            ),
+            (
+                FamilyButton::LeftTriplePress,
+                FamilyButtonStatus {
+                    connected_action: 0x0F,
+                    enabled: None,
+                    disconnected_action: 0x0F,
+                },
+            ),
+            (
+                FamilyButton::RightTriplePress,
+                FamilyButtonStatus {
+                    connected_action: 0x0F,
+                    enabled: None,
+                    disconnected_action: 0x0F,
+                },
+            ),
+            (
+                FamilyButton::LeftLongPress,
+                FamilyButtonStatus {
+                    connected_action: 4,
+                    enabled: None,
+                    disconnected_action: 4,
+                },
+            ),
+            (
+                FamilyButton::RightLongPress,
+                FamilyButtonStatus {
+                    connected_action: 4,
+                    enabled: None,
+                    disconnected_action: 4,
+                },
+            ),
+            (
+                FamilyButton::LeftSlideUp,
+                FamilyButtonStatus {
+                    connected_action: 0,
+                    enabled: None,
+                    disconnected_action: 0,
+                },
+            ),
+            (
+                FamilyButton::RightSlideUp,
+                FamilyButtonStatus {
+                    connected_action: 0,
+                    enabled: None,
+                    disconnected_action: 0,
+                },
+            ),
+            (
+                FamilyButton::LeftSlideDown,
+                FamilyButtonStatus {
+                    connected_action: 1,
+                    enabled: None,
+                    disconnected_action: 1,
+                },
+            ),
+            (
+                FamilyButton::RightSlideDown,
+                FamilyButtonStatus {
+                    connected_action: 1,
+                    enabled: None,
+                    disconnected_action: 1,
+                },
+            ),
+        ];
+        for (button, status) in expected {
+            assert_eq!(buttons.status(button), Some(status), "{}", button.code());
+        }
+        assert!(state.model.capabilities().button_configuration_write);
+        assert!(state.model.capabilities().button_reset);
+    }
+
+    /// The legacy `SetButtonConfiguration` body is `[side, button_id,
+    /// packed_action]` with the ids from the A3954 registration.
+    #[test]
+    fn a3954_button_write_uses_the_legacy_side_and_button_ids() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        let cases = [
+            (FamilyButton::LeftSinglePress, [0, 2, 0x66]),
+            (FamilyButton::RightSinglePress, [1, 2, 0x66]),
+            (FamilyButton::LeftDoublePress, [0, 0, 0x32]),
+            (FamilyButton::RightDoublePress, [1, 0, 0x33]),
+            (FamilyButton::LeftTriplePress, [0, 5, 0xff]),
+            (FamilyButton::RightTriplePress, [1, 5, 0xff]),
+            (FamilyButton::LeftLongPress, [0, 1, 0x44]),
+            (FamilyButton::RightLongPress, [1, 1, 0x44]),
+            (FamilyButton::LeftSlideUp, [0, 6, 0x00]),
+            (FamilyButton::RightSlideUp, [1, 6, 0x00]),
+            (FamilyButton::LeftSlideDown, [0, 7, 0x11]),
+            (FamilyButton::RightSlideDown, [1, 7, 0x11]),
+        ];
+        for (button, expected) in cases {
+            // The write selects the half the connected TWS status uses and
+            // keeps the neighbouring half.
+            let action = *a3954_button_actions(button)
+                .first()
+                .expect("legacy action table");
+            let current = state
+                .family_button_write(button, Some(action))
+                .expect("measured layout");
+            assert_eq!(current.body()[0..2], expected[0..2], "{}", button.code());
+            assert_eq!(
+                current.body()[2],
+                (expected[2] & 0xF0) | action,
+                "{}",
+                button.code()
+            );
+            assert_eq!(current.expected().button, button);
+            assert!(current.expected().tws_connected);
+            // Disabling sets the selected half to the disabled sentinel.
+            let disabled = state
+                .family_button_write(button, None)
+                .expect("measured layout");
+            assert_eq!(disabled.body()[0..2], expected[0..2]);
+            assert_eq!(disabled.body()[2], (expected[2] & 0xF0) | 0x0F);
+            assert_eq!(disabled.expected().action, Some(DISABLED_ACTION));
+        }
+        assert_eq!(
+            state.family_button_write(FamilyButton::LeftSinglePress, Some(DISABLED_ACTION)),
+            Err(ModelError::InvalidButtonWrite)
+        );
+    }
+
+    /// The write replaces the half selected by the fresh TWS status and keeps
+    /// the neighbouring half, matching `ActionStatus::with_current_action_id`.
+    #[test]
+    fn a3954_button_write_keeps_the_neighbouring_tws_half() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let connected = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        // The measured left double press entry is `32`: connected 2, separated 3.
+        let button = FamilyButton::LeftDoublePress;
+        assert_eq!(
+            connected
+                .family_button_write(button, Some(0))
+                .expect("measured layout")
+                .body(),
+            [0, 0, 0x30]
+        );
+        assert_eq!(
+            connected
+                .family_button_write(button, None)
+                .expect("measured layout")
+                .body(),
+            [0, 0, 0x3f]
+        );
+
+        let mut split_body = body.to_vec();
+        split_body[1] = 0;
+        let split = ModelDriver::A3954
+            .decode_state(&split_body)
+            .expect("one-earbud state");
+        assert_eq!(
+            split
+                .family_button_write(button, Some(1))
+                .expect("measured layout")
+                .body(),
+            [0, 0, 0x12]
+        );
+        assert_eq!(
+            split
+                .family_button_write(button, None)
+                .expect("measured layout")
+                .body(),
+            [0, 0, 0xf2]
+        );
+    }
+
+    /// The expectation records the half the write changed, so a read-back whose
+    /// TWS status differs still compares that half.
+    #[test]
+    fn a3954_button_write_expectation_follows_the_write_time_tws_status() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let connected = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        let expected = connected
+            .family_button_write(FamilyButton::LeftSinglePress, Some(2))
+            .expect("measured layout")
+            .expected();
+        assert!(expected.connected());
+        assert_eq!(expected.action(), Some(2));
+        assert_eq!(connected.button_action(expected), Some(6));
+
+        // The device ignored the write and the earbuds separated: only the
+        // separated half carries the requested action (`2F`).
+        let mut ignored_body = body.to_vec();
+        ignored_body[1] = 0;
+        ignored_body[A3954_BUTTONS_MAIN.start] = 0x2f;
+        let ignored = ModelDriver::A3954
+            .decode_state(&ignored_body)
+            .expect("measured layout");
+        assert_eq!(ignored.button_action(expected), Some(DISABLED_ACTION));
+        assert_ne!(ignored.button_action(expected), expected.action());
+
+        // The changed half reports the action although the TWS status changed.
+        let mut applied_body = body.to_vec();
+        applied_body[1] = 0;
+        applied_body[A3954_BUTTONS_MAIN.start] = 0x62;
+        let applied = ModelDriver::A3954
+            .decode_state(&applied_body)
+            .expect("measured layout");
+        assert_eq!(applied.button_action(expected), Some(2));
+    }
+
+    #[test]
+    fn a3954_button_actions_are_limited_to_the_legacy_assignments() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        for button in A3954_BUTTONS {
+            for action in a3954_button_actions(button) {
+                assert!(
+                    state.family_button_write(button, Some(*action)).is_ok(),
+                    "{} action {action}",
+                    button.code()
+                );
+            }
+            for action in [7, 8, 9, 0x0e, DISABLED_ACTION, 0x10, 0xff] {
+                if a3954_button_actions(button).contains(&action) {
+                    continue;
+                }
+                assert_eq!(
+                    state.family_button_write(button, Some(action)),
+                    Err(ModelError::InvalidButtonWrite),
+                    "{} action {action:#04x}",
+                    button.code()
+                );
+            }
+        }
+        assert!(a3954_button_actions(FamilyButton::LeftSlideUp).contains(&0));
+        assert!(!a3954_button_actions(FamilyButton::LeftSlideUp).contains(&1));
+        assert!(a3954_button_actions(FamilyButton::RightSlideDown).contains(&1));
+        assert!(!a3954_button_actions(FamilyButton::RightSlideDown).contains(&0));
+    }
+
+    /// An unrecognized action id makes only its own button unavailable: the
+    /// legacy driver keeps the reason and availability on the setting, and the
+    /// rest of the configuration stays readable and writable.
+    #[test]
+    fn a3954_unknown_button_action_is_unavailable_per_button() {
+        let captured = fixture_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        for (offset, value, unknown, action) in [
+            (
+                A3954_BUTTONS_MAIN.start,
+                0x09,
+                FamilyButton::LeftSinglePress,
+                2,
+            ),
+            (
+                A3954_BUTTONS_MAIN.start + 3,
+                0x90,
+                FamilyButton::RightDoublePress,
+                2,
+            ),
+            (
+                A3954_BUTTONS_SLIDE.start,
+                0x22,
+                FamilyButton::LeftSlideUp,
+                0,
+            ),
+        ] {
+            let mut body = captured.to_vec();
+            body[offset] = value;
+            let state = ModelDriver::A3954
+                .decode_state(&body)
+                .expect("measured layout with one changed field");
+            let buttons = state
+                .family_buttons
+                .expect("the state still carries the button configuration");
+            assert_eq!(buttons.status(unknown), None, "offset {offset}");
+            assert!(
+                buttons.status(FamilyButton::LeftLongPress).is_some(),
+                "offset {offset}: the other buttons stay readable"
+            );
+            assert_eq!(
+                state.family_button_write(unknown, Some(action)),
+                Err(ModelError::InvalidButtonWrite),
+                "offset {offset}: the unknown button cannot preserve its other half"
+            );
+            let write = state
+                .family_button_write(FamilyButton::LeftLongPress, Some(4))
+                .expect("the other buttons stay writable");
+            assert_eq!(write.expected().button, FamilyButton::LeftLongPress);
+            assert_eq!(
+                observed_button_action(state, write.expected()),
+                Some(4),
+                "offset {offset}: the other buttons stay readable for a read-back"
+            );
+            // The reset action addresses the whole measured block, which is
+            // still present, so one unknown button does not disable it.
+            assert_eq!(state.button_reset(), Ok(()));
+        }
+    }
+
+    #[test]
+    fn a3954_button_reset_and_dual_connections_require_the_model() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        assert_eq!(state.button_reset(), Ok(()));
+        assert_eq!(state.dual_connections, Some(false));
+        assert_eq!(
+            state.dual_connections_write(true).expect("measured layout"),
+            [1]
+        );
+        assert_eq!(
+            state
+                .dual_connections_write(false)
+                .expect("measured layout"),
+            [0]
+        );
+        assert!(state.model.capabilities().dual_connections_write);
+        assert!(state.model.capabilities().dual_connections_peer_read);
+        assert!(state.model.capabilities().dual_connections_peer_forget);
+
+        let mut unknown_flag = body.to_vec();
+        unknown_flag[A3954_DUAL_CONNECTIONS] = 2;
+        let unknown = ModelDriver::A3954
+            .decode_state(&unknown_flag)
+            .expect("measured layout");
+        assert_eq!(unknown.dual_connections, None);
+        assert_eq!(
+            unknown.dual_connections_write(true),
+            Err(ModelError::InvalidDualConnectionsWrite)
+        );
+
+        let a3949 = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let a3949_body = fixture_body(a3949);
+        let a3949_state = ModelDriver::A3949
+            .decode_state(a3949_body)
+            .expect("measured A3949 state");
+        assert_eq!(
+            a3949_state.button_reset(),
+            Err(ModelError::InvalidButtonReset)
+        );
+        assert_eq!(
+            a3949_state.dual_connections_write(true),
+            Err(ModelError::InvalidDualConnectionsWrite)
+        );
+        assert_eq!(
+            ModelDriver::A3949.decode_dual_connections_page(&[1, 1]),
+            Err(ModelError::InvalidDualConnectionsPage)
+        );
+    }
+
+    /// Enabling spatial audio writes the measured `10 81` controls: enable,
+    /// tracking and playback mode. A tracking change while spatial audio is on
+    /// is exactly that one write.
+    #[test]
+    fn a3954_tracking_write_uses_the_measured_spatial_audio_command() {
+        let mut body =
+            fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin")).to_vec();
+        body[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x01, 0x01, 0x02]);
+        let state = ModelDriver::A3954
+            .decode_state(&body)
+            .expect("spatial-audio-enabled state");
+        let write = state
+            .spatial_audio_tracking_write(SpatialAudioMusicMode::HeadTracking, &body)
+            .expect("tracking change");
+        assert_eq!(write.command, SPATIAL_AUDIO_COMMAND);
+        assert_eq!(write.body, vec![0x01, 0x02, 0x02]);
+        assert_eq!(
+            write.expected,
+            SpatialAudioState {
+                enabled: true,
+                mode: SpatialAudioMode::Movie,
+                music_mode: SpatialAudioMusicMode::HeadTracking,
+            }
+        );
+        // The explicit enable step carries the same measured frame.
+        assert_eq!(
+            state
+                .spatial_audio_enable_with_tracking(SpatialAudioMusicMode::HeadTracking)
+                .expect("enable step"),
+            write
+        );
+    }
+
+    /// While spatial audio is off the legacy handler first enables it with the
+    /// requested tracking and then disables it by resending the equalizer. The
+    /// disable resend carries no tracking byte, so the model refuses to express
+    /// a tracking change from that state on its own.
+    #[test]
+    fn a3954_tracking_change_while_disabled_needs_the_enable_step() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        assert_eq!(
+            state.spatial_audio_tracking_write(SpatialAudioMusicMode::HeadTracking, body),
+            Err(ModelError::InvalidSpatialAudioWrite)
+        );
+        let enable = state
+            .spatial_audio_enable_with_tracking(SpatialAudioMusicMode::HeadTracking)
+            .expect("enable step");
+        assert_eq!(enable.command, SPATIAL_AUDIO_COMMAND);
+        assert_eq!(enable.body, vec![0x01, 0x02, 0x00]);
+        assert_eq!(
+            enable.expected,
+            SpatialAudioState {
+                enabled: true,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::HeadTracking,
+            }
+        );
+
+        // Once the enable step is confirmed, the tracking write is that single
+        // measured command; the session then disables spatial audio again by
+        // resending the equalizer configuration.
+        let mut enabled = body.to_vec();
+        enabled[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x01, 0x02, 0x00]);
+        let enabled_state = ModelDriver::A3954
+            .decode_state(&enabled)
+            .expect("head-tracking state");
+        assert_eq!(
+            enabled_state
+                .spatial_audio_tracking_write(SpatialAudioMusicMode::HeadTracking, &enabled)
+                .expect("tracking already applied"),
+            enable
+        );
+        // The disable step of the composite transition is the ordinary spatial
+        // audio disable, which keeps the tracking reported by the fresh state.
+        let disable = enabled_state
+            .spatial_audio_write(
+                SpatialAudioWrite {
+                    enabled: false,
+                    mode: Some(SpatialAudioMode::Music),
+                    music_mode: None,
+                },
+                &enabled,
+            )
+            .expect("disable step");
+        assert_eq!(disable.command, EQUALIZER_COMMAND);
+        assert_eq!(
+            disable.expected,
+            SpatialAudioState {
+                enabled: false,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::HeadTracking,
+            }
+        );
+    }
+
+    #[test]
+    fn a3954_unknown_tracking_byte_is_not_reported_as_confirmed() {
+        let captured = fixture_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        for value in [3, 4] {
+            let mut body = captured.to_vec();
+            body[A3954_SPATIAL_AUDIO.start + 1] = value;
+            let state = ModelDriver::A3954
+                .decode_state(&body)
+                .expect("measured layout with one changed field");
+            assert_eq!(state.spatial_audio, None);
+            assert_eq!(
+                spatial_audio_tracking_commands(state, SpatialAudioMusicMode::Fixed, &body),
+                Err(ModelError::InvalidSpatialAudioWrite)
+            );
+            assert_eq!(
+                spatial_audio_enable_step(state, SpatialAudioMusicMode::Fixed),
+                Err(ModelError::InvalidSpatialAudioWrite)
+            );
+        }
     }
 }

@@ -72,6 +72,142 @@ fixture appended `FF`. With that fifth byte, the hardware run reported the
 previous mode after the write. [Windows hardware run](https://github.com/SckraT/OpenSCL4/issues/154)
 [SoundcoreNext measurements](https://github.com/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/core/data/a3954-sound-modes.json)
 
+## A3954 legacy reference state
+
+[a3954-legacy-state.bin](a3954-legacy-state.bin) is a 175-byte inbound `01 01`
+frame whose 165-byte body is the known-packet example of the legacy A3954
+driver test (`lib/src/devices/soundcore/a3954.rs::parses_known_packet`). The
+legacy test carries a measured device serial and case serial. This fixture
+replaces the 16-byte device serial at body offset 16 with ASCII zeroes and the
+six-byte case serial at body offset 38 with zeroes, then recomputes the
+checksum. The resulting frame SHA-256 is
+`815ccc2c05cf8a803672db1d0257c0ce90d3a2db56a3f6e9c6b76b175bcfaf57`.
+
+The body reports normal mode at position 6, firmware `03.29` on both earbuds,
+case firmware `02.58`, the `FE FE` custom preset with a flat ten-band curve,
+auto power off enabled at the first duration index, and the hear-id block the
+A3954 equalizer write echoes. The legacy test does not cite a separate capture
+revision: the checked-in example is the source, and it names neither peers nor
+any other Bluetooth identifier that would need masking. The core decodes it as
+a second measured layout next to the pilot capture:
+
+| Field | Body offsets |
+| --- | --- |
+| Case firmware | 32–36 |
+| Equalizer preset and two channel curves | 44–65 |
+| Hear-id block echoed by the equalizer write | 67–114 |
+| Case features | 132–135 |
+| Auto power off | 143–144 |
+| Spatial audio | 148–150 |
+| Sound leak compensation | 153 |
+| Case language | 157 |
+
+The transferred A3954 writes take their wire bodies from the legacy driver and
+its tests, and the session replays an independent reply for each operation:
+
+| Operation | Command | Wire body reference | Read-back |
+| --- | --- | --- | --- |
+| Equalizer | `03 87` | 114-byte body asserted by the legacy `set_eq_packet` test: preset `FE FE`, the requested curve on both channels, the state's hear-id block with hear id disabled, and the active curve interleaved with zeroes | Both measured channels at 44–65; a reply carrying only the first channel is not confirmed |
+| Case features | `07 87` | `00 00 00 01` from the legacy `case_spatial_audio_is_separate_from_the_earbuds_spatial_audio` test | Case features at 132–135 |
+| Spatial audio enable | `10 81` | `01 01 00` from the same legacy test | Spatial audio at 148–150 |
+| Spatial audio disable | `03 87` | The legacy `equalizer/state_modifier.rs::handle_spatial_audio` resends the current equalizer configuration instead of `10 81` with the enable flag unset. The resend keeps the state's preset and genre, both measured channel curves (an absent channel stays `FF`), and the hear-id block including its enable flag, and interleaves the curve the enabled hear id makes effective | Spatial audio disabled at 148; the hear-id flag at 67 and both curves at 44–65 stay unchanged |
+| Spatial audio disable with a mode change | `10 81`, then `03 87` | The same legacy handler first sends the enable command with the requested mode (`is_enabled` set, the current music mode kept) and then the equalizer resend above; the session applies both as confirmed writes | Spatial audio disabled in the requested mode at 148–150 |
+| Sound leak compensation | `10 9A` | `01` from the legacy `set_sound_leak_compensation` test | Flag at 153 |
+| Spatial audio tracking | `10 81` | The second byte of the measured controls above; the legacy `handle_spatial_audio` keeps the enable flag and playback mode when only the tracking byte changes | Tracking byte at 149 |
+| Spatial audio tracking while disabled | `10 81`, then `03 87` | The same legacy handler first enables spatial audio with the requested tracking and then disables it by resending the equalizer configuration (the disable frame carries no tracking byte) | Tracking byte at 149, spatial audio disabled at 148 |
+| Button action | `04 81` | `[side, button_id, action]` from the legacy `SetButtonConfiguration` builder. The action byte packs both TWS halves (`ActionStatus::byte`: `(disconnected << 4) | connected`); the write replaces the half the fresh TWS status selects and keeps the neighbouring half. Button ids are the A3954 registration order: single `02`, double `00`, triple `05`, long `01`, slide up `06`, slide down `07` | Button bytes at 116–123 and 161–164; a read-back compares the half the write changed. An action id outside the button's legacy table leaves only that button unavailable: its write is refused with `InvalidButtonWrite`, while the other buttons stay readable and writable |
+| Reset buttons | `04 82` | Empty body from the legacy `ResetButtonConfigurationsToDefault` builder. There is no readable post-reset value, so only the device acknowledgement confirms the action; the following state read refreshes the snapshot without confirming it | None; an acknowledgement or a typed `Unconfirmed` result |
+| Case language | `07 8A` | One language byte from the legacy outbound builder | Language at 157 |
+| Auto power off | `01 86` | Enable flag and duration index from the common outbound builder; the duration table is 10, 20, 30 and 60 minutes | Value at 143–144 |
+| Dual connections | `0B 84` | `[enabled]` from the legacy `set_dual_connections_enabled` builder | Flag at 142; a confirmed disable drops the published peer list and a confirmed enable re-reads it |
+
+The A3954 duration table has four entries, the same count as the A3028 family,
+so the shared auto power off command body is used unchanged. The legacy driver
+marks the equalizer unavailable until both earbuds are connected; the core
+decodes no curve while the TWS flag at body offset 1 is unset and rejects the
+write before transmission. Case settings do not depend on the TWS flag and stay
+writable with one earbud connected. Because the equalizer write duplicates the
+requested curve on both channels, a fresh reply must report both channels; the
+legacy state example reports only the first, so its read-back fixture carries
+the second channel explicitly. The spatial-audio disable has its own encoder:
+it does not use that writer, because the legacy resend must keep the hear-id
+flag and both measured curves unchanged.
+[Legacy driver](../lib/src/devices/soundcore/a3954.rs) ·
+[Session parity tests](../core/crates/session/tests/a3954_parity.rs)
+
+## A3954 dual-connections peer list
+
+[a3954-peers-page-1.bin](a3954-peers-page-1.bin),
+[a3954-peers-page-2.bin](a3954-peers-page-2.bin) and
+[a3954-peers-after-forget.bin](a3954-peers-after-forget.bin) are the fixed inbound
+`0B 01` pages that exercise the A3954 multipoint list. The format comes from the
+legacy driver, not from the code under test:
+
+- [request_dual_connections_devices](../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
+  sends `0B 01` with an empty body.
+- [take_dual_connection_devices](../lib/src/devices/soundcore/common/modules/dual_connections.rs)
+  reads the pages right after a state whose dual-connections flag is enabled and
+  stops at the page numbered by the total.
+- [A3954 driver](../lib/src/devices/soundcore/a3954.rs) gates the read on the
+  state's dual-connections flag.
+- [DualConnectionsDevicePacket](../lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs)
+  defines the page container: the total page count, the one-based page index and
+  then the device records.
+- [DualConnectionsDevice](../lib/src/devices/soundcore/common/structures/dual_connections.rs)
+  defines a 40-byte record: a one-byte length (`0x28`), the connection flag, a
+  six-byte Bluetooth address and a zero-padded 32-byte name.
+
+The record layout and the four connection flags (`true, true, false, false`) are
+the ones in the A3954 capture layout of the legacy parser test
+[parses_a_name_truncated_mid_utf8_character](../lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs).
+**No separate A3954 peer-list capture exists**, so the published pages are a
+`protocolFixture`: the same records are repartitioned into the two-page
+container, two records per page, to exercise page collection, and the
+after-forget page keeps the remaining three records in one page. The peer
+addresses (`02 11 22 33 44 55` through `02 11 22 33 44 88`) and names
+(`Synthetic Peer One` through `Synthetic Peer Four`) are synthetic placeholders;
+no real peer identifier is published, and the frame checksums are computed over
+these exact bytes. The reference JSON records the hex, derivation and masking:
+[a3954-peers-reference.json](a3954-peers-reference.json).
+
+| Fixture                                                   | SHA-256                                                            |
+| --------------------------------------------------------- | ------------------------------------------------------------------ |
+| [a3954-peers-page-1.bin](a3954-peers-page-1.bin)          | `eefb0ccdcb8dd1b970a928d99bd3e0ba64f78f178162267f585378af4764e421` |
+| [a3954-peers-page-2.bin](a3954-peers-page-2.bin)          | `af9092408ce8104b4d60964829515d59ebad1815ba6dc45583fb0c9e6e8f5cee` |
+| [a3954-peers-after-forget.bin](a3954-peers-after-forget.bin) | `55b770c839c66dcc999faa8fd5c04c94a30ad70620124714cd78794df853ca79` |
+
+The model parser publishes only each peer's connection flag; its position in the
+list is the opaque identifier used by a peer command. Names are dropped while
+parsing. The six address bytes stay inside the opaque page value because the
+`0B 83` forget command needs them; no accessor or `Debug` form returns them, and
+the diagnostic export keeps inbound pages as metadata only and masks the address
+of an outbound `0B 81`/`0B 82`/`0B 83` body. The outbound forget frame for the
+second position is the fixed `08 ee 00 00 00 0b 83 10 00 02 11 22 33 44 66 a6`
+from `dual_connections_forget`. No captured `0B 83` response body exists; the
+fixture reply is the same command with an empty body, and the session does not
+treat it as confirmation. It re-reads `0B 01` and confirms the expected removal
+from the after-forget page. The legacy driver sends `0B 81` and `0B 82` without
+a response and no measured acknowledgement contract exists for this family, so
+the session rejects those two actions instead of reporting an unconfirmed
+result.
+
+The `0B 01` read is a multi-page response, so the session uses the legacy
+`send_with_multi_response` deadlines instead of the single-reply deadline: five
+seconds overall (`MULTI_RESPONSE_TIMEOUT`) and a two-second packet window
+(`MULTI_RESPONSE_PACKET_TIMEOUT`). Every accepted page extends the shared reply
+deadline by one packet window, and the extension never passes the overall
+deadline.
+
+The models tests in
+`core/crates/models/src/dual_connections.rs::tests` parse both pages and check
+that no address or name survives the published peers. The session tests
+`core/crates/session/tests/a3954_parity.rs::reads_the_multipoint_peer_list_when_the_state_enables_it`,
+`collects_the_peer_list_when_the_second_page_arrives_two_seconds_late`,
+`forgets_a_peer_and_confirms_it_from_a_fresh_list` and
+`rejects_connect_and_disconnect_before_any_frame` cover the conditional read,
+page reassembly under the legacy deadlines, the forget confirmation and the
+typed refusals.
+
 ## A3062 pilot state
 
 [a3062-pilot-state.bin](a3062-pilot-state.bin) contains the 105-byte inbound

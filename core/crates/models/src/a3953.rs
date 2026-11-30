@@ -6,8 +6,9 @@
 
 use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError,
-    RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, SpatialAudioContentMode,
-    SpatialAudioState, SpatialAudioWrite, battery_percent, canonical_band_bytes, drc_band_bytes,
+    RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, SpatialAudioCommand,
+    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, battery_percent,
+    canonical_band_bytes, drc_band_bytes,
 };
 /// Body length of the measured A3953 pilot state.
 pub const STATE_LENGTH: usize = 158;
@@ -97,7 +98,10 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         ambient_sound_mode_cycle: None,
         gaming_mode: None,
         auto_power_off: None,
+        case_features: None,
         spatial_audio: spatial_audio(body),
+        sound_leak_compensation: None,
+        case_language: None,
         press_sensitivity: press_sensitivity(body),
         ldac: None,
         voice_prompt: None,
@@ -106,6 +110,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,
+        firmware_case: None,
         settings: SettingsSnapshot::default(),
         paired: None,
     })
@@ -114,7 +119,39 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
 /// Reads the spatial-audio controls only when every field is a documented value.
 fn spatial_audio(body: &[u8]) -> Option<SpatialAudioState> {
     let bytes: [u8; 3] = body.get(A3953_SPATIAL_AUDIO)?.try_into().ok()?;
-    SpatialAudioState::decode(bytes).ok()
+    Some(SpatialAudioState {
+        enabled: match bytes[0] {
+            0 => false,
+            1 => true,
+            _ => return None,
+        },
+        mode: spatial_audio_mode(bytes[2])?,
+        music_mode: match bytes[1] {
+            1 => SpatialAudioMusicMode::Fixed,
+            2 => SpatialAudioMusicMode::HeadTracking,
+            _ => return None,
+        },
+    })
+}
+
+/// The measured content byte of one playback mode.
+fn spatial_audio_mode_wire(mode: SpatialAudioMode) -> Result<u8, ModelError> {
+    match mode {
+        SpatialAudioMode::Music => Ok(0),
+        SpatialAudioMode::Movie => Ok(1),
+        SpatialAudioMode::Podcast | SpatialAudioMode::Gaming => {
+            Err(ModelError::InvalidSpatialAudioWrite)
+        }
+    }
+}
+
+/// The playback mode of one measured content byte.
+fn spatial_audio_mode(byte: u8) -> Option<SpatialAudioMode> {
+    match byte {
+        0 => Some(SpatialAudioMode::Music),
+        1 => Some(SpatialAudioMode::Movie),
+        _ => None,
+    }
 }
 
 /// Reads the press sensitivity only when it is inside the documented 0-4 range.
@@ -195,31 +232,22 @@ pub fn ambient_sound_mode_write(mode: SoundMode, controls: [u8; 6]) -> Result<[u
     ])
 }
 
-/// Encodes the documented `10 81` spatial-audio body.
+/// Encodes the documented `10 81` spatial-audio request.
 ///
-/// The shared request carries the enabled flag and the stage mode; the content
-/// mode is a model setting the session does not change, so it is preserved from
-/// the confirmed state exactly as the legacy state modifier does.
-pub fn spatial_audio_write(write: SpatialAudioWrite, current: SpatialAudioState) -> [u8; 3] {
-    SpatialAudioState {
-        enabled: write.enabled,
-        mode: write.mode,
-        content: current.content,
-    }
-    .bytes()
-}
-
-/// Encodes a content-profile write while keeping the fresh enabled flag and stage
-/// mode.
-///
-/// The legacy driver exposes the content profile as its own setting
-/// (`spatialAudioMode`); changing it serializes the whole `SpatialAudio` block
-/// from the current state, so only the third documented byte changes.
-pub fn spatial_audio_content_write(
-    content: SpatialAudioContentMode,
-    current: SpatialAudioState,
-) -> [u8; 3] {
-    SpatialAudioState { content, ..current }.bytes()
+/// The driver keeps the model's confirmed controls and rewrites the whole
+/// three-byte block, so the caller passes the complete requested state.
+pub fn spatial_audio_command(
+    controls: SpatialAudioState,
+) -> Result<SpatialAudioCommand, ModelError> {
+    Ok(SpatialAudioCommand::new(
+        SPATIAL_AUDIO_COMMAND,
+        vec![
+            u8::from(controls.enabled),
+            controls.music_mode.wire(),
+            spatial_audio_mode_wire(controls.mode)?,
+        ],
+        controls,
+    ))
 }
 
 /// Encodes the documented one-byte `04 85` press-sensitivity body.
@@ -297,7 +325,7 @@ fn hear_id_channel_bytes(channel: &[u8]) -> [u8; crate::EQUALIZER_BANDS] {
 
 #[cfg(test)]
 mod tests {
-    use crate::{SpatialAudioContentMode, SpatialAudioMode};
+    use crate::SpatialAudioMode;
 
     use super::*;
 
@@ -329,8 +357,8 @@ mod tests {
             state.spatial_audio,
             Some(SpatialAudioState {
                 enabled: false,
-                mode: SpatialAudioMode::Fixed,
-                content: SpatialAudioContentMode::Music,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::Fixed,
             })
         );
         assert_eq!(state.press_sensitivity, Some(0));
@@ -359,8 +387,11 @@ mod tests {
         assert_eq!(decode_state(&body).unwrap().spatial_audio, None);
         body[A3953_SPATIAL_AUDIO.start + 1] = 2;
         assert_eq!(
-            decode_state(&body).unwrap().spatial_audio.map(|v| v.mode),
-            Some(SpatialAudioMode::HeadTracking)
+            decode_state(&body)
+                .unwrap()
+                .spatial_audio
+                .map(|v| v.music_mode),
+            Some(SpatialAudioMusicMode::HeadTracking)
         );
         let mut body = state_body(STATE).to_vec();
         body[A3953_PRESS_SENSITIVITY] = 5;
@@ -394,55 +425,60 @@ mod tests {
 
     #[test]
     fn spatial_content_write_changes_only_the_content_byte() {
-        // The content profile is one of the three `SpatialAudio::bytes` controls;
-        // the stage mode and the enabled flag stay as the fresh state reported.
+        // The content profile is one of the three measured controls; the stage
+        // variant and the enabled flag stay as the fresh state reported.
         let current = SpatialAudioState {
             enabled: true,
-            mode: SpatialAudioMode::HeadTracking,
-            content: SpatialAudioContentMode::Music,
+            mode: SpatialAudioMode::Music,
+            music_mode: SpatialAudioMusicMode::HeadTracking,
         };
-        assert_eq!(
-            spatial_audio_content_write(SpatialAudioContentMode::Movie, current),
-            [1, 2, 1]
-        );
+        let write = spatial_audio_command(SpatialAudioState {
+            mode: SpatialAudioMode::Movie,
+            ..current
+        })
+        .expect("content write");
+        assert_eq!(write.body(), [1, 2, 1]);
+        assert_eq!(write.expected().mode, SpatialAudioMode::Movie);
         let pilot = SpatialAudioState {
             enabled: false,
-            mode: SpatialAudioMode::Fixed,
-            content: SpatialAudioContentMode::Movie,
+            mode: SpatialAudioMode::Movie,
+            music_mode: SpatialAudioMusicMode::Fixed,
         };
-        assert_eq!(
-            spatial_audio_content_write(SpatialAudioContentMode::Music, pilot),
-            [0, 1, 0]
-        );
+        let write = spatial_audio_command(SpatialAudioState {
+            mode: SpatialAudioMode::Music,
+            ..pilot
+        })
+        .expect("content write");
+        assert_eq!(write.body(), [0, 1, 0]);
     }
 
     #[test]
     fn spatial_and_press_writes_match_the_documented_formats() {
         let current = SpatialAudioState {
             enabled: false,
-            mode: SpatialAudioMode::Fixed,
-            content: SpatialAudioContentMode::Movie,
+            mode: SpatialAudioMode::Movie,
+            music_mode: SpatialAudioMusicMode::Fixed,
         };
         // The disabled capture is fixed/music; the content mode stays as the
-        // state reported it and only the shared enabled/mode fields change.
+        // state reported it and only the shared enabled/stage fields change.
         assert_eq!(
-            spatial_audio_write(
-                SpatialAudioWrite {
-                    enabled: true,
-                    mode: SpatialAudioMode::HeadTracking,
-                },
-                current
-            ),
+            spatial_audio_command(SpatialAudioState {
+                enabled: true,
+                music_mode: SpatialAudioMusicMode::HeadTracking,
+                ..current
+            })
+            .expect("enable write")
+            .body(),
             [1, 2, 1]
         );
         assert_eq!(
-            spatial_audio_write(
-                SpatialAudioWrite {
-                    enabled: false,
-                    mode: SpatialAudioMode::HeadTracking,
-                },
-                current
-            ),
+            spatial_audio_command(SpatialAudioState {
+                enabled: false,
+                music_mode: SpatialAudioMusicMode::HeadTracking,
+                ..current
+            })
+            .expect("disable write")
+            .body(),
             [0, 2, 1]
         );
         assert_eq!(press_sensitivity_write(3), Ok([3]));

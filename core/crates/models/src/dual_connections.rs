@@ -378,3 +378,103 @@ pub fn decode_dual_connections_page(body: &[u8]) -> Result<DualConnectionsPage, 
         peers,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAGE_1: &[u8] = include_bytes!("../../../data/a3954-peers-page-1.bin");
+    const PAGE_2: &[u8] = include_bytes!("../../../data/a3954-peers-page-2.bin");
+    const AFTER_FORGET: &[u8] = include_bytes!("../../../data/a3954-peers-after-forget.bin");
+
+    fn body(fixture: &[u8]) -> &[u8] {
+        &fixture[9..fixture.len() - 1]
+    }
+
+    #[test]
+    fn decodes_the_measured_page_layout_without_publishing_identifiers() {
+        let page = decode_dual_connections_page(body(PAGE_1)).expect("measured page");
+        assert_eq!(page.total(), 2);
+        assert_eq!(page.index(), 1);
+        assert_eq!(
+            page.peers(),
+            vec![
+                DualConnectionsPeer { connected: true },
+                DualConnectionsPeer { connected: true },
+            ]
+        );
+        // Neither the address nor the name survives the published form.
+        let debug = format!("{page:?}");
+        for needle in ["02:11:22:33:44:55", "2,17,34", "Synthetic Peer One"] {
+            assert!(!debug.contains(needle), "identifier leaked: {debug}");
+        }
+        assert!(!format!("{:?}", page.peers()).contains("Synthetic"));
+    }
+
+    #[test]
+    fn reassembles_pages_in_device_order() {
+        let first = decode_dual_connections_page(body(PAGE_1)).expect("page one");
+        let second = decode_dual_connections_page(body(PAGE_2)).expect("page two");
+        let peers = DualConnectionsPeers::from_pages(vec![first, second]);
+        assert_eq!(
+            peers.peers(),
+            vec![
+                DualConnectionsPeer { connected: true },
+                DualConnectionsPeer { connected: true },
+                DualConnectionsPeer { connected: false },
+                DualConnectionsPeer { connected: false },
+            ]
+        );
+        assert_eq!(peers.len(), 4);
+        // The address stays inside the opaque body: the published interface
+        // exposes the identity only as an equality token and the command body
+        // only as an opaque value.
+        assert_eq!(
+            peers.peer_command_body(4).err(),
+            Some(ModelError::InvalidDualConnectionsPeer)
+        );
+        let remaining = peers.without(1).expect("second position");
+        assert_eq!(remaining.len(), 3);
+        assert_eq!(
+            remaining,
+            DualConnectionsPeers::from_pages(vec![
+                decode_dual_connections_page(body(AFTER_FORGET)).expect("after-forget page"),
+            ])
+        );
+        assert_eq!(peers.without(4), None);
+        assert!(!format!("{peers:?}").contains("Synthetic"));
+        assert!(!format!("{peers:?}").contains("02:11"));
+    }
+
+    #[test]
+    fn rejects_a_page_with_an_unknown_flag_or_layout() {
+        let mut unknown_flag = body(PAGE_1).to_vec();
+        unknown_flag[3] = 2;
+        assert_eq!(
+            decode_dual_connections_page(&unknown_flag),
+            Err(ModelError::InvalidDualConnectionsPage)
+        );
+        assert_eq!(
+            decode_dual_connections_page(&[]),
+            Err(ModelError::InvalidDualConnectionsPage)
+        );
+        assert_eq!(
+            decode_dual_connections_page(&[0, 1]),
+            Err(ModelError::InvalidDualConnectionsPage)
+        );
+        assert_eq!(
+            decode_dual_connections_page(&[1, 2]),
+            Err(ModelError::InvalidDualConnectionsPage)
+        );
+        assert_eq!(
+            decode_dual_connections_page(&[1, 1, 0x28]),
+            Err(ModelError::InvalidDualConnectionsPage)
+        );
+        let mut short_record = body(PAGE_1).to_vec();
+        short_record[2] = 7;
+        assert_eq!(
+            decode_dual_connections_page(&short_record),
+            Err(ModelError::InvalidDualConnectionsPage)
+        );
+    }
+}

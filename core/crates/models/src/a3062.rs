@@ -62,15 +62,19 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         side_tone: None,
         gaming_mode: None,
         auto_power_off: None,
+        case_features: None,
         voice_prompt: None,
         ldac: None,
         wearing_detection: None,
         dual_connections: None,
         spatial_audio: None,
+        sound_leak_compensation: None,
+        case_language: None,
         press_sensitivity: None,
         firmware_device: FirmwareVersion::parse(&body[2..7])?,
         firmware_left: None,
         firmware_right: None,
+        firmware_case: None,
         tws_status: None,
         dual_buttons: None,
         ambient_sound_mode_cycle: None,
@@ -247,8 +251,10 @@ mod tests {
             preset_id: 0,
             volume_adjustments: [0; 10],
         };
+        // The A3954 now writes the shared curve; the A3949 registration has no
+        // measurable equalizer write and stays the negative case.
         assert_eq!(
-            ModelDriver::A3954.equalizer_write(setting, state_body(STATE)),
+            ModelDriver::A3949.equalizer_write(setting, state_body(STATE)),
             Err(ModelError::InvalidEqualizerWrite)
         );
     }

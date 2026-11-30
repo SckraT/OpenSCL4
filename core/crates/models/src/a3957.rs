@@ -93,7 +93,10 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         ambient_sound_mode_cycle: None,
         gaming_mode: gaming_mode(body),
         auto_power_off: None,
+        case_features: None,
         spatial_audio: None,
+        sound_leak_compensation: None,
+        case_language: None,
         press_sensitivity: None,
         ldac: None,
         voice_prompt: None,
@@ -102,6 +105,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,
+        firmware_case: None,
         settings: SettingsSnapshot::default(),
         paired: None,
     })

@@ -87,6 +87,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         ambient_sound_mode_cycle: None,
         gaming_mode: None,
         auto_power_off: None,
+        case_features: None,
         ldac: None,
         voice_prompt: None,
         // The legacy parser treats every non-one byte as `false`; an
@@ -95,10 +96,13 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         wearing_detection: optional_bool(body[A3027_WEARING_DETECTION]),
         dual_connections: None,
         spatial_audio: None,
+        sound_leak_compensation: None,
+        case_language: None,
         press_sensitivity: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
         firmware_left: None,
         firmware_right: None,
+        firmware_case: None,
         settings: SettingsSnapshot::default(),
         paired: None,
     })

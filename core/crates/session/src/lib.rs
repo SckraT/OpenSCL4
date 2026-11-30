@@ -19,14 +19,14 @@ pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
 };
 pub use openscl4_models::{
-    A3959MultiScene, A3959NoiseCancelingMode, A3959SoundModeSetting, AmbientSoundModeCycle,
-    AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, Button, ButtonAction,
-    ColorfulLights, ColorfulLightsMode, ColorfulLightsSetting, DeviceState,
-    DoublePressConfiguration, DualButton, DualButtonConfiguration, DualButtonStatus,
-    DualConnectionsPeer, EqualizerSetting, FamilyButton, Gesture, HostDevice, LimitHighVolume,
-    ModelDriver, PairedState, RgbColor, SettingsSnapshot, SoundMode, SoundModeSetting,
-    SpatialAudioContentMode, SpatialAudioMode, SpatialAudioState, SpatialAudioWrite, TwsStatus,
-    VolumeLimitRefreshRate, registry,
+    A3954_BUTTONS, A3959MultiScene, A3959NoiseCancelingMode, A3959SoundModeSetting,
+    AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, Button,
+    ButtonAction, CaseFeatures, CaseLanguage, ColorfulLights, ColorfulLightsMode,
+    ColorfulLightsSetting, DISABLED_ACTION, DeviceState, DoublePressConfiguration, DualButton,
+    DualButtonConfiguration, DualButtonStatus, DualConnectionsPeer, EqualizerSetting, FamilyButton,
+    Gesture, HostDevice, LimitHighVolume, ModelDriver, PairedState, RgbColor, SettingsSnapshot,
+    SoundMode, SoundModeSetting, SpatialAudioCommand, SpatialAudioMode, SpatialAudioMusicMode,
+    SpatialAudioState, SpatialAudioWrite, TwsStatus, VolumeLimitRefreshRate, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;

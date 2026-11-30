@@ -636,9 +636,10 @@ mod tests {
             ),
         ]));
         let (handle, frames) = start(replay);
-        // The identity fallback and the peer-page deadline each hold the virtual
-        // clock for one reply timeout before the partial list is abandoned.
-        let state = ready_by(&handle, Duration::from_secs(5)).await;
+        // The identity fallback holds one reply timeout, and the partial page
+        // sequence waits the legacy multi-response deadline (5 s) before the
+        // list is abandoned.
+        let state = ready_by(&handle, Duration::from_secs(7)).await;
         assert_eq!(state.dual_connections, Some(true));
         assert_eq!(
             handle.dual_connections_peers(),

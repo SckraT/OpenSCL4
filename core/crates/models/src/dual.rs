@@ -137,6 +137,7 @@ pub fn decode_state(
         ambient_sound_mode_cycle: Some(ambient_sound_mode_cycle(body, layout)),
         gaming_mode: gaming_mode(body, layout),
         auto_power_off: auto_power_off(body, layout),
+        case_features: None,
         battery_charging: None,
         volume: None,
         ldac: None,
@@ -146,12 +147,15 @@ pub fn decode_state(
         settings: SettingsSnapshot::default(),
         paired: None,
         spatial_audio: None,
+        sound_leak_compensation: None,
+        case_language: None,
         press_sensitivity: None,
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[layout.firmware..][..FIRMWARE_LENGTH])?,
         firmware_right: FirmwareVersion::parse(
             &body[layout.firmware + FIRMWARE_LENGTH..][..FIRMWARE_LENGTH],
         )?,
+        firmware_case: None,
     })
 }
 
