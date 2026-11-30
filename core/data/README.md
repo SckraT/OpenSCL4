@@ -115,7 +115,7 @@ its tests, and the session replays an independent reply for each operation:
 | Sound leak compensation | `10 9A` | `01` from the legacy `set_sound_leak_compensation` test | Flag at 153 |
 | Spatial audio tracking | `10 81` | The second byte of the measured controls above; the legacy `handle_spatial_audio` keeps the enable flag and playback mode when only the tracking byte changes | Tracking byte at 149 |
 | Spatial audio tracking while disabled | `10 81`, then `03 87` | The same legacy handler first enables spatial audio with the requested tracking and then disables it by resending the equalizer configuration (the disable frame carries no tracking byte) | Tracking byte at 149, spatial audio disabled at 148 |
-| Button action | `04 81` | `[side, button_id, action]` from the legacy `SetButtonConfiguration` builder. The action byte packs both TWS halves (`ActionStatus::byte`: `(disconnected << 4) | connected`); the write replaces the half the fresh TWS status selects and keeps the neighbouring half. Button ids are the A3954 registration order: single `02`, double `00`, triple `05`, long `01`, slide up `06`, slide down `07` | Button bytes at 116–123 and 161–164; a read-back compares the half the write changed |
+| Button action | `04 81` | `[side, button_id, action]` from the legacy `SetButtonConfiguration` builder. The action byte packs both TWS halves (`ActionStatus::byte`: `(disconnected << 4) | connected`); the write replaces the half the fresh TWS status selects and keeps the neighbouring half. Button ids are the A3954 registration order: single `02`, double `00`, triple `05`, long `01`, slide up `06`, slide down `07` | Button bytes at 116–123 and 161–164; a read-back compares the half the write changed. An action id outside the button's legacy table leaves only that button unavailable: its write is refused with `InvalidButtonWrite`, while the other buttons stay readable and writable |
 | Reset buttons | `04 82` | Empty body from the legacy `ResetButtonConfigurationsToDefault` builder. There is no readable post-reset value, so only the device acknowledgement confirms the action; the following state read refreshes the snapshot without confirming it | None; an acknowledgement or a typed `Unconfirmed` result |
 | Case language | `07 8A` | One language byte from the legacy outbound builder | Language at 157 |
 | Auto power off | `01 86` | Enable flag and duration index from the common outbound builder; the duration table is 10, 20, 30 and 60 minutes | Value at 143–144 |
@@ -191,13 +191,22 @@ a response and no measured acknowledgement contract exists for this family, so
 the session rejects those two actions instead of reporting an unconfirmed
 result.
 
+The `0B 01` read is a multi-page response, so the session uses the legacy
+`send_with_multi_response` deadlines instead of the single-reply deadline: five
+seconds overall (`MULTI_RESPONSE_TIMEOUT`) and a two-second packet window
+(`MULTI_RESPONSE_PACKET_TIMEOUT`). Every accepted page extends the shared reply
+deadline by one packet window, and the extension never passes the overall
+deadline.
+
 The models tests in
 `core/crates/models/src/dual_connections.rs::tests` parse both pages and check
 that no address or name survives the published peers. The session tests
 `core/crates/session/tests/a3954_parity.rs::reads_the_multipoint_peer_list_when_the_state_enables_it`,
+`collects_the_peer_list_when_the_second_page_arrives_two_seconds_late`,
 `forgets_a_peer_and_confirms_it_from_a_fresh_list` and
 `rejects_connect_and_disconnect_before_any_frame` cover the conditional read,
-page reassembly, the forget confirmation and the typed refusals.
+page reassembly under the legacy deadlines, the forget confirmation and the
+typed refusals.
 
 ## A3062 pilot state
 

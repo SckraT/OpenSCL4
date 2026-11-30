@@ -5,6 +5,10 @@
 mod capture_replay;
 
 #[cfg(test)]
+#[path = "support/delayed_replay.rs"]
+mod delayed_replay;
+
+#[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
     use std::time::Duration;
@@ -29,6 +33,7 @@ mod tests {
     use tokio::time::timeout;
 
     use super::capture_replay::Replay;
+    use super::delayed_replay::DelayedReplay;
 
     const IDENTITY_COMMAND: [u8; 2] = [0x01, 0x05];
     const STATE_COMMAND: [u8; 2] = [0x01, 0x01];
@@ -1196,10 +1201,10 @@ mod tests {
         let buttons = state.buttons.expect("measured button configuration");
         assert_eq!(
             buttons.status(A3954Button::LeftDoublePress),
-            ButtonStatus {
+            Some(ButtonStatus {
                 connected_action: 0,
                 disconnected_action: 3,
-            }
+            })
         );
         handle.close().await.expect("close virtual link");
     }
@@ -1231,6 +1236,81 @@ mod tests {
                 requested: Some(0),
                 observed: Some(2),
             })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keeps_the_other_buttons_writable_when_one_button_action_is_unknown() {
+        // The measured left single press byte `66` becomes `69`: action 9 is
+        // outside the legacy table. Only that button's setting is unavailable;
+        // the rest of the configuration stays readable and writable, matching
+        // the legacy driver, which reports the reason and availability of each
+        // button instead of hiding the whole block.
+        let mut initial = reference_body();
+        initial[A3954_BUTTONS_MAIN.start] = 0x69;
+        let mut applied = initial.clone();
+        applied[A3954_BUTTONS_MAIN.start + 2] = 0x30;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            // The untouched button write resolves against a fresh state.
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            // The device does not acknowledge; the read-back confirms the write.
+            (request(BUTTON_COMMAND, &[0x00, 0x00, 0x30]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&applied))),
+            // The corrupted button write is refused after that same fresh read.
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+        ]));
+        let state = ready(&handle).await;
+        let buttons = state.buttons.expect(
+            "one unrecognized action must not make the whole button configuration unavailable",
+        );
+        assert_eq!(buttons.status(A3954Button::LeftSinglePress), None);
+        assert_eq!(
+            buttons.status(A3954Button::LeftDoublePress),
+            Some(ButtonStatus {
+                connected_action: 2,
+                disconnected_action: 3,
+            })
+        );
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: A3954Button::LeftDoublePress,
+                    action: Some(0),
+                })
+                .expect("queue the untouched button action"),
+        )
+        .await
+        .expect("confirm the untouched button action") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            state
+                .buttons
+                .expect("the applied read-back carries the configuration")
+                .status(A3954Button::LeftDoublePress),
+            Some(ButtonStatus {
+                connected_action: 0,
+                disconnected_action: 3,
+            })
+        );
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: A3954Button::LeftSinglePress,
+                        action: Some(2),
+                    })
+                    .expect("queue the typed rejection"),
+            )
+            .await,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::InvalidButtonWrite
+            ))
         );
         handle.close().await.expect("close virtual link");
     }
@@ -1453,6 +1533,43 @@ mod tests {
             );
             handle.close().await.expect("close virtual link");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn collects_the_peer_list_when_the_second_page_arrives_two_seconds_late() {
+        // The legacy `send_with_multi_response` waits up to five seconds for
+        // the whole `0B 01` exchange and up to two seconds for each packet. A
+        // second page that arrives after the single-reply deadline must still
+        // complete the list instead of declaring it unavailable.
+        let body = multipoint_body();
+        let handle = SessionRunner::start(
+            DelayedReplay(VecDeque::from([
+                (
+                    request(IDENTITY_COMMAND, &[]),
+                    Some(vec![(Duration::ZERO, identity())]),
+                ),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(vec![(Duration::ZERO, inbound(&body))]),
+                ),
+                (
+                    request(PEERS_COMMAND, &[]),
+                    Some(vec![
+                        (Duration::ZERO, Bytes::from_static(PEERS_PAGE_1)),
+                        (Duration::from_secs(2), Bytes::from_static(PEERS_PAGE_2)),
+                    ]),
+                ),
+            ])),
+            target(),
+        );
+        let state = ready(&handle).await;
+        assert_eq!(state.dual_connections, Some(true));
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(PEER_LIST.as_slice()),
+            "the delayed second page must complete the list, not hide it"
+        );
+        handle.close().await.expect("close virtual link");
     }
 
     #[tokio::test(start_paused = true)]

@@ -218,7 +218,9 @@ fn settings_cycle_commands(
         .buttons
         .ok_or_else(|| anyhow::anyhow!("the device did not report its button configuration"))?;
     let button = A3954Button::LeftDoublePress;
-    let status = buttons.status(button);
+    let status = buttons
+        .status(button)
+        .ok_or_else(|| anyhow::anyhow!("the device did not report the {} action", button.code()))?;
     let original_action = status.connected_action;
     let toggled_action = if original_action == 0 { 1 } else { 0 };
     commands.push((
@@ -402,11 +404,13 @@ fn a3954_settings_json(snapshot: &mut Value, device: DeviceState) {
     if let Some(buttons) = device.buttons {
         let mut actions = serde_json::Map::new();
         for button in A3954_BUTTONS {
-            let status = buttons.status(button);
-            actions.insert(
-                button.code().to_string(),
-                json!([status.connected_action, status.disconnected_action]),
-            );
+            // A button whose action byte carries an unrecognized id is
+            // unavailable on its own; the rest of the configuration stays
+            // reported.
+            let value = buttons.status(button).map_or(Value::Null, |status| {
+                json!([status.connected_action, status.disconnected_action])
+            });
+            actions.insert(button.code().to_string(), value);
         }
         snapshot["buttons"] = json!(actions);
     }

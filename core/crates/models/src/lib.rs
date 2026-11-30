@@ -727,18 +727,23 @@ pub struct ButtonStatus {
 }
 
 /// The measured button actions of an A3954 state response.
+///
+/// Availability is per button: a button whose reported action byte contains a
+/// value outside its legacy assignment table is unknown, while the other
+/// buttons of the same state stay readable and writable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ButtonConfiguration {
-    statuses: [ButtonStatus; A3954_BUTTON_COUNT],
+    statuses: [Option<ButtonStatus>; A3954_BUTTON_COUNT],
 }
 
 impl ButtonConfiguration {
-    const fn new(statuses: [ButtonStatus; A3954_BUTTON_COUNT]) -> Self {
+    const fn new(statuses: [Option<ButtonStatus>; A3954_BUTTON_COUNT]) -> Self {
         Self { statuses }
     }
 
-    /// The reported halves of one button's action byte.
-    pub const fn status(self, button: A3954Button) -> ButtonStatus {
+    /// The reported halves of one button's action byte, or none when the state
+    /// carries an unrecognized action for that button.
+    pub const fn status(self, button: A3954Button) -> Option<ButtonStatus> {
         self.statuses[button.index()]
     }
 }
@@ -880,6 +885,9 @@ pub struct DeviceState {
     /// The reported case language, if the state carries it.
     pub case_language: Option<CaseLanguage>,
     /// The reported button actions, if the state carries them.
+    ///
+    /// The block is present whenever the measured layout carries the bytes;
+    /// availability is per button, see [`ButtonConfiguration::status`].
     pub buttons: Option<ButtonConfiguration>,
     /// Whether simultaneous connections to two devices are enabled, when the
     /// state reports a recognized flag.
@@ -1163,7 +1171,12 @@ impl DeviceState {
         if action.is_some_and(|action| !button.supports_action(action)) {
             return Err(ModelError::InvalidButtonWrite);
         }
-        let status = buttons.status(button);
+        // The write keeps the neighbouring TWS half, so an unrecognized action
+        // in this button's byte cannot be preserved; only this button is
+        // refused and the rest of the configuration stays writable.
+        let status = buttons
+            .status(button)
+            .ok_or(ModelError::InvalidButtonWrite)?;
         let action = action.unwrap_or(A3954_DISABLED_ACTION);
         let packed = if connected {
             (status.disconnected_action << 4) | action
@@ -1185,7 +1198,7 @@ impl DeviceState {
     /// The expectation names the half the write changed, so a read-back whose
     /// TWS status differs still compares the same half.
     pub fn button_action(self, expected: ButtonActionExpectation) -> Option<u8> {
-        let status = self.buttons?.status(expected.button);
+        let status = self.buttons?.status(expected.button)?;
         Some(if expected.connected {
             status.connected_action
         } else {
@@ -1620,15 +1633,13 @@ fn a3954_bool(byte: u8) -> Option<bool> {
 /// Each byte packs the action used while both earbuds are connected into the
 /// low nibble and the action used while they are separated into the high
 /// nibble. A half that is neither an assignable action of that button nor the
-/// disabled sentinel cannot confirm a write, so the whole configuration is
-/// reported as unknown instead of guessing an action.
+/// disabled sentinel cannot confirm a write, so only that button is reported
+/// as unknown: the legacy driver keeps the reason and availability on the
+/// setting, and the other buttons stay readable and writable.
 fn a3954_buttons(body: &[u8]) -> Option<ButtonConfiguration> {
     let main = body.get(A3954_BUTTONS_MAIN)?;
     let slide = body.get(A3954_BUTTONS_SLIDE)?;
-    let mut statuses = [ButtonStatus {
-        connected_action: A3954_DISABLED_ACTION,
-        disconnected_action: A3954_DISABLED_ACTION,
-    }; A3954_BUTTON_COUNT];
+    let mut statuses = [None; A3954_BUTTON_COUNT];
     for (index, button) in A3954_BUTTONS.into_iter().enumerate() {
         let byte = if index < main.len() {
             main[index]
@@ -1638,13 +1649,11 @@ fn a3954_buttons(body: &[u8]) -> Option<ButtonConfiguration> {
         let connected_action = byte & 0x0F;
         let disconnected_action = byte >> 4;
         let known = |action: u8| action == A3954_DISABLED_ACTION || button.supports_action(action);
-        if !known(connected_action) || !known(disconnected_action) {
-            return None;
-        }
-        statuses[index] = ButtonStatus {
-            connected_action,
-            disconnected_action,
-        };
+        statuses[index] =
+            (known(connected_action) && known(disconnected_action)).then_some(ButtonStatus {
+                connected_action,
+                disconnected_action,
+            });
     }
     Some(ButtonConfiguration::new(statuses))
 }
@@ -2413,7 +2422,7 @@ mod tests {
             ),
         ];
         for (button, status) in expected {
-            assert_eq!(buttons.status(button), status, "{}", button.code());
+            assert_eq!(buttons.status(button), Some(status), "{}", button.code());
         }
         assert!(state.model.capabilities().button_configuration_write);
         assert!(state.model.capabilities().button_reset);
@@ -2584,25 +2593,57 @@ mod tests {
         assert!(!A3954Button::RightSlideDown.supports_action(0));
     }
 
+    /// An unrecognized action id makes only its own button unavailable: the
+    /// legacy driver keeps the reason and availability on the setting, and the
+    /// rest of the configuration stays readable and writable.
     #[test]
-    fn a3954_unknown_button_action_is_not_reported_as_confirmed() {
+    fn a3954_unknown_button_action_is_unavailable_per_button() {
         let captured = fixture_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
-        for (offset, value) in [
-            (A3954_BUTTONS_MAIN.start, 0x09),
-            (A3954_BUTTONS_MAIN.start + 3, 0x90),
-            (A3954_BUTTONS_SLIDE.start, 0x22),
+        for (offset, value, unknown, action) in [
+            (
+                A3954_BUTTONS_MAIN.start,
+                0x09,
+                A3954Button::LeftSinglePress,
+                2,
+            ),
+            (
+                A3954_BUTTONS_MAIN.start + 3,
+                0x90,
+                A3954Button::RightDoublePress,
+                2,
+            ),
+            (A3954_BUTTONS_SLIDE.start, 0x22, A3954Button::LeftSlideUp, 0),
         ] {
             let mut body = captured.to_vec();
             body[offset] = value;
             let state = ModelDriver::A3954
                 .decode_state(&body)
                 .expect("measured layout with one changed field");
-            assert_eq!(state.buttons, None, "offset {offset}");
-            assert_eq!(
-                state.button_write(A3954Button::LeftSinglePress, Some(2)),
-                Err(ModelError::InvalidButtonWrite)
+            let buttons = state
+                .buttons
+                .expect("the state still carries the button configuration");
+            assert_eq!(buttons.status(unknown), None, "offset {offset}");
+            assert!(
+                buttons.status(A3954Button::LeftLongPress).is_some(),
+                "offset {offset}: the other buttons stay readable"
             );
-            assert_eq!(state.button_reset(), Err(ModelError::InvalidButtonReset));
+            assert_eq!(
+                state.button_write(unknown, Some(action)),
+                Err(ModelError::InvalidButtonWrite),
+                "offset {offset}: the unknown button cannot preserve its other half"
+            );
+            let write = state
+                .button_write(A3954Button::LeftLongPress, Some(4))
+                .expect("the other buttons stay writable");
+            assert_eq!(write.expected().button(), A3954Button::LeftLongPress);
+            assert_eq!(
+                state.button_action(write.expected()),
+                Some(4),
+                "offset {offset}: the other buttons stay readable for a read-back"
+            );
+            // The reset action addresses the whole measured block, which is
+            // still present, so one unknown button does not disable it.
+            assert_eq!(state.button_reset(), Ok(()));
         }
     }
 

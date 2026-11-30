@@ -16,6 +16,12 @@ use crate::{
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const SEND_TIMEOUT: Duration = Duration::from_secs(2);
 const REPLY_TIMEOUT: Duration = Duration::from_millis(1500);
+/// How long the legacy packet controller waits for a complete multi-page
+/// response (`MULTI_RESPONSE_TIMEOUT`).
+const MULTI_RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
+/// The wait one packet of a multi-page response grants, matching the legacy
+/// `MULTI_RESPONSE_PACKET_TIMEOUT`.
+const MULTI_RESPONSE_PACKET_TIMEOUT: Duration = Duration::from_secs(2);
 const READ_BACK_INTERVAL: Duration = Duration::from_millis(100);
 const QUEUE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -243,6 +249,10 @@ struct PeerSync {
     /// The confirmed state the list belongs to; it is published together with
     /// the complete list.
     state: DeviceState,
+    /// The overall deadline of the read, from its request. Each accepted page
+    /// extends the shared reply deadline by one packet window, but the
+    /// extension never passes this deadline.
+    deadline: Duration,
     /// Page count fixed by the first accepted page.
     total: Option<u8>,
     /// Pages in device order, empty until the first accepted page.
@@ -381,7 +391,13 @@ impl SessionMachine {
             Input::RequestSent { receive_cutoff } => {
                 self.mark_write_attempt();
                 self.receive_cutoff = receive_cutoff;
-                let timeout = now + REPLY_TIMEOUT;
+                // A multi-page read waits the legacy per-packet window for its
+                // next page instead of the single-reply deadline; its overall
+                // deadline remains the bound on the whole sequence.
+                let timeout = match self.peer_sync.as_ref() {
+                    Some(sync) => (now + MULTI_RESPONSE_PACKET_TIMEOUT).min(sync.deadline),
+                    None => now + REPLY_TIMEOUT,
+                };
                 let deadline = match &mut self.active {
                     Some(ActiveWrite {
                         stage: WriteStage::ReadBack { deadline, .. },
@@ -780,6 +796,8 @@ impl SessionMachine {
     ///
     /// The previous list belongs to the multipoint session that just ended or
     /// started, so it is dropped instead of being published with the new state.
+    /// The read is a multi-page response, so it gets the legacy multi-response
+    /// overall deadline instead of the single-reply deadline.
     fn begin_peer_sync(
         &mut self,
         now: Duration,
@@ -791,6 +809,7 @@ impl SessionMachine {
         self.peer_sync = Some(PeerSync {
             model,
             state,
+            deadline: now + MULTI_RESPONSE_TIMEOUT,
             total: None,
             pages: Vec::new(),
             completion,
@@ -802,8 +821,9 @@ impl SessionMachine {
     ///
     /// Pages are accepted in any order at their reported position. A page whose
     /// count disagrees with the first page, a repeated page and a malformed page
-    /// are ignored: they neither complete the list nor extend the single
-    /// deadline shared by the whole read.
+    /// are ignored: they neither complete the list nor extend the shared reply
+    /// deadline. Every accepted page extends that deadline by one packet
+    /// window, bounded by the read's overall deadline.
     fn on_peer_list_frame(&mut self, now: Duration, frame: Frame, first_read: u64) -> Effect {
         if first_read <= self.receive_cutoff || frame.command != DUAL_CONNECTIONS_PEERS_COMMAND {
             return self.next_effect(now);
@@ -836,6 +856,13 @@ impl SessionMachine {
         }
         *slot = Some(page);
         if sync.pages.iter().any(Option::is_none) {
+            // Each accepted page grants one more packet window for the next
+            // page; the overall deadline keeps the read bounded.
+            let extended = self
+                .reply_deadline
+                .unwrap_or(now)
+                .saturating_add(MULTI_RESPONSE_PACKET_TIMEOUT);
+            self.reply_deadline = Some(extended.min(sync.deadline));
             return self.next_effect(now);
         }
         self.finish_peer_sync(now)
@@ -916,7 +943,7 @@ impl SessionMachine {
         }
     }
 
-    /// Abandons an incomplete peer-list read at its shared deadline.
+    /// Abandons an incomplete peer-list read at its overall deadline.
     fn finish_peer_sync_timeout(&mut self, now: Duration, sync: PeerSync) -> Effect {
         // The confirmed state still admits writes; the list stays unavailable
         // instead of publishing a partial one.
