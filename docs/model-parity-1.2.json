@@ -1667,9 +1667,10 @@
             "operation": "button_configuration",
             "inbound": "lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The modular core has no button action table or gesture setting surface yet, and no independent capture of the state after a 04 81 write exists: the legacy tests assert only the outgoing frame, so a read-back cannot be confirmed. Porting needs a new session command, per-model action tables and a recorded post-write state."
+            "evidence": "legacyFixture",
+            "result": "confirmedReadBack",
+            "missing": "The four one-byte entries and the action table {0, 1, 2, 3, 5} come from the legacy registration; the captured A3909 body carries them at offsets 31-34 with no enabled flag, and a disabled entry is the 0x0F sentinel that the same one-byte write re-enables. The write body is the legacy [side, button_id, action] and the read-back is the captured body with only that documented action byte changed. A button the confirmed state reports disabled, or whose TWS status is not recognized, is refused before the frame: enabling it also needs the separate 04 83 frame.",
+            "reference": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames"
         },
         {
             "models": [
@@ -1700,9 +1701,10 @@
             "operation": "button_configuration",
             "inbound": "lib/src/devices/soundcore/a3926/packets/state_update_packet.rs::A3926StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The modular core has no button action table or gesture setting surface yet, and no independent capture of the state after a 04 81 write exists: the legacy tests assert only the outgoing frame, so a read-back cannot be confirmed. Porting needs a new session command, per-model action tables and a recorded post-write state."
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3926 capture exists: the six enabled/action entries, the press ids and the packed TWS action byte come from the legacy registration and sit at body offsets 47-58 of the derived body. The read-back is the derived body with only the documented action byte changed. A disabled button or an unrecognized enabled flag or TWS status is refused before the frame because enabling it also needs the separate 04 83 frame.",
+            "reference": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames"
         },
         {
             "models": [
@@ -1744,9 +1746,10 @@
             "operation": "button_configuration",
             "inbound": "lib/src/devices/soundcore/a3930/packets/state_update_packet.rs::A3930StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The modular core has no button action table or gesture setting surface yet, and no independent capture of the state after a 04 81 write exists: the legacy tests assert only the outgoing frame, so a read-back cannot be confirmed. Porting needs a new session command, per-model action tables and a recorded post-write state."
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3930 capture exists: the six enabled/action entries and the packed TWS action byte come from the legacy registration and sit at body offsets 65-76 of the derived body. The action table is COMMON_ACTIONS_WITHOUT_SOUND_MODES, so the ambient-sound-mode id 4 is not assignable. A disabled button or an unrecognized enabled flag or TWS status is refused before the frame because enabling it also needs the separate 04 83 frame.",
+            "reference": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames"
         },
         {
             "models": [
@@ -1788,9 +1791,10 @@
             "operation": "button_configuration",
             "inbound": "lib/src/devices/soundcore/a3951/packets/state_update_packet.rs::A3951StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The modular core has no button action table or gesture setting surface yet, and no independent capture of the state after a 04 81 write exists: the legacy tests assert only the outgoing frame, so a read-back cannot be confirmed. Porting needs a new session command, per-model action tables and a recorded post-write state."
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "No physical A3951 capture exists: the six enabled/action entries and the packed TWS action byte come from the legacy registration and sit at body offsets 65-76 of the derived body. The action table is COMMON_ACTIONS, so the ambient-sound-mode id 4 is assignable. A disabled button or an unrecognized enabled flag or TWS status is refused before the frame because enabling it also needs the separate 04 83 frame.",
+            "reference": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames"
         },
         {
             "models": [
@@ -1814,7 +1818,7 @@
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/separate_identity_family.rs",
             "result": "confirmedReadBack",
-            "missing": "Only a preset from the legacy table is writable: the state carries the preset id and derives the curve, so a fresh response confirms the preset. A custom curve (the 0xFEFE profile) stays unavailable until a capture shows the bands after a custom write."
+            "missing": "Only a preset from the legacy table is writable: the state carries the preset id at body offsets 6-7 and derives the curve from that table, so a fresh response confirms the preset. The custom 0xFEFE profile stays a blocker: the legacy driver sends it through the same 02 81 builder with both eight-band channels, but the A3909 state body has no band block and the legacy parser derives the zero curve for 0xFEFE, so the requested bands can never be read back. Lifting it needs a capture of the A3909 01 01 reply after a custom write showing where the sixteen band bytes appear."
         },
         {
             "models": [
@@ -1887,9 +1891,10 @@
             ],
             "operation": "reset_button_configuration",
             "inbound": "lib/src/devices/soundcore/a3926/packets/state_update_packet.rs::A3926StateUpdatePacket",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "No independent capture of the button configuration after a reset exists; the legacy test asserts only the outgoing request. Porting needs the button setting surface and a recorded post-reset state."
+            "evidence": "legacyFixture",
+            "result": "acceptedAck",
+            "missing": "The post-reset button set is not measured, so only an actual 04 82 acknowledgement accepts the action; a missed acknowledgement stays a typed Unconfirmed and a following state read never turns it into success. The A3909 registration has no reset module.",
+            "reference": "core/crates/session/tests/separate_identity_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
         },
         {
             "models": [
@@ -1897,9 +1902,10 @@
             ],
             "operation": "reset_button_configuration",
             "inbound": "lib/src/devices/soundcore/a3930/packets/state_update_packet.rs::A3930StateUpdatePacket",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "No independent capture of the button configuration after a reset exists; the legacy test asserts only the outgoing request. Porting needs the button setting surface and a recorded post-reset state."
+            "evidence": "legacyFixture",
+            "result": "acceptedAck",
+            "missing": "The post-reset button set is not measured, so only an actual 04 82 acknowledgement accepts the action; a missed acknowledgement stays a typed Unconfirmed and a following state read never turns it into success. The A3909 registration has no reset module.",
+            "reference": "core/crates/session/tests/separate_identity_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
         },
         {
             "models": [
@@ -1907,9 +1913,10 @@
             ],
             "operation": "reset_button_configuration",
             "inbound": "lib/src/devices/soundcore/a3951/packets/state_update_packet.rs::A3951StateUpdatePacket",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "No independent capture of the button configuration after a reset exists; the legacy test asserts only the outgoing request. Porting needs the button setting surface and a recorded post-reset state."
+            "evidence": "legacyFixture",
+            "result": "acceptedAck",
+            "missing": "The post-reset button set is not measured, so only an actual 04 82 acknowledgement accepts the action; a missed acknowledgement stays a typed Unconfirmed and a following state read never turns it into success. The A3909 registration has no reset module.",
+            "reference": "core/crates/session/tests/separate_identity_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
         },
         {
             "models": [
@@ -2880,11 +2887,20 @@
                 },
                 {
                     "operation": "writeEqualizer",
-                    "core": "legacy",
+                    "core": "legacyFixture",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
-                    "inbound": "lib/src/devices/soundcore/a3909/packets/inbound/state_update.rs::A3909StateUpdatePacket",
-                    "result": "parityPending",
-                    "missing": "The state carries only the preset id; the legacy driver derives the curve from a fixed preset table, so the curve write is not ported."
+                    "inbound": "core/data/a3909-state.bin",
+                    "result": "confirmedReadBack",
+                    "missing": "The preset write 02 81 repeats the preset id and both eight-band channels and is confirmed by the preset id in a fresh 01 01 reply. The custom FEFE profile stays unavailable: the state carries only the preset id and no band block, and the legacy parser derives the zero curve for FEFE, so the requested bands cannot be read back. A capture of the 01 01 reply after a custom write is required.",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_a3909_preset_equalizer_write"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/data/a3909-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames"
                 }
             ]
         },
@@ -2969,6 +2985,21 @@
                     "inbound": "core/crates/models/tests/separate_identity_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_family_equalizer_write_from_read_back_replies"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames",
+                    "inbound": "core/data/a3926-state.bin"
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
                 }
             ]
         },
@@ -3074,6 +3105,21 @@
                     "inbound": "core/crates/models/tests/separate_identity_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_family_equalizer_write_from_read_back_replies"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames",
+                    "inbound": "core/data/a3930-state.bin"
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
                 }
             ]
         },
@@ -3835,6 +3881,21 @@
                     "inbound": "core/crates/models/tests/separate_identity_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_family_equalizer_write_from_read_back_replies"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames",
+                    "inbound": "core/data/a3951-state.bin"
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
                 }
             ]
         },

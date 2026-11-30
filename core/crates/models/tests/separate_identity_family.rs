@@ -3,9 +3,9 @@
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
-        A3909_EQUALIZER_COMMAND, EQUALIZER_COMMAND, EQUALIZER_WITHOUT_HEAR_ID_COMMAND,
-        EqualizerSetting, ModelDriver, ModelError, SoundMode, decode_identity_firmware,
-        decode_ldac_state, registry,
+        A3909_EQUALIZER_COMMAND, BUTTON_CONFIGURATION_COMMAND, BUTTON_COUNT, BUTTON_RESET_COMMAND,
+        Button, EQUALIZER_COMMAND, EQUALIZER_WITHOUT_HEAR_ID_COMMAND, EqualizerSetting, Gesture,
+        ModelDriver, ModelError, SoundMode, decode_identity_firmware, decode_ldac_state, registry,
     };
 
     /// Separate-identity frames from `core/data/README.md`. A3909 keeps the
@@ -107,6 +107,14 @@ mod tests {
             assert!(!capabilities.positioned_sound_mode_write, "{model:?}");
             assert!(!capabilities.gaming_mode_write, "{model:?}");
             assert!(!capabilities.auto_power_off_write, "{model:?}");
+            // Every family driver registers the legacy per-button setting; the
+            // A3909 registration has no reset module.
+            assert!(capabilities.button_configuration_write, "{model:?}");
+            assert_eq!(
+                capabilities.button_reset,
+                model != ModelDriver::A3909,
+                "{model:?}"
+            );
         }
         assert!(ModelDriver::A3930.supports_ambient_mode(SoundMode::Normal));
         assert!(ModelDriver::A3930.supports_ambient_mode(SoundMode::Transparency));
@@ -707,6 +715,441 @@ mod tests {
             let mut expected = GOLDEN_NO_HEAR_ID_BODY;
             expected[41] = hear_id_type;
             assert_eq!(write.body(), &expected, "{model:?}");
+        }
+    }
+
+    /// The legacy `04 81` and `04 82` commands of the shared button module.
+    #[test]
+    fn reads_the_button_configuration_of_each_family_state() {
+        assert_eq!(BUTTON_CONFIGURATION_COMMAND, [0x04, 0x81]);
+        assert_eq!(BUTTON_RESET_COMMAND, [0x04, 0x82]);
+        assert_eq!(BUTTON_COUNT, 6);
+
+        // The A3909 registration lists four single-action entries in the legacy
+        // order: left double, left long, right double and right long. It has no
+        // enabled flag and no single-press entries.
+        let body = inbound_body(A3909_STATE, STATE_COMMAND);
+        let state = ModelDriver::A3909
+            .decode_confirmed_state(body)
+            .expect("captured A3909 state");
+        let buttons = state.buttons.expect("A3909 reports its buttons");
+        for (button, gesture, action) in [
+            (Button::Left, Gesture::Double, 2),
+            (Button::Left, Gesture::Long, 1),
+            (Button::Right, Gesture::Double, 3),
+            (Button::Right, Gesture::Long, 0),
+        ] {
+            let status = buttons
+                .status(button, gesture)
+                .unwrap_or_else(|| panic!("{button:?} {gesture:?} entry"));
+            assert_eq!(status.enabled(), Some(true), "{button:?} {gesture:?}");
+            assert_eq!(status.action(true), action, "{button:?} {gesture:?}");
+            assert_eq!(status.action(false), action, "{button:?} {gesture:?}");
+        }
+        assert!(buttons.status(Button::Left, Gesture::Single).is_none());
+        assert!(buttons.status(Button::Right, Gesture::Single).is_none());
+
+        // The six-entry states carry the enabled flag and the shared press order
+        // (double, long and single for each side). The derived fixtures report
+        // every button enabled with the first legacy action.
+        for (model, fixture) in [
+            (ModelDriver::A3926, A3926_STATE),
+            (ModelDriver::A3930, A3930_STATE),
+            (ModelDriver::A3951, A3951_STATE),
+        ] {
+            let state = model
+                .decode_confirmed_state(inbound_body(fixture, STATE_COMMAND))
+                .unwrap_or_else(|| panic!("{model:?} state"));
+            let buttons = state.buttons.unwrap_or_else(|| panic!("{model:?} buttons"));
+            for button in [Button::Left, Button::Right] {
+                for gesture in [Gesture::Single, Gesture::Double, Gesture::Long] {
+                    let status = buttons
+                        .status(button, gesture)
+                        .unwrap_or_else(|| panic!("{model:?} {button:?} {gesture:?}"));
+                    assert_eq!(
+                        status.enabled(),
+                        Some(true),
+                        "{model:?} {button:?} {gesture:?}"
+                    );
+                    assert_eq!(status.action(true), 0, "{model:?} {button:?} {gesture:?}");
+                }
+            }
+        }
+    }
+
+    /// The legacy `SetButtonConfiguration` body is
+    /// `[side, button_id, action_id]`; double and long presses of the six-entry
+    /// models pack the action into the half the TWS status selects.
+    #[test]
+    fn writes_button_actions_with_the_legacy_side_button_id_and_action() {
+        let body = inbound_body(A3909_STATE, STATE_COMMAND);
+        let state = ModelDriver::A3909
+            .decode_confirmed_state(body)
+            .expect("captured A3909 state");
+        for (button, gesture, action, wire) in [
+            (Button::Left, Gesture::Double, 2u8, [0u8, 0, 2]),
+            (Button::Left, Gesture::Long, 1, [0, 1, 1]),
+            (Button::Right, Gesture::Double, 3, [1, 0, 3]),
+            (Button::Right, Gesture::Long, 5, [1, 1, 5]),
+        ] {
+            let write = state
+                .button_write(button, gesture, action)
+                .expect("A3909 one-byte action write");
+            assert_eq!(write.body(), wire, "{button:?} {gesture:?}");
+            let expected = write.expected();
+            assert_eq!(expected.button(), button);
+            assert_eq!(expected.gesture(), gesture);
+            assert_eq!(expected.tws_connected(), None);
+            assert_eq!(expected.action(), action);
+        }
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Single, 2),
+            Err(ModelError::InvalidButtonWrite),
+            "the A3909 registration has no single-press setting"
+        );
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Double, 4),
+            Err(ModelError::InvalidButtonWrite),
+            "the A3909 action table omits the ambient-sound-mode id"
+        );
+
+        for (model, fixture) in [
+            (ModelDriver::A3926, A3926_STATE),
+            (ModelDriver::A3930, A3930_STATE),
+            (ModelDriver::A3951, A3951_STATE),
+        ] {
+            let state = model
+                .decode_confirmed_state(inbound_body(fixture, STATE_COMMAND))
+                .unwrap_or_else(|| panic!("{model:?} state"));
+            // The fixture reports a connected pair and action zero in both halves.
+            for (button, gesture, action, wire) in [
+                (Button::Left, Gesture::Double, 3u8, [0u8, 0, 3]),
+                (Button::Left, Gesture::Long, 2, [0, 1, 2]),
+                (Button::Right, Gesture::Double, 3, [1, 0, 3]),
+                (Button::Right, Gesture::Long, 6, [1, 1, 6]),
+                // The single presses carry one action id instead of the halves.
+                (Button::Left, Gesture::Single, 5, [0, 2, 5]),
+                (Button::Right, Gesture::Single, 6, [1, 2, 6]),
+            ] {
+                let write = state
+                    .button_write(button, gesture, action)
+                    .unwrap_or_else(|error| panic!("{model:?} {button:?} {gesture:?}: {error}"));
+                assert_eq!(write.body(), wire, "{model:?} {button:?} {gesture:?}");
+                let expected_tws = model.button_packs_action_halves(gesture).then_some(true);
+                assert_eq!(write.expected().tws_connected(), expected_tws);
+                assert_eq!(write.expected().action(), action);
+            }
+        }
+
+        // The legacy action tables differ per registration.
+        assert!(ModelDriver::A3909.button_action_supported(5));
+        assert!(!ModelDriver::A3909.button_action_supported(4));
+        assert!(ModelDriver::A3926.button_action_supported(4));
+        assert!(ModelDriver::A3951.button_action_supported(4));
+        assert!(ModelDriver::A3930.button_action_supported(6));
+        assert!(!ModelDriver::A3930.button_action_supported(4));
+    }
+
+    /// The legacy state modifier replaces only the half of the action byte the
+    /// reported TWS status selects, so the write keeps the neighbouring half.
+    #[test]
+    fn a_button_write_keeps_the_neighbouring_tws_half() {
+        let body = inbound_body(A3926_STATE, STATE_COMMAND).to_vec();
+        // Left double press: connected (low) half 5, disconnected (high) half 3.
+        let mut with_halves = body.clone();
+        with_halves[48] = 0x35;
+        let connected = ModelDriver::A3926
+            .decode_confirmed_state(&with_halves)
+            .expect("A3926 state");
+        assert_eq!(
+            connected
+                .button_write(Button::Left, Gesture::Double, 3)
+                .expect("connected half write")
+                .body(),
+            [0, 0, 0x33]
+        );
+
+        let mut split = with_halves.clone();
+        split[1] = 0; // the documented TWS connected flag
+        let disconnected = ModelDriver::A3926
+            .decode_confirmed_state(&split)
+            .expect("A3926 split state");
+        assert_eq!(
+            disconnected
+                .button_write(Button::Left, Gesture::Double, 3)
+                .expect("disconnected half write")
+                .body(),
+            [0, 0, 0x35]
+        );
+        assert_eq!(
+            disconnected
+                .button_write(Button::Left, Gesture::Double, 1)
+                .expect("disconnected half write")
+                .body(),
+            [0, 0, 0x15]
+        );
+    }
+
+    /// A read-back confirms the half selected when the write was built, not the
+    /// half its own TWS status would select.
+    #[test]
+    fn a_button_write_expectation_follows_the_write_time_tws_status() {
+        let body = inbound_body(A3926_STATE, STATE_COMMAND).to_vec();
+        let mut with_halves = body.clone();
+        with_halves[48] = 0x35; // connected 5, disconnected 3
+        let state = ModelDriver::A3926
+            .decode_confirmed_state(&with_halves)
+            .expect("A3926 state");
+        let expected = state
+            .button_write(Button::Left, Gesture::Double, 1)
+            .expect("connected half write")
+            .expected();
+        assert_eq!(expected.tws_connected(), Some(true));
+        assert_eq!(expected.action(), 1);
+        assert_eq!(expected.observed_action(state), Some(5));
+        assert!(!state.button_write_matches(expected));
+
+        // The device ignored the write and the earbuds separated: the requested
+        // id appears only in the disconnected half, which must not stand in.
+        let mut ignored = with_halves.clone();
+        ignored[1] = 0;
+        ignored[48] = 0x15; // connected 5, disconnected 1
+        let ignored = ModelDriver::A3926
+            .decode_confirmed_state(&ignored)
+            .expect("A3926 state");
+        assert_eq!(ignored.tws_connected, Some(false));
+        assert!(!ignored.button_write_matches(expected));
+        // The changed half is asserted even when the read-back changed the TWS
+        // status: here the connected half still reports the requested id.
+        let mut changed_tws = with_halves.clone();
+        changed_tws[1] = 0;
+        changed_tws[48] = 0x31;
+        let changed_tws = ModelDriver::A3926
+            .decode_confirmed_state(&changed_tws)
+            .expect("A3926 state");
+        assert!(changed_tws.button_write_matches(expected));
+
+        // A button that became disabled does not confirm the action write.
+        let mut disabled = with_halves.clone();
+        disabled[47] = 0;
+        let disabled = ModelDriver::A3926
+            .decode_confirmed_state(&disabled)
+            .expect("A3926 state");
+        assert!(!disabled.button_write_matches(expected));
+    }
+
+    /// A button the state reports disabled, or a flag the state does not
+    /// recognize, would need the separate `04 83` frame.
+    #[test]
+    fn refuses_button_writes_the_single_frame_contract_cannot_complete() {
+        let body = inbound_body(A3926_STATE, STATE_COMMAND).to_vec();
+        let mut disabled = body.clone();
+        disabled[47] = 0; // the left double-press enabled flag
+        let state = ModelDriver::A3926
+            .decode_confirmed_state(&disabled)
+            .expect("A3926 state");
+        assert_eq!(
+            state
+                .buttons
+                .expect("buttons")
+                .status(Button::Left, Gesture::Double)
+                .expect("entry")
+                .enabled(),
+            Some(false)
+        );
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Double, 2),
+            Err(ModelError::ButtonUnavailable)
+        );
+
+        // An enabled flag outside `0` and `1` decodes as unknown.
+        let mut unknown = body.clone();
+        unknown[47] = 2;
+        let state = ModelDriver::A3926
+            .decode_confirmed_state(&unknown)
+            .expect("A3926 state");
+        assert!(state.buttons.is_none());
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Double, 2),
+            Err(ModelError::ButtonUnavailable)
+        );
+
+        // Without a recognized TWS status the packed half cannot be selected.
+        let mut no_tws = body.clone();
+        no_tws[1] = 2;
+        let state = ModelDriver::A3926
+            .decode_confirmed_state(&no_tws)
+            .expect("A3926 state");
+        assert_eq!(state.tws_connected, None);
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Double, 2),
+            Err(ModelError::ButtonUnavailable)
+        );
+
+        // The A3909 entries store one action id, so they need no TWS status.
+        let mut a3909 = inbound_body(A3909_STATE, STATE_COMMAND).to_vec();
+        a3909[1] = 2;
+        let state = ModelDriver::A3909
+            .decode_confirmed_state(&a3909)
+            .expect("A3909 state");
+        assert!(state.tws_connected.is_none());
+        state
+            .button_write(Button::Left, Gesture::Double, 2)
+            .expect("the one-byte entry needs no TWS status");
+
+        // The A3909 encoded the disabled button as the sentinel action, and the
+        // legacy handler re-enables it with the same one-byte write.
+        let mut disabled_sentinel = inbound_body(A3909_STATE, STATE_COMMAND).to_vec();
+        disabled_sentinel[31] = 0x0F;
+        let state = ModelDriver::A3909
+            .decode_confirmed_state(&disabled_sentinel)
+            .expect("A3909 state");
+        assert_eq!(
+            state
+                .buttons
+                .expect("buttons")
+                .status(Button::Left, Gesture::Double)
+                .expect("entry")
+                .enabled(),
+            Some(false)
+        );
+        assert_eq!(
+            state
+                .button_write(Button::Left, Gesture::Double, 2)
+                .expect("one-byte re-enable")
+                .body(),
+            [0, 0, 2]
+        );
+    }
+
+    /// Only the A3926, A3930 and A3951 registrations add the reset module.
+    #[test]
+    fn resets_only_the_models_that_register_the_button_reset() {
+        for (model, fixture) in [
+            (ModelDriver::A3926, A3926_STATE),
+            (ModelDriver::A3930, A3930_STATE),
+            (ModelDriver::A3951, A3951_STATE),
+        ] {
+            let state = model
+                .decode_confirmed_state(inbound_body(fixture, STATE_COMMAND))
+                .unwrap_or_else(|| panic!("{model:?} state"));
+            assert_eq!(state.button_reset(), Ok(()), "{model:?}");
+        }
+        let state = ModelDriver::A3909
+            .decode_confirmed_state(inbound_body(A3909_STATE, STATE_COMMAND))
+            .expect("A3909 state");
+        assert_eq!(state.button_reset(), Err(ModelError::InvalidButtonReset));
+    }
+
+    /// The basic and custom hear-id variants write the fields the legacy builders
+    /// write, and the A3909 registration writes only its preset equalizer.
+    #[test]
+    fn the_hear_id_write_variants_follow_the_legacy_registrations() {
+        let a3926 = inbound_body(A3926_STATE, STATE_COMMAND).to_vec();
+        let basic = ModelDriver::A3926
+            .equalizer_write(REQUESTED_CURVE, &a3926)
+            .expect("basic hear-id write");
+        assert_eq!(basic.command(), EQUALIZER_COMMAND);
+        // The basic builder writes the default genre and hear-id type and the
+        // absent custom block; the state's basic enable byte is not part of the
+        // `03 87` body.
+        assert_eq!(&basic.body()[2..4], &[0, 0]);
+        assert_eq!(basic.body()[43], 0);
+        assert_eq!(&basic.body()[44..60], &[0xFF; 16]);
+        let mut basic_disabled = a3926.clone();
+        basic_disabled[26] = 0;
+        assert_eq!(
+            ModelDriver::A3926
+                .equalizer_write(REQUESTED_CURVE, &basic_disabled)
+                .expect("basic hear-id write")
+                .body(),
+            basic.body()
+        );
+
+        for (model, fixture) in [
+            (ModelDriver::A3930, A3930_STATE),
+            (ModelDriver::A3951, A3951_STATE),
+        ] {
+            let body = inbound_body(fixture, STATE_COMMAND).to_vec();
+            let first = model
+                .equalizer_write(REQUESTED_CURVE, &body)
+                .unwrap_or_else(|error| panic!("{model:?}: {error}"));
+            assert_eq!(first.command(), EQUALIZER_COMMAND, "{model:?}");
+            let mut changed = body.clone();
+            changed[47] = 1; // hear-id type
+            changed[48] = 0x0e; // favorite music genre, one state byte
+            changed[49] = 0x2a; // first custom channel byte
+            let second = model
+                .equalizer_write(REQUESTED_CURVE, &changed)
+                .unwrap_or_else(|error| panic!("{model:?}: {error}"));
+            assert_eq!(second.body()[43], 1, "{model:?}");
+            assert_eq!(&second.body()[2..4], &[0x0e, 0x00], "{model:?}");
+            assert_eq!(second.body()[44], 0x2a, "{model:?}");
+            assert_ne!(first.body(), second.body(), "{model:?}");
+            // The write does not consume the state's custom hear-id enable byte.
+            let mut disabled = body.clone();
+            disabled[26] = 0;
+            assert_eq!(
+                model
+                    .equalizer_write(REQUESTED_CURVE, &disabled)
+                    .expect("custom hear-id write")
+                    .body(),
+                first.body(),
+                "{model:?}"
+            );
+        }
+
+        // A3909 registers no hear-id setting: its write is the preset-only
+        // `02 81` body, which does not consume the captured hear-id fields.
+        let body = inbound_body(A3909_STATE, STATE_COMMAND).to_vec();
+        let write = ModelDriver::A3909
+            .equalizer_write(A3909_ACOUSTIC, &body)
+            .expect("A3909 preset write");
+        assert_eq!(write.command(), A3909_EQUALIZER_COMMAND);
+        let mut changed = body;
+        changed[10..31].fill(0x7f);
+        assert_eq!(
+            ModelDriver::A3909
+                .equalizer_write(A3909_ACOUSTIC, &changed)
+                .expect("A3909 preset write")
+                .body(),
+            write.body()
+        );
+    }
+
+    /// The custom A3909 curve stays a blocker: the state carries only the preset
+    /// id, so different custom curves report the same snapshot and a read-back
+    /// cannot confirm either write.
+    #[test]
+    fn the_a3909_custom_curve_stays_a_documented_blocker() {
+        let body = inbound_body(A3909_STATE, STATE_COMMAND);
+        // The captured body is 36 bytes: 35 parsed bytes plus one unread trailing
+        // byte. There is no sixteen-byte band block a custom curve could echo.
+        assert_eq!(body.len(), 36);
+        let state = ModelDriver::A3909
+            .decode_confirmed_state(body)
+            .expect("captured A3909 state");
+        assert_eq!(
+            state.equalizer,
+            Some(EqualizerSetting {
+                preset_id: 0xfefe,
+                volume_adjustments: [0; 10],
+            })
+        );
+        let first = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [-60, -30, 0, 30, 60, -10, 10, 20, 0, 0],
+        };
+        let second = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [60, 30, 0, -30, -60, 10, -10, -20, 0, 0],
+        };
+        for setting in [first, second] {
+            assert_eq!(
+                ModelDriver::A3909.equalizer_write(setting, body),
+                Err(ModelError::InvalidEqualizerWrite)
+            );
+            assert!(!ModelDriver::A3909.equalizer_is_writable(setting));
         }
     }
 

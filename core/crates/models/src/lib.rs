@@ -52,6 +52,27 @@ pub const GAMING_MODE_COMMAND: [u8; 2] = [0x01, 0x87];
 /// Write the auto power off value of a model that reports its extra fields.
 pub const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
 
+/// Write one button action for the earbuds currently in use.
+pub const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
+
+/// Reset every button action to the device defaults.
+pub const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
+
+/// Number of button entries a family state can carry.
+///
+/// The six-entry states list the double, long and single press of each side;
+/// the A3909 registration lists only the first four.
+pub const BUTTON_COUNT: usize = 6;
+
+/// Legacy A3909 button action ids (`BUTTON_ACTIONS` in
+/// `lib/src/devices/soundcore/a3909.rs`).
+const A3909_BUTTON_ACTIONS: [u8; 5] = [0, 1, 2, 3, 5];
+/// `COMMON_ACTIONS` of the shared button module: every registered action except
+/// the gaming mode, which is split off by the A3926 and A3951 registrations.
+const COMMON_BUTTON_ACTIONS: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
+/// `COMMON_ACTIONS_WITHOUT_SOUND_MODES`, the table of the A3930 registration.
+const COMMON_BUTTON_ACTIONS_WITHOUT_SOUND_MODES: [u8; 6] = [0, 1, 2, 3, 5, 6];
+
 const A3954_STATE_LENGTH: usize = 165;
 const A3954_CASE_BATTERY: usize = 37;
 const A3954_SOUND_MODE: usize = 125;
@@ -105,6 +126,13 @@ impl ModelDriver {
             ),
             gaming_mode_write: matches!(self, Self::A3949),
             auto_power_off_write: matches!(self, Self::A3028 | Self::A3029),
+            button_configuration_write: matches!(
+                self,
+                Self::A3909 | Self::A3926 | Self::A3930 | Self::A3951
+            ),
+            // The A3909 driver registers the per-button setting but not the
+            // reset module.
+            button_reset: matches!(self, Self::A3926 | Self::A3930 | Self::A3951),
         }
     }
 
@@ -219,6 +247,57 @@ impl ModelDriver {
         }
     }
 
+    /// The legacy action ids the model's button registration offers.
+    ///
+    /// The A3909 has its own table without the ambient-sound-mode action, the
+    /// A3930 registers the shared table without sound modes, and the A3926 and
+    /// A3951 register `COMMON_ACTIONS`.
+    pub fn button_actions(self) -> Option<&'static [u8]> {
+        match self {
+            Self::A3909 => Some(&A3909_BUTTON_ACTIONS[..]),
+            Self::A3926 | Self::A3951 => Some(&COMMON_BUTTON_ACTIONS[..]),
+            Self::A3930 => Some(&COMMON_BUTTON_ACTIONS_WITHOUT_SOUND_MODES[..]),
+            Self::A3028 | Self::A3029 | Self::A3062 | Self::A3949 | Self::A3954 => None,
+        }
+    }
+
+    /// Whether the model's legacy button table offers an action id.
+    pub fn button_action_supported(self, action: u8) -> bool {
+        self.capabilities().button_configuration_write
+            && self
+                .button_actions()
+                .is_some_and(|actions| actions.contains(&action))
+    }
+
+    /// Whether the model's legacy registration carries this press gesture.
+    ///
+    /// The A3909 button setting lists only the double and long presses.
+    pub const fn button_gesture_supported(self, gesture: Gesture) -> bool {
+        match self {
+            Self::A3909 => matches!(gesture, Gesture::Double | Gesture::Long),
+            Self::A3926 | Self::A3930 | Self::A3951 => true,
+            Self::A3028 | Self::A3029 | Self::A3062 | Self::A3949 | Self::A3954 => false,
+        }
+    }
+
+    /// Whether the action byte of this press gesture packs both TWS halves.
+    ///
+    /// The six-entry registrations parse the double and long presses with
+    /// `ActionKind::TwsLowBits`; their single presses and every A3909 entry
+    /// carry one action id.
+    pub const fn button_packs_action_halves(self, gesture: Gesture) -> bool {
+        matches!(self, Self::A3926 | Self::A3930 | Self::A3951)
+            && matches!(gesture, Gesture::Double | Gesture::Long)
+    }
+
+    /// Whether the model's button entries carry an enabled flag byte.
+    ///
+    /// The A3909 registration uses `EnabledFlagKind::None`: its disabled button
+    /// is encoded as the sentinel action and a single `04 81` re-enables it.
+    pub const fn button_reports_enabled_flag(self) -> bool {
+        matches!(self, Self::A3926 | Self::A3930 | Self::A3951)
+    }
+
     /// Decodes the state response for the selected model.
     pub fn decode_state(self, body: &[u8]) -> Result<DeviceState, ModelError> {
         match self {
@@ -292,6 +371,7 @@ impl ModelDriver {
             equalizer_left: None,
             equalizer_right: None,
             tws_connected: None,
+            buttons: None,
             gaming_mode: None,
             auto_power_off: None,
             ldac: None,
@@ -335,6 +415,10 @@ pub struct Capabilities {
     pub gaming_mode_write: bool,
     /// The session can confirm writes of the auto power off value.
     pub auto_power_off_write: bool,
+    /// The session can confirm a per-button action write.
+    pub button_configuration_write: bool,
+    /// The session can request the reset-buttons action.
+    pub button_reset: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -407,6 +491,8 @@ pub struct DeviceState {
     pub equalizer_right: Option<EqualizerSetting>,
     /// Whether both earbuds are connected, when the model reports a TWS status.
     pub tws_connected: Option<bool>,
+    /// The reported per-button configuration, when the model reports one.
+    pub buttons: Option<ButtonConfiguration>,
     /// Whether gaming mode is on, when the device reports a recognized flag.
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
@@ -551,6 +637,90 @@ impl DeviceState {
             ),
         };
         Ok(AutoPowerOffWrite { body, expected })
+    }
+
+    /// Builds one button action write and the value a read-back must report.
+    ///
+    /// The legacy `04 81` body is the side, the press button id and the action
+    /// byte. The six-entry registrations pack two action ids into that byte: the
+    /// write replaces the half the reported TWS status selects and keeps the
+    /// neighbouring half as the state reported it. A button the state reports
+    /// disabled is refused: enabling it also changes the enabled flag, which the
+    /// legacy driver sends as the separate `04 83` frame that a single write
+    /// does not express.
+    pub fn button_write(
+        self,
+        button: Button,
+        gesture: Gesture,
+        action: u8,
+    ) -> Result<ButtonWrite, ModelError> {
+        if !self.model.capabilities().button_configuration_write
+            || !self.model.button_gesture_supported(gesture)
+            || !self.model.button_action_supported(action)
+        {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        let buttons = self.buttons.ok_or(ModelError::ButtonUnavailable)?;
+        let status = buttons
+            .status(button, gesture)
+            .ok_or(ModelError::InvalidButtonWrite)?;
+        if self.model.button_reports_enabled_flag() && status.enabled() != Some(true) {
+            // The enabled flag would have to change too, which needs `04 83`.
+            return Err(ModelError::ButtonUnavailable);
+        }
+        let tws_connected = if self.model.button_packs_action_halves(gesture) {
+            Some(self.tws_connected.ok_or(ModelError::ButtonUnavailable)?)
+        } else {
+            None
+        };
+        let packed = match tws_connected {
+            Some(true) => (status.raw_action() & 0xF0) | action,
+            Some(false) => (action << 4) | (status.raw_action() & 0x0F),
+            None => action,
+        };
+        Ok(ButtonWrite {
+            body: [button.side(), gesture.button_id(), packed],
+            expected: ButtonExpectation {
+                button,
+                gesture,
+                tws_connected,
+                action,
+            },
+        })
+    }
+
+    /// Whether a fresh state reports the action a write changed.
+    ///
+    /// The write selected the changed action half from the TWS status of the
+    /// state it was built from, so the read-back compares that saved half rather
+    /// than re-selecting one from its own status. A state where the button is
+    /// unknown or disabled does not confirm the write.
+    pub fn button_write_matches(self, expected: ButtonExpectation) -> bool {
+        if !self.model.capabilities().button_configuration_write {
+            return false;
+        }
+        let Some(status) = self
+            .buttons
+            .and_then(|buttons| buttons.status(expected.button, expected.gesture))
+        else {
+            return false;
+        };
+        if status.enabled() != Some(true) {
+            return false;
+        }
+        match (status.packed(), expected.tws_connected) {
+            (true, Some(tws_connected)) => status.action(tws_connected) == expected.action,
+            (true, None) => false,
+            (false, _) => status.raw_action() == expected.action,
+        }
+    }
+
+    /// Checks that the model registers the reset-buttons action.
+    pub fn button_reset(self) -> Result<(), ModelError> {
+        if !self.model.capabilities().button_reset {
+            return Err(ModelError::InvalidButtonReset);
+        }
+        Ok(())
     }
 }
 
@@ -742,6 +912,221 @@ impl EqualizerSetting {
     }
 }
 
+/// One earbud side whose button is configured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    /// The left earbud's button.
+    Left,
+    /// The right earbud's button.
+    Right,
+}
+
+impl Button {
+    /// The legacy side byte of the per-button write: zero for the left earbud.
+    pub const fn side(self) -> u8 {
+        match self {
+            Self::Left => 0,
+            Self::Right => 1,
+        }
+    }
+
+    /// The stable CLI identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Left => "Left",
+            Self::Right => "Right",
+        }
+    }
+}
+
+/// One press gesture of a button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gesture {
+    /// A single press.
+    Single,
+    /// A double press.
+    Double,
+    /// A long press.
+    Long,
+}
+
+impl Gesture {
+    /// The legacy button id byte of the per-button write.
+    pub const fn button_id(self) -> u8 {
+        match self {
+            Self::Double => 0,
+            Self::Long => 1,
+            Self::Single => 2,
+        }
+    }
+
+    /// The stable CLI identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Single => "Single",
+            Self::Double => "Double",
+            Self::Long => "Long",
+        }
+    }
+}
+
+/// Reported state of one modeled button entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonStatus {
+    enabled: Option<bool>,
+    action: u8,
+    packed: bool,
+}
+
+impl ButtonStatus {
+    /// Builds one entry from the state layout.
+    ///
+    /// `enabled` is `None` when the flag byte is not recognized; `packed` tells
+    /// whether the action byte holds the connected and disconnected halves.
+    pub(crate) const fn new(enabled: Option<bool>, action: u8, packed: bool) -> Self {
+        Self {
+            enabled,
+            action,
+            packed,
+        }
+    }
+
+    /// The reported enabled flag, or `None` when the state does not report one
+    /// or carries an unrecognized value.
+    pub const fn enabled(self) -> Option<bool> {
+        self.enabled
+    }
+
+    /// Whether the action byte packs both TWS halves.
+    pub const fn packed(self) -> bool {
+        self.packed
+    }
+
+    /// The action id for the reported TWS status.
+    ///
+    /// A single-action entry returns its one id; a packed entry returns the
+    /// selected half.
+    pub const fn action(self, tws_connected: bool) -> u8 {
+        if !self.packed {
+            return self.action;
+        }
+        if tws_connected {
+            self.action & 0x0F
+        } else {
+            self.action >> 4
+        }
+    }
+
+    /// The reported action byte before the TWS halves are split.
+    pub const fn raw_action(self) -> u8 {
+        self.action
+    }
+}
+
+/// The button entries a family state reports, in the legacy press order.
+///
+/// The order is left double, left long, right double, right long, then left and
+/// right single. The A3909 state carries only the first four entries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonConfiguration {
+    statuses: [Option<ButtonStatus>; BUTTON_COUNT],
+}
+
+impl ButtonConfiguration {
+    /// An empty configuration; a model's decoder fills the entries it reports.
+    pub(crate) const fn empty() -> Self {
+        Self {
+            statuses: [None; BUTTON_COUNT],
+        }
+    }
+
+    /// Records one reported button entry.
+    pub(crate) fn set(&mut self, button: Button, gesture: Gesture, status: ButtonStatus) {
+        self.statuses[gesture.index(button)] = Some(status);
+    }
+
+    /// The reported status of one button gesture.
+    pub const fn status(self, button: Button, gesture: Gesture) -> Option<ButtonStatus> {
+        self.statuses[gesture.index(button)]
+    }
+}
+
+impl Gesture {
+    /// The entry index of this gesture in the legacy press order.
+    pub(crate) const fn index(self, button: Button) -> usize {
+        match (button, self) {
+            (Button::Left, Self::Double) => 0,
+            (Button::Left, Self::Long) => 1,
+            (Button::Right, Self::Double) => 2,
+            (Button::Right, Self::Long) => 3,
+            (Button::Left, Self::Single) => 4,
+            (Button::Right, Self::Single) => 5,
+        }
+    }
+}
+
+/// A resolved button action write and the value a read-back must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonWrite {
+    body: [u8; 3],
+    expected: ButtonExpectation,
+}
+
+impl ButtonWrite {
+    /// The `04 81` body: the side, the button id and the action byte.
+    pub const fn body(self) -> [u8; 3] {
+        self.body
+    }
+
+    /// The value a fresh state response must report for this write.
+    pub const fn expected(self) -> ButtonExpectation {
+        self.expected
+    }
+}
+
+/// The value a fresh read-back must report for a button action write.
+///
+/// The TWS status is the one that selected the changed action half when the
+/// write was built; the read-back never re-selects a half from its own status.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonExpectation {
+    button: Button,
+    gesture: Gesture,
+    tws_connected: Option<bool>,
+    action: u8,
+}
+
+impl ButtonExpectation {
+    /// The button the write changed.
+    pub const fn button(self) -> Button {
+        self.button
+    }
+
+    /// The press gesture the write changed.
+    pub const fn gesture(self) -> Gesture {
+        self.gesture
+    }
+
+    /// The TWS status that selected the changed half, if the entry packs halves.
+    pub const fn tws_connected(self) -> Option<bool> {
+        self.tws_connected
+    }
+
+    /// The action id the changed half must report.
+    pub const fn action(self) -> u8 {
+        self.action
+    }
+
+    /// The action id a state reports in the changed half, if it reports it.
+    pub fn observed_action(self, state: DeviceState) -> Option<u8> {
+        let status = state.buttons?.status(self.button, self.gesture)?;
+        Some(match self.tws_connected {
+            Some(tws_connected) => status.action(tws_connected),
+            None => status.raw_action(),
+        })
+    }
+}
+
 /// Auto power off value reported by the optional extra fields of the A3028 family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AutoPowerOff {
@@ -840,6 +1225,18 @@ pub enum ModelError {
     /// The equalizer is unavailable in the confirmed TWS state.
     #[error("device equalizer is unavailable in the current TWS state")]
     EqualizerUnavailable,
+    /// The selected button gesture, action or layout is not writable.
+    #[error("unsupported device button action write")]
+    InvalidButtonWrite,
+    /// The confirmed state cannot support a single-frame button action write.
+    ///
+    /// A disabled button, an unrecognized enabled flag or an unrecognized TWS
+    /// status would need the separate `04 83` frame to express the change.
+    #[error("device button state is unavailable for a single-frame change")]
+    ButtonUnavailable,
+    /// The device does not register the reset-buttons action.
+    #[error("unsupported device button reset")]
+    InvalidButtonReset,
     /// The device does not report a writable gaming-mode flag.
     #[error("unsupported device gaming mode write")]
     InvalidGamingModeWrite,

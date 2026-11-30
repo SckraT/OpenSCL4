@@ -37,6 +37,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         Some(SoundModeControls::SeparateIdentity(controls)),
         left,
         right,
+        separate_identity::decode_value_buttons(body, separate_identity::A3930_A3951_BUTTONS),
     )
 }
 

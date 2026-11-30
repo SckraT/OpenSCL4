@@ -23,7 +23,15 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         return Err(ModelError::IncompleteState);
     }
     let (left, right) = separate_identity::decode_equalizer_channels(body);
-    separate_identity::shared_state(ModelDriver::A3926, body, None, None, left, right)
+    separate_identity::shared_state(
+        ModelDriver::A3926,
+        body,
+        None,
+        None,
+        left,
+        right,
+        separate_identity::decode_value_buttons(body, separate_identity::A3926_BUTTONS),
+    )
 }
 
 /// Builds the basic hear-id equalizer write from a fresh state response.

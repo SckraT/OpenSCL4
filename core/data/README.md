@@ -177,7 +177,11 @@ synthetic `3909TEST00000000` value and recomputes the checksum.
 [a3909-state.bin](a3909-state.bin) keeps the captured 36-byte body and recomputes
 the checksum. The legacy parser consumes 35 bytes and leaves the last byte unread;
 the fixture keeps it and the session accepts both lengths. The body contains no
-serial, MAC or peer data that would need masking.
+serial, MAC or peer data that would need masking. Its layout is TwsStatus (2),
+DualBattery (4), the equalizer preset id (2), Gender (1), AgeRange (1), the HearId
+block (21) and four one-byte button entries (4). It carries **no equalizer band
+block**: the preset id is the only equalizer field, which is why the custom curve
+stays a blocker (below).
 
 **No physical A3926, A3930 or A3951 capture exists.** Their identity and state
 frames are derived from the documented layout of the legacy parsers and
@@ -257,15 +261,69 @@ The equalizer writes are derived from the legacy builders, not from a capture:
 The session replay compares each outgoing write with the published body and
 confirms the result from a fresh `01 01` reply. The equalizer confirmation
 requires the same curve on both state channels: a reply that changed only the
-first channel does not produce `Applied`. The A3909 custom `FE FE` curve is not
-ported, the state exposes only the preset id, so a physical capture of the bands
-after a custom write would be needed to confirm it.
+first channel does not produce `Applied`.
 
-Gesture writes are not ported. The legacy `04 81` frame carries the side, button
-and action ids parsed from the state, but the modular core has no button action
-table or gesture setting surface, and the legacy tests fix only the outgoing
-frame. Without an independent capture of the state after a `04 81` write the
-read-back cannot be confirmed, so the matrix keeps the operation pending.
+The **A3909 custom curve stays a documented blocker.** The legacy registration
+does have the custom path: `EqualizerModuleSettings.custom_preset_id` is
+`Some(0xFEFE)` in `lib/src/devices/soundcore/a3909/modules/equalizer.rs`, and
+`EqualizerStateModifier` sends the custom profile through the same `02 81`
+builder as a preset, with the two eight-band channels after the `FE FE` marker.
+The state cannot confirm it: the captured `01 01` body carries the preset id at
+6–7 and no band block at all, and the legacy parser derives the curve from
+`guess_volume_adjustments(preset_id)`, which falls back to the zero curve for
+`0xFEFE`. Any custom write therefore reads back as `FE FE` plus the zero curve,
+so two different custom curves report the same snapshot and a read-back can never
+confirm the requested bands. The session refuses the write before a frame
+(`InvalidEqualizerWrite`). To lift the blocker, a capture of the A3909 `01 01`
+reply after a custom `02 81` write must show where the sixteen band bytes appear;
+no such capture exists. The matrix records the preset write as `confirmedReadBack`
+and names the missing state bytes for the custom curve.
+
+The **HearID variants follow the legacy registrations.** The A3909 state parses
+a HearId block, but the legacy driver registers no HearID setting and writes the
+equalizer with `set_equalizer`, not `SetEqualizerAndCustomHearId`; the A3909
+write is therefore preset-only and does not consume the captured HearID fields.
+The A3926 registers the basic HearID modifier: its `03 87` body repeats the
+state's volume and time with the default genre and type and an absent custom
+channel. The A3930 and A3951 register the custom HearID modifier: their `03 87`
+body also carries the state's genre (one byte), type and custom channel. Both
+variants switch to `03 86` and absent markers when the age range is `0xFF`. The
+models tests pin those bodies and verify that the state's HearID enable byte is
+not part of the write, as in the legacy builder.
+
+Gesture writes are ported from the legacy `button_configuration` module. The
+`04 81` body is the legacy `SetButtonConfiguration` body `[side, button_id,
+action_id]`. The A3909 registration lists four entries (left/right double and long
+presses) with the action table `{0, 1, 2, 3, 5}`, one action byte each and no
+enabled flag; a disabled entry is marked by the `0x0F` sentinel, which the same
+one-byte write re-enables. The A3926, A3930 and A3951 registrations list six
+entries (double, long and single press for each side). Their double and long
+presses use `ActionKind::TwsLowBits`, so the write replaces the half of the action
+byte the fresh TWS status selects and keeps the neighbouring half; their single
+presses carry one action id. The action tables are `COMMON_ACTIONS` (`{0..6}`) for
+the A3926 and A3951 and `COMMON_ACTIONS_WITHOUT_SOUND_MODES` (`{0,1,2,3,5,6}`) for
+the A3930. A read-back compares the half that was selected when the
+write was built, so a TWS change between the write and the reply cannot move the
+confirmation to the other half. The state button block is four one-byte entries
+at body offsets 31–34 for the A3909, or the twelve-byte enabled/action block at
+47–58 for the A3926 and 65–76 for the A3930 and A3951. The read-back fixtures are
+the published bodies with only those documented offsets changed, the same
+`protocolFixture` convention as the TWS flag; a physical capture would replace
+the derivation.
+
+A button the confirmed state reports disabled, or whose enabled flag or TWS
+status is not recognized, is refused before a frame
+(`DispatchError::ButtonsUnavailable`): re-enabling it also changes the enabled
+flag, which the legacy state modifier sends as the separate `04 83` frame — a
+two-frame operation (`04 81` + `04 83`) the one-write session contract does not
+express, so it stays a named blocker instead of a false `Applied`.
+
+The reset action is the legacy `04 82` request with an empty body. The
+post-reset button set is not measured, so A3926, A3930 and A3951 log it as
+`acceptedAck`: only the matching device acknowledgement accepts it, and a missed
+acknowledgement stays a typed `Unconfirmed(Timeout(Receive))` even after the
+state read that follows. The A3909 registration has no reset module, so
+`ResetButtons` is rejected for it with `InvalidButtonReset`.
 
 ## A3949 pilot state
 

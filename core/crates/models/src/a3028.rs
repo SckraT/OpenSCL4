@@ -83,6 +83,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         equalizer_left: equalizer_setting(body),
         equalizer_right: None,
         tws_connected: None,
+        buttons: None,
         auto_power_off: auto_power_off(body),
         gaming_mode: None,
         ldac: None,

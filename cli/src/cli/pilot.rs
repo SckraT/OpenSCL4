@@ -163,7 +163,10 @@ async fn apply_mode(
     handle: &SessionHandle,
     command: SessionCommand,
 ) -> anyhow::Result<DeviceState> {
-    let CommandOutcome::Applied(state) = handle.dispatch(command)?.wait().await?;
+    let outcome = handle.dispatch(command)?.wait().await?;
+    let state = match outcome {
+        CommandOutcome::Applied(state) | CommandOutcome::Accepted(state) => state,
+    };
     Ok(state)
 }
 

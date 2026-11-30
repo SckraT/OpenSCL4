@@ -8,8 +8,9 @@
 use std::ops::Range;
 
 use crate::{
-    BatteryLevels, DeviceState, EqualizerSetting, EqualizerWrite, FirmwareVersion, ModelDriver,
-    ModelError, SoundMode, SoundModeControls, battery_percent,
+    BatteryLevels, Button, ButtonConfiguration, ButtonStatus, DeviceState, EqualizerSetting,
+    EqualizerWrite, FirmwareVersion, Gesture, ModelDriver, ModelError, SoundMode,
+    SoundModeControls, battery_percent,
 };
 
 /// Body offsets of the TWS status (host device and connection flag).
@@ -43,6 +44,33 @@ pub const HEAR_ID_CUSTOM: Range<usize> = 49..65;
 pub const IDENTITY_LENGTH: usize = 26;
 /// Number of equalizer bands carried by the family's state.
 pub const EQUALIZER_BAND_COUNT: usize = 8;
+/// Body offsets of the A3909 four-entry button block.
+///
+/// The A3909 registration lists four entries, one action id each, with no
+/// enabled flag byte.
+pub const A3909_BUTTONS: Range<usize> = 31..35;
+/// Body offsets of the A3926 six-entry button block.
+pub const A3926_BUTTONS: Range<usize> = 47..59;
+/// Body offsets of the A3930 and A3951 six-entry button block.
+pub const A3930_A3951_BUTTONS: Range<usize> = 65..77;
+/// The A3909 button entries in the legacy press order.
+const A3909_BUTTON_ORDER: [(Button, Gesture); 4] = [
+    (Button::Left, Gesture::Double),
+    (Button::Left, Gesture::Long),
+    (Button::Right, Gesture::Double),
+    (Button::Right, Gesture::Long),
+];
+/// The six-entry button order shared by the A3926, A3930 and A3951.
+const BUTTON_ORDER: [(Button, Gesture); crate::BUTTON_COUNT] = [
+    (Button::Left, Gesture::Double),
+    (Button::Left, Gesture::Long),
+    (Button::Right, Gesture::Double),
+    (Button::Right, Gesture::Long),
+    (Button::Left, Gesture::Single),
+    (Button::Right, Gesture::Single),
+];
+/// Action byte of a button the legacy layout encodes as disabled.
+const DISABLED_ACTION: u8 = 0x0F;
 const BATTERY_SCALE: u8 = 5;
 
 /// Reads the two five-byte firmware versions at the head of an identity body.
@@ -96,6 +124,56 @@ pub fn decode_tws_status(body: &[u8]) -> Result<Option<bool>, ModelError> {
         [0..=1, 1] => Some(true),
         _ => None,
     })
+}
+
+/// Reads the A3909 four one-byte button entries.
+///
+/// The entries carry one action id and no enabled flag; the legacy layout marks
+/// a disabled button with the sentinel action.
+pub fn decode_single_action_buttons(
+    body: &[u8],
+    offsets: Range<usize>,
+) -> Option<ButtonConfiguration> {
+    let entries: &[u8; 4] = body.get(offsets)?.try_into().ok()?;
+    let mut configuration = ButtonConfiguration::empty();
+    for (index, (button, gesture)) in A3909_BUTTON_ORDER.iter().enumerate() {
+        let action = entries[index];
+        configuration.set(
+            *button,
+            *gesture,
+            ButtonStatus::new(Some(action != DISABLED_ACTION), action, false),
+        );
+    }
+    Some(configuration)
+}
+
+/// Reads the six button entries shared by the A3926, A3930 and A3951.
+///
+/// Each entry is the enabled flag byte followed by the raw action byte. The
+/// first four entries (double and long presses) pack the connected and
+/// disconnected action halves; the single presses carry one id. An enabled flag
+/// outside `0` and `1` is unrecognized and leaves the configuration unknown.
+pub fn decode_value_buttons(body: &[u8], offsets: Range<usize>) -> Option<ButtonConfiguration> {
+    let entries: &[u8; crate::BUTTON_COUNT * 2] = body.get(offsets)?.try_into().ok()?;
+    let mut configuration = ButtonConfiguration::empty();
+    for (index, (button, gesture)) in BUTTON_ORDER.iter().enumerate() {
+        let enabled = strict_flag(entries[index * 2])?;
+        configuration.set(
+            *button,
+            *gesture,
+            ButtonStatus::new(Some(enabled), entries[index * 2 + 1], index < 4),
+        );
+    }
+    Some(configuration)
+}
+
+/// Decodes one strict flag byte: only `0` and `1` are recognized values.
+fn strict_flag(byte: u8) -> Option<bool> {
+    match byte {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
 }
 
 /// Reads the two eight-band equalizer channels from the measured layout.
@@ -445,6 +523,7 @@ pub fn shared_state(
     sound_mode_controls: Option<SoundModeControls>,
     equalizer_left: Option<EqualizerSetting>,
     equalizer_right: Option<EqualizerSetting>,
+    buttons: Option<ButtonConfiguration>,
 ) -> Result<DeviceState, ModelError> {
     Ok(DeviceState {
         model,
@@ -455,6 +534,7 @@ pub fn shared_state(
         equalizer_left,
         equalizer_right,
         tws_connected: decode_tws_status(body)?,
+        buttons,
         gaming_mode: None,
         auto_power_off: None,
         ldac: None,

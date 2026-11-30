@@ -144,9 +144,7 @@ impl SessionHandle {
         // Discrete admission and live publication share an order across cloned handles.
         let mut last_command = self.last_command.lock().expect("session submission order");
         let (generation, device) = self.ready_device()?;
-        if command.requested_equalizer().is_some() && !device.equalizer_write_available() {
-            return Err(DispatchError::EqualizerUnavailable);
-        }
+        command.check_state(device)?;
         let slot = Arc::clone(&self.slots)
             .try_acquire_owned()
             .map_err(|_| DispatchError::QueueFull)?;

@@ -63,7 +63,15 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         return Err(ModelError::IncompleteState);
     }
     let (left, right) = decode_equalizer(body)?;
-    separate_identity::shared_state(ModelDriver::A3909, body, None, None, left, right)
+    separate_identity::shared_state(
+        ModelDriver::A3909,
+        body,
+        None,
+        None,
+        left,
+        right,
+        separate_identity::decode_single_action_buttons(body, separate_identity::A3909_BUTTONS),
+    )
 }
 
 /// Reads the preset equalizer from the state's preset id.

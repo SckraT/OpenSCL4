@@ -1,9 +1,9 @@
 use std::{collections::VecDeque, time::Duration};
 
 use openscl4_models::{
-    AutoPowerOff, DeviceState, EqualizerSetting, IDENTITY_COMMAND, IdentityFirmware,
-    LDAC_STATE_COMMAND, ModelDriver, ModelError, STATE_COMMAND, decode_identity_firmware,
-    decode_ldac_state, registry,
+    AutoPowerOff, ButtonExpectation, DeviceState, EqualizerSetting, IDENTITY_COMMAND,
+    IdentityFirmware, LDAC_STATE_COMMAND, ModelDriver, ModelError, STATE_COMMAND,
+    decode_identity_firmware, decode_ldac_state, registry,
 };
 use openscl4_protocol::{Direction, Frame};
 use openscl4_transport::TransportError;
@@ -214,10 +214,14 @@ struct ActiveWrite {
     model: ModelDriver,
     stage: WriteStage,
     may_have_written: bool,
+    /// Whether the device acknowledged the write command.
+    ack_received: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
     /// The curve a read-back must report on each equalizer channel.
     expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
+    /// The action half a read-back must report after a button write.
+    expected_button: Option<ButtonExpectation>,
 }
 
 impl ActiveWrite {
@@ -445,6 +449,19 @@ impl SessionMachine {
                 SessionCommand::SetSoundMode(setting) => (WriteTarget::SoundMode(setting), None),
                 SessionCommand::SetAmbientSoundMode(mode) => (WriteTarget::AmbientMode(mode), None),
                 SessionCommand::SetGamingMode(enabled) => (WriteTarget::GamingMode(enabled), None),
+                SessionCommand::SetButtonAction {
+                    button,
+                    gesture,
+                    action,
+                } => (
+                    WriteTarget::ButtonAction {
+                        button,
+                        gesture,
+                        action,
+                    },
+                    None,
+                ),
+                SessionCommand::ResetButtons => (WriteTarget::ResetButtons, None),
                 SessionCommand::SetAutoPowerOff(setting) => {
                     (WriteTarget::AutoPowerOff(setting), None)
                 }
@@ -465,8 +482,10 @@ impl SessionMachine {
                 model: device.model,
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
                 expected_equalizer: None,
+                expected_button: None,
             });
             return Effect::read(now, device.model.state_command());
         }
@@ -501,8 +520,10 @@ impl SessionMachine {
                     model: device.model,
                     stage: WriteStage::ReadCurrent,
                     may_have_written: false,
+                    ack_received: false,
                     expected_auto_power_off: None,
                     expected_equalizer: None,
+                    expected_button: None,
                 });
                 return Effect::read(now, device.model.state_command());
             }
@@ -551,9 +572,16 @@ impl SessionMachine {
                 WriteStage::ReadCurrent if frame.command == write.model.state_command() => {
                     self.send_write(now, write, &frame.body)
                 }
-                WriteStage::Ack if frame.command == write.command && frame.body.is_empty() => {
-                    self.read_back(now, write, None, None)
-                }
+                WriteStage::Ack if frame.command == write.command && frame.body.is_empty() => self
+                    .read_back(
+                        now,
+                        ActiveWrite {
+                            ack_received: true,
+                            ..write
+                        },
+                        None,
+                        None,
+                    ),
                 WriteStage::ReadBack {
                     deadline: Some(deadline),
                     ..
@@ -692,7 +720,8 @@ impl SessionMachine {
         }
 
         // The fresh response is the admission point for the write: a TWS change
-        // after acceptance rejects the write before any frame is transmitted.
+        // after acceptance rejects the write before any frame is transmitted. A
+        // button that became unavailable is rejected by `write_body` below.
         if write.target.requested_equalizer().is_some() && !state.equalizer_write_available() {
             return self.reject_write(now, write, ModelError::EqualizerUnavailable);
         }
@@ -707,6 +736,7 @@ impl SessionMachine {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
                     expected_equalizer: resolved.expected_equalizer,
+                    expected_button: resolved.expected_button,
                     ..write
                 });
                 Effect::request(now, command, resolved.body)
@@ -761,10 +791,16 @@ impl SessionMachine {
             return self.next_effect(now);
         };
         let state = self.apply_evidence(state);
+        // An action without a readable setting is decided by the acknowledgement
+        // that arrived before this state read.
+        if write.target.confirms_with_ack() {
+            return self.finish_write(now, write, state);
+        }
         if write.target.matches(
             state,
             write.expected_auto_power_off,
             write.expected_equalizer,
+            write.expected_button,
         ) {
             return self.finish_write(now, write, state);
         }
@@ -784,10 +820,29 @@ impl SessionMachine {
     fn finish_write(&mut self, now: Duration, write: ActiveWrite, state: DeviceState) -> Effect {
         self.transition(ConnectionState::Ready(state));
 
+        // A reset has no readable value: only the matching acknowledgement
+        // accepts it. A state read never turns a missed acknowledgement into a
+        // success, even when the state is unchanged.
+        if write.target.confirms_with_ack() {
+            self.active = None;
+            let result = if write.ack_received {
+                Ok(CommandOutcome::Accepted(state))
+            } else {
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                )))
+            };
+            return match write.id {
+                Some(id) => Effect::Complete(id, result),
+                None => self.continue_live_eq(now),
+            };
+        }
+
         if !write.target.matches(
             state,
             write.expected_auto_power_off,
             write.expected_equalizer,
+            write.expected_button,
         ) {
             self.active = None;
             return match write.id {
@@ -806,6 +861,8 @@ impl SessionMachine {
                 confirmed_preset: Some(state),
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ack_received: false,
+                expected_button: None,
                 ..write
             });
             return Effect::read(now, write.model.state_command());
@@ -1013,6 +1070,23 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested,
             observed: state.auto_power_off,
         },
+        WriteTarget::ButtonAction {
+            button,
+            gesture,
+            action,
+        } => CommandError::ButtonActionMismatch {
+            button,
+            gesture,
+            requested: action,
+            observed: write
+                .expected_button
+                .and_then(|expected| expected.observed_action(state)),
+        },
+        // A reset is only completed through `finish_write` with the recorded
+        // acknowledgement, so a mismatching read-back never reaches this branch.
+        WriteTarget::ResetButtons => {
+            CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))
+        }
     }
 }
 
@@ -1223,8 +1297,10 @@ mod tests {
                 observed: None,
             },
             may_have_written: true,
+            ack_received: false,
             expected_auto_power_off: None,
             expected_equalizer: None,
+            expected_button: None,
         });
         machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
         let retry = machine.input(Duration::ZERO, inbound(model.state_command(), &original));
@@ -1519,8 +1595,10 @@ mod tests {
                 model: ModelDriver::A3954,
                 stage: WriteStage::Ack,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
                 expected_equalizer: None,
+                expected_button: None,
             });
             let effect = machine.input(
                 Duration::ZERO,

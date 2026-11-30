@@ -14,12 +14,15 @@ mod tests {
 
     use async_trait::async_trait;
     use bytes::Bytes;
-    use openscl4_models::{EQUALIZER_WITHOUT_HEAR_ID_COMMAND, EqualizerSetting, ModelError};
+    use openscl4_models::{
+        Button, EQUALIZER_WITHOUT_HEAR_ID_COMMAND, EqualizerSetting, Gesture, ModelError,
+    };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, DispatchError,
-        ModelDriver, PendingCommand, PresetFieldMismatch, QuickPresetValues, SessionCommand,
-        SessionHandle, SessionRunner, SoundMode, UnidentifiedReason, UnidentifiedState,
+        IoStage, ModelDriver, PendingCommand, PresetFieldMismatch, QuickPresetValues,
+        SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode, UnidentifiedReason,
+        UnidentifiedState,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -35,6 +38,8 @@ mod tests {
     const LDAC_STATE_COMMAND: [u8; 2] = [0x01, 0x7f];
     const SOUND_MODE_COMMAND: [u8; 2] = [0x06, 0x81];
     const EQUALIZER_COMMAND: [u8; 2] = [0x03, 0x87];
+    const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
+    const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
 
     const A3909_IDENTITY: &[u8] = include_bytes!("../../../data/a3909-identity.bin");
     const A3909_STATE: &[u8] = include_bytes!("../../../data/a3909-state.bin");
@@ -305,7 +310,9 @@ mod tests {
                 .expect("queue transparency"),
         )
         .await
-        .expect("confirm transparency");
+        .expect("confirm transparency") else {
+            panic!("expected an applied command outcome");
+        };
         assert_eq!(changed.sound_mode, Some(SoundMode::Transparency));
         assert_eq!(changed.firmware_left, snapshot.firmware_left);
         assert_eq!(changed.ldac, snapshot.ldac);
@@ -316,7 +323,9 @@ mod tests {
                 .expect("queue normal"),
         )
         .await
-        .expect("confirm normal");
+        .expect("confirm normal") else {
+            panic!("expected an applied command outcome");
+        };
         assert_eq!(restored.sound_mode, Some(SoundMode::Normal));
         assert_eq!(restored.equalizer, snapshot.equalizer);
         assert_eq!(ready(&handle).await, restored);
@@ -375,7 +384,9 @@ mod tests {
                 .expect("queue noise canceling"),
         )
         .await
-        .expect("confirm noise canceling");
+        .expect("confirm noise canceling") else {
+            panic!("expected an applied command outcome");
+        };
         assert_eq!(changed.sound_mode, Some(SoundMode::NoiseCanceling));
         assert_eq!(changed.ldac, snapshot.ldac);
 
@@ -385,7 +396,9 @@ mod tests {
                 .expect("queue normal"),
         )
         .await
-        .expect("confirm normal");
+        .expect("confirm normal") else {
+            panic!("expected an applied command outcome");
+        };
         assert_eq!(restored.sound_mode, Some(SoundMode::Normal));
         assert_eq!(restored.equalizer, snapshot.equalizer);
         handle.close().await.expect("close virtual link");
@@ -468,7 +481,9 @@ mod tests {
                     .expect("queue the signature curve"),
             )
             .await
-            .expect("confirm the signature curve");
+            .expect("confirm the signature curve") else {
+                panic!("expected an applied command outcome");
+            };
             assert_eq!(applied.equalizer, Some(SIGNATURE_CURVE), "{:?}", case.model);
             assert_eq!(
                 applied.equalizer_left,
@@ -731,7 +746,9 @@ mod tests {
                 .expect("queue the A3909 preset"),
         )
         .await
-        .expect("confirm the A3909 preset");
+        .expect("confirm the A3909 preset") else {
+            panic!("expected an applied command outcome");
+        };
         assert_eq!(applied.equalizer, Some(A3909_ACOUSTIC));
         assert_eq!(applied.equalizer_left, Some(A3909_ACOUSTIC));
         assert_eq!(applied.equalizer_right, Some(A3909_ACOUSTIC));
@@ -774,7 +791,9 @@ mod tests {
                 .expect("queue the signature curve"),
         )
         .await
-        .expect("confirm the no-hear-id variant");
+        .expect("confirm the no-hear-id variant") else {
+            panic!("expected an applied command outcome");
+        };
         assert_eq!(applied.equalizer_left, Some(SIGNATURE_CURVE));
         assert_eq!(applied.equalizer_right, Some(SIGNATURE_CURVE));
         handle.close().await.expect("close virtual link");
@@ -974,6 +993,516 @@ mod tests {
         handle.close().await.expect("close the read-only link");
     }
 
+    struct ButtonCase {
+        model: ModelDriver,
+        identity: &'static [u8],
+        state: &'static [u8],
+        ldac: Option<&'static [u8]>,
+        button: Button,
+        gesture: Gesture,
+        action: u8,
+        wire: [u8; 3],
+        action_offset: usize,
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a_button_action_from_fixed_family_reference_frames() {
+        let cases = [
+            ButtonCase {
+                model: ModelDriver::A3909,
+                identity: A3909_IDENTITY,
+                state: A3909_STATE,
+                ldac: None,
+                button: Button::Left,
+                gesture: Gesture::Double,
+                action: 2,
+                wire: [0, 0, 2],
+                action_offset: 31,
+            },
+            ButtonCase {
+                model: ModelDriver::A3926,
+                identity: A3926_IDENTITY,
+                state: A3926_STATE,
+                ldac: None,
+                button: Button::Left,
+                gesture: Gesture::Double,
+                action: 3,
+                wire: [0, 0, 3],
+                action_offset: 48,
+            },
+            ButtonCase {
+                model: ModelDriver::A3930,
+                identity: A3930_IDENTITY,
+                state: A3930_STATE,
+                ldac: Some(A3930_LDAC),
+                button: Button::Right,
+                gesture: Gesture::Long,
+                action: 6,
+                wire: [1, 1, 6],
+                action_offset: 72,
+            },
+            ButtonCase {
+                model: ModelDriver::A3951,
+                identity: A3951_IDENTITY,
+                state: A3951_STATE,
+                ldac: Some(A3951_LDAC),
+                button: Button::Right,
+                gesture: Gesture::Single,
+                action: 5,
+                wire: [1, 2, 5],
+                action_offset: 76,
+            },
+        ];
+
+        for case in cases {
+            let initial = body(case.state, STATE_COMMAND);
+            let mut applied_body = initial.clone();
+            // The fixture reports action zero on every entry, so the state byte
+            // of the written action equals the outgoing action byte.
+            applied_body[case.action_offset] = case.wire[2];
+            let mut exchanges = VecDeque::from([
+                (
+                    request(IDENTITY_COMMAND, &[]),
+                    Some(inbound_frame(case.identity)),
+                ),
+                (request(STATE_COMMAND, &[]), Some(Body::into_frame(initial))),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(Body::into_frame(body(case.state, STATE_COMMAND))),
+                ),
+                (
+                    request(BUTTON_CONFIGURATION_COMMAND, &case.wire),
+                    Some(inbound_ack(BUTTON_CONFIGURATION_COMMAND)),
+                ),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(Body::into_frame(applied_body)),
+                ),
+            ]);
+            if let Some(ldac) = case.ldac {
+                exchanges.insert(
+                    1,
+                    (request(LDAC_STATE_COMMAND, &[]), Some(inbound_frame(ldac))),
+                );
+            }
+            let (handle, frames) = start(Replay(exchanges));
+            let initial_state = ready(&handle).await;
+            assert_eq!(initial_state.model, case.model);
+            assert!(initial_state.buttons.is_some(), "{:?}", case.model);
+
+            let CommandOutcome::Applied(applied) = wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: case.button,
+                        gesture: case.gesture,
+                        action: case.action,
+                    })
+                    .expect("queue the button action"),
+            )
+            .await
+            .expect("confirm the button action") else {
+                panic!("expected an applied command outcome");
+            };
+            let status = applied
+                .buttons
+                .expect("buttons")
+                .status(case.button, case.gesture)
+                .expect("button entry");
+            assert_eq!(status.action(true), case.action, "{:?}", case.model);
+            assert_eq!(
+                count(&frames, &request(BUTTON_CONFIGURATION_COMMAND, &case.wire)),
+                1,
+                "{:?} must send the legacy side, button and action body",
+                case.model
+            );
+            assert_eq!(ready(&handle).await, applied);
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_button_read_back_confirms_only_the_half_the_write_changed() {
+        // The write is built from the connected pair (low half), and the pair
+        // separates before the read-back.
+        let initial = {
+            let mut body = body(A3926_STATE, STATE_COMMAND);
+            body[48] = 0x35; // left double: connected 5, disconnected 3
+            body
+        };
+        let split = {
+            let mut body = initial.clone();
+            body[1] = 0; // the documented TWS connected flag
+            body[48] = 0x15; // connected 5, disconnected 1: the requested action
+            body
+        };
+        let states = leak_states(vec![
+            leak(initial.clone()),
+            leak(initial.clone()),
+            leak(split),
+        ]);
+        let (handle, frames) = start_sequence(states, A3926_IDENTITY, BUTTON_CONFIGURATION_COMMAND);
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 1,
+                })
+                .expect("queue the button action"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::ButtonActionMismatch {
+                button: Button::Left,
+                gesture: Gesture::Double,
+                requested: 1,
+                observed: Some(5),
+            }),
+            "the other TWS half already carries the requested action"
+        );
+        assert_eq!(
+            count(
+                &frames,
+                &request(BUTTON_CONFIGURATION_COMMAND, &[0, 0, 0x31])
+            ),
+            1
+        );
+        handle.close().await.expect("close virtual link");
+
+        // The read-back reports a changed TWS status, but the half the write
+        // changed still carries the requested action, so the write is applied.
+        let changed = {
+            let mut body = initial.clone();
+            body[1] = 0;
+            body[48] = 0x31; // connected 1, disconnected 3
+            body
+        };
+        let states = leak_states(vec![leak(initial.clone()), leak(initial), leak(changed)]);
+        let (handle, _frames) =
+            start_sequence(states, A3926_IDENTITY, BUTTON_CONFIGURATION_COMMAND);
+        ready(&handle).await;
+        let CommandOutcome::Applied(applied) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 1,
+                })
+                .expect("queue the button action"),
+        )
+        .await
+        .expect("the saved half confirms the write") else {
+            panic!("expected an applied command outcome");
+        };
+        assert_eq!(applied.tws_connected, Some(false));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reset_buttons_is_accepted_only_with_the_device_acknowledgement() {
+        // The three registrations that add the reset module accept the action
+        // only with the matching empty acknowledgement.
+        for (model, identity, fixture, ldac) in [
+            (ModelDriver::A3926, A3926_IDENTITY, A3926_STATE, None),
+            (
+                ModelDriver::A3930,
+                A3930_IDENTITY,
+                A3930_STATE,
+                Some(A3930_LDAC),
+            ),
+            (
+                ModelDriver::A3951,
+                A3951_IDENTITY,
+                A3951_STATE,
+                Some(A3951_LDAC),
+            ),
+        ] {
+            let state = body(fixture, STATE_COMMAND);
+            let mut exchanges = VecDeque::from([
+                (
+                    request(IDENTITY_COMMAND, &[]),
+                    Some(inbound_frame(identity)),
+                ),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(Body::into_frame(state.clone())),
+                ),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(Body::into_frame(state.clone())),
+                ),
+                (
+                    request(BUTTON_RESET_COMMAND, &[]),
+                    Some(inbound_ack(BUTTON_RESET_COMMAND)),
+                ),
+                (request(STATE_COMMAND, &[]), Some(Body::into_frame(state))),
+            ]);
+            if let Some(ldac) = ldac {
+                exchanges.insert(
+                    1,
+                    (request(LDAC_STATE_COMMAND, &[]), Some(inbound_frame(ldac))),
+                );
+            }
+            let (handle, frames) = start(Replay(exchanges));
+            ready(&handle).await;
+            let CommandOutcome::Accepted(applied) = wait(
+                handle
+                    .dispatch(SessionCommand::ResetButtons)
+                    .expect("queue the reset"),
+            )
+            .await
+            .expect("the acknowledgement accepts the reset") else {
+                panic!("expected an accepted command outcome");
+            };
+            assert_eq!(applied.model, model);
+            assert_eq!(applied.buttons, ready(&handle).await.buttons);
+            assert_eq!(
+                count(&frames, &request(BUTTON_RESET_COMMAND, &[])),
+                1,
+                "{model:?} sends the empty reset body"
+            );
+            handle.close().await.expect("close virtual link");
+        }
+
+        // A missed acknowledgement is never turned into success by the state
+        // read that follows.
+        let state = body(A3926_STATE, STATE_COMMAND);
+        let replay = Replay(VecDeque::from([
+            (
+                request(IDENTITY_COMMAND, &[]),
+                Some(inbound_frame(A3926_IDENTITY)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(Body::into_frame(state.clone())),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(Body::into_frame(state.clone())),
+            ),
+            (request(BUTTON_RESET_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(Body::into_frame(state))),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue the reset"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive,
+            )))
+        );
+        handle.close().await.expect("close virtual link");
+
+        // The A3909 registers no reset module.
+        let replay = Replay(VecDeque::from([
+            (
+                request(IDENTITY_COMMAND, &[]),
+                Some(inbound_frame(A3909_IDENTITY)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(Body::into_frame(body(A3909_STATE, STATE_COMMAND))),
+            ),
+        ]));
+        let (handle, frames) = start(replay);
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue the reset"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::InvalidButtonReset))
+        );
+        assert_eq!(count_command(&frames, BUTTON_RESET_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_unavailable_button_actions_before_the_frame() {
+        // An action id outside the legacy table is rejected before a frame.
+        let replay = Replay(VecDeque::from([
+            (
+                request(IDENTITY_COMMAND, &[]),
+                Some(inbound_frame(A3926_IDENTITY)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(Body::into_frame(body(A3926_STATE, STATE_COMMAND))),
+            ),
+        ]));
+        let (handle, frames) = start(replay);
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 7,
+                })
+                .expect("queue the rejected action"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::InvalidButtonWrite))
+        );
+        assert_eq!(
+            count_command(&frames, BUTTON_CONFIGURATION_COMMAND),
+            0,
+            "no frame may carry a rejected action"
+        );
+        handle.close().await.expect("close virtual link");
+
+        // A gesture the A3909 registration does not list is rejected as well.
+        let replay = Replay(VecDeque::from([
+            (
+                request(IDENTITY_COMMAND, &[]),
+                Some(inbound_frame(A3909_IDENTITY)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(Body::into_frame(body(A3909_STATE, STATE_COMMAND))),
+            ),
+        ]));
+        let (handle, frames) = start(replay);
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Single,
+                    action: 2,
+                })
+                .expect("queue the rejected gesture"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::InvalidButtonWrite))
+        );
+        assert_eq!(count_command(&frames, BUTTON_CONFIGURATION_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+
+        // The A3926 has no ambient-sound-mode action.
+        let replay = Replay(VecDeque::from([
+            (
+                request(IDENTITY_COMMAND, &[]),
+                Some(inbound_frame(A3930_IDENTITY)),
+            ),
+            (
+                request(LDAC_STATE_COMMAND, &[]),
+                Some(inbound_frame(A3930_LDAC)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(Body::into_frame(body(A3930_STATE, STATE_COMMAND))),
+            ),
+        ]));
+        let (handle, frames) = start(replay);
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 4,
+                })
+                .expect("queue the rejected action"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::InvalidButtonWrite))
+        );
+        assert_eq!(count_command(&frames, BUTTON_CONFIGURATION_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_button_the_state_cannot_confirm_is_rejected_at_dispatch() {
+        // A disabled button would also need the separate `04 83` enabled frame.
+        let mut disabled = body(A3926_STATE, STATE_COMMAND);
+        disabled[47] = 0;
+        let states = leak_states(vec![leak(disabled)]);
+        let (handle, frames) = start_sequence(states, A3926_IDENTITY, BUTTON_CONFIGURATION_COMMAND);
+        ready(&handle).await;
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 2,
+                })
+                .err(),
+            Some(DispatchError::ButtonsUnavailable)
+        );
+        assert_eq!(count_command(&frames, BUTTON_CONFIGURATION_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+
+        // An unrecognized TWS status cannot select the packed half.
+        let mut unknown_tws = body(A3926_STATE, STATE_COMMAND);
+        unknown_tws[1] = 2;
+        let states = leak_states(vec![leak(unknown_tws)]);
+        let (handle, frames) = start_sequence(states, A3926_IDENTITY, BUTTON_CONFIGURATION_COMMAND);
+        ready(&handle).await;
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 2,
+                })
+                .err(),
+            Some(DispatchError::ButtonsUnavailable)
+        );
+        assert_eq!(count_command(&frames, BUTTON_CONFIGURATION_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+
+        // The A3909 entries carry one action id, so an unknown TWS status does
+        // not make the button unavailable.
+        let mut a3909_unknown = body(A3909_STATE, STATE_COMMAND);
+        a3909_unknown[1] = 2;
+        let mut applied = a3909_unknown.clone();
+        applied[31] = 2;
+        let states = leak_states(vec![
+            leak(a3909_unknown.clone()),
+            leak(a3909_unknown),
+            leak(applied),
+        ]);
+        let (handle, frames) = start_sequence(states, A3909_IDENTITY, BUTTON_CONFIGURATION_COMMAND);
+        ready(&handle).await;
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 2,
+                })
+                .expect("the one-byte entry needs no TWS status"),
+        )
+        .await
+        .expect("confirm the A3909 action") else {
+            panic!("expected an applied command outcome");
+        };
+        assert_eq!(state.tws_connected, None);
+        assert_eq!(
+            count(&frames, &request(BUTTON_CONFIGURATION_COMMAND, &[0, 0, 2])),
+            1
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
     struct FamilyCase {
         provider: FamilyProvider,
         model: ModelDriver,
@@ -1126,11 +1655,25 @@ mod tests {
         identity: &'static [u8],
         acknowledged: [u8; 2],
     ) -> (SessionHandle, Arc<Mutex<Vec<Vec<u8>>>>) {
+        let states: &'static [&'static [u8]] = Box::leak(vec![state].into_boxed_slice());
+        start_sequence(states, identity, acknowledged)
+    }
+
+    /// Serves one identity and the given state replies in order, repeating the
+    /// last one, plus an empty acknowledgement for the written command.
+    ///
+    /// The write tests need the sync and the pre-write state reads to see the
+    /// same body and the read-back to see the derived one.
+    fn start_sequence(
+        states: &'static [&'static [u8]],
+        identity: &'static [u8],
+        acknowledged: [u8; 2],
+    ) -> (SessionHandle, Arc<Mutex<Vec<Vec<u8>>>>) {
         let frames = Arc::new(Mutex::new(Vec::new()));
         let handle = SessionRunner::start(
             Recording {
                 inner: StaticDevice {
-                    state,
+                    states,
                     identity,
                     acknowledged,
                 },
@@ -1194,8 +1737,19 @@ mod tests {
         }
     }
 
+    /// Encodes and leaks a test state body so the static responder can serve it.
+    fn leak(body: Vec<u8>) -> &'static [u8] {
+        let frame =
+            encode_frame(Direction::Inbound, STATE_COMMAND, &body).expect("inbound state frame");
+        Box::leak(frame.to_vec().into_boxed_slice())
+    }
+
+    fn leak_states(states: Vec<&'static [u8]>) -> &'static [&'static [u8]] {
+        Box::leak(states.into_boxed_slice())
+    }
+
     struct StaticDevice {
-        state: &'static [u8],
+        states: &'static [&'static [u8]],
         identity: &'static [u8],
         acknowledged: [u8; 2],
     }
@@ -1208,7 +1762,8 @@ mod tests {
         ) -> Result<Box<dyn TransportLink>, TransportError> {
             Ok(Box::new(StaticLink {
                 decoder: FrameDecoder::default(),
-                state: self.state,
+                states: self.states,
+                next_state: 0,
                 identity: self.identity,
                 acknowledged: self.acknowledged,
             }))
@@ -1217,7 +1772,8 @@ mod tests {
 
     struct StaticLink {
         decoder: FrameDecoder,
-        state: &'static [u8],
+        states: &'static [&'static [u8]],
+        next_state: usize,
         identity: &'static [u8],
         acknowledged: [u8; 2],
     }
@@ -1228,7 +1784,8 @@ mod tests {
             (
                 Box::new(StaticTx {
                     decoder: self.decoder,
-                    state: self.state,
+                    states: self.states,
+                    next_state: self.next_state,
                     identity: self.identity,
                     acknowledged: self.acknowledged,
                     replies: tx,
@@ -1240,7 +1797,8 @@ mod tests {
 
     struct StaticTx {
         decoder: FrameDecoder,
-        state: &'static [u8],
+        states: &'static [&'static [u8]],
+        next_state: usize,
         identity: &'static [u8],
         acknowledged: [u8; 2],
         replies: tokio::sync::mpsc::UnboundedSender<Bytes>,
@@ -1253,7 +1811,11 @@ mod tests {
             while let Ok(Some(frame)) = self.decoder.next_frame() {
                 let reply = match frame.command {
                     IDENTITY_COMMAND if frame.body.is_empty() => Some(inbound_frame(self.identity)),
-                    STATE_COMMAND if frame.body.is_empty() => Some(inbound_frame(self.state)),
+                    STATE_COMMAND if frame.body.is_empty() => {
+                        let index = self.next_state.min(self.states.len() - 1);
+                        self.next_state = self.next_state.saturating_add(1);
+                        Some(inbound_frame(self.states[index]))
+                    }
                     command if command == self.acknowledged => Some(
                         encode_frame(Direction::Inbound, command, &[])
                             .map_err(|_| TransportError::Closed)?,

@@ -53,6 +53,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         equalizer_left: equalizer_setting(body),
         equalizer_right: None,
         tws_connected: None,
+        buttons: None,
         gaming_mode: None,
         auto_power_off: None,
         ldac: None,
