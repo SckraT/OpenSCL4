@@ -1706,7 +1706,8 @@
             "command": "2082",
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
-            "reference": "core/crates/session/tests/a3035_a3040.rs"
+            "reference": "core/crates/session/tests/a3035_a3040.rs",
+            "missing": "The high-volume limiter refresh rate is decoded only at the documented 0, 1 and 2 values; any other byte leaves the limiter unavailable, so it cannot confirm a write and a write from that state is rejected before any frame."
         },
         {
             "models": [
@@ -1719,7 +1720,7 @@
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3035_a3040.rs",
-            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The state flag is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. The conditional 0B 01 peer read is ported: pages are collected at their reported positions in any order under one deadline and published without addresses or names, and a confirmed toggle drops or refreshes the list. The 0B 83 forget action is confirmed from a fresh list read rather than from its acknowledgement. The 0B 81/0B 82 connect and disconnect actions stay pending: the legacy driver sends them without a response and no measured acknowledgement contract exists, so the session rejects them."
+            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The state flag is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. The conditional 0B 01 peer read is ported: pages are collected at their reported positions in any order under one deadline and published without addresses or names, and a confirmed toggle drops or refreshes the list. The 0B 83 forget action is confirmed from a fresh list read rather than from its acknowledgement. The 0B 81/0B 82 connect and disconnect actions stay pending: the legacy driver sends them without a response and no measured acknowledgement contract exists, so the session rejects them. The six raw peer address bytes needed by the outbound 0B 83 body are released only by a doc-hidden accessor behind the peer-frame-internals Cargo feature, which only openscl4-session enables; a default openscl4-models consumer cannot obtain a peer address, and Debug and the diagnostic export stay address-free."
         },
         {
             "models": [
@@ -1841,7 +1842,8 @@
             "command": "2082",
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
-            "reference": "core/crates/session/tests/a3035_a3040.rs"
+            "reference": "core/crates/session/tests/a3035_a3040.rs",
+            "missing": "The high-volume limiter refresh rate is decoded only at the documented 0, 1 and 2 values; any other byte leaves the limiter unavailable, so it cannot confirm a write and a write from that state is rejected before any frame."
         },
         {
             "models": [
@@ -1854,7 +1856,7 @@
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3035_a3040.rs",
-            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The state flag is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. The conditional 0B 01 peer read is ported: pages are collected at their reported positions in any order under one deadline and published without addresses or names, and a confirmed toggle drops or refreshes the list. The 0B 83 forget action is confirmed from a fresh list read rather than from its acknowledgement. The 0B 81/0B 82 connect and disconnect actions stay pending: the legacy driver sends them without a response and no measured acknowledgement contract exists, so the session rejects them."
+            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The state flag is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. The conditional 0B 01 peer read is ported: pages are collected at their reported positions in any order under one deadline and published without addresses or names, and a confirmed toggle drops or refreshes the list. The 0B 83 forget action is confirmed from a fresh list read rather than from its acknowledgement. The 0B 81/0B 82 connect and disconnect actions stay pending: the legacy driver sends them without a response and no measured acknowledgement contract exists, so the session rejects them. The six raw peer address bytes needed by the outbound 0B 83 body are released only by a doc-hidden accessor behind the peer-frame-internals Cargo feature, which only openscl4-session enables; a default openscl4-models consumer cannot obtain a peer address, and Debug and the diagnostic export stay address-free."
         },
         {
             "models": [

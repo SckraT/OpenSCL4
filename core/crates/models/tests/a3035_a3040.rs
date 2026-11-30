@@ -526,6 +526,63 @@ mod tests {
         }
     }
 
+    /// The limiter's refresh rate decodes only from the documented `0`, `1` and
+    /// `2` wire values. Any other byte is not a rate, so it leaves the whole
+    /// limiter unavailable instead of falling back to `RealTime` and proving a
+    /// write the device never reported.
+    #[test]
+    fn reads_the_high_volume_refresh_rate_only_from_documented_values() {
+        assert_eq!(
+            VolumeLimitRefreshRate::decode(0),
+            Some(VolumeLimitRefreshRate::RealTime)
+        );
+        assert_eq!(
+            VolumeLimitRefreshRate::decode(1),
+            Some(VolumeLimitRefreshRate::TenSeconds)
+        );
+        assert_eq!(
+            VolumeLimitRefreshRate::decode(2),
+            Some(VolumeLimitRefreshRate::OneMinute)
+        );
+        for unknown in [3, 0x7f, 0xfe, 0xff] {
+            assert_eq!(
+                VolumeLimitRefreshRate::decode(unknown),
+                None,
+                "unknown refresh rate {unknown:#04x}"
+            );
+        }
+
+        for (model, fixture, limiter) in [
+            (ModelDriver::A3035, A3035_STATE, A3035_LIMIT_HIGH_VOLUME),
+            (ModelDriver::A3040, A3040_STATE, A3040_LIMIT_HIGH_VOLUME),
+        ] {
+            let refresh_offset = limiter.end - 1;
+            for (byte, expected) in [
+                (0u8, VolumeLimitRefreshRate::RealTime),
+                (1u8, VolumeLimitRefreshRate::TenSeconds),
+                (2u8, VolumeLimitRefreshRate::OneMinute),
+            ] {
+                let body = edited_state(fixture, model, &[(refresh_offset, byte)]);
+                assert_eq!(
+                    decode_confirmed(model, &body)
+                        .settings
+                        .limit_high_volume
+                        .map(|limit| limit.refresh_rate),
+                    Some(expected),
+                    "{model:?} documented refresh rate {byte}"
+                );
+            }
+            for unknown in [3u8, 0xfe] {
+                let body = edited_state(fixture, model, &[(refresh_offset, unknown)]);
+                assert_eq!(
+                    decode_confirmed(model, &body).settings.limit_high_volume,
+                    None,
+                    "{model:?} unknown refresh rate {unknown:#04x}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn writes_the_reference_auto_power_off_values() {
         let a3035 = ModelDriver::A3035
@@ -637,12 +694,6 @@ mod tests {
                     DualConnectionsPeer { connected: true }
                 ]
             );
-            assert_eq!(list.peer_command_body(0), Ok(PEER_ADDRESSES[0]));
-            assert_eq!(list.peer_command_body(1), Ok(PEER_ADDRESSES[1]));
-            assert_eq!(
-                list.peer_command_body(2),
-                Err(ModelError::InvalidDualConnectionsPeer)
-            );
             let without = list.without(1).expect("a supported removal");
             assert_eq!(without.len(), 1);
             assert_eq!(
@@ -654,6 +705,18 @@ mod tests {
             // identifiers distinguish the lists: removing peer two leaves a
             // value unequal to the list holding peer one.
             assert_ne!(without, list.without(0).expect("the other removal"));
+
+            // The raw address accessor is an internal frame-body seam compiled
+            // only with the feature the session crate enables.
+            #[cfg(feature = "peer-frame-internals")]
+            {
+                assert_eq!(list.peer_command_body(0), Ok(PEER_ADDRESSES[0]));
+                assert_eq!(list.peer_command_body(1), Ok(PEER_ADDRESSES[1]));
+                assert_eq!(
+                    list.peer_command_body(2),
+                    Err(ModelError::InvalidDualConnectionsPeer)
+                );
+            }
 
             // The parser keeps addresses only inside the opaque values: neither
             // the published peers nor any Debug form carries an identifier.
@@ -684,8 +747,10 @@ mod tests {
     }
 
     /// The six address bytes are released only as the outbound `0B 83` command
-    /// body. No published peer value or `Debug` form formats them, so a future
+    /// body, and only with the `peer-frame-internals` feature the session crate
+    /// enables. No published peer value or `Debug` form formats them, so a future
     /// field that carried an address would fail here.
+    #[cfg(feature = "peer-frame-internals")]
     #[test]
     fn releases_a_peer_address_only_as_the_peer_command_body() {
         let page = ModelDriver::A3035

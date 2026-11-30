@@ -309,9 +309,12 @@ reference JSON records the hex, derivation and masking:
 The model parser publishes only each peer's connection flag; its position in the
 list is the opaque identifier used by a peer command. Names are dropped while
 parsing. The six address bytes stay inside the opaque page and list values
-because the `0B 83` forget command needs them. They are returned only by
-`DualConnectionsPeers::peer_command_body`, an accessor that exists so the session
-can build that outbound frame body; the address is never published as a peer
+because the `0B 83` forget command needs them. They are returned only by the
+`DualConnectionsPeers::peer_command_body` accessor, which exists so the session
+can build that outbound frame body. The accessor is `#[doc(hidden)]` and is
+compiled only with the `peer-frame-internals` Cargo feature; `openscl4-session`
+is the only crate that enables it, so a default consumer of `openscl4-models`
+cannot obtain a peer address at all. The address is never published as a peer
 entry, formatted by a `Debug` form or included in the diagnostic export. The
 diagnostic export keeps inbound pages as metadata only and masks the address of
 an outbound `0B 81`/`0B 82`/`0B 83` body. The outbound forget frame for the
@@ -326,9 +329,11 @@ result.
 
 The models tests
 `core/crates/models/tests/a3035_a3040.rs::reads_the_dual_connections_peer_pages_without_publishing_identifiers`
-and `...::releases_a_peer_address_only_as_the_peer_command_body` parse both pages,
-check that no address or name survives the published peers, and check that the
-documented frame-body accessor is the only release path. The session tests
+and `...::releases_a_peer_address_only_as_the_peer_command_body` parse both pages
+and check that no address or name survives the published peers. The second test
+is compiled only with the `peer-frame-internals` feature, because the
+feature-gated accessor is the only release path it exercises; without the
+feature the crate has no way to obtain an address. The session tests
 `core/crates/session/tests/a3035_a3040.rs::reads_the_a3040_peer_list_and_publishes_only_connection_flags`,
 `forgets_a_peer_and_confirms_it_from_a_fresh_list` and
 `exports_peer_pages_as_metadata_and_masks_the_peer_address` cover the conditional

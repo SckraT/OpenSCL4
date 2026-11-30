@@ -893,12 +893,17 @@ pub enum VolumeLimitRefreshRate {
 }
 
 impl VolumeLimitRefreshRate {
-    /// Reads the model's wire value; unknown values mean the legacy default.
-    pub const fn decode(byte: u8) -> Self {
+    /// Reads the model's wire value.
+    ///
+    /// Only the documented `0`, `1` and `2` values decode. Any other byte is
+    /// not a rate, so it reports no confirmed value instead of falling back to
+    /// `RealTime`: such a byte can neither prove a write nor admit one.
+    pub const fn decode(byte: u8) -> Option<Self> {
         match byte {
-            1 => Self::TenSeconds,
-            2 => Self::OneMinute,
-            _ => Self::RealTime,
+            0 => Some(Self::RealTime),
+            1 => Some(Self::TenSeconds),
+            2 => Some(Self::OneMinute),
+            _ => None,
         }
     }
 

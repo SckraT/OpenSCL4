@@ -146,7 +146,7 @@ fn limit_high_volume(body: &[u8]) -> Option<LimitHighVolume> {
     Some(LimitHighVolume {
         enabled: decode_flag(enabled)?,
         db_limit,
-        refresh_rate: VolumeLimitRefreshRate::decode(refresh_rate),
+        refresh_rate: VolumeLimitRefreshRate::decode(refresh_rate)?,
     })
 }
 

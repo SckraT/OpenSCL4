@@ -10,9 +10,12 @@
 //! opaque identifier a per-peer command addresses. The six address bytes stay
 //! inside the opaque page and list values because the outbound `0B 83` forget
 //! command needs them; they are released only by
-//! [`DualConnectionsPeers::peer_command_body`], which exists to build that frame
-//! body. The name is dropped while parsing, so no published entry, `Debug` form
-//! or diagnostic export carries a peer identifier.
+//! `DualConnectionsPeers::peer_command_body`, the feature-gated accessor that
+//! exists to build that frame body. The accessor is compiled only for the
+//! `peer-frame-internals` Cargo feature, which only `openscl4-session` enables,
+//! so a default consumer of this crate cannot obtain a peer address. The name is
+//! dropped while parsing, so no published entry, `Debug` form or diagnostic
+//! export carries a peer identifier.
 
 use std::fmt;
 
@@ -95,9 +98,10 @@ impl fmt::Debug for DualConnectionsPage {
 ///
 /// Pages are concatenated in device order. Each peer's address stays inside
 /// this value so the outbound `0B 83` forget command can address it. The address
-/// is released only by [`DualConnectionsPeers::peer_command_body`], which exists
-/// to build that frame body; it is never published as a peer entry, formatted by
-/// `Debug` or included in the diagnostic export.
+/// is released only by `DualConnectionsPeers::peer_command_body`, the
+/// feature-gated accessor that exists to build that frame body; it is never
+/// published as a peer entry, formatted by `Debug` or included in the diagnostic
+/// export.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DualConnectionsPeers {
     peers: Vec<PeerRecord>,
@@ -136,8 +140,12 @@ impl DualConnectionsPeers {
     ///
     /// This is the only accessor that releases an address. The caller writes the
     /// returned body straight into the frame; no published entry, `Debug` form
-    /// or diagnostic export carries it. The accessor is public because the
-    /// session crate, which builds the frame, is a separate crate.
+    /// or diagnostic export carries it. The accessor is hidden from the public
+    /// API and compiled only with the `peer-frame-internals` Cargo feature, which
+    /// the session crate enables to build the frame; a default consumer of this
+    /// crate cannot obtain an address.
+    #[cfg(feature = "peer-frame-internals")]
+    #[doc(hidden)]
     pub fn peer_command_body(&self, slot: usize) -> Result<[u8; 6], ModelError> {
         self.peers
             .get(slot)

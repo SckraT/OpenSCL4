@@ -7,5 +7,12 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+# Exposes the raw peer address bytes needed to build the outbound `0B 83`
+# frame body. Only `openscl4-session` enables it; a default consumer of this
+# crate cannot obtain a peer address.
+peer-frame-internals = []
+
 [dependencies]
 thiserror.workspace = true

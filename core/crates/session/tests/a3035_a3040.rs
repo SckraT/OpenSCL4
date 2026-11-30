@@ -886,6 +886,125 @@ mod tests {
         }
     }
 
+    /// Replays the reviewer's scenario from fixed frames: the state before the
+    /// write reports `TenSeconds` and the write requests `RealTime`. Only the
+    /// documented `0` read-back confirms it; an unknown `0xFE` byte is not a
+    /// rate, so it cannot prove the write. The command ends as a typed mismatch
+    /// with no observed limiter, and the confirmed snapshot never claims the
+    /// requested value.
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_high_volume_refresh_rate_only_from_a_documented_read_back() {
+        for (fixture, limiter) in [
+            (A3035_STATE, A3035_LIMIT_HIGH_VOLUME),
+            (A3040_STATE, A3040_LIMIT_HIGH_VOLUME),
+        ] {
+            let refresh_offset = limiter.end - 1;
+            let mut before = state_body(fixture);
+            before[refresh_offset] = 1; // TenSeconds
+
+            let mut documented = before.clone();
+            documented[refresh_offset] = 0; // RealTime
+            let (handle, frames) = start(Scripted::new(
+                vec![before.clone(), before.clone(), documented],
+                Vec::new(),
+            ));
+            let current = ready(&handle)
+                .await
+                .settings
+                .limit_high_volume
+                .expect("the limiter is reported");
+            assert_eq!(
+                current.refresh_rate,
+                VolumeLimitRefreshRate::TenSeconds,
+                "the pre-write state reports the replayed rate"
+            );
+            let applied = dispatch(
+                &handle,
+                SessionCommand::SetLimitHighVolumeRefreshRate(VolumeLimitRefreshRate::RealTime),
+            )
+            .await;
+            assert_eq!(
+                applied.settings.limit_high_volume,
+                Some(LimitHighVolume {
+                    refresh_rate: VolumeLimitRefreshRate::RealTime,
+                    ..current
+                })
+            );
+            assert_sent(&frames, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, &[0]);
+            handle.close().await.expect("close virtual link");
+
+            let mut unknown = before.clone();
+            unknown[refresh_offset] = 0xfe;
+            let (handle, frames) = start(Scripted::new(
+                vec![before.clone(), before, unknown],
+                Vec::new(),
+            ));
+            let current = ready(&handle)
+                .await
+                .settings
+                .limit_high_volume
+                .expect("the limiter is reported");
+            let result = wait(
+                handle
+                    .dispatch(SessionCommand::SetLimitHighVolumeRefreshRate(
+                        VolumeLimitRefreshRate::RealTime,
+                    ))
+                    .expect("queue the refresh rate"),
+            )
+            .await;
+            assert_eq!(
+                result,
+                Err(CommandError::LimitHighVolumeMismatch {
+                    requested: Some(LimitHighVolume {
+                        refresh_rate: VolumeLimitRefreshRate::RealTime,
+                        ..current
+                    }),
+                    observed: None,
+                }),
+                "an unknown refresh rate byte confirmed the write"
+            );
+            assert_eq!(
+                ready(&handle).await.settings.limit_high_volume,
+                None,
+                "the unknown byte is not published as a confirmed rate"
+            );
+            assert_sent(&frames, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, &[0]);
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refresh_rate_write_from_an_unknown_state_is_rejected_before_transmission() {
+        for (fixture, limiter) in [
+            (A3035_STATE, A3035_LIMIT_HIGH_VOLUME),
+            (A3040_STATE, A3040_LIMIT_HIGH_VOLUME),
+        ] {
+            let mut unknown = state_body(fixture);
+            unknown[limiter.end - 1] = 0xfe;
+            let (handle, frames) = start(Scripted::new(vec![unknown.clone(), unknown], Vec::new()));
+            ready(&handle).await;
+            assert_eq!(ready(&handle).await.settings.limit_high_volume, None);
+
+            let result = wait(
+                handle
+                    .dispatch(SessionCommand::SetLimitHighVolumeRefreshRate(
+                        VolumeLimitRefreshRate::RealTime,
+                    ))
+                    .expect("queue the rejected write"),
+            )
+            .await;
+            assert_eq!(
+                result,
+                Err(CommandError::Model(ModelError::InvalidLimitHighVolumeWrite))
+            );
+            assert!(
+                sent_frame(&frames, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND).is_none(),
+                "a write from an unknown refresh rate state reached the transport"
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
     /// The reviewed writes are confirmed from fixed incoming frames: the bodies
     /// are the reference state with the documented field offsets edited, and the
     /// outgoing commands are the fixed legacy frames. The virtual device that
