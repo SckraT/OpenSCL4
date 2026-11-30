@@ -10,17 +10,15 @@ mod tests {
     use bytes::Bytes;
     use openscl4_models::{EQUALIZER_COMMAND, ModelError};
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError,
-        EqualizerSetting, IoStage, PresetFieldMismatch, QuickPresetValues, ReconnectPolicy,
-        SessionCommand, SessionError, SessionHandle, SessionRunner, SessionView, SoundMode,
+        CommandError, CommandOutcome, ConnectionState, DispatchError, EqualizerSetting, IoStage,
+        PresetFieldMismatch, QuickPresetValues, ReconnectPolicy, SessionCommand, SessionError,
+        SessionHandle, SessionRunner, SessionView, SoundMode,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
         TransportProvider,
     };
-    use openscl4_transport_mock::{
-        VirtualA3062, VirtualA3949, VirtualD1301, VirtualSoundcoreDevice,
-    };
+    use openscl4_transport_mock::{VirtualA3062, VirtualA3949, VirtualD1301};
     use tokio::time::Instant;
 
     #[tokio::test(start_paused = true)]
@@ -406,6 +404,7 @@ mod tests {
     fn target() -> ConnectTarget {
         ConnectTarget {
             mac: RedactedMac::from_octets([0; 6]),
+            service: None,
         }
     }
 
@@ -431,12 +430,5 @@ mod tests {
         .expect("read-back deadline")
         .expect("confirmed curve");
         Arc::clone(&confirmed)
-    }
-
-    fn applied(outcome: CommandOutcome) -> DeviceState {
-        match outcome {
-            CommandOutcome::Applied(state) => state,
-            other => panic!("expected an applied state write, got {other:?}"),
-        }
     }
 }

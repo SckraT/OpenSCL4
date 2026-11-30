@@ -462,6 +462,7 @@ mod tests {
     fn target() -> ConnectTarget {
         ConnectTarget {
             mac: RedactedMac::from_octets([0; 6]),
+            service: None,
         }
     }
 
@@ -645,13 +646,6 @@ mod tests {
     impl LinkRx for StaticRx {
         async fn recv(&mut self) -> Result<Bytes, TransportError> {
             self.0.recv().await.ok_or(TransportError::Closed)
-        }
-    }
-
-    fn applied(outcome: CommandOutcome) -> DeviceState {
-        match outcome {
-            CommandOutcome::Applied(state) => state,
-            other => panic!("expected an applied state write, got {other:?}"),
         }
     }
 }

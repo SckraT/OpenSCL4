@@ -533,8 +533,8 @@ mod tests {
             without_second.identities(),
             "the opaque identities tell the two remaining lists apart"
         );
-        assert!(without_first.peer_command_body(0).is_ok());
-        assert!(without_second.peer_command_body(0).is_ok());
+        without_first.peer_command_body(0).expect("first peer");
+        without_second.peer_command_body(0).expect("second peer");
         assert!(!without_first.has_same_identities(&without_second.identities()));
     }
 

@@ -96,6 +96,7 @@ mod tests {
         SessionRunner::start(
             Replay(exchanges),
             ConnectTarget {
+                service: None,
                 mac: RedactedMac::from_octets([0; 6]),
             },
         )

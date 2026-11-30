@@ -51,7 +51,10 @@ use openscl4_models::{
     BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND,
     CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, COLORFUL_LIGHTS_AUTO_OFF_COMMAND,
     COLORFUL_LIGHTS_BRIGHTNESS_COMMAND, COLORFUL_LIGHTS_COLOR_COMMAND,
-    COLORFUL_LIGHTS_ENABLED_COMMAND, COLORFUL_LIGHTS_MODE_COMMAND, DISABLED_ACTION,
+    COLORFUL_LIGHTS_ENABLED_COMMAND, COLORFUL_LIGHTS_MODE_COMMAND, D1202_AUTO_POWER_OFF,
+    D1202_DUAL_CONNECTIONS, D1202_EQUALIZER_BANDS, D1202_EQUALIZER_COMMAND, D1202_EQUALIZER_PRESET,
+    D1202_EQUALIZER_RIGHT_BANDS, D1202_LDAC, D1202_LIMIT_HIGH_VOLUME, D1202_LOW_BATTERY_PROMPT,
+    D1202_SOUND_MODE_FIELDS, D1202_SPATIAL_AUDIO, D1202_TOUCH_TONE, DISABLED_ACTION,
     DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND,
     EQUALIZER_COMMAND, EQUALIZER_PRESET, EQUALIZER_WITH_DRC_COMMAND, FamilyButton,
     GAMING_MODE_COMMAND, IDENTITY_COMMAND, IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND,
@@ -68,6 +71,9 @@ use crate::{MockDisconnect, WithoutSoundModeAck, open_link};
 
 const A3954_IDENTITY_REPLY: &[u8] =
     b"\x09\xff\0\0\x01\x01\x05\x24\x0004.2904.29A3954DEMO0000000\xb8";
+/// The measured P31i and R60i NC state bodies of the D1202 family.
+const D1202_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/d1202-pilot-state.bin");
+const D1202C_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/d1202c-pilot-state.bin");
 /// The measured A3953 state body with the synthetic model-prefixed serial.
 const A3953_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3953-pilot-state.bin");
 /// The measured A3957 state body with the synthetic model-prefixed serial.
@@ -369,6 +375,44 @@ pub struct VirtualA3955;
 
 /// A virtual P20i with a gaming-mode flag backed by measured responses.
 pub struct VirtualA3949;
+
+/// A virtual P31i that answers state reads from the measured family capture.
+pub struct VirtualD1202;
+
+/// A virtual R60i NC that answers state reads from the measured family capture.
+pub struct VirtualD1202C;
+
+fn d1202_link(model: ModelDriver) -> Box<dyn TransportLink> {
+    open_link(Some(Responder::with_state(
+        model,
+        ResponderOptions {
+            acknowledge_writes: true,
+            apply_equalizer: true,
+        },
+        initial_state(model),
+    )))
+    .0
+}
+
+#[async_trait]
+impl TransportProvider for VirtualD1202 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(d1202_link(ModelDriver::D1202))
+    }
+}
+
+#[async_trait]
+impl TransportProvider for VirtualD1202C {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(d1202_link(ModelDriver::D1202C))
+    }
+}
 
 /// A virtual Sleep A30 that answers state reads from a captured sleep state.
 pub struct VirtualD1301;
@@ -1149,11 +1193,18 @@ impl DeviceResponder {
         state: Arc<Mutex<Vec<u8>>>,
     ) -> Self {
         let d1301_aux = (model == ModelDriver::D1301).then(D1301Aux::published);
+        // The D1202 family starts with its own synthetic remembered peers; the
+        // other models reuse the A3954 pages unless their arm builds its own.
+        let peers = if matches!(model, ModelDriver::D1202 | ModelDriver::D1202C) {
+            d1202_peers()
+        } else {
+            initial_peers()
+        };
         Self {
             model,
             decoder: FrameDecoder::new(model.framing()),
             state,
-            peers: initial_peers(),
+            peers,
             ldac: initial_ldac(model),
             options,
             voice_prompt: true,
@@ -1224,7 +1275,10 @@ impl DeviceResponder {
                     replies.extend_from_slice(&reply);
                 }
             } else if frame.command == DUAL_CONNECTIONS_READ_COMMAND && frame.body.is_empty() {
-                if self.model == ModelDriver::A3954 {
+                if matches!(
+                    self.model,
+                    ModelDriver::A3954 | ModelDriver::D1202 | ModelDriver::D1202C
+                ) {
                     // The confirmed state enables multipoint, so serve the fixed
                     // masked pages. The first request of a connection always
                     // starts from the remembered list.
@@ -1274,8 +1328,10 @@ impl DeviceResponder {
                 {
                     replies.extend_from_slice(&ack);
                 }
-            } else if self.model == ModelDriver::A3954
-                && frame.command == DUAL_CONNECTIONS_FORGET_COMMAND
+            } else if matches!(
+                self.model,
+                ModelDriver::A3954 | ModelDriver::D1202 | ModelDriver::D1202C
+            ) && frame.command == DUAL_CONNECTIONS_FORGET_COMMAND
                 && frame.body.len() == 6
             {
                 // A forget removes the addressed record; the response is only
@@ -1478,6 +1534,8 @@ impl DeviceResponder {
                     | ModelDriver::A3968
                     | ModelDriver::A3947
                     | ModelDriver::A3955
+                    | ModelDriver::D1202
+                    | ModelDriver::D1202C
             ) && frame.command == AUTO_POWER_OFF_COMMAND
                 && self.auto_power_off_applied(&frame.body)
                 && self.options.acknowledge_writes
@@ -1681,6 +1739,39 @@ impl DeviceResponder {
             {
                 // The A3062 registers these flags without a response; the state
                 // read is the confirmation.
+            } else if matches!(self.model, ModelDriver::D1202 | ModelDriver::D1202C)
+                && frame.command == DUAL_CONNECTIONS_COMMAND
+                && self.apply_dual_connections(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, DUAL_CONNECTIONS_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if matches!(self.model, ModelDriver::D1202 | ModelDriver::D1202C)
+                && (frame.command == LDAC_COMMAND && self.apply_ldac(&frame.body)
+                    || frame.command == TOUCH_TONE_COMMAND && self.apply_touch_tone(&frame.body)
+                    || frame.command == A3062_LOW_BATTERY_PROMPT_COMMAND
+                        && self.d1202_flag_applied(D1202_LOW_BATTERY_PROMPT, &frame.body)
+                    || frame.command == LIMIT_HIGH_VOLUME_COMMAND
+                        && self.apply_limit_high_volume(&frame.body)
+                    || frame.command == LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND
+                        && self.apply_limit_high_volume_refresh_rate(&frame.body))
+            {
+                // The legacy flag writes are fire-and-forget; the dedicated
+                // LDAC read or a fresh state read confirms them.
+            } else if matches!(self.model, ModelDriver::D1202 | ModelDriver::D1202C)
+                && frame.command == SPATIAL_AUDIO_COMMAND
+                && self.d1202_spatial_audio_applied(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, SPATIAL_AUDIO_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if matches!(self.model, ModelDriver::D1202 | ModelDriver::D1202C)
+                && frame.command == D1202_EQUALIZER_COMMAND
+                && self.options.acknowledge_writes
+                && self.equalizer_applied(&frame.body)
+                && let Ok(ack) = encode_frame(Direction::Inbound, D1202_EQUALIZER_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
             } else if matches!(self.model, ModelDriver::A3035 | ModelDriver::A3040)
                 && (frame.command == BATTERY_PROMPT_COMMAND
                     || (self.model == ModelDriver::A3035
@@ -1702,6 +1793,31 @@ impl DeviceResponder {
             }
         }
         (!replies.is_empty()).then(|| replies.freeze())
+    }
+
+    /// Applies one one-byte on/off flag of the D1202 family.
+    fn d1202_flag_applied(&self, offset: usize, body: &[u8]) -> bool {
+        let [enabled @ 0..=1] = body else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(value) = state.get_mut(offset) else {
+            return false;
+        };
+        *value = *enabled;
+        true
+    }
+
+    /// Applies the family's `10 81` spatial-audio enable body.
+    fn d1202_spatial_audio_applied(&self, body: &[u8]) -> bool {
+        let [enabled @ 0..=1, 0, mode @ 0..=3] = body else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let start = D1202_SPATIAL_AUDIO.start;
+        state[start] = *enabled;
+        state[start + 1] = *mode;
+        true
     }
 
     /// Applies a measured A3954 write to the virtual state.
@@ -2093,6 +2209,16 @@ impl DeviceResponder {
                 state[A3031_SOUND_MODE_FIELDS].copy_from_slice(body);
                 true
             }
+            ModelDriver::D1202 | ModelDriver::D1202C => {
+                let [_mode @ 0..=2, ..] = body else {
+                    return false;
+                };
+                if body.len() != D1202_SOUND_MODE_FIELDS.len() {
+                    return false;
+                }
+                state[D1202_SOUND_MODE_FIELDS].copy_from_slice(body);
+                true
+            }
             ModelDriver::A3947 | ModelDriver::A3955 => {
                 // The extended write re-encodes the whole seven-byte block.
                 let [_mode @ 0..=2, ..] = body else {
@@ -2269,6 +2395,20 @@ impl DeviceResponder {
                 };
                 state[A3028_EQUALIZER_PRESET].copy_from_slice(preset);
                 state[A3028_EQUALIZER_BANDS].copy_from_slice(bands);
+                true
+            }
+            ModelDriver::D1202 | ModelDriver::D1202C => {
+                // The write is the preset, the hear-id genre, then both channels.
+                let (Some(preset), Some(left), Some(right)) =
+                    (body.get(0..2), body.get(4..14), body.get(14..24))
+                else {
+                    return false;
+                };
+                state[D1202_EQUALIZER_PRESET].copy_from_slice(preset);
+                state[D1202_EQUALIZER_BANDS].copy_from_slice(left);
+                state[D1202_EQUALIZER_RIGHT_BANDS].copy_from_slice(right);
+                // The legacy path disables spatial audio with the equalizer write.
+                state[D1202_SPATIAL_AUDIO.start] = 0;
                 true
             }
             ModelDriver::A3031 => {
@@ -2463,6 +2603,7 @@ impl DeviceResponder {
             return false;
         };
         let range = match self.model {
+            ModelDriver::D1202 | ModelDriver::D1202C => D1202_AUTO_POWER_OFF,
             ModelDriver::A3028 | ModelDriver::A3029 => A3028_AUTO_POWER_OFF,
             ModelDriver::A3062 => A3062_AUTO_POWER_OFF,
             ModelDriver::A3035 => A3035_AUTO_POWER_OFF,
@@ -2727,6 +2868,7 @@ impl DeviceResponder {
             return false;
         };
         let offset = match self.model {
+            ModelDriver::D1202 | ModelDriver::D1202C => D1202_TOUCH_TONE,
             ModelDriver::A3031 => A3031_TOUCH_TONE,
             ModelDriver::A3949 => A3949_TOUCH_TONE,
             _ => return false,
@@ -2882,6 +3024,7 @@ const fn sound_mode_cycle_offset(model: ModelDriver) -> Option<usize> {
 
 const fn limit_high_volume_offset(model: ModelDriver) -> Option<usize> {
     match model {
+        ModelDriver::D1202 | ModelDriver::D1202C => Some(D1202_LIMIT_HIGH_VOLUME.start),
         ModelDriver::A3035 => Some(A3035_LIMIT_HIGH_VOLUME.start),
         ModelDriver::A3040 => Some(A3040_LIMIT_HIGH_VOLUME.start),
         ModelDriver::A3062 => Some(A3062_LIMIT_HIGH_VOLUME.start),
@@ -2891,6 +3034,7 @@ const fn limit_high_volume_offset(model: ModelDriver) -> Option<usize> {
 
 const fn dual_connections_offset(model: ModelDriver) -> Option<usize> {
     match model {
+        ModelDriver::D1202 | ModelDriver::D1202C => Some(D1202_DUAL_CONNECTIONS),
         ModelDriver::A3035 => Some(A3035_DUAL_CONNECTIONS),
         ModelDriver::A3040 => Some(A3040_DUAL_CONNECTIONS),
         ModelDriver::A3005 => Some(A3005_DUAL_CONNECTIONS),
@@ -2901,6 +3045,7 @@ const fn dual_connections_offset(model: ModelDriver) -> Option<usize> {
 
 const fn ldac_offset(model: ModelDriver) -> Option<usize> {
     match model {
+        ModelDriver::D1202 | ModelDriver::D1202C => Some(D1202_LDAC),
         ModelDriver::A3035 => Some(A3035_LDAC),
         ModelDriver::A3040 => Some(A3040_LDAC),
         ModelDriver::A3062 => Some(A3062_LDAC),
@@ -2991,7 +3136,11 @@ fn identity_reply(model: ModelDriver) -> Option<&'static [u8]> {
     match model {
         // The Liberty 4 NC and P40i have no recorded identity response: their
         // state length and serial select the driver.
-        ModelDriver::A3947 | ModelDriver::A3955 | ModelDriver::D1301 => None,
+        ModelDriver::A3947
+        | ModelDriver::A3955
+        | ModelDriver::D1202
+        | ModelDriver::D1202C
+        | ModelDriver::D1301 => None,
         ModelDriver::A3909 => Some(A3909_IDENTITY_REPLY),
         ModelDriver::A3926 => Some(A3926_IDENTITY_REPLY),
         ModelDriver::A3930 => Some(A3930_IDENTITY_REPLY),
@@ -3083,6 +3232,36 @@ fn a3954_button_actions(button: FamilyButton) -> &'static [u8] {
 }
 
 /// The peer records of the fixed A3954 pages, in device order.
+/// The synthetic remembered peers the virtual D1202 family starts with.
+///
+/// The addresses and names are synthetic; the virtual device only proves the
+/// conditional page read, the masking and the per-position actions.
+fn d1202_peers() -> Vec<Vec<u8>> {
+    let peers: [(u8, [u8; 6], &str); 2] = [
+        (
+            1,
+            [0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
+            "Synthetic Peer One",
+        ),
+        (
+            0,
+            [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
+            "Synthetic Peer Two",
+        ),
+    ];
+    peers
+        .into_iter()
+        .map(|(connected, address, name)| {
+            let mut record = Vec::with_capacity(8 + name.len());
+            record.push((8 + name.len()) as u8);
+            record.push(connected);
+            record.extend_from_slice(&address);
+            record.extend_from_slice(name.as_bytes());
+            record
+        })
+        .collect()
+}
+
 fn initial_peers() -> Vec<Vec<u8>> {
     let mut peers = Vec::new();
     for frame in A3954_PEER_PAGES {
@@ -3114,6 +3293,8 @@ fn initial_state(model: ModelDriver) -> Arc<Mutex<Vec<u8>>> {
         ModelDriver::A3040 => fixture_body(model, A3040_STATE_REPLY),
         ModelDriver::A3062 => fixture_body(model, A3062_MODE_REPLIES[2]),
         ModelDriver::D1301 => fixture_body(model, D1301_STATE_REPLY),
+        ModelDriver::D1202 => fixture_body(model, D1202_STATE_REPLY),
+        ModelDriver::D1202C => fixture_body(model, D1202C_STATE_REPLY),
         ModelDriver::A3116 => fixture_body(model, A3116_STATE_REPLY),
         ModelDriver::A3330 => fixture_body(model, A3330_STATE_REPLY),
         ModelDriver::A3388 => fixture_body(model, A3388_STATE_REPLY),

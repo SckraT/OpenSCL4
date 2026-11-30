@@ -19,7 +19,7 @@ mod tests {
     use std::time::Duration;
 
     use bytes::Bytes;
-    use openscl4_models::{ModelError, SoundMode};
+    use openscl4_models::SoundMode;
     use openscl4_session::{
         CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, DispatchError,
         EqualizerSetting, ModelDriver, PendingCommand, SessionCommand, SessionHandle,

@@ -2050,3 +2050,114 @@ and the list with `14 01` as separate typed operations, writes the timer with th
 timer body of `15 85` and rewrites alarms with `14 81`/`14 82`; every write is
 confirmed by a fresh targeted read and returns the confirmed timer or list. See
 [`d1301_sleep.rs`](../crates/session/tests/d1301_sleep.rs).
+
+## D1202 and D1202C pilot states
+
+[d1202-pilot-state.bin](d1202-pilot-state.bin) is a 152-byte inbound `01 01`
+frame built from the P31i state capture reported in upstream OpenSCQ30
+[issue #237](https://github.com/Oppzippy/OpenSCQ30/issues/237). The source
+body SHA-256 is
+`305f6b6a4b927e1397013422ec6c838056310b21c346d7fa48eb7118a5a104b5`.
+The capture carried a real 16-byte device serial at body offsets 16–31. The
+fixture replaces the full serial with the synthetic `1202TEST00000000` value and
+recalculates the frame checksum; the masked body SHA-256 is
+`d26352f448a6a0d769c7fb977cbc779520386bb861c38d2e0fe278e08643ddea` and the
+resulting frame SHA-256 is
+`8fb597056759f1f5a4ff3485f2067a86d3d87e82c7fe39bc7748802347004cbc`.
+
+[d1202c-pilot-state.bin](d1202c-pilot-state.bin) is a 152-byte inbound `01 01`
+frame built from the R60i NC state capture reported in upstream OpenSCQ30
+[issue #311](https://github.com/Oppzippy/OpenSCQ30/issues/311). The source
+body SHA-256 is
+`e4c48b275f980c5705b5ad022bb1cbc9d8bf7f6100cd6d09d06aaac3a1b6119d`.
+It masks the same serial offset with the same synthetic value and recalculates
+the checksum; the masked body SHA-256 is
+`18cc8d949704226527849494a0fd1875aeb977c87bb352e1e17a410223822396` and the
+resulting frame SHA-256 is
+`6e8a44b07276c14edcb91d3eee92adabd68829f59f4796c132b0d39c079241b6`.
+
+The measured body parses with the legacy D1202 parser as 139 bytes of fields and
+thirteen trailing bytes. Both public codes report the four-digit model number
+`1202` in the state serial, so the state response names the family but not the
+code. The public code is selected from connection metadata: the inherited device
+faker research configurations record the Soundcore RFCOMM service UUID
+`0cf12d31-fac3-4553-bd80-d6832e7d1202` for P31i and
+`0cf12d31-fac3-4553-bd80-d6832e71202c` for R60i NC. The R60i NC value is
+confirmed by the Windows discovery log of a physical device in upstream
+OpenSCQ30 [issue #350](https://github.com/Oppzippy/OpenSCQ30/issues/350)
+(`found uuids: [... 0cf12d31-fac3-4553-bd80-d6832e71202c ...]`). The fixtures
+therefore share the synthetic serial and differ only in the
+recorded service metadata. The synthetic serial deliberately keeps the family
+prefix so tests cover the overlapping identification strings. No real serial,
+MAC address or pairing data is committed.
+
+The measured bodies report only the first equalizer channel (the second 10-byte
+block starts with the `FF` absent marker) and report `0xFF` for the absent
+hear-id fields. The session write tests compare their outgoing `03 87` body
+against a 114-byte golden body taken from the legacy `set_preset_eq` and
+`disable_spatial_audio` unit tests in
+[`lib/src/devices/soundcore/d1202.rs`](../../lib/src/devices/soundcore/d1202.rs).
+Those legacy state vectors are checked in with a fabricated serial and are
+masked again with `1202TEST00000000` for the new tests; no device identifier is
+added by this change. The model tests also compare the body built from each
+measured capture against a literal produced by the legacy
+`set_equalizer_configuration` builder on the same body. The legacy builder
+re-encodes the parsed hear-id fields instead of copying the state bytes, so the
+absent channel with the zero tail re-encodes as a ten-byte `FF` block and the
+capture's unknown `FF` type re-encodes as `Initial`; a body that echoes the
+measured bytes differs at exactly those positions. The "after" states for
+read-back are assembled by editing the documented offsets of the same fixed
+bodies, never by the codec under test.
+
+The legacy disable path keeps the reported hear-id state, so the replay for
+spatial-audio disabling enables the hear-id flag at body offset 61 (the byte
+before the reported hear-id curve) and edits the curve at offsets 62–81. The
+expected `03 87` body then keeps the enabled flag, the reported hear-id fields
+and the hear-id curve as the active curve, which distinguishes it from the
+ordinary curve write that disables hear-id. The kept hear-id fields are
+re-encoded the same way as the ordinary curve write.
+
+## D1202 and D1202C dual-connections peers
+
+[d1202-peers-page-1.bin](d1202-peers-page-1.bin),
+[d1202-peers-page-2.bin](d1202-peers-page-2.bin) and
+[d1202-peers-after-forget.bin](d1202-peers-after-forget.bin) are inbound `0B 01`
+frames in the common legacy `DualConnectionsDevicePacket` container: the total
+page count, the one-based page index and peer records of a length byte, the
+connection flag, six address bytes and a zero-padded 32-byte name. No physical
+D1202 peer-list capture exists, so the pages are built from the legacy container
+with synthetic identifiers: `02:11:22:33:44:55` / "Synthetic Peer One"
+(connected) and `02:11:22:33:44:66` / "Synthetic Peer Two" (disconnected). Page
+one carries the connected peer and page two the disconnected one; the
+after-forget frame is the single remaining page after forgetting position one.
+The frame SHA-256 values are
+`cf6d6453bf41afa28a1795c501571f9ee8dcbafb75e2f66e131554cf8b9c22e7`,
+`d3753bab3dca42b5763f4f4a730fe0fefdb42dfb29be1e2a6bb7f8fe2e3e2014` and
+`cf8fdff699e4c6c0ee8747f072cc85a658a5b2f8f311390bacb80bea20d684aa`.
+The session tests use the fixed frames to prove the conditional read, page
+reassembly in any order, the shared deadline, the masking and the forget
+re-read; they are not a captured P31i or R60i NC response. Only the connection
+flag is published; the address stays inside the session for the `0B 83` body and
+is never formatted, and the name is dropped while parsing.
+
+## D1202 and D1202C flag writes
+
+LDAC is written with the common `01 FF` flag command and confirmed with the
+dedicated `01 7F` read from the common flag module. The dedicated reply is the
+documented one-byte flag: only `0` and `1` decode, and an unrecognized byte
+reports no flag. No captured `01 7F` reply exists for the family, so the tests
+use the documented format and a fixed `FE` reply that must not confirm either
+direction. The `01 01` snapshot is the source of truth for the published state:
+a snapshot that contradicts the confirmed flag is re-read until the legacy
+fifteen-second window and then reported as `Unconfirmed` instead of `Applied`
+with an opposite snapshot.
+
+Touch tone (`01 83`), the low battery prompt (`10 82`) and the high-volume
+limiter (`20 82` for the enable flag and decibel limit, `20 81` for the reading
+refresh rate) are legacy fire-and-forget writes with no captured
+acknowledgement. The session sends them and confirms the result from a fresh
+`01 01` read; the limiter's two frames are separate session commands. The state
+bytes of
+these settings decode only from their documented values (`0`/`1`, and the
+refresh rate from `0`/`1`/`2`), so an unknown byte leaves the setting unknown
+and a write from it is rejected before any frame is built.

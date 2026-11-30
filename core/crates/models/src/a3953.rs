@@ -132,11 +132,11 @@ fn spatial_audio(body: &[u8]) -> Option<SpatialAudioState> {
             _ => return None,
         },
         mode: spatial_audio_mode(bytes[2])?,
-        music_mode: match bytes[1] {
+        music_mode: Some(match bytes[1] {
             1 => SpatialAudioMusicMode::Fixed,
             2 => SpatialAudioMusicMode::HeadTracking,
             _ => return None,
-        },
+        }),
     })
 }
 
@@ -249,7 +249,7 @@ pub fn spatial_audio_command(
         SPATIAL_AUDIO_COMMAND,
         vec![
             u8::from(controls.enabled),
-            controls.music_mode.wire(),
+            controls.music_mode.map_or(0, SpatialAudioMusicMode::wire),
             spatial_audio_mode_wire(controls.mode)?,
         ],
         controls,
@@ -364,7 +364,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
         assert_eq!(state.press_sensitivity, Some(0));
@@ -396,7 +396,7 @@ mod tests {
             decode_state(&body)
                 .unwrap()
                 .spatial_audio
-                .map(|v| v.music_mode),
+                .and_then(|v| v.music_mode),
             Some(SpatialAudioMusicMode::HeadTracking)
         );
         let mut body = state_body(STATE).to_vec();
@@ -436,7 +436,7 @@ mod tests {
         let current = SpatialAudioState {
             enabled: true,
             mode: SpatialAudioMode::Music,
-            music_mode: SpatialAudioMusicMode::HeadTracking,
+            music_mode: Some(SpatialAudioMusicMode::HeadTracking),
         };
         let write = spatial_audio_command(SpatialAudioState {
             mode: SpatialAudioMode::Movie,
@@ -448,7 +448,7 @@ mod tests {
         let pilot = SpatialAudioState {
             enabled: false,
             mode: SpatialAudioMode::Movie,
-            music_mode: SpatialAudioMusicMode::Fixed,
+            music_mode: Some(SpatialAudioMusicMode::Fixed),
         };
         let write = spatial_audio_command(SpatialAudioState {
             mode: SpatialAudioMode::Music,
@@ -463,14 +463,14 @@ mod tests {
         let current = SpatialAudioState {
             enabled: false,
             mode: SpatialAudioMode::Movie,
-            music_mode: SpatialAudioMusicMode::Fixed,
+            music_mode: Some(SpatialAudioMusicMode::Fixed),
         };
         // The disabled capture is fixed/music; the content mode stays as the
         // state reported it and only the shared enabled/stage fields change.
         assert_eq!(
             spatial_audio_command(SpatialAudioState {
                 enabled: true,
-                music_mode: SpatialAudioMusicMode::HeadTracking,
+                music_mode: Some(SpatialAudioMusicMode::HeadTracking),
                 ..current
             })
             .expect("enable write")
@@ -480,7 +480,7 @@ mod tests {
         assert_eq!(
             spatial_audio_command(SpatialAudioState {
                 enabled: false,
-                music_mode: SpatialAudioMusicMode::HeadTracking,
+                music_mode: Some(SpatialAudioMusicMode::HeadTracking),
                 ..current
             })
             .expect("disable write")

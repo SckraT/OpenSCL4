@@ -13,9 +13,7 @@ mod tests {
     use bytes::Bytes;
     use openscl4_models::{IDENTITY_COMMAND, STATE_COMMAND};
     use openscl4_protocol::{Direction, encode_frame};
-    use openscl4_session::{
-        CommandOutcome, ConnectionState, DeviceState, SessionCommand, SessionRunner,
-    };
+    use openscl4_session::{CommandOutcome, ConnectionState, SessionCommand, SessionRunner};
     use openscl4_transport::{ConnectTarget, RedactedMac};
     use tokio::time::Instant;
 
@@ -55,6 +53,7 @@ mod tests {
             Replay(exchanges),
             ConnectTarget {
                 mac: RedactedMac::from_octets([0; 6]),
+                service: None,
             },
         );
         let initial = handle.confirmed_view().await.expect("captured baseline");
@@ -79,12 +78,5 @@ mod tests {
         }
         assert_eq!(handle.subscribe().borrow().connection, initial.connection);
         handle.close().await.expect("release the link");
-    }
-
-    fn applied(outcome: CommandOutcome) -> DeviceState {
-        match outcome {
-            CommandOutcome::Applied(state) => state,
-            other => panic!("expected an applied state write, got {other:?}"),
-        }
     }
 }

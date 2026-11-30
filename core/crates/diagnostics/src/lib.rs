@@ -261,6 +261,9 @@ fn state_identifiers(model: ModelDriver, body: &[u8]) -> Option<&'static [(usize
         }
         ModelDriver::A3959 if body.len() == A3959_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
         ModelDriver::A3955 if body.len() == 155 => &[(16, 32)],
+        // Both public codes share one measured 152-byte layout; the mask is
+        // selected by the confirmed model, not by the body.
+        ModelDriver::D1202 | ModelDriver::D1202C if body.len() == 152 => &[(16, 32)],
         _ => return None,
     };
     // The decoder admits only states whose serial names this model, so an

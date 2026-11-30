@@ -2,12 +2,12 @@
 
 use crate::{
     ModelDriver, ModelError, RedactedSerial, a3004, a3005, a3027, a3028, a3033, a3035, a3040,
-    a3116, a3933, a3944, a3945, a3947, a3948, a3949, a3953, a3955, a3957, a3959, d1301, dual,
-    dual_with_peers,
+    a3116, a3933, a3944, a3945, a3947, a3948, a3949, a3953, a3955, a3957, a3959, d1202, d1301,
+    dual, dual_with_peers,
 };
 
 /// Models implemented by the new session.
-pub const DRIVERS: [ModelDriver; 38] = [
+pub const DRIVERS: [ModelDriver; 40] = [
     ModelDriver::A3004,
     ModelDriver::A3005,
     ModelDriver::A3027,
@@ -46,6 +46,8 @@ pub const DRIVERS: [ModelDriver; 38] = [
     ModelDriver::A3959,
     ModelDriver::A3968,
     ModelDriver::D1101,
+    ModelDriver::D1202,
+    ModelDriver::D1202C,
 ];
 
 /// Models whose state keeps the serial at body offset 16, in registry order.
@@ -53,15 +55,41 @@ const DUAL_BATTERY_DRIVERS: [ModelDriver; 3] =
     [ModelDriver::A3936, ModelDriver::A3952, ModelDriver::A3968];
 
 /// Finds a registered driver by its stable model code.
+///
+/// The two public codes of the D1202 family are compared as whole strings, so
+/// `D1202` never resolves to `D1202C` or the reverse.
 pub fn by_code(code: &str) -> Option<ModelDriver> {
     DRIVERS.into_iter().find(|driver| driver.code() == code)
 }
 
+/// Returns the recorded connection metadata that selects a public code.
+pub fn service_id(model: ModelDriver) -> Option<[u8; 16]> {
+    model.service_id()
+}
+
+/// Selects a public code from recorded connection metadata.
+pub fn identify_service(service: &[u8; 16]) -> Option<ModelDriver> {
+    d1202::identify_service(service)
+}
+
 pub(crate) fn identify_identity(body: &[u8]) -> Result<ModelDriver, ModelError> {
+    identify_identity_hinted(body, None)
+}
+
+/// Selects a driver from a validated identity response and connection metadata.
+///
+/// The serial of the D1202 family names the family but not the public code, so
+/// the recorded RFCOMM service UUID is required to choose between `D1202` and
+/// `D1202C`. Without a discriminating feature the result stays ambiguous and
+/// the caller must keep the connection read-only.
+pub fn identify_identity_hinted(
+    body: &[u8],
+    hint: Option<ModelDriver>,
+) -> Result<ModelDriver, ModelError> {
     if !matches!(body.len(), 26 | 31) {
         return Err(ModelError::InvalidIdentity);
     }
-    let model = from_serial(&RedactedSerial::parse(&body[10..26])?)?;
+    let model = from_serial(&RedactedSerial::parse(&body[10..26])?, hint)?;
     if body.len() == 31 && model != ModelDriver::A3954 {
         return Err(ModelError::InvalidIdentity);
     }
@@ -81,9 +109,29 @@ pub(crate) fn identify_identity(body: &[u8]) -> Result<ModelDriver, ModelError> 
 /// bodies are rejected here, and the session keeps the model from the `01 05`
 /// identity response.
 pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
+    identify_state_hinted(body, None)
+}
+
+/// Identifies a model from a measured state body and connection metadata.
+///
+/// The D1202 family reports one state serial for both public codes, so the
+/// recorded connection metadata selects the code. Without it the family is
+/// reported as [`ModelError::AmbiguousModel`] and the session stays read-only.
+pub fn identify_state_hinted(
+    body: &[u8],
+    hint: Option<ModelDriver>,
+) -> Result<ModelDriver, ModelError> {
+    // Both public codes of the D1202 family report one 152-byte layout and one
+    // state serial, so the recorded connection metadata selects the code.
+    if d1202::has_confirmed_layout(body)
+        && d1202::state_serial(body).is_ok_and(|serial| d1202::serial_is_family(&serial))
+    {
+        return family_code(hint);
+    }
     if a3027::has_confirmed_layout(body) {
         if let Ok(serial) = a3027::state_serial(body)
-            && let Ok(model @ (ModelDriver::A3027 | ModelDriver::A3030)) = from_serial(&serial)
+            && let Ok(model @ (ModelDriver::A3027 | ModelDriver::A3030)) =
+                from_serial(&serial, hint)
         {
             return Ok(model);
         }
@@ -93,7 +141,7 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
         // instead of being reported as a malformed identity.
         if body.len() == a3004::STATE_LENGTH
             && let Ok(serial) = a3004::state_serial(body)
-            && from_serial(&serial) == Ok(ModelDriver::A3004)
+            && from_serial(&serial, hint) == Ok(ModelDriver::A3004)
         {
             return Ok(ModelDriver::A3004);
         }
@@ -106,7 +154,7 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
         };
     }
     if a3028::has_confirmed_layout(body) {
-        return match from_serial(&a3028::state_serial(body)?)? {
+        return match from_serial(&a3028::state_serial(body)?, hint)? {
             model @ (ModelDriver::A3028 | ModelDriver::A3029) => Ok(model),
             _ => Err(ModelError::UnknownModel),
         };
@@ -114,13 +162,13 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
     // The Liberty 4 NC and P40i do not have a recorded identity response, so
     // their measured state length and serial select the driver.
     if body.len() == a3947::STATE_LENGTH {
-        return match a3947::state_serial(body).and_then(|serial| from_serial(&serial)) {
+        return match a3947::state_serial(body).and_then(|serial| from_serial(&serial, hint)) {
             Ok(ModelDriver::A3947) => Ok(ModelDriver::A3947),
             Ok(_) | Err(_) => Err(ModelError::UnknownModel),
         };
     }
     if body.len() == a3955::STATE_LENGTH {
-        return match a3955::state_serial(body).and_then(|serial| from_serial(&serial)) {
+        return match a3955::state_serial(body).and_then(|serial| from_serial(&serial, hint)) {
             Ok(ModelDriver::A3955) => Ok(ModelDriver::A3955),
             Ok(_) | Err(_) => Err(ModelError::UnknownModel),
         };
@@ -128,13 +176,13 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
     // The Liberty states have distinct measured lengths, so they cannot be
     // confused with each other or with the other pilot layouts.
     if a3953::has_confirmed_layout(body) {
-        return match from_serial(&a3953::state_serial(body)?)? {
+        return match from_serial(&a3953::state_serial(body)?, hint)? {
             model @ ModelDriver::A3953 => Ok(model),
             _ => Err(ModelError::UnknownModel),
         };
     }
     if a3957::has_confirmed_layout(body) {
-        return match from_serial(&a3957::state_serial(body)?)? {
+        return match from_serial(&a3957::state_serial(body)?, hint)? {
             model @ ModelDriver::A3957 => Ok(model),
             _ => Err(ModelError::UnknownModel),
         };
@@ -143,7 +191,7 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
     // shared by the dual-state models. Its measured body lengths are unique, so
     // the layout selects the family before any other serial offset is tried.
     if a3933::has_confirmed_layout(body) {
-        return match from_serial(&a3933::state_serial(body)?)? {
+        return match from_serial(&a3933::state_serial(body)?, hint)? {
             model @ (ModelDriver::A3933 | ModelDriver::A3939) => Ok(model),
             _ => Err(ModelError::UnknownModel),
         };
@@ -159,19 +207,19 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
     // public code.
     match body.len() {
         a3004::STATE_LENGTH => {
-            return match from_serial(&a3004::state_serial(body)?)? {
+            return match from_serial(&a3004::state_serial(body)?, hint)? {
                 ModelDriver::A3004 => Ok(ModelDriver::A3004),
                 _ => Err(ModelError::UnknownModel),
             };
         }
         a3005::STATE_LENGTH => {
-            return match from_serial(&a3005::state_serial(body)?)? {
+            return match from_serial(&a3005::state_serial(body)?, hint)? {
                 ModelDriver::A3005 => Ok(ModelDriver::A3005),
                 _ => Err(ModelError::UnknownModel),
             };
         }
         a3033::STATE_LENGTH => {
-            return match from_serial(&a3033::state_serial(body)?)? {
+            return match from_serial(&a3033::state_serial(body)?, hint)? {
                 ModelDriver::A3033 => Ok(ModelDriver::A3033),
                 _ => Err(ModelError::UnknownModel),
             };
@@ -182,7 +230,7 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
     // offsets, so the prefix selects the driver and the layout has to match.
     if let Some(serial) = body.get(16..32)
         && let Ok(serial) = RedactedSerial::parse(serial)
-        && let Ok(model) = from_serial(&serial)
+        && let Ok(model) = from_serial(&serial, hint)
         && has_confirmed_layout(model, body)
     {
         return Ok(model);
@@ -211,7 +259,7 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
     }
     // A3035, A3040 and A3062 keep the serial at the same state offset.
     if let Ok(serial) = a3035::state_serial(body) {
-        return match from_serial(&serial) {
+        return match from_serial(&serial, hint) {
             Ok(model @ (ModelDriver::A3035 | ModelDriver::A3040 | ModelDriver::A3062)) => Ok(model),
             Ok(_) => Err(ModelError::UnknownModel),
             Err(error) => Err(error),
@@ -220,7 +268,7 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
     // The A3040 state is longer than the A3035 body; only its own length carries
     // the measured serial position.
     if let Ok(serial) = a3040::state_serial(body) {
-        return match from_serial(&serial) {
+        return match from_serial(&serial, hint) {
             Ok(ModelDriver::A3040) => Ok(ModelDriver::A3040),
             Ok(_) => Err(ModelError::UnknownModel),
             Err(error) => Err(error),
@@ -277,12 +325,100 @@ fn has_confirmed_layout(model: ModelDriver, body: &[u8]) -> bool {
         | ModelDriver::A3957
         | ModelDriver::A3968
         | ModelDriver::D1101 => false,
+        ModelDriver::D1202 | ModelDriver::D1202C => d1202::has_confirmed_layout(body),
     }
 }
 
-fn from_serial(serial: &RedactedSerial<'_>) -> Result<ModelDriver, ModelError> {
+fn from_serial(
+    serial: &RedactedSerial<'_>,
+    hint: Option<ModelDriver>,
+) -> Result<ModelDriver, ModelError> {
+    if d1202::serial_is_family(serial) {
+        return family_code(hint);
+    }
     DRIVERS
         .into_iter()
         .find(|driver| serial.identifies(*driver))
         .ok_or(ModelError::UnknownModel)
+}
+
+/// The public code of the D1202 family selected by the connection metadata.
+///
+/// Only the two recorded service UUIDs are confirmed discriminators. A missing
+/// or unrelated hint leaves the family ambiguous instead of defaulting to the
+/// canonical code.
+fn family_code(hint: Option<ModelDriver>) -> Result<ModelDriver, ModelError> {
+    match hint {
+        Some(ModelDriver::D1202) => Ok(ModelDriver::D1202),
+        Some(ModelDriver::D1202C) => Ok(ModelDriver::D1202C),
+        _ => Err(ModelError::AmbiguousModel),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlapping_public_codes_resolve_whole_strings() {
+        assert_eq!(by_code("D1202"), Some(ModelDriver::D1202));
+        assert_eq!(by_code("D1202C"), Some(ModelDriver::D1202C));
+        assert_eq!(by_code("D120"), None);
+    }
+
+    #[test]
+    fn overlapping_serials_need_a_discriminator() {
+        let serial = RedactedSerial::parse(b"1202TEST00000000").expect("family serial");
+        assert_eq!(
+            from_serial(&serial, None),
+            Err(ModelError::AmbiguousModel),
+            "the shared serial alone must not select a public code"
+        );
+        assert_eq!(
+            from_serial(&serial, Some(ModelDriver::D1202C)),
+            Ok(ModelDriver::D1202C)
+        );
+        // A hint for another model is not a family discriminator.
+        assert_eq!(
+            from_serial(&serial, Some(ModelDriver::A3949)),
+            Err(ModelError::AmbiguousModel)
+        );
+    }
+
+    #[test]
+    fn recorded_services_select_the_public_codes() {
+        assert_eq!(
+            identify_service(&d1202::D1202_SERVICE_ID),
+            Some(ModelDriver::D1202)
+        );
+        assert_eq!(
+            identify_service(&d1202::D1202C_SERVICE_ID),
+            Some(ModelDriver::D1202C)
+        );
+        assert_eq!(identify_service(&[0; 16]), None);
+        assert_eq!(
+            service_id(ModelDriver::D1202C),
+            Some(d1202::D1202C_SERVICE_ID)
+        );
+        assert_eq!(service_id(ModelDriver::A3954), None);
+    }
+
+    #[test]
+    fn a_family_state_without_metadata_stays_ambiguous() {
+        let body = include_bytes!("../../../data/d1202-pilot-state.bin");
+        let body = &body[9..body.len() - 1];
+        assert_eq!(
+            identify_state(body),
+            Err(ModelError::AmbiguousModel),
+            "the shared family layout alone must not select a public code"
+        );
+        assert_eq!(
+            identify_state_hinted(body, Some(ModelDriver::D1202)),
+            Ok(ModelDriver::D1202)
+        );
+        assert_eq!(
+            identify_state_hinted(body, Some(ModelDriver::D1202C)),
+            Ok(ModelDriver::D1202C)
+        );
+    }
 }

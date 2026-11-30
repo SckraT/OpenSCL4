@@ -249,11 +249,9 @@ mod tests {
         assert!(ModelDriver::A3936.capabilities().gaming_mode_write);
         assert!(!ModelDriver::A3952.capabilities().gaming_mode_write);
         assert!(!ModelDriver::A3968.capabilities().gaming_mode_write);
-        for model in [ModelDriver::A3028] {
-            let capabilities = model.capabilities();
-            assert!(!capabilities.button_configuration_write, "{model:?}");
-            assert!(!capabilities.ambient_sound_mode_cycle_write, "{model:?}");
-        }
+        let a3028 = ModelDriver::A3028.capabilities();
+        assert!(!a3028.button_configuration_write);
+        assert!(!a3028.ambient_sound_mode_cycle_write);
         // The A3949 registers the per-button, reset and touch-tone settings.
         let a3949 = ModelDriver::A3949.capabilities();
         assert!(a3949.button_configuration_write);

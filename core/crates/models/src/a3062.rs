@@ -548,8 +548,8 @@ mod tests {
         // and never become part of the published entries.
         assert_eq!(list.identities().len(), 2);
         assert_ne!(list.peer_identity(0), list.peer_identity(1));
-        assert!(list.peer_command_body(0).is_ok());
-        assert!(list.peer_command_body(1).is_ok());
+        list.peer_command_body(0).expect("first peer");
+        list.peer_command_body(1).expect("second peer");
         assert_eq!(
             list.peer_command_body(2).err(),
             Some(ModelError::InvalidDualConnectionsPeer)
@@ -562,13 +562,13 @@ mod tests {
             without_first.peers(),
             vec![DualConnectionsPeer { connected: false }]
         );
-        assert!(without_first.peer_command_body(0).is_ok());
+        without_first.peer_command_body(0).expect("first peer");
         let without_second = list.without(1).expect("second position");
         assert_eq!(
             without_second.peers(),
             vec![DualConnectionsPeer { connected: true }]
         );
-        assert!(without_second.peer_command_body(0).is_ok());
+        without_second.peer_command_body(0).expect("second peer");
         assert_ne!(
             without_first, without_second,
             "the remaining lists must keep the identity of the kept peer"

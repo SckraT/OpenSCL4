@@ -118,6 +118,9 @@ pub enum UnidentifiedReason {
     /// An explicit identity names no registered model, or the probed state
     /// selects none after an unavailable identity response.
     UnknownIdentity,
+    /// The state serial names a model family whose public code needs a
+    /// discriminating connection feature the connection did not provide.
+    AmbiguousModel,
     /// The registered model's state did not match its measured format.
     IncompatibleState,
 }
@@ -195,6 +198,10 @@ pub enum Input {
     CleanupFailed(SessionError),
 }
 
+// The event carries the complete command result, including the confirmed
+// snapshot every caller needs; a box would tax every construction site for a
+// few hundred bytes on the internal machine effect channel.
+#[allow(clippy::large_enum_variant)]
 pub enum Effect {
     Open {
         deadline: Duration,
@@ -526,6 +533,8 @@ struct SyncExtras {
 pub struct SessionMachine {
     view: SessionView,
     reconnect_policy: ReconnectPolicy,
+    /// Connection metadata that selects a public code with shared wire formats.
+    model_hint: Option<ModelDriver>,
     recovery: Option<Recovery>,
     reply_deadline: Option<Duration>,
     receive_cutoff: u64,
@@ -570,6 +579,7 @@ impl SessionMachine {
                 peer_identities: None,
             },
             reconnect_policy,
+            model_hint: None,
             recovery: None,
             reply_deadline: None,
             receive_cutoff: 0,
@@ -588,6 +598,16 @@ impl SessionMachine {
             peer_sync: None,
             peer_action: None,
         }
+    }
+
+    /// Records the connection metadata that selects an overlapping public code.
+    ///
+    /// The D1202 family reports one state serial for both public codes, so the
+    /// Soundcore RFCOMM service seen during discovery selects the code. A
+    /// missing or unrelated value leaves the family on its ambiguous result and
+    /// the session read-only instead of defaulting to the canonical code.
+    pub fn set_model_hint(&mut self, hint: Option<ModelDriver>) {
+        self.model_hint = hint;
     }
 
     pub fn view(&self) -> SessionView {
@@ -1334,8 +1354,18 @@ impl SessionMachine {
             ConnectionState::ProbingIdentity
                 if frame.command == IDENTITY_COMMAND && first_read > self.receive_cutoff =>
             {
-                match ModelDriver::identify(&frame.body) {
+                match registry::identify_identity_hinted(&frame.body, self.model_hint) {
                     Ok(model) => self.begin_sync(now, model, &frame.body),
+                    // The family reports one state serial for both public codes:
+                    // without recorded connection metadata the session stays
+                    // read-only instead of guessing the code.
+                    Err(ModelError::AmbiguousModel) => self.unidentified(
+                        now,
+                        UnidentifiedState {
+                            model: None,
+                            reason: UnidentifiedReason::AmbiguousModel,
+                        },
+                    ),
                     // A received identity naming no registered model is final:
                     // the state layout must not select a driver for it.
                     Err(ModelError::UnknownModel) => self.unidentified(
@@ -1360,8 +1390,16 @@ impl SessionMachine {
             ConnectionState::ProbingState(_)
                 if frame.command == STATE_COMMAND && first_read > self.receive_cutoff =>
             {
-                match registry::identify_state(&frame.body) {
+                match registry::identify_state_hinted(&frame.body, self.model_hint) {
                     Ok(model) => self.confirm_state(now, model, &frame.body),
+                    // The shared family layout alone is not a public code.
+                    Err(ModelError::AmbiguousModel) => self.unidentified(
+                        now,
+                        UnidentifiedState {
+                            model: None,
+                            reason: UnidentifiedReason::AmbiguousModel,
+                        },
+                    ),
                     // The requested safe read was answered but selects no pilot.
                     Err(_) => self.unidentified(
                         now,
@@ -2660,7 +2698,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::SpatialAudioTracking(requested) => {
             CommandError::SpatialAudioTrackingMismatch {
                 requested,
-                observed: state.spatial_audio.map(|controls| controls.music_mode),
+                observed: state.spatial_audio.and_then(|controls| controls.music_mode),
             }
         }
         WriteTarget::SoundLeakCompensation(requested) => {

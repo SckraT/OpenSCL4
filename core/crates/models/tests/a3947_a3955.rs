@@ -49,7 +49,7 @@ mod tests {
         );
         assert_eq!(registry::by_code("A3947"), Some(ModelDriver::A3947));
         assert_eq!(registry::by_code("A3955"), Some(ModelDriver::A3955));
-        assert_eq!(registry::DRIVERS.len(), 38);
+        assert_eq!(registry::DRIVERS.len(), 40);
     }
 
     #[test]
@@ -520,13 +520,12 @@ mod tests {
         ] {
             assert!(model.equalizer_is_writable(curve), "{model:?}");
         }
-        for model in [ModelDriver::A3949] {
-            assert!(!model.equalizer_is_writable(curve), "{model:?}");
-            assert_eq!(
-                model.equalizer_write_body(curve, &[0; 158]),
-                Err(ModelError::InvalidEqualizerWrite)
-            );
-        }
+        let a3949 = ModelDriver::A3949;
+        assert!(!a3949.equalizer_is_writable(curve), "{a3949:?}");
+        assert_eq!(
+            a3949.equalizer_write_body(curve, &[0; 158]),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
         let out_of_range = EqualizerSetting {
             preset_id: 0,
             volume_adjustments: [135, 0, 0, 0, 0, 0, 0, 0, 0, 0],

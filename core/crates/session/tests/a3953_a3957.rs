@@ -102,6 +102,7 @@ mod tests {
 
     fn target() -> ConnectTarget {
         ConnectTarget {
+            service: None,
             mac: RedactedMac::from_octets([0; 6]),
         }
     }
@@ -149,7 +150,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
         assert_eq!(state.press_sensitivity, Some(0));
@@ -279,7 +280,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: true,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
 
@@ -337,7 +338,7 @@ mod tests {
                 observed: Some(SpatialAudioState {
                     enabled: false,
                     mode: SpatialAudioMode::Music,
-                    music_mode: SpatialAudioMusicMode::Fixed,
+                    music_mode: Some(SpatialAudioMusicMode::Fixed),
                 }),
             })
         );
@@ -381,7 +382,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Movie,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
         handle.close().await.expect("release the link");
@@ -427,7 +428,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: true,
                 mode: SpatialAudioMode::Movie,
-                music_mode: SpatialAudioMusicMode::HeadTracking,
+                music_mode: Some(SpatialAudioMusicMode::HeadTracking),
             })
         );
         handle.close().await.expect("release the link");
@@ -464,7 +465,7 @@ mod tests {
                 observed: Some(SpatialAudioState {
                     enabled: false,
                     mode: SpatialAudioMode::Music,
-                    music_mode: SpatialAudioMusicMode::Fixed,
+                    music_mode: Some(SpatialAudioMusicMode::Fixed),
                 }),
             })
         );

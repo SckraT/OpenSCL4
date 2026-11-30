@@ -73,6 +73,10 @@ pub enum SessionError {
 }
 
 /// Notifications published separately from the last known state.
+// The command outcome carries the confirmed snapshot every subscriber needs;
+// a box would tax every construction site for a few hundred bytes on the
+// internal event channel.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum SessionEvent {
     /// An updated connection state or confirmed device snapshot.

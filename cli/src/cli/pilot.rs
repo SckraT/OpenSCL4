@@ -4,7 +4,7 @@ use openscl4_session::{
     DISABLED_ACTION, DeviceState, EqualizerSetting, FamilyButton, Gesture, ModelDriver,
     PostSleepAudio, QuickPresetValues, SessionCommand, SessionError, SessionHandle, SessionRunner,
     SoundMode, SoundModeSetting, SpatialAudioMusicMode, SpatialAudioWrite, UnidentifiedReason,
-    UnidentifiedState,
+    UnidentifiedState, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
@@ -14,8 +14,8 @@ use openscl4_transport_mock::{
     VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939, VirtualA3944,
     VirtualA3945, VirtualA3947, VirtualA3948, VirtualA3949, VirtualA3951, VirtualA3952,
     VirtualA3953, VirtualA3955, VirtualA3957, VirtualA3959, VirtualA3968, VirtualD1101,
-    VirtualD1301, VirtualIncompatibleA3954, VirtualSoundcoreDevice, VirtualUnknownIdentity,
-    VirtualUnknownTws,
+    VirtualD1202, VirtualD1202C, VirtualD1301, VirtualIncompatibleA3954, VirtualSoundcoreDevice,
+    VirtualUnknownIdentity, VirtualUnknownTws,
 };
 use serde_json::{Value, json};
 
@@ -27,6 +27,7 @@ pub async fn handle(
     scenario: Option<&str>,
 ) -> anyhow::Result<()> {
     let target = ConnectTarget {
+        service: registry::service_id(mock_model),
         mac: RedactedMac::from_octets([0; 6]),
     };
     let handle = match device {
@@ -63,6 +64,8 @@ pub async fn handle(
                 ModelDriver::A3945 => SessionRunner::start(VirtualA3945, target),
                 ModelDriver::A3947 => SessionRunner::start(VirtualA3947, target),
                 ModelDriver::A3948 => SessionRunner::start(VirtualA3948, target),
+                ModelDriver::D1202 => SessionRunner::start(VirtualD1202, target),
+                ModelDriver::D1202C => SessionRunner::start(VirtualD1202C, target),
                 ModelDriver::D1301 => SessionRunner::start(VirtualD1301, target),
                 ModelDriver::A3949 => SessionRunner::start(VirtualA3949, target),
                 ModelDriver::A3951 => SessionRunner::start(VirtualA3951, target),
@@ -469,14 +472,17 @@ fn a3954_settings_cycle_commands(
 
     // The tracking control is part of the measured spatial-audio controls; a
     // change while it is off is the legacy two-write transition.
-    let next_tracking = match spatial_audio.music_mode {
+    let current_tracking = spatial_audio.music_mode.ok_or_else(|| {
+        anyhow::anyhow!("the device did not report a spatial-audio stage variant")
+    })?;
+    let next_tracking = match current_tracking {
         SpatialAudioMusicMode::Fixed => SpatialAudioMusicMode::HeadTracking,
         SpatialAudioMusicMode::HeadTracking => SpatialAudioMusicMode::Fixed,
     };
     commands.push((
         "spatialAudioTracking",
         SessionCommand::SetSpatialAudioTracking(next_tracking),
-        SessionCommand::SetSpatialAudioTracking(spatial_audio.music_mode),
+        SessionCommand::SetSpatialAudioTracking(current_tracking),
     ));
 
     let buttons = initial
@@ -580,16 +586,13 @@ fn applied_json_named(setting: &str, state: DeviceState) -> Value {
         }
         "spatialAudio" => {
             if let Some(spatial_audio) = state.spatial_audio {
-                applied["spatialAudio"] = json!({
-                    "enabled": spatial_audio.enabled,
-                    "mode": spatial_audio.mode.code(),
-                    "musicMode": spatial_audio.music_mode.code(),
-                });
+                applied["spatialAudio"] = spatial_audio_json(spatial_audio);
             }
         }
         "spatialAudioTracking" => {
             if let Some(spatial_audio) = state.spatial_audio {
-                applied["spatialAudioTracking"] = json!(spatial_audio.music_mode.code());
+                applied["spatialAudioTracking"] =
+                    json!(spatial_audio.music_mode.map(|mode| mode.code()));
             }
         }
         "buttonAction" => {
@@ -641,6 +644,21 @@ fn button_json(state: DeviceState, button: Button, gesture: Gesture, requested: 
         "gesture": gesture.code(),
         "action": observed,
     })
+}
+
+/// The published form of the shared spatial-audio controls.
+///
+/// The stage variant is only present on a model that reports one; the D1202
+/// family carries no stage variant and keeps the field out of the snapshot.
+fn spatial_audio_json(controls: openscl4_session::SpatialAudioState) -> Value {
+    let mut audio = json!({
+        "enabled": controls.enabled,
+        "mode": controls.mode.code(),
+    });
+    if let Some(music_mode) = controls.music_mode {
+        audio["musicMode"] = json!(music_mode.code());
+    }
+    audio
 }
 
 /// The device snapshot plus the masked peer list when the model publishes one.
@@ -745,13 +763,6 @@ async fn apply_mode(
     Ok(state)
 }
 
-fn applied(outcome: CommandOutcome) -> DeviceState {
-    match outcome {
-        CommandOutcome::Applied(state) | CommandOutcome::Accepted(state) => state,
-        other => panic!("expected an applied state write, got {other:?}"),
-    }
-}
-
 fn applied_json(state: DeviceState) -> Value {
     if let Some(enabled) = state.gaming_mode {
         return json!({"result": "Applied", "gamingMode": enabled});
@@ -781,6 +792,7 @@ fn unidentified_json(state: UnidentifiedState) -> Value {
         "readOnly": true,
         "reason": match state.reason {
             UnidentifiedReason::UnknownIdentity => "unknownIdentity",
+            UnidentifiedReason::AmbiguousModel => "ambiguousModel",
             UnidentifiedReason::IncompatibleState => "incompatibleState",
         },
     })
@@ -810,6 +822,8 @@ fn snapshot_json(device: DeviceState) -> Value {
         }
         ModelDriver::A3936
         | ModelDriver::A3947
+        | ModelDriver::D1202
+        | ModelDriver::D1202C
         | ModelDriver::A3952
         | ModelDriver::A3953
         | ModelDriver::A3954
@@ -905,6 +919,29 @@ fn snapshot_json(device: DeviceState) -> Value {
             snapshot["voicePrompt"] = json!(enabled);
         }
     }
+    // The D1202 family reports its remaining connection settings in the
+    // measured state; they are published under the shared names.
+    if matches!(device.model, ModelDriver::D1202 | ModelDriver::D1202C) {
+        if let Some(touch_tone) = device.touch_tone {
+            snapshot["touchTone"] = json!(touch_tone);
+        }
+        if let Some(enabled) = device.settings.low_battery_prompt {
+            snapshot["lowBatteryPrompt"] = json!(enabled);
+        }
+        if let Some(auto_power_off) = device.auto_power_off {
+            snapshot["autoPowerOff"] = json!({
+                "enabled": auto_power_off.enabled,
+                "durationIndex": auto_power_off.duration,
+            });
+        }
+        if let Some(limit) = device.settings.limit_high_volume {
+            snapshot["limitHighVolume"] = json!({
+                "enabled": limit.enabled,
+                "dbLimit": limit.db_limit,
+                "refreshRate": limit.refresh_rate.code(),
+            });
+        }
+    }
     if let Some(mode) = device.sound_mode {
         snapshot["soundMode"] = json!(mode.code());
     }
@@ -912,11 +949,7 @@ fn snapshot_json(device: DeviceState) -> Value {
         snapshot["gamingMode"] = json!(enabled);
     }
     if let Some(spatial_audio) = device.spatial_audio {
-        snapshot["spatialAudio"] = json!({
-            "enabled": spatial_audio.enabled,
-            "mode": spatial_audio.mode.code(),
-            "musicMode": spatial_audio.music_mode.code(),
-        });
+        snapshot["spatialAudio"] = spatial_audio_json(spatial_audio);
     }
     if let Some(press_sensitivity) = device.press_sensitivity {
         snapshot["pressSensitivity"] = json!(press_sensitivity);

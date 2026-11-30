@@ -568,6 +568,7 @@ mod tests {
 
     fn target() -> ConnectTarget {
         ConnectTarget {
+            service: None,
             mac: RedactedMac::from_octets([0; 6]),
         }
     }

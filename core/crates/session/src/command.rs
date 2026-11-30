@@ -444,7 +444,10 @@ impl SessionCommand {
                     || device.spatial_audio.is_none()
                     || write
                         .mode
-                        .is_some_and(|mode| !model.spatial_audio_modes().contains(&mode)) =>
+                        .is_some_and(|mode| !model.spatial_audio_modes().contains(&mode))
+                    || write.music_mode.is_some_and(|music_mode| {
+                        !model.spatial_audio_music_modes().contains(&music_mode)
+                    }) =>
             {
                 Err(ModelError::InvalidSpatialAudioWrite)
             }
@@ -1147,6 +1150,14 @@ impl WriteTarget {
                 SOUND_MODE_COMMAND,
                 state.a3959_sound_mode_write(mode)?.to_vec(),
             ),
+            Self::AmbientMode(mode)
+                if matches!(state.model, ModelDriver::D1202 | ModelDriver::D1202C) =>
+            {
+                request(
+                    SOUND_MODE_COMMAND,
+                    state.d1202_sound_mode_write(mode)?.to_vec(),
+                )
+            }
             Self::AmbientMode(mode) => {
                 request(SOUND_MODE_COMMAND, state.ambient_sound_mode_write(mode)?)
             }
@@ -1299,7 +1310,7 @@ impl WriteTarget {
                     .settings
                     .limit_high_volume
                     .ok_or(ModelError::InvalidLimitHighVolumeWrite)?;
-                if !(75..=100).contains(&db_limit) || db_limit % 5 != 0 {
+                if !state.model.high_volume_limit_is_writable(db_limit) {
                     return Err(ModelError::InvalidLimitHighVolumeWrite);
                 }
                 resolved.expected_limit_high_volume = Some(LimitHighVolume {
@@ -1348,15 +1359,16 @@ impl WriteTarget {
                 request(BATTERY_PROMPT_COMMAND, vec![u8::from(enabled)])
             }
             Self::LowBatteryPrompt(enabled) => {
-                if state.settings.low_battery_prompt.is_none() {
-                    return Err(ModelError::InvalidLowBatteryPromptWrite);
-                }
-                let command = if state.model == ModelDriver::A3062 {
+                let body = state.low_battery_prompt_write(enabled)?;
+                let command = if matches!(
+                    state.model,
+                    ModelDriver::A3062 | ModelDriver::D1202 | ModelDriver::D1202C
+                ) {
                     A3062_LOW_BATTERY_PROMPT_COMMAND
                 } else {
                     LOW_BATTERY_PROMPT_COMMAND
                 };
-                request(command, vec![u8::from(enabled)])
+                request(command, body.to_vec())
             }
             Self::DolbyAudio(enabled) => {
                 if state.settings.dolby_audio.is_none() {

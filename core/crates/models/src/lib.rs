@@ -34,6 +34,7 @@ mod a3955;
 mod a3957;
 mod a3959;
 mod a3968;
+mod d1202;
 pub mod d1301;
 mod drc;
 mod dual;
@@ -153,6 +154,16 @@ pub use a3959::{
 pub use a3968::{
     A3968_AMBIENT_SOUND_MODE_CYCLE, A3968_AUTO_POWER_OFF, A3968_BUTTONS, A3968_CASE_BATTERY,
     A3968_SOUND_MODE_FIELDS,
+};
+pub use d1202::{
+    AUTO_POWER_OFF as D1202_AUTO_POWER_OFF, D1202_SERVICE_ID, D1202C_SERVICE_ID,
+    DUAL_CONNECTIONS as D1202_DUAL_CONNECTIONS, EQUALIZER_BANDS as D1202_EQUALIZER_BANDS,
+    EQUALIZER_COMMAND as D1202_EQUALIZER_COMMAND, EQUALIZER_PRESET as D1202_EQUALIZER_PRESET,
+    EQUALIZER_RIGHT_BANDS as D1202_EQUALIZER_RIGHT_BANDS, LDAC as D1202_LDAC,
+    LIMIT_HIGH_VOLUME as D1202_LIMIT_HIGH_VOLUME, LOW_BATTERY_PROMPT as D1202_LOW_BATTERY_PROMPT,
+    MODEL_NUMBER as D1202_MODEL_NUMBER, SOUND_MODE_FIELDS as D1202_SOUND_MODE_FIELDS,
+    SPATIAL_AUDIO as D1202_SPATIAL_AUDIO, STATE_LENGTH as D1202_STATE_LENGTH,
+    TOUCH_TONE as D1202_TOUCH_TONE,
 };
 pub use d1301::{
     Alarm, AlarmRepeat, AlarmWakeUpTune, AutoStopTimer, AutoStopTimerSetting, ListeningMode,
@@ -481,6 +492,10 @@ pub enum ModelDriver {
     A3968,
     /// Soundcore C50i (D1101).
     D1101,
+    /// Soundcore P31i (D1202).
+    D1202,
+    /// Soundcore R60i NC (D1202C).
+    D1202C,
     /// Soundcore Sleep A30 (D1301).
     D1301,
 }
@@ -489,6 +504,24 @@ impl ModelDriver {
     /// Selects a driver from a validated identity response.
     pub fn identify(body: &[u8]) -> Result<Self, ModelError> {
         registry::identify_identity(body)
+    }
+
+    /// Returns the recorded connection metadata that selects this public code.
+    ///
+    /// Only the D1202 family needs it: both codes report the same state serial,
+    /// so the recorded Soundcore RFCOMM service UUID is the discriminator.
+    pub fn service_id(self) -> Option<[u8; 16]> {
+        d1202::service_id(self)
+    }
+
+    /// Whether the model's state response reports whether the earbuds are
+    /// connected to each other.
+    ///
+    /// Only a model that reports the status can gate an operation on it: a
+    /// model without the status field cannot distinguish a confirmed connection
+    /// from a missing one.
+    pub const fn reports_tws_status(self) -> bool {
+        matches!(self, Self::D1202 | Self::D1202C)
     }
 
     /// Operations implemented in the new session for this model.
@@ -520,6 +553,8 @@ impl ModelDriver {
                     | Self::A3947
                     | Self::A3955
                     | Self::A3968
+                    | Self::D1202
+                    | Self::D1202C
             ),
             equalizer_write: matches!(
                 self,
@@ -560,6 +595,8 @@ impl ModelDriver {
                     | Self::A3955
                     | Self::A3968
                     | Self::D1101
+                    | Self::D1202
+                    | Self::D1202C
             ),
             gaming_mode_write: matches!(
                 self,
@@ -594,6 +631,8 @@ impl ModelDriver {
                     | Self::A3955
                     | Self::A3968
                     | Self::D1101
+                    | Self::D1202
+                    | Self::D1202C
             ),
             case_battery: matches!(
                 self,
@@ -681,7 +720,10 @@ impl ModelDriver {
                     | Self::A3952
                     | Self::A3968
             ),
-            limit_high_volume_write: matches!(self, Self::A3035 | Self::A3040 | Self::A3062),
+            limit_high_volume_write: matches!(
+                self,
+                Self::A3035 | Self::A3040 | Self::A3062 | Self::D1202 | Self::D1202C
+            ),
             wearing_detection_write: matches!(
                 self,
                 Self::A3027 | Self::A3030 | Self::A3033 | Self::A3933 | Self::A3939 | Self::A3945
@@ -699,28 +741,57 @@ impl ModelDriver {
                     | Self::A3948
                     | Self::A3949
                     | Self::A3959
+                    | Self::D1202
+                    | Self::D1202C
             ),
             dual_connections_write: matches!(
                 self,
-                Self::A3005 | Self::A3035 | Self::A3040 | Self::A3062 | Self::A3954
+                Self::A3005
+                    | Self::A3035
+                    | Self::A3040
+                    | Self::A3062
+                    | Self::A3954
+                    | Self::D1202
+                    | Self::D1202C
             ),
             dual_connections_peer_read: matches!(
                 self,
-                Self::A3005 | Self::A3035 | Self::A3040 | Self::A3062 | Self::A3954
+                Self::A3005
+                    | Self::A3035
+                    | Self::A3040
+                    | Self::A3062
+                    | Self::A3954
+                    | Self::D1202
+                    | Self::D1202C
             ),
             dual_connections_peer_forget: matches!(
                 self,
-                Self::A3005 | Self::A3035 | Self::A3040 | Self::A3062 | Self::A3954
+                Self::A3005
+                    | Self::A3035
+                    | Self::A3040
+                    | Self::A3062
+                    | Self::A3954
+                    | Self::D1202
+                    | Self::D1202C
             ),
-            ldac_write: matches!(self, Self::A3035 | Self::A3040 | Self::A3062 | Self::D1101),
+            ldac_write: matches!(
+                self,
+                Self::A3035 | Self::A3040 | Self::A3062 | Self::D1101 | Self::D1202 | Self::D1202C
+            ),
             auto_play_pause_write: matches!(self, Self::A3035),
             battery_alert_write: matches!(self, Self::A3035),
-            low_battery_prompt_write: matches!(self, Self::A3040 | Self::A3062),
+            low_battery_prompt_write: matches!(
+                self,
+                Self::A3040 | Self::A3062 | Self::D1202 | Self::D1202C
+            ),
             // The A3062 registers its own Dolby Audio and side tone flags.
             dolby_audio_write: matches!(self, Self::A3062),
             side_tone_write: matches!(self, Self::A3062),
             // The session can confirm writes of the spatial-audio controls.
-            spatial_audio_write: matches!(self, Self::A3953 | Self::A3954),
+            spatial_audio_write: matches!(
+                self,
+                Self::A3953 | Self::A3954 | Self::D1202 | Self::D1202C
+            ),
             // The session can confirm writes of the spatial-audio content profile.
             spatial_audio_content_write: matches!(self, Self::A3953 | Self::A3954),
             // The session can confirm writes of the A3954 case toggles.
@@ -747,6 +818,17 @@ impl ModelDriver {
             auto_stop_timer: matches!(self, Self::D1301),
             alarms: matches!(self, Self::D1301),
         }
+    }
+
+    /// Whether the legacy high-volume limiter handler accepts this decibel limit.
+    ///
+    /// The handler only accepts multiples of five inside 75..=100; the models
+    /// that register the limiter share the rule.
+    pub const fn high_volume_limit_is_writable(self, db_limit: u8) -> bool {
+        self.capabilities().limit_high_volume_write
+            && db_limit >= 75
+            && db_limit <= 100
+            && db_limit.is_multiple_of(5)
     }
 
     /// Whether the model's state stores the named extended sound-mode field.
@@ -821,6 +903,8 @@ impl ModelDriver {
             Self::A3959 => "A3959",
             Self::A3968 => "A3968",
             Self::D1101 => "D1101",
+            Self::D1202 => "D1202",
+            Self::D1202C => "D1202C",
             Self::D1301 => "D1301",
         }
     }
@@ -868,6 +952,8 @@ impl ModelDriver {
             | Self::A3959
             | Self::A3968
             | Self::D1101
+            | Self::D1202
+            | Self::D1202C
             | Self::D1301 => ChecksumKind::Suffix,
         }
     }
@@ -921,7 +1007,9 @@ impl ModelDriver {
             | Self::A3959
             | Self::A3947
             | Self::A3955
-            | Self::A3968 => !matches!(mode, SoundMode::AirplaneMode),
+            | Self::A3968
+            | Self::D1202
+            | Self::D1202C => !matches!(mode, SoundMode::AirplaneMode),
             Self::A3930 => a3930::supports_ambient_mode(mode),
             Self::A3951 => a3951::supports_ambient_mode(mode),
             Self::A3005
@@ -953,6 +1041,7 @@ impl ModelDriver {
             Self::A3004 | Self::A3005 => equalizer_with_drc::BAND_COUNT,
             Self::A3027 | Self::A3030 | Self::A3031 => a3028::EQUALIZER_BAND_COUNT,
             Self::A3028 | Self::A3029 | Self::A3033 => a3028::EQUALIZER_BAND_COUNT,
+            Self::D1202 | Self::D1202C => EQUALIZER_BANDS,
             Self::A3035 => a3035::EQUALIZER_BAND_COUNT,
             Self::A3040 => a3040::EQUALIZER_BAND_COUNT,
             Self::A3116 => a3116::EQUALIZER_BAND_COUNT,
@@ -1000,6 +1089,7 @@ impl ModelDriver {
             Self::A3933 | Self::A3939 => a3933::EQUALIZER_COMMAND,
             Self::A3330 | Self::A3388 | Self::A3876 => [0x02, 0x83],
             Self::D1101 => [0x02, 0x81],
+            Self::D1202 | Self::D1202C => D1202_EQUALIZER_COMMAND,
             Self::A3949 => a3949::EQUALIZER_COMMAND,
             Self::A3035
             | Self::A3040
@@ -1034,7 +1124,13 @@ impl ModelDriver {
     /// confirmation must compare them separately.
     pub const fn equalizer_write_channels(self) -> usize {
         match self {
-            Self::A3947 | Self::A3953 | Self::A3954 | Self::A3955 | Self::A3957 => 2,
+            Self::A3947
+            | Self::A3953
+            | Self::A3954
+            | Self::A3955
+            | Self::A3957
+            | Self::D1202
+            | Self::D1202C => 2,
             Self::A3028 | Self::A3029 | Self::A3031 | Self::A3062 => 1,
             Self::A3004
             | Self::A3005
@@ -1105,6 +1201,8 @@ impl ModelDriver {
             | Self::A3388
             | Self::A3876
             | Self::D1101
+            | Self::D1202
+            | Self::D1202C
             | Self::D1301 => AUTO_POWER_OFF_COMMAND,
         }
     }
@@ -1116,6 +1214,7 @@ impl ModelDriver {
     pub const fn auto_power_off_duration_count(self) -> u8 {
         match self {
             Self::A3116 => a3116::AUTO_POWER_OFF_DURATION_COUNT,
+            Self::D1202 | Self::D1202C => d1202::AUTO_POWER_OFF_DURATION_COUNT,
             Self::A3959 => a3959::AUTO_POWER_OFF_DURATION_COUNT,
             Self::A3931 | Self::A3935 => a3931::AUTO_POWER_OFF_DURATION_COUNT,
             Self::A3004
@@ -1210,6 +1309,7 @@ impl ModelDriver {
                 // curves are writable.
                 Self::A3909 => true,
                 Self::A3949 => a3949::is_legacy_preset(setting),
+                Self::D1202 | Self::D1202C => true,
                 Self::D1301 => false,
             }
     }
@@ -1321,6 +1421,7 @@ impl ModelDriver {
                 self,
                 Self::A3388 | Self::A3947 | Self::A3954 | Self::A3955 | Self::D1101
             )
+            || matches!(self, Self::D1202 | Self::D1202C)
         {
             [Some(setting), Some(setting)]
         } else {
@@ -1337,6 +1438,11 @@ impl ModelDriver {
     /// decoded curve.
     pub fn equalizer_expected_state(self, setting: EqualizerSetting) -> StereoEqualizer {
         match self {
+            // The family writes the requested curve into both channel blocks.
+            Self::D1202 | Self::D1202C => StereoEqualizer {
+                left: Some(setting),
+                right: Some(setting),
+            },
             Self::A3931 | Self::A3933 | Self::A3935 | Self::A3939 | Self::A3945 => {
                 StereoEqualizer {
                     left: Some(setting),
@@ -1490,6 +1596,8 @@ impl ModelDriver {
             | Self::A3955
             | Self::A3968
             | Self::D1101
+            | Self::D1202
+            | Self::D1202C
             | Self::D1301 => None,
         }
     }
@@ -1557,6 +1665,8 @@ impl ModelDriver {
             | Self::A3955
             | Self::A3968
             | Self::D1101
+            | Self::D1202
+            | Self::D1202C
             | Self::D1301 => false,
         }
     }
@@ -1650,9 +1760,15 @@ impl ModelDriver {
             SpatialAudioMode::Movie,
             SpatialAudioMode::Gaming,
         ];
+        const D1202: [SpatialAudioMode; 3] = [
+            SpatialAudioMode::Music,
+            SpatialAudioMode::Movie,
+            SpatialAudioMode::Gaming,
+        ];
         match self {
             Self::A3953 => &LIBERTY,
             Self::A3954 => &LIBERTY_PRO,
+            Self::D1202 | Self::D1202C => &D1202,
             _ => &[],
         }
     }
@@ -1695,6 +1811,7 @@ impl ModelDriver {
             Self::A3945 => a3945::decode_state(body),
             Self::A3947 => a3947::decode_state(body),
             Self::A3948 => a3948::decode_state(body),
+            Self::D1202 | Self::D1202C => d1202::decode_state(self, body),
             Self::D1301 => d1301::decode_state(body),
             Self::A3949 => a3949::decode_state(body),
             Self::A3951 => a3951::decode_state(body),
@@ -1739,6 +1856,13 @@ impl ModelDriver {
     /// the `01 05` identity response, and the confirmed layout only has to match
     /// that model's measured body lengths.
     pub fn decode_confirmed_state(self, body: &[u8]) -> Option<DeviceState> {
+        if matches!(self, Self::D1202 | Self::D1202C) {
+            // Both codes share one measured layout and one state serial, so the
+            // confirmed layout — not the serial's model number — admits a write.
+            return d1202::has_confirmed_layout(body)
+                .then(|| d1202::decode_state(self, body).ok())
+                .flatten();
+        }
         if dual_with_peers::layout(self).is_some() {
             return dual_with_peers::has_confirmed_layout(self, body)
                 .then(|| dual_with_peers::decode_state(self, body).ok())
@@ -1778,6 +1902,7 @@ impl ModelDriver {
             Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => {
                 dual_with_peers::has_confirmed_layout(self, body)
             }
+            Self::D1202 | Self::D1202C => d1202::has_confirmed_layout(body),
         };
         let serial_matches = match self {
             Self::A3004 => a3004::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
@@ -1807,6 +1932,7 @@ impl ModelDriver {
             Self::A3968 => a3968::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3954 => a3954_state_serial_is_recognized(body),
             Self::A3955 => a3955::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
+            Self::D1202 | Self::D1202C => false,
             Self::A3931 | Self::A3935 => true,
             Self::A3031
             | Self::A3062
@@ -1833,6 +1959,7 @@ impl ModelDriver {
     pub fn post_state_reads(self, state: &DeviceState) -> Vec<[u8; 2]> {
         match self {
             Self::A3116 => a3116::post_state_reads(state),
+            Self::D1202 | Self::D1202C => Vec::new(),
             Self::A3004
             | Self::A3005
             | Self::A3027
@@ -1882,6 +2009,7 @@ impl ModelDriver {
     ) -> Result<(), ModelError> {
         match self {
             Self::A3116 => a3116::apply_state_read(state, command, body),
+            Self::D1202 | Self::D1202C => Err(ModelError::IncompleteState),
             Self::A3004
             | Self::A3005
             | Self::A3027
@@ -2092,6 +2220,10 @@ impl ModelDriver {
             Self::A3949 => Ok(EqualizerWrite::new(
                 a3949::EQUALIZER_COMMAND,
                 a3949::equalizer_write_body(setting, state)?,
+            )),
+            Self::D1202 | Self::D1202C => Ok(EqualizerWrite::new(
+                D1202_EQUALIZER_COMMAND,
+                d1202::equalizer_write_body(setting, state)?,
             )),
             Self::A3116 | Self::D1301 => Err(ModelError::InvalidEqualizerWrite),
             Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => Ok(EqualizerWrite::new(
@@ -2678,6 +2810,8 @@ enum SoundModeControls {
     SeparateIdentity([u8; 4]),
     A3954(A3954SoundModeControls),
     A3959(a3959::A3959SoundModes),
+    /// The seven-byte sound-mode block of the D1202 family.
+    D1202([u8; 7]),
 }
 
 /// A validated equalizer write for one model.
@@ -2842,6 +2976,17 @@ impl DeviceState {
         self
     }
 
+    /// Builds the eight-byte ambient-mode write of the D1202 family.
+    ///
+    /// The family echoes its seven measured controls and replaces only the
+    /// ambient-mode byte, so the write needs a state that carries them.
+    pub fn d1202_sound_mode_write(self, mode: SoundMode) -> Result<[u8; 8], ModelError> {
+        let Some(SoundModeControls::D1202(controls)) = self.sound_mode_controls else {
+            return Err(ModelError::InvalidSoundModeWrite);
+        };
+        d1202::ambient_sound_mode_write(mode, controls)
+    }
+
     /// Builds the spatial-audio requests for a model that reports the controls.
     ///
     /// Both measured models carry the same three controls, but not the same
@@ -2864,7 +3009,7 @@ impl DeviceState {
         let requested = SpatialAudioState {
             enabled: write.enabled,
             mode: write.mode.unwrap_or(current.mode),
-            music_mode: write.music_mode.unwrap_or(current.music_mode),
+            music_mode: write.music_mode.or(current.music_mode),
         };
         if !self.model.spatial_audio_modes().contains(&requested.mode) {
             return Err(ModelError::InvalidSpatialAudioWrite);
@@ -2872,6 +3017,19 @@ impl DeviceState {
         match self.model {
             ModelDriver::A3953 => Ok(vec![a3953::spatial_audio_command(requested)?]),
             ModelDriver::A3954 => self.a3954_spatial_audio_commands(requested, current, raw_state),
+            ModelDriver::D1202 | ModelDriver::D1202C => {
+                // The family has no stage variant: a tracking request is a typed
+                // refusal rather than a write the state could not confirm.
+                if requested.music_mode.is_some() {
+                    return Err(ModelError::InvalidSpatialAudioWrite);
+                }
+                let frame = d1202::spatial_audio_write(write, &self, raw_state)?;
+                Ok(vec![SpatialAudioCommand::new(
+                    frame.command(),
+                    frame.body().to_vec(),
+                    frame.expected(),
+                )])
+            }
             _ => Err(ModelError::InvalidSpatialAudioWrite),
         }
     }
@@ -2997,6 +3155,10 @@ impl DeviceState {
         if !self.model.capabilities().equalizer_write {
             return false;
         }
+        if self.model.reports_tws_status() {
+            // An unrecognized status is not a confirmed connection.
+            return self.tws_connected == Some(true);
+        }
         if self.model.equalizer_requires_connected_earbuds() && self.tws_connected != Some(true) {
             return false;
         }
@@ -3039,6 +3201,13 @@ impl DeviceState {
     /// A stereo write cannot be confirmed by a state that omits one of the
     /// channels it changes.
     pub fn reports_equalizer_channels(&self, expected: StereoEqualizer) -> bool {
+        // The D1202 family reports one curve before the write and both after it:
+        // the write re-encodes the absent second block, so only the reported
+        // channel can be required for admission. The fresh read-back still has
+        // to carry both written channels.
+        if matches!(self.model, ModelDriver::D1202 | ModelDriver::D1202C) {
+            return expected.left.is_none_or(|_| self.equalizer_left.is_some());
+        }
         expected.left.is_none_or(|_| self.equalizer_left.is_some())
             && expected
                 .right
@@ -3185,6 +3354,19 @@ impl DeviceState {
     pub fn touch_tone_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
         if !self.model.capabilities().touch_tone_write || self.touch_tone.is_none() {
             return Err(ModelError::InvalidTouchToneWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Builds the low battery prompt flag write of a model that reports the flag.
+    ///
+    /// An unrecognized reported flag leaves the setting unknown, so it cannot
+    /// admit a write.
+    pub fn low_battery_prompt_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().low_battery_prompt_write
+            || self.settings.low_battery_prompt.is_none()
+        {
+            return Err(ModelError::InvalidLowBatteryPromptWrite);
         }
         Ok([u8::from(enabled)])
     }
@@ -4511,7 +4693,11 @@ pub struct SpatialAudioState {
     /// The playback mode the stage is tuned for.
     pub mode: SpatialAudioMode,
     /// The stage variant: fixed or head tracking.
-    pub music_mode: SpatialAudioMusicMode,
+    ///
+    /// `None` when the model's spatial-audio setting carries no stage variant
+    /// (the D1202 family): the value is absent rather than defaulted, so an
+    /// unknown stage can never confirm a tracking request.
+    pub music_mode: Option<SpatialAudioMusicMode>,
 }
 
 /// Shared spatial-audio request accepted by the session for every model.
@@ -5606,6 +5792,15 @@ pub enum VolumeLimitRefreshRate {
 }
 
 impl VolumeLimitRefreshRate {
+    /// Returns the stable CLI identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::RealTime => "RealTime",
+            Self::TenSeconds => "10s",
+            Self::OneMinute => "1m",
+        }
+    }
+
     /// Reads the model's wire value.
     ///
     /// Only the documented `0`, `1` and `2` values decode. Any other byte is
@@ -5987,6 +6182,10 @@ pub enum ModelError {
     /// The identity payload does not have the supported wire layout.
     #[error("invalid device identity response")]
     InvalidIdentity,
+    /// The serial names a model family whose public code needs a discriminating
+    /// feature this probe does not carry, so the session stays read-only.
+    #[error("ambiguous device model")]
+    AmbiguousModel,
     /// The serial prefix is outside the supported registry.
     #[error("unknown device model")]
     UnknownModel,
@@ -6310,7 +6509,7 @@ fn a3954_spatial_audio(body: &[u8]) -> Option<SpatialAudioState> {
     Some(SpatialAudioState {
         enabled: optional_bool(bytes[0])?,
         mode: a3954_spatial_audio_mode(bytes[2])?,
-        music_mode: a3954_spatial_audio_music_mode(bytes[1])?,
+        music_mode: Some(a3954_spatial_audio_music_mode(bytes[1])?),
     })
 }
 
@@ -6320,7 +6519,7 @@ fn a3954_spatial_audio_enable_command(controls: SpatialAudioState) -> SpatialAud
         SPATIAL_AUDIO_COMMAND,
         vec![
             u8::from(controls.enabled),
-            controls.music_mode.wire(),
+            controls.music_mode.map_or(0, SpatialAudioMusicMode::wire),
             a3954_spatial_audio_mode_wire(controls.mode),
         ],
         controls,
@@ -6481,6 +6680,11 @@ impl<'a> RedactedSerial<'a> {
     fn identifies(&self, model: ModelDriver) -> bool {
         let code = model.code().as_bytes();
         self.0.starts_with(code) || self.0.starts_with(&code[1..])
+    }
+
+    /// Whether the serial starts with an ASCII prefix.
+    fn starts_with(&self, prefix: &[u8]) -> bool {
+        self.0.starts_with(prefix)
     }
 }
 
@@ -6770,7 +6974,7 @@ mod tests {
             )?;
             debug_assert_eq!(commands.len(), 1);
             let command = commands.remove(0);
-            debug_assert_eq!(command.expected().music_mode, tracking);
+            debug_assert_eq!(command.expected().music_mode, Some(tracking));
             debug_assert!(command.expected().enabled);
             let _ = current;
             Ok(command)
@@ -6919,7 +7123,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
         assert_eq!(state.sound_leak_compensation, Some(false));
@@ -7065,7 +7269,7 @@ mod tests {
                 expected: SpatialAudioState {
                     enabled: true,
                     mode: SpatialAudioMode::Music,
-                    music_mode: SpatialAudioMusicMode::Fixed,
+                    music_mode: Some(SpatialAudioMusicMode::Fixed),
                 },
             }
         );
@@ -7127,7 +7331,7 @@ mod tests {
             SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             }
         );
         // Independent re-derivation of the legacy `set_equalizer_configuration`
@@ -7266,7 +7470,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
         assert_eq!(decode(A3954_SPATIAL_AUDIO.start + 1, 3).spatial_audio, None);
@@ -7712,7 +7916,7 @@ mod tests {
             SpatialAudioState {
                 enabled: true,
                 mode: SpatialAudioMode::Movie,
-                music_mode: SpatialAudioMusicMode::HeadTracking,
+                music_mode: Some(SpatialAudioMusicMode::HeadTracking),
             }
         );
         // The explicit enable step carries the same measured frame.
@@ -7748,7 +7952,7 @@ mod tests {
             SpatialAudioState {
                 enabled: true,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::HeadTracking,
+                music_mode: Some(SpatialAudioMusicMode::HeadTracking),
             }
         );
 
@@ -7784,7 +7988,7 @@ mod tests {
             SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::HeadTracking,
+                music_mode: Some(SpatialAudioMusicMode::HeadTracking),
             }
         );
     }

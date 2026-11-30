@@ -73,6 +73,7 @@ mod tests {
         let handle = SessionRunner::start(
             VirtualA3116,
             ConnectTarget {
+                service: None,
                 mac: RedactedMac::from_octets(*MAC),
             },
         );
@@ -145,6 +146,7 @@ mod tests {
             VirtualUnknownIdentity,
             ConnectTarget {
                 mac: RedactedMac::from_octets(*MAC),
+                service: None,
             },
         );
         let mut events = handle.events();
@@ -195,6 +197,7 @@ mod tests {
             VirtualIncompatibleA3954,
             ConnectTarget {
                 mac: RedactedMac::from_octets(*MAC),
+                service: None,
             },
         );
         let mut events = handle.events();
@@ -285,6 +288,7 @@ mod tests {
             Device,
             ConnectTarget {
                 mac: RedactedMac::from_octets(*MAC),
+                service: None,
             },
         )
     }

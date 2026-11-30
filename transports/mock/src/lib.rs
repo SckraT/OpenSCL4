@@ -12,8 +12,8 @@ pub use virtual_device::{
     VirtualA3926, VirtualA3930, VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936,
     VirtualA3939, VirtualA3944, VirtualA3945, VirtualA3947, VirtualA3948, VirtualA3949,
     VirtualA3951, VirtualA3952, VirtualA3953, VirtualA3955, VirtualA3957, VirtualA3959,
-    VirtualA3968, VirtualD1101, VirtualD1301, VirtualIncompatibleA3954, VirtualSoundcoreDevice,
-    VirtualUnknownIdentity, VirtualUnknownTws,
+    VirtualA3968, VirtualD1101, VirtualD1202, VirtualD1202C, VirtualD1301,
+    VirtualIncompatibleA3954, VirtualSoundcoreDevice, VirtualUnknownIdentity, VirtualUnknownTws,
 };
 
 use async_trait::async_trait;

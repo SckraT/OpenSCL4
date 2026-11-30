@@ -152,6 +152,7 @@ mod tests {
         let handle = SessionRunner::start(
             replay,
             ConnectTarget {
+                service: None,
                 mac: RedactedMac::from_octets([0; 6]),
             },
         );
@@ -196,6 +197,7 @@ mod tests {
             },
             ConnectTarget {
                 mac: RedactedMac::from_octets([0; 6]),
+                service: None,
             },
         );
         (handle, commands)

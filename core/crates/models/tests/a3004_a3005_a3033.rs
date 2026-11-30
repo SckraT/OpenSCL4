@@ -80,7 +80,7 @@ mod tests {
         for code in ["A3004", "A3005", "A3033"] {
             assert!(registry::by_code(code).is_some(), "{code} is registered");
         }
-        assert_eq!(registry::DRIVERS.len(), 38);
+        assert_eq!(registry::DRIVERS.len(), 40);
     }
 
     #[test]
@@ -342,11 +342,9 @@ mod tests {
                 .capabilities()
                 .dual_connections_peer_forget
         );
-        assert!(
-            ModelDriver::A3062
-                .decode_dual_connections_page(peer_page_body(A3005_PEERS_PAGE_2))
-                .is_ok()
-        );
+        ModelDriver::A3062
+            .decode_dual_connections_page(peer_page_body(A3005_PEERS_PAGE_2))
+            .expect("the A3062 decodes a shared peer page");
     }
 
     #[test]

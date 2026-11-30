@@ -376,6 +376,85 @@ mod tests {
     }
 
     #[test]
+    fn clears_the_d1202_family_state_serial_for_both_public_codes() {
+        let mut tap = WireTap::new(NonZeroUsize::new(2).unwrap());
+        tap.set_enabled(true);
+        for (model, fixture) in [
+            (
+                ModelDriver::D1202,
+                include_bytes!("../../../data/d1202-pilot-state.bin").as_slice(),
+            ),
+            (
+                ModelDriver::D1202C,
+                include_bytes!("../../../data/d1202c-pilot-state.bin").as_slice(),
+            ),
+        ] {
+            let frame = decode(fixture);
+            assert_eq!(frame.body.len(), 152);
+            tap.record_frame(Duration::ZERO, Some(model), ChecksumKind::Suffix, &frame);
+            let record = tap.records().last().unwrap();
+            let sanitized = decode(record.frame_bytes().unwrap());
+            let mut expected = frame.body.to_vec();
+            expected[16..32].fill(0);
+            assert_eq!(record.metadata.outcome, CaptureOutcome::Sanitized);
+            assert_eq!(record.metadata.length, 162);
+            assert_eq!(sanitized.body.as_ref(), expected);
+        }
+        let debug = format!("{tap:?}");
+        assert!(!debug.contains("1202TEST00000000"));
+
+        // The shared state serial is only cleared for the measured layout.
+        let frame = decode(include_bytes!("../../../data/d1202-pilot-state.bin"));
+        let truncated = make_frame(
+            Direction::Inbound,
+            [0x01, 0x01],
+            &frame.body[..frame.body.len() - 1],
+        );
+        tap.record_frame(
+            Duration::ZERO,
+            Some(ModelDriver::D1202),
+            ChecksumKind::Suffix,
+            &truncated,
+        );
+        let record = tap.records().last().unwrap();
+        assert_eq!(record.metadata.outcome, CaptureOutcome::MetadataOnly);
+        assert!(record.frame_bytes().is_none());
+    }
+
+    #[test]
+    fn keeps_d1202_peer_pages_metadata_only_and_masks_the_forget_address() {
+        let mut tap = WireTap::new(NonZeroUsize::new(2).unwrap());
+        tap.set_enabled(true);
+        let page = decode(include_bytes!("../../../data/d1202-peers-page-1.bin"));
+        assert_eq!(page.command, [0x0b, 0x01]);
+        tap.record_frame(
+            Duration::ZERO,
+            Some(ModelDriver::D1202),
+            ChecksumKind::Suffix,
+            &page,
+        );
+        let forget = make_frame(Direction::Outbound, [0x0b, 0x83], &[2, 17, 34, 51, 68, 102]);
+        tap.record_frame(
+            Duration::ZERO,
+            Some(ModelDriver::D1202),
+            ChecksumKind::Suffix,
+            &forget,
+        );
+
+        let mut records = tap.records();
+        // The peer page carries synthetic addresses and names, so only its
+        // metadata is retained.
+        let page = records.next().unwrap();
+        assert_eq!(page.metadata.outcome, CaptureOutcome::MetadataOnly);
+        assert!(page.frame_bytes().is_none());
+        // The forget body carries the peer address; it is cleared before the
+        // sanitized frame is retained.
+        let forget = records.next().unwrap();
+        assert_eq!(forget.metadata.outcome, CaptureOutcome::Sanitized);
+        assert_eq!(decode(forget.frame_bytes().unwrap()).body.as_ref(), [0; 6]);
+    }
+
+    #[test]
     fn clears_identity_serial_and_outbound_mac_addresses() {
         let mut tap = WireTap::new(NonZeroUsize::new(4).unwrap());
         tap.set_enabled(true);
@@ -616,6 +695,7 @@ mod tests {
         assert!(!debug.contains("Phone model"));
     }
 
+    #[test]
     fn clears_state_serials_for_the_liberty_and_p40i() {
         let mut tap = WireTap::new(NonZeroUsize::new(2).unwrap());
         tap.set_enabled(true);

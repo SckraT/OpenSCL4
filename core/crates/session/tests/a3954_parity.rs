@@ -197,7 +197,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
         assert_eq!(state.sound_leak_compensation, Some(false));
@@ -246,7 +246,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
         handle.close().await.expect("close virtual link");
@@ -365,7 +365,7 @@ mod tests {
         let target = SpatialAudioState {
             enabled: true,
             mode: SpatialAudioMode::Music,
-            music_mode: SpatialAudioMusicMode::Fixed,
+            music_mode: Some(SpatialAudioMusicMode::Fixed),
         };
         let mut enabled = initial.clone();
         enabled[A3954_SPATIAL_AUDIO].copy_from_slice(&spatial_bytes(target));
@@ -443,7 +443,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
 
@@ -470,7 +470,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: true,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
 
@@ -492,7 +492,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
         assert_eq!(disabled_state.equalizer, Some(REFERENCE_CURVE));
@@ -525,7 +525,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: true,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
 
@@ -547,7 +547,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
         // Both measured curves survive the resend unchanged.
@@ -616,7 +616,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Gaming,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
         assert_eq!(
@@ -648,7 +648,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
 
@@ -670,7 +670,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Gaming,
-                music_mode: SpatialAudioMusicMode::Fixed,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
             })
         );
         assert_eq!(state.equalizer, initial.equalizer);
@@ -1049,7 +1049,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: true,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::HeadTracking,
+                music_mode: Some(SpatialAudioMusicMode::HeadTracking),
             })
         );
         handle.close().await.expect("close virtual link");
@@ -1102,7 +1102,7 @@ mod tests {
             Some(SpatialAudioState {
                 enabled: false,
                 mode: SpatialAudioMode::Music,
-                music_mode: SpatialAudioMusicMode::HeadTracking,
+                music_mode: Some(SpatialAudioMusicMode::HeadTracking),
             })
         );
         handle.close().await.expect("close virtual link");
@@ -1910,8 +1910,9 @@ mod tests {
             SpatialAudioMode::Gaming => 3,
         };
         let music_mode = match controls.music_mode {
-            SpatialAudioMusicMode::Fixed => 1,
-            SpatialAudioMusicMode::HeadTracking => 2,
+            Some(SpatialAudioMusicMode::Fixed) => 1,
+            Some(SpatialAudioMusicMode::HeadTracking) => 2,
+            None => 0,
         };
         [u8::from(controls.enabled), music_mode, mode]
     }
@@ -2098,6 +2099,7 @@ mod tests {
 
     fn target() -> ConnectTarget {
         ConnectTarget {
+            service: None,
             mac: RedactedMac::from_octets([0; 6]),
         }
     }
