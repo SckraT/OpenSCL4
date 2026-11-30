@@ -208,10 +208,16 @@ unassigned.
 | Firmware                 | 6–15         | Two five-byte version strings, left then right.                      |
 | Serial number            | 16–31        | Masked to the synthetic `3949TEST00000000` value.                    |
 | Equalizer preset         | 32–33        | Preset identifier, little-endian.                                    |
-| Equalizer bands          | 34–43        | Ten raw band values; a band value is the gain plus 120.              |
+| Equalizer bands          | 34–43        | Ten raw band values; a band value is the gain plus 120. A first byte of `FF` marks an absent block. |
 | Button entries           | 55–66        | Six pairs: enabled flag and action byte.                             |
 | Gaming mode              | 71           | `00` off, `01` on. The measured cycle is described above.            |
 | Touch tone               | 72           | `00` off, `01` on.                                                   |
+
+The equalizer block is read by the legacy shared parser: a two-byte preset id
+followed by the ten band bytes, which go through
+`VolumeAdjustments::take_optional`. A first band byte of `FF` means the block is
+not present; such a state reports no equalizer curve in the modular core
+(`equalizer: None`), and an equalizer write is refused before a frame.
 
 A button entry packs two actions into one byte: the low nibble is used while
 both earbuds are connected and the high nibble while they are not. The legacy
@@ -242,6 +248,21 @@ packet.
 | Reset buttons   | `04 82` | Empty.                                                                 |
 | Gaming mode     | `01 87` | One enable byte.                                                       |
 
+The A3949 has no custom preset. Its legacy registration passes
+`custom_preset_id: None` to `equalizer_with_drc_tws` ("device doesn't support
+custom presets"), so the legacy `VolumeAdjustments` setting is read-only and
+`has_no_custom_equalizer` asserts it. The only equalizer write the legacy
+setting handler can produce is one of the 22 presets from
+`common_settings_type_2()` with that preset's own curve. The modular core
+mirrors that table in `core/crates/models/src/a3949.rs::PRESETS` and accepts a
+write only when both the preset id and the ten-band curve match an entry. The
+custom-profile marker `FEFE`, an unknown preset id or a preset id paired with
+another preset's curve is rejected before the `02 83` frame, so a custom curve
+never reaches the device. A custom equalizer write stays `parityPending`: the
+legacy driver cannot produce one and no hardware capture exists.
+[Model tests](../crates/models/tests/a3949_variants.rs) ·
+[Session tests](../crates/session/tests/a3949_parity.rs)
+
 The equalizer body is the legacy `set_equalizer_with_drc` layout. The ten DRC
 bytes are the documented transform of the raw curve
 (`lib/src/devices/soundcore/common/structures/volume_adjustments.rs`); only the
@@ -258,7 +279,8 @@ formats. The button write carries the packed byte for both TWS halves and its
 read-back comparison keeps the half chosen at write time, so a split or rejoined
 pair cannot confirm the write through the other half. The equalizer write is
 rejected without a frame while the earbuds are not connected, matching the
-legacy TWS gate. The reset action has no measured post-reset state, so its
+legacy TWS gate, and when the state reports no ten-band block (`FF` marker). The
+reset action has no measured post-reset state, so its
 result is confirmed by the device acknowledgement and a fresh snapshot instead
 of a value comparison. A state read after the acknowledgement deadline does not
 confirm the action: the command completes as `Unconfirmed` while the snapshot is

@@ -1649,7 +1649,21 @@
             "evidence": "legacy",
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3949_parity.rs",
-            "missing": "No hardware capture of the A3949 equalizer write exists: the 22-byte body and the DRC transform come from the legacy driver, and the read-back replays the measured 01 01 state with the documented curve. Its TWS gate rejects the write while both earbuds are not connected."
+            "missing": "No hardware capture of the A3949 equalizer write exists: the 22-byte body and the DRC transform come from the legacy driver, and the read-back replays the measured 01 01 state with the documented curve. Its TWS gate rejects the write while both earbuds are not connected, and the write is limited to the 22 legacy preset-table curves because the A3949 has no custom preset (custom_preset_id: None)."
+        },
+        {
+            "models": [
+                "A3949"
+            ],
+            "operation": "equalizer_with_drc_tws",
+            "availabilitySource": "core/crates/models/src/lib.rs::equalizer_is_writable",
+            "inbound": "core/crates/models/src/a3949.rs::PRESETS",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs::set_equalizer_with_drc",
+            "command": "0283",
+            "evidence": "legacy",
+            "result": "parityPending",
+            "reference": "core/crates/session/tests/a3949_parity.rs",
+            "missing": "Custom equalizer writes stay pending: the legacy A3949 registration has custom_preset_id None (the device doesn't support custom presets) and exposes VolumeAdjustments as read-only, so the legacy app can only send one of the 22 preset-table curves. The modular core rejects a custom-profile marker (FEFE), an unknown preset id or a preset id paired with another preset's curve before the 02 83 frame, and refuses the write when the state carries the FF absent marker; no hardware capture of a custom write exists."
         },
         {
             "models": [
@@ -3410,7 +3424,7 @@
                     "outbound": "core/crates/session/tests/a3949_parity.rs",
                     "inbound": "core/crates/session/tests/a3949_parity.rs",
                     "result": "confirmedReadBack",
-                    "note": "Body and DRC transform from the legacy driver; read-back replayed from the measured state."
+                    "note": "Body and DRC transform from the legacy driver; read-back replayed from the measured state. Only the 22 legacy preset-table curves are writable: the model has no custom preset, and a custom or unknown preset id is rejected before the frame."
                 },
                 {
                     "operation": "writeTouchTone",

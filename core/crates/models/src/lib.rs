@@ -19,7 +19,7 @@ pub use a3949::{
     A3949_EQUALIZER_WRITE_DRC, A3949_EQUALIZER_WRITE_PRESET, A3949_GAMING_MODE, A3949_TOUCH_TONE,
     BUTTON_COMMAND as A3949_BUTTON_COMMAND, BUTTON_COUNT as A3949_BUTTON_COUNT,
     BUTTONS as A3949_BUTTONS, Button as A3949Button, DISABLED_ACTION as A3949_DISABLED_ACTION,
-    EQUALIZER_COMMAND as A3949_EQUALIZER_COMMAND,
+    EQUALIZER_COMMAND as A3949_EQUALIZER_COMMAND, PRESETS as A3949_PRESETS, Preset as A3949Preset,
     RESET_BUTTONS_COMMAND as A3949_RESET_BUTTONS_COMMAND,
     TOUCH_TONE_COMMAND as A3949_TOUCH_TONE_COMMAND,
 };
@@ -117,24 +117,34 @@ impl ModelDriver {
     /// Whether the current state makes the equalizer write available.
     ///
     /// The A3949 ignores equalizer changes while its earbuds are disconnected,
-    /// matching the legacy driver's TWS-gated equalizer handler.
+    /// matching the legacy driver's TWS-gated equalizer handler. It also needs
+    /// the fresh state to report the ten-band block: the legacy parser treats a
+    /// first band byte of `FF` as an absent block, so there is no curve to
+    /// rewrite.
     pub fn equalizer_write_available(self, state: &DeviceState) -> bool {
         if !self.capabilities().equalizer_write {
             return false;
         }
         match self {
-            Self::A3949 => state.tws.is_some_and(|tws| tws.connected),
+            Self::A3949 => state.equalizer.is_some() && state.tws.is_some_and(|tws| tws.connected),
             _ => true,
         }
     }
 
     /// Whether the shared curve fits this model's wire and write format.
+    ///
+    /// The A3949 has no custom preset in its legacy registration
+    /// (`custom_preset_id: None`), so only the preset-table curves are writable.
     pub fn equalizer_is_writable(self, setting: EqualizerSetting) -> bool {
         self.capabilities().equalizer_write
             && setting.is_writable()
             && setting.volume_adjustments[self.equalizer_bands()..]
                 .iter()
                 .all(|gain| *gain == 0)
+            && match self {
+                Self::A3949 => a3949::is_legacy_preset(setting),
+                _ => true,
+            }
     }
 
     /// Whether the model offers this button action id for assignment.

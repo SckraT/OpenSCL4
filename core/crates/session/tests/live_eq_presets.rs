@@ -285,15 +285,18 @@ mod tests {
         handle.close().await.expect("release the link");
     }
 
+    /// The legacy A3949 registration has no custom preset (`custom_preset_id:
+    /// None`), so a live curve carrying the custom-profile marker is rejected at
+    /// submission and the confirmed state keeps the measured preset curve.
     #[tokio::test(start_paused = true)]
-    async fn a_connected_a3949_accepts_a_live_curve() {
+    async fn a_connected_a3949_rejects_a_custom_live_curve() {
         let handle = start(VirtualA3949);
-        handle.confirmed_view().await.expect("initial state");
-        let pending = curve(0xfefe, 60);
-        handle
-            .set_eq_live(pending)
-            .expect("the measured equalizer write is available while connected");
-        wait_for_curve(&handle, pending).await;
+        let initial = handle.confirmed_view().await.expect("initial state");
+        assert_eq!(
+            handle.set_eq_live(curve(0xfefe, 60)),
+            Err(DispatchError::InvalidEqualizer)
+        );
+        assert_eq!(handle.subscribe().borrow().connection, initial.connection);
         handle.close().await.expect("release the link");
     }
 

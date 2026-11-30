@@ -8,9 +8,9 @@
 //! unassigned state.
 
 use crate::{
-    BatteryLevels, ButtonConfiguration, ButtonStatus, DeviceState, EqualizerSetting,
-    FirmwareVersion, HostDevice, ModelDriver, ModelError, RedactedSerial, TwsStatus,
-    battery_percent,
+    BatteryLevels, ButtonConfiguration, ButtonStatus, DeviceState, EQUALIZER_BANDS,
+    EqualizerSetting, FirmwareVersion, HostDevice, ModelDriver, ModelError, RedactedSerial,
+    TwsStatus, battery_percent,
 };
 
 /// Body length of the measured A3949 pilot state.
@@ -223,7 +223,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         },
         sound_mode: None,
         sound_mode_controls: None,
-        equalizer: Some(equalizer(body)),
+        equalizer: equalizer_setting(body),
         gaming_mode: match (body.len(), body[A3949_GAMING_MODE]) {
             (STATE_LENGTH, 0) => Some(false),
             (STATE_LENGTH, 1) => Some(true),
@@ -239,19 +239,27 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     })
 }
 
-/// The reported equalizer curve. The state stores the raw band values; the
-/// device applies its DRC layer internally and does not report it.
-fn equalizer(body: &[u8]) -> EqualizerSetting {
-    let preset_id = u16::from_le_bytes([
-        body[A3949_EQUALIZER_PRESET.start],
-        body[A3949_EQUALIZER_PRESET.start + 1],
-    ]);
-    EqualizerSetting {
-        preset_id,
-        volume_adjustments: std::array::from_fn(|band| {
-            (i16::from(body[A3949_EQUALIZER_BANDS.start + band]) - 120).clamp(-120, 134)
-        }),
+/// The reported equalizer curve, when the state carries the ten-band block.
+///
+/// The state stores the raw band values; the device applies its DRC layer
+/// internally and does not report it. The legacy parser reads the block through
+/// `VolumeAdjustments::take_optional`, so a first band byte of `FF` means the
+/// block is not present: the state then reports no curve.
+fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
+    let preset_id: [u8; 2] = body.get(A3949_EQUALIZER_PRESET)?.try_into().ok()?;
+    let bands: [u8; EQUALIZER_BANDS] = body.get(A3949_EQUALIZER_BANDS)?.try_into().ok()?;
+    if bands[0] == u8::MAX {
+        return None;
     }
+    Some(EqualizerSetting {
+        preset_id: u16::from_le_bytes(preset_id),
+        // Only the first byte is the absent marker; the legacy structure clamps
+        // any later `FF` byte to the highest gain.
+        volume_adjustments: bands.map(|byte| {
+            EqualizerSetting::band_gain(byte)
+                .clamp(crate::EQUALIZER_MIN_GAIN, crate::EQUALIZER_MAX_GAIN)
+        }),
+    })
 }
 
 /// Builds the measured `02 83` equalizer-with-DRC write body.
@@ -259,11 +267,21 @@ fn equalizer(body: &[u8]) -> EqualizerSetting {
 /// The body is the preset id (little-endian), the ten raw band bytes, and the
 /// ten DRC values the device expects next to them. The DRC curve is the
 /// legacy driver's documented transform of the raw curve.
+///
+/// The legacy A3949 registration has no custom preset (`custom_preset_id:
+/// None`) and exposes `VolumeAdjustments` as read-only, so the only writable
+/// curve is one of the [`PRESETS`] entries with that preset's own curve. A
+/// custom marker or an unknown preset id is rejected before a frame. The write
+/// also needs the fresh state to report the ten-band block: a first band byte
+/// of `FF` means the block is absent and the write is refused.
 pub fn equalizer_write_body(
     setting: EqualizerSetting,
     state: &[u8],
 ) -> Result<Vec<u8>, ModelError> {
-    if !both_earbuds_connected(state) || !setting.is_writable() {
+    if !both_earbuds_connected(state)
+        || state[A3949_EQUALIZER_BANDS.start] == u8::MAX
+        || !is_legacy_preset(setting)
+    {
         return Err(ModelError::InvalidEqualizerWrite);
     }
     let mut body = Vec::with_capacity(PRESET_BYTES + 2 * 10);
@@ -396,6 +414,149 @@ fn drc_curve(volume_adjustments: [i16; 10]) -> [i16; 10] {
     transformed
 }
 
+/// One preset in the legacy A3949 equalizer table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Preset {
+    /// Preset identifier on the wire.
+    pub id: u16,
+    /// Preset name in the legacy driver.
+    pub name: &'static str,
+    /// Ten band gains in tenths of a decibel, in state order.
+    pub volume_adjustments: [i16; EQUALIZER_BANDS],
+}
+
+/// The 22 legacy A3949 equalizer presets, ids `0`-`21`.
+///
+/// The legacy A3949 registration uses `common_settings_type_2()`, whose
+/// `custom_preset_id` is `None`: the device has no custom curve, and the legacy
+/// `VolumeAdjustments` setting is read-only. Every equalizer write the legacy
+/// setting handler can produce is one of these presets with the preset's own
+/// curve. Source:
+/// `lib/src/devices/soundcore/common/modules/equalizer.rs`.
+pub const PRESETS: [Preset; 22] = [
+    Preset {
+        id: 0,
+        name: "SoundcoreSignature",
+        volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, -120],
+    },
+    Preset {
+        id: 1,
+        name: "Acoustic",
+        volume_adjustments: [40, 10, 20, 20, 40, 40, 40, 20, 0, -120],
+    },
+    Preset {
+        id: 2,
+        name: "BassBooster",
+        volume_adjustments: [40, 30, 10, 0, 0, 0, 0, 0, 0, -120],
+    },
+    Preset {
+        id: 3,
+        name: "BassReducer",
+        volume_adjustments: [-40, -30, -10, 0, 0, 0, 0, 0, 0, -120],
+    },
+    Preset {
+        id: 4,
+        name: "Classical",
+        volume_adjustments: [30, 30, -20, -20, 0, 20, 30, 40, 0, -120],
+    },
+    Preset {
+        id: 5,
+        name: "Podcast",
+        volume_adjustments: [-30, 20, 40, 40, 30, 20, 0, -20, 0, -120],
+    },
+    Preset {
+        id: 6,
+        name: "Dance",
+        volume_adjustments: [20, -30, -10, 10, 20, 20, 10, -30, 0, -120],
+    },
+    Preset {
+        id: 7,
+        name: "Deep",
+        volume_adjustments: [20, 10, 30, 30, 20, -20, -40, -50, 0, -120],
+    },
+    Preset {
+        id: 8,
+        name: "Electronic",
+        volume_adjustments: [30, 20, -20, 20, 10, 20, 30, 30, 0, -120],
+    },
+    Preset {
+        id: 9,
+        name: "Flat",
+        volume_adjustments: [-20, -20, -10, 0, 0, 0, -20, -20, 0, -120],
+    },
+    Preset {
+        id: 10,
+        name: "HipHop",
+        volume_adjustments: [20, 30, -10, -10, 20, -10, 20, 30, 0, -120],
+    },
+    Preset {
+        id: 11,
+        name: "Jazz",
+        volume_adjustments: [20, 20, -20, -20, 0, 20, 30, 40, 0, -120],
+    },
+    Preset {
+        id: 12,
+        name: "Latin",
+        volume_adjustments: [0, 0, -20, -20, -20, 0, 30, 50, 0, -120],
+    },
+    Preset {
+        id: 13,
+        name: "Lounge",
+        volume_adjustments: [-10, 20, 40, 30, 0, -20, 20, 10, 0, -120],
+    },
+    Preset {
+        id: 14,
+        name: "Piano",
+        volume_adjustments: [0, 30, 30, 20, 40, 50, 30, 40, 0, -120],
+    },
+    Preset {
+        id: 15,
+        name: "Pop",
+        volume_adjustments: [-10, 10, 30, 30, 10, -10, -20, -30, 0, -120],
+    },
+    Preset {
+        id: 16,
+        name: "RnB",
+        volume_adjustments: [60, 20, -20, -20, 20, 30, 30, 40, 0, -120],
+    },
+    Preset {
+        id: 17,
+        name: "Rock",
+        volume_adjustments: [30, 20, -10, -10, 10, 30, 40, 50, 0, -120],
+    },
+    Preset {
+        id: 18,
+        name: "SmallSpeakers",
+        volume_adjustments: [40, 30, 10, 0, -20, -30, -40, -40, 0, -120],
+    },
+    Preset {
+        id: 19,
+        name: "SpokenWord",
+        volume_adjustments: [-30, -20, 10, 20, 20, 10, 0, -30, 0, -120],
+    },
+    Preset {
+        id: 20,
+        name: "TrebleBooster",
+        volume_adjustments: [-20, -20, -20, -10, 10, 20, 20, 40, 0, -120],
+    },
+    Preset {
+        id: 21,
+        name: "TrebleReducer",
+        volume_adjustments: [0, 0, 0, -20, -30, -40, -40, -60, 0, -120],
+    },
+];
+
+/// Whether the curve is exactly one of the legacy A3949 preset-table entries.
+///
+/// The legacy setting handler builds every preset write from [`PRESETS`] and
+/// has no custom preset id, so an id/curve pair outside the table never reaches
+/// the wire.
+pub fn is_legacy_preset(setting: EqualizerSetting) -> bool {
+    PRESETS.iter().any(|preset| {
+        preset.id == setting.preset_id && preset.volume_adjustments == setting.volume_adjustments
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,6 +580,104 @@ mod tests {
         assert_eq!(
             equalizer_write_body(setting, body).expect("measured layout"),
             PIANO_WRITE_BODY
+        );
+    }
+
+    /// The legacy state parser reads the ten-band block through
+    /// `VolumeAdjustments::take_optional`, where a first byte of `FF` means the
+    /// block is not present.
+    #[test]
+    fn absent_band_block_reports_no_curve() {
+        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let mut body = state[9..state.len() - 1].to_vec();
+        body[A3949_EQUALIZER_BANDS.start] = u8::MAX;
+        let decoded = decode_state(&body).expect("measured layout");
+        assert_eq!(decoded.equalizer, None);
+    }
+
+    /// Only the first band byte is the legacy absent marker; a later `FF` is a
+    /// band value that the legacy structure clamps to the highest gain.
+    #[test]
+    fn only_the_first_band_byte_marks_absence() {
+        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let mut body = state[9..state.len() - 1].to_vec();
+        body[A3949_EQUALIZER_BANDS.start + 1] = u8::MAX;
+        let decoded = decode_state(&body).expect("measured layout");
+        let equalizer = decoded.equalizer.expect("reported curve");
+        assert_eq!(equalizer.volume_adjustments[0], 0);
+        assert_eq!(equalizer.volume_adjustments[1], 134);
+    }
+
+    /// The A3949 has no custom preset in its legacy registration, so only the
+    /// preset-table curves are writable.
+    #[test]
+    fn equalizer_write_accepts_only_legacy_preset_curves() {
+        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let body = &state[9..state.len() - 1];
+        let piano = EqualizerSetting {
+            preset_id: 0x000e,
+            volume_adjustments: PIANO_CURVE,
+        };
+        equalizer_write_body(piano, body).expect("legacy preset write");
+
+        for setting in [
+            // The custom-profile marker is not in the legacy preset table.
+            EqualizerSetting {
+                preset_id: 0xfefe,
+                volume_adjustments: PIANO_CURVE,
+            },
+            // An id outside the 22 legacy presets.
+            EqualizerSetting {
+                preset_id: 0x0016,
+                volume_adjustments: PIANO_CURVE,
+            },
+            // A legacy preset id paired with another preset's curve.
+            EqualizerSetting {
+                preset_id: 0x000e,
+                volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, -120],
+            },
+        ] {
+            assert_eq!(
+                equalizer_write_body(setting, body),
+                Err(ModelError::InvalidEqualizerWrite),
+                "{setting:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_legacy_preset_is_a_writable_curve() {
+        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let body = &state[9..state.len() - 1];
+        for preset in PRESETS {
+            let setting = EqualizerSetting {
+                preset_id: preset.id,
+                volume_adjustments: preset.volume_adjustments,
+            };
+            assert!(is_legacy_preset(setting), "{}", preset.name);
+            let write = equalizer_write_body(setting, body).expect("legacy preset write");
+            assert_eq!(&write[..2], &preset.id.to_le_bytes(), "{}", preset.name);
+            assert_eq!(
+                write[A3949_EQUALIZER_WRITE_BANDS.start..A3949_EQUALIZER_WRITE_BANDS.end],
+                preset.volume_adjustments.map(EqualizerSetting::band_byte),
+                "{}",
+                preset.name
+            );
+        }
+    }
+
+    #[test]
+    fn absent_band_block_refuses_the_equalizer_write() {
+        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let mut body = state[9..state.len() - 1].to_vec();
+        body[A3949_EQUALIZER_BANDS.start] = u8::MAX;
+        let setting = EqualizerSetting {
+            preset_id: 0x000e,
+            volume_adjustments: PIANO_CURVE,
+        };
+        assert_eq!(
+            equalizer_write_body(setting, &body),
+            Err(ModelError::InvalidEqualizerWrite)
         );
     }
 

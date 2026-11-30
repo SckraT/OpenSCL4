@@ -10,8 +10,9 @@
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
-        A3949_DISABLED_ACTION, A3949_GAMING_MODE, A3949_TOUCH_TONE, A3949Button, HostDevice,
-        ModelDriver, registry,
+        A3949_DISABLED_ACTION, A3949_EQUALIZER_BANDS, A3949_GAMING_MODE, A3949_PRESETS,
+        A3949_TOUCH_TONE, A3949Button, EqualizerSetting, HostDevice, ModelDriver, ModelError,
+        registry,
     };
 
     const EXAMPLE: &[u8] = &[
@@ -170,5 +171,67 @@ mod tests {
         ] {
             assert_eq!(buttons.status(button).action(tws), action, "{button:?}");
         }
+    }
+
+    /// The legacy A3949 registration has no custom preset (`custom_preset_id:
+    /// None`) and exposes `VolumeAdjustments` as read-only, so only the preset
+    /// table is writable.
+    #[test]
+    fn custom_equalizer_curves_are_not_writable() {
+        let custom = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [0, 30, 30, 20, 40, 50, 30, 40, 0, -120],
+        };
+        assert!(!ModelDriver::A3949.equalizer_is_writable(custom));
+        assert_eq!(
+            ModelDriver::A3949.equalizer_write_body(custom, P25I),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
+    }
+
+    #[test]
+    fn every_legacy_preset_is_writable_and_other_ids_are_not() {
+        for preset in A3949_PRESETS {
+            let setting = EqualizerSetting {
+                preset_id: preset.id,
+                volume_adjustments: preset.volume_adjustments,
+            };
+            assert!(
+                ModelDriver::A3949.equalizer_is_writable(setting),
+                "{}",
+                preset.name
+            );
+            let write = ModelDriver::A3949
+                .equalizer_write_body(setting, P25I)
+                .unwrap_or_else(|error| panic!("{}: {error}", preset.name));
+            assert_eq!(&write[..2], &preset.id.to_le_bytes(), "{}", preset.name);
+        }
+        let unknown = EqualizerSetting {
+            preset_id: A3949_PRESETS.len() as u16,
+            volume_adjustments: A3949_PRESETS[0].volume_adjustments,
+        };
+        assert!(!ModelDriver::A3949.equalizer_is_writable(unknown));
+    }
+
+    /// The legacy parser reads the band block through
+    /// `VolumeAdjustments::take_optional`: a first byte of `FF` means the block
+    /// is absent, so the state reports no curve and the write is refused.
+    #[test]
+    fn absent_band_block_reports_no_curve_and_refuses_writes() {
+        let mut body = P25I.to_vec();
+        body[A3949_EQUALIZER_BANDS.start] = u8::MAX;
+        let state = ModelDriver::A3949
+            .decode_state(&body)
+            .expect("measured layout");
+        assert_eq!(state.equalizer, None);
+        assert!(!ModelDriver::A3949.equalizer_write_available(&state));
+        let setting = EqualizerSetting {
+            preset_id: A3949_PRESETS[14].id,
+            volume_adjustments: A3949_PRESETS[14].volume_adjustments,
+        };
+        assert_eq!(
+            ModelDriver::A3949.equalizer_write_body(setting, &body),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
     }
 }

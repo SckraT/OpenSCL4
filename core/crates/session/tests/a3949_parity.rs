@@ -104,6 +104,87 @@ mod tests {
         handle.close().await.expect("release the link");
     }
 
+    /// The legacy A3949 registration has no custom preset (`custom_preset_id:
+    /// None`) and exposes `VolumeAdjustments` as read-only
+    /// (`lib/src/devices/soundcore/a3949.rs::has_no_custom_equalizer`), so only
+    /// the 22 legacy preset-table curves are writable. A custom-profile marker
+    /// (`0xFEFE`), an id outside the table, or a preset id paired with another
+    /// preset's curve is rejected before any `02 83` frame.
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_custom_equalizer_curve_before_sending_a_frame() {
+        let request = state_request();
+        let baseline = pilot_body();
+        let exchanges = VecDeque::from([
+            (identity_request(), None),
+            (request, Some(inbound(&baseline))),
+        ]);
+
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        let initial = ready(&handle).await;
+        let custom = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: PIANO.volume_adjustments,
+        };
+        let unknown_id = EqualizerSetting {
+            preset_id: 0x0016,
+            volume_adjustments: PIANO.volume_adjustments,
+        };
+        let mismatched_curve = EqualizerSetting {
+            preset_id: PIANO.preset_id,
+            volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, -120],
+        };
+        for setting in [custom, unknown_id, mismatched_curve] {
+            let result = handle
+                .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                    equalizer: Some(setting),
+                    ..QuickPresetValues::default()
+                }))
+                .expect("accept the equalizer command")
+                .wait()
+                .await;
+            assert_eq!(
+                result,
+                Err(CommandError::Model(ModelError::InvalidEqualizerWrite)),
+                "{setting:?}"
+            );
+            let view = handle.confirmed_view().await.expect("confirmed view");
+            assert_eq!(view.connection, ConnectionState::Ready(initial));
+        }
+        handle.close().await.expect("release the link");
+    }
+
+    /// The legacy state parser reads the ten-band equalizer block through
+    /// `VolumeAdjustments::take_optional`
+    /// (`lib/src/devices/soundcore/common/structures/volume_adjustments.rs`),
+    /// where a first band byte of `FF` means the block is not present. The
+    /// session reports no curve and refuses an equalizer write before a frame.
+    #[tokio::test(start_paused = true)]
+    async fn refuses_the_equalizer_write_when_the_band_block_is_absent() {
+        let request = state_request();
+        let mut baseline = pilot_body();
+        baseline[A3949_EQUALIZER_BANDS.start] = u8::MAX;
+        let exchanges = VecDeque::from([
+            (identity_request(), None),
+            (request, Some(inbound(&baseline))),
+        ]);
+
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        let initial = ready(&handle).await;
+        assert_eq!(initial.equalizer, None);
+        let result = handle
+            .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                equalizer: Some(PIANO),
+                ..QuickPresetValues::default()
+            }))
+            .expect("accept the equalizer command")
+            .wait()
+            .await;
+        assert_eq!(result, Err(CommandError::Unavailable));
+        let view = handle.confirmed_view().await.expect("confirmed view");
+        assert_eq!(view.connection, ConnectionState::Ready(initial));
+        handle.close().await.expect("release the link");
+    }
+
     #[tokio::test(start_paused = true)]
     async fn confirms_the_legacy_touch_tone_write_by_read_back() {
         let request = state_request();
