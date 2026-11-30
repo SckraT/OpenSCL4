@@ -78,6 +78,29 @@ pub enum SessionCommand {
     SetWearingDetection(bool),
     /// Enable or disable dual connections on a supported device.
     SetDualConnections(bool),
+    /// Forget the remembered peer at a zero-based position of the confirmed list.
+    ForgetPeer {
+        /// Zero-based position in the confirmed dual-connections peer list.
+        slot: u8,
+    },
+    /// Connect the listed peer at a zero-based position of the confirmed list.
+    ///
+    /// The legacy driver sends this command without waiting for a response and
+    /// no measured acknowledgement contract exists for the family, so the
+    /// session rejects it instead of reporting an unconfirmed result.
+    ConnectPeer {
+        /// Zero-based position in the confirmed dual-connections peer list.
+        slot: u8,
+    },
+    /// Disconnect the listed peer at a zero-based position of the confirmed list.
+    ///
+    /// The legacy driver sends this command without waiting for a response and
+    /// no measured acknowledgement contract exists for the family, so the
+    /// session rejects it instead of reporting an unconfirmed result.
+    DisconnectPeer {
+        /// Zero-based position in the confirmed dual-connections peer list.
+        slot: u8,
+    },
     /// Apply the enabled fields of one quick preset, one write at a time.
     ApplyQuickPreset(QuickPresetValues),
 }
@@ -108,6 +131,20 @@ impl SessionCommand {
             }
             Self::SetDualConnections(_) if !capabilities.dual_connections_write => {
                 Err(ModelError::InvalidDualConnectionsWrite)
+            }
+            Self::ForgetPeer { .. } if !capabilities.dual_connections_peer_forget => {
+                Err(ModelError::InvalidDualConnectionsPeer)
+            }
+            Self::ConnectPeer { .. } | Self::DisconnectPeer { .. }
+                if !capabilities.dual_connections_peer_forget =>
+            {
+                Err(ModelError::InvalidDualConnectionsPeer)
+            }
+            // The legacy driver sends these two actions without a response and
+            // no measured acknowledgement contract exists, so the session has
+            // no way to distinguish an applied action from a lost one.
+            Self::ConnectPeer { .. } | Self::DisconnectPeer { .. } => {
+                Err(ModelError::UnconfirmedDualConnectionsPeer)
             }
             Self::ApplyQuickPreset(preset) if preset.mode_unsupported(capabilities) => {
                 Err(ModelError::InvalidSoundModeWrite)
@@ -230,6 +267,10 @@ impl WriteTarget {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandOutcome {
     /// A read-back confirmed the requested value.
+    ///
+    /// A [`SessionCommand::ForgetPeer`] reports it once a fresh peer-list read
+    /// confirms the removal; the refreshed list is published separately through
+    /// [`crate::SessionHandle::dual_connections_peers`].
     Applied(DeviceState),
 }
 
@@ -254,6 +295,21 @@ pub enum DispatchError {
     /// A gain in the live-equalizer curve is outside the writable range.
     #[error("equalizer gain is outside the writable range")]
     InvalidEqualizer,
+    /// The legacy driver sends this peer action without a response, so the
+    /// session has no measured acknowledgement contract to confirm it.
+    #[error("peer action has no confirmation contract for this device")]
+    UnconfirmedPeerAction,
+    /// No complete peer list is confirmed for the current connection.
+    #[error("the confirmed peer list is unavailable")]
+    PeerListUnavailable,
+    /// The requested position is outside the confirmed peer list.
+    #[error("peer position {slot} is outside the confirmed list of {peers} peers")]
+    PeerSlotOutOfRange {
+        /// The requested zero-based position.
+        slot: usize,
+        /// Number of peers in the confirmed list.
+        peers: usize,
+    },
 }
 
 /// One quick-preset field whose read-back did not match the request.
@@ -333,6 +389,30 @@ pub enum CommandError {
         requested: bool,
         /// The flag reported by the device, if it reported a recognized one.
         observed: Option<bool>,
+    },
+    /// No complete peer list is confirmed for the current connection.
+    #[error("the confirmed peer list is unavailable")]
+    PeerListUnavailable,
+    /// The requested position is outside the confirmed peer list.
+    #[error("peer position {slot} is outside the confirmed list of {peers} peers")]
+    PeerSlotOutOfRange {
+        /// The requested zero-based position.
+        slot: usize,
+        /// Number of peers in the confirmed list.
+        peers: usize,
+    },
+    /// The peer list re-read after the forget command did not confirm the
+    /// expected removal.
+    #[error(
+        "the peer list re-read did not confirm forgetting position {slot} (expected {expected} peers, observed {observed})"
+    )]
+    PeerListMismatch {
+        /// The requested zero-based position.
+        slot: usize,
+        /// Number of peers the confirmed removal would leave.
+        expected: usize,
+        /// Number of peers the device reported in the re-read list.
+        observed: usize,
     },
     /// The read-back did not match the requested mode or position.
     #[error(

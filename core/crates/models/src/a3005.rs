@@ -10,7 +10,7 @@
 //! The model has no sound modes. Its writes are the DRC equalizer, the
 //! dual-connections flag and the auto power off value in half-hour steps.
 
-use std::ops::Range;
+use std::{fmt, ops::Range};
 
 use crate::{
     AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver,
@@ -42,32 +42,151 @@ pub const EQUALIZER_BAND_COUNT: usize = crate::EQUALIZER_BANDS;
 /// the length byte minus this header.
 const PEER_RECORD_HEADER: usize = 8;
 
-/// One page of the dual-connections peer list, with peer identifiers cleared.
+/// One page of the dual-connections peer list.
 ///
-/// The legacy driver reads the list with `0B 01` and concatenates the pages
-/// until it receives the page numbered by the total. Each record carries a
-/// Bluetooth address and a UTF-8 name; both are identifiers, so this parser
-/// keeps only the page index and each record's connection state. A page in the
-/// legacy `DualConnectionsDevicePacket` layout is shared by every
-/// dual-connections model, so the container is not specific to the Q11i.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The legacy container is the common `DualConnectionsDevicePacket` body: the
+/// total page count, the one-based page index and then the peer records. The
+/// parser keeps each record's address inside this value because the `0B 83`
+/// forget command addresses a peer by it; the published entries and the `Debug`
+/// form expose only the connection states, and the name is dropped while
+/// parsing.
+#[derive(Clone, PartialEq, Eq)]
 pub struct DualConnectionsPage {
-    /// Number of pages the device splits its peer list into.
-    pub total: u8,
-    /// Position of this page, starting at 1.
-    pub index: u8,
-    /// Masked peers on this page.
-    pub peers: Vec<DualConnectionsPeer>,
+    total: u8,
+    index: u8,
+    peers: Vec<PeerRecord>,
 }
 
-/// One entry of the dual-connections peer list without its identifiers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PeerRecord {
+    connected: bool,
+    address: [u8; 6],
+}
+
+/// One entry of the published dual-connections peer list.
 ///
-/// The entry position is its index in [DualConnectionsPage::peers] or in the
-/// published list; an address or name would be an identifier and is never kept.
+/// The entry carries only the connection state; its position in the list is the
+/// opaque identifier used by a per-peer command. No accessor returns an address
+/// or a name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DualConnectionsPeer {
     /// Whether the device reports this peer as connected.
     pub connected: bool,
+}
+
+impl DualConnectionsPage {
+    /// Number of pages the device splits its peer list into.
+    pub const fn total(&self) -> u8 {
+        self.total
+    }
+
+    /// Position of this page, starting at one.
+    pub const fn index(&self) -> u8 {
+        self.index
+    }
+
+    /// The page's peers in device order, without their identifiers.
+    pub fn peers(&self) -> Vec<DualConnectionsPeer> {
+        self.peers
+            .iter()
+            .map(|peer| DualConnectionsPeer {
+                connected: peer.connected,
+            })
+            .collect()
+    }
+
+    /// Number of peers on this page.
+    pub fn len(&self) -> usize {
+        self.peers.len()
+    }
+
+    /// Whether the page carries no peer records.
+    pub fn is_empty(&self) -> bool {
+        self.peers.is_empty()
+    }
+}
+
+impl fmt::Debug for DualConnectionsPage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DualConnectionsPage")
+            .field("total", &self.total)
+            .field("index", &self.index)
+            .field("peers", &self.peers())
+            .finish()
+    }
+}
+
+/// The reassembled peer list of one confirmed multipoint session.
+///
+/// Pages are concatenated in device order. Each peer's address stays inside
+/// this value so the `0B 83` forget command can address it; no accessor returns
+/// or formats an address, and the published entries keep only the connection
+/// state.
+#[derive(Clone, PartialEq, Eq)]
+pub struct DualConnectionsPeers {
+    peers: Vec<PeerRecord>,
+}
+
+impl DualConnectionsPeers {
+    /// Concatenates complete pages in the order the device placed them.
+    pub fn from_pages(pages: Vec<DualConnectionsPage>) -> Self {
+        Self {
+            peers: pages.into_iter().flat_map(|page| page.peers).collect(),
+        }
+    }
+
+    /// The peers in device order, without their identifiers.
+    pub fn peers(&self) -> Vec<DualConnectionsPeer> {
+        self.peers
+            .iter()
+            .map(|peer| DualConnectionsPeer {
+                connected: peer.connected,
+            })
+            .collect()
+    }
+
+    /// Number of remembered peers.
+    pub fn len(&self) -> usize {
+        self.peers.len()
+    }
+
+    /// Whether the device remembered no peer.
+    pub fn is_empty(&self) -> bool {
+        self.peers.is_empty()
+    }
+
+    /// The six address bytes of the peer at `slot`, for an outbound peer command.
+    ///
+    /// The body is written straight into the command frame; the address never
+    /// leaves the session and is never published.
+    pub fn peer_command_body(&self, slot: usize) -> Result<[u8; 6], ModelError> {
+        self.peers
+            .get(slot)
+            .map(|peer| peer.address)
+            .ok_or(ModelError::InvalidDualConnectionsPeer)
+    }
+
+    /// The same list without the peer at `slot`.
+    ///
+    /// The remaining peers keep their order and identifiers, so a fresh list
+    /// read can be compared with this value to confirm a forget action without
+    /// publishing any address.
+    pub fn without(&self, slot: usize) -> Option<Self> {
+        if slot >= self.peers.len() {
+            return None;
+        }
+        let mut peers = self.peers.clone();
+        peers.remove(slot);
+        Some(Self { peers })
+    }
+}
+
+impl fmt::Debug for DualConnectionsPeers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DualConnectionsPeers")
+            .field("peers", &self.peers())
+            .finish()
+    }
 }
 
 /// Decodes one `0B 01` peer-list page in the legacy container layout.
@@ -92,15 +211,22 @@ pub fn decode_dual_connections_page(body: &[u8]) -> Result<DualConnectionsPage, 
         if records.len() < PEER_RECORD_HEADER {
             return Err(ModelError::InvalidDualConnectionsPage);
         }
+        let length = usize::from(records[0]);
+        if length < PEER_RECORD_HEADER {
+            return Err(ModelError::InvalidDualConnectionsPage);
+        }
         let connected = match records[1] {
             0 => false,
             1 => true,
             _ => return Err(ModelError::InvalidDualConnectionsPage),
         };
-        peers.push(DualConnectionsPeer { connected });
-        let declared_name = usize::from(records[0]).saturating_sub(PEER_RECORD_HEADER);
+        let address = records[2..PEER_RECORD_HEADER]
+            .try_into()
+            .map_err(|_| ModelError::InvalidDualConnectionsPage)?;
+        let declared_name = length - PEER_RECORD_HEADER;
         let name_length = declared_name.min(records.len() - PEER_RECORD_HEADER);
         records = &records[PEER_RECORD_HEADER + name_length..];
+        peers.push(PeerRecord { connected, address });
     }
     Ok(DualConnectionsPage {
         total,

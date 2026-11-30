@@ -97,10 +97,11 @@ impl SessionHandle {
     ///
     /// The list is read during synchronization when the model supports the
     /// legacy read and its state enables multipoint. A confirmed write that
-    /// enables multipoint reads it again before reporting the applied state,
-    /// and a confirmed disable leaves no list. Entries keep only their
-    /// connection state, in device order; peer addresses and names are never
-    /// retained. `None` means the list is unavailable.
+    /// enables multipoint reads it again before reporting the applied state, a
+    /// confirmed disable leaves no list, and a confirmed forget publishes the
+    /// refreshed list. Entries keep only their connection state, in device
+    /// order; peer addresses and names are never retained. `None` means the
+    /// list is unavailable.
     pub fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {
         (*self.peers.borrow()).clone()
     }
@@ -158,6 +159,27 @@ impl SessionHandle {
         // Discrete admission and live publication share an order across cloned handles.
         let mut last_command = self.last_command.lock().expect("session submission order");
         let (generation, _) = self.ready_device()?;
+        match command {
+            // The legacy driver sends these actions without waiting for a
+            // response and no measured acknowledgement contract exists, so the
+            // session refuses them instead of guessing an outcome.
+            SessionCommand::ConnectPeer { .. } | SessionCommand::DisconnectPeer { .. } => {
+                return Err(DispatchError::UnconfirmedPeerAction);
+            }
+            SessionCommand::ForgetPeer { slot } => {
+                let peers = self.peers.borrow();
+                let Some(peers) = peers.as_ref() else {
+                    return Err(DispatchError::PeerListUnavailable);
+                };
+                if usize::from(slot) >= peers.len() {
+                    return Err(DispatchError::PeerSlotOutOfRange {
+                        slot: usize::from(slot),
+                        peers: peers.len(),
+                    });
+                }
+            }
+            _ => {}
+        }
         let slot = Arc::clone(&self.slots)
             .try_acquire_owned()
             .map_err(|_| DispatchError::QueueFull)?;
@@ -560,16 +582,20 @@ impl SessionRunner {
 
     fn publish(&self) {
         let next = self.machine.view();
-        if self.view.borrow().revision == next.revision {
+        let peers = self.machine.dual_connections_peers();
+        let revision_changed = self.view.borrow().revision != next.revision;
+        let peers_changed = *self.peers.borrow() != peers;
+        if !revision_changed && !peers_changed {
             return;
         }
         // The masked peer list belongs to the same snapshot as the view, so it is
         // published before subscribers can observe the new revision.
-        self.peers
-            .send_replace(self.machine.dual_connections_peers());
-        let view = Arc::new(next);
-        self.view.send_replace(Arc::clone(&view));
-        let _ = self.events.send(SessionEvent::ViewChanged(view));
+        self.peers.send_replace(peers);
+        if revision_changed {
+            let view = Arc::new(next);
+            self.view.send_replace(Arc::clone(&view));
+            let _ = self.events.send(SessionEvent::ViewChanged(view));
+        }
     }
 }
 

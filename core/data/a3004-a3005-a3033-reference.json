@@ -79,15 +79,30 @@
                 "formatSource": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
                 "pageLayoutSource": "lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs::DualConnectionsDevicePacket and lib/src/devices/soundcore/common/structures/dual_connections.rs::DualConnectionsDevice",
                 "measurementSource": "The page container (total page count, one-based page index and 40-byte records) is the one measured in lib/src/devices/soundcore/a3953.rs::parses_real_dual_connections_device_list_capture. No A3005 peer-list capture exists.",
-                "derivation": "Both pages are fixed inbound frames built from the common legacy container: a two-byte page header and records of one length byte (0x28), the connection flag, six address bytes and a zero-padded 32-byte name. The total page count and the one-based indices match a two-page response. Checksums are computed over these exact frames.",
-                "masking": "Peer addresses and names are synthetic placeholders (02 11 22 33 44 55, 02 11 22 33 44 66, 02 11 22 33 44 77 and Synthetic Peer One/Two/Three); no real device or peer identifier is published. The driver drops every address and name while parsing, so the published list and the diagnostic export retain no identifier.",
+                "derivation": "All three pages are fixed inbound frames built from the common legacy container: a two-byte page header and records of one length byte (0x28), the connection flag, six address bytes and a zero-padded 32-byte name. The two-page list reports the three peers of the legacy container; the after-forget page is the remaining first and third records repartitioned into one page, matching a device re-read after forgetting position one. Checksums are computed over these exact frames.",
+                "masking": "Peer addresses and names are synthetic placeholders (02 11 22 33 44 55, 02 11 22 33 44 66, 02 11 22 33 44 77 and Synthetic Peer One/Two/Three); no real device or peer identifier is published. The driver keeps addresses inside the opaque list because the outbound `0B 83` forget body needs them; the published list and the diagnostic export expose only connection states, and the diagnostic export clears the six address bytes of an outbound peer command.",
                 "frameFiles": {
                     "page1": "a3005-peers-page-1.bin",
-                    "page2": "a3005-peers-page-2.bin"
+                    "page2": "a3005-peers-page-2.bin",
+                    "afterForget": "a3005-peers-after-forget.bin"
+                },
+                "checksums": {
+                    "page1": "3b453d4db65c46bc70daa03fa8df1018337856cdc7b082abfdecd076b0e73b5e",
+                    "page2": "311976a8e6acf4eb5e02a2e090cd13cb5a87b0536eb131add346654a5ba3a49c",
+                    "afterForget": "83f1eaad0b43b37fb38273dd252c12a6d35e3187884e78df684c314d4343a4a9"
                 },
                 "frames": {
                     "page1": "09 FF 00 00 01 0B 01 5C 00 02 01 28 01 02 11 22 33 44 55 53 79 6E 74 68 65 74 69 63 20 50 65 65 72 20 4F 6E 65 00 00 00 00 00 00 00 00 00 00 00 00 00 00 28 00 02 11 22 33 44 66 53 79 6E 74 68 65 74 69 63 20 50 65 65 72 20 54 77 6F 00 00 00 00 00 00 00 00 00 00 00 00 00 00 42",
-                    "page2": "09 FF 00 00 01 0B 01 34 00 02 02 28 00 02 11 22 33 44 77 53 79 6E 74 68 65 74 69 63 20 50 65 65 72 20 54 68 72 65 65 00 00 00 00 00 00 00 00 00 00 00 00 17"
+                    "page2": "09 FF 00 00 01 0B 01 34 00 02 02 28 00 02 11 22 33 44 77 53 79 6E 74 68 65 74 69 63 20 50 65 65 72 20 54 68 72 65 65 00 00 00 00 00 00 00 00 00 00 00 00 17",
+                    "afterForget": "09 FF 00 00 01 0B 01 5C 00 01 01 28 01 02 11 22 33 44 55 53 79 6E 74 68 65 74 69 63 20 50 65 65 72 20 4F 6E 65 00 00 00 00 00 00 00 00 00 00 00 00 00 00 28 00 02 11 22 33 44 77 53 79 6E 74 68 65 74 69 63 20 50 65 65 72 20 54 68 72 65 65 00 00 00 00 00 00 00 00 00 00 00 00 10"
+                },
+                "forget": {
+                    "source": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "command": "0b83",
+                    "body": "02 11 22 33 44 66",
+                    "frame": "08 EE 00 00 00 0B 83 10 00 02 11 22 33 44 66 A6",
+                    "masking": "The body is the synthetic second peer address from the fixed page, not a real device or peer identifier. The diagnostic export zeroes the six address bytes of every outbound 0B 81/0B 82/0B 83 body.",
+                    "missing": "No captured 0B 83 response body exists. The legacy driver waits for a reply matching the command only, so the empty-body acknowledgement is not treated as confirmation: the session re-reads 0B 01 and confirms the expected removal from the after-forget page. A missing acknowledgement is handled by the same independent list check."
                 }
             }
         },

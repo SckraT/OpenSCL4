@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import unittest
@@ -152,7 +153,7 @@ class ModelParityTest(unittest.TestCase):
         self.assertIn(
             "request_dual_connections_devices", pages["formatSource"]
         )
-        expected_sizes = {"page1": 92, "page2": 52}
+        expected_sizes = {"page1": 92, "page2": 52, "afterForget": 92}
         bodies = {}
         for name, expected_size in expected_sizes.items():
             frame = self.assert_frame(
@@ -163,11 +164,21 @@ class ModelParityTest(unittest.TestCase):
             self.assertEqual(
                 fixture.read_bytes(), frame, f"{name} matches the published hex"
             )
+            self.assertEqual(
+                hashlib.sha256(frame).hexdigest(),
+                pages["checksums"][name],
+                f"{name} SHA-256",
+            )
             bodies[name] = frame[9:-1]
-        first, second = bodies["page1"], bodies["page2"]
+        first, second, after = (
+            bodies["page1"],
+            bodies["page2"],
+            bodies["afterForget"],
+        )
         self.assertEqual((first[0], first[1]), (2, 1))
         self.assertEqual((second[0], second[1]), (2, 2))
         self.assertEqual(first[0], second[0], "both pages report the same total")
+        self.assertEqual((after[0], after[1]), (1, 1), "the after-forget list is one page")
 
         def records(body):
             parsed = []
@@ -184,6 +195,7 @@ class ModelParityTest(unittest.TestCase):
 
         page_one = records(first)
         page_two = records(second)
+        remaining = records(after)
         self.assertEqual([record[0] for record in page_one + page_two], [0x28] * 3)
         self.assertEqual([record[1] for record in page_one], [1, 0])
         self.assertEqual([record[1] for record in page_two], [0])
@@ -206,7 +218,23 @@ class ModelParityTest(unittest.TestCase):
         )
         for record in page_one + page_two:
             self.assertEqual(len(record[8:]), 32, "name field is 32 bytes")
+        # The fixed re-read is the two peers left after forgetting position one;
+        # it is the independent reference for the session's removal check.
+        self.assertEqual(remaining, [page_one[0], page_two[0]])
         self.assertIn("synthetic", pages["masking"].lower())
+        self.assertIn("outbound", pages["masking"].lower())
+
+        forget = pages["forget"]
+        self.assertIn("dual_connections_forget", forget["source"])
+        self.assertEqual(forget["command"], "0b83")
+        self.assertEqual(forget["body"], "02 11 22 33 44 66")
+        frame = self.assert_frame(
+            forget["frame"], bytes.fromhex("08 ee"), bytes.fromhex("0b 83")
+        )
+        self.assertEqual(frame[9:-1], bytes.fromhex(forget["body"]))
+        self.assertIn("synthetic", forget["masking"].lower())
+        self.assertIn("acknowledgement", forget["missing"].lower())
+        self.assertIn("0b 01", forget["missing"].lower())
 
     def assert_frame(self, hex_frame, prefix, command):
         frame = bytes.fromhex(hex_frame)

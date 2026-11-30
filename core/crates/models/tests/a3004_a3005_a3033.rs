@@ -6,9 +6,11 @@ mod tests {
         A3004_EQUALIZER_BANDS, A3004_EQUALIZER_PRESET, A3005_AUTO_POWER_OFF,
         A3005_DUAL_CONNECTIONS, A3005_EQUALIZER_BANDS, A3005_EQUALIZER_PRESET,
         A3033_EQUALIZER_BANDS, A3033_EQUALIZER_PRESET, A3033_WEARING_DETECTION, AutoPowerOff,
-        DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_PEERS_COMMAND, DualConnectionsPage,
-        DualConnectionsPeer, EQUALIZER_WITH_DRC_COMMAND, EqualizerSetting, ModelDriver, ModelError,
-        SoundMode, WEARING_DETECTION_COMMAND, registry,
+        DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_CONNECT_COMMAND,
+        DUAL_CONNECTIONS_DISCONNECT_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND,
+        DUAL_CONNECTIONS_PEERS_COMMAND, DualConnectionsPeer, DualConnectionsPeers,
+        EQUALIZER_WITH_DRC_COMMAND, EqualizerSetting, ModelDriver, ModelError, SoundMode,
+        WEARING_DETECTION_COMMAND, registry,
     };
 
     /// Complete inbound `01 01` frames from `core/data`.
@@ -18,6 +20,9 @@ mod tests {
     /// The two fixed `0B 01` pages derived from the legacy page container.
     const A3005_PEERS_PAGE_1: &[u8] = include_bytes!("../../../data/a3005-peers-page-1.bin");
     const A3005_PEERS_PAGE_2: &[u8] = include_bytes!("../../../data/a3005-peers-page-2.bin");
+    /// The fixed `0B 01` re-read after forgetting the second peer.
+    const A3005_PEERS_AFTER_FORGET: &[u8] =
+        include_bytes!("../../../data/a3005-peers-after-forget.bin");
 
     /// The legacy `set_equalizer` example curve and its eight-band write body.
     const LEGACY_EIGHT_BAND_CURVE: [i16; 10] = [-60, 60, 23, 40, 22, 60, -4, 16, 0, 0];
@@ -135,39 +140,92 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_a3005_dual_connections_peer_pages_without_identifiers() {
+    fn reads_the_a3005_dual_connections_peer_pages_without_publishing_identifiers() {
         assert_eq!(DUAL_CONNECTIONS_PEERS_COMMAND, [0x0b, 0x01]);
+        assert_eq!(DUAL_CONNECTIONS_FORGET_COMMAND, [0x0b, 0x83]);
+        assert_eq!(DUAL_CONNECTIONS_CONNECT_COMMAND, [0x0b, 0x82]);
+        assert_eq!(DUAL_CONNECTIONS_DISCONNECT_COMMAND, [0x0b, 0x81]);
         assert!(ModelDriver::A3005.capabilities().dual_connections_peer_read);
+        assert!(
+            ModelDriver::A3005
+                .capabilities()
+                .dual_connections_peer_forget
+        );
 
         let first = ModelDriver::A3005
             .decode_dual_connections_page(peer_page_body(A3005_PEERS_PAGE_1))
             .expect("first fixed peer page");
+        assert_eq!((first.total(), first.index()), (2, 1));
         assert_eq!(
-            first,
-            DualConnectionsPage {
-                total: 2,
-                index: 1,
-                peers: vec![
-                    DualConnectionsPeer { connected: true },
-                    DualConnectionsPeer { connected: false },
-                ],
-            }
+            first.peers(),
+            vec![
+                DualConnectionsPeer { connected: true },
+                DualConnectionsPeer { connected: false },
+            ]
         );
+        assert_eq!(first.len(), 2);
+        assert!(!first.is_empty());
         let second = ModelDriver::A3005
             .decode_dual_connections_page(peer_page_body(A3005_PEERS_PAGE_2))
             .expect("second fixed peer page");
+        assert_eq!((second.total(), second.index()), (2, 2));
         assert_eq!(
-            second,
-            DualConnectionsPage {
-                total: 2,
-                index: 2,
-                peers: vec![DualConnectionsPeer { connected: false }],
-            }
+            second.peers(),
+            vec![DualConnectionsPeer { connected: false }]
         );
 
-        // The published page keeps no address or name from the fixture: only
-        // the page index and the connection states survive parsing.
-        let rendered = format!("{first:?}{second:?}").to_ascii_lowercase();
+        // The published list keeps only the connection state. The address stays
+        // inside the opaque value because the `0B 83` body needs it, and the
+        // name is dropped while parsing.
+        let list = DualConnectionsPeers::from_pages(vec![first.clone(), second.clone()]);
+        assert_eq!(list.len(), 3);
+        assert!(!list.is_empty());
+        assert_eq!(
+            list.peers(),
+            vec![
+                DualConnectionsPeer { connected: true },
+                DualConnectionsPeer { connected: false },
+                DualConnectionsPeer { connected: false },
+            ]
+        );
+        assert_eq!(
+            list.peer_command_body(1),
+            Ok([0x02, 0x11, 0x22, 0x33, 0x44, 0x66])
+        );
+        assert_eq!(
+            list.peer_command_body(3),
+            Err(ModelError::InvalidDualConnectionsPeer)
+        );
+        let remaining = list.without(1).expect("position one is in the list");
+        assert_eq!(remaining.len(), 2);
+        assert_eq!(
+            remaining.peers(),
+            vec![
+                DualConnectionsPeer { connected: true },
+                DualConnectionsPeer { connected: false },
+            ]
+        );
+        assert_eq!(
+            remaining.peer_command_body(0),
+            Ok([0x02, 0x11, 0x22, 0x33, 0x44, 0x55])
+        );
+        assert_eq!(
+            remaining.peer_command_body(1),
+            Ok([0x02, 0x11, 0x22, 0x33, 0x44, 0x77])
+        );
+        assert_eq!(list.without(3), None);
+
+        // The after-forget page is the fixed re-read the session compares with
+        // `without(1)`; it is a separate fixture, not built by the parser under
+        // test.
+        let after = ModelDriver::A3005
+            .decode_dual_connections_page(peer_page_body(A3005_PEERS_AFTER_FORGET))
+            .expect("after-forget page");
+        assert_eq!((after.total(), after.index()), (1, 1));
+        assert_eq!(DualConnectionsPeers::from_pages(vec![after]), remaining);
+
+        // No published page or list formats an address or a name.
+        let rendered = format!("{first:?}{second:?}{list:?}{remaining:?}").to_ascii_lowercase();
         for identifier in [
             "021122334455",
             "021122334466",
@@ -178,7 +236,7 @@ mod tests {
         ] {
             assert!(
                 !rendered.contains(identifier),
-                "parsed peer page kept identifier {identifier}"
+                "parsed peer value kept identifier {identifier}"
             );
         }
     }
@@ -193,6 +251,10 @@ mod tests {
             vec![1u8],
             vec![2, 1, 0x28, 0x01, 1, 2, 3],
             vec![2, 1, 0x28, 0x02, 2, 0x11, 0x22, 0x33, 0x44, 0x55],
+            // A record length below the fixed header would desynchronize the
+            // page, so it is rejected instead of clamped.
+            vec![1, 1, 0x07, 0x01, 2, 3, 4, 5, 6, 7, 8],
+            vec![1, 1, 0x00, 0x01, 2, 3, 4, 5, 6, 7, 8],
         ] {
             assert_eq!(
                 ModelDriver::A3005.decode_dual_connections_page(&malformed),
@@ -201,14 +263,12 @@ mod tests {
             );
         }
         // An empty list is one valid page that carries no devices.
-        assert_eq!(
-            ModelDriver::A3005.decode_dual_connections_page(&[1, 1]),
-            Ok(DualConnectionsPage {
-                total: 1,
-                index: 1,
-                peers: Vec::new(),
-            })
-        );
+        let empty = ModelDriver::A3005
+            .decode_dual_connections_page(&[1, 1])
+            .expect("an empty page is valid");
+        assert_eq!((empty.total(), empty.index()), (1, 1));
+        assert!(empty.is_empty());
+        assert_eq!(empty.peers(), Vec::new());
 
         for model in [
             ModelDriver::A3004,
@@ -222,6 +282,11 @@ mod tests {
             assert!(
                 !model.capabilities().dual_connections_peer_read,
                 "{} does not read the peer list in this driver set",
+                model.code()
+            );
+            assert!(
+                !model.capabilities().dual_connections_peer_forget,
+                "{} does not forget peers in this driver set",
                 model.code()
             );
             assert_eq!(

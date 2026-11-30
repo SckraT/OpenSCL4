@@ -192,10 +192,11 @@ seven bytes are preserved verbatim and are not interpreted; the legacy driver
 ignores them as well. The captured state has dual connections enabled and auto
 power off enabled at duration index 1 (`60m` in the half-hour table). The
 two-point enable/disable flag is written with `0B 84` and confirmed by the state
-flag. The `0B 01` peer-list read is ported from the common legacy module; the
+flag. The `0B 01` peer-list read and the `0B 83` forget action are ported from
+the common legacy module; the
 [A3005 dual-connections peer list](#a3005-dual-connections-peer-list) fixtures
-document that no A3005 peer capture exists and that the published list keeps no
-peer identifier.
+document that no A3005 peer capture exists, that the published list keeps no
+peer identifier and that the forget action is confirmed by a fresh list read.
 
 No A3033 capture exists. Its 34-byte body is derived from the legacy serializer:
 a single battery at 0 on the five-step scale, the eight-band equalizer preset at
@@ -224,10 +225,11 @@ recomputed.
 
 ## A3005 dual-connections peer list
 
-[a3005-peers-page-1.bin](a3005-peers-page-1.bin) and
-[a3005-peers-page-2.bin](a3005-peers-page-2.bin) are the two fixed inbound
-`0B 01` pages that exercise the Q11i multipoint list. The format comes from the
-legacy driver, not from the code under test:
+[a3005-peers-page-1.bin](a3005-peers-page-1.bin),
+[a3005-peers-page-2.bin](a3005-peers-page-2.bin) and
+[a3005-peers-after-forget.bin](a3005-peers-after-forget.bin) are the fixed
+inbound `0B 01` pages that exercise the Q11i multipoint list. The format comes
+from the legacy driver, not from the code under test:
 
 - [request_dual_connections_devices](../../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
   sends `0B 01` with an empty body.
@@ -242,42 +244,57 @@ legacy driver, not from the code under test:
 - [DualConnectionsDevice](../../lib/src/devices/soundcore/common/structures/dual_connections.rs)
   defines a 40-byte record: a one-byte length (`0x28`), the connection flag, a
   six-byte Bluetooth address and a zero-padded 32-byte name.
+- [dual_connections_forget](../../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
+  builds the `0B 83` body from the six address bytes of the selected record; the
+  legacy driver waits for a reply matching the command only.
 
 The page container is measured on the A3953 capture in
 [a3953.rs::parses_real_dual_connections_device_list_capture](../../lib/src/devices/soundcore/a3953.rs),
 which carries two pages with the same total/index framing. **No A3005 peer-list
-capture exists**, so both published pages are a `protocolFixture` built from that
-container rather than a measured Q11i response: page one reports two peers and
-page two one peer. The peer addresses (`02 11 22 33 44 55`, `02 11 22 33 44 66`,
-`02 11 22 33 44 77`) and names (`Synthetic Peer One`, `Synthetic Peer Two`,
-`Synthetic Peer Three`) are synthetic placeholders; no real peer identifier is
-published, and the frame checksums are computed over these exact bytes.
+capture exists**, so all three published pages are a `protocolFixture` built from
+that container rather than a measured Q11i response: page one reports two peers,
+page two one peer, and the after-forget page is the remaining first and third
+records repartitioned into one page. The peer addresses
+(`02 11 22 33 44 55`, `02 11 22 33 44 66`, `02 11 22 33 44 77`) and names
+(`Synthetic Peer One`, `Synthetic Peer Two`, `Synthetic Peer Three`) are
+synthetic placeholders; no real peer identifier is published, and the frame
+checksums are computed over these exact bytes. The reference JSON records the
+hex, derivation and masking:
+[a3004-a3005-a3033-reference.json](a3004-a3005-a3033-reference.json).
 
-| Fixture                                          | SHA-256                                                            |
-| ------------------------------------------------ | ------------------------------------------------------------------ |
-| [a3005-peers-page-1.bin](a3005-peers-page-1.bin) | `3b453d4db65c46bc70daa03fa8df1018337856cdc7b082abfdecd076b0e73b5e` |
-| [a3005-peers-page-2.bin](a3005-peers-page-2.bin) | `311976a8e6acf4eb5e02a2e090cd13cb5a87b0536eb131add346654a5ba3a49c` |
+| Fixture                                                      | SHA-256                                                            |
+| ------------------------------------------------------------ | ------------------------------------------------------------------ |
+| [a3005-peers-page-1.bin](a3005-peers-page-1.bin)             | `3b453d4db65c46bc70daa03fa8df1018337856cdc7b082abfdecd076b0e73b5e` |
+| [a3005-peers-page-2.bin](a3005-peers-page-2.bin)             | `311976a8e6acf4eb5e02a2e090cd13cb5a87b0536eb131add346654a5ba3a49c` |
+| [a3005-peers-after-forget.bin](a3005-peers-after-forget.bin) | `83f1eaad0b43b37fb38273dd252c12a6d35e3187884e78df684c314d4343a4a9` |
+
+The model parser publishes only each peer's connection flag; its position in the
+list is the opaque identifier used by a per-peer command. Names are dropped while
+parsing. The six address bytes stay inside the opaque list value because the
+`0B 83` forget command needs them; no accessor or `Debug` form returns them, and
+the diagnostic export keeps inbound pages as metadata only and masks the address
+of an outbound `0B 81`/`0B 82`/`0B 83` body. The outbound forget frame for the
+second position is the fixed
+`08 EE 00 00 00 0B 83 10 00 02 11 22 33 44 66 A6` from
+`dual_connections_forget`. No captured `0B 83` response body exists; the fixture
+reply is the same command with an empty body, and the session does not treat it
+as confirmation. It re-reads `0B 01` and confirms the expected removal from the
+after-forget page; a missing acknowledgement is handled by the same independent
+list check. The legacy driver sends `0B 81` and `0B 82` without a response and
+no measured acknowledgement contract exists for this family, so the session
+rejects those two actions instead of reporting an unconfirmed result.
 
 The models test
-`core/crates/models/tests/a3004_a3005_a3033.rs::reads_the_a3005_dual_connections_peer_pages_without_identifiers`
-parses both pages and checks that no address or name survives the parser. The
-session test
-`core/crates/session/tests/a3004_a3005_a3033.rs::reads_the_a3005_dual_connections_peer_list_and_masks_identifiers`
-replays the two pages on the virtual transport and reads the masked list through
-`SessionHandle::dual_connections_peers`; the list keeps only the connection state
-of every peer, in device order. The same suite proves the conditional read: a
-state with the dual-connections flag disabled sends no `0B 01` request, and an
-incomplete page sequence publishes no list. The export test
-`exports_the_a3005_peer_pages_as_metadata_without_identifiers` records both
-pages, asserts each is `metadata_only` without `frame_hex`, and checks that
-neither the archive nor the published list contains a fixture address or name.
-
-The per-peer commands `0B 81`/`0B 82`/`0B 83` are **not ported**. The legacy
-driver sends connect and disconnect without a response and only the forget
-command waits for a reply, and no measured A3005 acknowledgement or peer-list
-read-back exists to confirm which peer changed. Under the session contract the
-result must stay unconfirmed without that evidence, so these operations remain
-pending instead of being simulated.
+`core/crates/models/tests/a3004_a3005_a3033.rs::reads_the_a3005_dual_connections_peer_pages_without_publishing_identifiers`
+parses all three pages, checks the opaque list operations and checks that no
+address or name survives the published values. The session tests
+`forgets_the_a3005_peer_at_a_confirmed_position_and_confirms_it_from_a_fresh_list`,
+`forget_is_confirmed_when_the_device_acknowledgement_is_missing`,
+`forget_reports_a_mismatch_when_a_different_peer_is_listed`,
+`connect_and_disconnect_are_rejected_before_transmission_with_a_confirmed_list` and
+`exports_the_a3005_forget_frame_with_a_masked_peer_address` cover the forget
+confirmation, the acknowledgement and re-read failure paths, the typed rejection
+of connect/disconnect and the diagnostic masking.
 
 ## A3949 pilot state
 

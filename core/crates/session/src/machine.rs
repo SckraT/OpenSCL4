@@ -1,8 +1,9 @@
 use std::{collections::VecDeque, sync::Arc, time::Duration};
 
 use openscl4_models::{
-    AutoPowerOff, DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState, DualConnectionsPeer,
-    EqualizerSetting, IDENTITY_COMMAND, ModelDriver, ModelError, STATE_COMMAND, registry,
+    AutoPowerOff, DUAL_CONNECTIONS_FORGET_COMMAND, DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState,
+    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting,
+    IDENTITY_COMMAND, ModelDriver, ModelError, STATE_COMMAND, registry,
 };
 use openscl4_protocol::{Direction, Frame};
 use openscl4_transport::TransportError;
@@ -203,15 +204,45 @@ struct PendingEq {
 /// sequence leaves the list unavailable.
 struct PeerSync {
     model: ModelDriver,
-    /// The confirmed state that admitted the read, published when the list is
-    /// finished or the read is abandoned.
+    /// The confirmed state published when the list is finished or the read is
+    /// abandoned.
     state: DeviceState,
     /// Page count reported by the first accepted page.
     total: Option<u8>,
     /// One slot per advertised page, in device order.
-    pages: Vec<Option<Vec<bool>>>,
-    /// The dual-connections write waiting for the refreshed list, if any.
-    completion: Option<CommandId>,
+    pages: Vec<Option<DualConnectionsPage>>,
+    /// The command waiting for the read's outcome, if any.
+    completion: PeerSyncCompletion,
+}
+
+/// Who waits for the outcome of a peer-list read.
+#[derive(Clone)]
+enum PeerSyncCompletion {
+    /// The read follows a confirmed state that enabled multipoint.
+    Startup,
+    /// A confirmed dual-connections write refreshes the list before reporting.
+    Toggle(CommandId),
+    /// A forget action verifies its removal by re-reading the list.
+    Forget {
+        /// The accepted forget command.
+        id: CommandId,
+        /// The zero-based position requested by the command.
+        slot: usize,
+        /// The list the removal would leave, with the remaining identifiers in
+        /// device order.
+        expected: DualConnectionsPeers,
+    },
+}
+
+/// A peer command waiting for the device's response.
+struct PeerAction {
+    /// The accepted forget command.
+    id: CommandId,
+    /// The zero-based position requested by the command.
+    slot: usize,
+    /// The list the removal would leave, with the remaining identifiers in
+    /// device order.
+    expected: DualConnectionsPeers,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -266,10 +297,14 @@ pub struct SessionMachine {
     ///
     /// The list describes the multipoint session of the confirmed state: it is
     /// dropped when a confirmed state cannot have peers and re-read when a
-    /// confirmed toggle starts a new multipoint session.
-    peers: Option<Arc<[DualConnectionsPeer]>>,
+    /// confirmed toggle starts a new multipoint session. The value keeps each
+    /// peer's address for an outbound command but publishes only the connection
+    /// states.
+    peer_list: Option<DualConnectionsPeers>,
     /// Peer-list synchronization in progress after a confirmed state.
     peer_sync: Option<PeerSync>,
+    /// A forget command whose device response is still awaited.
+    peer_action: Option<PeerAction>,
 }
 
 impl SessionMachine {
@@ -289,8 +324,9 @@ impl SessionMachine {
             pending_eq: None,
             last_eq_preset: CommandId(0),
             queue: VecDeque::new(),
-            peers: None,
+            peer_list: None,
             peer_sync: None,
+            peer_action: None,
         }
     }
 
@@ -312,7 +348,7 @@ impl SessionMachine {
     /// The list is available only after a complete page sequence of a model
     /// that reports the conditional read and a state that enabled multipoint.
     pub(crate) fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {
-        self.peers.clone()
+        self.peer_list.as_ref().map(|list| list.peers().into())
     }
 
     pub fn open(&mut self, now: Duration) -> Effect {
@@ -447,11 +483,24 @@ impl SessionMachine {
 
         if self.active.is_none()
             && self.peer_sync.is_none()
+            && self.peer_action.is_none()
             && let ConnectionState::Ready(device) = self.view.connection
             && let Some(command) = self.queue.pop_front()
         {
             if let Err(error) = command.command.validate(device.model) {
                 return Effect::Complete(command.id, Err(error.into()));
+            }
+            if let SessionCommand::ForgetPeer { slot } = command.command {
+                return self.begin_forget(now, command.id, usize::from(slot));
+            }
+            if matches!(
+                command.command,
+                SessionCommand::ConnectPeer { .. } | SessionCommand::DisconnectPeer { .. }
+            ) {
+                return Effect::Complete(
+                    command.id,
+                    Err(ModelError::UnconfirmedDualConnectionsPeer.into()),
+                );
             }
             let (target, preset) = match command.command {
                 SessionCommand::SetSoundMode(setting) => (WriteTarget::SoundMode(setting), None),
@@ -465,6 +514,13 @@ impl SessionMachine {
                 }
                 SessionCommand::SetDualConnections(enabled) => {
                     (WriteTarget::DualConnections(enabled), None)
+                }
+                // Peer actions are handled before the write pipeline and never
+                // reach a state read-back.
+                SessionCommand::ForgetPeer { .. }
+                | SessionCommand::ConnectPeer { .. }
+                | SessionCommand::DisconnectPeer { .. } => {
+                    unreachable!("peer actions are handled before the write pipeline")
                 }
                 SessionCommand::ApplyQuickPreset(preset) => match preset.first_field() {
                     Some((target, rest)) => (target, Some(rest)),
@@ -492,7 +548,7 @@ impl SessionMachine {
             .into_iter()
             .chain(self.queue.front().map(QueuedCommand::expires_at))
             .chain(
-                (self.active.is_none() && self.peer_sync.is_none())
+                (self.active.is_none() && self.peer_sync.is_none() && self.peer_action.is_none())
                     .then(|| self.pending_eq.as_ref().map(|pending| pending.ready_at))
                     .flatten(),
             )
@@ -504,6 +560,7 @@ impl SessionMachine {
         if self.reply_deadline.is_none_or(|deadline| now < deadline) {
             if self.active.is_none()
                 && self.peer_sync.is_none()
+                && self.peer_action.is_none()
                 && self.queue.is_empty()
                 && let ConnectionState::Ready(device) = self.view.connection
                 && let Some(pending) = self.pending_eq.take_if(|pending| now >= pending.ready_at)
@@ -539,16 +596,32 @@ impl SessionMachine {
                 _ => {}
             }
         }
+        if let Some(action) = self.peer_action.take() {
+            // The device did not answer the forget command. The session checks
+            // the device state before concluding anything, so the list is
+            // re-read and the removal is confirmed from it instead.
+            self.reply_deadline = None;
+            if let ConnectionState::Ready(state) = self.view.connection {
+                return self.begin_peer_sync(
+                    now,
+                    state.model,
+                    state,
+                    PeerSyncCompletion::Forget {
+                        id: action.id,
+                        slot: action.slot,
+                        expected: action.expected,
+                    },
+                );
+            }
+            return Effect::Complete(
+                action.id,
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                ))),
+            );
+        }
         if let Some(sync) = self.peer_sync.take() {
-            // The device did not report a complete page sequence. The confirmed
-            // state still admits writes; the list stays unavailable instead of
-            // publishing a partial one, and a write waiting for the refresh
-            // reports the value the device already confirmed.
-            self.transition(ConnectionState::Ready(sync.state));
-            return match sync.completion {
-                Some(id) => Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state))),
-                None => self.next_effect(now),
-            };
+            return self.finish_peer_sync_timeout(now, sync);
         }
         match self.view.connection {
             ConnectionState::ProbingIdentity => {
@@ -592,6 +665,9 @@ impl SessionMachine {
             };
         }
 
+        if self.peer_action.is_some() {
+            return self.on_peer_action_frame(now, frame, first_read);
+        }
         if self.peer_sync.is_some() {
             return self.on_peer_list_frame(now, frame, first_read);
         }
@@ -656,10 +732,10 @@ impl SessionMachine {
                     // The legacy driver reads the peer list once, right after a
                     // state that enabled multipoint. Publication waits for the
                     // complete page set.
-                    return self.begin_peer_sync(now, model, state, None);
+                    return self.begin_peer_sync(now, model, state, PeerSyncCompletion::Startup);
                 }
                 // A state that cannot have multipoint peers never keeps a list.
-                self.peers = None;
+                self.peer_list = None;
                 self.transition(ConnectionState::Ready(state));
                 self.next_effect(now)
             }
@@ -685,9 +761,9 @@ impl SessionMachine {
         now: Duration,
         model: ModelDriver,
         state: DeviceState,
-        completion: Option<CommandId>,
+        completion: PeerSyncCompletion,
     ) -> Effect {
-        self.peers = None;
+        self.peer_list = None;
         self.peer_sync = Some(PeerSync {
             model,
             state,
@@ -725,28 +801,63 @@ impl SessionMachine {
             return self.next_effect(now);
         };
         match sync.total {
-            Some(total) if total != page.total => {
+            Some(total) if total != page.total() => {
                 // The page count of a read is fixed by its first accepted page.
                 return self.next_effect(now);
             }
             Some(_) => {}
             None => {
-                sync.total = Some(page.total);
-                sync.pages = vec![None; usize::from(page.total)];
+                sync.total = Some(page.total());
+                sync.pages = vec![None; usize::from(page.total())];
             }
         }
-        let index = usize::from(page.index - 1);
+        let index = usize::from(page.index() - 1);
         let Some(slot) = sync.pages.get_mut(index) else {
             return self.next_effect(now);
         };
         if slot.is_some() {
             return self.next_effect(now);
         }
-        *slot = Some(page.peers.iter().map(|peer| peer.connected).collect());
+        *slot = Some(page);
         if sync.pages.iter().any(Option::is_none) {
             return self.next_effect(now);
         }
         self.finish_peer_sync(now)
+    }
+
+    /// Applies the device's answer to a pending forget command.
+    ///
+    /// The legacy wait matches the command, not the body, so the response is
+    /// only an acknowledgement. The removal is confirmed by re-reading the
+    /// list, so an echoed response never completes the action.
+    fn on_peer_action_frame(&mut self, now: Duration, frame: Frame, first_read: u64) -> Effect {
+        if first_read <= self.receive_cutoff || frame.command != DUAL_CONNECTIONS_FORGET_COMMAND {
+            return self.next_effect(now);
+        }
+        let Some(action) = self.peer_action.take() else {
+            return self.next_effect(now);
+        };
+        self.reply_deadline = None;
+        let ConnectionState::Ready(state) = self.view.connection else {
+            return Effect::Complete(
+                action.id,
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                ))),
+            );
+        };
+        // The response is only an acknowledgement. The removal is confirmed by
+        // re-reading the list, so an echoed response never completes the action.
+        self.begin_peer_sync(
+            now,
+            state.model,
+            state,
+            PeerSyncCompletion::Forget {
+                id: action.id,
+                slot: action.slot,
+                expected: action.expected,
+            },
+        )
     }
 
     /// Publishes the confirmed state together with the complete masked list.
@@ -754,18 +865,80 @@ impl SessionMachine {
         let Some(sync) = self.peer_sync.take() else {
             return self.next_effect(now);
         };
-        let connected = sync
-            .pages
-            .into_iter()
-            .flatten()
-            .flatten()
-            .collect::<Vec<_>>();
-        self.peers = Some(masked_peer_list(&connected));
+        let pages = sync.pages.iter().flatten().cloned().collect::<Vec<_>>();
+        let list = DualConnectionsPeers::from_pages(pages);
+        let observed = list.len();
+        // A forget is confirmed only by the same remaining peers in the same
+        // order, including their retained identifiers. Comparing just the
+        // published flags could accept removing a different peer when two
+        // entries report the same connection state.
+        let verified = match &sync.completion {
+            PeerSyncCompletion::Forget { expected, .. } => list == *expected,
+            PeerSyncCompletion::Startup | PeerSyncCompletion::Toggle(_) => false,
+        };
+        self.peer_list = Some(list);
         self.transition(ConnectionState::Ready(sync.state));
         match sync.completion {
-            Some(id) => Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state))),
-            None => self.next_effect(now),
+            PeerSyncCompletion::Startup => self.next_effect(now),
+            PeerSyncCompletion::Toggle(id) => {
+                Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state)))
+            }
+            PeerSyncCompletion::Forget { id, slot, expected } => {
+                if verified {
+                    Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state)))
+                } else {
+                    Effect::Complete(
+                        id,
+                        Err(CommandError::PeerListMismatch {
+                            slot,
+                            expected: expected.len(),
+                            observed,
+                        }),
+                    )
+                }
+            }
         }
+    }
+
+    /// Abandons an incomplete peer-list read at its shared deadline.
+    fn finish_peer_sync_timeout(&mut self, now: Duration, sync: PeerSync) -> Effect {
+        // The confirmed state still admits writes; the list stays unavailable
+        // instead of publishing a partial one.
+        self.transition(ConnectionState::Ready(sync.state));
+        match sync.completion {
+            PeerSyncCompletion::Startup => self.next_effect(now),
+            PeerSyncCompletion::Toggle(id) => {
+                // The flag itself is confirmed; the list could not be read.
+                Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state)))
+            }
+            PeerSyncCompletion::Forget { id, .. } => Effect::Complete(
+                id,
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                ))),
+            ),
+        }
+    }
+
+    /// Starts the forget command for the peer at `slot` of the confirmed list.
+    fn begin_forget(&mut self, now: Duration, id: CommandId, slot: usize) -> Effect {
+        let Some(list) = self.peer_list.as_ref() else {
+            return Effect::Complete(id, Err(CommandError::PeerListUnavailable));
+        };
+        let Some(expected) = list.without(slot) else {
+            return Effect::Complete(
+                id,
+                Err(CommandError::PeerSlotOutOfRange {
+                    slot,
+                    peers: list.len(),
+                }),
+            );
+        };
+        let Ok(body) = list.peer_command_body(slot) else {
+            return Effect::Complete(id, Err(CommandError::PeerListUnavailable));
+        };
+        self.peer_action = Some(PeerAction { id, slot, expected });
+        Effect::request(now, DUAL_CONNECTIONS_FORGET_COMMAND, body.to_vec())
     }
 
     fn send_write(&mut self, now: Duration, write: ActiveWrite, body: &[u8]) -> Effect {
@@ -864,7 +1037,7 @@ impl SessionMachine {
             if matches!(write.target, WriteTarget::DualConnections(_))
                 && state.dual_connections != Some(true)
             {
-                self.peers = None;
+                self.peer_list = None;
             }
             self.active = None;
             return match write.id {
@@ -892,17 +1065,17 @@ impl SessionMachine {
 
         // A confirmed multipoint toggle starts or ends the multipoint session
         // that the published list described, so the old list never survives it.
-        match write.target {
-            WriteTarget::DualConnections(true)
-                if write.model.capabilities().dual_connections_peer_read =>
-            {
-                // The confirmed write reports its value after the new list is
-                // read, so a caller never observes the new flag with a list of
-                // the previous session.
-                return self.begin_peer_sync(now, write.model, state, write.id);
-            }
-            WriteTarget::DualConnections(_) => self.peers = None,
-            _ => {}
+        // The enabling write reports its value only after the refreshed list is
+        // read, so a caller never sees the new flag with a list of the previous
+        // session.
+        if write.target == WriteTarget::DualConnections(true)
+            && write.model.capabilities().dual_connections_peer_read
+            && let Some(id) = write.id
+        {
+            return self.begin_peer_sync(now, write.model, state, PeerSyncCompletion::Toggle(id));
+        }
+        if matches!(write.target, WriteTarget::DualConnections(_)) {
+            self.peer_list = None;
         }
 
         match write.id {
@@ -941,6 +1114,16 @@ impl SessionMachine {
         if let Some(partial) = write.and_then(|write| write.interrupted_preset(failure)) {
             return partial;
         }
+        let pending_peer = self
+            .peer_action
+            .as_ref()
+            .is_some_and(|action| action.id == id)
+            || self.peer_sync.as_ref().is_some_and(|sync| {
+                matches!(
+                    &sync.completion,
+                    PeerSyncCompletion::Forget { id: pending, .. } if *pending == id
+                )
+            });
         if matches!(
             failure,
             SessionError::Transport {
@@ -949,7 +1132,7 @@ impl SessionMachine {
             }
         ) {
             CommandError::Disconnected
-        } else if write.is_some_and(|write| write.may_have_written) {
+        } else if write.is_some_and(|write| write.may_have_written) || pending_peer {
             CommandError::Unconfirmed(failure)
         } else {
             failure.into()
@@ -1024,29 +1207,20 @@ impl SessionMachine {
         self.reply_deadline = None;
         if let ConnectionState::Ready(state) = connection {
             self.view.last_confirmed = Some(state);
+            // A state that cannot have multipoint peers never keeps a list.
+            if state.dual_connections != Some(true) {
+                self.peer_list = None;
+            }
         } else {
             // The masked peer list belongs to one confirmed connection and is
             // not carried across a reconnect or a read-only fallback.
             self.peer_sync = None;
-            self.peers = None;
+            self.peer_action = None;
+            self.peer_list = None;
         }
         self.view.connection = connection;
         self.view.revision += 1;
     }
-}
-
-/// Builds the masked peer list in device order.
-///
-/// Entries carry only their connection state, and their position is the index
-/// in the returned list, so the published list exposes no peer address or name.
-fn masked_peer_list(connected: &[bool]) -> Arc<[DualConnectionsPeer]> {
-    connected
-        .iter()
-        .map(|connected| DualConnectionsPeer {
-            connected: *connected,
-        })
-        .collect::<Vec<_>>()
-        .into()
 }
 
 fn retryable(error: SessionError) -> bool {

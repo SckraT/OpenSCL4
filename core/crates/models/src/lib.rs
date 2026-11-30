@@ -16,7 +16,7 @@ pub mod registry;
 pub use a3004::{A3004_EQUALIZER_BANDS, A3004_EQUALIZER_PRESET, A3004_SOUND_MODE_FIELDS};
 pub use a3005::{
     A3005_AUTO_POWER_OFF, A3005_DUAL_CONNECTIONS, A3005_EQUALIZER_BANDS, A3005_EQUALIZER_PRESET,
-    DualConnectionsPage, DualConnectionsPeer,
+    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers,
 };
 pub use a3028::{
     A3028_AUTO_POWER_OFF, A3028_EQUALIZER_BANDS, A3028_EQUALIZER_COMMAND, A3028_EQUALIZER_PRESET,
@@ -55,6 +55,15 @@ pub const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0b, 0x84];
 
 /// Read the dual-connections peer list as one or more fixed pages.
 pub const DUAL_CONNECTIONS_PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
+
+/// Disconnect the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_DISCONNECT_COMMAND: [u8; 2] = [0x0b, 0x81];
+
+/// Connect the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_CONNECT_COMMAND: [u8; 2] = [0x0b, 0x82];
+
+/// Forget the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_FORGET_COMMAND: [u8; 2] = [0x0b, 0x83];
 
 const A3954_STATE_LENGTH: usize = 165;
 const A3954_CASE_BATTERY: usize = 37;
@@ -104,6 +113,7 @@ impl ModelDriver {
             wearing_detection_write: matches!(self, Self::A3033),
             dual_connections_write: matches!(self, Self::A3005),
             dual_connections_peer_read: matches!(self, Self::A3005),
+            dual_connections_peer_forget: matches!(self, Self::A3005),
         }
     }
 
@@ -166,12 +176,14 @@ impl ModelDriver {
         }
     }
 
-    /// Decodes one page of the masked dual-connections peer list.
+    /// Decodes one page of the dual-connections peer list.
     ///
     /// Only a model whose legacy driver reads the list after a state with the
-    /// dual-connections flag enabled supports this read. The published page
-    /// keeps entry positions and connection states; peer addresses and names are
-    /// identifiers and are never retained.
+    /// dual-connections flag enabled supports this read. The page keeps each
+    /// peer's address inside the opaque value because the outbound `0B 83`
+    /// forget command needs it; its published entries and `Debug` form keep only
+    /// entry positions and connection states, and the name is dropped while
+    /// parsing.
     pub fn decode_dual_connections_page(
         self,
         body: &[u8],
@@ -285,6 +297,8 @@ pub struct Capabilities {
     pub dual_connections_write: bool,
     /// The session can read the masked dual-connections peer list.
     pub dual_connections_peer_read: bool,
+    /// The session can forget a peer and confirm it from a fresh list read.
+    pub dual_connections_peer_forget: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -744,6 +758,12 @@ pub enum ModelError {
     /// A dual-connections peer page does not match the legacy page layout.
     #[error("unexpected device dual connections peer page")]
     InvalidDualConnectionsPage,
+    /// The device cannot address the requested peer position.
+    #[error("invalid device dual connections peer")]
+    InvalidDualConnectionsPeer,
+    /// The operation has no measured acknowledgement or list read-back.
+    #[error("unconfirmed device dual connections peer action")]
+    UnconfirmedDualConnectionsPeer,
     /// A firmware string does not follow the reported version format.
     #[error("invalid device firmware version")]
     InvalidFirmware,
