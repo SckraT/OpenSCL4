@@ -2873,8 +2873,8 @@
                     "operation": "identify",
                     "core": "legacyFixture",
                     "firmware": "01.28",
-                    "outbound": "core/data/a3909-identity.bin",
-                    "inbound": "core/data/a3909-state.bin",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_serial_number_and_firmware_version.rs",
+                    "inbound": "core/data/a3909-identity.bin",
                     "result": "confirmedState"
                 },
                 {
@@ -2914,7 +2914,6 @@
                 "readIdentity"
             ],
             "modules": [
-                "sound_modes",
                 "equalizer_with_basic_hear_id_tws",
                 "button_configuration",
                 "reset_button_configuration",
@@ -2966,8 +2965,8 @@
                     "operation": "identify",
                     "core": "protocolFixture",
                     "firmware": "01.60",
-                    "outbound": "core/data/a3926-identity.bin",
-                    "inbound": "core/data/a3926-state.bin",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_serial_number_and_firmware_version.rs",
+                    "inbound": "core/data/a3926-identity.bin",
                     "result": "confirmedState"
                 },
                 {
@@ -3070,8 +3069,8 @@
                     "operation": "identify",
                     "core": "protocolFixture",
                     "firmware": "01.70",
-                    "outbound": "core/data/a3930-identity.bin",
-                    "inbound": "core/data/a3930-state.bin",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_serial_number_and_firmware_version.rs",
+                    "inbound": "core/data/a3930-identity.bin",
                     "result": "confirmedState"
                 },
                 {
@@ -3846,8 +3845,8 @@
                     "operation": "identify",
                     "core": "protocolFixture",
                     "firmware": "01.80",
-                    "outbound": "core/data/a3951-identity.bin",
-                    "inbound": "core/data/a3951-state.bin",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_serial_number_and_firmware_version.rs",
+                    "inbound": "core/data/a3951-identity.bin",
                     "result": "confirmedState"
                 },
                 {
