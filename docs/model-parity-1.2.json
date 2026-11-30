@@ -935,8 +935,11 @@
             "outboundWrite": [
                 "lib/src/devices/soundcore/d1301/modules/alarms/state_modifier.rs"
             ],
-            "evidence": "legacy",
-            "result": "parityPending"
+            "evidence": "captureReplay",
+            "reference": "core/data/d1301-sleep-reference.json",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/d1301_sleep.rs::updates_an_alarm_and_confirms_by_a_fresh_list",
+            "missing": "The captured frames cover two 14 81 writes and one 14 82 delete, but no measured post-write list exists: the changed list applies the captured update to the filled capture and the post-delete list removes its last record, so both confirming replies are derived. The session reads the list only when an alarm command is dispatched, not during connect."
         },
         "d1301_auto_power_off_prompt": {
             "registration": "lib/src/devices/soundcore/d1301/modules.rs::flag!(auto_power_off_prompt)",
@@ -967,8 +970,11 @@
                 "lib/src/devices/soundcore/d1301/modules/auto_stop_timer/state_modifier.rs",
                 "lib/src/devices/soundcore/d1301/packets/outbound.rs::set_auto_stop_timer"
             ],
-            "evidence": "legacy",
-            "result": "parityPending",
+            "evidence": "captureReplay",
+            "reference": "core/data/d1301-sleep-reference.json",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/d1301_sleep.rs::writes_the_timer_with_its_own_15_85_body_and_confirms_by_15_03",
+            "missing": "No measured enabled 15 03 report or captured outbound timer frame exists: the timer body comes from the legacy builder and the enabled read-back fixture is derived from the published report. The session reads the timer only when a timer command is dispatched, not during connect.",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/d1301/modules/auto_stop_timer/packet_handler.rs"
             ]
@@ -984,8 +990,11 @@
                 "lib/src/devices/soundcore/d1301/modules/auto_switch_once_asleep/state_modifier.rs",
                 "lib/src/devices/soundcore/d1301/packets/outbound.rs::set_post_sleep_audio"
             ],
-            "evidence": "legacy",
-            "result": "parityPending"
+            "evidence": "captureReplay",
+            "reference": "core/data/d1301-sleep-reference.json",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/d1301_sleep.rs::confirms_each_sleep_setting_from_a_fresh_state_response",
+            "missing": "The action body and the separate enable flag write are confirmed by fresh 01 01 read-backs. The official app enables the feature before setting the action; the session exposes the two writes as separate commands."
         },
         "d1301_incoming_calls_during_bluetooth_mode": {
             "registration": "lib/src/devices/soundcore/d1301/modules.rs::flag!(incoming_calls_during_bluetooth_mode)",
@@ -1015,8 +1024,10 @@
             "outboundWrite": [
                 "lib/src/devices/soundcore/d1301/modules/listening_mode/state_modifier.rs"
             ],
-            "evidence": "legacy",
-            "result": "parityPending"
+            "evidence": "captureReplay",
+            "reference": "core/data/d1301-sleep-reference.json",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/d1301_sleep.rs::confirms_each_sleep_setting_from_a_fresh_state_response"
         },
         "d1301_listening_mode_prompt": {
             "registration": "lib/src/devices/soundcore/d1301/modules.rs::flag!(listening_mode_prompt)",
@@ -1047,8 +1058,10 @@
                 "lib/src/devices/soundcore/d1301/modules/flags.rs::add_d1301_noise_canceling",
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
-            "evidence": "legacy",
-            "result": "parityPending",
+            "evidence": "captureReplay",
+            "reference": "core/data/d1301-sleep-reference.json",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/d1301_sleep.rs::confirms_each_sleep_setting_from_a_fresh_state_response",
             "moduleRegistration": "lib/src/devices/soundcore/d1301/modules/flags.rs::add_d1301_noise_canceling",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
@@ -4288,9 +4301,12 @@
             "stateParser": "D1301StateUpdatePacket",
             "startup": [
                 "readState",
-                "readAutoStopTimer",
-                "readAlarms"
+                "readIdentity"
             ],
+            "conditionalStartup": {
+                "readAutoStopTimer": "readOnDemand",
+                "readAlarms": "readOnDemand"
+            },
             "modules": [
                 "d1301_tap_controls_disabled",
                 "button_configuration",
