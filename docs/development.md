@@ -48,8 +48,15 @@ from a fresh state response. The JSON reports the mode without a scale position.
 A state that reports multipoint enabled is followed by the captured `0B 01` peer
 read before the session becomes writable; the snapshot publishes only each
 peer's connection state in device order, where the list position is the opaque
-identifier, and the addresses and names are dropped while decoding. Diagnostics
-keep only the frame metadata of that response and never export its payload.
+identifier. Names are dropped while decoding and the six address bytes stay
+internal for the `0B 83` forget command. Diagnostics keep only the frame
+metadata of that response, never its payload, and mask the address of an
+outbound `0B 81`/`0B 82`/`0B 83` body. A forget addresses a position of the
+confirmed list and is reported only after a fresh `0B 01` read confirms the
+remaining peers; an acknowledgement is not confirmation. Connect and disconnect
+are refused before a frame because the legacy driver sends them without a
+response and no acknowledgement contract exists. A confirmed `0B 84` toggle
+drops the peer list, and an enabling toggle re-reads it before reporting.
 
 The A3028 and A3029 pilots use the same driver and are discovered from their
 state response because no identity response is recorded for the family. Both

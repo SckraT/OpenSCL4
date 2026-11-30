@@ -1,8 +1,8 @@
 use crate::{
     AmbientSoundModeCycle, AutoPowerOff, BatteryLevels, ButtonAction, ButtonConfiguration,
     DeviceState, EqualizerSetting, FirmwareVersion, LimitHighVolume, ModelDriver, ModelError,
-    PeerDevice, PeersPage, RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls,
-    VolumeLimitRefreshRate, battery_percent,
+    RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, VolumeLimitRefreshRate,
+    battery_percent,
 };
 
 const BATTERY: usize = 0;
@@ -241,47 +241,10 @@ pub fn equalizer_write_body(
     Ok(body)
 }
 
-/// Splits a multiple-packet `0B 01` response into one page.
-///
-/// Each device entry starts with its total length (including the length byte),
-/// a connected flag, the six Bluetooth address bytes and the padded name. The
-/// address and the name identify the peer, so the parser keeps only the
-/// connection flag; the entry's position in the decoded page and in the
-/// published list is its opaque identifier. A record without a recognized
-/// connection flag, or whose length byte does not leave room for the header, is
-/// rejected rather than reported as a confirmed peer.
-pub fn decode_peers_page(body: &[u8]) -> Result<PeersPage, ModelError> {
-    let Some((&total_packets, rest)) = body.split_first() else {
-        return Err(ModelError::InvalidPeers);
-    };
-    let Some((&current_packet_index, mut input)) = rest.split_first() else {
-        return Err(ModelError::InvalidPeers);
-    };
-    let mut devices = Vec::new();
-    while !input.is_empty() {
-        let (&length, rest) = input.split_first().ok_or(ModelError::InvalidPeers)?;
-        let length = usize::from(length);
-        if length < 8 || rest.len() < length - 1 {
-            return Err(ModelError::InvalidPeers);
-        }
-        let connected = match rest[0] {
-            0 => false,
-            1 => true,
-            _ => return Err(ModelError::InvalidPeers),
-        };
-        devices.push(PeerDevice { connected });
-        input = &rest[length - 1..];
-    }
-    Ok(PeersPage {
-        total_packets,
-        current_packet_index,
-        devices,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{DualConnectionsPeer, DualConnectionsPeers, decode_dual_connections_page};
 
     const STATE: &[u8] = include_bytes!("../../../data/a3062-pilot-state.bin");
     const PEERS: &[u8] = include_bytes!("../../../data/a3062-dual-connections.bin");
@@ -494,22 +457,81 @@ mod tests {
 
     #[test]
     fn peers_capture_is_masked_and_decoded() {
-        let page = decode_peers_page(peers_body(PEERS)).expect("captured peer list");
-        assert_eq!(page.total_packets, 1);
-        assert_eq!(page.current_packet_index, 1);
+        let page = decode_dual_connections_page(peers_body(PEERS)).expect("captured peer list");
+        assert_eq!((page.total(), page.index()), (1, 1));
         assert_eq!(
-            page.devices,
+            page.peers(),
             vec![
-                PeerDevice { connected: true },
-                PeerDevice { connected: false },
+                DualConnectionsPeer { connected: true },
+                DualConnectionsPeer { connected: false },
             ]
         );
-        // The parsed page carries no address or name at all, so no formatted
-        // or serialized representation can contain the captured identifiers.
+        // The parsed page publishes no address or name, so no formatted
+        // representation can contain the captured identifiers.
         let debug = format!("{page:?}");
         assert!(!debug.contains("Desktop"));
         assert!(!debug.contains("Phone model"));
         assert!(!debug.to_ascii_lowercase().contains("mac"));
+        assert!(!debug.contains("2, 0, 0, 0, 0, 1"));
+    }
+
+    #[test]
+    fn peers_list_keeps_the_addresses_internal_for_peer_commands() {
+        let page = decode_dual_connections_page(peers_body(PEERS)).expect("captured peer list");
+        let list = DualConnectionsPeers::from_pages(vec![page]);
+        assert_eq!(list.len(), 2);
+        assert_eq!(
+            list.peers(),
+            vec![
+                DualConnectionsPeer { connected: true },
+                DualConnectionsPeer { connected: false },
+            ]
+        );
+        // The captured fixture masks both addresses with neutral bytes, so the
+        // expected `0B 83` bodies are fixed literals and no real address is
+        // involved. The six address bytes are needed by the outbound command
+        // and never become part of the published entries.
+        assert_eq!(
+            list.peer_command_body(0),
+            Ok([0x02, 0x00, 0x00, 0x00, 0x00, 0x01])
+        );
+        assert_eq!(
+            list.peer_command_body(1),
+            Ok([0x02, 0x00, 0x00, 0x00, 0x00, 0x02])
+        );
+        assert_eq!(
+            list.peer_command_body(2),
+            Err(ModelError::InvalidDualConnectionsPeer)
+        );
+
+        // A confirmed forget compares the remaining peers and their retained
+        // identifiers, not just the published connection flags.
+        let without_first = list.without(0).expect("first position");
+        assert_eq!(
+            without_first.peers(),
+            vec![DualConnectionsPeer { connected: false }]
+        );
+        assert_eq!(
+            without_first.peer_command_body(0),
+            Ok([0x02, 0x00, 0x00, 0x00, 0x00, 0x02])
+        );
+        let without_second = list.without(1).expect("second position");
+        assert_eq!(
+            without_second.peers(),
+            vec![DualConnectionsPeer { connected: true }]
+        );
+        assert_eq!(
+            without_second.peer_command_body(0),
+            Ok([0x02, 0x00, 0x00, 0x00, 0x00, 0x01])
+        );
+        assert!(list.without(2).is_none());
+
+        // Neither the page nor the reassembled list formats an address.
+        for debug in [format!("{list:?}"), format!("{without_second:?}")] {
+            assert!(!debug.to_ascii_lowercase().contains("mac"));
+            assert!(!debug.contains("2, 0, 0, 0, 0, 1"));
+            assert!(!debug.contains("2, 0, 0, 0, 0, 2"));
+        }
     }
 
     #[test]
@@ -521,15 +543,28 @@ mod tests {
             vec![1, 1, 0x07, 0, 0, 0, 0, 0, 0],
         ] {
             assert_eq!(
-                decode_peers_page(&body).map_err(|_| ()),
+                decode_dual_connections_page(&body).map_err(|_| ()),
                 Err(()),
                 "body {body:?}"
             );
         }
+        // A zero page count and an out-of-range page index cannot describe a
+        // confirmed page.
+        assert_eq!(
+            decode_dual_connections_page(&[0, 0]).map_err(|_| ()),
+            Err(())
+        );
+        assert_eq!(
+            decode_dual_connections_page(&[1, 2]).map_err(|_| ()),
+            Err(())
+        );
         // A connection flag that is neither false nor true is not a confirmed
         // peer state.
         let mut body = peers_body(PEERS).to_vec();
         body[3] = 2;
-        assert_eq!(decode_peers_page(&body), Err(ModelError::InvalidPeers));
+        assert_eq!(
+            decode_dual_connections_page(&body),
+            Err(ModelError::InvalidDualConnectionsPage)
+        );
     }
 }

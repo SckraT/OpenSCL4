@@ -149,15 +149,34 @@ the body SHA-256 is
 The 82-byte body starts with `01 01` (one page, page one) and then one entry per
 remembered peer: a length byte (`0x28`, including itself), the connected flag,
 the six address bytes and a 32-byte zero-padded name. The session reads this list
-after the `01 01` state when the reported multipoint flag is enabled. Both
-identifiers are dropped while decoding, so the published snapshot carries only
-each peer's connection state in device order; a peer's position in the list is
-its opaque identifier, and the address and name reach neither the session type
-nor its `Debug` form. A multi-page response is published only after every
-advertised page arrived with a consistent page count and within one deadline.
-Diagnostics keep only the metadata of `0B 01` responses, never the
-address-bearing payload. The virtual transport replays this fixture for the
-first A3062 connection.
+after the `01 01` state when the reported multipoint flag is enabled. The names
+are dropped while decoding. The six address bytes stay inside the opaque page and
+list values because the `0B 83` forget command needs them; the published entry
+carries only the connection flag, an address is only read as an outbound command
+body, and neither an address nor a name reaches the session snapshot or its
+`Debug` form. A peer's position in the list is its opaque identifier. A
+multi-page response is published only after every advertised page arrived with a
+consistent page count and within one deadline. Diagnostics keep only the metadata
+of `0B 01` responses, never the address-bearing payload, and mask the six-byte
+address of an outbound `0B 81`, `0B 82` or `0B 83` body. The virtual transport
+replays this fixture for the first A3062 connection.
+
+[a3062-dual-connections-after-forget.bin](a3062-dual-connections-after-forget.bin)
+is the fixed inbound `0B 01` page the session replays after a confirmed forget:
+the masked capture's first 40-byte record inside the `01 01` page container with
+a recalculated checksum. Its SHA-256 is
+`1f099891e1aaba3305c82db91573f063bf29354fc9f4c70a7c73141298d7faf4`. The
+outbound `0B 83` frame for the second position is the fixed
+`08 ee 00 00 00 0b 83 10 00 02 00 00 00 00 02 98` from
+[`dual_connections_forget`](../../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs):
+the body is the synthetic address recorded for that position, and the diagnostic
+export masks it. No captured `0B 83` response body exists, so the session confirms
+a forget only by re-reading `0B 01` and comparing the remaining recorded peers;
+an acknowledgement alone never reports the removal. The legacy driver sends
+`0B 81`/`0B 82` without waiting for a response and no measured acknowledgement
+contract exists, so the session rejects connect and disconnect before sending a
+frame. A confirmed `0B 84` toggle drops the list of the ended multipoint session,
+and an enabling toggle re-reads it before reporting.
 
 ## A3062 parity settings
 

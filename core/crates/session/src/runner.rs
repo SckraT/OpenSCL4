@@ -144,6 +144,27 @@ impl SessionHandle {
         // Discrete admission and live publication share an order across cloned handles.
         let mut last_command = self.last_command.lock().expect("session submission order");
         let (generation, _) = self.ready_device()?;
+        match command {
+            // The legacy driver sends these actions without waiting for a
+            // response and no measured acknowledgement contract exists, so the
+            // session refuses them instead of guessing an outcome.
+            SessionCommand::ConnectPeer { .. } | SessionCommand::DisconnectPeer { .. } => {
+                return Err(DispatchError::UnconfirmedPeerAction);
+            }
+            SessionCommand::ForgetPeer { slot } => {
+                let view = self.view.borrow();
+                let Some(peers) = view.peers.as_ref() else {
+                    return Err(DispatchError::PeerListUnavailable);
+                };
+                if usize::from(slot) >= peers.len() {
+                    return Err(DispatchError::PeerSlotOutOfRange {
+                        slot: usize::from(slot),
+                        peers: peers.len(),
+                    });
+                }
+            }
+            _ => {}
+        }
         let slot = Arc::clone(&self.slots)
             .try_acquire_owned()
             .map_err(|_| DispatchError::QueueFull)?;

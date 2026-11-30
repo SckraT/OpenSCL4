@@ -1740,7 +1740,8 @@
             "command": "0B84",
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/a3062_parity.rs",
-            "result": "confirmedReadBack"
+            "result": "confirmedReadBack",
+            "missing": "A confirmed toggle drops the peer list of the ended multipoint session; an enabling toggle re-reads the conditional 0B 01 list before reporting Applied. The 0B 83 forget action is confirmed from a fresh list read rather than from its acknowledgement. The 0B 81/0B 82 connect and disconnect actions stay pending: the legacy driver sends them without a response and no measured acknowledgement contract exists, so the session rejects them before a frame."
         },
         {
             "models": [
@@ -2441,7 +2442,19 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
                     "inbound": "core/data/a3062-dual-connections.bin",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3062_parity.rs::reads_the_masked_multipoint_peer_capture"
+                    "test": "core/crates/session/tests/a3062_parity.rs::reads_the_masked_multipoint_peer_capture",
+                    "missing": "The capture masks both peer names and addresses at the source. The names are dropped while decoding and the six address bytes stay internal for the peer command; only the connection flags are published. The after-forget page is derived from the first captured record."
+                },
+                {
+                    "operation": "forgetDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "04.39",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "inbound": "core/data/a3062-dual-connections-after-forget.bin",
+                    "command": "0B83",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3062_parity.rs::forgets_the_peer_at_the_confirmed_position_after_rereading_the_list",
+                    "missing": "No captured 0B 83 response body exists. The fixture reply is an empty-body acknowledgement and is not treated as confirmation. The session re-reads 0B 01 and confirms the expected removal from the fixed after-forget page. Connect and disconnect stay rejected because the legacy driver sends them without a response and no acknowledgement contract exists."
                 },
                 {
                     "operation": "writeButtonConfiguration",
@@ -2501,7 +2514,8 @@
                     "inbound": "core/data/a3062-pilot-state.bin",
                     "command": "0B84",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3062_parity.rs::confirms_every_legacy_a3062_setting_from_capture_derived_read_back"
+                    "test": "core/crates/session/tests/a3062_parity.rs::confirms_every_legacy_a3062_setting_from_capture_derived_read_back",
+                    "missing": "A confirmed disable drops the peer list of the ended multipoint session. A confirmed enable re-reads the conditional 0B 01 list before reporting Applied; the refresh is verified by core/crates/session/tests/a3062_parity.rs::a_confirmed_multipoint_enable_reads_the_peer_list_again."
                 },
                 {
                     "operation": "writeLdac",

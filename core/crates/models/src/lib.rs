@@ -7,6 +7,7 @@ use std::fmt;
 mod a3028;
 mod a3062;
 mod a3949;
+mod dual_connections;
 pub mod registry;
 
 pub use a3028::{
@@ -17,10 +18,13 @@ pub use a3062::{
     A3062_AUTO_POWER_OFF, A3062_BUTTON_CONFIGURATION, A3062_DOLBY_AUDIO, A3062_DUAL_CONNECTIONS,
     A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_LDAC, A3062_LIMIT_HIGH_VOLUME,
     A3062_LOW_BATTERY_PROMPT, A3062_SIDE_TONE, A3062_SOUND_MODE_CYCLE, A3062_SOUND_MODE_FIELDS,
-    A3062_VOICE_PROMPT, PARSED_LENGTH, button_configuration_write, decode_peers_page,
+    A3062_VOICE_PROMPT, PARSED_LENGTH, button_configuration_write,
     limit_high_volume_refresh_rate_write, limit_high_volume_write, sound_mode_cycle_write,
 };
 pub use a3949::A3949_GAMING_MODE;
+pub use dual_connections::{
+    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, decode_dual_connections_page,
+};
 
 /// Probe for the firmware versions and the device identifier.
 pub const IDENTITY_COMMAND: [u8; 2] = [0x01, 0x05];
@@ -57,6 +61,15 @@ pub const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0b, 0x84];
 
 /// Read the remembered multipoint peers.
 pub const PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
+
+/// Disconnect the remembered peer at the position in the outbound body.
+pub const DUAL_CONNECTIONS_DISCONNECT_COMMAND: [u8; 2] = [0x0b, 0x81];
+
+/// Connect the remembered peer at the position in the outbound body.
+pub const DUAL_CONNECTIONS_CONNECT_COMMAND: [u8; 2] = [0x0b, 0x82];
+
+/// Forget the remembered peer whose address is in the outbound body.
+pub const DUAL_CONNECTIONS_FORGET_COMMAND: [u8; 2] = [0x0b, 0x83];
 
 /// Write the LDAC flag.
 pub const LDAC_COMMAND: [u8; 2] = [0x01, 0xff];
@@ -118,7 +131,8 @@ impl ModelDriver {
             dolby_audio_write: matches!(self, Self::A3062),
             side_tone_write: matches!(self, Self::A3062),
             voice_prompt_write: matches!(self, Self::A3062),
-            peer_reads: matches!(self, Self::A3062),
+            dual_connections_peer_read: matches!(self, Self::A3062),
+            dual_connections_peer_forget: matches!(self, Self::A3062),
         }
     }
 
@@ -278,7 +292,9 @@ pub struct Capabilities {
     /// The session can confirm writes of the ambient sound mode voice prompt.
     pub voice_prompt_write: bool,
     /// The session reads the remembered multipoint peers.
-    pub peer_reads: bool,
+    pub dual_connections_peer_read: bool,
+    /// The session forgets a remembered peer at a position of the read list.
+    pub dual_connections_peer_forget: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -741,30 +757,6 @@ pub struct SettingsSnapshot {
     pub voice_prompt: Option<bool>,
 }
 
-/// One remembered multipoint peer from a `0B 01` response, with its identifiers
-/// removed.
-///
-/// Each record carries a Bluetooth address and an advertised name. Both are
-/// identifiers, so the parser keeps only the connection state: a peer's
-/// position in the published list is its opaque identifier, and no address or
-/// name can reach the session snapshot, its `Debug` form or the diagnostics.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PeerDevice {
-    /// Whether the peer is currently connected.
-    pub connected: bool,
-}
-
-/// One page of a multiple-packet `0B 01` peer list response.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PeersPage {
-    /// Total number of pages in this response.
-    pub total_packets: u8,
-    /// One-based index of this page.
-    pub current_packet_index: u8,
-    /// Masked peers carried by this page, in response order.
-    pub devices: Vec<PeerDevice>,
-}
-
 /// Auto power off value reported by the optional extra fields of the A3028 family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AutoPowerOff {
@@ -895,7 +887,14 @@ pub enum ModelError {
     InvalidVoicePromptWrite,
     /// A peer list response does not follow the documented `0B 01` layout.
     #[error("invalid peer list response")]
-    InvalidPeers,
+    InvalidDualConnectionsPage,
+    /// A peer command addresses a position outside the confirmed peer list.
+    #[error("invalid dual connections peer position")]
+    InvalidDualConnectionsPeer,
+    /// The legacy driver sends the peer action without a response and no
+    /// measured acknowledgement contract exists for this model.
+    #[error("unsupported dual connections peer action")]
+    UnconfirmedDualConnectionsPeer,
     /// A firmware string does not follow the reported version format.
     #[error("invalid device firmware version")]
     InvalidFirmware,

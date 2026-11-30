@@ -17,13 +17,14 @@ mod tests {
     use bytes::Bytes;
     use openscl4_models::{
         A3062_BUTTON_CONFIGURATION, A3062_LDAC, AmbientSoundModeCycle, AutoPowerOff,
-        AutoPowerOffSetting, ButtonAction, ButtonConfiguration, IDENTITY_COMMAND, LimitHighVolume,
-        ModelDriver, PEERS_COMMAND, PeerDevice, STATE_COMMAND, VolumeLimitRefreshRate,
+        AutoPowerOffSetting, ButtonAction, ButtonConfiguration, DualConnectionsPeer,
+        IDENTITY_COMMAND, LimitHighVolume, ModelDriver, PEERS_COMMAND, STATE_COMMAND,
+        VolumeLimitRefreshRate,
     };
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, DeviceState, SessionCommand, SessionHandle,
-        SessionRunner,
+        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, SessionCommand,
+        SessionHandle, SessionRunner,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
@@ -31,6 +32,13 @@ mod tests {
 
     const STATE_FRAME: &[u8] = include_bytes!("../../../data/a3062-pilot-state.bin");
     const PEERS_FRAME: &[u8] = include_bytes!("../../../data/a3062-dual-connections.bin");
+    /// The captured list with its first record only: the page a device reports
+    /// after the second remembered peer was forgotten. Derived from
+    /// `PEERS_FRAME` by keeping the first 40-byte record at its documented
+    /// offsets and recalculating the frame checksum; the identifiers are the
+    /// same synthetic placeholders as in the capture.
+    const PEERS_AFTER_FORGET: &[u8] =
+        include_bytes!("../../../data/a3062-dual-connections-after-forget.bin");
 
     const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
     const SOUND_MODE_CYCLE_COMMAND: [u8; 2] = [0x06, 0x82];
@@ -38,12 +46,23 @@ mod tests {
     const LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND: [u8; 2] = [0x20, 0x81];
     const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
     const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0b, 0x84];
+    const FORGET_COMMAND: [u8; 2] = [0x0b, 0x83];
     const LDAC_COMMAND: [u8; 2] = [0x01, 0xff];
     const LDAC_STATE_COMMAND: [u8; 2] = [0x01, 0x7f];
     const LOW_BATTERY_PROMPT_COMMAND: [u8; 2] = [0x10, 0x82];
     const DOLBY_AUDIO_COMMAND: [u8; 2] = [0x02, 0x86];
     const SIDE_TONE_COMMAND: [u8; 2] = [0x01, 0x84];
     const VOICE_PROMPT_COMMAND: [u8; 2] = [0x01, 0xae];
+
+    /// The neutral addresses the capture carries in its two peer records. The
+    /// outbound `0B 83` body for a position is the recorded address of that
+    /// position, so the expected frames are fixed literals.
+    const PEER_ADDRESSES: [[u8; 6]; 2] = [
+        [0x02, 0x00, 0x00, 0x00, 0x00, 0x01],
+        [0x02, 0x00, 0x00, 0x00, 0x00, 0x02],
+    ];
+    /// The captured names behind the two records; neither may be published.
+    const PEER_NAMES: [&str; 2] = ["Desktop", "Phone model"];
 
     fn request(command: [u8; 2], body: &[u8]) -> Bytes {
         encode_frame(Direction::Outbound, command, body).expect("outbound frame")
@@ -163,6 +182,21 @@ mod tests {
             read_back(&mut self.body);
             self.exchanges.push_back(self.state());
         }
+
+        /// The `0B 83` forget of the address at `position` and the fixed page a
+        /// device reports after the removal. The shared capture stores the
+        /// synthetic address of each position, so the request body is the
+        /// recorded literal at that offset.
+        fn forget(&mut self, position: usize) {
+            self.exchanges.push_back((
+                request(FORGET_COMMAND, &PEER_ADDRESSES[position]),
+                Some(reply(FORGET_COMMAND, &[])),
+            ));
+            self.exchanges.push_back((
+                request(PEERS_COMMAND, &[]),
+                Some(Bytes::from_static(PEERS_AFTER_FORGET)),
+            ));
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -178,8 +212,8 @@ mod tests {
             view.peers.as_deref(),
             Some(
                 [
-                    PeerDevice { connected: true },
-                    PeerDevice { connected: false },
+                    DualConnectionsPeer { connected: true },
+                    DualConnectionsPeer { connected: false },
                 ]
                 .as_slice()
             )
@@ -201,8 +235,8 @@ mod tests {
             view.peers.as_deref(),
             Some(
                 [
-                    PeerDevice { connected: true },
-                    PeerDevice { connected: false },
+                    DualConnectionsPeer { connected: true },
+                    DualConnectionsPeer { connected: false },
                 ]
                 .as_slice()
             )
@@ -213,7 +247,7 @@ mod tests {
 
         // The published entry stores exactly the connection flag: there is no
         // room for a six-byte address or a name inside the public type.
-        assert_eq!(std::mem::size_of::<PeerDevice>(), 1);
+        assert_eq!(std::mem::size_of::<DualConnectionsPeer>(), 1);
 
         // The Debug form is the only representation of the snapshot outside
         // the typed accessors. It carries the connection flags and the order
@@ -222,7 +256,7 @@ mod tests {
         let debug = format!("{:?}", view.peers);
         assert_eq!(
             debug,
-            "Some([PeerDevice { connected: true }, PeerDevice { connected: false }])"
+            "Some([DualConnectionsPeer { connected: true }, DualConnectionsPeer { connected: false }])"
         );
         assert!(!debug.contains("Desktop"));
         assert!(!debug.contains("Phone model"));
@@ -517,6 +551,346 @@ mod tests {
             ))
         );
         handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forgets_the_peer_at_the_confirmed_position_after_rereading_the_list() {
+        let mut plan = ReplayPlan::new();
+        plan.forget(1);
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+
+        let applied = apply(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        let view = handle.confirmed_view().await.expect("confirmed state");
+        assert_eq!(
+            view.peers.as_deref(),
+            Some([DualConnectionsPeer { connected: true }].as_slice()),
+            "the fresh list, not the acknowledgement, confirms the removal"
+        );
+        assert_peer_identifiers_absent(&format!("{view:?}"));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_is_confirmed_from_the_list_when_the_device_does_not_acknowledge() {
+        let mut plan = ReplayPlan::new();
+        // The legacy wait matches the command, so a missing response only waits
+        // out the deadline. The list re-read still confirms the removal.
+        plan.exchanges
+            .push_back((request(FORGET_COMMAND, &PEER_ADDRESSES[1]), None));
+        plan.exchanges.push_back((
+            request(PEERS_COMMAND, &[]),
+            Some(Bytes::from_static(PEERS_AFTER_FORGET)),
+        ));
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+
+        let applied = apply(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        let view = handle.confirmed_view().await.expect("confirmed state");
+        assert_eq!(
+            view.peers.as_deref(),
+            Some([DualConnectionsPeer { connected: true }].as_slice())
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_reports_a_mismatch_when_the_position_is_still_listed() {
+        let mut plan = ReplayPlan::new();
+        plan.exchanges.push_back((
+            request(FORGET_COMMAND, &PEER_ADDRESSES[1]),
+            Some(reply(FORGET_COMMAND, &[])),
+        ));
+        // The device acknowledges but keeps both remembered peers.
+        plan.exchanges.push_back((
+            request(PEERS_COMMAND, &[]),
+            Some(Bytes::from_static(PEERS_FRAME)),
+        ));
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+
+        let result = handle
+            .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+            .expect("queue the forget")
+            .wait()
+            .await;
+        assert_eq!(
+            result,
+            Err(CommandError::PeerListMismatch {
+                slot: 1,
+                expected: 1,
+                observed: 2,
+            })
+        );
+        let view = handle.confirmed_view().await.expect("confirmed state");
+        assert_eq!(
+            view.peers.as_deref(),
+            Some(
+                [
+                    DualConnectionsPeer { connected: true },
+                    DualConnectionsPeer { connected: false },
+                ]
+                .as_slice()
+            ),
+            "the device's own re-read list stays the source of truth"
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_is_unconfirmed_when_the_list_cannot_be_reread() {
+        let mut plan = ReplayPlan::new();
+        plan.exchanges
+            .push_back((request(FORGET_COMMAND, &PEER_ADDRESSES[1]), None));
+        // The re-read gets no page at all; the shared deadline expires.
+        plan.exchanges
+            .push_back((request(PEERS_COMMAND, &[]), None));
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+
+        let result = handle
+            .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+            .expect("queue the forget")
+            .wait()
+            .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Unconfirmed(
+                openscl4_session::SessionError::Timeout(openscl4_session::IoStage::Receive)
+            ))
+        );
+        let view = handle.confirmed_view().await.expect("confirmed state");
+        assert_eq!(view.peers, None, "no partial list is published");
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_outside_the_confirmed_list_is_rejected_before_a_frame() {
+        let plan = ReplayPlan::new();
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+
+        let rejected = handle
+            .dispatch(SessionCommand::ForgetPeer { slot: 2 })
+            .err();
+        assert_eq!(
+            rejected,
+            Some(DispatchError::PeerSlotOutOfRange { slot: 2, peers: 2 })
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn connect_and_disconnect_are_rejected_before_a_frame() {
+        let plan = ReplayPlan::new();
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+
+        // Legacy sends `0B 81`/`0B 82` without waiting for a response and no
+        // measured acknowledgement contract exists, so the session refuses them
+        // instead of reporting an unconfirmed action as applied.
+        for command in [
+            SessionCommand::ConnectPeer { slot: 0 },
+            SessionCommand::DisconnectPeer { slot: 0 },
+        ] {
+            assert_eq!(
+                handle.dispatch(command).err(),
+                Some(DispatchError::UnconfirmedPeerAction)
+            );
+        }
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_without_a_confirmed_list_is_rejected_before_a_frame() {
+        // A state whose multipoint flag is disabled never reads a list.
+        let mut body = frame_body(STATE_FRAME).to_vec();
+        body[79] = 0;
+        let mut plan = ReplayPlan::with_body(body);
+        // The disabled state is followed by no peer read at all.
+        plan.exchanges.pop_back();
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { slot: 0 })
+                .err(),
+            Some(DispatchError::PeerListUnavailable)
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_confirmed_multipoint_disable_drops_the_peer_list() {
+        let mut plan = ReplayPlan::new();
+        plan.acknowledged(DUAL_CONNECTIONS_COMMAND, &[0], |body| body[79] = 0);
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let view = handle.confirmed_view().await.expect("confirmed state");
+        assert!(view.peers.is_some());
+
+        apply(&handle, SessionCommand::SetDualConnections(false)).await;
+        let view = handle.confirmed_view().await.expect("confirmed state");
+        assert_eq!(
+            view.peers, None,
+            "the list of the ended multipoint session is dropped"
+        );
+        // No peer read follows a confirmed disable; the replay would fail on an
+        // unexpected request otherwise.
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_confirmed_multipoint_enable_reads_the_peer_list_again() {
+        let mut plan = ReplayPlan::new();
+        // The starting state reports multipoint enabled; disable it first.
+        plan.acknowledged(DUAL_CONNECTIONS_COMMAND, &[0], |body| body[79] = 0);
+        // A confirmed enable reads the fresh state, writes the flag, reads it
+        // back, and only then re-reads the peer list before reporting.
+        plan.exchanges.push_back(plan.state());
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_COMMAND, &[1]),
+            Some(reply(DUAL_CONNECTIONS_COMMAND, &[])),
+        ));
+        plan.body[79] = 1;
+        plan.exchanges.push_back(plan.state());
+        plan.exchanges.push_back((
+            request(PEERS_COMMAND, &[]),
+            Some(Bytes::from_static(PEERS_FRAME)),
+        ));
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+
+        apply(&handle, SessionCommand::SetDualConnections(false)).await;
+        let applied = apply(&handle, SessionCommand::SetDualConnections(true)).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        let view = handle.confirmed_view().await.expect("confirmed state");
+        assert_eq!(
+            view.peers.as_deref(),
+            Some(
+                [
+                    DualConnectionsPeer { connected: true },
+                    DualConnectionsPeer { connected: false },
+                ]
+                .as_slice()
+            ),
+            "the refreshed list is published with the enabled snapshot"
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn exports_the_forget_frame_with_the_peer_address_masked() {
+        use std::fs;
+
+        let directory = tempfile::tempdir().expect("local export directory");
+        let path = directory.path().join("a3062-forget.zip");
+        let mut plan = ReplayPlan::new();
+        plan.forget(1);
+        let handle = start(plan.exchanges);
+        handle.set_frame_capture_enabled(true);
+        ready(&handle).await;
+        apply(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        handle.set_frame_capture_enabled(false);
+        handle.close().await.expect("release the link");
+        handle
+            .export_diagnostics(&path)
+            .await
+            .expect("export the captured session");
+
+        let archive = fs::read(&path).expect("read generated archive");
+        let text = String::from_utf8_lossy(&archive);
+        for address in PEER_ADDRESSES {
+            let hex = address
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            let decimal = address
+                .iter()
+                .map(u8::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            assert!(
+                !text.to_ascii_lowercase().contains(&hex),
+                "peer address leaked: {hex}"
+            );
+            assert!(!text.contains(&decimal), "peer address leaked: {decimal}");
+        }
+        for name in PEER_NAMES {
+            assert!(
+                !text
+                    .to_ascii_lowercase()
+                    .contains(&name.to_ascii_lowercase()),
+                "peer name leaked: {name}"
+            );
+        }
+
+        let records = capture_records(&archive);
+        let forget = records
+            .iter()
+            .find(|record| record.contains("\"command\":[11,131]"))
+            .expect("the forget request was captured");
+        assert!(forget.contains("\"sanitized\""));
+        let frame = decode_hex_frame(forget);
+        assert_eq!(frame[5..7], FORGET_COMMAND);
+        assert_eq!(
+            &frame[9..15],
+            &[0; 6],
+            "the diagnostic frame keeps no peer address"
+        );
+    }
+
+    fn hex(bytes: [u8; 6]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    fn assert_peer_identifiers_absent(text: &str) {
+        let lower = text.to_ascii_lowercase();
+        for address in PEER_ADDRESSES {
+            assert!(
+                !lower.contains(&hex(address)),
+                "peer address leaked: {text}"
+            );
+        }
+        for name in PEER_NAMES {
+            assert!(
+                !lower.contains(&name.to_ascii_lowercase()),
+                "peer name leaked: {text}"
+            );
+        }
+    }
+
+    /// Extracts compact JSONL records from the stored ZIP entry.
+    fn capture_records(archive: &[u8]) -> Vec<String> {
+        let text = String::from_utf8_lossy(archive);
+        let mut records = Vec::new();
+        let mut rest = text.as_ref();
+        while let Some(start) = rest.find("{\"elapsed_millis\":") {
+            let after = &rest[start..];
+            let Some(end) = after.find('}') else {
+                break;
+            };
+            records.push(after[..=end].to_owned());
+            rest = &after[end + 1..];
+        }
+        records
+    }
+
+    fn decode_hex_frame(record: &str) -> Vec<u8> {
+        let marker = "\"frame_hex\":\"";
+        let start = record.find(marker).expect("sanitized frame hex") + marker.len();
+        let rest = &record[start..];
+        let end = rest.find('"').expect("frame hex terminator");
+        rest.as_bytes()[..end]
+            .chunks(2)
+            .map(|pair| {
+                let text = std::str::from_utf8(pair).expect("ASCII hex");
+                u8::from_str_radix(text, 16).expect("hex byte")
+            })
+            .collect()
     }
 
     async fn apply(handle: &SessionHandle, command: SessionCommand) -> DeviceState {

@@ -20,7 +20,7 @@ pub use machine::{
 };
 pub use openscl4_models::{
     AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, ButtonAction, ButtonConfiguration,
-    DeviceState, EqualizerSetting, LimitHighVolume, ModelDriver, PeerDevice, SoundMode,
+    DeviceState, DualConnectionsPeer, EqualizerSetting, LimitHighVolume, ModelDriver, SoundMode,
     SoundModeSetting, VolumeLimitRefreshRate, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
