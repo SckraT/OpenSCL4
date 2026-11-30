@@ -2385,7 +2385,7 @@
                     "outbound": "lib/src/devices/soundcore/a3116/packets/outbound.rs::power_off",
                     "inbound": "core/crates/session/tests/a3116.rs",
                     "result": "acceptedAck",
-                    "missing": "The empty 01 85 acknowledgement frame is not captured: its shape is assumed from the checksum-less empty-ACK convention of the other A3116 writes, so the acceptance is verified only on the virtual transport.",
+                    "missing": "The empty 01 85 acknowledgement frame is not captured: its shape is assumed from the checksum-less empty-ACK convention of the other A3116 writes, so the acceptance is verified on the virtual transport and the fixed responder (FixedA3116) in the session tests, not against a hardware capture.",
                     "test": "core/crates/session/tests/a3116.rs::power_off_is_accepted_on_the_acknowledgement_and_the_link_ends"
                 }
             ]
