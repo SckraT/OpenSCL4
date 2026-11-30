@@ -109,25 +109,29 @@ mod tests {
             let initial_state = ready(&handle).await;
             assert_eq!(initial_state.sound_mode, Some(SoundMode::Normal));
 
-            let CommandOutcome::Applied(changed) = wait(
-                handle
-                    .dispatch(SessionCommand::SetAmbientSoundMode(
-                        SoundMode::NoiseCanceling,
-                    ))
-                    .expect("queue noise canceling"),
-            )
-            .await
-            .expect("confirm noise canceling");
+            let changed = applied(
+                wait(
+                    handle
+                        .dispatch(SessionCommand::SetAmbientSoundMode(
+                            SoundMode::NoiseCanceling,
+                        ))
+                        .expect("queue noise canceling"),
+                )
+                .await
+                .expect("confirm noise canceling"),
+            );
             assert_eq!(changed.sound_mode, Some(SoundMode::NoiseCanceling));
             assert_eq!(changed.equalizer, initial_state.equalizer);
 
-            let CommandOutcome::Applied(restored) = wait(
-                handle
-                    .dispatch(SessionCommand::SetAmbientSoundMode(SoundMode::Normal))
-                    .expect("queue normal"),
-            )
-            .await
-            .expect("confirm normal");
+            let restored = applied(
+                wait(
+                    handle
+                        .dispatch(SessionCommand::SetAmbientSoundMode(SoundMode::Normal))
+                        .expect("queue normal"),
+                )
+                .await
+                .expect("confirm normal"),
+            );
             assert_eq!(restored.sound_mode, Some(SoundMode::Normal));
             assert_eq!(restored.equalizer, initial_state.equalizer);
             assert_eq!(ready(&handle).await, restored);
@@ -193,15 +197,17 @@ mod tests {
                 })
             );
 
-            let CommandOutcome::Applied(disabled) = wait(
-                handle
-                    .dispatch(SessionCommand::SetAutoPowerOff(
-                        AutoPowerOffSetting::Disabled,
-                    ))
-                    .expect("queue disable"),
-            )
-            .await
-            .expect("confirm disable");
+            let disabled = applied(
+                wait(
+                    handle
+                        .dispatch(SessionCommand::SetAutoPowerOff(
+                            AutoPowerOffSetting::Disabled,
+                        ))
+                        .expect("queue disable"),
+                )
+                .await
+                .expect("confirm disable"),
+            );
             assert_eq!(
                 disabled.auto_power_off,
                 Some(AutoPowerOff {
@@ -210,15 +216,17 @@ mod tests {
                 })
             );
 
-            let CommandOutcome::Applied(enabled) = wait(
-                handle
-                    .dispatch(SessionCommand::SetAutoPowerOff(
-                        AutoPowerOffSetting::Enabled(3),
-                    ))
-                    .expect("queue enable"),
-            )
-            .await
-            .expect("confirm enable");
+            let enabled = applied(
+                wait(
+                    handle
+                        .dispatch(SessionCommand::SetAutoPowerOff(
+                            AutoPowerOffSetting::Enabled(3),
+                        ))
+                        .expect("queue enable"),
+                )
+                .await
+                .expect("confirm enable"),
+            );
             assert_eq!(
                 enabled.auto_power_off,
                 Some(AutoPowerOff {
@@ -631,6 +639,15 @@ mod tests {
     impl LinkRx for StaticRx {
         async fn recv(&mut self) -> Result<Bytes, TransportError> {
             self.0.recv().await.ok_or(TransportError::Closed)
+        }
+    }
+
+    /// The snapshot of a command confirmed by a read-back. A reset-style
+    /// acknowledgement is not a read-back confirmation and must not pass here.
+    fn applied(outcome: CommandOutcome) -> DeviceState {
+        match outcome {
+            CommandOutcome::Applied(state) => state,
+            CommandOutcome::Accepted(_) => panic!("expected a read-back confirmation"),
         }
     }
 }

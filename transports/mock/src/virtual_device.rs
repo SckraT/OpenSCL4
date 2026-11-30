@@ -6,10 +6,11 @@ use openscl4_models::{
     A3028_AUTO_POWER_OFF, A3028_EQUALIZER_BANDS, A3028_EQUALIZER_PRESET, A3028_SOUND_MODE_FIELDS,
     A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS, A3944_EQUALIZER_BANDS,
     A3944_EQUALIZER_PRESET, A3945_EQUALIZER_LEFT_BANDS, A3945_EQUALIZER_PRESET,
-    A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE, A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET,
-    A3949_GAMING_MODE, A3959_AUTO_POWER_OFF, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET,
-    A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, AUTO_POWER_OFF_COMMAND, GAMING_MODE_COMMAND,
-    IDENTITY_COMMAND, ModelDriver, SOUND_MODE_COMMAND, STATE_COMMAND, SoundModeWrite,
+    A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE, A3945_WEARING_DETECTION, A3948_EQUALIZER_BANDS,
+    A3948_EQUALIZER_PRESET, A3949_GAMING_MODE, A3959_AUTO_POWER_OFF, A3959_EQUALIZER_BANDS,
+    A3959_EQUALIZER_PRESET, A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, AUTO_POWER_OFF_COMMAND,
+    BUTTON_RESET_COMMAND, GAMING_MODE_COMMAND, IDENTITY_COMMAND, ModelDriver, SOUND_MODE_COMMAND,
+    STATE_COMMAND, SoundModeWrite, WEARING_DETECTION_COMMAND,
 };
 use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
 use openscl4_transport::{ConnectTarget, TransportError, TransportLink, TransportProvider};
@@ -442,6 +443,23 @@ impl DeviceResponder {
                 if let Ok(peers) = encode_frame(Direction::Inbound, frame.command, &[1, 1]) {
                     replies.extend_from_slice(&peers);
                 }
+            } else if self.model.capabilities().wearing_detection_write
+                && frame.command == WEARING_DETECTION_COMMAND
+                && self.apply_wearing_detection(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, WEARING_DETECTION_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if self.model.capabilities().button_reset
+                && frame.command == BUTTON_RESET_COMMAND
+                && frame.body.is_empty()
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_RESET_COMMAND, &[])
+            {
+                // The reset has no measured post-reset state to model; the
+                // virtual device only acknowledges the action, matching the
+                // contract the session confirms it by.
+                replies.extend_from_slice(&ack);
             } else if frame.command == SOUND_MODE_COMMAND
                 && self.apply_sound_mode(&frame.body)
                 && self.options.acknowledge_writes
@@ -490,6 +508,21 @@ impl DeviceResponder {
             ModelDriver::A3959 => state[A3959_GAMING_MODE] = *enabled,
             _ => return false,
         }
+        true
+    }
+
+    fn apply_wearing_detection(&self, body: &[u8]) -> bool {
+        let [enabled @ 0..=1] = body else {
+            return false;
+        };
+        if self.model != ModelDriver::A3945 {
+            return false;
+        }
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(value) = state.get_mut(A3945_WEARING_DETECTION) else {
+            return false;
+        };
+        *value = *enabled;
         true
     }
 

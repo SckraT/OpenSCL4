@@ -1,7 +1,7 @@
 {
     "legacyRevision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
     "evidence": "legacyFixture",
-    "derivation": "Each published body comes from a legacy driver test example, documented by the driver state parser. The 16-byte serial at body offsets 16-31 is replaced with a synthetic model-prefixed value and the frame checksum is recomputed. No physical capture of these four models is recorded; the virtual transport replays the derived frames. The A3959 gaming boundary uses the same body with firmware 01.59 and 01.64.",
+    "derivation": "Each published body comes from a legacy driver test example, documented by the driver state parser. The 16-byte serial at body offsets 16-31 is replaced with a synthetic model-prefixed value and the frame checksum is recomputed. No physical capture of these four models is recorded; the virtual transport replays the derived frames. The A3959 gaming boundary uses the same body with firmware 01.59 and 01.64. The reset action is the empty `04 82` body from the legacy reset state modifier; it has no measured post-reset state, so only its acknowledgement is replayed. The wearing-detection write is the shared one-byte `01 81` flag body and the A3945 state byte at offset 67; an unrecognized byte is not a confirmed value. The five A3959 sub-mode bodies are single `06 81` steps of the legacy sound-mode migration; each changes one field of the measured block and echoes the other six, and a field whose migration requirement is not already met is refused with the named missing step instead of imitating the ordered sequence.",
     "sources": {
         "A3944": "lib/src/devices/soundcore/a3944.rs::it_parses_settings_correctly",
         "A3945": "lib/src/devices/soundcore/a3945.rs::it_resets_band_9_and_10_values",
@@ -13,7 +13,10 @@
         "outboundEqualizerTws": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
         "outboundGamingMode": "lib/src/devices/soundcore/common/modules/flag.rs",
         "outboundAmbientMode": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
-        "outboundAutoPowerOff": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs"
+        "outboundAutoPowerOff": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
+        "outboundResetButtons": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
+        "outboundWearingDetection": "lib/src/devices/soundcore/common/packet/outbound.rs::SET_WEARING_DETECTION_COMMAND",
+        "outboundSoundModeSubmodes": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs"
     },
     "masking": {
         "serialOffset": 16,
@@ -52,7 +55,8 @@
             "equalizerLeftBands": 34,
             "equalizerRightBands": 44,
             "gamingMode": 68,
-            "documentedBodyLength": 72
+            "documentedBodyLength": 72,
+            "wearingDetection": 67
         },
         "A3948": {
             "batteryLeft": 2,
@@ -82,7 +86,11 @@
             "autoPowerOff": 75,
             "lowBatteryPrompt": 77,
             "gamingMode": 78,
-            "documentedBodyLength": 91
+            "documentedBodyLength": 91,
+            "noiseCancelingMode": 67,
+            "windNoise": 68,
+            "adaptiveSensitivity": 69,
+            "multiScene": 70
         }
     },
     "outbound": {
@@ -93,10 +101,14 @@
         "A3945": {
             "writeEqualizer": "02 81 15 00 78 78 78 64 5A 50 50 3C 78 00 78 78 78 64 5A 50 50 3C 78 00",
             "writeGamingModeOn": "01 87 01",
-            "writeGamingModeOff": "01 87 00"
+            "writeGamingModeOff": "01 87 00",
+            "resetButtons": "04 82",
+            "writeWearingDetectionOn": "01 81 01",
+            "writeWearingDetectionOff": "01 81 00"
         },
         "A3948": {
-            "writeEqualizer": "02 83 02 00 A0 96 82 78 78 78 78 78 78 00 7B 7A 78 78 78 78 78 78 78 00"
+            "writeEqualizer": "02 83 02 00 A0 96 82 78 78 78 78 78 78 00 7B 7A 78 78 78 78 78 78 78 00",
+            "resetButtons": "04 82"
         },
         "A3959": {
             "writeEqualizer": "02 83 FE FE 65 78 A1 AB AB 98 85 55 78 78 76 77 7C 7B 7C 79 7B 72 78 00",
@@ -105,7 +117,13 @@
             "writeGamingModeOn": "01 87 01",
             "writeGamingModeOff": "01 87 00",
             "writeAutoPowerOffDisabled": "01 86 00 00",
-            "writeAutoPowerOffEnabled3": "01 86 01 03"
+            "writeAutoPowerOffEnabled3": "01 86 01 03",
+            "resetButtons": "04 82",
+            "writeNoiseCancelingAdaptive": "06 81 00 55 00 01 01 FF 01",
+            "writeManualNoiseCanceling3": "06 81 00 35 00 00 01 FF 01",
+            "writeAdaptiveSensitivity7": "06 81 00 55 00 00 01 07 01",
+            "writeWindNoiseSuppressionOff": "06 81 00 55 00 00 00 FF 01",
+            "writeMultiSceneIndoor": "06 81 00 55 00 02 01 FF 02"
         }
     },
     "equalizerWrites": {

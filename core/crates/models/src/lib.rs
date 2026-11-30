@@ -25,13 +25,14 @@ pub use a3944::{
 };
 pub use a3945::{
     A3945_BUTTONS, A3945_EQUALIZER_LEFT_BANDS, A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS,
-    A3945_GAMING_MODE, A3945_TOUCH_TONE,
+    A3945_GAMING_MODE, A3945_TOUCH_TONE, A3945_WEARING_DETECTION,
 };
 pub use a3948::{A3948_BUTTONS, A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3948_TOUCH_TONE};
 pub use a3949::A3949_GAMING_MODE;
 pub use a3959::{
     A3959_AUTO_POWER_OFF, A3959_BUTTONS, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET,
-    A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3959_TOUCH_TONE,
+    A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3959_TOUCH_TONE, A3959MultiScene,
+    A3959NoiseCancelingMode, A3959SoundModeSetting, A3959SoundModes,
 };
 
 /// Probe for the firmware versions and the device identifier.
@@ -57,6 +58,12 @@ pub const TOUCH_TONE_COMMAND: [u8; 2] = [0x01, 0x83];
 
 /// Write one button action byte of the family's shared layout.
 pub const BUTTON_COMMAND: [u8; 2] = [0x04, 0x81];
+
+/// Reset every button action to the device defaults.
+pub const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
+
+/// Write the wearing-detection flag of the family's shared layout.
+pub const WEARING_DETECTION_COMMAND: [u8; 2] = [0x01, 0x81];
 
 /// Action byte of a disabled button in the TWS low-bits encoding.
 pub const DISABLED_ACTION: u8 = 0x0F;
@@ -118,6 +125,11 @@ impl ModelDriver {
             // The A3945 legacy registration is the enabled-flag variant that can
             // need a second `04 83` frame; its button write stays blocked.
             button_configuration_write: matches!(self, Self::A3944 | Self::A3948 | Self::A3959),
+            // The legacy reset-button registration is absent from the A3944
+            // driver and present on the other three family registrations.
+            button_reset: matches!(self, Self::A3945 | Self::A3948 | Self::A3959),
+            // Only the A3945 registration mounts the shared flag module.
+            wearing_detection_write: matches!(self, Self::A3945),
         }
     }
 
@@ -325,6 +337,7 @@ impl ModelDriver {
             tws_connected: None,
             buttons: None,
             touch_tone: None,
+            wearing_detection: None,
             gaming_mode: None,
             auto_power_off: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
@@ -375,6 +388,11 @@ pub struct Capabilities {
     pub touch_tone_write: bool,
     /// The session can confirm writes of one button's action.
     pub button_configuration_write: bool,
+    /// The session can send the legacy reset-buttons action, confirmed by its
+    /// acknowledgement.
+    pub button_reset: bool,
+    /// The session can confirm writes of the wearing-detection flag.
+    pub wearing_detection_write: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -382,7 +400,7 @@ enum SoundModeControls {
     A3028([u8; 3]),
     A3062([u8; 5]),
     A3954(A3954SoundModeControls),
-    A3959([u8; a3959::SOUND_MODE_CONTROL_COUNT]),
+    A3959(a3959::A3959SoundModes),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -421,6 +439,11 @@ pub struct DeviceState {
     pub buttons: Option<ButtonConfiguration>,
     /// Whether the touch-tone flag is on, when the model reports it.
     pub touch_tone: Option<bool>,
+    /// Whether wearing detection is on, when the model reports the flag.
+    ///
+    /// `None` when the model does not report it or the byte is not a
+    /// recognized boolean; an unknown byte cannot confirm a write.
+    pub wearing_detection: Option<bool>,
     /// Whether gaming mode is on, when the device reports a recognized flag.
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
@@ -478,7 +501,52 @@ impl DeviceState {
         let Some(SoundModeControls::A3959(controls)) = self.sound_mode_controls else {
             return Err(ModelError::InvalidSoundModeWrite);
         };
-        a3959::sound_mode_write(mode, controls)
+        controls.block(mode)
+    }
+
+    /// The decoded A3959 sound-mode block, when the state carries one.
+    pub fn a3959_sound_modes(self) -> Option<A3959SoundModes> {
+        match self.sound_mode_controls {
+            Some(SoundModeControls::A3959(modes)) => Some(modes),
+            _ => None,
+        }
+    }
+
+    /// Builds one A3959 sub-field write from a fresh state.
+    ///
+    /// The legacy driver changes these fields through the ordered sound-mode
+    /// migration. A field whose migration requirement is already met by the
+    /// fresh state is a single `06 81` step, which is the write built here; a
+    /// field that needs a parent change first is refused with the named missing
+    /// step instead of imitating a multi-step sequence. Fields the write does
+    /// not change are echoed from the fresh state.
+    pub fn a3959_submode_write(
+        self,
+        setting: A3959SoundModeSetting,
+    ) -> Result<[u8; 7], ModelError> {
+        if self.model != ModelDriver::A3959 {
+            return Err(ModelError::InvalidSoundModeWrite);
+        }
+        let modes = self
+            .a3959_sound_modes()
+            .ok_or(ModelError::InvalidSoundModeWrite)?;
+        let ambient = self.sound_mode.ok_or(ModelError::InvalidSoundModeWrite)?;
+        modes.with_change(setting, ambient)
+    }
+
+    /// Whether a fresh state reports the requested A3959 sub-field value.
+    pub fn a3959_submode_matches(self, setting: A3959SoundModeSetting) -> bool {
+        self.a3959_sound_modes()
+            .is_some_and(|modes| modes.matches(setting))
+    }
+
+    /// The value a fresh state reports for the requested A3959 sub-field.
+    pub fn a3959_submode_observed(
+        self,
+        setting: A3959SoundModeSetting,
+    ) -> Option<A3959SoundModeSetting> {
+        let modes = self.a3959_sound_modes()?;
+        modes.observed(setting)
     }
 
     /// Builds a gaming-mode write for a device that reports the measured flag.
@@ -591,6 +659,28 @@ impl DeviceState {
     pub fn touch_tone_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
         if !self.model.capabilities().touch_tone_write || self.touch_tone.is_none() {
             return Err(ModelError::InvalidTouchToneWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Validates the legacy reset-buttons action before its empty frame is sent.
+    ///
+    /// The action has no measured post-reset state; its outcome is confirmed
+    /// only by the device acknowledgement, so the state only gates the action.
+    pub fn button_reset(self) -> Result<(), ModelError> {
+        if !self.model.capabilities().button_reset || self.buttons.is_none() {
+            return Err(ModelError::InvalidButtonReset);
+        }
+        Ok(())
+    }
+
+    /// Builds a wearing-detection write for a device that reports the flag.
+    ///
+    /// An unknown flag byte decodes as `None`; such a state refuses the write
+    /// before any frame is sent.
+    pub fn wearing_detection_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().wearing_detection_write || self.wearing_detection.is_none() {
+            return Err(ModelError::InvalidWearingDetectionWrite);
         }
         Ok([u8::from(enabled)])
     }
@@ -1104,6 +1194,16 @@ pub enum ModelError {
     /// contract cannot confirm.
     #[error("device button state is unavailable for a one-write change")]
     ButtonUnavailable,
+    /// The device does not support the button reset action.
+    #[error("unsupported device button reset")]
+    InvalidButtonReset,
+    /// The device does not report a writable wearing-detection flag.
+    #[error("unsupported device wearing detection write")]
+    InvalidWearingDetectionWrite,
+    /// The sub-mode needs the ordered legacy sound-mode migration sequence,
+    /// which the one-command session contract cannot express.
+    #[error("the {0} change needs the legacy ordered sound-mode migration")]
+    AncSubmodeMigration(&'static str),
     /// The device does not report a writable gaming-mode flag.
     #[error("unsupported device gaming mode write")]
     InvalidGamingModeWrite,

@@ -1,7 +1,8 @@
 use openscl4_models::{
-    AUTO_POWER_OFF_COMMAND, AutoPowerOff, AutoPowerOffSetting, BUTTON_COMMAND, Button,
+    A3959MultiScene, A3959NoiseCancelingMode, A3959SoundModeSetting, AUTO_POWER_OFF_COMMAND,
+    AutoPowerOff, AutoPowerOffSetting, BUTTON_COMMAND, BUTTON_RESET_COMMAND, Button,
     ButtonExpectation, Capabilities, EqualizerSetting, GAMING_MODE_COMMAND, ModelError,
-    SOUND_MODE_COMMAND, StereoEqualizer, TOUCH_TONE_COMMAND,
+    SOUND_MODE_COMMAND, StereoEqualizer, TOUCH_TONE_COMMAND, WEARING_DETECTION_COMMAND,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -77,6 +78,24 @@ pub enum SessionCommand {
     SetGamingMode(bool),
     /// Enable or disable touch tones on a supported device.
     SetTouchTone(bool),
+    /// Enable or disable wearing detection on a supported device.
+    SetWearingDetection(bool),
+    /// Reset every button action to the device defaults.
+    ///
+    /// The action has no readable setting: only a device acknowledgement that
+    /// matches the frame accepts it, and a missed acknowledgement is a typed
+    /// [`CommandError::Unconfirmed`].
+    ResetButtons,
+    /// Set the A3959 noise-canceling sub-mode.
+    SetNoiseCancelingMode(A3959NoiseCancelingMode),
+    /// Set the A3959 manual noise-canceling strength (1-5).
+    SetManualNoiseCanceling(u8),
+    /// Set the A3959 adaptive noise-canceling sensitivity level (0-10).
+    SetAdaptiveNoiseCancelingSensitivity(u8),
+    /// Set the A3959 wind-noise suppression flag.
+    SetWindNoiseSuppression(bool),
+    /// Set the A3959 multi-scene noise-canceling scenario.
+    SetMultiSceneNoiseCanceling(A3959MultiScene),
     /// Change one button's action for the earbuds currently in use.
     ///
     /// `None` disables the button, matching the measured disabled action.
@@ -93,7 +112,8 @@ pub enum SessionCommand {
 }
 
 impl SessionCommand {
-    pub(crate) fn validate(self, model: ModelDriver) -> Result<(), ModelError> {
+    pub(crate) fn validate(self, device: DeviceState) -> Result<(), ModelError> {
+        let model = device.model;
         let capabilities = model.capabilities();
         match self {
             Self::SetSoundMode(_) if !capabilities.positioned_sound_mode_write => {
@@ -108,6 +128,10 @@ impl SessionCommand {
             Self::SetTouchTone(_) if !capabilities.touch_tone_write => {
                 Err(ModelError::InvalidTouchToneWrite)
             }
+            Self::SetWearingDetection(_) if !capabilities.wearing_detection_write => {
+                Err(ModelError::InvalidWearingDetectionWrite)
+            }
+            Self::ResetButtons if !capabilities.button_reset => Err(ModelError::InvalidButtonReset),
             Self::SetButtonAction { button, action }
                 if !capabilities.button_configuration_write
                     || model
@@ -135,7 +159,37 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidEqualizerWrite)
             }
+            Self::SetNoiseCancelingMode(_)
+            | Self::SetManualNoiseCanceling(_)
+            | Self::SetAdaptiveNoiseCancelingSensitivity(_)
+            | Self::SetWindNoiseSuppression(_)
+            | Self::SetMultiSceneNoiseCanceling(_) => {
+                let setting = self
+                    .a3959_submode()
+                    .expect("the arm lists every sub-mode command");
+                device.a3959_submode_write(setting).map(|_| ())
+            }
             _ => Ok(()),
+        }
+    }
+
+    /// The single-command A3959 sub-field this command changes, if any.
+    pub(crate) const fn a3959_submode(self) -> Option<A3959SoundModeSetting> {
+        match self {
+            Self::SetNoiseCancelingMode(mode) => Some(A3959SoundModeSetting::NoiseCanceling(mode)),
+            Self::SetManualNoiseCanceling(level) => {
+                Some(A3959SoundModeSetting::ManualNoiseCanceling(level))
+            }
+            Self::SetAdaptiveNoiseCancelingSensitivity(level) => {
+                Some(A3959SoundModeSetting::AdaptiveSensitivity(level))
+            }
+            Self::SetWindNoiseSuppression(enabled) => {
+                Some(A3959SoundModeSetting::WindNoiseSuppression(enabled))
+            }
+            Self::SetMultiSceneNoiseCanceling(scene) => {
+                Some(A3959SoundModeSetting::MultiScene(scene))
+            }
+            _ => None,
         }
     }
 
@@ -171,6 +225,13 @@ impl SessionCommand {
                 Err(ModelError::ButtonUnavailable) => Err(DispatchError::ButtonUnavailable),
                 Err(_) => Ok(()),
             },
+            Self::SetWearingDetection(enabled) => match state.wearing_detection_write(enabled) {
+                Ok(_) => Ok(()),
+                Err(ModelError::InvalidWearingDetectionWrite) => {
+                    Err(DispatchError::WearingDetectionUnavailable)
+                }
+                Err(_) => Ok(()),
+            },
             _ => Ok(()),
         }
     }
@@ -198,6 +259,12 @@ pub enum WriteTarget {
     GamingMode(bool),
     /// A touch-tone flag change.
     TouchTone(bool),
+    /// A wearing-detection flag change.
+    WearingDetection(bool),
+    /// The reset-buttons action, accepted by the device acknowledgement only.
+    ResetButtons,
+    /// One A3959 sound-mode sub-field change.
+    A3959Submode(A3959SoundModeSetting),
     /// One button's action change.
     ButtonAction {
         /// The button whose action changes.
@@ -224,6 +291,9 @@ impl WriteTarget {
             Self::SoundMode(_) | Self::AmbientMode(_) => SOUND_MODE_COMMAND,
             Self::GamingMode(_) => GAMING_MODE_COMMAND,
             Self::TouchTone(_) => TOUCH_TONE_COMMAND,
+            Self::WearingDetection(_) => WEARING_DETECTION_COMMAND,
+            Self::ResetButtons => BUTTON_RESET_COMMAND,
+            Self::A3959Submode(_) => SOUND_MODE_COMMAND,
             Self::ButtonAction { .. } => BUTTON_COMMAND,
             Self::AutoPowerOff(_) => AUTO_POWER_OFF_COMMAND,
             Self::Equalizer { .. } => model.equalizer_command(),
@@ -257,6 +327,12 @@ impl WriteTarget {
             Self::AmbientMode(mode) => state.ambient_sound_mode_write(mode)?.to_vec(),
             Self::GamingMode(enabled) => state.gaming_mode_write(enabled)?.to_vec(),
             Self::TouchTone(enabled) => state.touch_tone_write(enabled)?.to_vec(),
+            Self::WearingDetection(enabled) => state.wearing_detection_write(enabled)?.to_vec(),
+            Self::ResetButtons => {
+                state.button_reset()?;
+                Vec::new()
+            }
+            Self::A3959Submode(setting) => state.a3959_submode_write(setting)?.to_vec(),
             Self::ButtonAction { button, action } => {
                 let write = state.button_write(button, action)?;
                 resolved.expected_button = Some(write.expected());
@@ -289,6 +365,9 @@ impl WriteTarget {
             }
             Self::ButtonAction { button, action } => state.button_write(button, action).err(),
             Self::TouchTone(enabled) => state.touch_tone_write(enabled).err(),
+            Self::WearingDetection(enabled) => state.wearing_detection_write(enabled).err(),
+            Self::ResetButtons => state.button_reset().err(),
+            Self::A3959Submode(setting) => state.a3959_submode_write(setting).err(),
             _ => None,
         }
     }
@@ -305,6 +384,11 @@ impl WriteTarget {
             Self::AmbientMode(mode) => state.sound_mode == Some(mode),
             Self::GamingMode(enabled) => state.gaming_mode == Some(enabled),
             Self::TouchTone(enabled) => state.touch_tone == Some(enabled),
+            Self::WearingDetection(enabled) => state.wearing_detection == Some(enabled),
+            // The reset has no measured post-reset state; only the device
+            // acknowledgement accepts it, so a read-back never confirms it.
+            Self::ResetButtons => false,
+            Self::A3959Submode(setting) => state.a3959_submode_matches(setting),
             Self::ButtonAction { .. } => {
                 expected_button.is_some_and(|expected| state.button_write_matches(expected))
             }
@@ -324,6 +408,12 @@ impl WriteTarget {
             Self::Equalizer { requested, .. } => state.equalizer == Some(requested),
         }
     }
+
+    /// Whether an empty acknowledgement completes this target without a value
+    /// read-back. Only actions that have no measured post-action state use it.
+    pub(crate) fn confirms_with_ack(self) -> bool {
+        matches!(self, Self::ResetButtons)
+    }
 }
 
 /// Outcome backed by a device response.
@@ -331,6 +421,14 @@ impl WriteTarget {
 pub enum CommandOutcome {
     /// A read-back confirmed the requested value.
     Applied(DeviceState),
+    /// The device acknowledged an action that has no readable setting.
+    ///
+    /// Only a received acknowledgement produces this outcome: a state read
+    /// after a missed acknowledgement reports
+    /// [`CommandError::Unconfirmed`] instead.
+    ///
+    /// The snapshot is the fresh state read after the acknowledgement.
+    Accepted(DeviceState),
 }
 
 /// Failure to accept a command.
@@ -362,6 +460,10 @@ pub enum DispatchError {
     /// cannot confirm.
     #[error("the button change cannot be confirmed in the current device state")]
     ButtonUnavailable,
+    /// The confirmed state does not report a recognized wearing-detection flag,
+    /// so the write cannot be confirmed and is refused before the frame.
+    #[error("the wearing-detection flag is not a recognized device value")]
+    WearingDetectionUnavailable,
 }
 
 /// One quick-preset field whose read-back did not match the request.
@@ -451,6 +553,26 @@ pub enum CommandError {
         requested: bool,
         /// The last flag reported by the device.
         observed: Option<bool>,
+    },
+    /// The read-back did not match the requested wearing-detection flag.
+    #[error(
+        "wearing detection did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    WearingDetectionMismatch {
+        /// The requested flag.
+        requested: bool,
+        /// The last flag reported by the device.
+        observed: Option<bool>,
+    },
+    /// The read-back did not match the requested A3959 sound-mode sub-field.
+    #[error(
+        "sound mode sub-field did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    SoundModeSettingMismatch {
+        /// The sub-field requested by the command.
+        requested: A3959SoundModeSetting,
+        /// The sub-field value reported by the device, if it reported one.
+        observed: Option<A3959SoundModeSetting>,
     },
     /// The read-back did not match the requested button action.
     #[error(

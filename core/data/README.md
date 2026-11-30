@@ -213,6 +213,26 @@ reports one earbud; A3945, A3948 and A3959 also register the legacy `*_tws`
 equalizer module, and the A3944 write follows the shared client rule that hides
 the equalizer with one earbud.
 
+The legacy driver resets the button configuration with an empty `04 82` frame
+built by its reset-button state modifier. The action has no measured post-reset
+state, so the session accepts it only from a matching empty `04 82`
+acknowledgement and a state read after the acknowledgement deadline is a typed
+`Unconfirmed`. The A3944 driver does not register the reset module, so its
+capability is absent.
+The A3945 registration mounts the shared wearing-detection flag: the flag is the
+state byte at offset 67 and its write is the shared one-byte `01 81` body (`01`
+enabled, `00` disabled). Any other byte decodes as unknown, and the write is
+refused before the frame; the other three layouts carry no such flag.
+The A3959 seven-byte `06 81` block carries five single-command sub-fields: the
+noise-canceling mode (manual, adaptive or multi-scene), the manual strength
+(1–5), the adaptive sensitivity level (0–10), wind-noise suppression and the
+multi-scene scenario. Each write changes one field and echoes the other six,
+and a change whose legacy migration requirement is not already met — for
+example the noise-canceling mode while the ambient mode is Normal — is refused
+with `AncSubmodeMigration` naming the missing parent step. The ordered legacy
+migration sequence is not imitated. The adaptive strength and the wind-noise
+detection bit stay read-only, as in the legacy setting handler.
+
 ## A3949 pilot state
 
 [a3949-pilot-state.bin](a3949-pilot-state.bin) is a 98-byte `01 01` state response

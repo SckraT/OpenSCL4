@@ -209,6 +209,12 @@ struct ActiveWrite {
     model: ModelDriver,
     stage: WriteStage,
     may_have_written: bool,
+    /// Whether the device acknowledged the command of this operation.
+    ///
+    /// An action without a readable setting is confirmed only by this
+    /// acknowledgement; the state read that follows its deadline proves only
+    /// that the device still answers.
+    ack_received: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
     /// The button value a read-back must report, resolved from the fresh state.
@@ -339,7 +345,7 @@ impl SessionMachine {
             Input::Command(command) => {
                 if command.command.replaces_pending_equalizer()
                     && let ConnectionState::Ready(device) = self.view.connection
-                    && command.command.validate(device.model).is_ok()
+                    && command.command.validate(device).is_ok()
                     && now < command.expires_at()
                 {
                     self.last_eq_preset = command.id;
@@ -412,7 +418,7 @@ impl SessionMachine {
             && let ConnectionState::Ready(device) = self.view.connection
             && let Some(command) = self.queue.pop_front()
         {
-            if let Err(error) = command.command.validate(device.model) {
+            if let Err(error) = command.command.validate(device) {
                 return Effect::Complete(command.id, Err(error.into()));
             }
             let (target, preset) = match command.command {
@@ -420,6 +426,23 @@ impl SessionMachine {
                 SessionCommand::SetAmbientSoundMode(mode) => (WriteTarget::AmbientMode(mode), None),
                 SessionCommand::SetGamingMode(enabled) => (WriteTarget::GamingMode(enabled), None),
                 SessionCommand::SetTouchTone(enabled) => (WriteTarget::TouchTone(enabled), None),
+                SessionCommand::SetWearingDetection(enabled) => {
+                    (WriteTarget::WearingDetection(enabled), None)
+                }
+                SessionCommand::ResetButtons => (WriteTarget::ResetButtons, None),
+                SessionCommand::SetNoiseCancelingMode(_)
+                | SessionCommand::SetManualNoiseCanceling(_)
+                | SessionCommand::SetAdaptiveNoiseCancelingSensitivity(_)
+                | SessionCommand::SetWindNoiseSuppression(_)
+                | SessionCommand::SetMultiSceneNoiseCanceling(_) => (
+                    WriteTarget::A3959Submode(
+                        command
+                            .command
+                            .a3959_submode()
+                            .expect("the arm lists every sub-mode command"),
+                    ),
+                    None,
+                ),
                 SessionCommand::SetButtonAction { button, action } => {
                     (WriteTarget::ButtonAction { button, action }, None)
                 }
@@ -447,6 +470,7 @@ impl SessionMachine {
                 model: device.model,
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
                 expected_button: None,
             });
@@ -485,6 +509,7 @@ impl SessionMachine {
                     model: device.model,
                     stage: WriteStage::ReadCurrent,
                     may_have_written: false,
+                    ack_received: false,
                     expected_auto_power_off: None,
                     expected_button: None,
                 });
@@ -539,7 +564,15 @@ impl SessionMachine {
                     if frame.command == write.target.command(write.model)
                         && frame.body.is_empty() =>
                 {
-                    self.read_back(now, write, None, None)
+                    self.read_back(
+                        now,
+                        ActiveWrite {
+                            ack_received: true,
+                            ..write
+                        },
+                        None,
+                        None,
+                    )
                 }
                 WriteStage::ReadBack {
                     deadline: Some(deadline),
@@ -702,6 +735,13 @@ impl SessionMachine {
             // Keep the confirmed state and the original deadline for a valid reply.
             return self.next_effect(now);
         };
+        // An action without a readable setting is confirmed only by the
+        // acknowledgement received before this state read; the read itself
+        // refreshes the snapshot but never turns a missed acknowledgement into
+        // a success.
+        if write.target.confirms_with_ack() {
+            return self.finish_write(now, write, state);
+        }
         if write
             .target
             .matches(state, write.expected_auto_power_off, write.expected_button)
@@ -724,6 +764,23 @@ impl SessionMachine {
     fn finish_write(&mut self, now: Duration, write: ActiveWrite, state: DeviceState) -> Effect {
         self.transition(ConnectionState::Ready(state));
 
+        // A reset has no readable value: only the matching acknowledgement
+        // accepts it. A state read after the acknowledgement deadline does not.
+        if write.target.confirms_with_ack() {
+            self.active = None;
+            let result = if write.ack_received {
+                Ok(CommandOutcome::Accepted(state))
+            } else {
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                )))
+            };
+            return match write.id {
+                Some(id) => Effect::Complete(id, result),
+                None => self.continue_live_eq(now),
+            };
+        }
+
         if !write
             .target
             .matches(state, write.expected_auto_power_off, write.expected_button)
@@ -745,6 +802,7 @@ impl SessionMachine {
                 confirmed_preset: Some(state),
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ack_received: false,
                 ..write
             });
             return Effect::read(now, write.model.state_command());
@@ -951,6 +1009,19 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::TouchTone(requested) => CommandError::TouchToneMismatch {
             requested,
             observed: state.touch_tone,
+        },
+        WriteTarget::WearingDetection(requested) => CommandError::WearingDetectionMismatch {
+            requested,
+            observed: state.wearing_detection,
+        },
+        // A reset is decided by the acknowledgement path and never reaches the
+        // read-back mismatch mapping.
+        WriteTarget::ResetButtons => {
+            CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))
+        }
+        WriteTarget::A3959Submode(requested) => CommandError::SoundModeSettingMismatch {
+            requested,
+            observed: state.a3959_submode_observed(requested),
         },
         WriteTarget::ButtonAction { button, action } => CommandError::ButtonMismatch {
             button,
@@ -1180,6 +1251,7 @@ mod tests {
                 observed: None,
             },
             may_have_written: true,
+            ack_received: false,
             expected_auto_power_off: None,
             expected_button: None,
         });
@@ -1475,6 +1547,7 @@ mod tests {
                 model: ModelDriver::A3954,
                 stage: WriteStage::Ack,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
                 expected_button: None,
             });

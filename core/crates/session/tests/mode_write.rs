@@ -5,8 +5,8 @@ mod tests {
     use std::time::Duration;
 
     use openscl4_session::{
-        CommandOutcome, ConnectionState, SessionCommand, SessionHandle, SessionRunner, SoundMode,
-        SoundModeSetting,
+        CommandOutcome, ConnectionState, DeviceState, SessionCommand, SessionHandle, SessionRunner,
+        SoundMode, SoundModeSetting,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
     use openscl4_transport_mock::{VirtualA3062, VirtualSoundcoreDevice};
@@ -24,9 +24,9 @@ mod tests {
             .expect("queue restore");
         assert_ne!(change.id(), restore.id());
 
-        let CommandOutcome::Applied(changed) = change.wait().await.expect("confirm change");
+        let changed = applied(change.wait().await.expect("confirm change"));
         assert_eq!(changed.sound_mode_setting(), Some(SoundModeSetting::NORMAL));
-        let CommandOutcome::Applied(restored) = restore.wait().await.expect("confirm restore");
+        let restored = applied(restore.wait().await.expect("confirm restore"));
         assert_eq!(restored.sound_mode_setting(), Some(original));
         assert_eq!(mode(&handle).await, original);
         handle.close().await.expect("close virtual link");
@@ -42,7 +42,7 @@ mod tests {
             .dispatch(SessionCommand::SetSoundMode(SoundModeSetting::NORMAL))
             .expect("queue change");
 
-        let CommandOutcome::Applied(changed) = change.wait().await.expect("confirm without ACK");
+        let changed = applied(change.wait().await.expect("confirm without ACK"));
         assert!(dispatched_at.elapsed() >= Duration::from_millis(1500));
         assert_eq!(changed.sound_mode_setting(), Some(SoundModeSetting::NORMAL));
         assert_eq!(mode(&handle).await, SoundModeSetting::NORMAL);
@@ -60,7 +60,7 @@ mod tests {
         let change = handle
             .dispatch(SessionCommand::SetAmbientSoundMode(SoundMode::Transparency))
             .expect("queue transparency");
-        let CommandOutcome::Applied(changed) = change.wait().await.expect("confirm transparency");
+        let changed = applied(change.wait().await.expect("confirm transparency"));
         assert_eq!(changed.sound_mode, Some(SoundMode::Transparency));
         handle.close().await.expect("close virtual link");
     }
@@ -74,8 +74,7 @@ mod tests {
             .expect("queue change");
         drop(handle);
 
-        let CommandOutcome::Applied(changed) =
-            change.wait().await.expect("confirm without subscriber");
+        let changed = applied(change.wait().await.expect("confirm without subscriber"));
         assert_eq!(changed.sound_mode_setting(), Some(SoundModeSetting::NORMAL));
     }
 
@@ -94,5 +93,14 @@ mod tests {
             panic!("expected a confirmed snapshot");
         };
         state.sound_mode_setting().expect("A3954 scale position")
+    }
+
+    /// The snapshot of a command confirmed by a read-back. A reset-style
+    /// acknowledgement is not a read-back confirmation and must not pass here.
+    fn applied(outcome: CommandOutcome) -> DeviceState {
+        match outcome {
+            CommandOutcome::Applied(state) => state,
+            CommandOutcome::Accepted(_) => panic!("expected a read-back confirmation"),
+        }
     }
 }

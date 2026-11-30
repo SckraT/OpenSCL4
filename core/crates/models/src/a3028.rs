@@ -85,6 +85,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         tws_connected: None,
         buttons: None,
         touch_tone: None,
+        wearing_detection: None,
         auto_power_off: auto_power_off(body),
         gaming_mode: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,

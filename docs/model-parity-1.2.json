@@ -1729,7 +1729,7 @@
             "evidence": "legacyFixture",
             "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
             "result": "confirmedReadBack",
-            "missing": "Only the ambient-mode selection is confirmed; noise canceling mode, manual and adaptive strengths, wind noise and multi-scene transitions stay parityPending.",
+            "missing": "The ambient-mode selection plus the five single-command sub-fields are confirmed; the adaptive strength and the detected wind-noise bit stay read-only.",
             "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3959_ambient_mode_cycle_from_preset_replies"
         },
         {
@@ -1872,6 +1872,137 @@
             "result": "confirmedReadBack",
             "missing": "The shared legacy flag module carries the one-byte body and each parser documents the state byte; no physical capture of this model exists.",
             "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
+        },
+        {
+            "models": [
+                "A3945"
+            ],
+            "operation": "reset_button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3945/packets/state_update_packet.rs::A3945StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+            "command": "0482",
+            "evidence": "legacy",
+            "reference": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "result": "confirmedAcknowledgement",
+            "missing": "The action has no measured post-reset state, so only the matching empty `04 82` acknowledgement confirms it; a state read after the acknowledgement deadline is a typed `Unconfirmed`. The A3944 driver does not register the reset module.",
+            "test": "core/crates/session/tests/a3944_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+        },
+        {
+            "models": [
+                "A3948"
+            ],
+            "operation": "reset_button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3948/packets/inbound/state_update.rs::A3948StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+            "command": "0482",
+            "evidence": "legacy",
+            "reference": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "result": "confirmedAcknowledgement",
+            "missing": "The action has no measured post-reset state, so only the matching empty `04 82` acknowledgement confirms it; a state read after the acknowledgement deadline is a typed `Unconfirmed`. The A3944 driver does not register the reset module.",
+            "test": "core/crates/session/tests/a3944_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+        },
+        {
+            "models": [
+                "A3959"
+            ],
+            "operation": "reset_button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3959/packets/inbound/state_update.rs::A3959StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+            "command": "0482",
+            "evidence": "legacy",
+            "reference": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+            "result": "confirmedAcknowledgement",
+            "missing": "The action has no measured post-reset state, so only the matching empty `04 82` acknowledgement confirms it; a state read after the acknowledgement deadline is a typed `Unconfirmed`. The A3944 driver does not register the reset module.",
+            "test": "core/crates/session/tests/a3944_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+        },
+        {
+            "models": [
+                "A3945"
+            ],
+            "operation": "wearing_detection",
+            "inbound": "lib/src/devices/soundcore/a3945/packets/state_update_packet.rs::A3945StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+            "command": "0181",
+            "evidence": "legacyFixture",
+            "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+            "result": "confirmedReadBack",
+            "missing": "The flag is the A3945 state byte at offset 67 and the write is the shared one-byte `01 81` body; an unrecognized byte decodes as unknown and the write is refused before the frame. No physical capture of this model exists.",
+            "test": "core/crates/session/tests/a3944_family.rs::a3945_confirms_the_wearing_detection_flag_by_read_back"
+        },
+        {
+            "models": [
+                "A3959"
+            ],
+            "operation": "a3959_sound_modes",
+            "inbound": "lib/src/devices/soundcore/a3959/packets/inbound/state_update.rs::A3959StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
+            "command": "0681",
+            "evidence": "legacyFixture",
+            "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+            "result": "confirmedReadBack",
+            "operationName": "writeNoiseCancelingMode",
+            "missing": "The noise-canceling sub-mode is one `06 81` step only while the fresh state is already in the noise-canceling ambient mode; otherwise the legacy migration would switch the ambient mode first and the write is refused with `AncSubmodeMigration`. The write echoes every field it does not change, and the read-back must report the fresh block.",
+            "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_write_one_frame_and_confirm_by_read_back"
+        },
+        {
+            "models": [
+                "A3959"
+            ],
+            "operation": "a3959_sound_modes",
+            "inbound": "lib/src/devices/soundcore/a3959/packets/inbound/state_update.rs::A3959StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
+            "command": "0681",
+            "evidence": "legacyFixture",
+            "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+            "result": "confirmedReadBack",
+            "operationName": "writeManualNoiseCanceling",
+            "missing": "The manual strength is one `06 81` step only in the manual noise-canceling mode; it changes only the high nibble of the packed strength byte and echoes the adaptive strength and the other controls. The write echoes every field it does not change, and the read-back must report the fresh block.",
+            "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_write_one_frame_and_confirm_by_read_back"
+        },
+        {
+            "models": [
+                "A3959"
+            ],
+            "operation": "a3959_sound_modes",
+            "inbound": "lib/src/devices/soundcore/a3959/packets/inbound/state_update.rs::A3959StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
+            "command": "0681",
+            "evidence": "legacyFixture",
+            "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+            "result": "confirmedReadBack",
+            "operationName": "writeAdaptiveSensitivity",
+            "missing": "The adaptive sensitivity level (0-10) has no migration requirement, so it is one `06 81` step that changes only the sixth block byte. The write echoes every field it does not change, and the read-back must report the fresh block.",
+            "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_write_one_frame_and_confirm_by_read_back"
+        },
+        {
+            "models": [
+                "A3959"
+            ],
+            "operation": "a3959_sound_modes",
+            "inbound": "lib/src/devices/soundcore/a3959/packets/inbound/state_update.rs::A3959StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
+            "command": "0681",
+            "evidence": "legacyFixture",
+            "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+            "result": "confirmedReadBack",
+            "operationName": "writeWindNoiseSuppression",
+            "missing": "Wind-noise suppression is one `06 81` step while the ambient mode is noise canceling or transparency; it changes only the suppression bit and keeps the detected bit. The write echoes every field it does not change, and the read-back must report the fresh block.",
+            "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_write_one_frame_and_confirm_by_read_back"
+        },
+        {
+            "models": [
+                "A3959"
+            ],
+            "operation": "a3959_sound_modes",
+            "inbound": "lib/src/devices/soundcore/a3959/packets/inbound/state_update.rs::A3959StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
+            "command": "0681",
+            "evidence": "legacyFixture",
+            "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+            "result": "confirmedReadBack",
+            "operationName": "writeMultiSceneNoiseCanceling",
+            "missing": "The multi-scene scenario is one `06 81` step only in the multi-scene noise-canceling mode; it changes only the seventh block byte. The write echoes every field it does not change, and the read-back must report the fresh block.",
+            "test": "core/crates/session/tests/a3944_family.rs::a3959_multi_scene_submode_is_a_single_write_in_the_multi_scene_mode"
         }
     ],
     "models": [
@@ -3436,6 +3567,22 @@
                     "inbound": "core/data/a3945-pilot-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
+                },
+                {
+                    "operation": "writeWearingDetection",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3945_confirms_the_wearing_detection_flag_by_read_back"
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+                    "result": "confirmedAcknowledgement",
+                    "test": "core/crates/session/tests/a3944_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
                 }
             ]
         },
@@ -3612,6 +3759,14 @@
                     "inbound": "core/data/a3948-pilot-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+                    "result": "confirmedAcknowledgement",
+                    "test": "core/crates/session/tests/a3944_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
                 }
             ]
         },
@@ -4372,6 +4527,54 @@
                     "inbound": "core/data/a3959-pilot-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+                    "result": "confirmedAcknowledgement",
+                    "test": "core/crates/session/tests/a3944_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+                },
+                {
+                    "operation": "writeNoiseCancelingMode",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
+                    "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_that_need_the_ordered_migration_are_refused_before_the_frame"
+                },
+                {
+                    "operation": "writeManualNoiseCanceling",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
+                    "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_write_one_frame_and_confirm_by_read_back"
+                },
+                {
+                    "operation": "writeAdaptiveSensitivity",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
+                    "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_write_one_frame_and_confirm_by_read_back"
+                },
+                {
+                    "operation": "writeWindNoiseSuppression",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
+                    "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_write_one_frame_and_confirm_by_read_back"
+                },
+                {
+                    "operation": "writeMultiSceneNoiseCanceling",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
+                    "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3959_multi_scene_submode_is_a_single_write_in_the_multi_scene_mode"
                 }
             ]
         },

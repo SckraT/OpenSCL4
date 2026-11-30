@@ -82,6 +82,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         tws_connected: Some(body[TWS_CONNECTED] == 1),
         buttons: buttons(body),
         touch_tone: touch_tone(body),
+        wearing_detection: None,
         gaming_mode: None,
         auto_power_off: None,
         firmware_device: None,

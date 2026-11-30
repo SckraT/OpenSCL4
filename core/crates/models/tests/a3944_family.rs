@@ -8,9 +8,10 @@ mod tests {
         A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE, A3945_TOUCH_TONE, A3948_BUTTONS,
         A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3948_TOUCH_TONE, A3949_GAMING_MODE,
         A3959_AUTO_POWER_OFF, A3959_BUTTONS, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET,
-        A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3959_TOUCH_TONE, AutoPowerOff,
-        AutoPowerOffSetting, Button, ButtonExpectation, EqualizerSetting, ModelDriver, ModelError,
-        SoundMode, StereoEqualizer, registry,
+        A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3959_TOUCH_TONE, A3959MultiScene,
+        A3959NoiseCancelingMode, A3959SoundModeSetting, AutoPowerOff, AutoPowerOffSetting, Button,
+        ButtonExpectation, EqualizerSetting, ModelDriver, ModelError, SoundMode, StereoEqualizer,
+        registry,
     };
 
     const A3944_FRAME: &[u8] = include_bytes!("../../../data/a3944-pilot-state.bin");
@@ -919,6 +920,277 @@ mod tests {
     }
 
     #[test]
+    fn reset_buttons_needs_the_legacy_registration() {
+        for (model, expected) in [
+            (ModelDriver::A3944, false),
+            (ModelDriver::A3945, true),
+            (ModelDriver::A3948, true),
+            (ModelDriver::A3959, true),
+        ] {
+            let state = state_with_model(model);
+            assert_eq!(
+                model.capabilities().button_reset,
+                expected,
+                "{} registration",
+                model.code()
+            );
+            assert_eq!(
+                state.button_reset().is_ok(),
+                expected,
+                "{} reset",
+                model.code()
+            );
+        }
+        // The reset frame and its empty body come from the legacy builder.
+        assert_eq!(openscl4_models::BUTTON_RESET_COMMAND, [0x04, 0x82]);
+    }
+
+    #[test]
+    fn a3945_reports_and_writes_wearing_detection() {
+        assert_eq!(openscl4_models::WEARING_DETECTION_COMMAND, [0x01, 0x81]);
+        assert_eq!(openscl4_models::A3945_WEARING_DETECTION, 67);
+        let state = ModelDriver::A3945
+            .decode_confirmed_state(state_body(A3945_FRAME))
+            .expect("A3945 confirmed state");
+        assert_eq!(state.wearing_detection, Some(false));
+        assert_eq!(state.wearing_detection_write(true), Ok([1]));
+        assert_eq!(state.wearing_detection_write(false), Ok([0]));
+
+        // An unrecognized byte decodes as unknown, not as a known flag value,
+        // and cannot be written before the state reports it.
+        for value in [2, u8::MAX] {
+            let mut body = state_body(A3945_FRAME).to_vec();
+            body[openscl4_models::A3945_WEARING_DETECTION] = value;
+            let state = ModelDriver::A3945
+                .decode_confirmed_state(&body)
+                .expect("the rest of the state is still readable");
+            assert_eq!(state.wearing_detection, None, "byte {value}");
+            assert_eq!(
+                state.wearing_detection_write(true),
+                Err(ModelError::InvalidWearingDetectionWrite)
+            );
+        }
+
+        // Only the A3945 registration mounts the legacy wearing-detection flag.
+        for model in [ModelDriver::A3944, ModelDriver::A3948, ModelDriver::A3959] {
+            let state = state_with_model(model);
+            assert_eq!(state.wearing_detection, None, "{}", model.code());
+            assert!(!model.capabilities().wearing_detection_write);
+            assert_eq!(
+                state.wearing_detection_write(true),
+                Err(ModelError::InvalidWearingDetectionWrite),
+                "{}",
+                model.code()
+            );
+        }
+    }
+
+    #[test]
+    fn a3959_decodes_its_sound_mode_sub_fields() {
+        let state = ModelDriver::A3959
+            .decode_confirmed_state(state_body(A3959_FRAME))
+            .expect("A3959 confirmed state");
+        let modes = state.a3959_sound_modes().expect("A3959 sound modes");
+        assert_eq!(modes.noise_canceling_mode, A3959NoiseCancelingMode::Manual);
+        assert_eq!(modes.manual_noise_canceling, 5);
+        assert_eq!(modes.adaptive_noise_canceling, 5);
+        assert!(modes.wind_noise_suppression);
+        assert!(!modes.wind_noise_detected);
+        assert_eq!(modes.adaptive_sensitivity, 255);
+        assert_eq!(modes.multi_scene, Some(A3959MultiScene::Outdoor));
+
+        // The other family layouts carry no seven-byte sound-mode block.
+        for model in [ModelDriver::A3944, ModelDriver::A3945, ModelDriver::A3948] {
+            assert_eq!(
+                state_with_model(model).a3959_sound_modes(),
+                None,
+                "{}",
+                model.code()
+            );
+        }
+    }
+
+    #[test]
+    fn a3959_submode_writes_change_one_field_and_preserve_the_rest() {
+        let state = ModelDriver::A3959
+            .decode_confirmed_state(state_body(A3959_FRAME))
+            .expect("A3959 confirmed state");
+        // Every body starts from the measured block: ambient replaces the
+        // repeated ambient byte with the mode, and only the requested field
+        // changes.
+        for (setting, expected) in [
+            (
+                A3959SoundModeSetting::NoiseCanceling(A3959NoiseCancelingMode::Adaptive),
+                [0x00, 0x55, 0x00, 0x01, 0x01, 0xff, 0x01],
+            ),
+            (
+                A3959SoundModeSetting::ManualNoiseCanceling(3),
+                [0x00, 0x35, 0x00, 0x00, 0x01, 0xff, 0x01],
+            ),
+            (
+                A3959SoundModeSetting::AdaptiveSensitivity(7),
+                [0x00, 0x55, 0x00, 0x00, 0x01, 0x07, 0x01],
+            ),
+            (
+                A3959SoundModeSetting::WindNoiseSuppression(false),
+                [0x00, 0x55, 0x00, 0x00, 0x00, 0xff, 0x01],
+            ),
+        ] {
+            assert_eq!(
+                state.a3959_submode_write(setting),
+                Ok(expected),
+                "{setting:?}"
+            );
+        }
+        // The wind-noise byte keeps its other bits when the suppression bit
+        // changes.
+        let mut body = state_body(A3959_FRAME).to_vec();
+        body[68] = 0x03;
+        let state = ModelDriver::A3959
+            .decode_confirmed_state(&body)
+            .expect("state with the detection bit");
+        assert_eq!(
+            state.a3959_submode_write(A3959SoundModeSetting::WindNoiseSuppression(false)),
+            Ok([0x00, 0x55, 0x00, 0x00, 0x02, 0xff, 0x01])
+        );
+
+        // The multi-scene value itself is a single step while the fresh state
+        // is already in the multi-scene noise-canceling mode.
+        let mut body = state_body(A3959_FRAME).to_vec();
+        body[67] = 2;
+        let state = ModelDriver::A3959
+            .decode_confirmed_state(&body)
+            .expect("multi-scene state");
+        assert_eq!(
+            state.a3959_submode_write(A3959SoundModeSetting::MultiScene(A3959MultiScene::Indoor)),
+            Ok([0x00, 0x55, 0x00, 0x02, 0x01, 0xff, 0x02])
+        );
+    }
+
+    #[test]
+    fn a3959_submodes_refuse_a_missing_legacy_migration_step() {
+        let mut normal = state_body(A3959_FRAME).to_vec();
+        normal[64] = 2;
+        normal[66] = 2;
+        let normal = ModelDriver::A3959
+            .decode_confirmed_state(&normal)
+            .expect("normal ambient state");
+        // The legacy migration would first switch the ambient mode; the
+        // one-command session contract cannot express that, so the write names
+        // the field whose migration step is missing.
+        for (setting, field) in [
+            (
+                A3959SoundModeSetting::NoiseCanceling(A3959NoiseCancelingMode::Adaptive),
+                "noise canceling mode",
+            ),
+            (
+                A3959SoundModeSetting::WindNoiseSuppression(true),
+                "wind noise suppression",
+            ),
+        ] {
+            assert_eq!(
+                normal.a3959_submode_write(setting),
+                Err(ModelError::AncSubmodeMigration(field))
+            );
+        }
+
+        let state = ModelDriver::A3959
+            .decode_confirmed_state(state_body(A3959_FRAME))
+            .expect("A3959 confirmed state");
+        assert_eq!(
+            state.a3959_submode_write(A3959SoundModeSetting::MultiScene(A3959MultiScene::Indoor)),
+            Err(ModelError::AncSubmodeMigration(
+                "multi-scene noise canceling"
+            ))
+        );
+        // The manual strength needs the manual noise-canceling mode first.
+        let mut adaptive = state_body(A3959_FRAME).to_vec();
+        adaptive[67] = 1;
+        let adaptive = ModelDriver::A3959
+            .decode_confirmed_state(&adaptive)
+            .expect("adaptive noise-canceling state");
+        assert_eq!(
+            adaptive.a3959_submode_write(A3959SoundModeSetting::ManualNoiseCanceling(2)),
+            Err(ModelError::AncSubmodeMigration("manual noise canceling"))
+        );
+    }
+
+    #[test]
+    fn a3959_submodes_refuse_values_the_legacy_settings_do_not_offer() {
+        let state = ModelDriver::A3959
+            .decode_confirmed_state(state_body(A3959_FRAME))
+            .expect("A3959 confirmed state");
+        for setting in [
+            A3959SoundModeSetting::ManualNoiseCanceling(0),
+            A3959SoundModeSetting::ManualNoiseCanceling(6),
+            A3959SoundModeSetting::AdaptiveSensitivity(11),
+            A3959SoundModeSetting::AdaptiveSensitivity(u8::MAX),
+        ] {
+            assert_eq!(
+                state.a3959_submode_write(setting),
+                Err(ModelError::InvalidSoundModeWrite),
+                "{setting:?}"
+            );
+        }
+        for model in [ModelDriver::A3944, ModelDriver::A3945, ModelDriver::A3948] {
+            assert_eq!(
+                state_with_model(model)
+                    .a3959_submode_write(A3959SoundModeSetting::AdaptiveSensitivity(3)),
+                Err(ModelError::InvalidSoundModeWrite),
+                "{}",
+                model.code()
+            );
+        }
+    }
+
+    #[test]
+    fn a3959_submode_read_back_matches_the_requested_field_only() {
+        let state = ModelDriver::A3959
+            .decode_confirmed_state(state_body(A3959_FRAME))
+            .expect("A3959 confirmed state");
+        assert!(
+            state.a3959_submode_matches(A3959SoundModeSetting::NoiseCanceling(
+                A3959NoiseCancelingMode::Manual
+            ))
+        );
+        assert!(
+            !state.a3959_submode_matches(A3959SoundModeSetting::NoiseCanceling(
+                A3959NoiseCancelingMode::Adaptive
+            ))
+        );
+        assert_eq!(
+            state.a3959_submode_observed(A3959SoundModeSetting::NoiseCanceling(
+                A3959NoiseCancelingMode::Adaptive
+            )),
+            Some(A3959SoundModeSetting::NoiseCanceling(
+                A3959NoiseCancelingMode::Manual
+            ))
+        );
+        assert_eq!(
+            state
+                .a3959_submode_observed(A3959SoundModeSetting::MultiScene(A3959MultiScene::Indoor)),
+            Some(A3959SoundModeSetting::MultiScene(A3959MultiScene::Outdoor))
+        );
+        // The multi-scene byte 3 is the legacy Custom value the A3959 setting
+        // handler does not offer; it is not a confirmed requested scenario.
+        let mut body = state_body(A3959_FRAME).to_vec();
+        body[67] = 2;
+        body[70] = 3;
+        let state = ModelDriver::A3959
+            .decode_confirmed_state(&body)
+            .expect("custom multi-scene state");
+        assert_eq!(
+            state
+                .a3959_submode_observed(A3959SoundModeSetting::MultiScene(A3959MultiScene::Indoor)),
+            None
+        );
+        assert!(
+            !state
+                .a3959_submode_matches(A3959SoundModeSetting::MultiScene(A3959MultiScene::Indoor))
+        );
+    }
+
+    #[test]
     fn the_family_reports_its_measured_offsets() {
         assert_eq!(A3944_EQUALIZER_PRESET, 32..34);
         assert_eq!(A3944_EQUALIZER_BANDS, 34..44);
@@ -938,6 +1210,7 @@ mod tests {
         assert_eq!(A3944_TOUCH_TONE, 72);
         assert_eq!(A3945_BUTTONS, 54..66);
         assert_eq!(A3945_TOUCH_TONE, 66);
+        assert_eq!(openscl4_models::A3945_WEARING_DETECTION, 67);
         assert_eq!(A3948_BUTTONS, 55..67);
         assert_eq!(A3948_TOUCH_TONE, 72);
         assert_eq!(A3959_BUTTONS, 55..63);

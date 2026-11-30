@@ -14,8 +14,8 @@ mod tests {
     use openscl4_models::{IDENTITY_COMMAND, STATE_COMMAND};
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
-        CommandOutcome, ConnectionState, EqualizerSetting, QuickPresetValues, SessionCommand,
-        SessionHandle, SessionRunner,
+        CommandOutcome, ConnectionState, DeviceState, EqualizerSetting, QuickPresetValues,
+        SessionCommand, SessionHandle, SessionRunner,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
@@ -80,15 +80,17 @@ mod tests {
     }
 
     async fn apply(handle: &SessionHandle, setting: EqualizerSetting) -> EqualizerSetting {
-        let CommandOutcome::Applied(state) = handle
-            .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
-                equalizer: Some(setting),
-                ..QuickPresetValues::default()
-            }))
-            .expect("accept the preset")
-            .wait()
-            .await
-            .expect("confirm the preset");
+        let state = applied(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                    equalizer: Some(setting),
+                    ..QuickPresetValues::default()
+                }))
+                .expect("accept the preset")
+                .wait()
+                .await
+                .expect("confirm the preset"),
+        );
         state.equalizer.expect("curve in the captured response")
     }
 
@@ -106,5 +108,14 @@ mod tests {
             .copied()
             .fold(0, u8::wrapping_add);
         Bytes::from(request)
+    }
+
+    /// The snapshot of a command confirmed by a read-back. A reset-style
+    /// acknowledgement is not a read-back confirmation and must not pass here.
+    fn applied(outcome: CommandOutcome) -> DeviceState {
+        match outcome {
+            CommandOutcome::Applied(state) => state,
+            CommandOutcome::Accepted(_) => panic!("expected a read-back confirmation"),
+        }
     }
 }

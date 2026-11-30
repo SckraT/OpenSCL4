@@ -142,8 +142,9 @@ async fn apply_mode(
     handle: &SessionHandle,
     command: SessionCommand,
 ) -> anyhow::Result<DeviceState> {
-    let CommandOutcome::Applied(state) = handle.dispatch(command)?.wait().await?;
-    Ok(state)
+    match handle.dispatch(command)?.wait().await? {
+        CommandOutcome::Applied(state) | CommandOutcome::Accepted(state) => Ok(state),
+    }
 }
 
 fn applied_json(state: DeviceState) -> Value {

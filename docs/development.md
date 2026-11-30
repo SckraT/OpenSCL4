@@ -77,9 +77,13 @@ exists only when both firmware versions are at least 01.60, so `--cycle-mode`
 switches gaming mode for A3959 above the boundary and falls back to the
 ambient-mode cycle below it. A3945 cycles its gaming mode, and A3944 and A3948
 reject `--cycle-mode` because their layouts carry no sound or gaming mode. The
-session keeps the button actions and touch tone of A3944, A3948 and A3959
-available in its API; the A3945 button registration can need a second frame and
-stays pending.
+session keeps the button actions, the ACK-confirmed button reset and the touch
+tone of A3945, A3948 and A3959 available in its API; the A3945 button
+registration can need a second frame and stays pending, while its
+wearing-detection flag is written with `01 81` and confirmed by a state read.
+The session also writes the five single-command sound-mode sub-fields of A3959
+and refuses a change that needs the ordered legacy migration with a typed error
+naming the missing step.
 The virtual states and the golden write frames are described in
 [`core/data`](../core/data/README.md#a3944-a3945-a3948-and-a3959-state-reference).
 

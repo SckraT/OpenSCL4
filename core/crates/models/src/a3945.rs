@@ -34,6 +34,8 @@ const BUTTON_ENTRY_LENGTH: usize = 2;
 const TWS_CONNECTED: usize = 1;
 /// Body offset of the gaming-mode flag in the measured layout.
 pub const A3945_GAMING_MODE: usize = 68;
+/// Body offset of the wearing-detection flag in the measured layout.
+pub const A3945_WEARING_DETECTION: usize = 67;
 const CASE_BATTERY: usize = 69;
 
 const SERIAL: std::ops::Range<usize> = 16..32;
@@ -84,6 +86,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         tws_connected: Some(body[TWS_CONNECTED] == 1),
         buttons: buttons(body),
         touch_tone: touch_tone(body),
+        wearing_detection: wearing_detection(body),
         gaming_mode: match body[A3945_GAMING_MODE] {
             0 => Some(false),
             1 => Some(true),
@@ -155,6 +158,16 @@ fn buttons(body: &[u8]) -> Option<ButtonConfiguration> {
 /// Reads the touch-tone flag; an unrecognized byte is not a confirmed value.
 fn touch_tone(body: &[u8]) -> Option<bool> {
     match body.get(A3945_TOUCH_TONE)? {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+/// Reads the wearing-detection flag; an unrecognized byte is not a confirmed
+/// value, so it cannot confirm a write.
+fn wearing_detection(body: &[u8]) -> Option<bool> {
+    match body.get(A3945_WEARING_DETECTION)? {
         0 => Some(false),
         1 => Some(true),
         _ => None,

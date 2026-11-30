@@ -10,9 +10,9 @@ mod tests {
     use bytes::Bytes;
     use openscl4_models::{EQUALIZER_COMMAND, ModelError};
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, DispatchError, EqualizerSetting, IoStage,
-        PresetFieldMismatch, QuickPresetValues, ReconnectPolicy, SessionCommand, SessionError,
-        SessionHandle, SessionRunner, SessionView, SoundMode,
+        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError,
+        EqualizerSetting, IoStage, PresetFieldMismatch, QuickPresetValues, ReconnectPolicy,
+        SessionCommand, SessionError, SessionHandle, SessionRunner, SessionView, SoundMode,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -71,7 +71,7 @@ mod tests {
                 equalizer: Some(preset_curve),
             }))
             .expect("queue preset");
-        let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed");
+        let applied = applied(preset.wait().await.expect("preset confirmed"));
         assert_eq!(applied.sound_mode, Some(SoundMode::Transparency));
         assert_eq!(applied.equalizer, Some(preset_curve));
 
@@ -98,7 +98,7 @@ mod tests {
                 equalizer: None,
             }))
             .expect("queue preset");
-        let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed");
+        let applied = applied(preset.wait().await.expect("preset confirmed"));
         assert_eq!(applied.sound_mode, Some(SoundMode::Transparency));
 
         // The deferred position still applies after the preset completes.
@@ -166,7 +166,7 @@ mod tests {
             .set_eq_live(live_curve)
             .expect("publish the next live position");
 
-        let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed");
+        let applied = applied(preset.wait().await.expect("preset confirmed"));
         assert_eq!(applied.sound_mode, Some(SoundMode::Transparency));
         assert_eq!(applied.equalizer, Some(preset_curve));
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -215,7 +215,7 @@ mod tests {
                 ..QuickPresetValues::default()
             }))
             .expect("queue ambient preset");
-        let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed");
+        let applied = applied(preset.wait().await.expect("preset confirmed"));
         assert_eq!(applied.sound_mode, Some(SoundMode::Transparency));
         assert_eq!(applied.equalizer, Some(live_curve));
     }
@@ -401,5 +401,14 @@ mod tests {
         .expect("read-back deadline")
         .expect("confirmed curve");
         Arc::clone(&confirmed)
+    }
+
+    /// The snapshot of a command confirmed by a read-back. A reset-style
+    /// acknowledgement is not a read-back confirmation and must not pass here.
+    fn applied(outcome: CommandOutcome) -> DeviceState {
+        match outcome {
+            CommandOutcome::Applied(state) => state,
+            CommandOutcome::Accepted(_) => panic!("expected a read-back confirmation"),
+        }
     }
 }

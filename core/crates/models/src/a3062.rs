@@ -55,6 +55,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         tws_connected: None,
         buttons: None,
         touch_tone: None,
+        wearing_detection: None,
         gaming_mode: None,
         auto_power_off: None,
         firmware_device: FirmwareVersion::parse(&body[2..7])?,
