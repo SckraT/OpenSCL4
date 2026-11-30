@@ -208,7 +208,8 @@ typed expected link termination when the link drops, without starting recovery,
 and a lost acknowledgement is not reported as success.
 **No capture of the empty `01 85` acknowledgement exists**, so its shape is
 assumed from the checksum-less empty-ACK convention shared by the other write
-commands, and the acceptance is verified only on the virtual transport.
+commands, and the acceptance is verified on the virtual transport and the fixed
+responder (`FixedA3116`) in the session tests, not against a hardware capture.
 **No physical A3116 capture exists** for these sessions; the fixtures are derived
 from the legacy driver test and its builders.
 
