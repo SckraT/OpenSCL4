@@ -49,6 +49,7 @@ mod tests {
     const EQ_BANDS_ACK: &[u8] = b"\x09\xff\0\0\x01\x02\x83\x09\0";
     const VOICE_PROMPT_ACK: &[u8] = b"\x09\xff\0\0\x01\x01\x90\x09\0";
     const AUTO_POWER_OFF_ACK: &[u8] = b"\x09\xff\0\0\x01\x01\x83\x09\0";
+    const POWER_OFF_ACK: &[u8] = b"\x09\xff\0\0\x01\x01\x85\x09\0";
 
     // Measured inbound frames from `core/data`: the state capture and both
     // targeted voice prompt replies.
@@ -347,6 +348,40 @@ mod tests {
         assert!(matches!(connection, ConnectionState::Ready(_)));
         assert_eq!(count(&frames, POWER_OFF), 1);
         handle.close().await.expect("close the virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn power_off_without_a_link_end_terminates_after_a_bounded_wait() {
+        // The fixed responder acknowledges `01 85` with an empty ACK and never
+        // ends its link: the confirmed power off cannot wait for that end
+        // forever, so its bounded wait must finish the session with a typed
+        // outcome instead of leaving it in PoweringOff with no timer.
+        let (provider, frames) = FixedA3116::new(state_body(), vec![(POWER_OFF, POWER_OFF_ACK)]);
+        let handle = SessionRunner::start(provider, target());
+        let confirmed = ready(&handle).await;
+
+        let outcome = wait(
+            handle
+                .dispatch(SessionCommand::PowerOff)
+                .expect("queue the power off action"),
+        )
+        .await
+        .expect("accept the power off action");
+        assert_eq!(outcome, CommandOutcome::Accepted(confirmed));
+        assert_eq!(count(&frames, POWER_OFF), 1);
+
+        let connection = terminal_connection(&handle).await;
+        assert!(connection.is_terminal(), "the powering-off wait is bounded");
+        assert_eq!(
+            connection,
+            ConnectionState::Failed(SessionError::Timeout(IoStage::Receive)),
+            "the missing link end is a typed receive deadline, not a silent success"
+        );
+        assert_eq!(
+            handle.close().await,
+            Err(SessionError::Timeout(IoStage::Receive)),
+            "closing a failed session reports its typed failure"
+        );
     }
 
     #[tokio::test(start_paused = true)]

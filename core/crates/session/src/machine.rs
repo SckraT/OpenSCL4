@@ -20,6 +20,18 @@ const QUEUE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 const RECOVERY_WINDOW: Duration = Duration::from_secs(30);
 const RETRY_INTERVAL: Duration = Duration::from_millis(250);
+/// How long the session waits for the expected end of the link after the
+/// device acknowledged a power-off action.
+///
+/// The speaker drops its Bluetooth link once it has powered down, so the
+/// expected end normally arrives at once. It needs a bound of its own because
+/// it is not a reply: a transport that never reports the remote disconnect
+/// would otherwise leave [`ConnectionState::PoweringOff`] with no timer at
+/// all. Two seconds matches the legacy client's default confirmation window
+/// (`DEFAULT_CONFIRMATION_TIMEOUT` in `lib/src/devices/soundcore/common/write.rs`):
+/// enough for the teardown to reach the transport, short enough not to stall a
+/// caller whose transport lost the device silently.
+const POWER_OFF_LINK_END_TIMEOUT: Duration = Duration::from_secs(2);
 /// The interval a live-equalizer value waits between writes, inside the
 /// 50–80 ms window agreed with the Sans-IO session contract.
 const EQ_WRITE_INTERVAL: Duration = Duration::from_millis(80);
@@ -55,8 +67,8 @@ pub enum ConnectionState {
         /// Why recovery started.
         reason: SessionError,
     },
-    /// The device confirmed a power-off action; the session waits for the
-    /// expected end of the link without starting recovery.
+    /// The device confirmed a power-off action; the session waits a bounded
+    /// time for the expected end of the link without starting recovery.
     PoweringOff,
     /// The device confirmed the power-off action and the link ended as expected.
     PoweredOff,
@@ -778,6 +790,12 @@ impl SessionMachine {
                 _ => return self.next_effect(now),
             };
             self.transition(ConnectionState::PoweringOff);
+            // The expected link end is not a reply, so the powering-off state
+            // carries its own bounded wait. Without it a transport that never
+            // reports the remote disconnect would leave the session with no
+            // timer and no outcome; the deadline expires into the typed
+            // receive timeout instead.
+            self.reply_deadline = Some(now + POWER_OFF_LINK_END_TIMEOUT);
             return match write.id {
                 Some(id) => Effect::Complete(id, Ok(CommandOutcome::Accepted(state))),
                 None => self.next_effect(now),
