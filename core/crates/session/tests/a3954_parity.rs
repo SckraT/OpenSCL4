@@ -11,16 +11,18 @@ mod tests {
 
     use bytes::Bytes;
     use openscl4_models::{
-        A3954_AUTO_POWER_OFF, A3954_CASE_FEATURES, A3954_CASE_LANGUAGE, A3954_EQUALIZER_BANDS,
-        A3954_EQUALIZER_BANDS_SECOND, A3954_EQUALIZER_PRESET, A3954_EQUALIZER_WRITE_BANDS,
-        A3954_HEAR_ID_ENABLED, A3954_SOUND_LEAK_COMPENSATION, A3954_SPATIAL_AUDIO, AutoPowerOff,
-        AutoPowerOffSetting, CaseFeatures, CaseLanguage, EqualizerSetting, ModelDriver, SoundMode,
-        SoundModeSetting, SpatialAudio, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioWrite,
+        A3954_AUTO_POWER_OFF, A3954_BUTTONS_MAIN, A3954_CASE_FEATURES, A3954_CASE_LANGUAGE,
+        A3954_DUAL_CONNECTIONS, A3954_EQUALIZER_BANDS, A3954_EQUALIZER_BANDS_SECOND,
+        A3954_EQUALIZER_PRESET, A3954_EQUALIZER_WRITE_BANDS, A3954_HEAR_ID_ENABLED,
+        A3954_SOUND_LEAK_COMPENSATION, A3954_SPATIAL_AUDIO, A3954Button, AutoPowerOff,
+        AutoPowerOffSetting, ButtonStatus, CaseFeatures, CaseLanguage, DualConnectionsPeer,
+        EqualizerSetting, ModelDriver, SoundMode, SoundModeSetting, SpatialAudio, SpatialAudioMode,
+        SpatialAudioMusicMode, SpatialAudioWrite,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
-        CommandOutcome, ConnectionState, DeviceState, PendingCommand, SessionCommand,
-        SessionHandle, SessionRunner,
+        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, PendingCommand,
+        SessionCommand, SessionError, SessionHandle, SessionRunner,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
     use openscl4_transport_mock::VirtualSoundcoreDevice;
@@ -37,9 +39,39 @@ mod tests {
     const SOUND_MODE_COMMAND: [u8; 2] = [0x06, 0x81];
     const SOUND_LEAK_COMPENSATION_COMMAND: [u8; 2] = [0x10, 0x9A];
     const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
+    const BUTTON_COMMAND: [u8; 2] = [0x04, 0x81];
+    const RESET_BUTTONS_COMMAND: [u8; 2] = [0x04, 0x82];
+    const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0b, 0x84];
+    const PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
+    const FORGET_COMMAND: [u8; 2] = [0x0b, 0x83];
 
     const IDENTITY: &[u8] = b"04.2904.29A3954DEMO0000000";
     const REFERENCE_STATE: &[u8] = include_bytes!("../../../data/a3954-legacy-state.bin");
+    /// Fixed masked peer-list pages. The record layout is the A3954 capture in
+    /// the legacy parser test; the identifiers are synthetic placeholders and
+    /// the page split exercises page reassembly.
+    const PEERS_PAGE_1: &[u8] = include_bytes!("../../../data/a3954-peers-page-1.bin");
+    const PEERS_PAGE_2: &[u8] = include_bytes!("../../../data/a3954-peers-page-2.bin");
+    const PEERS_AFTER_FORGET: &[u8] = include_bytes!("../../../data/a3954-peers-after-forget.bin");
+    /// Synthetic peer identifiers carried by the fixed pages; none is published.
+    const PEER_ADDRESSES: [[u8; 6]; 4] = [
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x77],
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x88],
+    ];
+    const PEER_NAMES: [&str; 4] = [
+        "Synthetic Peer One",
+        "Synthetic Peer Two",
+        "Synthetic Peer Three",
+        "Synthetic Peer Four",
+    ];
+    const PEER_LIST: [DualConnectionsPeer; 4] = [
+        DualConnectionsPeer { connected: true },
+        DualConnectionsPeer { connected: true },
+        DualConnectionsPeer { connected: false },
+        DualConnectionsPeer { connected: false },
+    ];
 
     /// The curve from the legacy driver's `set_eq_packet` example: eight visible
     /// bands plus the two fixed bands the shared curve keeps at zero.
@@ -81,6 +113,22 @@ mod tests {
     const HEAR_ID_EQUALIZER_RESEND: [u8; 114] = [
         0xfe, 0xfe, 0x00, 0x00, 0xb4, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x3c, 0x78, 0x78, 0x78,
         0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0xb4, 0x00, 0x00, 0x01, 0x91, 0x93, 0x8b,
+        0x8d, 0x7a, 0x6f, 0x69, 0x64, 0x3c, 0x3c, 0x91, 0x93, 0x8b, 0x8d, 0x7a, 0x6f, 0x69, 0x64,
+        0x3c, 0x3c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x91, 0x93, 0x8b, 0x82, 0x7a, 0x85, 0x85, 0x72,
+        0x3c, 0x3c, 0x91, 0x93, 0x8b, 0x82, 0x7a, 0x85, 0x85, 0x72, 0x3c, 0x3c, 0x91, 0x00, 0x93,
+        0x00, 0x8b, 0x00, 0x82, 0x00, 0x7a, 0x00, 0x85, 0x00, 0x85, 0x00, 0x72, 0x00, 0x3c, 0x00,
+        0x3c, 0x00, 0x91, 0x00, 0x93, 0x00, 0x8b, 0x00, 0x82, 0x00, 0x7a, 0x00, 0x85, 0x00, 0x85,
+        0x00, 0x72, 0x00, 0x3c, 0x00, 0x3c, 0x00, 0x00, 0x00,
+    ];
+
+    /// Independent re-derivation of the 114-byte `03 87` resend the legacy
+    /// spatial-audio disable produces from the legacy reference state: the
+    /// state's preset and genre, both measured channel curves (the second is
+    /// absent), the hear-id block with its enable flag and the effective
+    /// hear-id volume curve interleaved with zeroes.
+    const REFERENCE_EQUALIZER_RESEND: [u8; 114] = [
+        0xfe, 0xfe, 0x00, 0x00, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x01, 0x91, 0x93, 0x8b,
         0x8d, 0x7a, 0x6f, 0x69, 0x64, 0x3c, 0x3c, 0x91, 0x93, 0x8b, 0x8d, 0x7a, 0x6f, 0x69, 0x64,
         0x3c, 0x3c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x91, 0x93, 0x8b, 0x82, 0x7a, 0x85, 0x85, 0x72,
         0x3c, 0x3c, 0x91, 0x93, 0x8b, 0x82, 0x7a, 0x85, 0x85, 0x72, 0x3c, 0x3c, 0x91, 0x00, 0x93,
@@ -263,7 +311,9 @@ mod tests {
                 .expect("queue the case language"),
         )
         .await
-        .expect("confirm the case language");
+        .expect("confirm the case language") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(state.case_language, Some(CaseLanguage::Chinese));
         handle.close().await.expect("close virtual link");
     }
@@ -297,7 +347,9 @@ mod tests {
                 .expect("queue case features"),
         )
         .await
-        .expect("confirm case features");
+        .expect("confirm case features") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(state.case_features, Some(target));
         handle.close().await.expect("close virtual link");
     }
@@ -330,7 +382,9 @@ mod tests {
                 .expect("queue spatial audio"),
         )
         .await
-        .expect("confirm spatial audio");
+        .expect("confirm spatial audio") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(state.spatial_audio, Some(target));
         handle.close().await.expect("close virtual link");
     }
@@ -401,7 +455,9 @@ mod tests {
                 .expect("queue spatial audio enable"),
         )
         .await
-        .expect("confirm spatial audio enable");
+        .expect("confirm spatial audio enable") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(
             enabled_state.spatial_audio,
             Some(SpatialAudio {
@@ -420,7 +476,9 @@ mod tests {
                 .expect("queue spatial audio disable"),
         )
         .await
-        .expect("confirm spatial audio disable");
+        .expect("confirm spatial audio disable") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(
             disabled_state.spatial_audio,
             Some(SpatialAudio {
@@ -472,7 +530,9 @@ mod tests {
                 .expect("queue the spatial audio disable"),
         )
         .await
-        .expect("confirm the spatial audio disable");
+        .expect("confirm the spatial audio disable") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(
             state.spatial_audio,
             Some(SpatialAudio {
@@ -539,7 +599,9 @@ mod tests {
                 .expect("queue the composite spatial audio change"),
         )
         .await
-        .expect("confirm the composite spatial audio change");
+        .expect("confirm the composite spatial audio change") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(
             state.spatial_audio,
             Some(SpatialAudio {
@@ -590,7 +652,9 @@ mod tests {
                 .expect("queue the composite transition"),
         )
         .await
-        .expect("confirm the composite transition");
+        .expect("confirm the composite transition") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(
             state.spatial_audio,
             Some(SpatialAudio {
@@ -772,7 +836,9 @@ mod tests {
                 .expect("queue sound leak compensation"),
         )
         .await
-        .expect("confirm sound leak compensation");
+        .expect("confirm sound leak compensation") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(state.sound_leak_compensation, Some(true));
         handle.close().await.expect("close virtual link");
     }
@@ -797,7 +863,9 @@ mod tests {
                 .expect("queue case language"),
         )
         .await
-        .expect("confirm case language");
+        .expect("confirm case language") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(state.case_language, Some(CaseLanguage::Chinese));
         handle.close().await.expect("close virtual link");
     }
@@ -844,7 +912,9 @@ mod tests {
                 .expect("queue enable"),
         )
         .await
-        .expect("confirm enable");
+        .expect("confirm enable") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(
             enabled_state.auto_power_off,
             Some(AutoPowerOff {
@@ -861,7 +931,9 @@ mod tests {
                 .expect("queue disable"),
         )
         .await
-        .expect("confirm disable");
+        .expect("confirm disable") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(
             disabled_state.auto_power_off,
             Some(AutoPowerOff {
@@ -876,91 +948,13 @@ mod tests {
     async fn a_case_feature_write_that_the_device_ignores_is_not_confirmed() {
         // The device acknowledges and keeps returning the reference state: the
         // write must stay unconfirmed instead of reporting Applied.
-        struct StaticReference;
-        #[async_trait::async_trait]
-        impl openscl4_transport::TransportProvider for StaticReference {
-            async fn connect(
-                &self,
-                _target: &ConnectTarget,
-            ) -> Result<
-                Box<dyn openscl4_transport::TransportLink>,
-                openscl4_transport::TransportError,
-            > {
-                Ok(Box::new(StaticLink {
-                    decoder: FrameDecoder::default(),
-                    body: reference_body(),
-                }))
-            }
-        }
-        struct StaticLink {
-            decoder: FrameDecoder,
-            body: Vec<u8>,
-        }
-        impl openscl4_transport::TransportLink for StaticLink {
-            fn split(
-                self: Box<Self>,
-            ) -> (
-                Box<dyn openscl4_transport::LinkTx>,
-                Box<dyn openscl4_transport::LinkRx>,
-            ) {
-                let (replies, incoming) = tokio::sync::mpsc::unbounded_channel();
-                (
-                    Box::new(StaticTx {
-                        decoder: self.decoder,
-                        body: self.body,
-                        replies,
-                    }),
-                    Box::new(StaticRx(incoming)),
-                )
-            }
-        }
-        struct StaticTx {
-            decoder: FrameDecoder,
-            body: Vec<u8>,
-            replies: tokio::sync::mpsc::UnboundedSender<Bytes>,
-        }
-        #[async_trait::async_trait]
-        impl openscl4_transport::LinkTx for StaticTx {
-            async fn send(
-                &mut self,
-                request: Bytes,
-            ) -> Result<(), openscl4_transport::TransportError> {
-                self.decoder.push(&request);
-                while let Ok(Some(frame)) = self.decoder.next_frame() {
-                    let reply = match frame.command {
-                        IDENTITY_COMMAND if frame.body.is_empty() => {
-                            encode_frame(Direction::Inbound, IDENTITY_COMMAND, IDENTITY)
-                        }
-                        STATE_COMMAND if frame.body.is_empty() => {
-                            encode_frame(Direction::Inbound, STATE_COMMAND, &self.body)
-                        }
-                        CASE_FEATURES_COMMAND => {
-                            encode_frame(Direction::Inbound, CASE_FEATURES_COMMAND, &[])
-                        }
-                        _ => continue,
-                    }
-                    .map_err(|_| openscl4_transport::TransportError::Closed)?;
-                    self.replies
-                        .send(reply)
-                        .map_err(|_| openscl4_transport::TransportError::Closed)?;
-                }
-                Ok(())
-            }
-
-            async fn close(&mut self) {}
-        }
-        struct StaticRx(tokio::sync::mpsc::UnboundedReceiver<Bytes>);
-        #[async_trait::async_trait]
-        impl openscl4_transport::LinkRx for StaticRx {
-            async fn recv(&mut self) -> Result<Bytes, openscl4_transport::TransportError> {
-                self.0
-                    .recv()
-                    .await
-                    .ok_or(openscl4_transport::TransportError::Closed)
-            }
-        }
-
-        let handle = SessionRunner::start(StaticReference, target());
+        let handle = SessionRunner::start(
+            StaticReference {
+                body: reference_body(),
+                acknowledged: CASE_FEATURES_COMMAND,
+            },
+            target(),
+        );
         ready(&handle).await;
         let target_features = CaseFeatures {
             case_spatial_audio: true,
@@ -1009,6 +1003,789 @@ mod tests {
         handle.close().await.expect("close virtual link");
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a_spatial_audio_tracking_change_with_the_measured_command() {
+        // The tracking control is the second byte of the measured `10 81`
+        // body; enabling keeps the playback mode and the enable flag.
+        let mut initial = reference_body();
+        initial[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x01, 0x01, 0x00]);
+        let mut head_tracking = initial.clone();
+        head_tracking[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x01, 0x02, 0x00]);
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (
+                request(SPATIAL_AUDIO_COMMAND, &[0x01, 0x02, 0x00]),
+                Some(acknowledgement(SPATIAL_AUDIO_COMMAND)),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&head_tracking))),
+        ]));
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetSpatialAudioTracking(
+                    SpatialAudioMusicMode::HeadTracking,
+                ))
+                .expect("queue the tracking change"),
+        )
+        .await
+        .expect("confirm the tracking change") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            state.spatial_audio,
+            Some(SpatialAudio {
+                enabled: true,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::HeadTracking,
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn changes_the_tracking_of_disabled_spatial_audio_in_two_confirmed_writes() {
+        // The legacy handler first enables spatial audio with the requested
+        // tracking and then disables it by resending the equalizer, because the
+        // disable frame carries no tracking byte.
+        let initial = reference_body();
+        let mut mode_applied = initial.clone();
+        mode_applied[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x01, 0x02, 0x00]);
+        let mut disabled = mode_applied.clone();
+        disabled[A3954_SPATIAL_AUDIO.start] = 0;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            // The composite transition resolves against a fresh state and
+            // first sends the enable command with the requested tracking.
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (
+                request(SPATIAL_AUDIO_COMMAND, &[0x01, 0x02, 0x00]),
+                Some(acknowledgement(SPATIAL_AUDIO_COMMAND)),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&mode_applied))),
+            // The confirmed tracking then lets the disable step resolve; it
+            // reads the state again and resends the equalizer configuration.
+            (request(STATE_COMMAND, &[]), Some(inbound(&mode_applied))),
+            (
+                request(EQUALIZER_COMMAND, &REFERENCE_EQUALIZER_RESEND),
+                Some(acknowledgement(EQUALIZER_COMMAND)),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&disabled))),
+        ]));
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetSpatialAudioTracking(
+                    SpatialAudioMusicMode::HeadTracking,
+                ))
+                .expect("queue the composite tracking change"),
+        )
+        .await
+        .expect("confirm the composite tracking change") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            state.spatial_audio,
+            Some(SpatialAudio {
+                enabled: false,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::HeadTracking,
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_tracking_change_that_needs_the_equalizer_without_a_confirmed_curve() {
+        // The disable step of the legacy tracking transition resends the
+        // equalizer, so a state that does not carry the curve refuses the whole
+        // transition before either write.
+        let mut body = reference_body();
+        body[1] = 0;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            // The write resolves against the fresh state and rejects it there.
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+        ]));
+        let state = ready(&handle).await;
+        assert_eq!(state.tws_connected, Some(false));
+        assert_eq!(state.equalizer, None);
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetSpatialAudioTracking(
+                        SpatialAudioMusicMode::HeadTracking,
+                    ))
+                    .expect("queue the typed rejection"),
+            )
+            .await,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::InvalidSpatialAudioWrite
+            ))
+        );
+        // The replay's close checks that not even the enable write ran.
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_tracking_change_when_the_state_reports_no_recognized_tracking_byte() {
+        // The tracking byte is part of the spatial-audio controls; an
+        // unrecognized value makes the whole control unknown, so it cannot
+        // confirm a tracking write.
+        let mut body = reference_body();
+        body[A3954_SPATIAL_AUDIO.start + 1] = 3;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            // The write resolves against the fresh state and rejects it there.
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+        ]));
+        assert_eq!(ready(&handle).await.spatial_audio, None);
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetSpatialAudioTracking(
+                    SpatialAudioMusicMode::Fixed,
+                ))
+                .expect("queue the typed rejection"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::InvalidSpatialAudioWrite
+            ))
+        );
+        // The replay's close checks that no write frame was transmitted.
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a_button_action_from_a_fresh_state_reply() {
+        // The measured left double press byte is `32` (connected 2, separated
+        // 3). Both earbuds are connected, so the write changes the low nibble
+        // and keeps the high one: `04 81` body `00 00 30`.
+        let initial = reference_body();
+        let mut applied = initial.clone();
+        applied[A3954_BUTTONS_MAIN.start + 2] = 0x30;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(BUTTON_COMMAND, &[0x00, 0x00, 0x30]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&applied))),
+        ]));
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: A3954Button::LeftDoublePress,
+                    action: Some(0),
+                })
+                .expect("queue the button action"),
+        )
+        .await
+        .expect("confirm the button action") else {
+            panic!("expected an applied outcome");
+        };
+        let buttons = state.buttons.expect("measured button configuration");
+        assert_eq!(
+            buttons.status(A3954Button::LeftDoublePress),
+            ButtonStatus {
+                connected_action: 0,
+                disconnected_action: 3,
+            }
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_button_write_that_the_device_ignores_is_not_confirmed() {
+        let initial = reference_body();
+        let handle = SessionRunner::start(
+            StaticReference {
+                body: initial,
+                acknowledged: BUTTON_COMMAND,
+            },
+            target(),
+        );
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: A3954Button::LeftDoublePress,
+                    action: Some(0),
+                })
+                .expect("queue the button action"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::ButtonMismatch {
+                button: A3954Button::LeftDoublePress,
+                requested: Some(0),
+                observed: Some(2),
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_button_action_outside_the_legacy_table_before_any_frame() {
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(&reference_body())),
+            ),
+        ]));
+        ready(&handle).await;
+        // Gaming mode (9) is not in the A3954 `COMMON_ACTIONS` table; the
+        // command is refused before the write pipeline reads or transmits.
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: A3954Button::LeftSinglePress,
+                        action: Some(9),
+                    })
+                    .expect("queue the typed rejection"),
+            )
+            .await,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::InvalidButtonWrite
+            ))
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_button_write_when_the_tws_state_is_unknown() {
+        // The write half is selected by the TWS status; an unrecognized status
+        // byte cannot select it, so the write is refused before transmission.
+        let mut body = reference_body();
+        body[1] = 2;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+        ]));
+        assert_eq!(ready(&handle).await.tws_connected, None);
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: A3954Button::LeftSinglePress,
+                        action: Some(2),
+                    })
+                    .expect("queue the typed rejection"),
+            )
+            .await,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::InvalidButtonWrite
+            ))
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_reset_buttons_only_from_a_device_acknowledgement() {
+        // The reset has no readable post-reset value, so the fresh state read
+        // only refreshes the snapshot; the device acknowledgement is the
+        // confirmation.
+        let initial = reference_body();
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (
+                request(RESET_BUTTONS_COMMAND, &[]),
+                Some(acknowledgement(RESET_BUTTONS_COMMAND)),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+        ]));
+        ready(&handle).await;
+        let CommandOutcome::Accepted(state) = wait(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue the button reset"),
+        )
+        .await
+        .expect("confirm the button reset") else {
+            panic!("expected an acknowledged outcome");
+        };
+        assert!(state.buttons.is_some());
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reset_buttons_without_an_acknowledgement_is_unconfirmed() {
+        let initial = reference_body();
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            // The write is sent but never acknowledged.
+            (request(RESET_BUTTONS_COMMAND, &[]), None),
+            // The fallback read refreshes the snapshot; it does not confirm.
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+        ]));
+        ready(&handle).await;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::ResetButtons)
+                    .expect("queue the button reset"),
+            )
+            .await,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                openscl4_session::IoStage::Receive
+            )))
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_button_writes_on_a_model_without_the_capability() {
+        // The A3949 state carries none of the A3954 button fields.
+        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let mut decoder = FrameDecoder::default();
+        decoder.push(state);
+        let body = decoder.next_frame().expect("frame").expect("state").body;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+        ]));
+        assert_eq!(ready(&handle).await.model, ModelDriver::A3949);
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: A3954Button::LeftSinglePress,
+                        action: None,
+                    })
+                    .expect("queue the typed rejection"),
+            )
+            .await,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::InvalidButtonWrite
+            ))
+        );
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::ResetButtons)
+                    .expect("queue the typed rejection"),
+            )
+            .await,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::InvalidButtonReset
+            ))
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reads_the_multipoint_peer_list_when_the_state_enables_it() {
+        // The measured state enables multipoint, so the session reads the
+        // conditional `0B 01` list and publishes only connection flags.
+        let body = multipoint_body();
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+        ]));
+        let state = ready(&handle).await;
+        assert_eq!(state.dual_connections, Some(true));
+        let peers = handle
+            .dual_connections_peers()
+            .expect("the enabled flag starts the conditional peer read");
+        assert_eq!(&*peers, &PEER_LIST);
+        assert_peer_identifiers_absent(&format!("{peers:?}"));
+        assert_peer_identifiers_absent(&format!("{state:?}"));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn skips_the_peer_read_when_multipoint_is_disabled() {
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(&reference_body())),
+            ),
+        ]));
+        assert_eq!(ready(&handle).await.dual_connections, Some(false));
+        assert_eq!(
+            handle.dual_connections_peers(),
+            None,
+            "a disabled flag never starts the peer read"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn collects_peer_pages_at_their_reported_position_in_any_order() {
+        let body = multipoint_body();
+        for pages in [
+            vec![PEERS_PAGE_2, PEERS_PAGE_1],
+            vec![PEERS_PAGE_1, PEERS_PAGE_1, PEERS_PAGE_2],
+            vec![PEERS_PAGE_1, PEERS_PAGE_2, PEERS_PAGE_2],
+        ] {
+            let handle = start_replay(VecDeque::from([
+                (request(IDENTITY_COMMAND, &[]), Some(identity())),
+                (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+                (request(PEERS_COMMAND, &[]), Some(peer_pages(&pages))),
+            ]));
+            ready(&handle).await;
+            assert_eq!(
+                handle.dual_connections_peers().as_deref(),
+                Some(PEER_LIST.as_slice()),
+                "pages {pages:?}"
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn drops_the_peer_list_when_a_confirmed_toggle_disables_multipoint() {
+        let enabled = multipoint_body();
+        let mut disabled = enabled.clone();
+        disabled[A3954_DUAL_CONNECTIONS] = 0;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&enabled))),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            // The write resolves against a fresh state and sends `0B 84`.
+            (request(STATE_COMMAND, &[]), Some(inbound(&enabled))),
+            (
+                request(DUAL_CONNECTIONS_COMMAND, &[0x00]),
+                Some(acknowledgement(DUAL_CONNECTIONS_COMMAND)),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&disabled))),
+        ]));
+        ready(&handle).await;
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(PEER_LIST.as_slice())
+        );
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetDualConnections(false))
+                .expect("queue the multipoint disable"),
+        )
+        .await
+        .expect("confirm the multipoint disable") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(state.dual_connections, Some(false));
+        assert_eq!(handle.dual_connections_peers(), None);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rereads_the_peer_list_after_a_confirmed_enable() {
+        let disabled = reference_body();
+        let enabled = multipoint_body();
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&disabled))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&disabled))),
+            (
+                request(DUAL_CONNECTIONS_COMMAND, &[0x01]),
+                Some(acknowledgement(DUAL_CONNECTIONS_COMMAND)),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&enabled))),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+        ]));
+        ready(&handle).await;
+        assert_eq!(handle.dual_connections_peers(), None);
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetDualConnections(true))
+                .expect("queue the multipoint enable"),
+        )
+        .await
+        .expect("confirm the multipoint enable") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(state.dual_connections, Some(true));
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(PEER_LIST.as_slice())
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forgets_a_peer_and_confirms_it_from_a_fresh_list() {
+        let body = multipoint_body();
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            // The second position carries the synthetic address of page one.
+            (
+                request(FORGET_COMMAND, &PEER_ADDRESSES[1]),
+                Some(acknowledgement(FORGET_COMMAND)),
+            ),
+            // The acknowledgement is not the confirmation; the fresh list is.
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_AFTER_FORGET])),
+            ),
+        ]));
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(_) = wait(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .expect("queue the peer forget"),
+        )
+        .await
+        .expect("confirm the peer forget") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(
+                [
+                    DualConnectionsPeer { connected: true },
+                    DualConnectionsPeer { connected: false },
+                    DualConnectionsPeer { connected: false },
+                ]
+                .as_slice()
+            )
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_without_a_response_is_confirmed_from_the_fresh_list() {
+        // The legacy wait matches the command only; a missing response is not
+        // by itself a failure, because the removal is confirmed independently
+        // by re-reading the list.
+        let body = multipoint_body();
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            (request(FORGET_COMMAND, &PEER_ADDRESSES[1]), None),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_AFTER_FORGET])),
+            ),
+        ]));
+        ready(&handle).await;
+        let CommandOutcome::Applied(_) = wait(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .expect("queue the peer forget"),
+        )
+        .await
+        .expect("confirm the peer forget from the fresh list") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            handle.dual_connections_peers().map(|peers| peers.len()),
+            Some(3)
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_forget_that_does_not_remove_the_peer_is_not_confirmed() {
+        let body = multipoint_body();
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            (
+                request(FORGET_COMMAND, &PEER_ADDRESSES[1]),
+                Some(acknowledgement(FORGET_COMMAND)),
+            ),
+            // The device reports the unchanged list.
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+        ]));
+        ready(&handle).await;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                    .expect("queue the peer forget"),
+            )
+            .await,
+            Err(CommandError::PeerListMismatch {
+                slot: 1,
+                expected: 3,
+                observed: 4,
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_connect_and_disconnect_before_any_frame() {
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(&reference_body())),
+            ),
+        ]));
+        ready(&handle).await;
+        // The legacy driver sends both without a response and no measured
+        // acknowledgement contract exists, so they are refused before queueing.
+        for command in [
+            SessionCommand::ConnectPeer { slot: 0 },
+            SessionCommand::DisconnectPeer { slot: 0 },
+        ] {
+            assert_eq!(
+                handle.dispatch(command).err(),
+                Some(DispatchError::UnconfirmedPeerAction)
+            );
+        }
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_peer_positions_outside_the_confirmed_list() {
+        let disabled = reference_body();
+        let no_list = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&disabled))),
+        ]));
+        ready(&no_list).await;
+        assert_eq!(
+            no_list
+                .dispatch(SessionCommand::ForgetPeer { slot: 0 })
+                .err(),
+            Some(DispatchError::PeerListUnavailable)
+        );
+        no_list.close().await.expect("close virtual link");
+
+        let body = multipoint_body();
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+        ]));
+        ready(&handle).await;
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { slot: 9 })
+                .err(),
+            Some(DispatchError::PeerSlotOutOfRange { slot: 9, peers: 4 })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_dual_connections_write_when_the_state_reports_no_recognized_flag() {
+        // The flag is decoded only at the documented 0 and 1 values; any other
+        // byte reports no flag and cannot confirm either direction.
+        let mut body = reference_body();
+        body[A3954_DUAL_CONNECTIONS] = 2;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            // The write resolves against the fresh state and rejects it there.
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+        ]));
+        assert_eq!(ready(&handle).await.dual_connections, None);
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetDualConnections(true))
+                    .expect("queue the typed rejection"),
+            )
+            .await,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::InvalidDualConnectionsWrite
+            ))
+        );
+        // The replay's close checks that no write frame was transmitted.
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_multipoint_on_a_model_that_does_not_report_it() {
+        let state = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let mut decoder = FrameDecoder::default();
+        decoder.push(state);
+        let body = decoder.next_frame().expect("frame").expect("state").body;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+        ]));
+        assert_eq!(ready(&handle).await.model, ModelDriver::A3949);
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetDualConnections(true))
+                    .expect("queue the typed rejection"),
+            )
+            .await,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::InvalidDualConnectionsWrite
+            ))
+        );
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::ForgetPeer { slot: 0 })
+                    .expect("queue the typed rejection"),
+            )
+            .await,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::InvalidDualConnectionsPeer
+            ))
+        );
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::ConnectPeer { slot: 0 })
+                    .expect("queue the typed rejection"),
+            )
+            .await,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::InvalidDualConnectionsPeer
+            ))
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
     fn reference_body() -> Vec<u8> {
         let mut decoder = FrameDecoder::default();
         decoder.push(REFERENCE_STATE);
@@ -1032,6 +1809,144 @@ mod tests {
         body[A3954_EQUALIZER_BANDS_SECOND].copy_from_slice(&HEAR_ID_RIGHT_CURVE);
         body[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x01, 0x01, 0x00]);
         body
+    }
+
+    /// The legacy reference state with the measured multipoint flag enabled, so
+    /// the session performs the conditional peer-list read.
+    fn multipoint_body() -> Vec<u8> {
+        let mut body = reference_body();
+        body[A3954_DUAL_CONNECTIONS] = 1;
+        body
+    }
+
+    /// Concatenates fixed inbound peer pages into one transport chunk.
+    fn peer_pages(pages: &[&[u8]]) -> Bytes {
+        let mut bodies = Vec::new();
+        for page in pages {
+            bodies.extend_from_slice(page);
+        }
+        Bytes::from(bodies)
+    }
+
+    /// Asserts that no synthetic peer address or name appears in `text`.
+    fn assert_peer_identifiers_absent(text: &str) {
+        let lower = text.to_ascii_lowercase();
+        for address in PEER_ADDRESSES {
+            let hex = address
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            assert!(
+                !lower.contains(&hex),
+                "peer address leaked as {hex}: {text}"
+            );
+            let decimal = address.map(|byte| byte.to_string()).join(",");
+            assert!(
+                !lower.contains(&decimal),
+                "peer address leaked as {decimal}: {text}"
+            );
+        }
+        for name in PEER_NAMES {
+            assert!(
+                !lower.contains(&name.to_ascii_lowercase()),
+                "peer name leaked: {text}"
+            );
+        }
+    }
+
+    /// A device that keeps answering with one fixed state and acknowledges one
+    /// write command, for read-backs that must not confirm.
+    struct StaticReference {
+        body: Vec<u8>,
+        acknowledged: [u8; 2],
+    }
+
+    struct StaticLink {
+        decoder: FrameDecoder,
+        body: Vec<u8>,
+        acknowledged: [u8; 2],
+    }
+
+    impl openscl4_transport::TransportLink for StaticLink {
+        fn split(
+            self: Box<Self>,
+        ) -> (
+            Box<dyn openscl4_transport::LinkTx>,
+            Box<dyn openscl4_transport::LinkRx>,
+        ) {
+            let (replies, incoming) = tokio::sync::mpsc::unbounded_channel();
+            (
+                Box::new(StaticTx {
+                    decoder: self.decoder,
+                    body: self.body,
+                    acknowledged: self.acknowledged,
+                    replies,
+                }),
+                Box::new(StaticRx(incoming)),
+            )
+        }
+    }
+
+    struct StaticTx {
+        decoder: FrameDecoder,
+        body: Vec<u8>,
+        acknowledged: [u8; 2],
+        replies: tokio::sync::mpsc::UnboundedSender<Bytes>,
+    }
+
+    #[async_trait::async_trait]
+    impl openscl4_transport::LinkTx for StaticTx {
+        async fn send(&mut self, request: Bytes) -> Result<(), openscl4_transport::TransportError> {
+            self.decoder.push(&request);
+            while let Ok(Some(frame)) = self.decoder.next_frame() {
+                let reply = match frame.command {
+                    IDENTITY_COMMAND if frame.body.is_empty() => {
+                        encode_frame(Direction::Inbound, IDENTITY_COMMAND, IDENTITY)
+                    }
+                    STATE_COMMAND if frame.body.is_empty() => {
+                        encode_frame(Direction::Inbound, STATE_COMMAND, &self.body)
+                    }
+                    command if command == self.acknowledged => {
+                        encode_frame(Direction::Inbound, command, &[])
+                    }
+                    _ => continue,
+                }
+                .map_err(|_| openscl4_transport::TransportError::Closed)?;
+                self.replies
+                    .send(reply)
+                    .map_err(|_| openscl4_transport::TransportError::Closed)?;
+            }
+            Ok(())
+        }
+
+        async fn close(&mut self) {}
+    }
+
+    struct StaticRx(tokio::sync::mpsc::UnboundedReceiver<Bytes>);
+
+    #[async_trait::async_trait]
+    impl openscl4_transport::LinkRx for StaticRx {
+        async fn recv(&mut self) -> Result<Bytes, openscl4_transport::TransportError> {
+            self.0
+                .recv()
+                .await
+                .ok_or(openscl4_transport::TransportError::Closed)
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl openscl4_transport::TransportProvider for StaticReference {
+        async fn connect(
+            &self,
+            _target: &ConnectTarget,
+        ) -> Result<Box<dyn openscl4_transport::TransportLink>, openscl4_transport::TransportError>
+        {
+            Ok(Box::new(StaticLink {
+                decoder: FrameDecoder::default(),
+                body: self.body.clone(),
+                acknowledged: self.acknowledged,
+            }))
+        }
     }
 
     fn identity() -> Bytes {

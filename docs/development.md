@@ -32,11 +32,11 @@ cargo run --locked -p openscq30-cli -- pilot
 ```
 
 The command prints the confirmed model, firmware, battery levels and sound mode as JSON after closing the link.
-For the Liberty 4 Pro it also reports the case firmware, TWS status, equalizer, auto power off, case features, spatial audio, sound leak compensation and case language decoded from the measured state.
+For the Liberty 4 Pro it also reports the case firmware, TWS status, equalizer, auto power off, case features, spatial audio, sound leak compensation, case language, dual-connections flag and the masked peer list decoded from the measured state.
 Pass `--cycle-mode` after `pilot` to switch between normal and noise canceling modes, then restore the original mode and position.
 The JSON includes the separately confirmed `changed` and `restored` results.
 
-Pass `--cycle-settings` after `pilot` to write and restore the transferred Liberty 4 Pro settings: the atmospheric case toggle, spatial audio, sound leak compensation, auto power off and case language.
+Pass `--cycle-settings` after `pilot` to write and restore the transferred Liberty 4 Pro settings: the atmospheric case toggle, spatial audio, the spatial-audio tracking control, one button action, the dual-connections toggle, sound leak compensation, auto power off and case language.
 Each step is confirmed by a fresh state response and the JSON lists the `settingsCycle` results before the restored snapshot. The cycle is available for the A3954 only.
 
 To read the virtual Space One Pro, run:

@@ -5,14 +5,16 @@ use bytes::{Bytes, BytesMut};
 use openscl4_models::{
     A3028_AUTO_POWER_OFF, A3028_EQUALIZER_BANDS, A3028_EQUALIZER_COMMAND, A3028_EQUALIZER_PRESET,
     A3028_SOUND_MODE_FIELDS, A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET,
-    A3062_SOUND_MODE_FIELDS, A3949_GAMING_MODE, A3954_AUTO_POWER_OFF, A3954_CASE_FEATURES,
-    A3954_CASE_LANGUAGE, A3954_EQUALIZER_BANDS, A3954_EQUALIZER_BANDS_SECOND,
-    A3954_EQUALIZER_PRESET, A3954_EQUALIZER_WRITE_BANDS, A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED,
-    A3954_EQUALIZER_WRITE_PRESET, A3954_HEAR_ID_ENABLED, A3954_SOUND_LEAK_COMPENSATION,
-    A3954_SPATIAL_AUDIO, AUTO_POWER_OFF_COMMAND, CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND,
-    EQUALIZER_COMMAND, GAMING_MODE_COMMAND, IDENTITY_COMMAND, ModelDriver,
-    SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, STATE_COMMAND,
-    SoundModeWrite,
+    A3062_SOUND_MODE_FIELDS, A3949_GAMING_MODE, A3954_AUTO_POWER_OFF, A3954_BUTTON_COMMAND,
+    A3954_BUTTONS, A3954_BUTTONS_MAIN, A3954_BUTTONS_SLIDE, A3954_CASE_FEATURES,
+    A3954_CASE_LANGUAGE, A3954_DISABLED_ACTION, A3954_DUAL_CONNECTIONS, A3954_EQUALIZER_BANDS,
+    A3954_EQUALIZER_BANDS_SECOND, A3954_EQUALIZER_PRESET, A3954_EQUALIZER_WRITE_BANDS,
+    A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED, A3954_EQUALIZER_WRITE_PRESET, A3954_HEAR_ID_ENABLED,
+    A3954_RESET_BUTTONS_COMMAND, A3954_SOUND_LEAK_COMPENSATION, A3954_SPATIAL_AUDIO, A3954Button,
+    AUTO_POWER_OFF_COMMAND, CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, DUAL_CONNECTIONS_COMMAND,
+    DUAL_CONNECTIONS_FORGET_COMMAND, DUAL_CONNECTIONS_PEERS_COMMAND, EQUALIZER_COMMAND,
+    GAMING_MODE_COMMAND, IDENTITY_COMMAND, ModelDriver, SOUND_LEAK_COMPENSATION_COMMAND,
+    SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, STATE_COMMAND, SoundModeWrite,
 };
 use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
 use openscl4_transport::{ConnectTarget, TransportError, TransportLink, TransportProvider};
@@ -26,6 +28,13 @@ const A3949_GAMING_REPLIES: [&[u8]; 2] = [
     include_bytes!("../../../core/data/a3949-gaming-on.bin"),
 ];
 const A3954_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3954-pilot-state.bin");
+/// The fixed masked peer-list pages the virtual A3954 replays. The record
+/// layout is the A3954 capture in the legacy parser test; identifiers are
+/// synthetic and the two-page container exercises page collection.
+const A3954_PEER_PAGES: [&[u8]; 2] = [
+    include_bytes!("../../../core/data/a3954-peers-page-1.bin"),
+    include_bytes!("../../../core/data/a3954-peers-page-2.bin"),
+];
 const A3062_MODE_REPLIES: [&[u8]; 3] = [
     include_bytes!("../../../core/data/a3062-mode-noise-canceling.bin"),
     include_bytes!("../../../core/data/a3062-mode-transparency.bin"),
@@ -53,7 +62,6 @@ const A3029_STATE_BODY: &[u8] = &[
 /// ambient and battery alert prompt tones. The matrix lists this block as
 /// derived from the known layout, not a separate capture.
 const AUTO_POWER_OFF_EXTRA_FIELDS: [u8; 7] = [0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x01];
-const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0b, 0x01];
 const SOUND_MODE_ACK: &[u8] = b"\x09\xff\0\0\x01\x06\x81\x0a\0\x9a";
 
 /// A virtual Soundcore Liberty 4 Pro with per-connection sound-mode state.
@@ -286,6 +294,10 @@ struct DeviceResponder {
     model: ModelDriver,
     decoder: FrameDecoder,
     state: Arc<Mutex<Vec<u8>>>,
+    /// Remembered peer records in device order, each one a complete 40-byte
+    /// record body. The virtual device serves them as `0B 01` pages and removes
+    /// one on `0B 83`.
+    peers: Vec<Vec<u8>>,
     options: ResponderOptions,
 }
 
@@ -311,6 +323,7 @@ impl DeviceResponder {
             model,
             decoder: FrameDecoder::default(),
             state,
+            peers: initial_peers(),
             options,
         }
     }
@@ -337,12 +350,28 @@ impl DeviceResponder {
                     replies.extend_from_slice(&state);
                 }
             } else if self.model == ModelDriver::A3954
-                && frame.command == DUAL_CONNECTIONS_COMMAND
+                && frame.command == DUAL_CONNECTIONS_PEERS_COMMAND
                 && frame.body.is_empty()
             {
-                // The fixture has no stored peers. Reply with one empty list segment.
-                if let Ok(peers) = encode_frame(Direction::Inbound, frame.command, &[1, 1]) {
-                    replies.extend_from_slice(&peers);
+                // The confirmed state enables multipoint, so serve the fixed
+                // masked pages. The first request of a connection always starts
+                // from the remembered list.
+                for page in self.peer_pages() {
+                    if let Ok(frame) = encode_frame(Direction::Inbound, frame.command, &page) {
+                        replies.extend_from_slice(&frame);
+                    }
+                }
+            } else if self.model == ModelDriver::A3954
+                && frame.command == DUAL_CONNECTIONS_FORGET_COMMAND
+                && frame.body.len() == 6
+            {
+                // A forget removes the addressed record; the response is only
+                // the command acknowledgement, as the legacy driver expects.
+                self.forget_peer(&frame.body);
+                if self.options.acknowledge_writes
+                    && let Ok(ack) = encode_frame(Direction::Inbound, frame.command, &[])
+                {
+                    replies.extend_from_slice(&ack);
                 }
             } else if frame.command == SOUND_MODE_COMMAND
                 && self.apply_sound_mode(&frame.body)
@@ -398,6 +427,13 @@ impl DeviceResponder {
             SPATIAL_AUDIO_COMMAND => self.apply_a3954_copy(A3954_SPATIAL_AUDIO, body, |body| {
                 body[0] <= 1 && (1..=2).contains(&body[1]) && body[2] <= 3
             }),
+            DUAL_CONNECTIONS_COMMAND => self.apply_a3954_copy(
+                A3954_DUAL_CONNECTIONS..A3954_DUAL_CONNECTIONS + 1,
+                body,
+                |body| body[0] <= 1,
+            ),
+            A3954_BUTTON_COMMAND => self.apply_a3954_button(body),
+            A3954_RESET_BUTTONS_COMMAND => body.is_empty() && self.reset_a3954_buttons(),
             SOUND_LEAK_COMPENSATION_COMMAND => self.apply_a3954_copy(
                 A3954_SOUND_LEAK_COMPENSATION..A3954_SOUND_LEAK_COMPENSATION + 1,
                 body,
@@ -412,6 +448,70 @@ impl DeviceResponder {
                 body[0] <= 1 && body[1] <= 3
             }),
             _ => false,
+        }
+    }
+
+    /// Applies one `04 81` button action byte.
+    ///
+    /// The body's third byte is the packed TwsLowBits action: the session keeps
+    /// the half it does not change from the fresh state, so the device applies
+    /// the byte as reported.
+    fn apply_a3954_button(&self, body: &[u8]) -> bool {
+        let [side, button_id, action] = body else {
+            return false;
+        };
+        let Some(button) = A3954_BUTTONS
+            .into_iter()
+            .find(|button| button.side() == *side && button.button_id() == *button_id)
+        else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(byte) = state.get_mut(a3954_button_offset(button)) else {
+            return false;
+        };
+        *byte = *action;
+        true
+    }
+
+    /// Applies the `04 82` reset: every button gets its legacy default action.
+    fn reset_a3954_buttons(&self) -> bool {
+        let mut state = self.state.lock().expect("virtual state lock");
+        for button in A3954_BUTTONS {
+            let default = button
+                .actions()
+                .first()
+                .copied()
+                .unwrap_or(A3954_DISABLED_ACTION);
+            if let Some(byte) = state.get_mut(a3954_button_offset(button)) {
+                *byte = (default << 4) | default;
+            }
+        }
+        true
+    }
+
+    /// The remembered peer records repaginated into the fixed page container.
+    fn peer_pages(&self) -> Vec<Vec<u8>> {
+        let total = self.peers.len().div_ceil(2).max(1);
+        let mut pages = Vec::with_capacity(total);
+        for index in 0..total {
+            let mut body = vec![total as u8, index as u8 + 1];
+            for record in self.peers.iter().skip(index * 2).take(2) {
+                body.extend_from_slice(record);
+            }
+            pages.push(body);
+        }
+        pages
+    }
+
+    /// Removes the remembered peer with the given six-byte address.
+    fn forget_peer(&mut self, address: &[u8]) {
+        if let Some(index) = self
+            .peers
+            .iter()
+            .position(|record| record.get(2..8) == Some(address))
+        {
+            self.peers.remove(index);
         }
     }
 
@@ -625,6 +725,35 @@ impl ReadOnlyResponder {
         }
         (!replies.is_empty()).then(|| replies.freeze())
     }
+}
+
+/// Body offset of one A3954 button action byte in the virtual state.
+fn a3954_button_offset(button: A3954Button) -> usize {
+    let index = button.index();
+    let main_count = A3954_BUTTONS_MAIN.end - A3954_BUTTONS_MAIN.start;
+    if index < main_count {
+        A3954_BUTTONS_MAIN.start + index
+    } else {
+        A3954_BUTTONS_SLIDE.start + index - main_count
+    }
+}
+
+/// The peer records of the fixed A3954 pages, in device order.
+fn initial_peers() -> Vec<Vec<u8>> {
+    let mut peers = Vec::new();
+    for frame in A3954_PEER_PAGES {
+        let body = &frame[9..frame.len() - 1];
+        let mut records = &body[2..];
+        while !records.is_empty() {
+            let length = usize::from(records[0]);
+            if length == 0 || records.len() < length {
+                break;
+            }
+            peers.push(records[..length].to_vec());
+            records = &records[length..];
+        }
+    }
+    peers
 }
 
 fn initial_state(model: ModelDriver) -> Arc<Mutex<Vec<u8>>> {

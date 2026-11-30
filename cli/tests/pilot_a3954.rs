@@ -38,6 +38,22 @@ mod tests {
             "spatialAudio": {"enabled": false, "mode": "Music", "musicMode": "Fixed"},
             "soundLeakCompensation": false,
             "caseLanguage": "English",
+            "dualConnections": true,
+            "dualConnectionsPeers": [true, true, false, false],
+            "buttons": {
+                "LeftSinglePress": [6, 6],
+                "RightSinglePress": [6, 6],
+                "LeftDoublePress": [2, 3],
+                "RightDoublePress": [3, 3],
+                "LeftTriplePress": [15, 15],
+                "RightTriplePress": [15, 15],
+                "LeftLongPress": [4, 4],
+                "RightLongPress": [4, 4],
+                "LeftSlideUp": [0, 0],
+                "RightSlideUp": [0, 0],
+                "LeftSlideDown": [1, 1],
+                "RightSlideDown": [1, 1],
+            },
         })
     }
 
@@ -105,6 +121,9 @@ mod tests {
             json!([
                 {"setting": "caseFeatures", "changed": "Applied", "restored": "Applied"},
                 {"setting": "spatialAudio", "changed": "Applied", "restored": "Applied"},
+                {"setting": "spatialAudioTracking", "changed": "Applied", "restored": "Applied"},
+                {"setting": "buttonAction", "changed": "Applied", "restored": "Applied"},
+                {"setting": "dualConnections", "changed": "Applied", "restored": "Applied"},
                 {"setting": "soundLeakCompensation", "changed": "Applied", "restored": "Applied"},
                 {"setting": "autoPowerOff", "changed": "Applied", "restored": "Applied"},
                 {"setting": "caseLanguage", "changed": "Applied", "restored": "Applied"},

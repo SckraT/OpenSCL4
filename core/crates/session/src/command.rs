@@ -1,8 +1,10 @@
 use openscl4_models::{
-    AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, AutoPowerOffSetting,
+    A3954_BUTTON_COMMAND, A3954_RESET_BUTTONS_COMMAND, A3954Button, AUTO_POWER_OFF_COMMAND,
+    AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, AutoPowerOffSetting, ButtonActionExpectation,
     CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, Capabilities, CaseFeatures, CaseLanguage,
-    EqualizerSetting, GAMING_MODE_COMMAND, ModelError, SOUND_LEAK_COMPENSATION_COMMAND,
-    SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, SpatialAudio, SpatialAudioWrite, StereoEqualizer,
+    DUAL_CONNECTIONS_COMMAND, EqualizerSetting, GAMING_MODE_COMMAND, ModelError,
+    SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, SpatialAudio,
+    SpatialAudioMusicMode, SpatialAudioWrite, StereoEqualizer,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -79,6 +81,53 @@ pub enum SessionCommand {
     SetCaseFeatures(CaseFeatures),
     /// Set the earbud spatial-audio controls on a model that reports them.
     SetSpatialAudio(SpatialAudioWrite),
+    /// Change the spatial-audio tracking control of a model that reports it.
+    ///
+    /// The tracking byte is part of the measured spatial-audio controls. A
+    /// change while spatial audio is off first enables it with the requested
+    /// tracking and then disables it again, as the legacy handler does.
+    SetSpatialAudioTracking(SpatialAudioMusicMode),
+    /// Change one button's action for the earbuds currently in use.
+    ///
+    /// `action` is an id from the model's legacy action table; `None` disables
+    /// the button. The action is written to the half of the packed byte that
+    /// the TWS status selects at the time the frame is built.
+    SetButtonAction {
+        /// The button whose action changes.
+        button: A3954Button,
+        /// The action id to apply, or none to disable the button.
+        action: Option<u8>,
+    },
+    /// Reset all button actions to the device defaults.
+    ///
+    /// The device acknowledgement is the only confirmation; there is no
+    /// measured post-reset state value.
+    ResetButtons,
+    /// Enable or disable simultaneous connections to two devices.
+    SetDualConnections(bool),
+    /// Forget the remembered peer at a zero-based position of the confirmed list.
+    ForgetPeer {
+        /// Zero-based position in the confirmed dual-connections peer list.
+        slot: u8,
+    },
+    /// Connect the listed peer at a zero-based position of the confirmed list.
+    ///
+    /// The legacy driver sends this command without waiting for a response and
+    /// no measured acknowledgement contract exists, so the session rejects it
+    /// instead of reporting an unconfirmed result.
+    ConnectPeer {
+        /// Zero-based position in the confirmed dual-connections peer list.
+        slot: u8,
+    },
+    /// Disconnect the listed peer at a zero-based position of the confirmed list.
+    ///
+    /// The legacy driver sends this command without waiting for a response and
+    /// no measured acknowledgement contract exists, so the session rejects it
+    /// instead of reporting an unconfirmed result.
+    DisconnectPeer {
+        /// Zero-based position in the confirmed dual-connections peer list.
+        slot: u8,
+    },
     /// Enable or disable sound leak compensation on a model that reports the flag.
     SetSoundLeakCompensation(bool),
     /// Set the charging-case language on a model that reports it.
@@ -113,6 +162,35 @@ impl SessionCommand {
             }
             Self::SetSpatialAudio(_) if !capabilities.spatial_audio_write => {
                 Err(ModelError::InvalidSpatialAudioWrite)
+            }
+            Self::SetSpatialAudioTracking(_) if !capabilities.spatial_audio_write => {
+                Err(ModelError::InvalidSpatialAudioWrite)
+            }
+            Self::SetButtonAction { .. } if !capabilities.button_configuration_write => {
+                Err(ModelError::InvalidButtonWrite)
+            }
+            Self::SetButtonAction { button, action }
+                if action.is_some_and(|action| !model.button_action_supported(button, action)) =>
+            {
+                Err(ModelError::InvalidButtonWrite)
+            }
+            Self::ResetButtons if !capabilities.button_reset => Err(ModelError::InvalidButtonReset),
+            Self::SetDualConnections(_) if !capabilities.dual_connections_write => {
+                Err(ModelError::InvalidDualConnectionsWrite)
+            }
+            Self::ForgetPeer { .. } if !capabilities.dual_connections_peer_forget => {
+                Err(ModelError::InvalidDualConnectionsPeer)
+            }
+            Self::ConnectPeer { .. } | Self::DisconnectPeer { .. }
+                if !capabilities.dual_connections_peer_forget =>
+            {
+                Err(ModelError::InvalidDualConnectionsPeer)
+            }
+            // The legacy driver sends these two actions without a response and
+            // no measured acknowledgement contract exists, so the session has
+            // no way to distinguish an applied action from a lost one.
+            Self::ConnectPeer { .. } | Self::DisconnectPeer { .. } => {
+                Err(ModelError::UnconfirmedDualConnectionsPeer)
             }
             Self::SetSoundLeakCompensation(_) if !capabilities.sound_leak_compensation_write => {
                 Err(ModelError::InvalidSoundLeakCompensationWrite)
@@ -155,6 +233,9 @@ pub struct ExpectedValues {
     pub spatial_audio: Option<SpatialAudio>,
     /// The stereo equalizer curve, for a write that changes it.
     pub equalizer: Option<StereoEqualizer>,
+    /// The half of a button action byte a read-back must report, for a button
+    /// write.
+    pub button_action: Option<ButtonActionExpectation>,
 }
 
 /// A requested write resolved against a fresh state response.
@@ -185,6 +266,19 @@ pub enum WriteTarget {
     CaseFeatures(CaseFeatures),
     /// An earbud spatial-audio control change.
     SpatialAudio(SpatialAudioWrite),
+    /// A spatial-audio tracking control change.
+    SpatialAudioTracking(SpatialAudioMusicMode),
+    /// One button's action change.
+    ButtonAction {
+        /// The button whose action changes.
+        button: A3954Button,
+        /// The requested action id, or none to disable the button.
+        action: Option<u8>,
+    },
+    /// The reset-buttons action.
+    ResetButtons,
+    /// A dual-connections enable flag change.
+    DualConnections(bool),
     /// A sound leak compensation flag change.
     SoundLeakCompensation(bool),
     /// A charging-case language change.
@@ -205,6 +299,10 @@ impl WriteTarget {
             Self::AutoPowerOff(_) => AUTO_POWER_OFF_COMMAND,
             Self::CaseFeatures(_) => CASE_FEATURES_COMMAND,
             Self::SpatialAudio(_) => SPATIAL_AUDIO_COMMAND,
+            Self::SpatialAudioTracking(_) => SPATIAL_AUDIO_COMMAND,
+            Self::ButtonAction { .. } => A3954_BUTTON_COMMAND,
+            Self::ResetButtons => A3954_RESET_BUTTONS_COMMAND,
+            Self::DualConnections(_) => DUAL_CONNECTIONS_COMMAND,
             Self::SoundLeakCompensation(_) => SOUND_LEAK_COMPENSATION_COMMAND,
             Self::CaseLanguage(_) => CASE_LANGUAGE_COMMAND,
             Self::Equalizer(_) => model.equalizer_command(),
@@ -272,6 +370,47 @@ impl WriteTarget {
                 resolved.follow_up = follow_up.map(WriteTarget::SpatialAudio);
                 write.body
             }
+            Self::SpatialAudioTracking(tracking) => {
+                // While spatial audio is on, the tracking byte is part of the
+                // measured `10 81` controls. While it is off, the legacy
+                // handler first enables spatial audio with the requested
+                // tracking and then disables it by resending the equalizer, so
+                // the disable is resolved as the follow-up write. The whole
+                // transition is refused before transmission when the state
+                // cannot resend a confirmed curve.
+                let (first, follow_up) = match state.spatial_audio {
+                    Some(current) if !current.enabled && current.music_mode != tracking => {
+                        if !state.equalizer_write_available() {
+                            return Err(ModelError::InvalidSpatialAudioWrite);
+                        }
+                        (
+                            state.spatial_audio_enable_with_tracking(tracking)?,
+                            Some(Self::SpatialAudio(SpatialAudioWrite {
+                                enabled: false,
+                                mode: current.mode,
+                            })),
+                        )
+                    }
+                    _ => (
+                        state.spatial_audio_tracking_write(tracking, raw_state)?,
+                        None,
+                    ),
+                };
+                resolved.command = first.command;
+                resolved.expected.spatial_audio = Some(first.expected);
+                resolved.follow_up = follow_up;
+                first.body
+            }
+            Self::ButtonAction { button, action } => {
+                let write = state.button_write(button, action)?;
+                resolved.expected.button_action = Some(write.expected());
+                write.body().to_vec()
+            }
+            Self::ResetButtons => {
+                state.button_reset()?;
+                Vec::new()
+            }
+            Self::DualConnections(enabled) => state.dual_connections_write(enabled)?.to_vec(),
             Self::SoundLeakCompensation(enabled) => {
                 state.sound_leak_compensation_write(enabled)?.to_vec()
             }
@@ -299,6 +438,16 @@ impl WriteTarget {
             Self::SpatialAudio(_) => expected
                 .spatial_audio
                 .is_some_and(|expected| state.spatial_audio == Some(expected)),
+            Self::SpatialAudioTracking(_) => expected
+                .spatial_audio
+                .is_some_and(|expected| state.spatial_audio == Some(expected)),
+            Self::ButtonAction { .. } => expected
+                .button_action
+                .is_some_and(|expected| state.button_action(expected) == Some(expected.action())),
+            // The reset action has no measured post-reset state; its outcome is
+            // confirmed by the device acknowledgement only.
+            Self::ResetButtons => true,
+            Self::DualConnections(enabled) => state.dual_connections == Some(enabled),
             Self::SoundLeakCompensation(enabled) => state.sound_leak_compensation == Some(enabled),
             Self::CaseLanguage(language) => state.case_language == Some(language),
             Self::Equalizer(_) => expected.equalizer.is_some_and(|expected| {
@@ -308,6 +457,12 @@ impl WriteTarget {
             }),
         }
     }
+
+    /// Whether an empty acknowledgement completes this target without a value
+    /// read-back. Only actions that have no measured post-action state use it.
+    pub(crate) fn confirms_with_ack(self) -> bool {
+        matches!(self, Self::ResetButtons)
+    }
 }
 
 /// Outcome backed by a device response.
@@ -315,6 +470,12 @@ impl WriteTarget {
 pub enum CommandOutcome {
     /// A read-back confirmed the requested value.
     Applied(DeviceState),
+    /// The device acknowledged an action that has no readable setting.
+    ///
+    /// Only a received acknowledgement produces this outcome: a state read
+    /// after its deadline refreshes the snapshot but does not confirm the
+    /// action. The snapshot is the fresh state read after the acknowledgement.
+    Accepted(DeviceState),
 }
 
 /// Failure to accept a command.
@@ -338,6 +499,21 @@ pub enum DispatchError {
     /// A gain in the live-equalizer curve is outside the writable range.
     #[error("equalizer gain is outside the writable range")]
     InvalidEqualizer,
+    /// The confirmed peer list is not available, so a position cannot be resolved.
+    #[error("the dual connections peer list is unavailable")]
+    PeerListUnavailable,
+    /// The requested position is outside the confirmed peer list.
+    #[error("peer position {slot} is outside the confirmed list of {peers} peers")]
+    PeerSlotOutOfRange {
+        /// The requested zero-based position.
+        slot: usize,
+        /// Number of peers in the confirmed list.
+        peers: usize,
+    },
+    /// The legacy driver sends this peer action without a response, so the
+    /// session has no measured acknowledgement contract to confirm it.
+    #[error("peer action has no confirmation contract for this device")]
+    UnconfirmedPeerAction,
 }
 
 /// One quick-preset field whose read-back did not match the request.
@@ -418,6 +594,51 @@ pub enum CommandError {
         requested: SpatialAudioWrite,
         /// The controls reported by the device, if it reported recognized ones.
         observed: Option<SpatialAudio>,
+    },
+    /// The read-back did not match the requested tracking control.
+    #[error(
+        "spatial audio tracking did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    SpatialAudioTrackingMismatch {
+        /// The tracking control requested by the command.
+        requested: SpatialAudioMusicMode,
+        /// The tracking control reported by the device, if it reported one.
+        observed: Option<SpatialAudioMusicMode>,
+    },
+    /// The read-back did not match the requested button action.
+    #[error(
+        "button action did not match the device read-back (button {}, requested {requested:?}, observed {observed:?})",
+        button.code()
+    )]
+    ButtonMismatch {
+        /// The button that was written.
+        button: A3954Button,
+        /// The action requested for the button, or none for disabled.
+        requested: Option<u8>,
+        /// The action reported by the device, or none for disabled.
+        observed: Option<u8>,
+    },
+    /// The read-back did not match the requested dual-connections flag.
+    #[error(
+        "dual connections did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    DualConnectionsMismatch {
+        /// The flag requested by the command.
+        requested: bool,
+        /// The flag reported by the device, if it reported a recognized one.
+        observed: Option<bool>,
+    },
+    /// A fresh peer-list read did not show the expected remaining peers.
+    #[error(
+        "peer list did not confirm the removal (position {slot}, expected {expected} peers, observed {observed})"
+    )]
+    PeerListMismatch {
+        /// The forgotten zero-based position.
+        slot: usize,
+        /// Number of peers expected after the removal.
+        expected: usize,
+        /// Number of peers reported by the fresh list.
+        observed: usize,
     },
     /// The read-back did not match the requested sound leak compensation flag.
     #[error(

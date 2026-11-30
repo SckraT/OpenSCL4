@@ -262,6 +262,11 @@ mod tests {
                     body[38..44].copy_from_slice(CASE);
                     encode_frame(Direction::Inbound, [0x01, 0x01], &body).expect("state response")
                 }
+                // The measured state enables multipoint, so the conditional
+                // peer read follows; this link remembers no peers.
+                [0x0b, 0x01] => {
+                    encode_frame(Direction::Inbound, [0x0b, 0x01], &[1, 1]).expect("peer page")
+                }
                 _ => panic!("unexpected diagnostic test request"),
             };
             self.0.send(answer).map_err(|_| TransportError::Closed)

@@ -90,6 +90,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         spatial_audio: None,
         sound_leak_compensation: None,
         case_language: None,
+        buttons: None,
+        dual_connections: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
         firmware_left: None,
         firmware_right: None,

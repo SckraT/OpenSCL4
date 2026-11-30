@@ -45,6 +45,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         spatial_audio: None,
         sound_leak_compensation: None,
         case_language: None,
+        buttons: None,
+        dual_connections: None,
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,

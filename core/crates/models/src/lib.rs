@@ -7,6 +7,7 @@ use std::fmt;
 mod a3028;
 mod a3062;
 mod a3949;
+pub mod dual_connections;
 pub mod registry;
 
 pub use a3028::{
@@ -15,6 +16,9 @@ pub use a3028::{
 };
 pub use a3062::{A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS};
 pub use a3949::A3949_GAMING_MODE;
+pub use dual_connections::{
+    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, decode_dual_connections_page,
+};
 
 /// Probe for the firmware versions and the device identifier.
 pub const IDENTITY_COMMAND: [u8; 2] = [0x01, 0x05];
@@ -36,6 +40,27 @@ pub const CASE_LANGUAGE_COMMAND: [u8; 2] = [0x07, 0x8A];
 
 /// Write the A3954 spatial-audio controls.
 pub const SPATIAL_AUDIO_COMMAND: [u8; 2] = [0x10, 0x81];
+
+/// Write one A3954 button action.
+pub const A3954_BUTTON_COMMAND: [u8; 2] = [0x04, 0x81];
+
+/// Reset every A3954 button action to the device defaults.
+pub const A3954_RESET_BUTTONS_COMMAND: [u8; 2] = [0x04, 0x82];
+
+/// Enable or disable simultaneous connections to two devices.
+pub const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0b, 0x84];
+
+/// Read the remembered dual-connections peers, one page per response.
+pub const DUAL_CONNECTIONS_PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
+
+/// Disconnect the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_DISCONNECT_COMMAND: [u8; 2] = [0x0b, 0x81];
+
+/// Connect the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_CONNECT_COMMAND: [u8; 2] = [0x0b, 0x82];
+
+/// Forget the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_FORGET_COMMAND: [u8; 2] = [0x0b, 0x83];
 
 /// Write the A3954-specific sound leak compensation flag.
 pub const SOUND_LEAK_COMPENSATION_COMMAND: [u8; 2] = [0x10, 0x9A];
@@ -68,6 +93,43 @@ const A3954_HEAR_ID_TYPE_CUSTOM: u8 = 1;
 const A3954_HEAR_ID_CUSTOM: std::ops::Range<usize> = 93..113;
 const A3954_HEAR_ID_GENRE: std::ops::Range<usize> = 113..115;
 const A3954_SOUND_MODE: usize = 125;
+/// Body offsets of the eight non-slide button action bytes in state order.
+pub const A3954_BUTTONS_MAIN: std::ops::Range<usize> = 116..124;
+/// Body offsets of the four slide button action bytes in state order.
+pub const A3954_BUTTONS_SLIDE: std::ops::Range<usize> = 161..165;
+/// Number of button actions reported by the A3954 state.
+pub const A3954_BUTTON_COUNT: usize = 12;
+/// Action half of a button byte that disables the button.
+pub const A3954_DISABLED_ACTION: u8 = 0x0F;
+/// The action ids the legacy A3954 driver offers for every non-slide button.
+///
+/// This is `COMMON_ACTIONS` from the legacy button module
+/// (`lib/src/devices/soundcore/common/modules/button_configuration.rs`), which
+/// the A3954 registration uses for the six non-slide press kinds. Disabling is
+/// not an action id: it is requested separately and encoded as
+/// [`A3954_DISABLED_ACTION`].
+pub const A3954_BUTTON_ACTIONS: &[u8] = &[0, 1, 2, 3, 4, 5, 6];
+/// The only action the legacy A3954 driver offers for a slide-up gesture.
+pub const A3954_SLIDE_UP_ACTIONS: &[u8] = &[0];
+/// The only action the legacy A3954 driver offers for a slide-down gesture.
+pub const A3954_SLIDE_DOWN_ACTIONS: &[u8] = &[1];
+/// Body offset of the dual-connections enable flag.
+pub const A3954_DUAL_CONNECTIONS: usize = 142;
+/// Every A3954 button in the measured state order.
+pub const A3954_BUTTONS: [A3954Button; A3954_BUTTON_COUNT] = [
+    A3954Button::LeftSinglePress,
+    A3954Button::RightSinglePress,
+    A3954Button::LeftDoublePress,
+    A3954Button::RightDoublePress,
+    A3954Button::LeftTriplePress,
+    A3954Button::RightTriplePress,
+    A3954Button::LeftLongPress,
+    A3954Button::RightLongPress,
+    A3954Button::LeftSlideUp,
+    A3954Button::RightSlideUp,
+    A3954Button::LeftSlideDown,
+    A3954Button::RightSlideDown,
+];
 /// Body offsets of the case-feature toggles.
 pub const A3954_CASE_FEATURES: std::ops::Range<usize> = 132..136;
 /// Body offsets of the auto power off value.
@@ -120,6 +182,11 @@ impl ModelDriver {
             spatial_audio_write: matches!(self, Self::A3954),
             sound_leak_compensation_write: matches!(self, Self::A3954),
             case_language_write: matches!(self, Self::A3954),
+            button_configuration_write: matches!(self, Self::A3954),
+            button_reset: matches!(self, Self::A3954),
+            dual_connections_write: matches!(self, Self::A3954),
+            dual_connections_peer_read: matches!(self, Self::A3954),
+            dual_connections_peer_forget: matches!(self, Self::A3954),
         }
     }
 
@@ -237,6 +304,8 @@ impl ModelDriver {
             spatial_audio: SpatialAudio::decode(&body[A3954_SPATIAL_AUDIO]),
             sound_leak_compensation: a3954_bool(body[A3954_SOUND_LEAK_COMPENSATION]),
             case_language: CaseLanguage::decode(body[A3954_CASE_LANGUAGE]),
+            buttons: a3954_buttons(body),
+            dual_connections: a3954_bool(body[A3954_DUAL_CONNECTIONS]),
             firmware_device: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
             firmware_right: FirmwareVersion::parse(&body[11..16])?,
@@ -274,6 +343,23 @@ impl ModelDriver {
             _ => Err(ModelError::InvalidSpatialAudioWrite),
         }
     }
+
+    /// Decodes one `0B 01` peer-list page for a model that reports the list.
+    pub fn decode_dual_connections_page(
+        self,
+        body: &[u8],
+    ) -> Result<DualConnectionsPage, ModelError> {
+        if self.capabilities().dual_connections_peer_read {
+            decode_dual_connections_page(body)
+        } else {
+            Err(ModelError::InvalidDualConnectionsPage)
+        }
+    }
+
+    /// Whether `action` is an assignable legacy action id for this button.
+    pub fn button_action_supported(self, button: A3954Button, action: u8) -> bool {
+        self.capabilities().button_configuration_write && button.supports_action(action)
+    }
 }
 
 /// Implemented operations exposed by a model driver.
@@ -297,6 +383,16 @@ pub struct Capabilities {
     pub sound_leak_compensation_write: bool,
     /// The session can confirm writes of the case language.
     pub case_language_write: bool,
+    /// The session can confirm writes of one button action.
+    pub button_configuration_write: bool,
+    /// The session can confirm a button reset from the device acknowledgement.
+    pub button_reset: bool,
+    /// The session can confirm writes of the dual-connections enable flag.
+    pub dual_connections_write: bool,
+    /// The session can read the masked dual-connections peer list.
+    pub dual_connections_peer_read: bool,
+    /// The session can forget a peer and confirm it from a fresh list read.
+    pub dual_connections_peer_forget: bool,
 }
 
 /// Case toggles carried by one A3954 case-feature write.
@@ -400,12 +496,17 @@ pub enum SpatialAudioMusicMode {
 }
 
 impl SpatialAudioMusicMode {
-    /// The measured value for a valid wire byte; the legacy parser falls back
-    /// to its default for an unrecognized byte.
-    const fn decode(byte: u8) -> Self {
+    /// The measured value for a valid wire byte.
+    ///
+    /// The captured A3954 state reports zero in this byte while spatial audio
+    /// is off; the legacy parser normalizes that byte to its default `Fixed`,
+    /// so zero is a known encoding of the fixed mode. Any other unrecognized
+    /// byte cannot confirm a write and is reported as unknown.
+    const fn decode(byte: u8) -> Option<Self> {
         match byte {
-            2 => Self::HeadTracking,
-            _ => Self::Fixed,
+            0 | 1 => Some(Self::Fixed),
+            2 => Some(Self::HeadTracking),
+            _ => None,
         }
     }
 
@@ -442,7 +543,8 @@ impl SpatialAudio {
         [self.enabled as u8, self.music_mode.wire(), self.mode.wire()]
     }
 
-    /// Reads the three controls; a non-boolean enable flag makes the field unknown.
+    /// Reads the three controls; a non-boolean enable flag or an unrecognized
+    /// music mode makes the field unknown.
     fn decode(body: &[u8]) -> Option<Self> {
         let [enabled @ 0..=1, music_mode, mode] = body else {
             return None;
@@ -450,7 +552,7 @@ impl SpatialAudio {
         Some(Self {
             enabled: *enabled == 1,
             mode: SpatialAudioMode::decode(*mode)?,
-            music_mode: SpatialAudioMusicMode::decode(*music_mode),
+            music_mode: SpatialAudioMusicMode::decode(*music_mode)?,
         })
     }
 }
@@ -478,6 +580,215 @@ pub struct SpatialAudioCommand {
     pub body: Vec<u8>,
     /// The controls a fresh state response must report.
     pub expected: SpatialAudio,
+}
+
+/// One A3954 button whose action can be reassigned.
+///
+/// The order is the measured state order: left and right single presses,
+/// double presses, triple presses and long presses, followed by the slide
+/// gestures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum A3954Button {
+    /// Left single press.
+    LeftSinglePress,
+    /// Right single press.
+    RightSinglePress,
+    /// Left double press.
+    LeftDoublePress,
+    /// Right double press.
+    RightDoublePress,
+    /// Left triple press.
+    LeftTriplePress,
+    /// Right triple press.
+    RightTriplePress,
+    /// Left long press.
+    LeftLongPress,
+    /// Right long press.
+    RightLongPress,
+    /// Left slide up.
+    LeftSlideUp,
+    /// Right slide up.
+    RightSlideUp,
+    /// Left slide down.
+    LeftSlideDown,
+    /// Right slide down.
+    RightSlideDown,
+}
+
+impl A3954Button {
+    /// The position of this button's byte in the state response.
+    pub const fn index(self) -> usize {
+        match self {
+            Self::LeftSinglePress => 0,
+            Self::RightSinglePress => 1,
+            Self::LeftDoublePress => 2,
+            Self::RightDoublePress => 3,
+            Self::LeftTriplePress => 4,
+            Self::RightTriplePress => 5,
+            Self::LeftLongPress => 6,
+            Self::RightLongPress => 7,
+            Self::LeftSlideUp => 8,
+            Self::RightSlideUp => 9,
+            Self::LeftSlideDown => 10,
+            Self::RightSlideDown => 11,
+        }
+    }
+
+    /// The wire side byte: left is zero and right is one.
+    pub const fn side(self) -> u8 {
+        match self {
+            Self::LeftSinglePress
+            | Self::LeftDoublePress
+            | Self::LeftTriplePress
+            | Self::LeftLongPress
+            | Self::LeftSlideUp
+            | Self::LeftSlideDown => 0,
+            Self::RightSinglePress
+            | Self::RightDoublePress
+            | Self::RightTriplePress
+            | Self::RightLongPress
+            | Self::RightSlideUp
+            | Self::RightSlideDown => 1,
+        }
+    }
+
+    /// The wire button id of this button's press kind.
+    ///
+    /// The ids are the `button_id` values of the legacy A3954 registration
+    /// (`lib/src/devices/soundcore/a3954.rs`); the slide gestures are distinct
+    /// ids, not extra press kinds of the same id.
+    pub const fn button_id(self) -> u8 {
+        match self {
+            Self::LeftSinglePress | Self::RightSinglePress => 2,
+            Self::LeftDoublePress | Self::RightDoublePress => 0,
+            Self::LeftTriplePress | Self::RightTriplePress => 5,
+            Self::LeftLongPress | Self::RightLongPress => 1,
+            Self::LeftSlideUp | Self::RightSlideUp => 6,
+            Self::LeftSlideDown | Self::RightSlideDown => 7,
+        }
+    }
+
+    /// The action ids the legacy A3954 driver offers for this button.
+    pub const fn actions(self) -> &'static [u8] {
+        match self {
+            Self::LeftSlideUp | Self::RightSlideUp => A3954_SLIDE_UP_ACTIONS,
+            Self::LeftSlideDown | Self::RightSlideDown => A3954_SLIDE_DOWN_ACTIONS,
+            _ => A3954_BUTTON_ACTIONS,
+        }
+    }
+
+    /// Whether `action` is an assignable legacy action id for this button.
+    ///
+    /// [`A3954_DISABLED_ACTION`] is not an action id: disabling is requested
+    /// with `None`.
+    pub const fn supports_action(self, action: u8) -> bool {
+        let actions = self.actions();
+        let mut index = 0;
+        while index < actions.len() {
+            if actions[index] == action {
+                return true;
+            }
+            index += 1;
+        }
+        false
+    }
+
+    /// The stable CLI identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::LeftSinglePress => "LeftSinglePress",
+            Self::RightSinglePress => "RightSinglePress",
+            Self::LeftDoublePress => "LeftDoublePress",
+            Self::RightDoublePress => "RightDoublePress",
+            Self::LeftTriplePress => "LeftTriplePress",
+            Self::RightTriplePress => "RightTriplePress",
+            Self::LeftLongPress => "LeftLongPress",
+            Self::RightLongPress => "RightLongPress",
+            Self::LeftSlideUp => "LeftSlideUp",
+            Self::RightSlideUp => "RightSlideUp",
+            Self::LeftSlideDown => "LeftSlideDown",
+            Self::RightSlideDown => "RightSlideDown",
+        }
+    }
+}
+
+/// The two TWS halves of one A3954 button action byte.
+///
+/// The legacy `ActionStatus::TwsLowBits` encoding packs the action used while
+/// both earbuds are connected into the low nibble and the action used while
+/// they are separated into the high nibble. A half equal to
+/// [`A3954_DISABLED_ACTION`] means the button is disabled in that state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonStatus {
+    /// The action used while both earbuds are connected.
+    pub connected_action: u8,
+    /// The action used while the earbuds are separated.
+    pub disconnected_action: u8,
+}
+
+/// The measured button actions of an A3954 state response.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonConfiguration {
+    statuses: [ButtonStatus; A3954_BUTTON_COUNT],
+}
+
+impl ButtonConfiguration {
+    const fn new(statuses: [ButtonStatus; A3954_BUTTON_COUNT]) -> Self {
+        Self { statuses }
+    }
+
+    /// The reported halves of one button's action byte.
+    pub const fn status(self, button: A3954Button) -> ButtonStatus {
+        self.statuses[button.index()]
+    }
+}
+
+/// The half of a button action byte a read-back must report for a write.
+///
+/// The write changes the half selected by the TWS status at the time the frame
+/// is built, so confirmation compares that half even when the read-back reports
+/// a different TWS status.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonActionExpectation {
+    button: A3954Button,
+    connected: bool,
+    action: u8,
+}
+
+impl ButtonActionExpectation {
+    /// The button whose action was written.
+    pub const fn button(self) -> A3954Button {
+        self.button
+    }
+
+    /// Whether the written half is the one used while both earbuds are connected.
+    pub const fn connected(self) -> bool {
+        self.connected
+    }
+
+    /// The action id or disabled sentinel the written half must report.
+    pub const fn action(self) -> u8 {
+        self.action
+    }
+}
+
+/// The wire body and the half that confirms one button action write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonActionWrite {
+    body: [u8; 3],
+    expected: ButtonActionExpectation,
+}
+
+impl ButtonActionWrite {
+    /// The `04 81` body: side, button id and packed action byte.
+    pub const fn body(self) -> [u8; 3] {
+        self.body
+    }
+
+    /// The half a fresh state response must report.
+    pub const fn expected(self) -> ButtonActionExpectation {
+        self.expected
+    }
 }
 
 /// Language of the A3954 charging case prompts.
@@ -568,6 +879,11 @@ pub struct DeviceState {
     pub sound_leak_compensation: Option<bool>,
     /// The reported case language, if the state carries it.
     pub case_language: Option<CaseLanguage>,
+    /// The reported button actions, if the state carries them.
+    pub buttons: Option<ButtonConfiguration>,
+    /// Whether simultaneous connections to two devices are enabled, when the
+    /// state reports a recognized flag.
+    pub dual_connections: Option<bool>,
     /// The firmware of a device with a single battery, if reported.
     pub firmware_device: Option<FirmwareVersion>,
     /// Left earbud firmware, if reported.
@@ -758,6 +1074,142 @@ impl DeviceState {
                 ..current
             },
         })
+    }
+
+    /// Builds the `10 81` enable write with an explicit music (tracking) mode.
+    ///
+    /// The legacy A3954 handler keeps the playback mode and sets the enable
+    /// flag when only the tracking control changes, so the request is one
+    /// measured spatial-audio write.
+    pub fn spatial_audio_enable_with_tracking(
+        self,
+        tracking: SpatialAudioMusicMode,
+    ) -> Result<SpatialAudioCommand, ModelError> {
+        if !self.model.capabilities().spatial_audio_write {
+            return Err(ModelError::InvalidSpatialAudioWrite);
+        }
+        let current = self
+            .spatial_audio
+            .ok_or(ModelError::InvalidSpatialAudioWrite)?;
+        let controls = SpatialAudio {
+            enabled: true,
+            mode: current.mode,
+            music_mode: tracking,
+        };
+        Ok(SpatialAudioCommand {
+            command: SPATIAL_AUDIO_COMMAND,
+            body: controls.bytes().to_vec(),
+            expected: controls,
+        })
+    }
+
+    /// Builds the write that changes the spatial-audio tracking control.
+    ///
+    /// While spatial audio is on, the tracking byte is part of the measured
+    /// `10 81` controls. While it is off, the legacy handler first enables
+    /// spatial audio with the requested tracking and then disables it by
+    /// resending the equalizer configuration, so this method only accepts a
+    /// state that already reports the requested tracking and produces that
+    /// disable step. A caller changing the tracking of a disabled device must
+    /// send [`Self::spatial_audio_enable_with_tracking`] first.
+    pub fn spatial_audio_tracking_write(
+        self,
+        tracking: SpatialAudioMusicMode,
+        raw_state: &[u8],
+    ) -> Result<SpatialAudioCommand, ModelError> {
+        let current = self
+            .spatial_audio
+            .ok_or(ModelError::InvalidSpatialAudioWrite)?;
+        if current.enabled {
+            return self.spatial_audio_enable_with_tracking(tracking);
+        }
+        if current.music_mode != tracking {
+            // The disable path carries no tracking byte, so it cannot express
+            // this change; the caller must enable with the requested tracking
+            // first.
+            return Err(ModelError::InvalidSpatialAudioWrite);
+        }
+        self.spatial_audio_write(
+            SpatialAudioWrite {
+                enabled: false,
+                mode: current.mode,
+            },
+            raw_state,
+        )
+    }
+
+    /// Builds a button action write for the half selected by the fresh TWS status.
+    ///
+    /// The write replaces the half of the packed action byte that the device
+    /// uses in its current TWS state and keeps the neighbouring half, matching
+    /// the legacy `ActionStatus::with_current_action_id` modifier. `None`
+    /// disables the button by writing [`A3954_DISABLED_ACTION`] to that half.
+    pub fn button_write(
+        self,
+        button: A3954Button,
+        action: Option<u8>,
+    ) -> Result<ButtonActionWrite, ModelError> {
+        if !self.model.capabilities().button_configuration_write {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        let Some(buttons) = self.buttons else {
+            return Err(ModelError::InvalidButtonWrite);
+        };
+        // The half to change is the one the device uses in its current TWS
+        // state; an unknown TWS state cannot select it.
+        let Some(connected) = self.tws_connected else {
+            return Err(ModelError::InvalidButtonWrite);
+        };
+        if action.is_some_and(|action| !button.supports_action(action)) {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        let status = buttons.status(button);
+        let action = action.unwrap_or(A3954_DISABLED_ACTION);
+        let packed = if connected {
+            (status.disconnected_action << 4) | action
+        } else {
+            (action << 4) | status.connected_action
+        };
+        Ok(ButtonActionWrite {
+            body: [button.side(), button.button_id(), packed],
+            expected: ButtonActionExpectation {
+                button,
+                connected,
+                action,
+            },
+        })
+    }
+
+    /// The half of `expected`'s button byte reported by this state.
+    ///
+    /// The expectation names the half the write changed, so a read-back whose
+    /// TWS status differs still compares the same half.
+    pub fn button_action(self, expected: ButtonActionExpectation) -> Option<u8> {
+        let status = self.buttons?.status(expected.button);
+        Some(if expected.connected {
+            status.connected_action
+        } else {
+            status.disconnected_action
+        })
+    }
+
+    /// Checks that the model can reset its buttons from a fresh state.
+    ///
+    /// The reset has no readable post-action value; the session confirms it from
+    /// the device acknowledgement.
+    pub fn button_reset(self) -> Result<(), ModelError> {
+        if !self.model.capabilities().button_reset || self.buttons.is_none() {
+            return Err(ModelError::InvalidButtonReset);
+        }
+        Ok(())
+    }
+
+    /// Builds the `0B 84` dual-connections enable write.
+    pub fn dual_connections_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().dual_connections_write || self.dual_connections.is_none() {
+            return Err(ModelError::InvalidDualConnectionsWrite);
+        }
+        Ok([u8::from(enabled)])
     }
 
     /// Builds a sound leak compensation write for a device that reports the flag.
@@ -1089,6 +1541,26 @@ pub enum ModelError {
     /// The device does not report a writable case language.
     #[error("unsupported device case language write")]
     InvalidCaseLanguageWrite,
+    /// The selected action or the reported button state does not match the
+    /// measured button write format.
+    #[error("unsupported device button write")]
+    InvalidButtonWrite,
+    /// The device does not report a resettable button configuration.
+    #[error("unsupported device button reset")]
+    InvalidButtonReset,
+    /// The device does not report a writable dual-connections flag.
+    #[error("unsupported device dual connections write")]
+    InvalidDualConnectionsWrite,
+    /// A peer-list page does not follow the measured container layout.
+    #[error("invalid device dual connections peer page")]
+    InvalidDualConnectionsPage,
+    /// The device cannot address the requested peer position.
+    #[error("invalid device dual connections peer")]
+    InvalidDualConnectionsPeer,
+    /// The legacy driver sends the peer action without a response, so the
+    /// session has no measured acknowledgement contract to confirm it.
+    #[error("unconfirmed device dual connections peer action")]
+    UnconfirmedDualConnectionsPeer,
     /// A firmware string does not follow the reported version format.
     #[error("invalid device firmware version")]
     InvalidFirmware,
@@ -1141,6 +1613,40 @@ fn a3954_bool(byte: u8) -> Option<bool> {
         1 => Some(true),
         _ => None,
     }
+}
+
+/// Reads the twelve A3954 button action bytes.
+///
+/// Each byte packs the action used while both earbuds are connected into the
+/// low nibble and the action used while they are separated into the high
+/// nibble. A half that is neither an assignable action of that button nor the
+/// disabled sentinel cannot confirm a write, so the whole configuration is
+/// reported as unknown instead of guessing an action.
+fn a3954_buttons(body: &[u8]) -> Option<ButtonConfiguration> {
+    let main = body.get(A3954_BUTTONS_MAIN)?;
+    let slide = body.get(A3954_BUTTONS_SLIDE)?;
+    let mut statuses = [ButtonStatus {
+        connected_action: A3954_DISABLED_ACTION,
+        disconnected_action: A3954_DISABLED_ACTION,
+    }; A3954_BUTTON_COUNT];
+    for (index, button) in A3954_BUTTONS.into_iter().enumerate() {
+        let byte = if index < main.len() {
+            main[index]
+        } else {
+            slide[index - main.len()]
+        };
+        let connected_action = byte & 0x0F;
+        let disconnected_action = byte >> 4;
+        let known = |action: u8| action == A3954_DISABLED_ACTION || button.supports_action(action);
+        if !known(connected_action) || !known(disconnected_action) {
+            return None;
+        }
+        statuses[index] = ButtonStatus {
+            connected_action,
+            disconnected_action,
+        };
+    }
+    Some(ButtonConfiguration::new(statuses))
 }
 
 /// Builds the measured A3954 equalizer write from the current state.
@@ -1786,6 +2292,17 @@ mod tests {
         assert_eq!(decode(A3954_CASE_FEATURES.start, 2).case_features, None);
         assert_eq!(decode(A3954_SPATIAL_AUDIO.start, 2).spatial_audio, None);
         assert_eq!(decode(A3954_SPATIAL_AUDIO.start + 2, 4).spatial_audio, None);
+        // Zero is the captured encoding of the fixed mode while spatial audio
+        // is off; any other unrecognized music byte is unknown.
+        assert_eq!(
+            decode(A3954_SPATIAL_AUDIO.start + 1, 0).spatial_audio,
+            Some(SpatialAudio {
+                enabled: false,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::Fixed,
+            })
+        );
+        assert_eq!(decode(A3954_SPATIAL_AUDIO.start + 1, 3).spatial_audio, None);
         assert_eq!(
             decode(A3954_SOUND_LEAK_COMPENSATION, 2).sound_leak_compensation,
             None
@@ -1795,5 +2312,467 @@ mod tests {
             decode(A3954_AUTO_POWER_OFF.start + 1, 4).auto_power_off,
             None
         );
+        assert_eq!(decode(A3954_DUAL_CONNECTIONS, 2).dual_connections, None);
+    }
+
+    /// The legacy reference state reports the measured action bytes
+    /// `66 66 32 33 FF FF 44 44` and `00 00 11 11` with the TwsLowBits layout:
+    /// the low nibble is the action while both earbuds are connected and the
+    /// high nibble the action while they are separated.
+    #[test]
+    fn a3954_button_actions_are_read_from_the_measured_state() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        let buttons = state.buttons.expect("measured button configuration");
+        let expected = [
+            (
+                A3954Button::LeftSinglePress,
+                ButtonStatus {
+                    connected_action: 6,
+                    disconnected_action: 6,
+                },
+            ),
+            (
+                A3954Button::RightSinglePress,
+                ButtonStatus {
+                    connected_action: 6,
+                    disconnected_action: 6,
+                },
+            ),
+            (
+                A3954Button::LeftDoublePress,
+                ButtonStatus {
+                    connected_action: 2,
+                    disconnected_action: 3,
+                },
+            ),
+            (
+                A3954Button::RightDoublePress,
+                ButtonStatus {
+                    connected_action: 3,
+                    disconnected_action: 3,
+                },
+            ),
+            (
+                A3954Button::LeftTriplePress,
+                ButtonStatus {
+                    connected_action: 0x0F,
+                    disconnected_action: 0x0F,
+                },
+            ),
+            (
+                A3954Button::RightTriplePress,
+                ButtonStatus {
+                    connected_action: 0x0F,
+                    disconnected_action: 0x0F,
+                },
+            ),
+            (
+                A3954Button::LeftLongPress,
+                ButtonStatus {
+                    connected_action: 4,
+                    disconnected_action: 4,
+                },
+            ),
+            (
+                A3954Button::RightLongPress,
+                ButtonStatus {
+                    connected_action: 4,
+                    disconnected_action: 4,
+                },
+            ),
+            (
+                A3954Button::LeftSlideUp,
+                ButtonStatus {
+                    connected_action: 0,
+                    disconnected_action: 0,
+                },
+            ),
+            (
+                A3954Button::RightSlideUp,
+                ButtonStatus {
+                    connected_action: 0,
+                    disconnected_action: 0,
+                },
+            ),
+            (
+                A3954Button::LeftSlideDown,
+                ButtonStatus {
+                    connected_action: 1,
+                    disconnected_action: 1,
+                },
+            ),
+            (
+                A3954Button::RightSlideDown,
+                ButtonStatus {
+                    connected_action: 1,
+                    disconnected_action: 1,
+                },
+            ),
+        ];
+        for (button, status) in expected {
+            assert_eq!(buttons.status(button), status, "{}", button.code());
+        }
+        assert!(state.model.capabilities().button_configuration_write);
+        assert!(state.model.capabilities().button_reset);
+    }
+
+    /// The legacy `SetButtonConfiguration` body is `[side, button_id,
+    /// packed_action]` with the ids from the A3954 registration.
+    #[test]
+    fn a3954_button_write_uses_the_legacy_side_and_button_ids() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        let cases = [
+            (A3954Button::LeftSinglePress, [0, 2, 0x66]),
+            (A3954Button::RightSinglePress, [1, 2, 0x66]),
+            (A3954Button::LeftDoublePress, [0, 0, 0x32]),
+            (A3954Button::RightDoublePress, [1, 0, 0x33]),
+            (A3954Button::LeftTriplePress, [0, 5, 0xff]),
+            (A3954Button::RightTriplePress, [1, 5, 0xff]),
+            (A3954Button::LeftLongPress, [0, 1, 0x44]),
+            (A3954Button::RightLongPress, [1, 1, 0x44]),
+            (A3954Button::LeftSlideUp, [0, 6, 0x00]),
+            (A3954Button::RightSlideUp, [1, 6, 0x00]),
+            (A3954Button::LeftSlideDown, [0, 7, 0x11]),
+            (A3954Button::RightSlideDown, [1, 7, 0x11]),
+        ];
+        for (button, expected) in cases {
+            // The write selects the half the connected TWS status uses and
+            // keeps the neighbouring half.
+            let action = *button.actions().first().expect("legacy action table");
+            let current = state
+                .button_write(button, Some(action))
+                .expect("measured layout");
+            assert_eq!(current.body()[0..2], expected[0..2], "{}", button.code());
+            assert_eq!(
+                current.body()[2],
+                (expected[2] & 0xF0) | action,
+                "{}",
+                button.code()
+            );
+            assert_eq!(current.expected().button(), button);
+            assert!(current.expected().connected());
+            // Disabling sets the selected half to the disabled sentinel.
+            let disabled = state.button_write(button, None).expect("measured layout");
+            assert_eq!(disabled.body()[0..2], expected[0..2]);
+            assert_eq!(disabled.body()[2], (expected[2] & 0xF0) | 0x0F);
+            assert_eq!(disabled.expected().action(), A3954_DISABLED_ACTION);
+        }
+        assert_eq!(
+            state.button_write(A3954Button::LeftSinglePress, Some(A3954_DISABLED_ACTION)),
+            Err(ModelError::InvalidButtonWrite)
+        );
+    }
+
+    /// The write replaces the half selected by the fresh TWS status and keeps
+    /// the neighbouring half, matching `ActionStatus::with_current_action_id`.
+    #[test]
+    fn a3954_button_write_keeps_the_neighbouring_tws_half() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let connected = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        // The measured left double press entry is `32`: connected 2, separated 3.
+        let button = A3954Button::LeftDoublePress;
+        assert_eq!(
+            connected
+                .button_write(button, Some(0))
+                .expect("measured layout")
+                .body(),
+            [0, 0, 0x30]
+        );
+        assert_eq!(
+            connected
+                .button_write(button, None)
+                .expect("measured layout")
+                .body(),
+            [0, 0, 0x3f]
+        );
+
+        let mut split_body = body.to_vec();
+        split_body[1] = 0;
+        let split = ModelDriver::A3954
+            .decode_state(&split_body)
+            .expect("one-earbud state");
+        assert_eq!(
+            split
+                .button_write(button, Some(1))
+                .expect("measured layout")
+                .body(),
+            [0, 0, 0x12]
+        );
+        assert_eq!(
+            split
+                .button_write(button, None)
+                .expect("measured layout")
+                .body(),
+            [0, 0, 0xf2]
+        );
+    }
+
+    /// The expectation records the half the write changed, so a read-back whose
+    /// TWS status differs still compares that half.
+    #[test]
+    fn a3954_button_write_expectation_follows_the_write_time_tws_status() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let connected = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        let expected = connected
+            .button_write(A3954Button::LeftSinglePress, Some(2))
+            .expect("measured layout")
+            .expected();
+        assert!(expected.connected());
+        assert_eq!(expected.action(), 2);
+        assert_eq!(connected.button_action(expected), Some(6));
+
+        // The device ignored the write and the earbuds separated: only the
+        // separated half carries the requested action (`2F`).
+        let mut ignored_body = body.to_vec();
+        ignored_body[1] = 0;
+        ignored_body[A3954_BUTTONS_MAIN.start] = 0x2f;
+        let ignored = ModelDriver::A3954
+            .decode_state(&ignored_body)
+            .expect("measured layout");
+        assert_eq!(ignored.button_action(expected), Some(A3954_DISABLED_ACTION));
+        assert_ne!(ignored.button_action(expected), Some(expected.action()));
+
+        // The changed half reports the action although the TWS status changed.
+        let mut applied_body = body.to_vec();
+        applied_body[1] = 0;
+        applied_body[A3954_BUTTONS_MAIN.start] = 0x62;
+        let applied = ModelDriver::A3954
+            .decode_state(&applied_body)
+            .expect("measured layout");
+        assert_eq!(applied.button_action(expected), Some(2));
+    }
+
+    #[test]
+    fn a3954_button_actions_are_limited_to_the_legacy_assignments() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        for button in A3954_BUTTONS {
+            for action in button.actions() {
+                assert!(
+                    state.button_write(button, Some(*action)).is_ok(),
+                    "{} action {action}",
+                    button.code()
+                );
+            }
+            for action in [7, 8, 9, 0x0e, A3954_DISABLED_ACTION, 0x10, 0xff] {
+                if button.supports_action(action) {
+                    continue;
+                }
+                assert_eq!(
+                    state.button_write(button, Some(action)),
+                    Err(ModelError::InvalidButtonWrite),
+                    "{} action {action:#04x}",
+                    button.code()
+                );
+            }
+        }
+        assert!(A3954Button::LeftSlideUp.supports_action(0));
+        assert!(!A3954Button::LeftSlideUp.supports_action(1));
+        assert!(A3954Button::RightSlideDown.supports_action(1));
+        assert!(!A3954Button::RightSlideDown.supports_action(0));
+    }
+
+    #[test]
+    fn a3954_unknown_button_action_is_not_reported_as_confirmed() {
+        let captured = fixture_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        for (offset, value) in [
+            (A3954_BUTTONS_MAIN.start, 0x09),
+            (A3954_BUTTONS_MAIN.start + 3, 0x90),
+            (A3954_BUTTONS_SLIDE.start, 0x22),
+        ] {
+            let mut body = captured.to_vec();
+            body[offset] = value;
+            let state = ModelDriver::A3954
+                .decode_state(&body)
+                .expect("measured layout with one changed field");
+            assert_eq!(state.buttons, None, "offset {offset}");
+            assert_eq!(
+                state.button_write(A3954Button::LeftSinglePress, Some(2)),
+                Err(ModelError::InvalidButtonWrite)
+            );
+            assert_eq!(state.button_reset(), Err(ModelError::InvalidButtonReset));
+        }
+    }
+
+    #[test]
+    fn a3954_button_reset_and_dual_connections_require_the_model() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        assert_eq!(state.button_reset(), Ok(()));
+        assert_eq!(state.dual_connections, Some(false));
+        assert_eq!(
+            state.dual_connections_write(true).expect("measured layout"),
+            [1]
+        );
+        assert_eq!(
+            state
+                .dual_connections_write(false)
+                .expect("measured layout"),
+            [0]
+        );
+        assert!(state.model.capabilities().dual_connections_write);
+        assert!(state.model.capabilities().dual_connections_peer_read);
+        assert!(state.model.capabilities().dual_connections_peer_forget);
+
+        let mut unknown_flag = body.to_vec();
+        unknown_flag[A3954_DUAL_CONNECTIONS] = 2;
+        let unknown = ModelDriver::A3954
+            .decode_state(&unknown_flag)
+            .expect("measured layout");
+        assert_eq!(unknown.dual_connections, None);
+        assert_eq!(
+            unknown.dual_connections_write(true),
+            Err(ModelError::InvalidDualConnectionsWrite)
+        );
+
+        let a3949 = include_bytes!("../../../data/a3949-pilot-state.bin");
+        let a3949_body = fixture_body(a3949);
+        let a3949_state = ModelDriver::A3949
+            .decode_state(a3949_body)
+            .expect("measured A3949 state");
+        assert_eq!(
+            a3949_state.button_reset(),
+            Err(ModelError::InvalidButtonReset)
+        );
+        assert_eq!(
+            a3949_state.dual_connections_write(true),
+            Err(ModelError::InvalidDualConnectionsWrite)
+        );
+        assert_eq!(
+            ModelDriver::A3949.decode_dual_connections_page(&[1, 1]),
+            Err(ModelError::InvalidDualConnectionsPage)
+        );
+    }
+
+    /// Enabling spatial audio writes the measured `10 81` controls: enable,
+    /// tracking and playback mode. A tracking change while spatial audio is on
+    /// is exactly that one write.
+    #[test]
+    fn a3954_tracking_write_uses_the_measured_spatial_audio_command() {
+        let mut body =
+            fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin")).to_vec();
+        body[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x01, 0x01, 0x02]);
+        let state = ModelDriver::A3954
+            .decode_state(&body)
+            .expect("spatial-audio-enabled state");
+        let write = state
+            .spatial_audio_tracking_write(SpatialAudioMusicMode::HeadTracking, &body)
+            .expect("tracking change");
+        assert_eq!(write.command, SPATIAL_AUDIO_COMMAND);
+        assert_eq!(write.body, vec![0x01, 0x02, 0x02]);
+        assert_eq!(
+            write.expected,
+            SpatialAudio {
+                enabled: true,
+                mode: SpatialAudioMode::Movie,
+                music_mode: SpatialAudioMusicMode::HeadTracking,
+            }
+        );
+        // The explicit enable step carries the same measured frame.
+        assert_eq!(
+            state
+                .spatial_audio_enable_with_tracking(SpatialAudioMusicMode::HeadTracking)
+                .expect("enable step"),
+            write
+        );
+    }
+
+    /// While spatial audio is off the legacy handler first enables it with the
+    /// requested tracking and then disables it by resending the equalizer. The
+    /// disable resend carries no tracking byte, so the model refuses to express
+    /// a tracking change from that state on its own.
+    #[test]
+    fn a3954_tracking_change_while_disabled_needs_the_enable_step() {
+        let body = fixture_body(include_bytes!("../../../data/a3954-legacy-state.bin"));
+        let state = ModelDriver::A3954
+            .decode_state(body)
+            .expect("legacy reference state");
+        assert_eq!(
+            state.spatial_audio_tracking_write(SpatialAudioMusicMode::HeadTracking, body),
+            Err(ModelError::InvalidSpatialAudioWrite)
+        );
+        let enable = state
+            .spatial_audio_enable_with_tracking(SpatialAudioMusicMode::HeadTracking)
+            .expect("enable step");
+        assert_eq!(enable.command, SPATIAL_AUDIO_COMMAND);
+        assert_eq!(enable.body, vec![0x01, 0x02, 0x00]);
+        assert_eq!(
+            enable.expected,
+            SpatialAudio {
+                enabled: true,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::HeadTracking,
+            }
+        );
+
+        // Once the enable step is confirmed, the tracking write is that single
+        // measured command; the session then disables spatial audio again by
+        // resending the equalizer configuration.
+        let mut enabled = body.to_vec();
+        enabled[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x01, 0x02, 0x00]);
+        let enabled_state = ModelDriver::A3954
+            .decode_state(&enabled)
+            .expect("head-tracking state");
+        assert_eq!(
+            enabled_state
+                .spatial_audio_tracking_write(SpatialAudioMusicMode::HeadTracking, &enabled)
+                .expect("tracking already applied"),
+            enable
+        );
+        // The disable step of the composite transition is the ordinary spatial
+        // audio disable, which keeps the tracking reported by the fresh state.
+        let disable = enabled_state
+            .spatial_audio_write(
+                SpatialAudioWrite {
+                    enabled: false,
+                    mode: SpatialAudioMode::Music,
+                },
+                &enabled,
+            )
+            .expect("disable step");
+        assert_eq!(disable.command, EQUALIZER_COMMAND);
+        assert_eq!(
+            disable.expected,
+            SpatialAudio {
+                enabled: false,
+                mode: SpatialAudioMode::Music,
+                music_mode: SpatialAudioMusicMode::HeadTracking,
+            }
+        );
+    }
+
+    #[test]
+    fn a3954_unknown_tracking_byte_is_not_reported_as_confirmed() {
+        let captured = fixture_body(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        for value in [3, 4] {
+            let mut body = captured.to_vec();
+            body[A3954_SPATIAL_AUDIO.start + 1] = value;
+            let state = ModelDriver::A3954
+                .decode_state(&body)
+                .expect("measured layout with one changed field");
+            assert_eq!(state.spatial_audio, None);
+            assert_eq!(
+                state.spatial_audio_tracking_write(SpatialAudioMusicMode::Fixed, &body),
+                Err(ModelError::InvalidSpatialAudioWrite)
+            );
+            assert_eq!(
+                state.spatial_audio_enable_with_tracking(SpatialAudioMusicMode::Fixed),
+                Err(ModelError::InvalidSpatialAudioWrite)
+            );
+        }
     }
 }

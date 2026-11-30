@@ -1,7 +1,8 @@
 use openscl4_session::{
-    AutoPowerOff, AutoPowerOffSetting, CaseFeatures, CaseLanguage, CommandOutcome, ConnectionState,
-    DeviceState, ModelDriver, SessionCommand, SessionError, SessionHandle, SessionRunner,
-    SoundMode, SoundModeSetting, SpatialAudioWrite, UnidentifiedReason, UnidentifiedState,
+    A3954_BUTTONS, A3954_DISABLED_ACTION, A3954Button, AutoPowerOff, AutoPowerOffSetting,
+    CaseFeatures, CaseLanguage, CommandOutcome, ConnectionState, DeviceState, ModelDriver,
+    SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode, SoundModeSetting,
+    SpatialAudioMusicMode, SpatialAudioWrite, UnidentifiedReason, UnidentifiedState,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
@@ -122,6 +123,13 @@ async fn read_pilot(
         output["settingsCycle"] = json!(entries);
     }
 
+    // The masked peer list is published separately from the device snapshot and
+    // belongs to the final confirmed connection.
+    if let Some(peers) = handle.dual_connections_peers() {
+        output["dualConnectionsPeers"] =
+            json!(peers.iter().map(|peer| peer.connected).collect::<Vec<_>>());
+    }
+
     Ok(output)
 }
 
@@ -194,6 +202,46 @@ fn settings_cycle_commands(
         }),
     ));
 
+    // The tracking control is part of the measured spatial-audio controls; a
+    // change while it is off is the legacy two-write transition.
+    let next_tracking = match spatial_audio.music_mode {
+        SpatialAudioMusicMode::Fixed => SpatialAudioMusicMode::HeadTracking,
+        SpatialAudioMusicMode::HeadTracking => SpatialAudioMusicMode::Fixed,
+    };
+    commands.push((
+        "spatialAudioTracking",
+        SessionCommand::SetSpatialAudioTracking(next_tracking),
+        SessionCommand::SetSpatialAudioTracking(spatial_audio.music_mode),
+    ));
+
+    let buttons = initial
+        .buttons
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its button configuration"))?;
+    let button = A3954Button::LeftDoublePress;
+    let status = buttons.status(button);
+    let original_action = status.connected_action;
+    let toggled_action = if original_action == 0 { 1 } else { 0 };
+    commands.push((
+        "buttonAction",
+        SessionCommand::SetButtonAction {
+            button,
+            action: Some(toggled_action),
+        },
+        SessionCommand::SetButtonAction {
+            button,
+            action: (original_action != A3954_DISABLED_ACTION).then_some(original_action),
+        },
+    ));
+
+    let dual_connections = initial
+        .dual_connections
+        .ok_or_else(|| anyhow::anyhow!("the device did not report dual connections"))?;
+    commands.push((
+        "dualConnections",
+        SessionCommand::SetDualConnections(!dual_connections),
+        SessionCommand::SetDualConnections(dual_connections),
+    ));
+
     let sound_leak_compensation = initial
         .sound_leak_compensation
         .ok_or_else(|| anyhow::anyhow!("the device did not report sound leak compensation"))?;
@@ -243,8 +291,9 @@ fn next_case_language(language: CaseLanguage) -> CaseLanguage {
 }
 
 async fn apply(handle: &SessionHandle, command: SessionCommand) -> anyhow::Result<DeviceState> {
-    let CommandOutcome::Applied(state) = handle.dispatch(command)?.wait().await?;
-    Ok(state)
+    match handle.dispatch(command)?.wait().await? {
+        CommandOutcome::Applied(state) | CommandOutcome::Accepted(state) => Ok(state),
+    }
 }
 
 fn applied_json(state: DeviceState) -> Value {
@@ -346,5 +395,19 @@ fn a3954_settings_json(snapshot: &mut Value, device: DeviceState) {
     }
     if let Some(language) = device.case_language {
         snapshot["caseLanguage"] = json!(language.code());
+    }
+    if let Some(enabled) = device.dual_connections {
+        snapshot["dualConnections"] = json!(enabled);
+    }
+    if let Some(buttons) = device.buttons {
+        let mut actions = serde_json::Map::new();
+        for button in A3954_BUTTONS {
+            let status = buttons.status(button);
+            actions.insert(
+                button.code().to_string(),
+                json!([status.connected_action, status.disconnected_action]),
+            );
+        }
+        snapshot["buttons"] = json!(actions);
     }
 }

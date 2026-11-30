@@ -3806,6 +3806,92 @@
                     "inbound": "core/crates/session/tests/a3954_parity.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3954_parity.rs::confirms_auto_power_off_writes_from_reference_replies"
+                },
+{
+                    "operation": "writeSpatialAudioTracking",
+                    "core": "legacyFixture",
+                    "firmware": "03.29",
+                    "outbound": "core/data/README.md#a3954-legacy-reference-state",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_a_spatial_audio_tracking_change_with_the_measured_command",
+                    "missing": "The tracking byte is measured in the legacy spatial-audio handler and the existing `10 81` controls; the change is confirmed from a fresh state read-back. No hardware run exercises this byte on its own."
+                },
+{
+                    "operation": "writeSpatialAudioTrackingDisable",
+                    "core": "legacyFixture",
+                    "firmware": "03.29",
+                    "outbound": "core/data/README.md#a3954-legacy-reference-state",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::changes_the_tracking_of_disabled_spatial_audio_in_two_confirmed_writes",
+                    "missing": "The disable frame carries no tracking byte, so the legacy handler first enables spatial audio with the requested tracking and then disables it by resending the equalizer configuration. Both writes are confirmed separately from fresh read-backs."
+                },
+{
+                    "operation": "writeButtonAction",
+                    "core": "legacyFixture",
+                    "firmware": "03.29",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_a_button_action_from_a_fresh_state_reply",
+                    "missing": "No A3954 outbound button frame is saved: the body is the legacy builder format `[side, button_id, packed action]`. The write changes only the TWS half selected by the fresh state and keeps the neighbouring half; the read-back compares that half. Unrecognized state action ids make the configuration unavailable."
+                },
+{
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "firmware": "03.29",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_reset_buttons_only_from_a_device_acknowledgement",
+                    "missing": "The reset has no measured post-reset value. A received `04 82` acknowledgement is the only confirmation; a state read after the acknowledgement deadline completes the command as a typed `Unconfirmed` and only refreshes the snapshot."
+                },
+{
+                    "operation": "writeDualConnections",
+                    "core": "legacyFixture",
+                    "firmware": "03.29",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::set_dual_connections_enabled",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::rereads_the_peer_list_after_a_confirmed_enable",
+                    "missing": "The flag is confirmed by a fresh state read-back. A confirmed disable drops the published peer list; a confirmed enable re-reads the conditional list before reporting the new value."
+                },
+{
+                    "operation": "readDualConnectionsPeers",
+                    "core": "protocolFixture",
+                    "firmware": "03.29",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+                    "inbound": "core/data/a3954-peers-reference.json",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3954_parity.rs::reads_the_multipoint_peer_list_when_the_state_enables_it",
+                    "missing": "No separate A3954 peer-list capture exists. The pages use the measured A3954 record layout with synthetic identifiers; the page count and split are derived from the container format, so the fixture confirms the conditional read, page reassembly and masking, not a physical Liberty 4 Pro response."
+                },
+{
+                    "operation": "forgetDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "03.29",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "inbound": "core/data/a3954-peers-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::forgets_a_peer_and_confirms_it_from_a_fresh_list",
+                    "missing": "The legacy driver waits for a `0B 83` response, but no captured response body exists; the fixture reply is an empty-body acknowledgement and is not treated as confirmation. The session re-reads `0B 01` and confirms the expected removal from the fixed after-forget page."
+                },
+{
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "legacyFixture",
+                    "firmware": "03.29",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "result": "parityPending",
+                    "missing": "The legacy driver sends `0B 82` without waiting for a response and no measured acknowledgement contract exists, so the session rejects the action before transmission and records it as a blocker."
+                },
+{
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "legacyFixture",
+                    "firmware": "03.29",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "result": "parityPending",
+                    "missing": "The legacy driver sends `0B 81` without waiting for a response and no measured acknowledgement contract exists, so the session rejects the action before transmission and records it as a blocker."
                 }
             ],
             "stateParserSource": "lib/src/devices/soundcore/a3954/packets/inbound/state_update.rs::A3954StateUpdatePacket"

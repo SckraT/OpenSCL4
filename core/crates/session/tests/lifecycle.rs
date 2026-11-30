@@ -15,6 +15,9 @@ mod tests {
 
     const IDENTITY: &[u8] = b"\x09\xff\0\0\x01\x01\x05\x24\x0004.2904.29A3954DEMO0000000\xb8";
     const STATE: &[u8] = include_bytes!("../../../data/a3954-pilot-state.bin");
+    /// One empty dual-connections page; the measured state enables multipoint,
+    /// so the session reads the conditional peer list after confirming it.
+    const PEER_PAGE: &[u8] = b"\x09\xff\0\0\x01\x0b\x01\x0c\0\x01\x01\x23";
     type Reading = Result<(Duration, &'static [u8]), TransportError>;
 
     #[tokio::test(start_paused = true)]
@@ -137,6 +140,9 @@ mod tests {
             let reply = match &request[5..7] {
                 [0x01, 0x05] => self.identity.take(),
                 [0x01, 0x01] => self.respond_state.then_some(Ok((Duration::ZERO, STATE))),
+                [0x0b, 0x01] => self
+                    .respond_state
+                    .then_some(Ok((Duration::ZERO, PEER_PAGE))),
                 _ => panic!("unexpected lifecycle request"),
             };
             if let Some(reply) = reply {

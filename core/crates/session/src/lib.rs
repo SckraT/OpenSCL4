@@ -19,9 +19,11 @@ pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
 };
 pub use openscl4_models::{
-    AutoPowerOff, AutoPowerOffSetting, CaseFeatures, CaseLanguage, DeviceState, EqualizerSetting,
-    ModelDriver, SoundMode, SoundModeSetting, SpatialAudio, SpatialAudioMode,
-    SpatialAudioMusicMode, SpatialAudioWrite, StereoEqualizer, registry,
+    A3954_BUTTONS, A3954_DISABLED_ACTION, A3954Button, AutoPowerOff, AutoPowerOffSetting,
+    ButtonActionExpectation, CaseFeatures, CaseLanguage, DeviceState, DualConnectionsPage,
+    DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting, ModelDriver, SoundMode,
+    SoundModeSetting, SpatialAudio, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioWrite,
+    StereoEqualizer, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;
