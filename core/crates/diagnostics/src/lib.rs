@@ -12,9 +12,9 @@ use bytes::Bytes;
 use openscl4_models::{
     IDENTITY_COMMAND, ModelDriver, SOUND_MODE_COMMAND, STATE_COMMAND, SoundModeWrite,
 };
-use openscl4_protocol::{DecodeError, Direction, Frame, encode_frame};
-
-const FRAME_OVERHEAD: usize = 10;
+use openscl4_protocol::{
+    ChecksumKind, DecodeError, Direction, Frame, HEADER_LEN, encode_frame_with,
+};
 
 /// What was available to retain from a captured frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,7 +62,7 @@ pub struct CaptureRecord {
 }
 
 impl CaptureRecord {
-    /// Returns the sanitized wire bytes, with the checksum recomputed.
+    /// Returns the sanitized wire bytes in the captured connection's framing.
     pub fn frame_bytes(&self) -> Option<&[u8]> {
         self.frame.as_deref()
     }
@@ -92,16 +92,21 @@ impl WireTap {
     }
 
     /// Records a decoded frame. State payloads require a confirmed model.
+    ///
+    /// `framing` is the framing the frame was decoded with; a retained frame is
+    /// serialized with it so the published bytes keep the connection's
+    /// representation and its declared length.
     pub fn record_frame(
         &mut self,
         elapsed: Duration,
         confirmed_model: Option<ModelDriver>,
+        framing: ChecksumKind,
         frame: &Frame,
     ) {
         if !self.enabled {
             return;
         }
-        let sanitized = sanitized_frame(confirmed_model, frame);
+        let sanitized = sanitized_frame(confirmed_model, framing, frame);
         let outcome = if sanitized.is_some() {
             CaptureOutcome::Sanitized
         } else {
@@ -111,7 +116,7 @@ impl WireTap {
             metadata: CaptureMetadata {
                 elapsed,
                 direction: frame.direction,
-                length: FRAME_OVERHEAD + frame.body.len(),
+                length: HEADER_LEN + frame.body.len() + framing.checksum_len(),
                 command: Some(frame.command),
                 outcome,
             },
@@ -159,7 +164,11 @@ impl WireTap {
     }
 }
 
-fn sanitized_frame(model: Option<ModelDriver>, frame: &Frame) -> Option<Bytes> {
+fn sanitized_frame(
+    model: Option<ModelDriver>,
+    framing: ChecksumKind,
+    frame: &Frame,
+) -> Option<Bytes> {
     let body = &frame.body;
     let masks: &[(usize, usize)] = match (frame.direction, frame.command) {
         (Direction::Inbound, STATE_COMMAND) => state_identifiers(model?, body)?,
@@ -187,13 +196,15 @@ fn sanitized_frame(model: Option<ModelDriver>, frame: &Frame) -> Option<Bytes> {
     for &(start, end) in masks {
         sanitized[start..end].fill(0);
     }
-    encode_frame(frame.direction, frame.command, &sanitized).ok()
+    encode_frame_with(framing, frame.direction, frame.command, &sanitized).ok()
 }
 
 fn state_identifiers(model: ModelDriver, body: &[u8]) -> Option<&'static [(usize, usize)]> {
     // Use only the measured state layouts cited in core/data/README.md.
     let fields: &[(usize, usize)] = match model {
         ModelDriver::A3062 if body.len() == 95 => &[(7, 23)],
+        // The measured A3116 layout: a 36-byte body with the serial at 10–26.
+        ModelDriver::A3116 if body.len() == 36 => &[(10, 26)],
         ModelDriver::A3949 if body.len() == 88 => &[(16, 32)],
         ModelDriver::A3954 if body.len() == 165 && a3954_serial_is_recognized(&body[16..32]) => {
             &[(16, 32), (38, 44)]
