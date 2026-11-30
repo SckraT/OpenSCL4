@@ -242,17 +242,23 @@ against a 114-byte golden body taken from the legacy `set_preset_eq` and
 [`lib/src/devices/soundcore/d1202.rs`](../../lib/src/devices/soundcore/d1202.rs).
 Those legacy state vectors are checked in with a fabricated serial and are
 masked again with `1202TEST00000000` for the new tests; no device identifier is
-added by this change. The equalizer golden bodies therefore echo the legacy
-vector's hear-id fields, while the measured-capture bodies keep the `FF` fields.
-The "after" states for read-back are assembled by editing the documented
-offsets of the same fixed bodies, never by the codec under test.
+added by this change. The model tests also compare the body built from each
+measured capture against a literal produced by the legacy
+`set_equalizer_configuration` builder on the same body. The legacy builder
+re-encodes the parsed hear-id fields instead of copying the state bytes, so the
+absent channel with the zero tail re-encodes as a ten-byte `FF` block and the
+capture's unknown `FF` type re-encodes as `Initial`; a body that echoes the
+measured bytes differs at exactly those positions. The "after" states for
+read-back are assembled by editing the documented offsets of the same fixed
+bodies, never by the codec under test.
 
 The legacy disable path keeps the reported hear-id state, so the replay for
 spatial-audio disabling enables the hear-id flag at body offset 61 (the byte
 before the reported hear-id curve) and edits the curve at offsets 62–81. The
 expected `03 87` body then keeps the enabled flag, the reported hear-id fields
 and the hear-id curve as the active curve, which distinguishes it from the
-ordinary curve write that disables hear-id.
+ordinary curve write that disables hear-id. The kept hear-id fields are
+re-encoded the same way as the ordinary curve write.
 
 ## D1202 and D1202C dual-connections peers
 

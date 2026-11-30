@@ -313,7 +313,7 @@ impl WriteTarget {
 
     /// Builds the write body from a fresh state response and its raw bytes.
     ///
-    /// The equalizer write echoes the state's hear-id fields, so it needs the
+    /// The equalizer write re-encodes the state's hear-id fields, so it needs the
     /// raw response next to the decoded one. The high-volume limiter resolves
     /// the two legacy frames from one fresh state.
     pub(crate) fn write_body(

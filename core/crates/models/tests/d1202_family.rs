@@ -60,6 +60,30 @@ mod tests {
     ];
     /// The legacy builder example curve of the `set_preset_eq` test.
     const LEGACY_CURVE: [i16; 10] = [40, 10, 20, 20, 40, 40, 40, 20, 0, -120];
+    /// The legacy `03 87` body for the measured P31i state. The legacy
+    /// `set_equalizer_configuration` re-encodes the parsed hear-id fields rather
+    /// than copying the state bytes: the absent channels stay ten-byte `FF`
+    /// blocks and the capture's unknown `FF` type re-encodes as `Initial`.
+    const P31I_EQUALIZER_WRITE: [u8; 114] = [
+        0, 0, 0, 0, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120,
+        120, 120, 120, 120, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+        255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255,
+        255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 120, 0, 120, 0, 120, 0,
+        120, 0, 120, 0, 120, 0, 120, 0, 120, 0, 120, 0, 120, 0, 120, 0, 120, 0, 120, 0, 120, 0,
+        120, 0, 120, 0, 120, 0, 120, 0, 120, 0, 120, 0, 0, 0,
+    ];
+    /// The same legacy golden for the measured R60i NC state. The capture's
+    /// absent hear-id channels end in a zero tail, so a body that copies the
+    /// state bytes sends `00` where the legacy builder re-encodes the absent
+    /// marker block as ten `FF` bytes.
+    const R60I_EQUALIZER_WRITE: [u8; 114] = [
+        254, 254, 0, 0, 131, 140, 136, 128, 121, 123, 136, 151, 120, 120, 131, 140, 136, 128, 121,
+        123, 136, 151, 120, 120, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+        255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255,
+        255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 131, 0, 140, 0, 136,
+        0, 128, 0, 121, 0, 123, 0, 136, 0, 151, 0, 120, 0, 120, 0, 131, 0, 140, 0, 136, 0, 128, 0,
+        121, 0, 123, 0, 136, 0, 151, 0, 120, 0, 120, 0, 0, 0,
+    ];
 
     fn body(fixture: &[u8]) -> &[u8] {
         &fixture[9..fixture.len() - 1]
@@ -351,6 +375,41 @@ mod tests {
         );
         // The state before the write still reports the old curve.
         assert!(!state.equalizer_matches(setting));
+    }
+
+    /// The curve the measured capture already reports, rewritten as a request.
+    fn measured_curve(model: ModelDriver, state: &[u8]) -> EqualizerSetting {
+        model
+            .decode_confirmed_state(state)
+            .expect("measured state")
+            .equalizer_left
+            .expect("the measured capture reports the first channel")
+    }
+
+    #[test]
+    fn writes_the_measured_p31i_curve_the_way_the_legacy_builder_does() {
+        let state = body(D1202_STATE);
+        let setting = measured_curve(ModelDriver::D1202, state);
+        assert_eq!(
+            ModelDriver::D1202
+                .equalizer_write_body(setting, state)
+                .expect("measured write"),
+            P31I_EQUALIZER_WRITE,
+            "the measured hear-id fields must be re-encoded, not echoed"
+        );
+    }
+
+    #[test]
+    fn writes_the_measured_r60i_curve_the_way_the_legacy_builder_does() {
+        let state = body(D1202C_STATE);
+        let setting = measured_curve(ModelDriver::D1202C, state);
+        assert_eq!(
+            ModelDriver::D1202C
+                .equalizer_write_body(setting, state)
+                .expect("measured write"),
+            R60I_EQUALIZER_WRITE,
+            "the absent hear-id channel tails must re-encode as FF blocks"
+        );
     }
 
     #[test]
@@ -848,7 +907,7 @@ mod tests {
     }
 
     /// A hear-id volume block distinct from the equalizer curve, so a body that
-    /// echoes the reported fields differs from one built from the curve.
+    /// repeats the reported fields differs from one built from the curve.
     const HEAR_ID_VOLUME: [u8; 20] = [
         121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138,
         139, 140,

@@ -311,8 +311,8 @@ impl ModelDriver {
 
     /// Builds the driver's measured equalizer write body from a fresh state response.
     ///
-    /// The write echoes the state's hear-id fields with hear-id disabled, so the
-    /// requested curve is the one in effect. The A3028 family writes only its
+    /// The write re-encodes the state's hear-id fields with hear-id disabled, so
+    /// the requested curve is the one in effect. The A3028 family writes only its
     /// eight bands and has no hear-id block.
     pub fn equalizer_write_body(
         self,

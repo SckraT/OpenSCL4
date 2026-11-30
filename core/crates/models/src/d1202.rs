@@ -57,6 +57,10 @@ const HEAR_ID_TYPE: usize = 86;
 const HEAR_ID_CUSTOM: Range<usize> = 87..107;
 /// The hear-id type whose custom curve becomes the active curve.
 const HEAR_ID_TYPE_CUSTOM: u8 = 1;
+/// The hear-id type reported by the initial measurement.
+const HEAR_ID_TYPE_INITIAL: u8 = 0;
+/// The hear-id type whose volume curve becomes the active curve.
+const HEAR_ID_TYPE_FAVORITE_MUSIC_GENRE: u8 = 2;
 const TWS_HOST: usize = 0;
 const TWS_CONNECTED: usize = 1;
 const BATTERY_LEVELS: Range<usize> = 2..4;
@@ -295,10 +299,11 @@ pub fn limit_high_volume_write(
 
 /// Builds the measured equalizer write from a fresh state response.
 ///
-/// The write carries both channels, repeats the state's hear-id fields, and ends
-/// with the interleaved active curve the legacy builder emits. The ordinary
-/// curve write disables hear-id so the requested curve is in effect; the
-/// spatial-audio disable path keeps the reported hear-id state instead.
+/// The write carries both channels, re-encodes the state's hear-id fields the
+/// way the legacy builder does, and ends with the interleaved active curve the
+/// legacy builder emits. The ordinary curve write disables hear-id so the
+/// requested curve is in effect; the spatial-audio disable path keeps the
+/// reported hear-id state instead.
 pub fn equalizer_write_body(
     setting: EqualizerSetting,
     state: &[u8],
@@ -320,40 +325,128 @@ fn equalizer_write_body_with_hear_id(
     if !setting.is_writable() {
         return Err(ModelError::InvalidEqualizerWrite);
     }
-    if state.len() < HEAR_ID_GENRE.end {
-        return Err(ModelError::IncompleteState);
-    }
-    let hear_id_enabled = preserve_hear_id && state[HEAR_ID_ENABLED] == 1;
+    let hear_id = HearId::decode(state).ok_or(ModelError::IncompleteState)?;
+    let hear_id_enabled = preserve_hear_id && hear_id.is_enabled;
     let bands = setting.volume_adjustments.map(EqualizerSetting::band_byte);
     let mut active: [u8; 2 * crate::EQUALIZER_BANDS] = [0; 2 * crate::EQUALIZER_BANDS];
     if hear_id_enabled {
-        let reported = if state[HEAR_ID_TYPE] == HEAR_ID_TYPE_CUSTOM {
-            &state[HEAR_ID_CUSTOM]
+        let channels = if hear_id.hear_id_type == HEAR_ID_TYPE_CUSTOM {
+            &hear_id.custom
         } else {
-            &state[HEAR_ID_VOLUME]
+            &hear_id.volume
         };
-        active.copy_from_slice(reported);
+        for (index, channel) in channels.iter().enumerate() {
+            active[index * crate::EQUALIZER_BANDS..(index + 1) * crate::EQUALIZER_BANDS]
+                .copy_from_slice(&hear_id_channel_block(channel));
+        }
     } else {
         active[..crate::EQUALIZER_BANDS].copy_from_slice(&bands);
         active[crate::EQUALIZER_BANDS..].copy_from_slice(&bands);
     }
     let mut body = Vec::with_capacity(EQUALIZER_WRITE_LENGTH);
     body.extend_from_slice(&setting.preset_id.to_le_bytes());
-    body.extend_from_slice(&state[HEAR_ID_GENRE]);
+    body.extend_from_slice(&hear_id.genre.to_le_bytes());
     body.extend_from_slice(&bands);
     body.extend_from_slice(&bands);
     body.extend_from_slice(&[0, 0]);
     body.push(u8::from(hear_id_enabled));
-    body.extend_from_slice(&state[HEAR_ID_VOLUME]);
-    body.extend_from_slice(&state[HEAR_ID_TIME]);
-    body.push(state[HEAR_ID_TYPE]);
-    body.extend_from_slice(&state[HEAR_ID_CUSTOM]);
+    body.extend(hear_id.volume_bytes());
+    body.extend_from_slice(&hear_id.time.to_be_bytes());
+    body.push(hear_id.hear_id_type);
+    body.extend(hear_id.custom_bytes());
     for band in active {
         body.extend_from_slice(&[band, 0]);
     }
     body.extend_from_slice(&[0, 0]);
     debug_assert_eq!(body.len(), EQUALIZER_WRITE_LENGTH);
     Ok(body)
+}
+
+/// The hear-id block of the measured state layout, decoded the way the legacy
+/// parser reads it.
+///
+/// The legacy `03 87` builder re-encodes these values instead of copying the
+/// state bytes. A channel block that starts with `FF` is absent and re-encodes
+/// as ten `FF` bytes, a present channel is re-encoded through the legacy band
+/// clamp, and an unrecognized hear-id type reads as `Initial`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HearId {
+    is_enabled: bool,
+    volume: [Option<[u8; crate::EQUALIZER_BANDS]>; 2],
+    time: u32,
+    hear_id_type: u8,
+    custom: [Option<[u8; crate::EQUALIZER_BANDS]>; 2],
+    genre: u16,
+}
+
+impl HearId {
+    /// Reads the hear-id block from the measured state layout.
+    fn decode(state: &[u8]) -> Option<Self> {
+        let channel = |start: usize| -> Option<Option<[u8; crate::EQUALIZER_BANDS]>> {
+            let block: [u8; crate::EQUALIZER_BANDS] = state
+                .get(start..start + crate::EQUALIZER_BANDS)?
+                .try_into()
+                .ok()?;
+            Some(if block[0] == u8::MAX {
+                None
+            } else {
+                Some(block.map(legacy_hear_id_byte))
+            })
+        };
+        Some(Self {
+            is_enabled: *state.get(HEAR_ID_ENABLED)? == 1,
+            volume: [
+                channel(HEAR_ID_VOLUME.start)?,
+                channel(HEAR_ID_VOLUME.start + crate::EQUALIZER_BANDS)?,
+            ],
+            time: u32::from_be_bytes(state.get(HEAR_ID_TIME.clone())?.try_into().ok()?),
+            hear_id_type: decode_hear_id_type(*state.get(HEAR_ID_TYPE)?),
+            custom: [
+                channel(HEAR_ID_CUSTOM.start)?,
+                channel(HEAR_ID_CUSTOM.start + crate::EQUALIZER_BANDS)?,
+            ],
+            genre: u16::from_le_bytes(state.get(HEAR_ID_GENRE.clone())?.try_into().ok()?),
+        })
+    }
+
+    /// The volume channels as the legacy builder writes them.
+    fn volume_bytes(&self) -> impl Iterator<Item = u8> + '_ {
+        self.volume.iter().flat_map(hear_id_channel_block)
+    }
+
+    /// The custom channels as the legacy builder writes them.
+    fn custom_bytes(&self) -> impl Iterator<Item = u8> + '_ {
+        self.custom.iter().flat_map(hear_id_channel_block)
+    }
+}
+
+/// One hear-id channel as the legacy builder writes it: a channel that starts
+/// with the absent marker is re-encoded as a block of the marker.
+fn hear_id_channel_block(
+    channel: &Option<[u8; crate::EQUALIZER_BANDS]>,
+) -> [u8; crate::EQUALIZER_BANDS] {
+    (*channel).unwrap_or([u8::MAX; crate::EQUALIZER_BANDS])
+}
+
+/// Reads the hear-id type the way the legacy parser does: an unrecognized value
+/// reports `Initial`.
+fn decode_hear_id_type(byte: u8) -> u8 {
+    match byte {
+        HEAR_ID_TYPE_CUSTOM | HEAR_ID_TYPE_FAVORITE_MUSIC_GENRE => byte,
+        _ => HEAR_ID_TYPE_INITIAL,
+    }
+}
+
+/// Re-encodes one present hear-id band byte the way the legacy parser does.
+///
+/// The legacy `VolumeAdjustments` decode stores every byte as an adjustment and
+/// clamps it to the measured range, so a present block re-encodes a byte above
+/// the maximum as the clamped value.
+fn legacy_hear_id_byte(byte: u8) -> u8 {
+    EqualizerSetting::band_byte(
+        EqualizerSetting::band_gain(byte)
+            .clamp(crate::EQUALIZER_MIN_GAIN, crate::EQUALIZER_MAX_GAIN),
+    )
 }
 
 /// The encoded wire command, body and expected value of a spatial audio change.
@@ -456,8 +549,9 @@ mod tests {
 
     #[test]
     fn equalizer_write_matches_the_legacy_builder_example() {
-        // The state of the legacy `set_preset_eq` test: the curve block starts
-        // with the present marker and both channels carry the same values.
+        // The measured P31i state reports the absent hear-id marker: the builder
+        // re-encodes the absent channels as `FF` blocks and the unknown type as
+        // `Initial`.
         let state = body(P31I);
         let setting = EqualizerSetting {
             preset_id: 1,
@@ -468,10 +562,10 @@ mod tests {
         expected.extend_from_slice(&bands);
         expected.extend_from_slice(&bands);
         expected.extend_from_slice(&[0, 0, 0]);
-        expected.extend_from_slice(&state[HEAR_ID_VOLUME]);
+        expected.extend_from_slice(&[u8::MAX; 2 * crate::EQUALIZER_BANDS]);
         expected.extend_from_slice(&state[HEAR_ID_TIME]);
-        expected.push(state[HEAR_ID_TYPE]);
-        expected.extend_from_slice(&state[HEAR_ID_CUSTOM]);
+        expected.push(HEAR_ID_TYPE_INITIAL);
+        expected.extend_from_slice(&[u8::MAX; 2 * crate::EQUALIZER_BANDS]);
         for band in bands {
             expected.extend_from_slice(&[band, 0]);
         }
@@ -496,5 +590,75 @@ mod tests {
             equalizer_write_body(setting, body(P31I)),
             Err(ModelError::InvalidEqualizerWrite)
         );
+    }
+
+    #[test]
+    fn absent_hear_id_channels_reencode_as_ten_byte_ff_blocks() {
+        // The R60i capture reports absent hear-id channels as `FF` blocks with a
+        // zero tail; the legacy builder re-encodes them as ten-byte `FF` blocks.
+        let mut state = body(P31I).to_vec();
+        for start in [
+            HEAR_ID_VOLUME.start,
+            HEAR_ID_VOLUME.start + crate::EQUALIZER_BANDS,
+            HEAR_ID_CUSTOM.start,
+            HEAR_ID_CUSTOM.start + crate::EQUALIZER_BANDS,
+        ] {
+            state[start..start + crate::EQUALIZER_BANDS].fill(u8::MAX);
+            state[start + crate::EQUALIZER_BANDS - 1] = 0;
+        }
+        let setting = EqualizerSetting {
+            preset_id: 0,
+            volume_adjustments: [0; 10],
+        };
+        let body = equalizer_write_body(setting, &state).expect("measured write");
+        assert_eq!(
+            body[27..47],
+            [u8::MAX; 2 * crate::EQUALIZER_BANDS],
+            "the absent volume channels must re-encode as FF blocks"
+        );
+        assert_eq!(
+            body[52..72],
+            [u8::MAX; 2 * crate::EQUALIZER_BANDS],
+            "the absent custom channels must re-encode as FF blocks"
+        );
+    }
+
+    #[test]
+    fn unknown_hear_id_types_reencode_as_initial() {
+        let setting = EqualizerSetting {
+            preset_id: 0,
+            volume_adjustments: [0; 10],
+        };
+        for (type_byte, expected) in [
+            (0xFF, HEAR_ID_TYPE_INITIAL),
+            (0xFE, HEAR_ID_TYPE_INITIAL),
+            (HEAR_ID_TYPE_CUSTOM, HEAR_ID_TYPE_CUSTOM),
+            (
+                HEAR_ID_TYPE_FAVORITE_MUSIC_GENRE,
+                HEAR_ID_TYPE_FAVORITE_MUSIC_GENRE,
+            ),
+        ] {
+            let mut state = body(P31I).to_vec();
+            state[HEAR_ID_TYPE] = type_byte;
+            let body = equalizer_write_body(setting, &state).expect("measured write");
+            assert_eq!(body[51], expected, "hear-id type byte {type_byte:#04X}");
+        }
+    }
+
+    #[test]
+    fn present_hear_id_channels_reencode_through_the_legacy_band_clamp() {
+        // The legacy decode stores every present band byte as an adjustment and
+        // clamps it to the measured range, so a byte above the maximum
+        // re-encodes as the clamped value instead of staying `FF`.
+        let mut state = body(P31I).to_vec();
+        state[HEAR_ID_VOLUME.start..HEAR_ID_VOLUME.start + crate::EQUALIZER_BANDS]
+            .copy_from_slice(&[120, u8::MAX, 120, 120, 120, 120, 120, 120, 120, 120]);
+        let setting = EqualizerSetting {
+            preset_id: 0,
+            volume_adjustments: [0; 10],
+        };
+        let body = equalizer_write_body(setting, &state).expect("measured write");
+        assert_eq!(body[27], 120);
+        assert_eq!(body[28], 254, "the legacy clamp re-encodes FF as 254");
     }
 }
