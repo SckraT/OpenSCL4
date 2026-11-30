@@ -77,8 +77,8 @@ batteries, equalizer, sound modes, the leading earbud, the touch tone and auto
 power off. The equalizer stays unavailable while TWS reports a disconnected
 earbud. Add `--cycle-mode` to write and restore the ambient mode; each result
 comes from a fresh state response. Add `--cycle-settings` to write and restore
-the touch tone and one button action and to accept the button reset; a missed
-reset acknowledgement is reported as unconfirmed. The identity comes from
+the touch tone; the legacy driver registers no button setting, so the pilot does
+not offer button actions or the reset. The identity comes from
 [`core/data`](../core/data/README.md#a3031-identity-and-state).
 
 ```sh

@@ -228,7 +228,7 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
                         .conflicts_with("mock-model"),
                 )
                 .arg(arg!(--"cycle-mode" "Switch and restore the model's sound or gaming mode with read-back confirmation"))
-                .arg(arg!(--"cycle-settings" "Switch, restore and confirm the model's A3031 touch tone, button action and button reset")),
+                .arg(arg!(--"cycle-settings" "Switch and restore the model's touch-tone flag with read-back confirmation")),
         )
         .subcommand(
             Command::new("completions")

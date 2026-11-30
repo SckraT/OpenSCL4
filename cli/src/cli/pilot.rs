@@ -113,9 +113,10 @@ async fn read_pilot(
 
 /// Switches and restores every setting of the model the session can confirm.
 ///
-/// The touch tone and one button action are written from the shared legacy
-/// builders and each result comes from a fresh state response. The reset action
-/// has no readable setting and is accepted only by the device acknowledgement.
+/// The touch tone is written from the shared legacy flag builder and each result
+/// comes from a fresh state response. The button action and reset branches need
+/// a model whose legacy driver registers the setting; no pilot model does, so
+/// the A3031 cycle contains only the touch tone.
 async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     let snapshot = handle.confirmed_view().await?;
     let ConnectionState::Ready(state) = snapshot.connection else {

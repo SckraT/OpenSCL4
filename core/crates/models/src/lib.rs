@@ -101,8 +101,11 @@ impl ModelDriver {
             auto_power_off_write: matches!(self, Self::A3028 | Self::A3029 | Self::A3031),
             wearing_detection_write: matches!(self, Self::A3027 | Self::A3030),
             touch_tone_write: matches!(self, Self::A3031),
-            button_configuration_write: matches!(self, Self::A3031),
-            button_reset: matches!(self, Self::A3031),
+            // The A3031 legacy driver parses the button block read-only and
+            // registers neither the button configuration nor the reset module,
+            // so no pilot model advertises a confirmed button write.
+            button_configuration_write: false,
+            button_reset: false,
         }
     }
 
@@ -161,15 +164,6 @@ impl ModelDriver {
             && setting.volume_adjustments[self.equalizer_bands()..]
                 .iter()
                 .all(|gain| *gain == 0)
-    }
-
-    /// Whether the model's legacy action table offers an action id.
-    ///
-    /// The A3031 shares the legacy `COMMON_SETTINGS` table, which offers the
-    /// action ids `0, 1, 2, 3, 4, 5, 6` for every gesture. Any other id is
-    /// rejected before a frame is sent.
-    pub fn button_action_supported(self, action: u8) -> bool {
-        self.capabilities().button_configuration_write && a3031::button_action_supported(action)
     }
 
     /// Decodes the state response for the selected model.
@@ -294,8 +288,14 @@ pub struct Capabilities {
     /// The session can confirm writes of the touch-tone flag.
     pub touch_tone_write: bool,
     /// The session can confirm one button gesture's action.
+    ///
+    /// No pilot model advertises the operation: the A3031 legacy driver parses
+    /// the button block read-only and registers no button setting.
     pub button_configuration_write: bool,
     /// The session can accept the button reset through the device acknowledgement.
+    ///
+    /// No pilot model advertises the operation: the A3031 legacy driver
+    /// registers no reset module.
     pub button_reset: bool,
 }
 
@@ -508,19 +508,24 @@ impl DeviceState {
 
     /// Builds one button gesture's action write and the half a read-back must report.
     ///
-    /// The legacy action byte of a double or long press carries the connected
-    /// and disconnected halves; the TWS state reported by the fresh read selects
-    /// the half that changes, and the other half is kept as reported. A button
-    /// whose enabled flag is off, or whose selected action is outside the legacy
-    /// table, needs an operation the session cannot express in one frame, so it
-    /// is refused before transmission.
+    /// The operation needs a model whose legacy driver registers the button
+    /// setting; no pilot model does, because the A3031 legacy driver parses the
+    /// block read-only. Every action is therefore refused before a frame. When
+    /// admitted, the legacy action byte of a double or long press carries the
+    /// connected and disconnected halves; the TWS state reported by the fresh
+    /// read selects the half that changes, and the other half is kept as
+    /// reported. A button whose enabled flag is off, or whose selected action is
+    /// outside the legacy table, needs an operation the session cannot express in
+    /// one frame, so it is also refused before transmission.
     pub fn button_write(
         self,
         button: Button,
         gesture: Gesture,
         action: u8,
     ) -> Result<ButtonWrite, ModelError> {
-        if !self.model.button_action_supported(action) {
+        if !self.model.capabilities().button_configuration_write
+            || !a3031::button_action_supported(action)
+        {
             return Err(ModelError::InvalidButtonWrite);
         }
         let buttons = self.buttons.ok_or(ModelError::InvalidButtonWrite)?;
@@ -594,8 +599,10 @@ impl DeviceState {
 
     /// Validates the reset-buttons action for the connected model.
     ///
-    /// The action has no readable setting: the session accepts it only from a
-    /// device acknowledgement that matches the reset frame.
+    /// No pilot model registers the reset module, so every reset is refused
+    /// before a frame. When admitted, the action has no readable setting: the
+    /// session accepts it only from a device acknowledgement that matches the
+    /// reset frame.
     pub fn button_reset(self) -> Result<(), ModelError> {
         if !self.model.capabilities().button_reset {
             return Err(ModelError::InvalidButtonReset);
@@ -1203,6 +1210,18 @@ impl fmt::Display for RedactedSerial<'_> {
 impl fmt::Debug for RedactedSerial<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(self, f)
+    }
+}
+
+/// Reads one measured flag byte only when it is one of the measured values.
+///
+/// The legacy parsers treat every non-one byte as `false`; an unrecognized value
+/// is not a confirmed setting for a write, so it stays unknown instead.
+fn optional_bool(byte: u8) -> Option<bool> {
+    match byte {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
     }
 }
 

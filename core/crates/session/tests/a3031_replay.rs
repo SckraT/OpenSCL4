@@ -23,9 +23,8 @@ mod tests {
     use openscl4_models::{Button, Gesture, HostDevice, ModelError, SoundMode};
     use openscl4_session::{
         AutoPowerOff, AutoPowerOffSetting, CommandError, CommandOutcome, CommandResult,
-        ConnectionState, DeviceState, DispatchError, EqualizerSetting, IoStage, ModelDriver,
-        PendingCommand, PresetFieldMismatch, QuickPresetValues, SessionCommand, SessionError,
-        SessionHandle,
+        ConnectionState, DeviceState, DispatchError, EqualizerSetting, ModelDriver, PendingCommand,
+        PresetFieldMismatch, QuickPresetValues, SessionCommand, SessionError, SessionHandle,
     };
 
     use crate::golden_frames::{GoldenReplay, patched, patched_range};
@@ -46,38 +45,28 @@ mod tests {
     const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
     /// The shared legacy flag builder, measured for the A3031 touch tone.
     const TOUCH_TONE_COMMAND: [u8; 2] = [0x01, 0x83];
-    /// The shared legacy per-button builder.
+    /// The shared legacy per-button builder; no pilot model registers it yet.
     const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
-    /// The shared legacy reset-buttons builder.
+    /// The shared legacy reset-buttons builder; no pilot model registers it yet.
     const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
     const HOST_DEVICE: usize = 0;
     const TWS_CONNECTED: usize = 1;
     const EQUALIZER_PRESET: std::ops::Range<usize> = 6..8;
     const EQUALIZER_CHANNEL_1: std::ops::Range<usize> = 8..16;
     const EQUALIZER_CHANNEL_2: std::ops::Range<usize> = 16..24;
-    /// Six button statuses of two bytes each: the enabled flag and the action.
-    const BUTTONS: std::ops::Range<usize> = 24..36;
     const SOUND_MODE: usize = 36;
     const TOUCH_TONE: usize = 41;
     const AUTO_POWER_OFF: std::ops::Range<usize> = 42..44;
-    /// The left double-press action byte (button 0 of the legacy order).
-    const LEFT_DOUBLE_ACTION: usize = BUTTONS.start + 1;
 
     // Fixed outgoing bodies from the legacy builders.
     const TOUCH_TONE_OFF_BODY: [u8; 1] = [0x00];
     const TOUCH_TONE_ON_BODY: [u8; 1] = [0x01];
-    const LEFT_DOUBLE_ACTION_2_BODY: [u8; 3] = [0x00, 0x00, 0x12];
-    const LEFT_DOUBLE_ACTION_1_BODY: [u8; 3] = [0x00, 0x00, 0x11];
-    const LEFT_DOUBLE_ACTION_2_CONNECTED_BODY: [u8; 3] = [0x00, 0x00, 0x22];
 
     // The same frames as byte literals: the legacy builder output with the
     // protocol prefix, length and checksum. They are not produced by the codec
     // under test and are asserted byte for byte against the recorded transport.
     const TOUCH_TONE_OFF_FRAME: &[u8] = b"\x08\xee\0\0\0\x01\x83\x0b\0\0\x85";
     const TOUCH_TONE_ON_FRAME: &[u8] = b"\x08\xee\0\0\0\x01\x83\x0b\0\x01\x86";
-    const LEFT_DOUBLE_ACTION_2_FRAME: &[u8] = b"\x08\xee\0\0\0\x04\x81\x0d\0\0\0\x12\x9a";
-    const LEFT_DOUBLE_ACTION_1_FRAME: &[u8] = b"\x08\xee\0\0\0\x04\x81\x0d\0\0\0\x11\x99";
-    const BUTTON_RESET_FRAME: &[u8] = b"\x08\xee\0\0\0\x04\x82\x0a\0\x86";
 
     /// The measured reference curve carried by both channel blocks.
     const REFERENCE_CURVE: EqualizerSetting = EqualizerSetting {
@@ -268,160 +257,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn replays_button_action_writes_with_fixed_frames() {
-        let after_action_2 = patched(STATE_FRAME, &[(LEFT_DOUBLE_ACTION, 0x12)]);
-        let after_action_1 = patched(STATE_FRAME, &[(LEFT_DOUBLE_ACTION, 0x11)]);
-        let (recorder, handle) = started(
-            [
-                Bytes::from_static(STATE_FRAME),
-                Bytes::from_static(STATE_FRAME),
-                after_action_2.clone(),
-                after_action_2,
-                after_action_1,
-            ],
-            &[BUTTON_CONFIGURATION_COMMAND],
-        );
-        ready(&handle).await;
-
-        let CommandOutcome::Applied(state) = wait(
-            handle
-                .dispatch(SessionCommand::SetButtonAction {
-                    button: Button::Left,
-                    gesture: Gesture::Double,
-                    action: 2,
-                })
-                .expect("queue the left double-press action"),
-        )
-        .await
-        .expect("confirm the left double-press action") else {
-            panic!("expected an applied outcome");
-        };
-        assert_eq!(
-            state.buttons.expect("reported button block").action(
-                Button::Left,
-                Gesture::Double,
-                true
-            ),
-            Some(2)
-        );
-
-        let CommandOutcome::Applied(state) = wait(
-            handle
-                .dispatch(SessionCommand::SetButtonAction {
-                    button: Button::Left,
-                    gesture: Gesture::Double,
-                    action: 1,
-                })
-                .expect("queue the action restore"),
-        )
-        .await
-        .expect("confirm the action restore") else {
-            panic!("expected an applied outcome");
-        };
-        assert_eq!(
-            state.buttons.expect("reported button block").action(
-                Button::Left,
-                Gesture::Double,
-                true
-            ),
-            Some(1)
-        );
-        handle.close().await.expect("close the virtual link");
-
-        assert_eq!(
-            recorder.frames(),
-            vec![
-                request(IDENTITY_COMMAND, &[]).to_vec(),
-                request(STATE_COMMAND, &[]).to_vec(),
-                request(STATE_COMMAND, &[]).to_vec(),
-                LEFT_DOUBLE_ACTION_2_FRAME.to_vec(),
-                request(STATE_COMMAND, &[]).to_vec(),
-                request(STATE_COMMAND, &[]).to_vec(),
-                LEFT_DOUBLE_ACTION_1_FRAME.to_vec(),
-                request(STATE_COMMAND, &[]).to_vec(),
-            ]
-        );
-        assert_eq!(
-            recorder.bodies(BUTTON_CONFIGURATION_COMMAND),
-            vec![
-                LEFT_DOUBLE_ACTION_2_BODY.to_vec(),
-                LEFT_DOUBLE_ACTION_1_BODY.to_vec()
-            ]
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn does_not_confirm_a_button_write_from_the_other_tws_half() {
-        // The reported action byte carries 1 for the connected half and 2 for
-        // the disconnected one. The write targets the connected half, and the
-        // following state reports TWS disconnected with the old byte, so only
-        // the other half contains the requested action.
-        let initial = patched(STATE_FRAME, &[(LEFT_DOUBLE_ACTION, 0x21)]);
-        let ignored_write = patched(
-            STATE_FRAME,
-            &[(TWS_CONNECTED, 0), (LEFT_DOUBLE_ACTION, 0x21)],
-        );
-        let (recorder, handle) = started(
-            [
-                initial.clone(),
-                initial,
-                ignored_write.clone(),
-                ignored_write,
-            ],
-            &[BUTTON_CONFIGURATION_COMMAND],
-        );
-        ready(&handle).await;
-
-        let result = wait(
-            handle
-                .dispatch(SessionCommand::SetButtonAction {
-                    button: Button::Left,
-                    gesture: Gesture::Double,
-                    action: 2,
-                })
-                .expect("queue the connected-half action"),
-        )
-        .await;
-        assert_eq!(
-            result,
-            Err(CommandError::ButtonMismatch {
-                button: Button::Left,
-                gesture: Gesture::Double,
-                requested: 2,
-                observed: Some(1),
-            }),
-            "the written connected half kept action 1; the other half must not confirm it"
-        );
-        handle.close().await.expect("close the virtual link");
-        assert_eq!(
-            recorder.bodies(BUTTON_CONFIGURATION_COMMAND),
-            vec![LEFT_DOUBLE_ACTION_2_CONNECTED_BODY.to_vec()]
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn refuses_unknown_button_and_touch_tone_bytes_before_a_frame() {
-        // An unrecognized enabled flag is unknown state, not a disabled button.
-        let unknown_enabled = patched(STATE_FRAME, &[(BUTTONS.start, 2)]);
-        let (recorder, handle) = started([unknown_enabled], &[BUTTON_CONFIGURATION_COMMAND]);
-        ready(&handle).await;
-        let result = wait(
-            handle
-                .dispatch(SessionCommand::SetButtonAction {
-                    button: Button::Left,
-                    gesture: Gesture::Double,
-                    action: 2,
-                })
-                .expect("queue the typed rejection"),
-        )
-        .await;
-        assert_eq!(
-            result,
-            Err(CommandError::Model(ModelError::InvalidButtonWrite))
-        );
-        handle.close().await.expect("close the virtual link");
-        assert!(recorder.bodies(BUTTON_CONFIGURATION_COMMAND).is_empty());
-
+    async fn refuses_an_unknown_touch_tone_byte_before_a_frame() {
         // An unrecognized touch-tone byte is unknown and cannot confirm a write.
         let unknown_touch_tone = patched(STATE_FRAME, &[(TOUCH_TONE, 2)]);
         let (recorder, handle) = started([unknown_touch_tone], &[]);
@@ -442,71 +278,48 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn accepts_reset_buttons_only_with_the_device_acknowledgement() {
-        // A matching acknowledgement accepts the action after a fresh state read.
-        let (recorder, handle) = started(
-            [
-                Bytes::from_static(STATE_FRAME),
-                Bytes::from_static(STATE_FRAME),
-                Bytes::from_static(STATE_FRAME),
-            ],
-            &[BUTTON_RESET_COMMAND],
-        );
-        ready(&handle).await;
-        let result = wait(
-            handle
-                .dispatch(SessionCommand::ResetButtons)
-                .expect("queue the reset"),
-        )
-        .await;
-        let Ok(CommandOutcome::Accepted(state)) = result else {
-            panic!("the acknowledgement must accept the reset, got {result:?}");
-        };
-        assert_eq!(state.model, ModelDriver::A3031);
-        handle.close().await.expect("close the virtual link");
-        assert_eq!(
-            recorder.frames(),
-            vec![
-                request(IDENTITY_COMMAND, &[]).to_vec(),
-                request(STATE_COMMAND, &[]).to_vec(),
-                request(STATE_COMMAND, &[]).to_vec(),
-                BUTTON_RESET_FRAME.to_vec(),
-                request(STATE_COMMAND, &[]).to_vec(),
-            ]
-        );
-        assert_eq!(
-            recorder.bodies(BUTTON_RESET_COMMAND),
-            vec![Vec::<u8>::new()],
-            "the reset body is empty"
-        );
+    async fn rejects_the_unregistered_button_operations_before_a_frame() {
+        // The A3031 legacy driver parses the six button statuses but registers
+        // neither button_configuration nor reset_button_configuration, so the
+        // shared builders have no evidence and the session refuses both before
+        // a frame. See `docs/model-parity-1.2.json` for the blockers.
+        let (recorder, handle) = started([Bytes::from_static(STATE_FRAME)], &[]);
+        let initial = ready(&handle).await;
 
-        // A missed acknowledgement is a typed Unconfirmed outcome even though
-        // the fallback state read still answers.
-        let (recorder, handle) = started(
-            [
-                Bytes::from_static(STATE_FRAME),
-                Bytes::from_static(STATE_FRAME),
-            ],
-            &[],
-        );
-        ready(&handle).await;
         let result = wait(
             handle
-                .dispatch(SessionCommand::ResetButtons)
-                .expect("queue the reset"),
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 2,
+                })
+                .expect("queue the typed rejection"),
         )
         .await;
         assert_eq!(
             result,
-            Err(CommandError::Unconfirmed(SessionError::Timeout(
-                IoStage::Receive
-            ))),
-            "a state read after a missed acknowledgement must not accept the action"
+            Err(CommandError::Model(ModelError::InvalidButtonWrite))
         );
-        handle.close().await.expect("close the virtual link");
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue the typed rejection"),
+        )
+        .await;
         assert_eq!(
-            recorder.bodies(BUTTON_RESET_COMMAND),
-            vec![Vec::<u8>::new()]
+            result,
+            Err(CommandError::Model(ModelError::InvalidButtonReset))
+        );
+
+        assert_eq!(snapshot(&handle), initial);
+        handle.close().await.expect("close the virtual link");
+        assert!(recorder.bodies(BUTTON_CONFIGURATION_COMMAND).is_empty());
+        assert!(recorder.bodies(BUTTON_RESET_COMMAND).is_empty());
+        assert_eq!(
+            recorder.commands(),
+            vec![IDENTITY_COMMAND, STATE_COMMAND],
+            "the typed refusals are admitted without a write frame"
         );
     }
 

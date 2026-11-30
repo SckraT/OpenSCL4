@@ -52,7 +52,7 @@ mod tests {
     }
 
     #[test]
-    fn pilot_cycles_and_restores_the_a3031_touch_tone_and_buttons() {
+    fn pilot_cycles_and_restores_the_a3031_touch_tone() {
         let snapshot = pilot("A3031", &["--cycle-settings"]);
         assert_eq!(snapshot["hostDevice"], "Left");
         let cycle = &snapshot["settingsCycle"];
@@ -63,24 +63,14 @@ mod tests {
                 "restored": {"result": "Applied", "touchTone": true},
             })
         );
-        assert_eq!(
-            cycle["buttonAction"],
-            json!({
-                "changed": {
-                    "result": "Applied",
-                    "button": "Left",
-                    "gesture": "Double",
-                    "action": 2,
-                },
-                "restored": {
-                    "result": "Applied",
-                    "button": "Left",
-                    "gesture": "Double",
-                    "action": 1,
-                },
-            })
+        assert!(
+            cycle.get("buttonAction").is_none(),
+            "the legacy A3031 driver registers no button setting"
         );
-        assert_eq!(cycle["resetButtons"], json!({"result": "Accepted"}));
+        assert!(
+            cycle.get("resetButtons").is_none(),
+            "the legacy A3031 driver registers no reset module"
+        );
     }
 
     #[test]

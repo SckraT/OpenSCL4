@@ -81,10 +81,12 @@ pub enum SessionCommand {
     SetTouchTone(bool),
     /// Change one button gesture's action for the earbuds currently in use.
     ///
-    /// The action id must be one the model's legacy table offers; the A3031
-    /// offers `0, 1, 2, 3, 4, 5, 6`. Any other id, an unknown state byte or a
-    /// disabled button is rejected before a frame is sent. The write changes the
-    /// half of the action byte the reported TWS status selects and keeps the
+    /// The operation is admitted only for a model whose legacy driver registers
+    /// the button setting. No pilot model does: the A3031 legacy driver parses
+    /// the six statuses read-only, so its command is refused with a typed
+    /// [`ModelError::InvalidButtonWrite`] before a frame. When admitted, the
+    /// action id must be one the model's legacy table offers; the write changes
+    /// the half of the action byte the reported TWS status selects and keeps the
     /// other half as the device reported it.
     SetButtonAction {
         /// The earbud whose button changes.
@@ -96,7 +98,11 @@ pub enum SessionCommand {
     },
     /// Reset every button action to the device defaults.
     ///
-    /// The action has no readable setting: only a device acknowledgement that
+    /// The operation is admitted only for a model whose legacy driver registers
+    /// the reset module. No pilot model does: the A3031 legacy driver registers
+    /// neither button setting, so its reset is refused with a typed
+    /// [`ModelError::InvalidButtonReset`] before a frame. When admitted, the
+    /// action has no readable setting: only a device acknowledgement that
     /// matches the frame accepts it, and a missed acknowledgement is a typed
     /// [`CommandError::Unconfirmed`].
     ResetButtons,
@@ -141,7 +147,7 @@ impl SessionCommand {
                 Err(ModelError::InvalidTouchToneWrite)
             }
             Self::SetTouchTone(enabled) => state.touch_tone_write(enabled).map(|_| ()),
-            Self::SetButtonAction { action, .. } if !model.button_action_supported(action) => {
+            Self::SetButtonAction { .. } if !capabilities.button_configuration_write => {
                 Err(ModelError::InvalidButtonWrite)
             }
             Self::SetButtonAction {

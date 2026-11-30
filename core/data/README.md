@@ -166,7 +166,9 @@ a single battery at 0, the eight-band custom curve at 2–11, gender and age ran
 at 12–13, the two absent hear-id channels and their timestamp at 14–34, normal
 sound modes at 35–38, firmware `01.20` at 39–43, a 16-byte serial at 44–59 and
 the wearing-detection flag at 60. The optional touch flag documented at body
-offset 61 is absent, so both frames are 61 bytes.
+offset 61 is absent, so both frames are 61 bytes. The wearing-detection byte is
+decoded strictly: only `0` and `1` are confirmed values, and any other byte stays
+unknown, refuses the write before a frame and never confirms a read-back.
 
 **No physical A3027 or A3030 capture exists** for these sessions: the bodies are
 reconstructed from the legacy layout, not measured over RFCOMM. The serials are
@@ -223,7 +225,7 @@ the first channel is a typed mismatch. The independent session replay
 [a3031_replay.rs](../../core/crates/session/tests/a3031_replay.rs) patches the
 preset and channel offsets documented above to build the fixed states before and
 after each write and asserts the outgoing `01 05`, `01 01`, `06 81`, `02 81`,
-`01 83`, `04 81`, `04 82` and `01 86` frames.
+`01 83` and `01 86` frames.
 
 The TWS status also reports the leading earbud at body offset 0 (`00` left, `01`
 right). The session exposes it read-only as `DeviceState.host_device`; no
@@ -237,20 +239,11 @@ The six button statuses at body offsets 24–35 follow the shared legacy
 `COMMON_SETTINGS` order (left and right double and long presses, then the two
 single presses). Each entry is the enabled flag followed by the action byte; the
 double and long action bytes pack the connected action in the low nibble and the
-disconnected action in the high one. The session writes one gesture from the
-shared `04 81` builder; the replay fixes
-`08 EE 00 00 00 04 81 0D 00 00 00 12 9A` for the left double-press action 2 with
-the connected half selected and confirms only the half the write changed, so a
-TWS change before the read-back cannot confirm an ignored write through the other
-half. A button outside the legacy action table, a disabled button or an unknown
-state byte is refused before the frame; enabling a disabled button together with
-its action needs the two legacy frames `04 81` and `04 83`, which the one-frame
-session contract does not express, so that operation stays a documented gap. The
-reset action `08 EE 00 00 00 04 82 0A 00 86` has no readable state and is
-accepted only from its matching acknowledgement; a state read after a missed
-acknowledgement stays `Unconfirmed`. No physical acknowledgement capture exists,
-so the reset acceptance uses the agreed session acknowledgement contract rather
-than a device measurement.
+disconnected action in the high one. The block is read-only information in this
+pilot: the legacy A3031 driver parses it but registers no button setting and no
+reset module, and no `04 81` or `04 82` capture exists. The session therefore
+refuses `SetButtonAction` and `ResetButtons` before a frame, and both operations
+stay `parityPending` in the parity matrix rather than an invented write.
 
 The side tone at body offset 40 stays read-only: the legacy A3031 driver parses
 the byte but registers no side-tone setting and has no write body, so the

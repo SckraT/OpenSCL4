@@ -276,7 +276,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn confirms_touch_tone_and_button_writes_and_accepts_the_reset() {
+    async fn confirms_the_touch_tone_write_from_the_state_read_back() {
         let recorder = Recorder::new();
         let handle = recorder.start(VirtualA3031);
         let initial = ready(&handle).await;
@@ -303,66 +303,6 @@ mod tests {
             panic!("expected an applied outcome");
         };
         assert_eq!(restored.touch_tone, Some(original_touch_tone));
-
-        let buttons = initial.buttons.expect("reported button block");
-        let original_action = buttons
-            .action(Button::Left, Gesture::Double, true)
-            .expect("known left double-press action");
-        let target_action = if original_action == 2 { 1 } else { 2 };
-        let CommandOutcome::Applied(changed) = wait(
-            handle
-                .dispatch(SessionCommand::SetButtonAction {
-                    button: Button::Left,
-                    gesture: Gesture::Double,
-                    action: target_action,
-                })
-                .expect("queue the button action"),
-        )
-        .await
-        .expect("confirm the button action") else {
-            panic!("expected an applied outcome");
-        };
-        assert_eq!(
-            changed.buttons.expect("reported button block").action(
-                Button::Left,
-                Gesture::Double,
-                true
-            ),
-            Some(target_action)
-        );
-
-        let CommandOutcome::Applied(restored) = wait(
-            handle
-                .dispatch(SessionCommand::SetButtonAction {
-                    button: Button::Left,
-                    gesture: Gesture::Double,
-                    action: original_action,
-                })
-                .expect("queue the button action restore"),
-        )
-        .await
-        .expect("confirm the button action restore") else {
-            panic!("expected an applied outcome");
-        };
-        assert_eq!(
-            restored.buttons.expect("reported button block").action(
-                Button::Left,
-                Gesture::Double,
-                true
-            ),
-            Some(original_action)
-        );
-
-        let result = wait(
-            handle
-                .dispatch(SessionCommand::ResetButtons)
-                .expect("queue the button reset"),
-        )
-        .await;
-        assert!(
-            matches!(result, Ok(CommandOutcome::Accepted(_))),
-            "the reset is accepted only after the device acknowledgement, got {result:?}"
-        );
         handle.close().await.expect("close virtual link");
 
         assert_eq!(
@@ -372,57 +312,50 @@ mod tests {
                 vec![u8::from(original_touch_tone)],
             ]
         );
-        assert_eq!(
-            recorder.bodies(BUTTON_CONFIGURATION_COMMAND),
-            vec![vec![0x00, 0x00, 0x12], vec![0x00, 0x00, 0x11],],
-            "the connected half changes from action 1 to 2 and back"
-        );
-        assert_eq!(
-            recorder.bodies(BUTTON_RESET_COMMAND),
-            vec![Vec::<u8>::new()],
-            "the reset body is empty"
-        );
     }
 
     #[tokio::test(start_paused = true)]
-    async fn confirms_a_button_action_write_on_the_disconnected_tws_half() {
+    async fn rejects_the_unregistered_button_operations_before_a_frame() {
         let recorder = Recorder::new();
-        let handle = recorder.start(VirtualA3031::with_disconnected_tws());
+        let handle = recorder.start(VirtualA3031);
         let initial = ready(&handle).await;
-        assert_eq!(initial.tws_connected, Some(false));
-        let original = initial
-            .buttons
-            .expect("reported button block")
-            .action(Button::Left, Gesture::Double, false)
-            .expect("known left double-press action");
-        let target = if original == 2 { 1 } else { 2 };
 
-        let CommandOutcome::Applied(changed) = wait(
+        let result = wait(
             handle
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
-                    action: target,
+                    action: 2,
                 })
-                .expect("queue the disconnected-half action"),
+                .expect("queue the typed rejection"),
         )
-        .await
-        .expect("confirm the disconnected-half action") else {
-            panic!("expected an applied outcome");
-        };
+        .await;
         assert_eq!(
-            changed.buttons.expect("reported button block").action(
-                Button::Left,
-                Gesture::Double,
-                false
-            ),
-            Some(target)
+            result,
+            Err(CommandError::Model(ModelError::InvalidButtonWrite)),
+            "the legacy A3031 driver parses the button block but registers no setting"
         );
-        handle.close().await.expect("close virtual link");
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue the typed rejection"),
+        )
+        .await;
         assert_eq!(
-            recorder.bodies(BUTTON_CONFIGURATION_COMMAND),
-            vec![vec![0x00, 0x00, (target << 4) | original]],
-            "the disconnected half changes and keeps the connected half"
+            result,
+            Err(CommandError::Model(ModelError::InvalidButtonReset)),
+            "the legacy A3031 driver registers no reset module"
+        );
+
+        assert_eq!(ready(&handle).await, initial);
+        handle.close().await.expect("close virtual link");
+        assert!(recorder.bodies(BUTTON_CONFIGURATION_COMMAND).is_empty());
+        assert!(recorder.bodies(BUTTON_RESET_COMMAND).is_empty());
+        assert_eq!(
+            recorder.commands(),
+            vec![IDENTITY_COMMAND, STATE_COMMAND],
+            "both refusals are admitted without a write frame"
         );
     }
 

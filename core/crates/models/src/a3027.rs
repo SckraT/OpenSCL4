@@ -1,6 +1,6 @@
 use crate::{
     BatteryLevels, DeviceState, FirmwareVersion, ModelDriver, ModelError, RedactedSerial,
-    SoundMode, SoundModeControls, a3028, battery_percent,
+    SoundMode, SoundModeControls, a3028, battery_percent, optional_bool,
 };
 
 /// Body length of the measured A3027/A3030 state without the optional touch flag.
@@ -76,7 +76,10 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         equalizer_right: None,
         gaming_mode: None,
         auto_power_off: None,
-        wearing_detection: Some(body[A3027_WEARING_DETECTION] == 1),
+        // The legacy parser treats every non-one byte as `false`; an
+        // unrecognized value is not a confirmed setting and must not be written
+        // back, so it stays unknown.
+        wearing_detection: optional_bool(body[A3027_WEARING_DETECTION]),
         tws_connected: None,
         host_device: None,
         touch_tone: None,

@@ -1897,7 +1897,8 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound.rs::SET_WEARING_DETECTION_COMMAND",
                     "inbound": "core/data/a3027-state.bin",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3027_family_replay.rs::replays_the_wearing_detection_cycle_with_fixed_frames"
+                    "test": "core/crates/session/tests/a3027_family_replay.rs::replays_the_wearing_detection_cycle_with_fixed_frames",
+                    "note": "The flag byte is read strictly: only 0 and 1 are confirmed values. Any other byte stays unknown, refuses the write before a frame and never confirms a read-back."
                 }
             ]
         },
@@ -2145,7 +2146,8 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound.rs::SET_WEARING_DETECTION_COMMAND",
                     "inbound": "core/data/a3030-state.bin",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3027_family_replay.rs::replays_the_wearing_detection_cycle_with_fixed_frames"
+                    "test": "core/crates/session/tests/a3027_family_replay.rs::replays_the_wearing_detection_cycle_with_fixed_frames",
+                    "note": "The flag byte is read strictly: only 0 and 1 are confirmed values. Any other byte stays unknown, refuses the write before a frame and never confirms a read-back."
                 }
             ]
         },
@@ -2262,21 +2264,19 @@
                 },
                 {
                     "operation": "writeButtonAction",
-                    "core": "protocolFixture",
-                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
-                    "inbound": "core/data/a3031-state.bin",
-                    "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3031_replay.rs::replays_button_action_writes_with_fixed_frames",
-                    "missing": "Setting an action on a disabled button needs the legacy frames 04 81 and 04 83; the one-frame session contract refuses that operation before transmission. The legacy A3031 driver parses the button block but does not register the setting in its own driver; the shared table and builder are the format source."
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/a3031.rs",
+                    "inbound": "lib/src/devices/soundcore/a3031/packets/state_update_packet.rs::A3031StateUpdatePacket",
+                    "result": "parityPending",
+                    "missing": "The A3031 legacy driver parses the six button statuses but registers no button setting, so the shared 04 81 builder has no evidence for this model; no 04 81 capture exists and the session refuses the action before a frame."
                 },
                 {
                     "operation": "resetButtons",
-                    "core": "protocolFixture",
-                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
-                    "inbound": "core/data/a3031-state.bin",
-                    "result": "confirmedAck",
-                    "test": "core/crates/session/tests/a3031_replay.rs::accepts_reset_buttons_only_with_the_device_acknowledgement",
-                    "missing": "No physical reset acknowledgement capture exists; acceptance relies on the agreed session acknowledgement contract and a state read after a missed acknowledgement stays Unconfirmed."
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/a3031.rs",
+                    "inbound": "lib/src/devices/soundcore/a3031/packets/state_update_packet.rs::A3031StateUpdatePacket",
+                    "result": "parityPending",
+                    "missing": "The A3031 legacy driver registers no reset_button_configuration module (and no button setting), so the shared 04 82 action has no evidence for this model; no 04 82 capture exists and the session refuses the reset before a frame."
                 },
                 {
                     "operation": "readSideTone",

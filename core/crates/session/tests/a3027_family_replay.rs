@@ -19,10 +19,10 @@ mod tests {
     use std::time::Duration;
 
     use bytes::Bytes;
-    use openscl4_models::SoundMode;
+    use openscl4_models::{ModelError, SoundMode};
     use openscl4_session::{
-        CommandOutcome, CommandResult, ConnectionState, DeviceState, EqualizerSetting, ModelDriver,
-        PendingCommand, SessionCommand, SessionHandle,
+        CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState,
+        EqualizerSetting, ModelDriver, PendingCommand, SessionCommand, SessionHandle,
     };
 
     use crate::golden_frames::{GoldenReplay, patched, patched_range};
@@ -266,6 +266,74 @@ mod tests {
                 "the flag write has a one-byte body"
             );
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_wearing_detection_when_the_state_flag_is_unknown() {
+        // The legacy parser treats every non-one byte as false; an unrecognized
+        // value is unknown state, so no write can be built from it.
+        let unknown = patched(A3027_FRAME, &[(WEARING_DETECTION, 2)]);
+        let (recorder, handle) = started([unknown], &[]);
+        let state = ready(&handle).await;
+        assert_eq!(
+            state.wearing_detection, None,
+            "an unrecognized byte is not a confirmed disabled flag"
+        );
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetWearingDetection(false))
+                .expect("queue the typed rejection"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(
+                ModelError::InvalidWearingDetectionWrite
+            ))
+        );
+        handle.close().await.expect("close the virtual link");
+        assert!(recorder.bodies(WEARING_DETECTION_COMMAND).is_empty());
+        assert_eq!(
+            recorder.commands(),
+            vec![IDENTITY_COMMAND, STATE_COMMAND, STATE_COMMAND],
+            "the fresh state read refuses the write before a frame"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_read_back_flag_does_not_confirm_the_wearing_detection_write() {
+        let unknown = patched(A3027_FRAME, &[(WEARING_DETECTION, 2)]);
+        let (recorder, handle) = started(
+            [
+                Bytes::from_static(A3027_FRAME),
+                Bytes::from_static(A3027_FRAME),
+                unknown,
+            ],
+            &[],
+        );
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetWearingDetection(false))
+                .expect("queue the flag write"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::WearingDetectionMismatch {
+                requested: false,
+                observed: None,
+            }),
+            "an unrecognized read-back byte never confirms the write"
+        );
+        handle.close().await.expect("close the virtual link");
+        assert_eq!(
+            recorder.bodies(WEARING_DETECTION_COMMAND),
+            vec![WEARING_DETECTION_OFF_BODY.to_vec()],
+            "the flag write is sent once and the read-back is polled"
+        );
     }
 
     fn started(

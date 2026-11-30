@@ -187,6 +187,33 @@ mod tests {
     }
 
     #[test]
+    fn refuses_an_unknown_wearing_detection_byte_before_a_write() {
+        // The legacy parser treats every non-one byte as false; an unrecognized
+        // value is not a confirmed setting, so the state reports it as unknown
+        // and the write cannot be built.
+        for value in [2, 3, u8::MAX] {
+            let mut unknown = body(A3027_FRAME).to_vec();
+            unknown[60] = value;
+            let state = ModelDriver::A3027
+                .decode_confirmed_state(&unknown)
+                .expect("the rest of the state stays readable");
+            assert_eq!(
+                state.wearing_detection, None,
+                "byte {value} was reported as a confirmed flag"
+            );
+            assert_eq!(
+                state.wearing_detection_write(false),
+                Err(ModelError::InvalidWearingDetectionWrite),
+                "byte {value} must not be sent back to the device"
+            );
+            assert_eq!(
+                state.wearing_detection_write(true),
+                Err(ModelError::InvalidWearingDetectionWrite)
+            );
+        }
+    }
+
+    #[test]
     fn wearing_detection_is_unsupported_for_models_without_the_flag() {
         let a3028 = ModelDriver::A3028
             .decode_confirmed_state(&a3028_reference_body())

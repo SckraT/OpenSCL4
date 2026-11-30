@@ -1,7 +1,7 @@
 use crate::{
     AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BatteryLevels, Button, ButtonConfiguration,
     ButtonStatus, DeviceState, EqualizerSetting, Gesture, HostDevice, ModelDriver, ModelError,
-    SoundMode, SoundModeControls, battery_percent,
+    SoundMode, SoundModeControls, battery_percent, optional_bool,
 };
 
 /// Body length of the measured A3031 state.
@@ -122,18 +122,6 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_left: None,
         firmware_right: None,
     })
-}
-
-/// Reads one flag byte only when it is one of the measured values.
-///
-/// The legacy parser treats every non-one byte as `false`; an unrecognized value
-/// is not a confirmed setting for a write, so it stays unknown instead.
-fn optional_bool(byte: u8) -> Option<bool> {
-    match byte {
-        0 => Some(false),
-        1 => Some(true),
-        _ => None,
-    }
 }
 
 /// Reads the six reported button statuses in the legacy parse order.
