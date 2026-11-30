@@ -2005,13 +2005,24 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 }
             }
         }
-        WriteTarget::Equalizer(requested) => CommandError::PresetMismatch {
-            field: PresetFieldMismatch::Equalizer {
-                requested,
-                observed: state.equalizer,
-            },
-            confirmed: Box::new(state),
-        },
+        WriteTarget::Equalizer(requested) => {
+            let field = if state.model.equalizer_is_stereo() {
+                PresetFieldMismatch::StereoEqualizer {
+                    requested,
+                    observed_left: state.equalizer_left,
+                    observed_right: state.equalizer_right,
+                }
+            } else {
+                PresetFieldMismatch::Equalizer {
+                    requested,
+                    observed: state.equalizer,
+                }
+            };
+            CommandError::PresetMismatch {
+                field,
+                confirmed: Box::new(state),
+            }
+        }
         WriteTarget::GamingMode(requested) => CommandError::GamingModeMismatch {
             requested,
             observed: state.gaming_mode,

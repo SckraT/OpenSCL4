@@ -74,9 +74,11 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         equalizer_left: equalizer_setting(body),
         equalizer_right: None,
         tws_connected: None,
+        host_device: None,
         buttons: None,
         family_buttons: None,
         touch_tone: None,
+        side_tone: None,
         auto_power_off: auto_power_off(body),
         gaming_mode: None,
         voice_prompt: None,
@@ -97,7 +99,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
 /// Reads the eight-band curve. A band block that starts with the absent marker
 /// reports no curve. The shared curve keeps the family's two fixed invisible
 /// bands at zero, as the legacy preset settings do.
-fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
+pub fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
     let preset_id: [u8; 2] = body.get(A3028_EQUALIZER_PRESET)?.try_into().ok()?;
     let bands: [u8; EQUALIZER_BAND_COUNT] = body.get(A3028_EQUALIZER_BANDS)?.try_into().ok()?;
     if bands[0] == u8::MAX {

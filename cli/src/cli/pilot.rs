@@ -1,21 +1,23 @@
 use openscl4_session::{
-    AmbientSoundModeCycle, AmbientSoundModeCycleState, CommandOutcome, ConnectionState,
-    DeviceState, ModelDriver, SessionCommand, SessionError, SessionHandle, SessionRunner,
+    AmbientSoundModeCycle, AmbientSoundModeCycleState, Button, CommandOutcome, ConnectionState,
+    DeviceState, Gesture, ModelDriver, SessionCommand, SessionError, SessionHandle, SessionRunner,
     SoundMode, SoundModeSetting, UnidentifiedReason, UnidentifiedState,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
-    VirtualA3004, VirtualA3005, VirtualA3028, VirtualA3029, VirtualA3033, VirtualA3035,
-    VirtualA3040, VirtualA3062, VirtualA3116, VirtualA3330, VirtualA3388, VirtualA3876,
-    VirtualA3909, VirtualA3926, VirtualA3930, VirtualA3931, VirtualA3933, VirtualA3935,
-    VirtualA3936, VirtualA3939, VirtualA3944, VirtualA3945, VirtualA3948, VirtualA3949,
-    VirtualA3951, VirtualA3952, VirtualA3959, VirtualA3968, VirtualD1101, VirtualIncompatibleA3954,
-    VirtualSoundcoreDevice, VirtualUnknownIdentity, VirtualUnknownTws,
+    VirtualA3004, VirtualA3005, VirtualA3027, VirtualA3028, VirtualA3029, VirtualA3030,
+    VirtualA3031, VirtualA3033, VirtualA3035, VirtualA3040, VirtualA3062, VirtualA3116,
+    VirtualA3330, VirtualA3388, VirtualA3876, VirtualA3909, VirtualA3926, VirtualA3930,
+    VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939, VirtualA3944,
+    VirtualA3945, VirtualA3948, VirtualA3949, VirtualA3951, VirtualA3952, VirtualA3959,
+    VirtualA3968, VirtualD1101, VirtualIncompatibleA3954, VirtualSoundcoreDevice,
+    VirtualUnknownIdentity, VirtualUnknownTws,
 };
 use serde_json::{Value, json};
 
 pub async fn handle(
     cycle_mode: bool,
+    cycle_settings: bool,
     device: Option<&str>,
     mock_model: ModelDriver,
     scenario: Option<&str>,
@@ -32,8 +34,11 @@ pub async fn handle(
             _ => match mock_model {
                 ModelDriver::A3004 => SessionRunner::start(VirtualA3004, target),
                 ModelDriver::A3005 => SessionRunner::start(VirtualA3005, target),
+                ModelDriver::A3027 => SessionRunner::start(VirtualA3027, target),
                 ModelDriver::A3028 => SessionRunner::start(VirtualA3028, target),
                 ModelDriver::A3029 => SessionRunner::start(VirtualA3029, target),
+                ModelDriver::A3030 => SessionRunner::start(VirtualA3030, target),
+                ModelDriver::A3031 => SessionRunner::start(VirtualA3031, target),
                 ModelDriver::A3033 => SessionRunner::start(VirtualA3033, target),
                 ModelDriver::A3035 => SessionRunner::start(VirtualA3035, target),
                 ModelDriver::A3040 => SessionRunner::start(VirtualA3040, target),
@@ -63,7 +68,7 @@ pub async fn handle(
             },
         },
     };
-    let output = read_pilot(&handle, cycle_mode).await;
+    let output = read_pilot(&handle, cycle_mode, cycle_settings).await;
     let closed = handle.close().await;
     let output = output?;
     closed?;
@@ -104,11 +109,15 @@ async fn start_bluetooth(_name: &str) -> anyhow::Result<SessionHandle> {
     anyhow::bail!("the Bluetooth pilot is available on Windows and Linux")
 }
 
-async fn read_pilot(handle: &SessionHandle, cycle_mode: bool) -> anyhow::Result<Value> {
+async fn read_pilot(
+    handle: &SessionHandle,
+    cycle_mode: bool,
+    cycle_settings: bool,
+) -> anyhow::Result<Value> {
     let snapshot = handle.confirmed_view().await?;
     let ConnectionState::Ready(initial) = snapshot.connection else {
         return match snapshot.connection {
-            ConnectionState::Unidentified(_) if cycle_mode => {
+            ConnectionState::Unidentified(_) if cycle_mode || cycle_settings => {
                 anyhow::bail!("device is read-only: the pilot cannot change settings")
             }
             ConnectionState::Unidentified(state) => Ok(unidentified_json(state)),
@@ -116,20 +125,132 @@ async fn read_pilot(handle: &SessionHandle, cycle_mode: bool) -> anyhow::Result<
         };
     };
 
-    if !cycle_mode {
-        return Ok(pilot_snapshot(handle, initial));
+    let mut output = pilot_snapshot(handle, initial);
+    if cycle_mode {
+        let (change, restore) = mode_cycle_commands(initial)?;
+        let changed = apply_mode(handle, change).await?;
+        let restored = apply_mode(handle, restore).await?;
+        output = pilot_snapshot(handle, restored);
+        output["modeCycle"] = json!({
+            "changed": applied_json(changed),
+            "restored": applied_json(restored),
+        });
+    }
+    if cycle_settings {
+        output["settingsCycle"] = settings_cycle(handle).await?;
+    }
+    Ok(output)
+}
+
+/// Switches and restores every setting of the model the session can confirm.
+///
+/// The touch tone is written from the shared legacy flag builder and each result
+/// comes from a fresh state response. The button action and reset branches need
+/// a model whose legacy driver registers the setting; no pilot model does, so
+/// the A3031 cycle contains only the touch tone.
+async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
+    let snapshot = handle.confirmed_view().await?;
+    let ConnectionState::Ready(state) = snapshot.connection else {
+        anyhow::bail!("device is not ready for the settings cycle");
+    };
+    if !state.model.capabilities().touch_tone_write
+        && !state.model.capabilities().button_configuration_write
+        && !state.model.capabilities().button_reset
+    {
+        anyhow::bail!("the pilot model has no touch-tone or button settings");
+    }
+    let mut cycle = serde_json::Map::new();
+
+    if state.model.capabilities().touch_tone_write
+        && let Some(original) = state.touch_tone
+    {
+        let changed = apply_mode(handle, SessionCommand::SetTouchTone(!original)).await?;
+        let restored = apply_mode(handle, SessionCommand::SetTouchTone(original)).await?;
+        cycle.insert(
+            "touchTone".into(),
+            json!({
+                "changed": bool_json("touchTone", changed.touch_tone, !original),
+                "restored": bool_json("touchTone", restored.touch_tone, original),
+            }),
+        );
     }
 
-    let (change, restore) = mode_cycle_commands(initial)?;
-    let changed = apply_mode(handle, change).await?;
-    let restored = apply_mode(handle, restore).await?;
+    if state.model.capabilities().button_configuration_write {
+        let button = Button::Left;
+        let gesture = Gesture::Double;
+        let tws_connected = state
+            .tws_connected
+            .ok_or_else(|| anyhow::anyhow!("the device reports no known TWS state"))?;
+        let original = state
+            .buttons
+            .and_then(|buttons| buttons.action(button, gesture, tws_connected))
+            .ok_or_else(|| {
+                anyhow::anyhow!("the device reports no known left double-press action")
+            })?;
+        let target = if original == 2 { 1 } else { 2 };
+        let changed = apply_mode(
+            handle,
+            SessionCommand::SetButtonAction {
+                button,
+                gesture,
+                action: target,
+            },
+        )
+        .await?;
+        let restored = apply_mode(
+            handle,
+            SessionCommand::SetButtonAction {
+                button,
+                gesture,
+                action: original,
+            },
+        )
+        .await?;
+        cycle.insert(
+            "buttonAction".into(),
+            json!({
+                "changed": button_json(changed, button, gesture, target),
+                "restored": button_json(restored, button, gesture, original),
+            }),
+        );
+    }
 
-    let mut output = pilot_snapshot(handle, restored);
-    output["modeCycle"] = json!({
-        "changed": applied_json(changed),
-        "restored": applied_json(restored),
-    });
-    Ok(output)
+    if state.model.capabilities().button_reset {
+        match handle
+            .dispatch(SessionCommand::ResetButtons)?
+            .wait()
+            .await?
+        {
+            CommandOutcome::Accepted(_) => {
+                cycle.insert("resetButtons".into(), json!({"result": "Accepted"}));
+            }
+            CommandOutcome::Applied(_) => {
+                anyhow::bail!("the reset action must not be confirmed by a state read-back");
+            }
+        }
+    }
+
+    Ok(Value::Object(cycle))
+}
+
+fn bool_json(field: &str, observed: Option<bool>, requested: bool) -> Value {
+    json!({
+        "result": if observed == Some(requested) { "Applied" } else { "Unconfirmed" },
+        field: observed,
+    })
+}
+
+fn button_json(state: DeviceState, button: Button, gesture: Gesture, requested: u8) -> Value {
+    let observed = state
+        .buttons
+        .zip(state.tws_connected)
+        .and_then(|(buttons, tws_connected)| buttons.action(button, gesture, tws_connected));
+    json!({
+        "result": if observed == Some(requested) { "Applied" } else { "Unconfirmed" },
+        "button": button.code(),
+        "gesture": gesture.code(),
+        "action": observed,
+    })
 }
 
 /// The device snapshot plus the masked peer list when the model publishes one.
@@ -237,6 +358,8 @@ fn snapshot_json(device: DeviceState) -> Value {
     let (firmware, battery) = match device.model {
         ModelDriver::A3004
         | ModelDriver::A3005
+        | ModelDriver::A3027
+        | ModelDriver::A3030
         | ModelDriver::A3028
         | ModelDriver::A3029
         | ModelDriver::A3033
@@ -276,7 +399,8 @@ fn snapshot_json(device: DeviceState) -> Value {
             }
             (dual_firmware_json(device), battery)
         }
-        ModelDriver::A3909
+        ModelDriver::A3031
+        | ModelDriver::A3909
         | ModelDriver::A3926
         | ModelDriver::A3930
         | ModelDriver::A3931
@@ -336,6 +460,26 @@ fn snapshot_json(device: DeviceState) -> Value {
     }
     if let Some(enabled) = device.wearing_detection {
         snapshot["wearingDetection"] = json!(enabled);
+    }
+    // The A3027/A3030 pair and the A3031 report their read-only connection
+    // surface directly; the other families publish the same information under
+    // `twsStatus` or `tws`.
+    if matches!(
+        device.model,
+        ModelDriver::A3027 | ModelDriver::A3030 | ModelDriver::A3031
+    ) {
+        if let Some(connected) = device.tws_connected {
+            snapshot["twsConnected"] = json!(connected);
+        }
+        if let Some(host_device) = device.host_device {
+            snapshot["hostDevice"] = json!(host_device.code());
+        }
+        if let Some(enabled) = device.touch_tone {
+            snapshot["touchTone"] = json!(enabled);
+        }
+        if let Some(enabled) = device.side_tone {
+            snapshot["sideTone"] = json!(enabled);
+        }
     }
     if let Some(enabled) = device.dual_connections {
         snapshot["dualConnections"] = json!(enabled);

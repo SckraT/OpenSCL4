@@ -513,9 +513,18 @@ impl SessionCommand {
                 }
                 Err(_) => Ok(()),
             },
-            Self::SetTouchTone(_) if state.touch_tone.is_none() => {
-                Err(DispatchError::TouchToneUnavailable)
-            }
+            Self::SetTouchTone(enabled) => match state.touch_tone_write(enabled) {
+                Ok(_) => Ok(()),
+                // Only a model that registers the flag but reports a value the
+                // decoder cannot confirm is refused here; a model without the
+                // capability is rejected by `validate` as a typed model error.
+                Err(ModelError::InvalidTouchToneWrite)
+                    if state.model.capabilities().touch_tone_write =>
+                {
+                    Err(DispatchError::TouchToneUnavailable)
+                }
+                Err(_) => Ok(()),
+            },
             Self::SetAmbientSoundModeCycle(_)
                 if state.ambient_sound_mode_cycle.is_none()
                     && state.settings.ambient_sound_mode_cycle.is_none() =>
@@ -794,18 +803,18 @@ impl WriteTarget {
             Self::AmbientMode(mode)
                 if matches!(
                     state.model,
-                    ModelDriver::A3028
+                    ModelDriver::A3027
+                        | ModelDriver::A3030
+                        | ModelDriver::A3028
                         | ModelDriver::A3029
+                        | ModelDriver::A3031
                         | ModelDriver::A3931
                         | ModelDriver::A3933
                         | ModelDriver::A3935
                         | ModelDriver::A3939
                 ) =>
             {
-                request(
-                    SOUND_MODE_COMMAND,
-                    state.family_sound_mode_write(mode)?.to_vec(),
-                )
+                request(SOUND_MODE_COMMAND, state.sound_modes_write(mode)?.to_vec())
             }
             Self::AmbientMode(mode)
                 if matches!(
@@ -1231,6 +1240,18 @@ pub enum PresetFieldMismatch {
         requested: EqualizerSetting,
         /// The curve reported by the device, if it reported one.
         observed: Option<EqualizerSetting>,
+    },
+    /// The equalizer field of a model that confirms both stereo channels.
+    #[error(
+        "equalizer (requested {requested:?}, observed left {observed_left:?}, observed right {observed_right:?})"
+    )]
+    StereoEqualizer {
+        /// The curve requested by the preset field.
+        requested: EqualizerSetting,
+        /// The curve reported for the first channel.
+        observed_left: Option<EqualizerSetting>,
+        /// The curve reported for the second channel.
+        observed_right: Option<EqualizerSetting>,
     },
 }
 

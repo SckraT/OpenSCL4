@@ -4,41 +4,42 @@ use async_trait::async_trait;
 use bytes::{Bytes, BytesMut};
 use openscl4_models::{
     A3004_EQUALIZER_BANDS, A3004_EQUALIZER_PRESET, A3004_SOUND_MODE_FIELDS, A3005_AUTO_POWER_OFF,
-    A3005_DUAL_CONNECTIONS, A3005_EQUALIZER_BANDS, A3005_EQUALIZER_PRESET, A3028_AUTO_POWER_OFF,
-    A3028_EQUALIZER_BANDS, A3028_EQUALIZER_COMMAND, A3028_EQUALIZER_PRESET,
-    A3028_SOUND_MODE_FIELDS, A3033_EQUALIZER_BANDS, A3033_EQUALIZER_PRESET,
-    A3033_WEARING_DETECTION, A3035_AUTO_PLAY_PAUSE, A3035_AUTO_POWER_OFF, A3035_BATTERY_ALERT,
-    A3035_BUTTON_CONFIGURATION, A3035_DUAL_CONNECTIONS, A3035_EQUALIZER_BANDS,
-    A3035_EQUALIZER_PRESET, A3035_LDAC, A3035_LIMIT_HIGH_VOLUME, A3035_SOUND_MODE_CYCLE,
-    A3035_SOUND_MODE_FIELDS, A3035_VOICE_PROMPT, A3040_AUTO_POWER_OFF, A3040_BUTTON_CONFIGURATION,
-    A3040_DUAL_CONNECTIONS, A3040_EQUALIZER_BANDS, A3040_EQUALIZER_PRESET, A3040_LDAC,
-    A3040_LIMIT_HIGH_VOLUME, A3040_LOW_BATTERY_PROMPT, A3040_SOUND_MODE_CYCLE,
-    A3040_SOUND_MODE_FIELDS, A3040_VOICE_PROMPT, A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET,
-    A3062_SOUND_MODE_FIELDS, A3116_AUTO_POWER_OFF_COMMAND, A3116_AUTO_POWER_OFF_FIELD,
-    A3116_EQUALIZER_BANDS, A3116_EQUALIZER_BANDS_COMMAND, A3116_EQUALIZER_PRESET,
-    A3116_EQUALIZER_PRESET_COMMAND, A3116_POWER_OFF_COMMAND, A3116_VOICE_PROMPT_COMMAND,
-    A3116_VOICE_PROMPT_READ_COMMAND, A3116_VOLUME_COMMAND, A3116_VOLUME_FIELD,
-    A3931_AUTO_POWER_OFF, A3931_BUTTON_CONFIGURATION, A3931_EQUALIZER_CHANNEL_1,
-    A3931_EQUALIZER_CHANNEL_2, A3931_EQUALIZER_COMMAND, A3931_EQUALIZER_PRESET,
-    A3931_SOUND_MODE_FIELDS, A3931_STATE_LENGTH, A3933_BUTTON_CONFIGURATION,
-    A3933_EQUALIZER_CHANNEL_1, A3933_EQUALIZER_CHANNEL_2, A3933_EQUALIZER_COMMAND,
-    A3933_EQUALIZER_PRESET, A3933_GAMING_MODE, A3933_SOUND_MODE_FIELDS, A3933_STATE_LENGTH,
-    A3936_AUTO_POWER_OFF, A3936_GAMING_MODE, A3936_SOUND_MODE_FIELDS, A3944_EQUALIZER_BANDS,
-    A3944_EQUALIZER_PRESET, A3945_EQUALIZER_LEFT_BANDS, A3945_EQUALIZER_PRESET,
-    A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE, A3945_WEARING_DETECTION, A3948_EQUALIZER_BANDS,
-    A3948_EQUALIZER_PRESET, A3949_GAMING_MODE, A3952_AUTO_POWER_OFF, A3952_SOUND_MODE_FIELDS,
-    A3959_AUTO_POWER_OFF, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET, A3959_GAMING_MODE,
-    A3959_SOUND_MODE_FIELDS, A3968_AUTO_POWER_OFF, A3968_SOUND_MODE_FIELDS,
-    AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_COMMAND, BATTERY_PROMPT_COMMAND,
-    BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND,
-    COLORFUL_LIGHTS_AUTO_OFF_COMMAND, COLORFUL_LIGHTS_BRIGHTNESS_COMMAND,
+    A3005_DUAL_CONNECTIONS, A3005_EQUALIZER_BANDS, A3005_EQUALIZER_PRESET, A3027_WEARING_DETECTION,
+    A3028_AUTO_POWER_OFF, A3028_EQUALIZER_BANDS, A3028_EQUALIZER_COMMAND, A3028_EQUALIZER_PRESET,
+    A3028_SOUND_MODE_FIELDS, A3031_AUTO_POWER_OFF, A3031_EQUALIZER_CHANNEL_1,
+    A3031_EQUALIZER_CHANNEL_2, A3031_EQUALIZER_PRESET, A3031_SOUND_MODE_FIELDS, A3031_TOUCH_TONE,
+    A3031_TWS_CONNECTED, A3033_EQUALIZER_BANDS, A3033_EQUALIZER_PRESET, A3033_WEARING_DETECTION,
+    A3035_AUTO_PLAY_PAUSE, A3035_AUTO_POWER_OFF, A3035_BATTERY_ALERT, A3035_BUTTON_CONFIGURATION,
+    A3035_DUAL_CONNECTIONS, A3035_EQUALIZER_BANDS, A3035_EQUALIZER_PRESET, A3035_LDAC,
+    A3035_LIMIT_HIGH_VOLUME, A3035_SOUND_MODE_CYCLE, A3035_SOUND_MODE_FIELDS, A3035_VOICE_PROMPT,
+    A3040_AUTO_POWER_OFF, A3040_BUTTON_CONFIGURATION, A3040_DUAL_CONNECTIONS,
+    A3040_EQUALIZER_BANDS, A3040_EQUALIZER_PRESET, A3040_LDAC, A3040_LIMIT_HIGH_VOLUME,
+    A3040_LOW_BATTERY_PROMPT, A3040_SOUND_MODE_CYCLE, A3040_SOUND_MODE_FIELDS, A3040_VOICE_PROMPT,
+    A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS,
+    A3116_AUTO_POWER_OFF_COMMAND, A3116_AUTO_POWER_OFF_FIELD, A3116_EQUALIZER_BANDS,
+    A3116_EQUALIZER_BANDS_COMMAND, A3116_EQUALIZER_PRESET, A3116_EQUALIZER_PRESET_COMMAND,
+    A3116_POWER_OFF_COMMAND, A3116_VOICE_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND,
+    A3116_VOLUME_COMMAND, A3116_VOLUME_FIELD, A3931_AUTO_POWER_OFF, A3931_BUTTON_CONFIGURATION,
+    A3931_EQUALIZER_CHANNEL_1, A3931_EQUALIZER_CHANNEL_2, A3931_EQUALIZER_COMMAND,
+    A3931_EQUALIZER_PRESET, A3931_SOUND_MODE_FIELDS, A3931_STATE_LENGTH,
+    A3933_BUTTON_CONFIGURATION, A3933_EQUALIZER_CHANNEL_1, A3933_EQUALIZER_CHANNEL_2,
+    A3933_EQUALIZER_COMMAND, A3933_EQUALIZER_PRESET, A3933_GAMING_MODE, A3933_SOUND_MODE_FIELDS,
+    A3933_STATE_LENGTH, A3936_AUTO_POWER_OFF, A3936_GAMING_MODE, A3936_SOUND_MODE_FIELDS,
+    A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET, A3945_EQUALIZER_LEFT_BANDS,
+    A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE,
+    A3945_WEARING_DETECTION, A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3949_GAMING_MODE,
+    A3952_AUTO_POWER_OFF, A3952_SOUND_MODE_FIELDS, A3959_AUTO_POWER_OFF, A3959_EQUALIZER_BANDS,
+    A3959_EQUALIZER_PRESET, A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3968_AUTO_POWER_OFF,
+    A3968_SOUND_MODE_FIELDS, AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_COMMAND,
+    BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND,
+    BUTTONS_ENABLED_COMMAND, COLORFUL_LIGHTS_AUTO_OFF_COMMAND, COLORFUL_LIGHTS_BRIGHTNESS_COMMAND,
     COLORFUL_LIGHTS_COLOR_COMMAND, COLORFUL_LIGHTS_ENABLED_COMMAND, COLORFUL_LIGHTS_MODE_COMMAND,
     DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND, EQUALIZER_COMMAND, EQUALIZER_PRESET,
     EQUALIZER_WITH_DRC_COMMAND, GAMING_MODE_COMMAND, IDENTITY_COMMAND, LDAC_COMMAND,
     LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND,
     ModelDriver, SEPARATE_IDENTITY_EQUALIZER_BANDS, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
-    SOUND_MODES, STATE_COMMAND, SoundModeWrite, VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND,
-    WEARING_DETECTION_COMMAND, button_entries, paired_layout,
+    SOUND_MODES, STATE_COMMAND, SoundModeWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND,
+    VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND, button_entries, paired_layout,
 };
 use openscl4_protocol::{Direction, Frame, FrameDecoder, encode_frame, encode_frame_with};
 use openscl4_transport::{ConnectTarget, TransportError, TransportLink, TransportProvider};
@@ -123,6 +124,14 @@ const A3029_STATE_BODY: &[u8] = &[
     0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x00, 0x30, 0x32, 0x2e, 0x33, 0x30, 0x33, 0x30, 0x32, 0x39,
     0x54, 0x45, 0x53, 0x54, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30,
 ];
+/// A3027 and A3030 state frames built from the legacy state-update layout with
+/// synthetic `3027TEST00000000` and `3030TEST00000000` serials. No physical
+/// capture exists for the pair; see `core/data/README.md`.
+const A3027_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3027-state.bin");
+const A3030_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3030-state.bin");
+/// The A3031 state frame and its separate `01 05` identity response.
+const A3031_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3031-state.bin");
+const A3031_IDENTITY_REPLY: &[u8] = include_bytes!("../../../core/data/a3031-identity.bin");
 /// The documented extra fields appended to the same state body: unknown1, touch
 /// control, dual connections, auto power off (enabled, duration index 1) and the
 /// ambient and battery alert prompt tones. The matrix lists this block as
@@ -513,6 +522,72 @@ impl TransportProvider for VirtualA3029 {
         _target: &ConnectTarget,
     ) -> Result<Box<dyn TransportLink>, TransportError> {
         Ok(a3028_family_link(ModelDriver::A3029))
+    }
+}
+
+/// A virtual A3027 that answers state reads from the synthetic legacy layout.
+pub struct VirtualA3027;
+
+/// A virtual A3030 that answers state reads from the synthetic legacy layout.
+pub struct VirtualA3030;
+
+/// A virtual A3031 that answers the separate identity read and its state read.
+pub struct VirtualA3031;
+
+impl VirtualA3031 {
+    /// Serves the same state with the TWS-connected flag cleared.
+    pub fn with_disconnected_tws() -> impl TransportProvider {
+        DisconnectedTws
+    }
+}
+
+struct DisconnectedTws;
+
+#[async_trait]
+impl TransportProvider for DisconnectedTws {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let mut body = initial_state(ModelDriver::A3031)
+            .lock()
+            .expect("virtual state lock")
+            .clone();
+        body[A3031_TWS_CONNECTED] = 0;
+        Ok(a3028_family_link_with_state(
+            ModelDriver::A3031,
+            Arc::new(Mutex::new(body)),
+        ))
+    }
+}
+
+#[async_trait]
+impl TransportProvider for VirtualA3027 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(a3028_family_link(ModelDriver::A3027))
+    }
+}
+
+#[async_trait]
+impl TransportProvider for VirtualA3030 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(a3028_family_link(ModelDriver::A3030))
+    }
+}
+
+#[async_trait]
+impl TransportProvider for VirtualA3031 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(separate_identity_link(ModelDriver::A3031))
     }
 }
 
@@ -1050,8 +1125,19 @@ impl DeviceResponder {
                 replies.extend_from_slice(&ack);
             } else if matches!(
                 self.model,
-                ModelDriver::A3028 | ModelDriver::A3029 | ModelDriver::A3909
+                ModelDriver::A3027
+                    | ModelDriver::A3030
+                    | ModelDriver::A3028
+                    | ModelDriver::A3029
+                    | ModelDriver::A3909
             ) && frame.command == A3028_EQUALIZER_COMMAND
+                && self.options.acknowledge_writes
+                && self.equalizer_applied(&frame.body)
+                && let Ok(ack) = encode_frame(Direction::Inbound, A3028_EQUALIZER_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::A3031
+                && frame.command == A3028_EQUALIZER_COMMAND
                 && self.options.acknowledge_writes
                 && self.equalizer_applied(&frame.body)
                 && let Ok(ack) = encode_frame(Direction::Inbound, A3028_EQUALIZER_COMMAND, &[])
@@ -1111,6 +1197,7 @@ impl DeviceResponder {
                     | ModelDriver::A3040
                     | ModelDriver::A3931
                     | ModelDriver::A3935
+                    | ModelDriver::A3031
                     | ModelDriver::A3936
                     | ModelDriver::A3952
                     | ModelDriver::A3959
@@ -1248,6 +1335,12 @@ impl DeviceResponder {
                 && let Ok(ack) = encode_frame(Direction::Inbound, DUAL_CONNECTIONS_COMMAND, &[])
             {
                 replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::A3031
+                && frame.command == TOUCH_TONE_COMMAND
+                && self.apply_touch_tone(&frame.body)
+            {
+                // The legacy touch-tone flag write waits for no response; the
+                // next state read confirms it.
             } else if self.model.capabilities().wearing_detection_write
                 && frame.command == WEARING_DETECTION_COMMAND
                 && self.wearing_detection_applied(&frame.body)
@@ -1489,7 +1582,11 @@ impl DeviceResponder {
                 state[A3062_SOUND_MODE_FIELDS].copy_from_slice(&captured[A3062_SOUND_MODE_FIELDS]);
                 true
             }
-            ModelDriver::A3028 | ModelDriver::A3029 | ModelDriver::A3004 => {
+            ModelDriver::A3027
+            | ModelDriver::A3030
+            | ModelDriver::A3028
+            | ModelDriver::A3029
+            | ModelDriver::A3004 => {
                 let [_mode @ 0..=2, _nc, _transparency, _custom] = body else {
                     return false;
                 };
@@ -1499,6 +1596,13 @@ impl DeviceResponder {
                     A3028_SOUND_MODE_FIELDS
                 };
                 state[fields].copy_from_slice(body);
+                true
+            }
+            ModelDriver::A3031 => {
+                let [_mode @ 0..=2, _nc @ 0..=3, _transparency @ 0..=1, _custom] = body else {
+                    return false;
+                };
+                state[A3031_SOUND_MODE_FIELDS].copy_from_slice(body);
                 true
             }
             ModelDriver::A3035 | ModelDriver::A3040 => {
@@ -1630,13 +1734,25 @@ impl DeviceResponder {
                 state[requested_bands].copy_from_slice(bands);
                 true
             }
-            ModelDriver::A3028 | ModelDriver::A3029 => {
+            ModelDriver::A3027 | ModelDriver::A3030 | ModelDriver::A3028 | ModelDriver::A3029 => {
                 // The family write is the preset followed directly by eight bands.
                 let (Some(preset), Some(bands)) = (body.get(0..2), body.get(2..10)) else {
                     return false;
                 };
                 state[A3028_EQUALIZER_PRESET].copy_from_slice(preset);
                 state[A3028_EQUALIZER_BANDS].copy_from_slice(bands);
+                true
+            }
+            ModelDriver::A3031 => {
+                // The TWS write applies the same curve to both channels.
+                let (Some(preset), Some(left), Some(right)) =
+                    (body.get(0..2), body.get(2..10), body.get(10..18))
+                else {
+                    return false;
+                };
+                state[A3031_EQUALIZER_PRESET].copy_from_slice(preset);
+                state[A3031_EQUALIZER_CHANNEL_1].copy_from_slice(left);
+                state[A3031_EQUALIZER_CHANNEL_2].copy_from_slice(right);
                 true
             }
             ModelDriver::A3931 | ModelDriver::A3935 => {
@@ -1772,12 +1888,15 @@ impl DeviceResponder {
             ModelDriver::A3035 => A3035_AUTO_POWER_OFF,
             ModelDriver::A3040 => A3040_AUTO_POWER_OFF,
             ModelDriver::A3005 => A3005_AUTO_POWER_OFF,
+            ModelDriver::A3031 => A3031_AUTO_POWER_OFF,
             ModelDriver::A3931 | ModelDriver::A3935 => A3931_AUTO_POWER_OFF,
             ModelDriver::A3936 => A3936_AUTO_POWER_OFF,
             ModelDriver::A3952 => A3952_AUTO_POWER_OFF,
             ModelDriver::A3968 => A3968_AUTO_POWER_OFF,
             ModelDriver::A3959 => A3959_AUTO_POWER_OFF,
-            ModelDriver::A3062
+            ModelDriver::A3027
+            | ModelDriver::A3030
+            | ModelDriver::A3062
             | ModelDriver::A3933
             | ModelDriver::A3939
             | ModelDriver::A3944
@@ -1970,8 +2089,26 @@ impl DeviceResponder {
             return false;
         };
         let offset = match self.model {
+            ModelDriver::A3027 | ModelDriver::A3030 => A3027_WEARING_DETECTION,
             ModelDriver::A3033 => A3033_WEARING_DETECTION,
             ModelDriver::A3945 => A3945_WEARING_DETECTION,
+            _ => return false,
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(value) = state.get_mut(offset) else {
+            return false;
+        };
+        *value = *enabled;
+        true
+    }
+
+    /// Applies the touch-tone flag write to the measured state byte.
+    fn apply_touch_tone(&self, body: &[u8]) -> bool {
+        let [enabled @ 0..=1] = body else {
+            return false;
+        };
+        let offset = match self.model {
+            ModelDriver::A3031 => A3031_TOUCH_TONE,
             _ => return false,
         };
         let mut state = self.state.lock().expect("virtual state lock");
@@ -2135,9 +2272,12 @@ fn identity_reply(model: ModelDriver) -> Option<&'static [u8]> {
         ModelDriver::A3926 => Some(A3926_IDENTITY_REPLY),
         ModelDriver::A3930 => Some(A3930_IDENTITY_REPLY),
         ModelDriver::A3951 => Some(A3951_IDENTITY_REPLY),
+        ModelDriver::A3031 => Some(A3031_IDENTITY_REPLY),
         ModelDriver::A3954 => Some(A3954_IDENTITY_REPLY),
         ModelDriver::A3004
         | ModelDriver::A3005
+        | ModelDriver::A3027
+        | ModelDriver::A3030
         | ModelDriver::A3028
         | ModelDriver::A3029
         | ModelDriver::A3033
@@ -2188,8 +2328,11 @@ fn initial_state(model: ModelDriver) -> Arc<Mutex<Vec<u8>>> {
     let bytes = match model {
         ModelDriver::A3004 => fixture_body(model, A3004_STATE_REPLY),
         ModelDriver::A3005 => fixture_body(model, A3005_STATE_REPLY),
+        ModelDriver::A3027 => fixture_body(model, A3027_STATE_REPLY),
+        ModelDriver::A3030 => fixture_body(model, A3030_STATE_REPLY),
         ModelDriver::A3028 => A3028_STATE_BODY.to_vec(),
         ModelDriver::A3029 => A3029_STATE_BODY.to_vec(),
+        ModelDriver::A3031 => fixture_body(model, A3031_STATE_REPLY),
         ModelDriver::A3033 => fixture_body(model, A3033_STATE_REPLY),
         ModelDriver::A3035 => fixture_body(model, A3035_STATE_REPLY),
         ModelDriver::A3040 => fixture_body(model, A3040_STATE_REPLY),

@@ -92,9 +92,11 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         // byte and the connected flag. Only the measured flag values are a
         // confirmed status; any other byte stays unobserved.
         tws_connected: decode_tws_status(body)?,
+        host_device: None,
         buttons: decode_value_buttons(body, BUTTON_CONFIGURATION),
         family_buttons: None,
         touch_tone: extra_flag(body, TOUCH_TONE),
+        side_tone: None,
         tws_status: None,
         dual_buttons: None,
         ambient_sound_mode_cycle: ambient_sound_mode_cycle(body),

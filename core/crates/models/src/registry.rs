@@ -1,16 +1,19 @@
 //! Selection of the measured model drivers supported by the pilot.
 
 use crate::{
-    ModelDriver, ModelError, RedactedSerial, a3004, a3005, a3028, a3033, a3035, a3040, a3116,
-    a3933, a3944, a3945, a3948, a3949, a3959, dual, dual_with_peers,
+    ModelDriver, ModelError, RedactedSerial, a3004, a3005, a3027, a3028, a3033, a3035, a3040,
+    a3116, a3933, a3944, a3945, a3948, a3949, a3959, dual, dual_with_peers,
 };
 
 /// Models implemented by the new session.
-pub const DRIVERS: [ModelDriver; 30] = [
+pub const DRIVERS: [ModelDriver; 33] = [
     ModelDriver::A3004,
     ModelDriver::A3005,
+    ModelDriver::A3027,
     ModelDriver::A3028,
     ModelDriver::A3029,
+    ModelDriver::A3030,
+    ModelDriver::A3031,
     ModelDriver::A3033,
     ModelDriver::A3035,
     ModelDriver::A3040,
@@ -61,13 +64,35 @@ pub(crate) fn identify_identity(body: &[u8]) -> Result<ModelDriver, ModelError> 
 
 /// Identifies a model from the serial at the offset in its measured state layout.
 ///
+/// The A3027/A3030 pair shares the A3004 state length, so their serial is
+/// checked first and a body that does not carry their prefix falls through.
 /// The separate-identity family has no serial in its state body, so a state
-/// response alone cannot select one of its models. A body that also matches a
-/// model with a measured serial is identified from that serial first: the A3949
-/// state is 88 bytes, the same length as an A3951 state with its new battery
-/// fields. The remaining family bodies are rejected here, and the session keeps
-/// the model from the `01 05` identity response.
+/// response alone cannot select one of its models: the A3031 state carries no
+/// serial and its public code comes from the separate `01 05` identity
+/// response. A body that also matches a model with a measured serial is
+/// identified from that serial first: the A3949 state is 88 bytes, the same
+/// length as an A3951 state with its new battery fields. The remaining family
+/// bodies are rejected here, and the session keeps the model from the `01 05`
+/// identity response.
 pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
+    if a3027::has_confirmed_layout(body) {
+        if let Ok(serial) = a3027::state_serial(body)
+            && let Ok(model @ (ModelDriver::A3027 | ModelDriver::A3030)) = from_serial(&serial)
+        {
+            return Ok(model);
+        }
+        // The 61-byte A3027 state shares its length with the captured A3004
+        // state, whose serial sits at body offsets 7-22. Only that serial may
+        // select the A3004; any other body of this length stays unidentified
+        // instead of being reported as a malformed identity.
+        if body.len() == a3004::STATE_LENGTH
+            && let Ok(serial) = a3004::state_serial(body)
+            && from_serial(&serial) == Ok(ModelDriver::A3004)
+        {
+            return Ok(ModelDriver::A3004);
+        }
+        return Err(ModelError::UnknownModel);
+    }
     if a3028::has_confirmed_layout(body) {
         return match from_serial(&a3028::state_serial(body)?)? {
             model @ (ModelDriver::A3028 | ModelDriver::A3029) => Ok(model),
@@ -181,8 +206,11 @@ fn has_confirmed_layout(model: ModelDriver, body: &[u8]) -> bool {
         ModelDriver::A3959 => a3959::has_confirmed_layout(body),
         ModelDriver::A3004
         | ModelDriver::A3005
+        | ModelDriver::A3027
         | ModelDriver::A3028
         | ModelDriver::A3029
+        | ModelDriver::A3030
+        | ModelDriver::A3031
         | ModelDriver::A3033
         | ModelDriver::A3035
         | ModelDriver::A3040

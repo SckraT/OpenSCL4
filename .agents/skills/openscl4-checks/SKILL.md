@@ -38,7 +38,7 @@ For changes to session writes, cover the affected cases at the public `SessionHa
 - Check the gain bounds, typed rejections for invalid curves and unsupported live EQ, and unchanged device settings after an invalid mixed preset. Confirm that changing ambient mode on the virtual A3062 preserves its applied EQ curve.
 - Verify the outbound bytes and confirm the result from an independent measured reply. The A3062 test replays captured EQ state before the custom write, after it and after restoration. [A3062 capture](../../../core/data/README.md#a3062-equalizer-write-and-read-back)
 
-Done when the relevant package and scenario tests pass. The session suites `live_eq_presets` and `a3062_equalizer_capture` run in the command above.
+Done when the relevant package and scenario tests pass. The session suites `live_eq_presets`, `a3062_equalizer_capture`, `a3027_family_replay` and `a3031_replay` run in the command above.
 
 For changes to model discovery or session write admission, use the same package command and exercise the affected paths.
 
@@ -54,7 +54,7 @@ For changes to the core, transports, their fixtures or CLI pilots, run `cargo te
 Run the virtual CLI pilots on both hosts.
 
 ```sh
-cargo test --locked -p openscq30-cli --test pilot_a3954 --test pilot_a3062 --test pilot_a3949 --test pilot_a3028 --test pilot_a3116 --test pilot_separate_identity --test pilot_a3035 --test pilot_a3004_a3005_a3033 --test pilot_dual_battery --test pilot_a3944_family --test pilot_dual_with_peers --test pilot_a3931 --test pilot_a3933
+cargo test --locked -p openscq30-cli --test pilot_a3954 --test pilot_a3062 --test pilot_a3949 --test pilot_a3028 --test pilot_a3027 --test pilot_a3116 --test pilot_separate_identity --test pilot_a3035 --test pilot_a3004_a3005_a3033 --test pilot_dual_battery --test pilot_a3944_family --test pilot_dual_with_peers --test pilot_a3931 --test pilot_a3933
 ```
 
 Use CI for any host unavailable locally. Done when the tests on both hosts and the applicable lint checks pass on the submitted commit.

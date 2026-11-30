@@ -225,6 +225,12 @@ fn state_identifiers(model: ModelDriver, body: &[u8]) -> Option<&'static [(usize
         // 17-32 after the battery, equalizer, firmware and before the
         // wearing-detection flag.
         ModelDriver::A3033 if body.len() == 34 => &[(17, 33)],
+        // The synthetic A3027/A3030 states are 61 or 62 bytes; the 16-byte serial
+        // sits at 44-59.
+        ModelDriver::A3027 | ModelDriver::A3030 if matches!(body.len(), 61 | 62) => &[(44, 60)],
+        // The A3031 state carries no identifier; its serial is in the separate
+        // `01 05` identity response.
+        ModelDriver::A3031 if body.len() == 44 => &[],
         ModelDriver::A3062 if body.len() == 95 => &[(7, 23)],
         // The measured A3116 layout: a 36-byte body with the serial at 10–26.
         ModelDriver::A3116 if body.len() == 36 => &[(10, 26)],

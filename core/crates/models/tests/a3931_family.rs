@@ -160,15 +160,15 @@ mod tests {
             .decode_confirmed_state(A3931_BODY)
             .expect("confirmed state");
         assert_eq!(
-            state.family_sound_mode_write(SoundMode::NoiseCanceling),
+            state.sound_modes_write(SoundMode::NoiseCanceling),
             Ok([0x00, 0x00, 0x01, 0x00])
         );
         assert_eq!(
-            state.family_sound_mode_write(SoundMode::Normal),
+            state.sound_modes_write(SoundMode::Normal),
             Ok([0x02, 0x00, 0x01, 0x00])
         );
         assert_eq!(
-            state.family_sound_mode_write(SoundMode::AirplaneMode),
+            state.sound_modes_write(SoundMode::AirplaneMode),
             Err(ModelError::InvalidSoundModeWrite)
         );
     }
@@ -327,7 +327,7 @@ mod tests {
                 .decode_confirmed_state(&body)
                 .expect("custom value is accepted and clamped");
             assert_eq!(
-                state.family_sound_mode_write(SoundMode::NoiseCanceling),
+                state.sound_modes_write(SoundMode::NoiseCanceling),
                 Ok([0x00, 0x00, 0x01, expected])
             );
         }
