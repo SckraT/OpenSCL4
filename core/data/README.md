@@ -279,6 +279,15 @@ and a fixed curve; they are not a physical capture. They are pinned as literals 
 `core/crates/models/tests/dual_battery_family.rs` and
 `core/crates/session/tests/dual_battery_family.rs`.
 
+No hardware `01 01` reply after `03 87` was captured for these models. The confirmation test's
+after-state is the recorded state with both channel blocks replaced by the requested curve and
+hear-id disabled, so it exercises the codec and the confirmation rule rather than the device. The
+second equalizer channel and the curve the device actually applies after the write are therefore
+not measured. Confirmation requires both channel blocks to report the requested curve; the body
+also carries the DRC-adjusted curve, so a device that reports that curve in `01 01` would leave
+the write unconfirmed. A hardware `01 01` capture after `03 87`, covering both channel blocks, is
+needed. **No physical capture of this read-back exists.**
+
 An unrecognized TWS status byte is reported as no TWS status: the state stays readable, while the
 TWS-dependent button, cycle and equalizer writes are refused instead of choosing a half by
 guesswork. The equalizer write is also refused while the earbuds report a disconnected pair,

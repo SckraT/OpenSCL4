@@ -3021,7 +3021,7 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
-                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered."
+                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
                 },
                 {
                     "operation": "ldac",
@@ -3639,7 +3639,7 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
-                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered."
+                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
                 },
                 {
                     "operation": "ldac",
@@ -4267,7 +4267,7 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
-                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered."
+                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
                 },
                 {
                     "operation": "touch_tone",
