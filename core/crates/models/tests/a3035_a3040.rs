@@ -9,7 +9,7 @@ mod tests {
         A3040_DUAL_CONNECTIONS, A3040_LDAC, A3040_LIMIT_HIGH_VOLUME, A3040_LOW_BATTERY_PROMPT,
         A3040_VOICE_PROMPT, AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, ButtonAction,
         DoublePressConfiguration, DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting,
-        LimitHighVolume, ModelDriver, ModelError, SettingsSnapshot, SoundMode,
+        LimitHighVolume, ModelDriver, ModelError, PeerCommandBody, SettingsSnapshot, SoundMode,
         VolumeLimitRefreshRate, decode_dual_connections_page, registry,
     };
 
@@ -663,7 +663,7 @@ mod tests {
             Some("A3040")
         );
         // The integration registry keeps every ported model of both waves.
-        assert_eq!(registry::DRIVERS.len(), 12);
+        assert_eq!(registry::DRIVERS.len(), 15);
     }
 
     #[test]
@@ -711,11 +711,19 @@ mod tests {
             // only with the feature the session crate enables.
             #[cfg(feature = "peer-frame-internals")]
             {
-                assert_eq!(list.peer_command_body(0), Ok(PEER_ADDRESSES[0]));
-                assert_eq!(list.peer_command_body(1), Ok(PEER_ADDRESSES[1]));
                 assert_eq!(
-                    list.peer_command_body(2),
-                    Err(ModelError::InvalidDualConnectionsPeer)
+                    list.peer_command_body(0)
+                        .map(PeerCommandBody::into_frame_body),
+                    Ok(PEER_ADDRESSES[0])
+                );
+                assert_eq!(
+                    list.peer_command_body(1)
+                        .map(PeerCommandBody::into_frame_body),
+                    Ok(PEER_ADDRESSES[1])
+                );
+                assert_eq!(
+                    list.peer_command_body(2).err(),
+                    Some(ModelError::InvalidDualConnectionsPeer)
                 );
             }
 
@@ -765,11 +773,19 @@ mod tests {
         ]);
 
         // The documented frame-body accessor is the only release path.
-        assert_eq!(list.peer_command_body(0), Ok(PEER_ADDRESSES[0]));
-        assert_eq!(list.peer_command_body(1), Ok(PEER_ADDRESSES[1]));
         assert_eq!(
-            list.peer_command_body(2),
-            Err(ModelError::InvalidDualConnectionsPeer)
+            list.peer_command_body(0)
+                .map(PeerCommandBody::into_frame_body),
+            Ok(PEER_ADDRESSES[0])
+        );
+        assert_eq!(
+            list.peer_command_body(1)
+                .map(PeerCommandBody::into_frame_body),
+            Ok(PEER_ADDRESSES[1])
+        );
+        assert_eq!(
+            list.peer_command_body(2).err(),
+            Some(ModelError::InvalidDualConnectionsPeer)
         );
 
         // Every other public form is exact, so adding an address field to a

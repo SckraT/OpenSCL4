@@ -99,8 +99,13 @@ impl SessionHandle {
     /// legacy read and its state enables multipoint, dropped when a confirmed
     /// state cannot have peers, and re-read after a confirmed toggle enables
     /// multipoint. Entries keep only their connection state, in device order;
-    /// this accessor never publishes peer addresses or names. `None` means the
-    /// list is unavailable.
+    /// peer names are dropped while parsing and this accessor never publishes
+    /// peer addresses or names. The session keeps an address only inside the
+    /// opaque list entry that the `0B 83` forget command needs and never
+    /// publishes it: the models crate compiles its raw frame hook only with the
+    /// internal `peer-frame-internals` feature that this crate enables, so a
+    /// default consumer of `openscl4-models` cannot obtain an address at all.
+    /// `None` means the list is unavailable.
     pub fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {
         (*self.peers.borrow()).clone()
     }

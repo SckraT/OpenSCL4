@@ -1,11 +1,16 @@
 //! Selection of the measured model drivers supported by the pilot.
 
-use crate::{ModelDriver, ModelError, RedactedSerial, a3028, a3035, a3040, a3116, a3949};
+use crate::{
+    ModelDriver, ModelError, RedactedSerial, a3004, a3005, a3028, a3033, a3035, a3040, a3116, a3949,
+};
 
 /// Models implemented by the new session.
-pub const DRIVERS: [ModelDriver; 12] = [
+pub const DRIVERS: [ModelDriver; 15] = [
+    ModelDriver::A3004,
+    ModelDriver::A3005,
     ModelDriver::A3028,
     ModelDriver::A3029,
+    ModelDriver::A3033,
     ModelDriver::A3035,
     ModelDriver::A3040,
     ModelDriver::A3062,
@@ -48,6 +53,30 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
             model @ (ModelDriver::A3028 | ModelDriver::A3029) => Ok(model),
             _ => Err(ModelError::UnknownModel),
         };
+    }
+    // The single-battery models carry the serial at the same state offset, so
+    // the measured body length selects the family before the serial decides the
+    // public code.
+    match body.len() {
+        a3004::STATE_LENGTH => {
+            return match from_serial(&a3004::state_serial(body)?)? {
+                ModelDriver::A3004 => Ok(ModelDriver::A3004),
+                _ => Err(ModelError::UnknownModel),
+            };
+        }
+        a3005::STATE_LENGTH => {
+            return match from_serial(&a3005::state_serial(body)?)? {
+                ModelDriver::A3005 => Ok(ModelDriver::A3005),
+                _ => Err(ModelError::UnknownModel),
+            };
+        }
+        a3033::STATE_LENGTH => {
+            return match from_serial(&a3033::state_serial(body)?)? {
+                ModelDriver::A3033 => Ok(ModelDriver::A3033),
+                _ => Err(ModelError::UnknownModel),
+            };
+        }
+        _ => {}
     }
     if a3116::has_confirmed_layout(body) {
         // The A3116 state is 36 bytes, the same length as the A3909 state,

@@ -6,7 +6,10 @@ use std::fmt;
 
 use openscl4_protocol::ChecksumKind;
 
+mod a3004;
+mod a3005;
 mod a3028;
+mod a3033;
 mod a3035;
 mod a3040;
 mod a3062;
@@ -17,13 +20,19 @@ mod a3930;
 mod a3949;
 mod a3951;
 mod dual_connections;
+mod equalizer_with_drc;
 pub mod registry;
 mod separate_identity;
 
+pub use a3004::{A3004_EQUALIZER_BANDS, A3004_EQUALIZER_PRESET, A3004_SOUND_MODE_FIELDS};
+pub use a3005::{
+    A3005_AUTO_POWER_OFF, A3005_DUAL_CONNECTIONS, A3005_EQUALIZER_BANDS, A3005_EQUALIZER_PRESET,
+};
 pub use a3028::{
     A3028_AUTO_POWER_OFF, A3028_EQUALIZER_BANDS, A3028_EQUALIZER_COMMAND, A3028_EQUALIZER_PRESET,
     A3028_SOUND_MODE_FIELDS, AUTO_POWER_OFF_DURATION_COUNT,
 };
+pub use a3033::{A3033_EQUALIZER_BANDS, A3033_EQUALIZER_PRESET, A3033_WEARING_DETECTION};
 pub use a3035::{
     A3035_AUTO_PLAY_PAUSE, A3035_AUTO_POWER_OFF, A3035_BATTERY_ALERT, A3035_BUTTON_CONFIGURATION,
     A3035_DUAL_CONNECTIONS, A3035_EQUALIZER_BANDS, A3035_EQUALIZER_PRESET, A3035_LDAC,
@@ -44,7 +53,8 @@ pub use a3116::{
 pub use a3909::A3909_EQUALIZER_COMMAND;
 pub use a3949::A3949_GAMING_MODE;
 pub use dual_connections::{
-    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, decode_dual_connections_page,
+    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, PeerCommandBody,
+    decode_dual_connections_page,
 };
 pub use separate_identity::{
     AGE_RANGE, BATTERY, CUSTOM_HEAR_ID, EQUALIZER_BAND_COUNT,
@@ -76,6 +86,12 @@ pub const GAMING_MODE_COMMAND: [u8; 2] = [0x01, 0x87];
 
 /// Write the auto power off value of a model that reports its extra fields.
 pub const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
+
+/// Write the A3004/A3005 ten-band curve together with its DRC block.
+pub const EQUALIZER_WITH_DRC_COMMAND: [u8; 2] = [0x02, 0x83];
+
+/// Write the A3033 wearing-detection flag.
+pub const WEARING_DETECTION_COMMAND: [u8; 2] = [0x01, 0x81];
 
 /// Write one button action: one gesture of the family's per-button state, or
 /// the double-press action of a model that reports the single configuration byte.
@@ -151,10 +167,16 @@ pub type WireRequests = Vec<WireRequest>;
 /// A driver selected from a checked identity response.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModelDriver {
+    /// Soundcore Q20i (A3004).
+    A3004,
+    /// Soundcore Q11i (A3005).
+    A3005,
     /// Soundcore Q30 / Life Q30 (A3028).
     A3028,
     /// Soundcore Life Tune (A3029).
     A3029,
+    /// Soundcore Life 2 Neo (A3033).
+    A3033,
     /// Soundcore Space One (A3035).
     A3035,
     /// Soundcore Space Q45 (A3040).
@@ -189,7 +211,8 @@ impl ModelDriver {
             positioned_sound_mode_write: matches!(self, Self::A3954),
             ambient_sound_mode_write: matches!(
                 self,
-                Self::A3028
+                Self::A3004
+                    | Self::A3028
                     | Self::A3029
                     | Self::A3035
                     | Self::A3040
@@ -199,8 +222,11 @@ impl ModelDriver {
             ),
             equalizer_write: matches!(
                 self,
-                Self::A3028
+                Self::A3004
+                    | Self::A3005
+                    | Self::A3028
                     | Self::A3029
+                    | Self::A3033
                     | Self::A3035
                     | Self::A3040
                     | Self::A3062
@@ -213,7 +239,7 @@ impl ModelDriver {
             gaming_mode_write: matches!(self, Self::A3949),
             auto_power_off_write: matches!(
                 self,
-                Self::A3028 | Self::A3029 | Self::A3035 | Self::A3040 | Self::A3116
+                Self::A3005 | Self::A3028 | Self::A3029 | Self::A3035 | Self::A3040 | Self::A3116
             ),
             volume_write: matches!(self, Self::A3116),
             voice_prompt_write: matches!(self, Self::A3035 | Self::A3040 | Self::A3116),
@@ -227,9 +253,10 @@ impl ModelDriver {
             button_reset: matches!(self, Self::A3926 | Self::A3930 | Self::A3951),
             ambient_sound_mode_cycle_write: matches!(self, Self::A3035 | Self::A3040),
             limit_high_volume_write: matches!(self, Self::A3035 | Self::A3040),
-            dual_connections_write: matches!(self, Self::A3035 | Self::A3040),
-            dual_connections_peer_read: matches!(self, Self::A3035 | Self::A3040),
-            dual_connections_peer_forget: matches!(self, Self::A3035 | Self::A3040),
+            wearing_detection_write: matches!(self, Self::A3033),
+            dual_connections_write: matches!(self, Self::A3005 | Self::A3035 | Self::A3040),
+            dual_connections_peer_read: matches!(self, Self::A3005 | Self::A3035 | Self::A3040),
+            dual_connections_peer_forget: matches!(self, Self::A3005 | Self::A3035 | Self::A3040),
             ldac_write: matches!(self, Self::A3035 | Self::A3040),
             auto_play_pause_write: matches!(self, Self::A3035),
             battery_alert_write: matches!(self, Self::A3035),
@@ -240,8 +267,11 @@ impl ModelDriver {
     /// Returns the stable model code.
     pub const fn code(self) -> &'static str {
         match self {
+            Self::A3004 => "A3004",
+            Self::A3005 => "A3005",
             Self::A3028 => "A3028",
             Self::A3029 => "A3029",
+            Self::A3033 => "A3033",
             Self::A3035 => "A3035",
             Self::A3040 => "A3040",
             Self::A3062 => "A3062",
@@ -262,8 +292,11 @@ impl ModelDriver {
     pub const fn framing(self) -> ChecksumKind {
         match self {
             Self::A3116 => ChecksumKind::None,
-            Self::A3028
+            Self::A3004
+            | Self::A3005
+            | Self::A3028
             | Self::A3029
+            | Self::A3033
             | Self::A3035
             | Self::A3040
             | Self::A3062
@@ -290,12 +323,18 @@ impl ModelDriver {
     /// Whether the model can select the given ambient sound mode.
     pub const fn supports_ambient_mode(self, mode: SoundMode) -> bool {
         match self {
-            Self::A3028 | Self::A3029 | Self::A3035 | Self::A3040 | Self::A3062 => {
+            Self::A3004 | Self::A3028 | Self::A3029 | Self::A3035 | Self::A3040 | Self::A3062 => {
                 !matches!(mode, SoundMode::AirplaneMode)
             }
             Self::A3930 => a3930::supports_ambient_mode(mode),
             Self::A3951 => a3951::supports_ambient_mode(mode),
-            Self::A3116 | Self::A3909 | Self::A3926 | Self::A3949 | Self::A3954 => false,
+            Self::A3005
+            | Self::A3033
+            | Self::A3116
+            | Self::A3909
+            | Self::A3926
+            | Self::A3949
+            | Self::A3954 => false,
         }
     }
 
@@ -307,7 +346,8 @@ impl ModelDriver {
     /// Number of equalizer bands carried in the model's curve.
     pub const fn equalizer_bands(self) -> usize {
         match self {
-            Self::A3028 | Self::A3029 => a3028::EQUALIZER_BAND_COUNT,
+            Self::A3004 | Self::A3005 => equalizer_with_drc::BAND_COUNT,
+            Self::A3028 | Self::A3029 | Self::A3033 => a3028::EQUALIZER_BAND_COUNT,
             Self::A3035 => a3035::EQUALIZER_BAND_COUNT,
             Self::A3040 => a3040::EQUALIZER_BAND_COUNT,
             Self::A3116 => a3116::EQUALIZER_BAND_COUNT,
@@ -325,7 +365,8 @@ impl ModelDriver {
     /// command it selected.
     pub const fn equalizer_command(self) -> [u8; 2] {
         match self {
-            Self::A3028 | Self::A3029 => a3028::A3028_EQUALIZER_COMMAND,
+            Self::A3004 | Self::A3005 => EQUALIZER_WITH_DRC_COMMAND,
+            Self::A3028 | Self::A3029 | Self::A3033 => a3028::A3028_EQUALIZER_COMMAND,
             Self::A3116 => A3116_EQUALIZER_BANDS_COMMAND,
             Self::A3909 => a3909::A3909_EQUALIZER_COMMAND,
             Self::A3035
@@ -344,11 +385,14 @@ impl ModelDriver {
         match self {
             Self::A3116 => A3116_AUTO_POWER_OFF_COMMAND,
             Self::A3909 | Self::A3926 | Self::A3930 | Self::A3951 => AUTO_POWER_OFF_COMMAND,
-            Self::A3028
+            Self::A3005
+            | Self::A3028
             | Self::A3029
             | Self::A3035
             | Self::A3040
             | Self::A3062
+            | Self::A3033
+            | Self::A3004
             | Self::A3949
             | Self::A3954 => AUTO_POWER_OFF_COMMAND,
         }
@@ -370,8 +414,11 @@ impl ModelDriver {
                 .all(|gain| *gain == 0)
             && match self {
                 Self::A3116 => a3116::equalizer_is_writable(setting),
-                Self::A3028
+                Self::A3004
+                | Self::A3005
+                | Self::A3028
                 | Self::A3029
+                | Self::A3033
                 | Self::A3035
                 | Self::A3040
                 | Self::A3062
@@ -447,8 +494,11 @@ impl ModelDriver {
             Self::A3909 => Some(&A3909_BUTTON_ACTIONS[..]),
             Self::A3926 | Self::A3951 => Some(&COMMON_BUTTON_ACTIONS[..]),
             Self::A3930 => Some(&COMMON_BUTTON_ACTIONS_WITHOUT_SOUND_MODES[..]),
-            Self::A3028
+            Self::A3004
+            | Self::A3005
+            | Self::A3028
             | Self::A3029
+            | Self::A3033
             | Self::A3035
             | Self::A3040
             | Self::A3062
@@ -473,8 +523,11 @@ impl ModelDriver {
         match self {
             Self::A3909 => matches!(gesture, Gesture::Double | Gesture::Long),
             Self::A3926 | Self::A3930 | Self::A3951 => true,
-            Self::A3028
+            Self::A3004
+            | Self::A3005
+            | Self::A3028
             | Self::A3029
+            | Self::A3033
             | Self::A3035
             | Self::A3040
             | Self::A3062
@@ -505,7 +558,10 @@ impl ModelDriver {
     /// Decodes the state response for the selected model.
     pub fn decode_state(self, body: &[u8]) -> Result<DeviceState, ModelError> {
         match self {
+            Self::A3004 => a3004::decode_state(self, body),
+            Self::A3005 => a3005::decode_state(self, body),
             Self::A3028 | Self::A3029 => a3028::decode_state(self, body),
+            Self::A3033 => a3033::decode_state(self, body),
             Self::A3035 => a3035::decode_state(body),
             Self::A3040 => a3040::decode_state(body),
             Self::A3062 => a3062::decode_state(body),
@@ -522,7 +578,9 @@ impl ModelDriver {
     /// Decodes one `0B 01` peer-list page for a model that reports the list.
     ///
     /// The page container is shared by the models that register the legacy
-    /// dual-connections module; a model without that module rejects the body.
+    /// dual-connections module — the A3035/A3040 family and the A3005 — so the
+    /// page, list and opaque command body are one shared type for all of them. A
+    /// model without that module rejects the body.
     pub fn decode_dual_connections_page(
         self,
         body: &[u8],
@@ -539,13 +597,17 @@ impl ModelDriver {
     /// The general decoder accepts trailing data for diagnostics and future
     /// layouts; a write is admitted only from the confirmed state formats. An
     /// A3954 state also needs the measured serial evidence used for redaction,
-    /// and the A3028 family, the A3116 and the A3035/A3040 need the serial that
-    /// selects their public code. The separate-identity family has no serial in
-    /// its state: its model comes from the `01 05` identity response, and the
-    /// confirmed layout only has to match that model's measured body lengths.
+    /// and the A3004, A3005, A3028 family, the A3033, the A3116 and the
+    /// A3035/A3040 need the serial that selects their public code. The
+    /// separate-identity family has no serial in its state: its model comes from
+    /// the `01 05` identity response, and the confirmed layout only has to match
+    /// that model's measured body lengths.
     pub fn decode_confirmed_state(self, body: &[u8]) -> Option<DeviceState> {
         let layout_matches = match self {
+            Self::A3004 => a3004::has_confirmed_layout(body),
+            Self::A3005 => a3005::has_confirmed_layout(body),
             Self::A3028 | Self::A3029 => a3028::has_confirmed_layout(body),
+            Self::A3033 => a3033::has_confirmed_layout(body),
             Self::A3035 => a3035::has_confirmed_layout(body),
             Self::A3040 => a3040::has_confirmed_layout(body),
             Self::A3062 => body.len() == a3062::STATE_LENGTH,
@@ -558,9 +620,12 @@ impl ModelDriver {
             Self::A3954 => body.len() == A3954_STATE_LENGTH,
         };
         let serial_matches = match self {
+            Self::A3004 => a3004::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
+            Self::A3005 => a3005::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3028 | Self::A3029 => {
                 a3028::state_serial(body).is_ok_and(|serial| serial.identifies(self))
             }
+            Self::A3033 => a3033::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3035 => a3035::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3040 => a3040::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3116 => a3116::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
@@ -582,8 +647,11 @@ impl ModelDriver {
     pub fn post_state_reads(self, state: &DeviceState) -> Vec<[u8; 2]> {
         match self {
             Self::A3116 => a3116::post_state_reads(state),
-            Self::A3028
+            Self::A3004
+            | Self::A3005
+            | Self::A3028
             | Self::A3029
+            | Self::A3033
             | Self::A3035
             | Self::A3040
             | Self::A3062
@@ -605,8 +673,11 @@ impl ModelDriver {
     ) -> Result<(), ModelError> {
         match self {
             Self::A3116 => a3116::apply_state_read(state, command, body),
-            Self::A3028
+            Self::A3004
+            | Self::A3005
+            | Self::A3028
             | Self::A3029
+            | Self::A3033
             | Self::A3035
             | Self::A3040
             | Self::A3062
@@ -651,6 +722,8 @@ impl ModelDriver {
             auto_power_off: None,
             ldac: None,
             voice_prompt: None,
+            wearing_detection: None,
+            dual_connections: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
             firmware_right: FirmwareVersion::parse(&body[11..16])?,
             settings: SettingsSnapshot::default(),
@@ -659,17 +732,26 @@ impl ModelDriver {
 
     /// Builds the driver's measured equalizer write from a fresh state response.
     ///
-    /// The write echoes the state's hear-id fields with hear-id disabled, so the
-    /// requested curve is the one in effect. The A3028 family writes only its
-    /// eight bands and has no hear-id block. The A3116 needs two frames and is
-    /// served by [`Self::equalizer_write_requests`] instead.
+    /// The A3062 write echoes the state's hear-id fields with hear-id disabled,
+    /// so the requested curve is the one in effect. The A3028 family and the
+    /// A3033 write only eight bands and have no hear-id block. The A3004 and
+    /// A3005 write the ten-band curve followed by its DRC block. The A3116 needs
+    /// two frames and is served by [`Self::equalizer_write_requests`] instead.
     pub fn equalizer_write(
         self,
         setting: EqualizerSetting,
         state: &[u8],
     ) -> Result<EqualizerWrite, ModelError> {
         match self {
+            Self::A3004 | Self::A3005 => Ok(EqualizerWrite::new(
+                EQUALIZER_WITH_DRC_COMMAND,
+                equalizer_with_drc::write_body(setting)?,
+            )),
             Self::A3028 | Self::A3029 => a3028::equalizer_write(setting, state),
+            Self::A3033 => Ok(EqualizerWrite::new(
+                a3028::A3028_EQUALIZER_COMMAND,
+                a3033::equalizer_write_body(setting)?,
+            )),
             Self::A3035 => Ok(EqualizerWrite::new(
                 EQUALIZER_COMMAND,
                 a3035::equalizer_write_body(setting, state)?,
@@ -690,7 +772,7 @@ impl ModelDriver {
     /// Builds the model's measured equalizer wire body.
     ///
     /// This is the body-only view of [`Self::equalizer_write`] used by the
-    /// model-level tests of the A3035/A3040 family.
+    /// model-level tests.
     pub fn equalizer_write_body(
         self,
         setting: EqualizerSetting,
@@ -729,7 +811,9 @@ pub struct Capabilities {
     pub ambient_sound_mode_cycle_write: bool,
     /// The session can confirm writes of the high-volume limiter.
     pub limit_high_volume_write: bool,
-    /// The session can confirm writes of the dual-connections flag.
+    /// The session can confirm writes of the wearing-detection flag.
+    pub wearing_detection_write: bool,
+    /// The session can confirm writes of the dual-connections enabled flag.
     pub dual_connections_write: bool,
     /// The session can read the masked dual-connections peer list.
     pub dual_connections_peer_read: bool,
@@ -747,6 +831,7 @@ pub struct Capabilities {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SoundModeControls {
+    A3004([u8; 3]),
     A3028([u8; 3]),
     A3035([u8; 4]),
     A3040([u8; 5]),
@@ -831,6 +916,16 @@ pub struct DeviceState {
     pub ldac: Option<bool>,
     /// Whether voice prompts are enabled, when the model exposes the targeted flag.
     pub voice_prompt: Option<bool>,
+    /// Whether wearing detection is enabled, when the state reports a recognized
+    /// flag.
+    pub wearing_detection: Option<bool>,
+    /// Whether dual connections are enabled, when the state reports a recognized
+    /// flag.
+    ///
+    /// Models of the A3035/A3040 family report the same flag inside
+    /// [`SettingsSnapshot::dual_connections`]; [`Self::dual_connections_enabled`]
+    /// reads either representation so the session has one answer for the family.
+    pub dual_connections: Option<bool>,
     /// The firmware of a device with a single battery, if reported.
     pub firmware_device: Option<FirmwareVersion>,
     /// Left earbud firmware, if reported.
@@ -853,6 +948,18 @@ impl DeviceState {
     pub fn with_ldac(mut self, ldac: bool) -> Self {
         self.ldac = Some(ldac);
         self
+    }
+
+    /// The dual-connections flag the state reports, whichever layout carries it.
+    ///
+    /// The A3035/A3040 family reports the flag in its settings snapshot while the
+    /// A3005 reports it as a state field. The session reads both through this one
+    /// accessor so a peer-list decision never depends on the model's layout.
+    pub const fn dual_connections_enabled(&self) -> Option<bool> {
+        match self.dual_connections {
+            Some(enabled) => Some(enabled),
+            None => self.settings.dual_connections,
+        }
     }
 
     /// Whether a snapshot of this state admits an equalizer write.
@@ -910,6 +1017,9 @@ impl DeviceState {
     /// separate-identity family writes the four state sound-mode fields.
     pub fn ambient_sound_mode_write(self, mode: SoundMode) -> Result<Vec<u8>, ModelError> {
         match self.sound_mode_controls {
+            Some(SoundModeControls::A3004(controls)) => {
+                a3004::sound_mode_write(mode, controls).map(|body| body.to_vec())
+            }
             Some(SoundModeControls::A3035(controls)) => {
                 a3035::sound_mode_write(mode, controls).map(|body| body.to_vec())
             }
@@ -932,6 +1042,35 @@ impl DeviceState {
             return Err(ModelError::InvalidSoundModeWrite);
         };
         a3028::sound_mode_write(mode, controls)
+    }
+
+    /// Builds an ambient-mode write from the captured A3004 controls.
+    ///
+    /// The model exposes only the ambient mode, so its unexposed control bytes
+    /// are echoed unchanged.
+    pub fn a3004_sound_mode_write(self, mode: SoundMode) -> Result<[u8; 4], ModelError> {
+        let Some(SoundModeControls::A3004(controls)) = self.sound_mode_controls else {
+            return Err(ModelError::InvalidSoundModeWrite);
+        };
+        a3004::sound_mode_write(mode, controls)
+    }
+
+    /// Builds a wearing-detection write for a device that reports the flag.
+    pub fn wearing_detection_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().wearing_detection_write || self.wearing_detection.is_none() {
+            return Err(ModelError::InvalidWearingDetectionWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Builds a dual-connections write for a device that reports the flag.
+    pub fn dual_connections_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().dual_connections_write
+            || self.dual_connections_enabled().is_none()
+        {
+            return Err(ModelError::InvalidDualConnectionsWrite);
+        }
+        Ok([u8::from(enabled)])
     }
 
     /// Builds a gaming-mode write for a device that reports the measured flag.
@@ -1962,6 +2101,9 @@ pub enum ModelError {
     /// The device does not report a writable auto power off value.
     #[error("unsupported device auto power off write")]
     InvalidAutoPowerOffWrite,
+    /// The device does not report a writable wearing-detection flag.
+    #[error("unsupported device wearing detection write")]
+    InvalidWearingDetectionWrite,
     /// The device does not report a writable volume or the value is out of range.
     #[error("unsupported device volume write")]
     InvalidVolumeWrite,

@@ -507,7 +507,6 @@ field offsets.
 [a3035-a3040-peers-after-forget.bin](a3035-a3040-peers-after-forget.bin) are the
 fixed inbound `0B 01` pages that exercise the family's multipoint list. The
 format comes from the legacy driver, not from the code under test:
-
 - [request_dual_connections_devices](../../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
   sends `0B 01` with an empty body.
 - [take_dual_connection_devices](../../lib/src/devices/soundcore/common/modules/dual_connections.rs)
@@ -546,12 +545,13 @@ reference JSON records the hex, derivation and masking:
 The model parser publishes only each peer's connection flag; its position in the
 list is the opaque identifier used by a peer command. Names are dropped while
 parsing. The six address bytes stay inside the opaque page and list values
-because the `0B 83` forget command needs them. They are returned only by the
-`DualConnectionsPeers::peer_command_body` accessor, which exists so the session
-can build that outbound frame body. The accessor is `#[doc(hidden)]` and is
-compiled only with the `peer-frame-internals` Cargo feature; `openscl4-session`
-is the only crate that enables it, so a default consumer of `openscl4-models`
-cannot obtain a peer address at all. The address is never published as a peer
+because the `0B 83` forget command needs them. They are returned only as the
+opaque `PeerCommandBody` that `DualConnectionsPeers::peer_command_body` produces,
+which exists so the session can build that outbound frame body. The body exposes
+no bytes: only its `#[doc(hidden)]` `into_frame_body` frame hook is compiled, and
+only with the `peer-frame-internals` Cargo feature; `openscl4-session` is the only
+crate that enables it, so a default consumer of `openscl4-models` cannot obtain a
+peer address at all. The address is never published as a peer
 entry, formatted by a `Debug` form or included in the diagnostic export. The
 diagnostic export keeps inbound pages as metadata only and masks the address of
 an outbound `0B 81`/`0B 82`/`0B 83` body. The outbound forget frame for the
@@ -569,12 +569,153 @@ The models tests
 and `...::releases_a_peer_address_only_as_the_peer_command_body` parse both pages
 and check that no address or name survives the published peers. The second test
 is compiled only with the `peer-frame-internals` feature, because the
-feature-gated accessor is the only release path it exercises; without the
+feature-gated `into_frame_body` frame hook is the only release path it exercises;
+without the
 feature the crate has no way to obtain an address. The session tests
 `core/crates/session/tests/a3035_a3040.rs::reads_the_a3040_peer_list_and_publishes_only_connection_flags`,
 `forgets_a_peer_and_confirms_it_from_a_fresh_list` and
 `exports_peer_pages_as_metadata_and_masks_the_peer_address` cover the conditional
 read, page reassembly, the forget confirmation and the diagnostic masking.
+
+## A3004, A3005 and A3033 state references
+
+[a3004-a3005-a3033-reference.json](a3004-a3005-a3033-reference.json) records the
+state bodies and write frames for the Q20i (A3004), Q11i (A3005) and Life 2 Neo
+(A3033) at the legacy revision above. The reference carries the full state body,
+the outbound frames and the expected read-back frames for every operation. All
+published frames replace the device serial with the synthetic model-prefixed
+ASCII value `3004TEST00000000`, `3005TEST00000000` or `3033TEST00000000` at the
+parser's serial offsets and recalculate the checksum. The A3004 capture carried a
+MAC-derived serial; no real serial or MAC remains.
+
+| Fixture                                        | Source                                                                          | SHA-256                                                            |
+| ---------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| [a3004-pilot-state.bin](a3004-pilot-state.bin) | captured Q20i state in `tools/soundcore-device-faker/devices/a3004.toml`        | `1627262a78d6f2fe37b5769f5da5351efc9b932662b0e9965618c61b3d1f06a4` |
+| [a3005-pilot-state.bin](a3005-pilot-state.bin) | captured example in `lib/src/devices/soundcore/a3005.rs::matches_soundcore_app` | `1645021f2bf9c8ce44d068f0ba491dcb15bb681abb3db8d9aca788ba22c820eb` |
+| [a3033-pilot-state.bin](a3033-pilot-state.bin) | derived from the legacy serializer                                              | `636b097acc75a5626fa3612de4812ecbc6321d2ac22699cdfc44ecc72a1d5f66` |
+
+The A3004 body is 61 bytes and the legacy parser consumes a 39-byte prefix: a
+single battery at 0, firmware `00.26` at 2–6, the 16-byte serial at 7–22, the
+ten-band equalizer preset at 23–24 with its bands at 25–34, and the four
+sound-mode bytes at 35–38. The remaining 22 bytes are preserved verbatim and are
+not interpreted; the legacy driver ignores them as well. The ambient mode at 35
+is `NoiseCanceling`; the model exposes no noise-canceling or transparency
+submode, so the captured control bytes 36–38 (`3F 02 FF`) are echoed unchanged
+on a `06 81` ambient-mode write.
+
+The A3005 body is 55 bytes and the legacy parser consumes a 48-byte prefix: a
+single battery at 0 on the ten-step scale with a one-step offset (raw `7` is
+`80%`), firmware `01.21` at 2–6, the 16-byte serial at 7–22, the equalizer at
+23–34, six unknown bytes, the dual-connections enabled flag at 41, four unknown
+bytes and the auto power off flag and duration index at 46–47. The remaining
+seven bytes are preserved verbatim and are not interpreted; the legacy driver
+ignores them as well. The captured state has dual connections enabled and auto
+power off enabled at duration index 1 (`60m` in the half-hour table). The
+two-point enable/disable flag is written with `0B 84` and confirmed by the state
+flag. The `0B 01` peer-list read and the `0B 83` forget action are ported from
+the common legacy module; the
+[A3005 dual-connections peer list](#a3005-dual-connections-peer-list) fixtures
+document that no A3005 peer capture exists, that the published list keeps no
+peer identifier and that the forget action is confirmed by a fresh list read.
+
+No A3033 capture exists. Its 34-byte body is derived from the legacy serializer:
+a single battery at 0 on the five-step scale, the eight-band equalizer preset at
+2–3 with its bands at 4–11, firmware `01.21` at 12–16, the 16-byte serial at
+17–32 and the wearing-detection flag at 33. The legacy serializer writes the
+battery pair as charging-then-level while its parser reads level-then-charging;
+the published body follows the parser, which is the path real device responses
+take. The reference firmware `01.21` and the signature curve are synthetic.
+
+The A3004 and A3005 equalizer writes use `02 83` and carry the ten-band curve
+followed by a ten-band DRC block. The block is the legacy
+`VolumeAdjustments::apply_drc` transform: for the legacy DRC test curve
+`-60, 60, 23, 120, 22, -120, -4, 16, 0, -120` its first eight bytes are the
+legacy test values `6D 86 70 88 7B 66 7E 79`, and the transform appends the
+fixed defaults `78 00` for the last two bands. The write body is
+`FE FE 3C B4 8F F0 8E 00 74 88 78 00 6D 86 70 88 7B 66 7E 79 78 00`.
+The A3033 equalizer write uses the plain eight-band `02 81` builder; the
+reference frame `08 EE 00 00 00 02 81 14 00 FE FE 3C B4 8F A0 8E B4 74 88 E6`
+is the fixed example from the legacy `set_equalizer` tests.
+
+The session tests replay these bodies on the virtual transport and compare both
+the outbound write and the read-back response for the ambient mode, the
+equalizer and the model-specific flags. **None of the three models has a
+physical run recorded**; the reference bodies are replayed with their checksums
+recomputed.
+
+## A3005 dual-connections peer list
+
+[a3005-peers-page-1.bin](a3005-peers-page-1.bin),
+[a3005-peers-page-2.bin](a3005-peers-page-2.bin) and
+[a3005-peers-after-forget.bin](a3005-peers-after-forget.bin) are the fixed
+inbound `0B 01` pages that exercise the Q11i multipoint list. The format comes
+from the legacy driver, not from the code under test:
+
+The page container and its record layout are the shared legacy format described above.
+
+- [A3005StateUpdatePacket](../../lib/src/devices/soundcore/a3005/packets/inbound/state_update.rs)
+  reports the dual-connections enabled flag that gates the read.
+- The page container and record layout are the same shared legacy format.
+
+- [dual_connections_forget](../../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
+  builds the `0B 83` body from the six address bytes of the selected record; the
+  legacy driver waits for a reply matching the command only.
+
+The page container is measured on the A3953 capture in
+[a3953.rs::parses_real_dual_connections_device_list_capture](../../lib/src/devices/soundcore/a3953.rs),
+which carries two pages with the same total/index framing. **No A3005 peer-list
+capture exists**, so all three published pages are a `protocolFixture` built from
+that container rather than a measured Q11i response: page one reports two peers,
+page two one peer, and the after-forget page is the remaining first and third
+records repartitioned into one page. The peer addresses
+(`02 11 22 33 44 55`, `02 11 22 33 44 66`, `02 11 22 33 44 77`) and names
+(`Synthetic Peer One`, `Synthetic Peer Two`, `Synthetic Peer Three`) are
+synthetic placeholders; no real peer identifier is published, and the frame
+checksums are computed over these exact bytes. The reference JSON records the
+hex, derivation and masking:
+[a3004-a3005-a3033-reference.json](a3004-a3005-a3033-reference.json).
+
+| Fixture                                                      | SHA-256                                                            |
+| ------------------------------------------------------------ | ------------------------------------------------------------------ |
+| [a3005-peers-page-1.bin](a3005-peers-page-1.bin)             | `3b453d4db65c46bc70daa03fa8df1018337856cdc7b082abfdecd076b0e73b5e` |
+| [a3005-peers-page-2.bin](a3005-peers-page-2.bin)             | `311976a8e6acf4eb5e02a2e090cd13cb5a87b0536eb131add346654a5ba3a49c` |
+| [a3005-peers-after-forget.bin](a3005-peers-after-forget.bin) | `83f1eaad0b43b37fb38273dd252c12a6d35e3187884e78df684c314d4343a4a9` |
+
+The model parser publishes only each peer's connection flag; its position in the
+list is the opaque identifier used by a per-peer command. Names are dropped while
+parsing. The six address bytes stay inside the opaque list value because the
+`0B 83` forget command needs them. The opaque command body exposes no bytes by
+default: only the internal, doc-hidden frame hook unwraps the address, and it is
+compiled only with the `peer-frame-internals` feature. That feature is off by
+default and enabled only by `openscl4-session`, so a default consumer of
+`openscl4-models` cannot obtain the address at all, and no `Debug` form returns
+it. The diagnostic export keeps inbound pages as metadata only and masks the
+address of an outbound
+`0B 81`/`0B 82`/`0B 83` body. The outbound forget frame for the
+second position is the fixed
+`08 EE 00 00 00 0B 83 10 00 02 11 22 33 44 66 A6` from
+`dual_connections_forget`. No captured `0B 83` response body exists; the fixture
+reply is the same command with an empty body, and the session does not treat it
+as confirmation. It re-reads `0B 01` and confirms the expected removal from the
+after-forget page; a missing acknowledgement is handled by the same independent
+list check. The legacy driver sends `0B 81` and `0B 82` without a response and
+no measured acknowledgement contract exists for this family, so the session
+rejects those two actions instead of reporting an unconfirmed result.
+
+The models test
+`core/crates/models/tests/a3004_a3005_a3033.rs::reads_the_a3005_dual_connections_peer_pages_without_publishing_identifiers`
+parses all three pages, checks the opaque list operations and checks that no
+address or name survives the published values. The feature-gated test
+`the_peer_frame_internals_feature_unwraps_the_a3005_peer_address`, which runs
+when the session enables the internal feature, checks the six bytes the hidden
+frame hook returns. The session tests
+`forgets_the_a3005_peer_at_a_confirmed_position_and_confirms_it_from_a_fresh_list`,
+`forget_is_confirmed_when_the_device_acknowledgement_is_missing`,
+`forget_reports_a_mismatch_when_a_different_peer_is_listed`,
+`connect_and_disconnect_are_rejected_before_transmission_with_a_confirmed_list` and
+`exports_the_a3005_forget_frame_with_a_masked_peer_address` cover the forget
+confirmation, the acknowledgement and re-read failure paths, the typed rejection
+of connect/disconnect and the diagnostic masking.
 
 ## A3949 pilot state
 

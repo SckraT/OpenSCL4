@@ -179,6 +179,10 @@ fn sanitized_frame(
             &[(10, 26)]
         }
         (Direction::Outbound, [0x0b, 0x81..=0x83]) if body.len() == 6 => &[(0, 6)],
+        // A peer-list page carries a Bluetooth address and a name per record.
+        // The page layout is derived from the legacy reader rather than measured
+        // on a public device, so the export keeps only its metadata.
+        (Direction::Inbound, [0x0b, 0x01]) => return None,
         (Direction::Outbound, STATE_COMMAND | IDENTITY_COMMAND | [0x0b, 0x01])
         | (Direction::Inbound, SOUND_MODE_COMMAND)
             if body.is_empty() =>
@@ -202,6 +206,16 @@ fn sanitized_frame(
 fn state_identifiers(model: ModelDriver, body: &[u8]) -> Option<&'static [(usize, usize)]> {
     // Use only the measured state layouts cited in core/data/README.md.
     let fields: &[(usize, usize)] = match model {
+        // The captured Q20i state is 61 bytes; the legacy parser reads a
+        // 39-byte prefix and the 16-byte serial sits at 7-22.
+        ModelDriver::A3004 if body.len() == 61 => &[(7, 23)],
+        // The captured Q11i state is 55 bytes; the legacy parser reads a
+        // 48-byte prefix and the 16-byte serial sits at 7-22.
+        ModelDriver::A3005 if body.len() == 55 => &[(7, 23)],
+        // The derived Life 2 Neo state is 34 bytes; the 16-byte serial sits at
+        // 17-32 after the battery, equalizer, firmware and before the
+        // wearing-detection flag.
+        ModelDriver::A3033 if body.len() == 34 => &[(17, 33)],
         ModelDriver::A3062 if body.len() == 95 => &[(7, 23)],
         // The measured A3116 layout: a 36-byte body with the serial at 10–26.
         ModelDriver::A3116 if body.len() == 36 => &[(10, 26)],

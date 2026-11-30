@@ -6,7 +6,7 @@ use openscl4_models::{
     GAMING_MODE_COMMAND, Gesture, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
     LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
     ModelError, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, VOICE_PROMPT_COMMAND,
-    VolumeLimitRefreshRate,
+    VolumeLimitRefreshRate, WEARING_DETECTION_COMMAND,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -112,6 +112,8 @@ pub enum SessionCommand {
     },
     /// Set how often the high-volume limiter refreshes its level reading.
     SetLimitHighVolumeRefreshRate(VolumeLimitRefreshRate),
+    /// Enable or disable wearing detection on a supported device.
+    SetWearingDetection(bool),
     /// Enable or disable simultaneous connections to two devices.
     SetDualConnections(bool),
     /// Forget the remembered peer at a zero-based position of the confirmed list.
@@ -197,6 +199,9 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidVolumeWrite)
             }
+            Self::SetWearingDetection(_) if !capabilities.wearing_detection_write => {
+                Err(ModelError::InvalidWearingDetectionWrite)
+            }
             Self::SetButtonDoublePress(_) if !capabilities.button_configuration_write => {
                 Err(ModelError::InvalidButtonConfigurationWrite)
             }
@@ -207,6 +212,9 @@ impl SessionCommand {
                 if !capabilities.limit_high_volume_write =>
             {
                 Err(ModelError::InvalidLimitHighVolumeWrite)
+            }
+            Self::SetWearingDetection(_) if !capabilities.wearing_detection_write => {
+                Err(ModelError::InvalidWearingDetectionWrite)
             }
             Self::SetDualConnections(_) if !capabilities.dual_connections_write => {
                 Err(ModelError::InvalidDualConnectionsWrite)
@@ -260,6 +268,7 @@ impl SessionCommand {
             | Self::SetAmbientSoundModeCycle(_)
             | Self::SetLimitHighVolume { .. }
             | Self::SetLimitHighVolumeRefreshRate(_)
+            | Self::SetWearingDetection(_)
             | Self::SetDualConnections(_)
             | Self::ForgetPeer { .. }
             | Self::SetLdac(_)
@@ -365,6 +374,8 @@ pub enum WriteTarget {
     },
     /// A high-volume limiter refresh-rate change.
     LimitHighVolumeRefreshRate(VolumeLimitRefreshRate),
+    /// A wearing-detection flag change.
+    WearingDetection(bool),
     /// A dual-connections flag change.
     DualConnections(bool),
     /// An LDAC flag change.
@@ -420,6 +431,7 @@ impl WriteTarget {
             | Self::AmbientSoundModeCycle(_)
             | Self::LimitHighVolume { .. }
             | Self::LimitHighVolumeRefreshRate(_)
+            | Self::WearingDetection(_)
             | Self::DualConnections(_)
             | Self::Ldac(_)
             | Self::AutoPlayPause(_)
@@ -596,10 +608,8 @@ impl WriteTarget {
                 )
             }
             Self::DualConnections(enabled) => {
-                if state.settings.dual_connections.is_none() {
-                    return Err(ModelError::InvalidDualConnectionsWrite);
-                }
-                request(DUAL_CONNECTIONS_COMMAND, vec![u8::from(enabled)])
+                let body = state.dual_connections_write(enabled)?;
+                request(DUAL_CONNECTIONS_COMMAND, body.to_vec())
             }
             Self::Ldac(enabled) => {
                 if state.settings.ldac.is_none() {
@@ -625,6 +635,10 @@ impl WriteTarget {
                 }
                 request(LOW_BATTERY_PROMPT_COMMAND, vec![u8::from(enabled)])
             }
+            Self::WearingDetection(enabled) => {
+                let body = state.wearing_detection_write(enabled)?;
+                request(WEARING_DETECTION_COMMAND, body.to_vec())
+            }
         };
         Ok(resolved)
     }
@@ -648,6 +662,7 @@ impl WriteTarget {
             Self::VoicePrompt(enabled) => {
                 state.voice_prompt.or(state.settings.voice_prompt) == Some(enabled)
             }
+            Self::WearingDetection(enabled) => state.wearing_detection == Some(enabled),
             Self::Equalizer(_) => {
                 expected_equalizer.is_some_and(|expected| state.equalizer_matches(expected))
             }
@@ -670,7 +685,7 @@ impl WriteTarget {
                 expected_limit_high_volume
                     .is_some_and(|expected| state.settings.limit_high_volume == Some(expected))
             }
-            Self::DualConnections(enabled) => state.settings.dual_connections == Some(enabled),
+            Self::DualConnections(enabled) => state.dual_connections_enabled() == Some(enabled),
             Self::Ldac(enabled) => state.settings.ldac == Some(enabled),
             Self::AutoPlayPause(enabled) => state.settings.auto_play_pause == Some(enabled),
             Self::BatteryAlert(enabled) => state.settings.battery_alert == Some(enabled),
@@ -884,6 +899,16 @@ pub enum CommandError {
         requested: AmbientSoundModeCycle,
         /// The flags reported by the device, if it reported them.
         observed: Option<AmbientSoundModeCycle>,
+    },
+    /// The read-back did not match the requested wearing-detection flag.
+    #[error(
+        "wearing detection did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    WearingDetectionMismatch {
+        /// The flag requested by the command.
+        requested: bool,
+        /// The flag reported by the device, if it reported a recognized one.
+        observed: Option<bool>,
     },
     /// The read-back did not match the requested dual-connections flag.
     #[error(

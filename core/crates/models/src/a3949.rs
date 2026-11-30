@@ -46,6 +46,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         auto_power_off: None,
         voice_prompt: None,
         ldac: None,
+        wearing_detection: None,
+        dual_connections: None,
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,

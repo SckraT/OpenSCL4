@@ -541,6 +541,8 @@ pub fn shared_state(
         auto_power_off: None,
         ldac: None,
         voice_prompt: None,
+        wearing_detection: None,
+        dual_connections: None,
         firmware_device: None,
         firmware_left: None,
         firmware_right: None,

@@ -102,6 +102,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         auto_power_off: auto_power_off(body),
         ldac: None,
         voice_prompt: None,
+        wearing_detection: None,
+        dual_connections: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
         firmware_left: None,
         firmware_right: None,

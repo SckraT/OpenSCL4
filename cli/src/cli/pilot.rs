@@ -5,9 +5,10 @@ use openscl4_session::{
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
-    VirtualA3028, VirtualA3029, VirtualA3035, VirtualA3040, VirtualA3062, VirtualA3116,
-    VirtualA3909, VirtualA3926, VirtualA3930, VirtualA3949, VirtualA3951, VirtualIncompatibleA3954,
-    VirtualSoundcoreDevice, VirtualUnknownIdentity,
+    VirtualA3004, VirtualA3005, VirtualA3028, VirtualA3029, VirtualA3033, VirtualA3035,
+    VirtualA3040, VirtualA3062, VirtualA3116, VirtualA3909, VirtualA3926, VirtualA3930,
+    VirtualA3949, VirtualA3951, VirtualIncompatibleA3954, VirtualSoundcoreDevice,
+    VirtualUnknownIdentity,
 };
 use serde_json::{Value, json};
 
@@ -26,8 +27,11 @@ pub async fn handle(
             Some("unknown-identity") => SessionRunner::start(VirtualUnknownIdentity, target),
             Some("incompatible-state") => SessionRunner::start(VirtualIncompatibleA3954, target),
             _ => match mock_model {
+                ModelDriver::A3004 => SessionRunner::start(VirtualA3004, target),
+                ModelDriver::A3005 => SessionRunner::start(VirtualA3005, target),
                 ModelDriver::A3028 => SessionRunner::start(VirtualA3028, target),
                 ModelDriver::A3029 => SessionRunner::start(VirtualA3029, target),
+                ModelDriver::A3033 => SessionRunner::start(VirtualA3033, target),
                 ModelDriver::A3035 => SessionRunner::start(VirtualA3035, target),
                 ModelDriver::A3040 => SessionRunner::start(VirtualA3040, target),
                 ModelDriver::A3062 => SessionRunner::start(VirtualA3062, target),
@@ -213,8 +217,11 @@ fn unidentified_json(state: UnidentifiedState) -> Value {
 
 fn snapshot_json(device: DeviceState) -> Value {
     let (firmware, battery) = match device.model {
-        ModelDriver::A3028
+        ModelDriver::A3004
+        | ModelDriver::A3005
+        | ModelDriver::A3028
         | ModelDriver::A3029
+        | ModelDriver::A3033
         | ModelDriver::A3035
         | ModelDriver::A3040
         | ModelDriver::A3062
@@ -281,6 +288,12 @@ fn snapshot_json(device: DeviceState) -> Value {
     }
     if let Some(ldac) = device.ldac {
         snapshot["ldac"] = json!(ldac);
+    }
+    if let Some(enabled) = device.wearing_detection {
+        snapshot["wearingDetection"] = json!(enabled);
+    }
+    if let Some(enabled) = device.dual_connections {
+        snapshot["dualConnections"] = json!(enabled);
     }
     snapshot
 }

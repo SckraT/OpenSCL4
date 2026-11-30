@@ -6,9 +6,10 @@ mod virtual_device;
 
 use virtual_device::Responder;
 pub use virtual_device::{
-    SharedVirtualSoundcoreDevice, VirtualA3028, VirtualA3029, VirtualA3035, VirtualA3040,
-    VirtualA3062, VirtualA3116, VirtualA3909, VirtualA3926, VirtualA3930, VirtualA3949,
-    VirtualA3951, VirtualIncompatibleA3954, VirtualSoundcoreDevice, VirtualUnknownIdentity,
+    SharedVirtualSoundcoreDevice, VirtualA3004, VirtualA3005, VirtualA3028, VirtualA3029,
+    VirtualA3033, VirtualA3035, VirtualA3040, VirtualA3062, VirtualA3116, VirtualA3909,
+    VirtualA3926, VirtualA3930, VirtualA3949, VirtualA3951, VirtualIncompatibleA3954,
+    VirtualSoundcoreDevice, VirtualUnknownIdentity,
 };
 
 use async_trait::async_trait;

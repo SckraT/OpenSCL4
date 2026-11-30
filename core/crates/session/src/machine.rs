@@ -230,50 +230,6 @@ struct PendingEq {
     ready_at: Duration,
 }
 
-/// One in-flight device write: a discrete command, one field of a quick preset,
-/// or a coalesced live-equalizer value.
-#[derive(Clone)]
-struct ActiveWrite {
-    /// The submitter's command id, or none for a coalesced live-equalizer write.
-    id: Option<CommandId>,
-    /// The setting this write changes.
-    target: WriteTarget,
-    /// The preset fields still to apply after this one, or none outside a
-    /// preset. The preset's last field carries the marker with every field
-    /// consumed.
-    preset: Option<QuickPresetValues>,
-    confirmed_preset: Option<DeviceState>,
-    model: ModelDriver,
-    stage: WriteStage,
-    may_have_written: bool,
-    /// Whether the device acknowledged the write command.
-    ack_received: bool,
-    /// The value a read-back must report, resolved from the fresh state.
-    expected_auto_power_off: Option<AutoPowerOff>,
-    /// The wire requests of this write, in order.
-    requests: Vec<([u8; 2], Vec<u8>)>,
-    /// Index of the request awaiting its acknowledgement.
-    next_request: usize,
-    /// The curve a read-back must report on each equalizer channel.
-    expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
-    /// The action half a read-back must report after a button write.
-    expected_button: Option<ButtonExpectation>,
-    /// The high-volume limiter value a read-back must report.
-    expected_limit_high_volume: Option<LimitHighVolume>,
-    /// The last flag value a targeted request reported.
-    targeted_observed: Option<bool>,
-}
-
-impl ActiveWrite {
-    fn interrupted_preset(self, error: SessionError) -> Option<CommandError> {
-        Some(CommandError::PresetInterrupted {
-            error,
-            may_have_written: self.may_have_written,
-            confirmed: Box::new(self.confirmed_preset?),
-        })
-    }
-}
-
 /// A read of a model's dual-connections peer list.
 ///
 /// The legacy driver reads the list when the confirmed state enables
@@ -323,6 +279,50 @@ struct PeerAction {
     /// The list the removal would leave, with the remaining identifiers in
     /// device order.
     expected: DualConnectionsPeers,
+}
+
+/// One in-flight device write: a discrete command, one field of a quick preset,
+/// or a coalesced live-equalizer value.
+#[derive(Clone)]
+struct ActiveWrite {
+    /// The submitter's command id, or none for a coalesced live-equalizer write.
+    id: Option<CommandId>,
+    /// The setting this write changes.
+    target: WriteTarget,
+    /// The preset fields still to apply after this one, or none outside a
+    /// preset. The preset's last field carries the marker with every field
+    /// consumed.
+    preset: Option<QuickPresetValues>,
+    confirmed_preset: Option<DeviceState>,
+    model: ModelDriver,
+    stage: WriteStage,
+    may_have_written: bool,
+    /// Whether the device acknowledged the write command.
+    ack_received: bool,
+    /// The value a read-back must report, resolved from the fresh state.
+    expected_auto_power_off: Option<AutoPowerOff>,
+    /// The wire requests of this write, in order.
+    requests: Vec<([u8; 2], Vec<u8>)>,
+    /// Index of the request awaiting its acknowledgement.
+    next_request: usize,
+    /// The curve a read-back must report on each equalizer channel.
+    expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
+    /// The action half a read-back must report after a button write.
+    expected_button: Option<ButtonExpectation>,
+    /// The high-volume limiter value a read-back must report.
+    expected_limit_high_volume: Option<LimitHighVolume>,
+    /// The last flag value a targeted request reported.
+    targeted_observed: Option<bool>,
+}
+
+impl ActiveWrite {
+    fn interrupted_preset(self, error: SessionError) -> Option<CommandError> {
+        Some(CommandError::PresetInterrupted {
+            error,
+            may_have_written: self.may_have_written,
+            confirmed: Box::new(self.confirmed_preset?),
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -670,6 +670,9 @@ impl SessionMachine {
                 SessionCommand::SetLimitHighVolumeRefreshRate(refresh_rate) => {
                     (WriteTarget::LimitHighVolumeRefreshRate(refresh_rate), None)
                 }
+                SessionCommand::SetWearingDetection(enabled) => {
+                    (WriteTarget::WearingDetection(enabled), None)
+                }
                 SessionCommand::SetDualConnections(enabled) => {
                     (WriteTarget::DualConnections(enabled), None)
                 }
@@ -1010,7 +1013,7 @@ impl SessionMachine {
                 self.recovery = None;
                 self.checksum_kind = model.framing();
                 if model.capabilities().dual_connections_peer_read
-                    && state.settings.dual_connections == Some(true)
+                    && state.dual_connections_enabled() == Some(true)
                 {
                     // The legacy driver reads the peer list once, right after a
                     // state that enabled multipoint. Publication waits for the
@@ -1084,6 +1087,9 @@ impl SessionMachine {
     ///
     /// The previous list belongs to the multipoint session that just ended or
     /// started, so it is dropped instead of being published with the new state.
+    /// A write that confirmed the enabling flag is completed by the read's
+    /// outcome: the fresh list once every page arrived, or the confirmed state
+    /// with no list when the shared deadline expires first.
     fn begin_peer_sync(
         &mut self,
         now: Duration,
@@ -1258,7 +1264,11 @@ impl SessionMachine {
             return Effect::Complete(id, Err(CommandError::PeerListUnavailable));
         };
         self.peer_action = Some(PeerAction { id, slot, expected });
-        Effect::request(now, DUAL_CONNECTIONS_FORGET_COMMAND, body.to_vec())
+        Effect::request(
+            now,
+            DUAL_CONNECTIONS_FORGET_COMMAND,
+            body.into_frame_body().to_vec(),
+        )
     }
 
     /// Publishes a read-only view and keeps only safe reads available.
@@ -1481,6 +1491,14 @@ impl SessionMachine {
             write.expected_button,
             write.expected_limit_high_volume,
         ) {
+            // A confirmed toggle that observed multipoint disabled cannot keep
+            // the list of an earlier enabled session, even when the write
+            // itself did not confirm.
+            if matches!(write.target, WriteTarget::DualConnections(_))
+                && state.dual_connections_enabled() != Some(true)
+            {
+                self.peer_list = None;
+            }
             self.active = None;
             return match write.id {
                 Some(id) => Effect::Complete(id, Err(write_failure(write, state))),
@@ -1531,6 +1549,9 @@ impl SessionMachine {
             && let Some(id) = write.id
         {
             return self.begin_peer_sync(now, write.model, state, PeerSyncCompletion::Toggle(id));
+        }
+        if matches!(write.target, WriteTarget::DualConnections(_)) {
+            self.peer_list = None;
         }
 
         match write.id {
@@ -1773,7 +1794,7 @@ impl SessionMachine {
         if let ConnectionState::Ready(state) = connection {
             self.view.last_confirmed = Some(state);
             // A state that cannot have multipoint peers never keeps a list.
-            if state.settings.dual_connections != Some(true) {
+            if state.dual_connections_enabled() != Some(true) {
                 self.peer_list = None;
             }
         } else {
@@ -1927,9 +1948,13 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 observed: state.settings.limit_high_volume,
             }
         }
+        WriteTarget::WearingDetection(requested) => CommandError::WearingDetectionMismatch {
+            requested,
+            observed: state.wearing_detection,
+        },
         WriteTarget::DualConnections(requested) => CommandError::DualConnectionsMismatch {
             requested,
-            observed: state.settings.dual_connections,
+            observed: state.dual_connections_enabled(),
         },
         WriteTarget::Ldac(requested) => CommandError::LdacMismatch {
             requested,
