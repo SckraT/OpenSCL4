@@ -153,15 +153,9 @@ impl SessionCommand {
     /// TWS state that changed after acceptance is refused as well.
     pub(crate) fn unavailable(self, state: DeviceState) -> bool {
         match self {
-            Self::SetButtonAction { button, action } => {
-                let Some(tws) = state.tws_status else {
-                    return true;
-                };
-                let Some(buttons) = state.buttons else {
-                    return true;
-                };
-                state.model.button_enabled_flags()
-                    && (action.is_none() || !buttons.status(button).is_enabled(tws))
+            Self::SetButtonAction { .. } => {
+                // The action half depends on the reported TWS state.
+                state.tws_status.is_none() || state.buttons.is_none()
             }
             Self::SetAmbientSoundModeCycle(_) => match state.ambient_sound_mode_cycle {
                 None => true,
@@ -182,12 +176,18 @@ impl SessionCommand {
 pub struct ResolvedWrite {
     /// The command body to transmit.
     pub body: Vec<u8>,
+    /// The wire command for `body`, when the model chooses it from the state.
+    pub command: Option<[u8; 2]>,
+    /// A second frame that completes the same operation, with its command.
+    pub follow_up: Option<([u8; 2], [u8; 3])>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
     /// The button status a read-back must report for a button write.
     pub expected_button: Option<ButtonStatus>,
     /// The cycle a read-back must report for an ambient sound mode cycle write.
     pub expected_cycle: Option<AmbientSoundModeCycle>,
+    /// The second equalizer channel a read-back must report for a stereo write.
+    pub expected_equalizer_right: Option<EqualizerSetting>,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -239,9 +239,12 @@ impl WriteTarget {
     ) -> Result<ResolvedWrite, ModelError> {
         let mut resolved = ResolvedWrite {
             body: Vec::new(),
+            command: None,
+            follow_up: None,
             expected_auto_power_off: None,
             expected_button: None,
             expected_cycle: None,
+            expected_equalizer_right: None,
         };
         resolved.body = match self {
             Self::SoundMode(setting) => state.sound_mode_write(setting)?.bytes().to_vec(),
@@ -267,6 +270,8 @@ impl WriteTarget {
             }
             Self::ButtonAction { button, action } => {
                 let write = state.button_write(button, action)?;
+                resolved.command = Some(write.command);
+                resolved.follow_up = write.follow_up.map(|frame| (frame.command, frame.body));
                 resolved.expected_button = Some(write.expected);
                 write.body.to_vec()
             }
@@ -275,7 +280,13 @@ impl WriteTarget {
                 resolved.expected_cycle = Some(write.expected);
                 write.body.to_vec()
             }
-            Self::Equalizer(setting) => state.model.equalizer_write_body(setting, raw_state)?,
+            Self::Equalizer(setting) => {
+                let body = state.model.equalizer_write_body(setting, raw_state)?;
+                if state.model.equalizer_write_is_stereo() {
+                    resolved.expected_equalizer_right = Some(setting);
+                }
+                body
+            }
         };
         Ok(resolved)
     }
@@ -287,6 +298,7 @@ impl WriteTarget {
         expected_auto_power_off: Option<AutoPowerOff>,
         expected_button: Option<ButtonStatus>,
         expected_cycle: Option<AmbientSoundModeCycle>,
+        expected_equalizer_right: Option<EqualizerSetting>,
     ) -> bool {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
@@ -298,7 +310,11 @@ impl WriteTarget {
                 .is_some_and(|expected| state.button_write_matches(button, expected) == Some(true)),
             Self::AmbientSoundModeCycle(_) => expected_cycle
                 .is_some_and(|expected| state.ambient_sound_mode_cycle_matches(expected)),
-            Self::Equalizer(setting) => state.equalizer == Some(setting),
+            Self::Equalizer(setting) => {
+                state.equalizer == Some(setting)
+                    && expected_equalizer_right
+                        .is_none_or(|right| state.equalizer_right == Some(right))
+            }
         }
     }
 }
@@ -363,7 +379,7 @@ pub enum PresetFieldMismatch {
 }
 
 /// Failure of an accepted command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CommandError {
     /// The device reported a different gaming-mode flag at the confirmation deadline.
     #[error(
@@ -443,7 +459,7 @@ pub enum CommandError {
         /// The field that did not confirm, with the requested and observed values.
         field: PresetFieldMismatch,
         /// The snapshot with every field confirmed before the failure.
-        confirmed: DeviceState,
+        confirmed: Box<DeviceState>,
     },
     /// A preset stopped after confirming at least one field.
     #[error("quick preset interrupted: {error}")]
@@ -454,7 +470,7 @@ pub enum CommandError {
         /// Whether the unfinished write may have reached the device.
         may_have_written: bool,
         /// The snapshot from the confirmation of the last completed field.
-        confirmed: DeviceState,
+        confirmed: Box<DeviceState>,
     },
     /// The device link was lost before the command could be confirmed.
     #[error("device disconnected")]

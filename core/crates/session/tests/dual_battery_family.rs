@@ -20,8 +20,9 @@ mod tests {
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, DispatchError,
-        ModelDriver, PendingCommand, SessionCommand, SessionHandle, SessionRunner, SoundMode,
-        SoundModeCycle, SoundModeSetting, UnidentifiedReason, UnidentifiedState,
+        EqualizerSetting, ModelDriver, PendingCommand, PresetFieldMismatch, QuickPresetValues,
+        SessionCommand, SessionHandle, SessionRunner, SoundMode, SoundModeCycle, SoundModeSetting,
+        UnidentifiedReason, UnidentifiedState,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
@@ -61,6 +62,57 @@ mod tests {
     const A3952_FRAME: &[u8] = include_bytes!("../../../data/a3952-pilot-state.bin");
     const A3968_FRAME: &[u8] = include_bytes!("../../../data/a3968-pilot-state.bin");
 
+    // Golden `04 83` enabled-flag and `04 81` action bodies from the legacy
+    // `SetButtonConfigurationEnabled` and `SetButtonConfiguration` builders.
+    const BUTTON_ENABLED_COMMAND: [u8; 2] = [0x04, 0x83];
+    const EQUALIZER_COMMAND: [u8; 2] = [0x03, 0x87];
+    // Left double press: connected enabled half cleared, disconnected half kept.
+    const A3936_DISABLE_LEFT_DOUBLE: [u8; 3] = [0x00, 0x00, 0x10];
+    // Left single press: action 6 with the disconnected action 1 preserved, then the
+    // connected enabled half set and the disconnected half kept clear.
+    const A3936_ENABLE_LEFT_SINGLE: [u8; 3] = [0x00, 0x02, 0x16];
+    const A3936_ENABLE_LEFT_SINGLE_FLAG: [u8; 3] = [0x00, 0x02, 0x01];
+    // A3952 left single press: disconnected action 6 preserved, connected action 6.
+    const A3952_ENABLE_LEFT_SINGLE: [u8; 3] = [0x00, 0x02, 0x66];
+    const A3952_ENABLE_LEFT_SINGLE_FLAG: [u8; 3] = [0x00, 0x02, 0x01];
+
+    // Golden `03 87` bodies built by the legacy `SetEqualizerAndCustomHearId`
+    // encoder from the recorded states and the SMALL_SPEAKERS curve. They are
+    // fixed literals, not the output of the encoder under test.
+    const SMALL_SPEAKERS: EqualizerSetting = EqualizerSetting {
+        preset_id: 0x0012,
+        volume_adjustments: [40, 30, 10, 0, -20, -30, -40, -40, 0, -120],
+    };
+    const SMALL_SPEAKERS_BANDS: [u8; 10] =
+        [0xa0, 0x96, 0x82, 0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00];
+    const A3936_EQUALIZER_WRITE: [u8; 92] = [
+        0x12, 0x00, 0x00, 0x00, 0xa0, 0x96, 0x82, 0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00, 0xa0,
+        0x96, 0x82, 0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00, 0x00, 0xff, 0x00, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7b, 0x7a, 0x78,
+        0x79, 0x76, 0x76, 0x75, 0x74, 0x78, 0x00, 0x7b, 0x7a, 0x78, 0x79, 0x76, 0x76, 0x75, 0x74,
+        0x78, 0x00,
+    ];
+    const A3952_EQUALIZER_WRITE: [u8; 92] = [
+        0x12, 0x00, 0x00, 0x00, 0xa0, 0x96, 0x82, 0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00, 0xa0,
+        0x96, 0x82, 0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00, 0x00, 0x02, 0x00, 0x78, 0x96, 0xb4,
+        0xb4, 0x78, 0x78, 0x78, 0xb4, 0x00, 0x00, 0x78, 0xb4, 0xb4, 0xb4, 0x78, 0x96, 0xb4, 0xb4,
+        0x00, 0x00, 0x65, 0x56, 0x8a, 0xf4, 0x00, 0x78, 0x96, 0xb4, 0xb4, 0x78, 0x78, 0x78, 0xb4,
+        0x00, 0x00, 0x78, 0xb4, 0xb4, 0xb4, 0x78, 0x96, 0xb4, 0xb4, 0x00, 0x00, 0x7b, 0x7a, 0x78,
+        0x79, 0x76, 0x76, 0x75, 0x74, 0x78, 0x00, 0x7b, 0x7a, 0x78, 0x79, 0x76, 0x76, 0x75, 0x74,
+        0x78, 0x00,
+    ];
+    const A3968_EQUALIZER_WRITE: [u8; 92] = [
+        0x12, 0x00, 0x00, 0x00, 0xa0, 0x96, 0x82, 0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00, 0xa0,
+        0x96, 0x82, 0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00, 0x00, 0x00, 0x00, 0x87, 0x72, 0x8c,
+        0x8e, 0x96, 0x91, 0xa6, 0x86, 0x3c, 0x3c, 0x87, 0x72, 0x8c, 0x8e, 0x96, 0x91, 0xa6, 0x86,
+        0x3c, 0x3c, 0xff, 0xff, 0xff, 0xff, 0x01, 0x97, 0x97, 0x8c, 0x8f, 0x97, 0x91, 0xa5, 0x86,
+        0x3c, 0x00, 0x97, 0x97, 0x8c, 0x8f, 0x97, 0x91, 0xa5, 0x86, 0x3c, 0x00, 0x7b, 0x7a, 0x78,
+        0x79, 0x76, 0x76, 0x75, 0x74, 0x78, 0x00, 0x7b, 0x7a, 0x78, 0x79, 0x76, 0x76, 0x75, 0x74,
+        0x78, 0x00,
+    ];
+
     fn body(frame: &[u8]) -> &[u8] {
         assert_eq!(frame[5..7], STATE_COMMAND);
         &frame[9..frame.len() - 1]
@@ -74,6 +126,10 @@ mod tests {
         auto_power_off: usize,
         ambient_cycle: usize,
         buttons: usize,
+        /// First band byte of the first equalizer channel.
+        equalizer: usize,
+        /// The hear-id enabled byte, which the legacy equalizer write clears.
+        hear_id: usize,
         /// The ambient mode the recorded state reports.
         initial_mode: SoundMode,
         /// The ambient mode the golden write changes to.
@@ -92,6 +148,8 @@ mod tests {
             auto_power_off: A3936_AUTO_POWER_OFF.start,
             ambient_cycle: A3936_AMBIENT_SOUND_MODE_CYCLE,
             buttons: A3936_BUTTONS,
+            equalizer: 34,
+            hear_id: 55,
             initial_mode: SoundMode::Normal,
             target_mode: SoundMode::NoiseCanceling,
             target_write: &A3936_NOISE_CANCELING_WRITE,
@@ -104,6 +162,8 @@ mod tests {
             auto_power_off: A3952_AUTO_POWER_OFF.start,
             ambient_cycle: A3952_AMBIENT_SOUND_MODE_CYCLE,
             buttons: A3952_BUTTONS,
+            equalizer: 34,
+            hear_id: 55,
             initial_mode: SoundMode::Normal,
             target_mode: SoundMode::NoiseCanceling,
             target_write: &A3952_NOISE_CANCELING_WRITE,
@@ -116,6 +176,8 @@ mod tests {
             auto_power_off: A3968_AUTO_POWER_OFF.start,
             ambient_cycle: A3968_AMBIENT_SOUND_MODE_CYCLE,
             buttons: A3968_BUTTONS,
+            equalizer: 40,
+            hear_id: 61,
             initial_mode: SoundMode::NoiseCanceling,
             target_mode: SoundMode::Normal,
             target_write: &A3968_NORMAL_WRITE,
@@ -520,6 +582,189 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn disables_a_button_with_the_enabled_flag_frame() {
+        // The recorded A3936 left double press is enabled in both TWS halves. The
+        // legacy disable is a single `04 83` write that clears the connected half.
+        let model = MODELS[0];
+        let initial_reply = inbound(body(model.frame));
+        let changed_reply = inbound(&body_with_byte(
+            model,
+            A3936_BUTTONS + 4,
+            A3936_DISABLE_LEFT_DOUBLE[2],
+        ));
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(initial_reply.clone())),
+            (request(STATE_COMMAND, &[]), Some(initial_reply)),
+            (
+                request(BUTTON_ENABLED_COMMAND, &A3936_DISABLE_LEFT_DOUBLE),
+                Some(inbound_command(BUTTON_ENABLED_COMMAND, &[])),
+            ),
+            (request(STATE_COMMAND, &[]), Some(changed_reply)),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::LeftDoublePress,
+                    action: None,
+                })
+                .expect("queue the disable"),
+        )
+        .await
+        .expect("confirm the disable");
+        assert_eq!(state.button_action(Button::LeftDoublePress), None);
+        assert_eq!(state.button_action(Button::RightDoublePress), Some(6));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn enables_a_disabled_button_with_two_confirmed_frames() {
+        // The recorded A3936 left single press is disabled. Enabling it and setting
+        // action 6 takes the legacy action frame followed by the enabled-flag frame;
+        // the final read-back confirms both halves.
+        let model = MODELS[0];
+        let initial_reply = inbound(body(model.frame));
+        let changed_reply = inbound(&body_with_bytes(
+            model,
+            &[
+                (A3936_BUTTONS, A3936_ENABLE_LEFT_SINGLE_FLAG[2]),
+                (A3936_BUTTONS + 1, A3936_ENABLE_LEFT_SINGLE[2]),
+            ],
+        ));
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(initial_reply.clone())),
+            (request(STATE_COMMAND, &[]), Some(initial_reply)),
+            (
+                request(BUTTON_CONFIGURATION_COMMAND, &A3936_ENABLE_LEFT_SINGLE),
+                Some(inbound_command(BUTTON_CONFIGURATION_COMMAND, &[])),
+            ),
+            (
+                request(BUTTON_ENABLED_COMMAND, &A3936_ENABLE_LEFT_SINGLE_FLAG),
+                Some(inbound_command(BUTTON_ENABLED_COMMAND, &[])),
+            ),
+            (request(STATE_COMMAND, &[]), Some(changed_reply)),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::LeftSinglePress,
+                    action: Some(6),
+                })
+                .expect("queue the enable"),
+        )
+        .await
+        .expect("confirm the enable");
+        assert_eq!(state.button_action(Button::LeftSinglePress), Some(6));
+        assert_eq!(state.button_action(Button::RightSinglePress), None);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn enables_a_disabled_liberty_4_button_with_two_confirmed_frames() {
+        let model = MODELS[1];
+        let initial_reply = inbound(body(model.frame));
+        let changed_reply = inbound(&body_with_bytes(
+            model,
+            &[
+                (A3952_BUTTONS, A3952_ENABLE_LEFT_SINGLE_FLAG[2]),
+                (A3952_BUTTONS + 1, A3952_ENABLE_LEFT_SINGLE[2]),
+            ],
+        ));
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(initial_reply.clone())),
+            (request(STATE_COMMAND, &[]), Some(initial_reply)),
+            (
+                request(BUTTON_CONFIGURATION_COMMAND, &A3952_ENABLE_LEFT_SINGLE),
+                Some(inbound_command(BUTTON_CONFIGURATION_COMMAND, &[])),
+            ),
+            (
+                request(BUTTON_ENABLED_COMMAND, &A3952_ENABLE_LEFT_SINGLE_FLAG),
+                Some(inbound_command(BUTTON_ENABLED_COMMAND, &[])),
+            ),
+            (request(STATE_COMMAND, &[]), Some(changed_reply)),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::LeftSinglePress,
+                    action: Some(6),
+                })
+                .expect("queue the enable"),
+        )
+        .await
+        .expect("confirm the enable");
+        assert_eq!(state.button_action(Button::LeftSinglePress), Some(6));
+        assert_eq!(state.button_action(Button::RightSinglePress), None);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_two_frame_enable_is_not_confirmed_by_the_action_frame_alone() {
+        // The read-back reports the new action but the button is still disabled, so
+        // the sequence must not be reported as applied.
+        let model = MODELS[0];
+        let action_only = body_with_byte(model, A3936_BUTTONS + 1, A3936_ENABLE_LEFT_SINGLE[2]);
+        let handle = SessionRunner::start(StaticState { body: action_only }, target());
+        ready(&handle).await;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::LeftSinglePress,
+                        action: Some(6),
+                    })
+                    .expect("queue the enable"),
+            )
+            .await,
+            Err(CommandError::ButtonMismatch {
+                button: Button::LeftSinglePress,
+                requested: Some(6),
+                observed: None,
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_disable_needs_the_enabled_flag_read_back() {
+        // The `04 83` acknowledgement alone is not a confirmation: the fresh state
+        // still reports the button enabled.
+        let model = MODELS[0];
+        let handle = SessionRunner::start(
+            StaticState {
+                body: body(model.frame).to_vec(),
+            },
+            target(),
+        );
+        ready(&handle).await;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::LeftDoublePress,
+                        action: None,
+                    })
+                    .expect("queue the disable"),
+            )
+            .await,
+            Err(CommandError::ButtonMismatch {
+                button: Button::LeftDoublePress,
+                requested: None,
+                observed: Some(3),
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn rejects_tws_dependent_writes_when_the_state_does_not_report_tws() {
         // An unrecognized TWS byte leaves the state readable, but neither a
         // button action nor the TWS cycle variant can be chosen from it.
@@ -562,41 +807,11 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn rejects_a_button_action_for_a_disabled_button_before_sending_a_frame() {
-        // The recorded A3936 single press is disabled; enabling it needs the
-        // separate `04 83` write, so the incomplete change is not sent.
-        let model = MODELS[0];
-        let replay = Replay(VecDeque::from([
-            (request(IDENTITY_COMMAND, &[]), None),
-            (
-                request(STATE_COMMAND, &[]),
-                Some(inbound(body(model.frame))),
-            ),
-        ]));
-        let handle = SessionRunner::start(replay, target());
-        let state = ready(&handle).await;
-        assert_eq!(state.button_action(Button::LeftSinglePress), None);
-        assert_eq!(
-            wait(
-                handle
-                    .dispatch(SessionCommand::SetButtonAction {
-                        button: Button::LeftSinglePress,
-                        action: Some(6),
-                    })
-                    .expect("queue the button write"),
-            )
-            .await,
-            Err(CommandError::Unavailable)
-        );
-        assert_eq!(ready(&handle).await, state);
-        handle.close().await.expect("close virtual link");
-    }
-
-    #[tokio::test(start_paused = true)]
     async fn rechecks_the_tws_state_before_sending_the_button_write() {
-        // The command is accepted while the left double press reacts to both
-        // TWS states, but the fresh read before the write reports a split pair
-        // where the button is disabled, so no incomplete write is sent.
+        // The command is accepted while the left double press reacts to both TWS
+        // states, but the fresh read before the write reports a split pair where
+        // the button is disabled in the disconnected half. The two-frame enable
+        // then changes that half, not the connected one.
         let model = MODELS[0];
         let initial_reply = inbound(body(model.frame));
         let mut fresh_body = body(model.frame).to_vec();
@@ -607,14 +822,26 @@ mod tests {
             .expect("confirmed fresh state");
         assert_eq!(fresh.tws_status.map(|tws| tws.connected), Some(false));
         assert_eq!(fresh.button_action(Button::LeftDoublePress), None);
+        let mut after = fresh_body.clone();
+        after[model.buttons + 4] = 0x11;
+        after[model.buttons + 5] = 0x53;
         let replay = Replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), None),
             (request(STATE_COMMAND, &[]), Some(initial_reply)),
             (request(STATE_COMMAND, &[]), Some(inbound(&fresh_body))),
+            (
+                request(BUTTON_CONFIGURATION_COMMAND, &[0x00, 0x00, 0x53]),
+                Some(inbound_command(BUTTON_CONFIGURATION_COMMAND, &[])),
+            ),
+            (
+                request(BUTTON_ENABLED_COMMAND, &[0x00, 0x00, 0x11]),
+                Some(inbound_command(BUTTON_ENABLED_COMMAND, &[])),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&after))),
         ]));
         let handle = SessionRunner::start(replay, target());
         ready(&handle).await;
-        let result = wait(
+        let CommandOutcome::Applied(state) = wait(
             handle
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::LeftDoublePress,
@@ -622,12 +849,9 @@ mod tests {
                 })
                 .expect("queue the button write"),
         )
-        .await;
-        assert_eq!(
-            result,
-            Err(CommandError::Model(ModelError::InvalidButtonWrite))
-        );
-        assert_eq!(ready(&handle).await, fresh);
+        .await
+        .expect("confirm the button write");
+        assert_eq!(state.button_action(Button::LeftDoublePress), Some(5));
         handle.close().await.expect("close virtual link");
     }
 
@@ -686,38 +910,138 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn rejects_an_equalizer_preset_before_transmission() {
-        for model in MODELS {
-            let initial = inbound(body(model.frame));
+    async fn writes_the_family_equalizer_and_confirms_both_channels() {
+        for (model, golden) in MODELS.into_iter().zip([
+            A3936_EQUALIZER_WRITE,
+            A3952_EQUALIZER_WRITE,
+            A3968_EQUALIZER_WRITE,
+        ]) {
+            let initial_reply = inbound(body(model.frame));
+            let changed_reply = inbound(&body_with_small_speakers(model));
             let replay = Replay(VecDeque::from([
                 (request(IDENTITY_COMMAND, &[]), None),
-                (request(STATE_COMMAND, &[]), Some(initial)),
+                (request(STATE_COMMAND, &[]), Some(initial_reply.clone())),
+                (request(STATE_COMMAND, &[]), Some(initial_reply)),
+                (
+                    request(EQUALIZER_COMMAND, &golden),
+                    Some(inbound_command(EQUALIZER_COMMAND, &[])),
+                ),
+                (request(STATE_COMMAND, &[]), Some(changed_reply)),
             ]));
             let handle = SessionRunner::start(replay, target());
-            let state = ready(&handle).await;
-            let preset = openscl4_session::QuickPresetValues {
-                equalizer: state.equalizer,
-                ..Default::default()
-            };
-            let result = wait(
+            ready(&handle).await;
+            let CommandOutcome::Applied(state) = wait(
                 handle
-                    .dispatch(SessionCommand::ApplyQuickPreset(preset))
-                    .expect("queue the typed rejection"),
+                    .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                        equalizer: Some(SMALL_SPEAKERS),
+                        ..Default::default()
+                    }))
+                    .expect("queue the equalizer write"),
             )
-            .await;
+            .await
+            .expect("confirm the equalizer write");
+            assert_eq!(state.equalizer, Some(SMALL_SPEAKERS), "{:?}", model.driver);
             assert_eq!(
-                result,
-                Err(CommandError::Model(ModelError::InvalidEqualizerWrite))
-            );
-            assert_eq!(
-                handle.set_eq_live(openscl4_session::EqualizerSetting {
-                    preset_id: 0,
-                    volume_adjustments: [0; 10],
-                }),
-                Err(DispatchError::UnsupportedEqualizer)
+                state.equalizer_right,
+                Some(SMALL_SPEAKERS),
+                "{:?}",
+                model.driver
             );
             handle.close().await.expect("close virtual link");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_family_equalizer_write_needs_both_channels_in_the_read_back() {
+        // Only the first channel block reports the requested curve; the second
+        // channel keeps its previous value, so the write is not applied.
+        let model = MODELS[0];
+        let mut left_only = body(model.frame).to_vec();
+        left_only[model.equalizer - 2..model.equalizer]
+            .copy_from_slice(&SMALL_SPEAKERS.preset_id.to_le_bytes());
+        left_only[model.equalizer..model.equalizer + SMALL_SPEAKERS_BANDS.len()]
+            .copy_from_slice(&SMALL_SPEAKERS_BANDS);
+        left_only[model.hear_id] = 0;
+        let handle = SessionRunner::start(StaticState { body: left_only }, target());
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                    equalizer: Some(SMALL_SPEAKERS),
+                    ..Default::default()
+                }))
+                .expect("queue the equalizer write"),
+        )
+        .await;
+        assert!(
+            matches!(
+                result,
+                Err(CommandError::PresetMismatch {
+                    field: PresetFieldMismatch::Equalizer { .. },
+                    ..
+                })
+            ),
+            "{result:?}"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_a_family_equalizer_write_while_tws_is_disconnected() {
+        // The legacy setting handler does not write the equalizer while the earbuds
+        // are disconnected; the request is refused before a frame is sent.
+        let model = MODELS[0];
+        let mut disconnected = body(model.frame).to_vec();
+        disconnected[1] = 0;
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&disconnected))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&disconnected))),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                        equalizer: Some(SMALL_SPEAKERS),
+                        ..Default::default()
+                    }))
+                    .expect("queue the equalizer write"),
+            )
+            .await,
+            Err(CommandError::Model(ModelError::InvalidEqualizerWrite))
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_an_unwritable_family_equalizer_curve_before_transmission() {
+        let model = MODELS[0];
+        let initial = inbound(body(model.frame));
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (request(STATE_COMMAND, &[]), Some(initial)),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+        let invalid = EqualizerSetting {
+            preset_id: 0,
+            volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, i16::MAX],
+        };
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                        equalizer: Some(invalid),
+                        ..Default::default()
+                    }))
+                    .expect("queue the typed rejection"),
+            )
+            .await,
+            Err(CommandError::Model(ModelError::InvalidEqualizerWrite))
+        );
+        handle.close().await.expect("close virtual link");
     }
 
     #[tokio::test(start_paused = true)]
@@ -798,6 +1122,92 @@ mod tests {
         handle.close().await.expect("close virtual link");
     }
 
+    /// A transport that answers every state read with one fixed body and every
+    /// write with an empty acknowledgement. The identity probe stays unanswered,
+    /// so the session discovers the model from the state, as on the recorded
+    /// family.
+    struct StaticState {
+        body: Vec<u8>,
+    }
+
+    struct StaticLink {
+        body: std::sync::Arc<Vec<u8>>,
+    }
+
+    struct StaticTx {
+        body: std::sync::Arc<Vec<u8>>,
+        replies: tokio::sync::mpsc::UnboundedSender<Bytes>,
+    }
+
+    struct StaticRx(tokio::sync::mpsc::UnboundedReceiver<Bytes>);
+
+    #[async_trait::async_trait]
+    impl openscl4_transport::TransportProvider for StaticState {
+        async fn connect(
+            &self,
+            _target: &ConnectTarget,
+        ) -> Result<Box<dyn openscl4_transport::TransportLink>, openscl4_transport::TransportError>
+        {
+            Ok(Box::new(StaticLink {
+                body: std::sync::Arc::new(self.body.clone()),
+            }))
+        }
+    }
+
+    impl openscl4_transport::TransportLink for StaticLink {
+        fn split(
+            self: Box<Self>,
+        ) -> (
+            Box<dyn openscl4_transport::LinkTx>,
+            Box<dyn openscl4_transport::LinkRx>,
+        ) {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            (
+                Box::new(StaticTx {
+                    body: self.body,
+                    replies: tx,
+                }),
+                Box::new(StaticRx(rx)),
+            )
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl openscl4_transport::LinkTx for StaticTx {
+        async fn send(&mut self, request: Bytes) -> Result<(), openscl4_transport::TransportError> {
+            let mut decoder = openscl4_protocol::FrameDecoder::default();
+            decoder.push(&request);
+            while let Ok(Some(frame)) = decoder.next_frame() {
+                let reply = match frame.command {
+                    // The family identity is not recorded; the session probes the
+                    // state after the identity deadline.
+                    IDENTITY_COMMAND => continue,
+                    STATE_COMMAND if frame.body.is_empty() => {
+                        encode_frame(Direction::Inbound, STATE_COMMAND, &self.body)
+                    }
+                    _ => encode_frame(Direction::Inbound, frame.command, &[]),
+                }
+                .map_err(|_| openscl4_transport::TransportError::Closed)?;
+                self.replies
+                    .send(reply)
+                    .map_err(|_| openscl4_transport::TransportError::Closed)?;
+            }
+            Ok(())
+        }
+
+        async fn close(&mut self) {}
+    }
+
+    #[async_trait::async_trait]
+    impl openscl4_transport::LinkRx for StaticRx {
+        async fn recv(&mut self) -> Result<Bytes, openscl4_transport::TransportError> {
+            self.0
+                .recv()
+                .await
+                .ok_or(openscl4_transport::TransportError::Closed)
+        }
+    }
+
     fn body_with_mode(model: Model, mode: SoundMode) -> Vec<u8> {
         let mut changed = body(model.frame).to_vec();
         changed[model.sound_modes] = wire(mode);
@@ -821,6 +1231,31 @@ mod tests {
         let mut changed = body(model.frame).to_vec();
         changed[model.auto_power_off] = enabled;
         changed[model.auto_power_off + 1] = duration;
+        changed
+    }
+
+    /// The recorded state with several documented offsets changed.
+    fn body_with_bytes(model: Model, changes: &[(usize, u8)]) -> Vec<u8> {
+        let mut changed = body(model.frame).to_vec();
+        for (offset, value) in changes {
+            changed[*offset] = *value;
+        }
+        changed
+    }
+
+    /// The recorded state after the legacy equalizer write: both channel blocks
+    /// carry the requested curve, the preset id is the requested one and hear id
+    /// is disabled. Only documented offsets change.
+    fn body_with_small_speakers(model: Model) -> Vec<u8> {
+        let mut changed = body(model.frame).to_vec();
+        changed[model.equalizer - 2..model.equalizer]
+            .copy_from_slice(&SMALL_SPEAKERS.preset_id.to_le_bytes());
+        changed[model.equalizer..model.equalizer + SMALL_SPEAKERS_BANDS.len()]
+            .copy_from_slice(&SMALL_SPEAKERS_BANDS);
+        changed[model.equalizer + SMALL_SPEAKERS_BANDS.len()
+            ..model.equalizer + 2 * SMALL_SPEAKERS_BANDS.len()]
+            .copy_from_slice(&SMALL_SPEAKERS_BANDS);
+        changed[model.hear_id] = 0;
         changed
     }
 

@@ -228,6 +228,9 @@ the modular core reads are at these body offsets:
 | Firmware versions              | 6–16              | 6–16              | 6–16              |
 | Serial                         | 16–32             | 16–32             | 16–32             |
 | Equalizer preset and channel 1 | 32–44             | 32–44             | 38–50             |
+| Equalizer channel 2            | 44–54             | 44–54             | 50–60             |
+| Age range                      | 54                | 54                | not parsed        |
+| Hear-id block                  | 55–103            | 55–103            | 61–109            |
 | Charging case                  | 124 (ten steps)   | 130 (five steps)  | 37 (five steps)   |
 | Ambient sound mode cycle       | 116 (shared)      | 120 (shared)      | 116 (TWS variant) |
 | Sound-mode block               | 117–123           | 121–127           | 117–123           |
@@ -245,16 +248,40 @@ these three models.
 
 The two TWS-dependent writes also come from the legacy builders. A `04 81` write carries
 `[side, button id, action byte]`: the disconnected action in the high nibble and the connected
-action in the low nibble, so the write keeps the action of the other TWS state. A `06 82` write
-carries one cycle byte whose low three bits name the modes; A3968 keeps the disconnected cycle in
-the high nibble and changes the connected cycle, or the reverse for a split pair. The expected
-bodies are pinned as constants in `core/crates/session/tests/dual_battery_family.rs`: the A3936,
-A3952 and A3968 button actions, the A3936 and A3952 shared cycle and the A3968 TWS cycle. The
-"after" state replies are the recorded bodies with only the documented button, cycle or TWS
-offsets changed. The A3936 and A3952 button blocks also carry an enabled byte; a disabled button
-or a disable request needs the separate `04 83` command, and no acknowledgement or post-write
-state for that command is recorded here, so those requests are refused before a frame is sent.
-An unrecognized TWS status byte is reported as no TWS status: the state stays readable, while
-the TWS-dependent button and cycle writes are refused instead of choosing a half by guesswork.
-The bypass acknowledgement shape for `04 81` and `06 82` is the same borrowed empty reply; the
-outcome is always confirmed by the fresh `01 01` read-back.
+action in the low nibble, so the write keeps the action of the other TWS state. A `04 83` write
+carries `[side, button id, enabled byte]`, the disconnected enabled flag in the high nibble and
+the connected one in the low nibble. A `06 82` write carries one cycle byte whose low three bits
+name the modes; A3968 keeps the disconnected cycle in the high nibble and changes the connected
+cycle, or the reverse for a split pair. The expected bodies are pinned as constants in
+`core/crates/session/tests/dual_battery_family.rs`: the A3936, A3952 and A3968 button actions,
+the A3936 and A3952 shared cycle and the A3968 TWS cycle, and the A3936 and A3952 enabled-flag
+frames. The "after" state replies are the recorded bodies with only the documented button, cycle
+or TWS offsets changed.
+
+A3936 and A3952 report a per-button enabled byte, so a change that also enables a disabled button
+is the legacy two-frame operation: the `04 81` action frame followed by the `04 83` enabled-flag
+frame. A disable is the single `04 83` frame that clears the connected or disconnected half and
+keeps the action byte. The session sends the two frames in that order, waits for an empty
+acknowledgement of each, and only then reads `01 01` back; the read-back must report the complete
+expected button status, including the preserved other half. An acknowledgement alone never
+confirms the operation. No acknowledgement is recorded for `04 83` on this family, so the tests
+replay the same borrowed empty reply used for `04 81`; the outcome is always confirmed by the
+fresh state.
+
+The `03 87` equalizer write carries the preset id, the favourite music genre, the requested curve
+for both channels, the gender and age-range bytes the legacy state keeps, the state's hear-id block
+with hear-id disabled, and the DRC-adjusted curve the legacy encoder appends. The body is 92 bytes.
+The session builds it from the fresh state, writes both channels with the requested curve, and
+confirms the read-back only when both channel blocks report that curve; a state that reports no
+hear-id support would select the untransferred `03 86` variant and is refused before a frame. The
+golden bodies are the legacy `SetEqualizerAndCustomHearId` encoder's output for the recorded states
+and a fixed curve; they are not a physical capture. They are pinned as literals in
+`core/crates/models/tests/dual_battery_family.rs` and
+`core/crates/session/tests/dual_battery_family.rs`.
+
+An unrecognized TWS status byte is reported as no TWS status: the state stays readable, while the
+TWS-dependent button, cycle and equalizer writes are refused instead of choosing a half by
+guesswork. The equalizer write is also refused while the earbuds report a disconnected pair,
+matching the legacy setting handler. The bypass acknowledgement shape for `04 81`, `04 83`,
+`06 82` and `03 87` is the same borrowed empty reply; the outcome is always confirmed by the fresh
+`01 01` read-back.

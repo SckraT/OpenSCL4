@@ -3004,6 +3004,22 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_shared_ambient_sound_mode_cycle_from_the_legacy_body"
+                },
+                {
+                    "operation": "writeButtonEnabled",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::enables_a_disabled_button_with_two_confirmed_frames"
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels"
                 }
             ]
         },
@@ -3576,6 +3592,22 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_shared_ambient_sound_mode_cycle_from_the_legacy_body"
+                },
+                {
+                    "operation": "writeButtonEnabled",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::enables_a_disabled_liberty_4_button_with_two_confirmed_frames"
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels"
                 }
             ]
         },
@@ -4167,6 +4199,14 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_tws_cycle_and_preserves_the_disconnected_cycle"
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
+                    "inbound": "core/crates/session/tests/dual_battery_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels"
                 }
             ]
         },

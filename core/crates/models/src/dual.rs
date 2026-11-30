@@ -21,6 +21,22 @@ pub const SERIAL: Range<usize> = 16..32;
 pub const SOUND_MODE_BLOCK: usize = 6;
 /// Length of a firmware version string on the wire.
 const FIRMWARE_LENGTH: usize = 5;
+/// Length of the hear-id block of the shared state layout.
+const HEAR_ID_BLOCK: usize = 48;
+/// The two hear-id curves inside the block.
+const HEAR_ID_VOLUME: Range<usize> = 1..21;
+/// The hear-id measurement time inside the block.
+const HEAR_ID_TIME: Range<usize> = 21..25;
+/// The hear-id type byte inside the block.
+const HEAR_ID_TYPE: usize = 25;
+/// The two hear-id custom curves inside the block.
+const HEAR_ID_CUSTOM: Range<usize> = 26..46;
+/// The favourite music genre inside the block.
+const HEAR_ID_GENRE: Range<usize> = 46..48;
+/// Length of the equalizer write body the legacy builder produces.
+const EQUALIZER_WRITE_LENGTH: usize = 92;
+/// The largest band byte a present curve can carry.
+const MAX_BAND_BYTE: u8 = (crate::EQUALIZER_MAX_GAIN - crate::EQUALIZER_MIN_GAIN) as u8;
 
 /// Where a dual-battery model keeps each field in its state body.
 pub struct DualLayout {
@@ -38,6 +54,10 @@ pub struct DualLayout {
     pub equalizer_preset: usize,
     /// First band byte of the first equalizer channel.
     pub equalizer_bands: usize,
+    /// Body offset of the age-range byte the legacy write echoes, when reported.
+    pub age_range: Option<usize>,
+    /// Body offset of the hear-id block the legacy write echoes.
+    pub hear_id: usize,
     /// Charging-case level byte.
     pub case_battery: usize,
     /// Full-scale value of one charging-case step.
@@ -103,7 +123,8 @@ pub fn decode_state(
         },
         sound_mode: Some(sound_mode),
         sound_mode_controls: Some(SoundModeControls::Dual(sound_modes)),
-        equalizer: equalizer_setting(body, layout),
+        equalizer: equalizer_setting(body, layout, layout.equalizer_bands),
+        equalizer_right: equalizer_setting(body, layout, layout.equalizer_bands + EQUALIZER_BANDS),
         gaming_mode: gaming_mode(body, layout),
         auto_power_off: auto_power_off(body, layout),
         firmware_device: None,
@@ -149,15 +170,210 @@ fn sound_mode_block(
         .ok_or(ModelError::IncompleteState)
 }
 
-/// Reads the first channel's curve. A band block that starts with the absent
-/// marker reports no curve. The second channel is not part of the shared curve.
-fn equalizer_setting(body: &[u8], layout: &DualLayout) -> Option<EqualizerSetting> {
+/// Builds the legacy `03 87` equalizer write from a fresh state response.
+///
+/// The legacy setting handler sends the requested curve for both channels and
+/// echoes the state's hear-id block with hear id disabled, so the curve takes
+/// effect. The body ends with the DRC-adjusted curve the legacy encoder appends.
+/// The `03 86` variant for a state without hear-id support is not transferred.
+pub fn equalizer_write_body(
+    setting: EqualizerSetting,
+    body: &[u8],
+    layout: &DualLayout,
+    force_hear_id: bool,
+) -> Result<Vec<u8>, ModelError> {
+    if !setting.is_writable() {
+        return Err(ModelError::InvalidEqualizerWrite);
+    }
+    if body.len() < layout.state_length {
+        return Err(ModelError::IncompleteState);
+    }
+    // The legacy setting handler only writes the equalizer while both earbuds are
+    // connected, and an unrecognized TWS byte is not a confirmed state.
+    let tws = tws_status(body, layout).ok_or(ModelError::InvalidEqualizerWrite)?;
+    if !tws.connected {
+        return Err(ModelError::InvalidEqualizerWrite);
+    }
+    let age_range = match layout.age_range {
+        Some(offset) => *body.get(offset).ok_or(ModelError::IncompleteState)?,
+        // The A3968 state parser does not read an age range; the legacy state
+        // keeps its default, which supports hear id.
+        None => 0,
+    };
+    if !force_hear_id && age_range == u8::MAX {
+        return Err(ModelError::InvalidEqualizerWrite);
+    }
+    let hear_id = body
+        .get(layout.hear_id..layout.hear_id + HEAR_ID_BLOCK)
+        .ok_or(ModelError::IncompleteState)?;
+    let bands: [u8; EQUALIZER_BANDS] = setting.volume_adjustments.map(EqualizerSetting::band_byte);
+    let drc: [u8; EQUALIZER_BANDS] =
+        apply_drc(setting.volume_adjustments).map(EqualizerSetting::band_byte);
+    let mut write = Vec::with_capacity(EQUALIZER_WRITE_LENGTH);
+    write.extend_from_slice(&setting.preset_id.to_le_bytes());
+    write.extend_from_slice(&hear_id[HEAR_ID_GENRE]);
+    write.extend_from_slice(&bands);
+    write.extend_from_slice(&bands);
+    // The family state carries no gender field; the legacy state keeps its default.
+    write.push(0);
+    write.push(age_range);
+    write.push(0);
+    write.extend_from_slice(&hear_id_channel(&hear_id[HEAR_ID_VOLUME], 0));
+    write.extend_from_slice(&hear_id_channel(&hear_id[HEAR_ID_VOLUME], 1));
+    write.extend_from_slice(&hear_id[HEAR_ID_TIME]);
+    write.push(hear_id[HEAR_ID_TYPE]);
+    write.extend_from_slice(&hear_id_channel(&hear_id[HEAR_ID_CUSTOM], 0));
+    write.extend_from_slice(&hear_id_channel(&hear_id[HEAR_ID_CUSTOM], 1));
+    write.extend_from_slice(&drc);
+    write.extend_from_slice(&drc);
+    debug_assert_eq!(write.len(), EQUALIZER_WRITE_LENGTH);
+    Ok(write)
+}
+
+/// Re-encodes one hear-id curve the way the legacy serializer does.
+///
+/// A channel whose first byte is the absent marker is written as ten absent
+/// bytes; a present channel is decoded and clamped to the writable range, so an
+/// out-of-range band byte becomes the largest representable one.
+fn hear_id_channel(block: &[u8], channel: usize) -> [u8; EQUALIZER_BANDS] {
+    let start = channel * EQUALIZER_BANDS;
+    let raw: [u8; EQUALIZER_BANDS] = block[start..start + EQUALIZER_BANDS]
+        .try_into()
+        .expect("the hear-id block holds two curves");
+    if raw[0] == u8::MAX {
+        [u8::MAX; EQUALIZER_BANDS]
+    } else {
+        raw.map(|byte| byte.min(MAX_BAND_BYTE))
+    }
+}
+
+/// The legacy dynamic-range-compression curve appended to the equalizer write.
+///
+/// It is the reference formula from the legacy `VolumeAdjustments::apply_drc`;
+/// the last two bands revert to the legacy defaults.
+fn apply_drc(gains: [i16; EQUALIZER_BANDS]) -> [i16; EQUALIZER_BANDS] {
+    const SMALLER_COEFFICIENT: f64 = 0.85;
+    const LARGER_COEFFICIENT: f64 = 0.95;
+    const BAND_COEFFICIENTS: [[f64; 8]; 8] = [
+        [
+            1.26,
+            -0.71 * SMALLER_COEFFICIENT,
+            0.177,
+            -0.0494,
+            0.0345,
+            -0.0197,
+            0.0075,
+            -0.00217,
+        ],
+        [
+            -0.71 * SMALLER_COEFFICIENT,
+            1.73 * LARGER_COEFFICIENT,
+            0.0,
+            0.204,
+            -0.068,
+            0.045,
+            -0.0235,
+            0.0075,
+        ],
+        [
+            0.177,
+            -0.81 * SMALLER_COEFFICIENT,
+            1.73 * LARGER_COEFFICIENT,
+            -0.81 * SMALLER_COEFFICIENT,
+            0.208,
+            -0.07,
+            0.045,
+            -0.0197,
+        ],
+        [
+            -0.0494,
+            0.204,
+            0.0,
+            1.73 * LARGER_COEFFICIENT,
+            -0.82 * SMALLER_COEFFICIENT,
+            0.208,
+            -0.068,
+            0.0345,
+        ],
+        [
+            0.0345,
+            -0.068,
+            0.208,
+            -0.82 * SMALLER_COEFFICIENT,
+            1.73 * LARGER_COEFFICIENT,
+            0.0,
+            0.204,
+            -0.0494,
+        ],
+        [
+            -0.0197,
+            0.045,
+            -0.07,
+            0.208,
+            -0.81 * SMALLER_COEFFICIENT,
+            1.73 * LARGER_COEFFICIENT,
+            -0.81 * SMALLER_COEFFICIENT,
+            0.177,
+        ],
+        [
+            0.0075,
+            -0.0235,
+            0.045,
+            -0.068,
+            0.204,
+            0.0,
+            1.83 * LARGER_COEFFICIENT,
+            -0.71 * SMALLER_COEFFICIENT,
+        ],
+        [
+            -0.00217,
+            0.0075,
+            -0.0197,
+            0.0345,
+            -0.0494,
+            0.177,
+            -0.71 * SMALLER_COEFFICIENT,
+            1.5,
+        ],
+    ];
+    const BAND_DEFAULTS: [i16; EQUALIZER_BANDS] = [0, 0, 0, 0, 0, 0, 0, 0, 0, -120];
+
+    let adjustments = gains.map(|gain| f64::from(gain) / 10.0);
+    let lows_subtraction = adjustments[2] * 0.81 * SMALLER_COEFFICIENT;
+    let highs_subtraction = adjustments[5] * 0.81 * SMALLER_COEFFICIENT;
+    let mut result = BAND_DEFAULTS;
+    for (band, coefficients) in BAND_COEFFICIENTS.iter().enumerate() {
+        let sum = adjustments
+            .iter()
+            .take(8)
+            .enumerate()
+            .fold(0.0, |acc, (index, adjustment)| {
+                if (band == 1 || band == 3) && index == 2 {
+                    acc - lows_subtraction
+                } else if (band == 4 || band == 6) && index == 5 {
+                    acc - highs_subtraction
+                } else {
+                    acc + adjustment * coefficients[index]
+                }
+            });
+        result[band] = (sum / 10.0 * 10.0).round() as i16;
+    }
+    result.map(|gain| gain.clamp(crate::EQUALIZER_MIN_GAIN, crate::EQUALIZER_MAX_GAIN))
+}
+
+/// Reads one channel's curve. A band block that starts with the absent marker
+/// reports no curve.
+fn equalizer_setting(
+    body: &[u8],
+    layout: &DualLayout,
+    bands_offset: usize,
+) -> Option<EqualizerSetting> {
     let preset: [u8; 2] = body
         .get(layout.equalizer_preset..layout.equalizer_preset + 2)?
         .try_into()
         .ok()?;
     let bands: [u8; EQUALIZER_BANDS] = body
-        .get(layout.equalizer_bands..layout.equalizer_bands + EQUALIZER_BANDS)?
+        .get(bands_offset..bands_offset + EQUALIZER_BANDS)?
         .try_into()
         .ok()?;
     if bands[0] == u8::MAX {
@@ -253,6 +469,8 @@ mod tests {
         firmware: 6,
         equalizer_preset: 32,
         equalizer_bands: 34,
+        age_range: Some(54),
+        hear_id: 55,
         case_battery: 37,
         case_battery_scale: 5,
         case_battery_offset: 0,

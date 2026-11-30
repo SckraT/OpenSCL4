@@ -175,6 +175,8 @@ impl Effect {
 enum WriteStage {
     ReadCurrent,
     Ack,
+    /// Waiting for the acknowledgement of the second frame of a composite write.
+    FollowUpAck,
     ReadBack {
         deadline: Option<Duration>,
         observed: Option<DeviceState>,
@@ -209,12 +211,18 @@ struct ActiveWrite {
     model: ModelDriver,
     stage: WriteStage,
     may_have_written: bool,
+    /// The wire command of the frame the write is waiting on.
+    command: [u8; 2],
+    /// The second frame that completes the same operation, when one is needed.
+    follow_up: Option<([u8; 2], [u8; 3])>,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
     /// The button status a read-back must report, resolved from the fresh state.
     expected_button: Option<ButtonStatus>,
     /// The cycle a read-back must report, resolved from the fresh state.
     expected_cycle: Option<AmbientSoundModeCycle>,
+    /// The second equalizer channel a read-back must report for a stereo write.
+    expected_equalizer_right: Option<EqualizerSetting>,
 }
 
 impl ActiveWrite {
@@ -222,7 +230,7 @@ impl ActiveWrite {
         Some(CommandError::PresetInterrupted {
             error,
             may_have_written: self.may_have_written,
-            confirmed: self.confirmed_preset?,
+            confirmed: Box::new(self.confirmed_preset?),
         })
     }
 }
@@ -449,9 +457,12 @@ impl SessionMachine {
                 model: device.model,
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                command: target.command(device.model),
+                follow_up: None,
                 expected_auto_power_off: None,
                 expected_button: None,
                 expected_cycle: None,
+                expected_equalizer_right: None,
             });
             return Effect::read(now, device.model.state_command());
         }
@@ -485,9 +496,12 @@ impl SessionMachine {
                     model: device.model,
                     stage: WriteStage::ReadCurrent,
                     may_have_written: false,
+                    command: device.model.equalizer_command(),
+                    follow_up: None,
                     expected_auto_power_off: None,
                     expected_button: None,
                     expected_cycle: None,
+                    expected_equalizer_right: None,
                 });
                 return Effect::read(now, device.model.state_command());
             }
@@ -496,7 +510,9 @@ impl SessionMachine {
 
         if let Some(write) = self.active {
             match write.stage {
-                WriteStage::Ack => return self.read_back(now, write, None, None),
+                WriteStage::Ack | WriteStage::FollowUpAck => {
+                    return self.read_back(now, write, None, None);
+                }
                 WriteStage::WaitForReadBack { deadline, observed } if now < deadline => {
                     return self.read_back(now, write, Some(deadline), Some(observed));
                 }
@@ -536,9 +552,11 @@ impl SessionMachine {
                 WriteStage::ReadCurrent if frame.command == write.model.state_command() => {
                     self.send_write(now, write, &frame.body)
                 }
-                WriteStage::Ack
-                    if frame.command == write.target.command(write.model)
-                        && frame.body.is_empty() =>
+                WriteStage::Ack if frame.command == write.command && frame.body.is_empty() => {
+                    self.acknowledge_write(now, write)
+                }
+                WriteStage::FollowUpAck
+                    if frame.command == write.command && frame.body.is_empty() =>
                 {
                     self.read_back(now, write, None, None)
                 }
@@ -641,14 +659,20 @@ impl SessionMachine {
 
         match write.target.write_body(state, body) {
             Ok(resolved) => {
+                let command = resolved
+                    .command
+                    .unwrap_or_else(|| write.target.command(write.model));
                 self.active = Some(ActiveWrite {
                     stage: WriteStage::Ack,
+                    command,
+                    follow_up: resolved.follow_up,
                     expected_auto_power_off: resolved.expected_auto_power_off,
                     expected_button: resolved.expected_button,
                     expected_cycle: resolved.expected_cycle,
+                    expected_equalizer_right: resolved.expected_equalizer_right,
                     ..write
                 });
-                Effect::request(now, write.target.command(write.model), resolved.body)
+                Effect::request(now, command, resolved.body)
             }
             Err(error) => self.reject_write(now, write, error),
         }
@@ -666,6 +690,23 @@ impl SessionMachine {
             ),
             None => self.next_effect(now),
         }
+    }
+
+    /// Handles the acknowledgement of a write frame.
+    ///
+    /// A composite write sends its second frame and waits for its own
+    /// acknowledgement; every other write starts the read-back.
+    fn acknowledge_write(&mut self, now: Duration, write: ActiveWrite) -> Effect {
+        let Some((command, body)) = write.follow_up else {
+            return self.read_back(now, write, None, None);
+        };
+        self.active = Some(ActiveWrite {
+            stage: WriteStage::FollowUpAck,
+            command,
+            follow_up: None,
+            ..write
+        });
+        Effect::request(now, command, body.to_vec())
     }
 
     fn read_back(
@@ -704,6 +745,7 @@ impl SessionMachine {
             write.expected_auto_power_off,
             write.expected_button,
             write.expected_cycle,
+            write.expected_equalizer_right,
         ) {
             return self.finish_write(now, write, state);
         }
@@ -728,6 +770,7 @@ impl SessionMachine {
             write.expected_auto_power_off,
             write.expected_button,
             write.expected_cycle,
+            write.expected_equalizer_right,
         ) {
             self.active = None;
             return match write.id {
@@ -773,7 +816,7 @@ impl SessionMachine {
 
     fn mark_write_attempt(&mut self) {
         if let Some(write) = &mut self.active
-            && write.stage == WriteStage::Ack
+            && matches!(write.stage, WriteStage::Ack | WriteStage::FollowUpAck)
         {
             write.may_have_written = true;
         }
@@ -910,7 +953,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         requested,
                         observed,
                     },
-                    confirmed: state,
+                    confirmed: Box::new(state),
                 }
             } else {
                 CommandError::ModeMismatch {
@@ -929,7 +972,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         requested,
                         observed,
                     },
-                    confirmed: state,
+                    confirmed: Box::new(state),
                 }
             } else {
                 CommandError::AmbientModeMismatch {
@@ -943,7 +986,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 requested,
                 observed: state.equalizer,
             },
-            confirmed: state,
+            confirmed: Box::new(state),
         },
         WriteTarget::GamingMode(requested) => CommandError::GamingModeMismatch {
             requested,
@@ -1173,9 +1216,12 @@ mod tests {
                 observed: None,
             },
             may_have_written: true,
+            command: SOUND_MODE_COMMAND,
+            follow_up: None,
             expected_auto_power_off: None,
             expected_button: None,
             expected_cycle: None,
+            expected_equalizer_right: None,
         });
         machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
         let retry = machine.input(Duration::ZERO, inbound(model.state_command(), &original));
@@ -1469,9 +1515,12 @@ mod tests {
                 model: ModelDriver::A3954,
                 stage: WriteStage::Ack,
                 may_have_written: false,
+                command: SOUND_MODE_COMMAND,
+                follow_up: None,
                 expected_auto_power_off: None,
                 expected_button: None,
                 expected_cycle: None,
+                expected_equalizer_right: None,
             });
             let effect = machine.input(
                 Duration::ZERO,

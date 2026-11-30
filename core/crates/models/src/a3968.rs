@@ -33,6 +33,10 @@ pub const LAYOUT: DualLayout = DualLayout {
     firmware: 6,
     equalizer_preset: 38,
     equalizer_bands: 40,
+    // The state parser does not read an age range; the legacy state keeps its
+    // default, which supports hear id.
+    age_range: None,
+    hear_id: 61,
     case_battery: A3968_CASE_BATTERY,
     case_battery_scale: 5,
     case_battery_offset: 0,

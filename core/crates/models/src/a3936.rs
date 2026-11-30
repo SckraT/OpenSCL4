@@ -33,6 +33,8 @@ pub const LAYOUT: DualLayout = DualLayout {
     firmware: 6,
     equalizer_preset: 32,
     equalizer_bands: 34,
+    age_range: Some(54),
+    hear_id: 55,
     case_battery: A3936_CASE_BATTERY,
     case_battery_scale: 10,
     case_battery_offset: 0,

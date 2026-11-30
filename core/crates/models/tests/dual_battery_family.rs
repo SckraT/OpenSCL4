@@ -34,6 +34,12 @@ mod tests {
         }
     }
 
+    /// A distinctive writable curve with a non-zero preset id.
+    const SMALL_SPEAKERS: EqualizerSetting = EqualizerSetting {
+        preset_id: 0x0012,
+        volume_adjustments: [40, 30, 10, 0, -20, -30, -40, -40, 0, -120],
+    };
+
     const ALL_MODES: SoundModeCycle = SoundModeCycle {
         noise_canceling: true,
         transparency: true,
@@ -236,7 +242,7 @@ mod tests {
             assert!(capabilities.auto_power_off_write, "{model:?}");
             assert!(capabilities.button_configuration_write, "{model:?}");
             assert!(capabilities.ambient_sound_mode_cycle_write, "{model:?}");
-            assert!(!capabilities.equalizer_write, "{model:?}");
+            assert!(capabilities.equalizer_write, "{model:?}");
             assert!(!capabilities.positioned_sound_mode_write, "{model:?}");
         }
         assert!(ModelDriver::A3936.capabilities().gaming_mode_write);
@@ -310,18 +316,80 @@ mod tests {
     }
 
     #[test]
-    fn refuses_button_writes_the_legacy_sequence_cannot_confirm() {
+    fn disables_a_button_with_the_enabled_flag_frame() {
         let a3936 = state(ModelDriver::A3936);
-        // Disabling needs the separate `04 83` enabled-flag write.
+        // The recorded left double press is enabled in both TWS halves; the legacy
+        // disable keeps the action byte and clears only the connected half of the
+        // enabled byte.
+        let write = a3936
+            .button_write(Button::LeftDoublePress, None)
+            .expect("the enabled-flag model can disable a button");
+        assert_eq!(write.command, [0x04, 0x83]);
+        assert_eq!(write.body, [0x00, 0x00, 0x10]);
+        assert!(write.follow_up.is_none());
+
+        let mut candidate = body(fixture(ModelDriver::A3936)).to_vec();
+        candidate[108] = 0x10;
+        let refreshed = ModelDriver::A3936
+            .decode_confirmed_state(&candidate)
+            .expect("confirmed layout");
         assert_eq!(
-            a3936.button_write(Button::LeftDoublePress, None),
-            Err(ModelError::InvalidButtonWrite)
+            refreshed.button_write_matches(Button::LeftDoublePress, write.expected),
+            Some(true)
         );
-        // A disabled button needs the enabled-flag write before its action.
+        assert_eq!(refreshed.button_action(Button::LeftDoublePress), None);
+        assert_eq!(refreshed.button_action(Button::RightDoublePress), Some(6));
+
+        let a3952 = state(ModelDriver::A3952);
+        let write = a3952
+            .button_write(Button::LeftDoublePress, None)
+            .expect("the enabled-flag model can disable a button");
+        assert_eq!(write.command, [0x04, 0x83]);
+        assert_eq!(write.body, [0x00, 0x00, 0x10]);
+    }
+
+    #[test]
+    fn enables_a_disabled_button_and_sets_its_action_with_two_frames() {
+        let a3936 = state(ModelDriver::A3936);
+        // The recorded left single press is disabled in both TWS halves. Enabling it
+        // and applying action 6 needs the action frame followed by the enabled-flag
+        // frame, in the legacy order.
+        let write = a3936
+            .button_write(Button::LeftSinglePress, Some(6))
+            .expect("the two-frame enable is expressible");
+        assert_eq!(write.command, [0x04, 0x81]);
+        assert_eq!(write.body, [0x00, 0x02, 0x16]);
+        let follow_up = write.follow_up.expect("the enabled-flag frame follows");
+        assert_eq!(follow_up.command, [0x04, 0x83]);
+        assert_eq!(follow_up.body, [0x00, 0x02, 0x01]);
+
+        let mut candidate = body(fixture(ModelDriver::A3936)).to_vec();
+        candidate[104] = 0x01;
+        candidate[105] = 0x16;
+        let refreshed = ModelDriver::A3936
+            .decode_confirmed_state(&candidate)
+            .expect("confirmed layout");
         assert_eq!(
-            a3936.button_write(Button::LeftSinglePress, Some(6)),
-            Err(ModelError::InvalidButtonWrite)
+            refreshed.button_write_matches(Button::LeftSinglePress, write.expected),
+            Some(true)
         );
+        assert_eq!(refreshed.button_action(Button::LeftSinglePress), Some(6));
+        assert_eq!(refreshed.button_action(Button::RightSinglePress), None);
+
+        let a3952 = state(ModelDriver::A3952);
+        let write = a3952
+            .button_write(Button::LeftSinglePress, Some(6))
+            .expect("the two-frame enable is expressible");
+        assert_eq!(write.command, [0x04, 0x81]);
+        assert_eq!(write.body, [0x00, 0x02, 0x66]);
+        let follow_up = write.follow_up.expect("the enabled-flag frame follows");
+        assert_eq!(follow_up.command, [0x04, 0x83]);
+        assert_eq!(follow_up.body, [0x00, 0x02, 0x01]);
+    }
+
+    #[test]
+    fn refuses_button_actions_the_legacy_registration_does_not_offer() {
+        let a3936 = state(ModelDriver::A3936);
         // The legacy registration offers no action 7 on a double press.
         assert_eq!(
             a3936.button_write(Button::LeftDoublePress, Some(7)),
@@ -423,6 +491,14 @@ mod tests {
             a3936.button_write(Button::LeftDoublePress, Some(6)),
             Err(ModelError::InvalidButtonWrite)
         );
+        assert_eq!(
+            a3936.button_write(Button::LeftDoublePress, None),
+            Err(ModelError::InvalidButtonWrite)
+        );
+        assert_eq!(
+            a3936.button_write(Button::LeftSinglePress, Some(6)),
+            Err(ModelError::InvalidButtonWrite)
+        );
     }
 
     #[test]
@@ -514,12 +590,122 @@ mod tests {
     }
 
     #[test]
-    fn the_unexposed_second_equalizer_channel_is_not_written() {
-        let state = state(ModelDriver::A3936);
+    fn reads_both_equalizer_channels_of_the_family_state() {
+        let a3936 = state(ModelDriver::A3936);
+        assert_eq!(a3936.equalizer, Some(signature_curve()));
+        assert_eq!(a3936.equalizer_right, Some(signature_curve()));
+
+        let a3952 = state(ModelDriver::A3952);
         assert_eq!(
-            state
-                .model
-                .equalizer_write_body(signature_curve(), body(fixture(ModelDriver::A3936))),
+            a3952.equalizer,
+            Some(EqualizerSetting {
+                preset_id: 0,
+                volume_adjustments: [-60; 10],
+            })
+        );
+        // The recorded A3952 state leaves the second channel absent.
+        assert_eq!(a3952.equalizer_right, None);
+
+        let a3968 = state(ModelDriver::A3968);
+        assert_eq!(
+            a3968.equalizer,
+            Some(EqualizerSetting {
+                preset_id: 0xfefe,
+                volume_adjustments: [0; 10],
+            })
+        );
+        assert_eq!(a3968.equalizer_right, None);
+    }
+
+    // Golden `03 87` bodies built by the legacy `SetEqualizerAndCustomHearId`
+    // encoder from the recorded states and the SMALL_SPEAKERS curve. The hear-id
+    // block is copied from the state, the requested curve is repeated for both
+    // channels, and the trailing block carries the legacy DRC curve.
+    const A3936_EQUALIZER_WRITE: [u8; 92] = [
+        0x12, 0x00, 0x00, 0x00, 0xa0, 0x96, 0x82, 0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00, 0xa0,
+        0x96, 0x82, 0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00, 0x00, 0xff, 0x00, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7b, 0x7a, 0x78,
+        0x79, 0x76, 0x76, 0x75, 0x74, 0x78, 0x00, 0x7b, 0x7a, 0x78, 0x79, 0x76, 0x76, 0x75, 0x74,
+        0x78, 0x00,
+    ];
+    const A3952_EQUALIZER_WRITE: [u8; 92] = [
+        0x12, 0x00, 0x00, 0x00, 0xa0, 0x96, 0x82, 0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00, 0xa0,
+        0x96, 0x82, 0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00, 0x00, 0x02, 0x00, 0x78, 0x96, 0xb4,
+        0xb4, 0x78, 0x78, 0x78, 0xb4, 0x00, 0x00, 0x78, 0xb4, 0xb4, 0xb4, 0x78, 0x96, 0xb4, 0xb4,
+        0x00, 0x00, 0x65, 0x56, 0x8a, 0xf4, 0x00, 0x78, 0x96, 0xb4, 0xb4, 0x78, 0x78, 0x78, 0xb4,
+        0x00, 0x00, 0x78, 0xb4, 0xb4, 0xb4, 0x78, 0x96, 0xb4, 0xb4, 0x00, 0x00, 0x7b, 0x7a, 0x78,
+        0x79, 0x76, 0x76, 0x75, 0x74, 0x78, 0x00, 0x7b, 0x7a, 0x78, 0x79, 0x76, 0x76, 0x75, 0x74,
+        0x78, 0x00,
+    ];
+    const A3968_EQUALIZER_WRITE: [u8; 92] = [
+        0x12, 0x00, 0x00, 0x00, 0xa0, 0x96, 0x82, 0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00, 0xa0,
+        0x96, 0x82, 0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00, 0x00, 0x00, 0x00, 0x87, 0x72, 0x8c,
+        0x8e, 0x96, 0x91, 0xa6, 0x86, 0x3c, 0x3c, 0x87, 0x72, 0x8c, 0x8e, 0x96, 0x91, 0xa6, 0x86,
+        0x3c, 0x3c, 0xff, 0xff, 0xff, 0xff, 0x01, 0x97, 0x97, 0x8c, 0x8f, 0x97, 0x91, 0xa5, 0x86,
+        0x3c, 0x00, 0x97, 0x97, 0x8c, 0x8f, 0x97, 0x91, 0xa5, 0x86, 0x3c, 0x00, 0x7b, 0x7a, 0x78,
+        0x79, 0x76, 0x76, 0x75, 0x74, 0x78, 0x00, 0x7b, 0x7a, 0x78, 0x79, 0x76, 0x76, 0x75, 0x74,
+        0x78, 0x00,
+    ];
+
+    #[test]
+    fn writes_the_family_equalizer_body_from_the_fresh_state() {
+        for (model, golden) in [
+            (ModelDriver::A3936, A3936_EQUALIZER_WRITE),
+            (ModelDriver::A3952, A3952_EQUALIZER_WRITE),
+            (ModelDriver::A3968, A3968_EQUALIZER_WRITE),
+        ] {
+            assert_eq!(
+                model.equalizer_write_body(SMALL_SPEAKERS, body(fixture(model))),
+                Ok(golden.to_vec()),
+                "{model:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_a_family_equalizer_write_the_legacy_command_cannot_carry() {
+        // A3952 uses `03 87` only while the state reports hear-id support; a state
+        // without it selects the untransferred `03 86` variant.
+        let mut candidate = body(fixture(ModelDriver::A3952)).to_vec();
+        candidate[54] = u8::MAX;
+        assert_eq!(
+            ModelDriver::A3952.equalizer_write_body(SMALL_SPEAKERS, &candidate),
+            Err(ModelError::InvalidEqualizerWrite)
+        );
+        // A3936 forces the hear-id form even though its recorded state reports no
+        // age range.
+        ModelDriver::A3936
+            .equalizer_write_body(SMALL_SPEAKERS, body(fixture(ModelDriver::A3936)))
+            .expect("A3936 forces the hear-id form");
+
+        // The legacy setting handler only writes the equalizer while both earbuds
+        // are connected, and an unrecognized TWS byte is not a confirmed state.
+        for connected in [0, 2] {
+            let mut candidate = body(fixture(ModelDriver::A3936)).to_vec();
+            candidate[1] = connected;
+            assert_eq!(
+                ModelDriver::A3936.equalizer_write_body(SMALL_SPEAKERS, &candidate),
+                Err(ModelError::InvalidEqualizerWrite),
+                "connected byte {connected}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_a_family_equalizer_write_from_a_truncated_state() {
+        let short = &body(fixture(ModelDriver::A3936))[..54];
+        assert_eq!(
+            ModelDriver::A3936.equalizer_write_body(SMALL_SPEAKERS, short),
+            Err(ModelError::IncompleteState)
+        );
+        let invalid = EqualizerSetting {
+            preset_id: 0,
+            volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, i16::MAX],
+        };
+        assert_eq!(
+            ModelDriver::A3936.equalizer_write_body(invalid, body(fixture(ModelDriver::A3936))),
             Err(ModelError::InvalidEqualizerWrite)
         );
     }

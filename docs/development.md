@@ -61,7 +61,7 @@ cargo run --locked -p openscq30-cli -- pilot --mock-model A3029
 The A3936, A3952 and A3968 pilots read the recorded legacy layouts from
 [`core/data`](../core/data/README.md#a3936-a3952-and-a3968-state-references):
 both earbud batteries, the charging case, both firmware versions, the ambient
-sound mode, TWS status, the ambient sound mode cycle, the equalizer curve, the
+sound mode, TWS status, the ambient sound mode cycle, both equalizer curves, the
 auto power off value and, for A3936, gaming mode. It is discovered from the
 state response because no identity response is recorded for the family. Add
 `--cycle-mode` to change and restore a mode confirmed by a fresh state response:

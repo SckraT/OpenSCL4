@@ -53,6 +53,9 @@ pub const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
 /// Write one button action of a dual-battery model.
 pub const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
 
+/// Write the enabled flag of one button on a model that reports per-button flags.
+pub const BUTTON_ENABLED_COMMAND: [u8; 2] = [0x04, 0x83];
+
 /// Write the ambient sound mode cycle of a dual-battery model.
 pub const SOUND_MODE_CYCLE_COMMAND: [u8; 2] = [0x06, 0x82];
 
@@ -98,7 +101,10 @@ impl ModelDriver {
                 self,
                 Self::A3028 | Self::A3029 | Self::A3062 | Self::A3936 | Self::A3952 | Self::A3968
             ),
-            equalizer_write: matches!(self, Self::A3028 | Self::A3029 | Self::A3062),
+            equalizer_write: matches!(
+                self,
+                Self::A3028 | Self::A3029 | Self::A3062 | Self::A3936 | Self::A3952 | Self::A3968
+            ),
             gaming_mode_write: matches!(self, Self::A3936 | Self::A3949),
             auto_power_off_write: matches!(
                 self,
@@ -198,6 +204,15 @@ impl ModelDriver {
                 .all(|gain| *gain == 0)
     }
 
+    /// Whether a confirmed equalizer write must report both channel blocks.
+    ///
+    /// The dual-battery models write one curve for both channels and report each
+    /// channel separately, so a confirmation that only sees the first channel
+    /// cannot prove the write.
+    pub const fn equalizer_write_is_stereo(self) -> bool {
+        matches!(self, Self::A3936 | Self::A3952 | Self::A3968)
+    }
+
     /// Decodes the state response for the selected model.
     pub fn decode_state(self, body: &[u8]) -> Result<DeviceState, ModelError> {
         match self {
@@ -267,6 +282,7 @@ impl ModelDriver {
             })),
             firmware_device: None,
             equalizer: None,
+            equalizer_right: None,
             gaming_mode: None,
             auto_power_off: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
@@ -281,7 +297,8 @@ impl ModelDriver {
     ///
     /// The write echoes the state's hear-id fields with hear-id disabled, so the
     /// requested curve is the one in effect. The A3028 family writes only its
-    /// eight bands and has no hear-id block.
+    /// eight bands and has no hear-id block; the dual-battery family writes the
+    /// `03 87` form with both channels and its hear-id block.
     pub fn equalizer_write_body(
         self,
         setting: EqualizerSetting,
@@ -290,9 +307,10 @@ impl ModelDriver {
         match self {
             Self::A3028 | Self::A3029 => a3028::equalizer_write_body(setting, state),
             Self::A3062 => a3062::equalizer_write_body(setting, state),
-            Self::A3936 | Self::A3949 | Self::A3952 | Self::A3954 | Self::A3968 => {
-                Err(ModelError::InvalidEqualizerWrite)
-            }
+            Self::A3936 => dual::equalizer_write_body(setting, state, &a3936::LAYOUT, true),
+            Self::A3952 => dual::equalizer_write_body(setting, state, &a3952::LAYOUT, false),
+            Self::A3968 => dual::equalizer_write_body(setting, state, &a3968::LAYOUT, true),
+            Self::A3949 | Self::A3954 => Err(ModelError::InvalidEqualizerWrite),
         }
     }
 }
@@ -479,6 +497,24 @@ impl ButtonStatus {
         Self { actions, ..self }
     }
 
+    /// Sets the enabled flag for the reported TWS state, preserving the other half.
+    pub(crate) fn with_current_enabled(self, tws: TwsStatus, enabled: bool) -> Self {
+        let enabled_flags = self.enabled.map(|mut flags| {
+            flags[Self::half(tws)] = enabled;
+            flags
+        });
+        Self {
+            enabled: enabled_flags,
+            ..self
+        }
+    }
+
+    /// The enabled byte the `04 83` command carries, when the model reports one.
+    pub(crate) fn enabled_byte(self) -> Option<u8> {
+        self.enabled
+            .map(|enabled| ((enabled[1] as u8) << 4) | u8::from(enabled[0]))
+    }
+
     fn half(tws: TwsStatus) -> usize {
         usize::from(!tws.connected)
     }
@@ -513,11 +549,25 @@ impl ButtonConfiguration {
     }
 }
 
-/// A per-button write body and the status its read-back must report.
+/// One frame of a per-button write: the command and its three-byte body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ButtonWrite {
+pub struct ButtonWriteFrame {
+    /// The wire command that carries the body.
+    pub command: [u8; 2],
     /// The three-byte body of the legacy per-button command.
     pub body: [u8; 3],
+}
+
+/// A per-button write and the status its read-back must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonWrite {
+    /// The wire command that carries the first body.
+    pub command: [u8; 2],
+    /// The three-byte body of the first legacy per-button command.
+    pub body: [u8; 3],
+    /// The enabled-flag frame that follows the action frame, when the change
+    /// also enables a disabled button.
+    pub follow_up: Option<ButtonWriteFrame>,
     /// The complete button status, including the preserved other TWS half.
     pub expected: ButtonStatus,
 }
@@ -557,6 +607,11 @@ pub struct DeviceState {
     sound_mode_controls: Option<SoundModeControls>,
     /// The reported equalizer curve, if the model's state response carries one.
     pub equalizer: Option<EqualizerSetting>,
+    /// The reported second equalizer channel, when the state carries one.
+    ///
+    /// A model that writes one curve for both channels must confirm the second
+    /// channel as well; an absent block is not a confirmed value.
+    pub equalizer_right: Option<EqualizerSetting>,
     /// Whether gaming mode is on, when the device reports a recognized flag.
     pub gaming_mode: Option<bool>,
     /// The reported auto power off value, when the state carries extra fields.
@@ -644,12 +699,15 @@ impl DeviceState {
             .then_some(action)
     }
 
-    /// Builds a per-button action write for the reported TWS state.
+    /// Builds the per-button write sequence for the reported TWS state.
     ///
-    /// The written action byte preserves the other TWS half. A3936 and A3952
-    /// also report an enabled byte, so disabling a button or changing a button
-    /// that is disabled in the current TWS state needs the separate `04 83`
-    /// write and is refused here instead of sending an incomplete change.
+    /// The written action byte preserves the other TWS half. A model whose
+    /// legacy registration marks a disabled button with `0x0F` changes only the
+    /// action byte; a model that reports per-button enabled bytes changes the
+    /// enabled byte with `04 83` as well. Enabling a disabled button and changing
+    /// its action at once is the legacy two-frame sequence: the action frame
+    /// followed by the enabled-flag frame. A fresh read-back must report the
+    /// complete expected status, including the preserved other half.
     pub fn button_write(
         self,
         button: Button,
@@ -661,22 +719,63 @@ impl DeviceState {
         let tws = self.tws_status.ok_or(ModelError::InvalidButtonWrite)?;
         let statuses = self.buttons.ok_or(ModelError::InvalidButtonWrite)?;
         let current = statuses.status(button);
-        let expected = match action {
+        let enabled_flags = self.model.button_enabled_flags();
+        let write = match action {
             Some(action) => {
-                if !self.model.button_action_supported(button, action) || !current.is_enabled(tws) {
+                if !self.model.button_action_supported(button, action) {
                     return Err(ModelError::InvalidButtonWrite);
                 }
-                current.with_current_action(tws, action)
+                let with_action = current.with_current_action(tws, action);
+                if !enabled_flags || current.is_enabled(tws) {
+                    ButtonWrite {
+                        command: BUTTON_CONFIGURATION_COMMAND,
+                        body: [button.side(), button.button_id(), with_action.action_byte()],
+                        follow_up: None,
+                        expected: with_action,
+                    }
+                } else {
+                    // The legacy sequence writes the action first and enables the
+                    // button afterwards.
+                    let expected = with_action.with_current_enabled(tws, true);
+                    let enabled = expected
+                        .enabled_byte()
+                        .ok_or(ModelError::InvalidButtonWrite)?;
+                    ButtonWrite {
+                        command: BUTTON_CONFIGURATION_COMMAND,
+                        body: [button.side(), button.button_id(), expected.action_byte()],
+                        follow_up: Some(ButtonWriteFrame {
+                            command: BUTTON_ENABLED_COMMAND,
+                            body: [button.side(), button.button_id(), enabled],
+                        }),
+                        expected,
+                    }
+                }
             }
-            None if !self.model.button_enabled_flags() => {
-                current.with_current_action(tws, DISABLED_BUTTON_ACTION)
+            None if enabled_flags => {
+                // Disabling keeps the action byte and clears only the enabled
+                // half of the reported TWS state.
+                let expected = current.with_current_enabled(tws, false);
+                let enabled = expected
+                    .enabled_byte()
+                    .ok_or(ModelError::InvalidButtonWrite)?;
+                ButtonWrite {
+                    command: BUTTON_ENABLED_COMMAND,
+                    body: [button.side(), button.button_id(), enabled],
+                    follow_up: None,
+                    expected,
+                }
             }
-            None => return Err(ModelError::InvalidButtonWrite),
+            None => {
+                let expected = current.with_current_action(tws, DISABLED_BUTTON_ACTION);
+                ButtonWrite {
+                    command: BUTTON_CONFIGURATION_COMMAND,
+                    body: [button.side(), button.button_id(), expected.action_byte()],
+                    follow_up: None,
+                    expected,
+                }
+            }
         };
-        Ok(ButtonWrite {
-            body: [button.side(), button.button_id(), expected.action_byte()],
-            expected,
-        })
+        Ok(write)
     }
 
     /// Whether a fresh state reports the expected button status.

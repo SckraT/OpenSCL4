@@ -80,6 +80,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             custom,
         ])),
         equalizer: equalizer_setting(body),
+        equalizer_right: None,
         auto_power_off: auto_power_off(body),
         gaming_mode: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
