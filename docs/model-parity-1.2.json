@@ -457,8 +457,11 @@
             "outboundWrite": [
                 "lib/src/devices/soundcore/a3947/modules/equalizer/state_modifier.rs"
             ],
-            "evidence": "legacy",
-            "result": "parityPending"
+            "evidence": "legacyFixture",
+            "reference": "core/data/a3947-eq-write.bin",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies",
+            "missing": "The measured state reports only the first equalizer channel; a stereo write is confirmed only when the fresh reply reports the requested curve on both channels. The both-channel reply used by the session test is derived by applying the documented write effect to the captured state, not a separate capture."
         },
         "a3947_gaming_mode": {
             "registration": "lib/src/devices/soundcore/a3947/modules.rs::a3947_gaming_mode",
@@ -471,8 +474,10 @@
                 "lib/src/devices/soundcore/a3947/modules/flag.rs::add_a3947_gaming_mode",
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
-            "evidence": "legacy",
-            "result": "parityPending",
+            "evidence": "legacyFixture",
+            "reference": "core/data/a3947-pilot-state.bin",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
             ]
@@ -488,8 +493,11 @@
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs",
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs"
             ],
-            "evidence": "legacy",
-            "result": "parityPending",
+            "evidence": "legacyFixture",
+            "reference": "core/data/a3947-pilot-state.bin",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/a3947_a3955.rs::confirms_a_liberty_noise_canceling_submode_write_from_a_fresh_state",
+            "missing": "Every extended field the legacy driver offers as a single migration step is encoded by the model: transparencyMode, noiseCancelingMode (Manual/Adaptive/Transportation), manualNoiseCanceling, transportationMode, windNoiseSuppression and environmentDetection; adaptiveNoiseCanceling is read-only. The session write+read-back path is proven end to end for noiseCancelingMode Adaptive, manualNoiseCanceling, transportationMode, windNoiseSuppression and environmentDetection; transparencyMode is covered only by the model test of the encoded body, and changing the noise-canceling sub-mode to a value other than Adaptive has no dedicated test while sharing the tested single-byte field write. The parent-state variants the ported fields need (noise-canceling Transportation for transportationMode, Adaptive for environmentDetection) are assembled by patching the documented sub-mode byte of the captured state, not separate captures; a read-back that keeps the old value is the typed CommandError::ExtendedSoundModeMismatch, never Applied. When the parent requirement of a field is not met, the legacy migration planner computes an ordered sequence of full 7-byte 06 81 writes (for example transparency while the ambient mode is NoiseCanceling needs a 06 81 ambient step and then the transparency step); the session returns the typed ModelError::AncSubmodeMigration(name) before any frame and the remaining variants stay parityPending until each step body and its state reply are recorded.",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
             ]
@@ -696,8 +704,11 @@
             "outboundWrite": [
                 "lib/src/devices/soundcore/a3955/modules/equalizer/state_modifier.rs"
             ],
-            "evidence": "legacy",
-            "result": "parityPending"
+            "evidence": "legacyFixture",
+            "reference": "core/data/a3955-eq-write.bin",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/a3947_a3955.rs::confirms_p40i_sound_mode_and_equalizer_from_preset_replies",
+            "missing": "The measured state reports only the first equalizer channel; a stereo write is confirmed only when the fresh reply reports the requested curve on both channels. The both-channel reply used by the session test is derived by applying the documented write effect to the captured state, not a separate capture."
         },
         "a3955_immersive_experience": {
             "registration": "lib/src/devices/soundcore/a3955/modules.rs::a3955_immersive_experience",
@@ -707,10 +718,13 @@
                 "readState"
             ],
             "outboundWrite": [
+                "lib/src/devices/soundcore/a3955/packets/outbound.rs::set_immersive_experience",
                 "lib/src/devices/soundcore/a3955/modules/immersive_experience/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "acceptedAcknowledgement",
+            "test": "core/crates/session/tests/a3947_a3955.rs::accepts_the_p40i_immersive_experience_from_an_acknowledgement",
+            "missing": "The state update does not report the current immersive experience, so the session confirms only the device acknowledgement."
         },
         "a3955_sound_modes": {
             "registration": "lib/src/devices/soundcore/a3955/modules.rs::a3955_sound_modes",
@@ -723,8 +737,11 @@
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs",
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs"
             ],
-            "evidence": "legacy",
-            "result": "parityPending",
+            "evidence": "legacyFixture",
+            "reference": "core/data/a3955-pilot-state.bin",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/a3947_a3955.rs::confirms_the_p40i_transparency_write_from_a_fresh_state",
+            "missing": "Every extended field the legacy driver offers as a single migration step is encoded by the model: transparencyMode, noiseCancelingMode (Manual/Adaptive/MultiScene), manualNoiseCanceling, multiSceneNoiseCanceling and windNoiseSuppression, plus the separate 03 90 ancPersonalizedToEarCanal write; adaptiveNoiseCanceling and the adaptive sensitivity level are read-only. The session write+read-back path is proven end to end for transparencyMode, multiSceneNoiseCanceling, windNoiseSuppression and ancPersonalizedToEarCanal; manualNoiseCanceling is covered only by the model test of the encoded body, and changing the noise-canceling sub-mode to a value other than Adaptive has no dedicated test while sharing the tested single-byte field write. The transparency-state variant is assembled by patching the documented ambient-mode byte of the captured state, not a separate capture; a read-back that keeps the old value is the typed CommandError::ExtendedSoundModeMismatch, never Applied. When the parent requirement of a field is not met, the legacy migration planner computes an ordered sequence of full 7-byte 06 81 writes (for example multi-scene while the noise-canceling mode is Manual needs a 06 81 mode step and then the multi-scene step); the session returns the typed ModelError::AncSubmodeMigration(name) before any frame and the remaining variants stay parityPending until each step body and its state reply are recorded.",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
             ]
@@ -1618,6 +1635,56 @@
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/a3028_family.rs",
             "result": "confirmedReadBack"
+        },
+        {
+            "models": [
+                "A3947"
+            ],
+            "operation": "a3947_sound_modes",
+            "inbound": "lib/src/devices/soundcore/a3947/packets/state_update.rs::A3947StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
+            "evidence": "legacy",
+            "reference": "lib/src/devices/soundcore/a3947/structures.rs",
+            "result": "confirmedReadBack",
+            "missing": "Single-step writes are ported and confirmed by a fresh state read-back. Session write+read-back tests cover noiseCancelingMode Adaptive, manualNoiseCanceling, transportationMode, windNoiseSuppression and environmentDetection; transparencyMode is covered only by the model test of the encoded body, and changing the noise-canceling sub-mode to a value other than Adaptive has no dedicated test while sharing the tested single-byte field write. The parent states transportationMode and environmentDetection need (Mode Transportation / Mode Adaptive) are assembled by patching the documented sub-mode byte of the captured state. A read-back that keeps the old value is the typed CommandError::ExtendedSoundModeMismatch, never Applied. The ordered multi-step migration remains: changing transparencyMode needs ambient Transparency, noiseCancelingMode needs ambient NoiseCanceling, manualNoiseCanceling needs NoiseCanceling + Mode Manual, transportationMode needs Mode Transportation, windNoiseSuppression needs ambient NoiseCanceling or Transparency and environmentDetection needs Mode Adaptive. No legacy golden frame or hardware capture records the intermediate 06 81 step bodies or their state replies, so a sequence that needs a parent step is refused with ModelError::AncSubmodeMigration instead of being imitated."
+        },
+        {
+            "models": [
+                "A3955"
+            ],
+            "operation": "a3955_sound_modes",
+            "inbound": "lib/src/devices/soundcore/a3955/packets/inbound/state_update.rs::A3955StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
+            "evidence": "legacy",
+            "reference": "lib/src/devices/soundcore/a3955/structures/sound_modes.rs",
+            "result": "confirmedReadBack",
+            "missing": "Single-step writes, including the separate 03 90 ancPersonalizedToEarCanal write, are ported and confirmed by a fresh state read-back. Session write+read-back tests cover transparencyMode, multiSceneNoiseCanceling, windNoiseSuppression and ancPersonalizedToEarCanal; manualNoiseCanceling is covered only by the model test of the encoded body, and changing the noise-canceling sub-mode to a value other than Adaptive has no dedicated test while sharing the tested single-byte field write. The ambient-transparency state variant is assembled by patching the documented ambient-mode byte of the captured state. A read-back that keeps the old value is the typed CommandError::ExtendedSoundModeMismatch, never Applied. The ordered multi-step migration remains: changing transparencyMode needs ambient Transparency, noiseCancelingMode needs ambient NoiseCanceling, manualNoiseCanceling needs NoiseCanceling + Mode Manual, multiSceneNoiseCanceling needs Mode MultiScene and windNoiseSuppression needs ambient NoiseCanceling or Transparency. No legacy golden frame or hardware capture records the intermediate 06 81 step bodies or their state replies, so a sequence that needs a parent step is refused with ModelError::AncSubmodeMigration instead of being imitated."
+        },
+        {
+            "models": [
+                "A3947"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3947/packets/state_update.rs::A3947StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/button_configuration/state_modifier.rs",
+            "evidence": "legacyFixture",
+            "reference": "lib/src/devices/soundcore/a3947.rs::BUTTON_CONFIGURATION_SETTINGS",
+            "result": "confirmedReadBack",
+            "missing": "The 04 81 body is derived from the legacy per-button builder and the measured button block at body 109-124 is read back after the write; the written TWS half is chosen from the status reported by the fresh state, so session tests cover both the connected and the disconnected half, and an unrecognized TWS status byte refuses the write before any frame. The 04 83 enabled frame follows the 04 81 action frame when the connected/disconnected enabled half differs from the enabled target, as one operation. The 04 82 reset is confirmed only by the empty acknowledgement of the same command followed by a fresh state read; no captured A3947 acknowledgement or post-reset block exists, so the reset outcome is Accepted, never Applied.",
+            "test": "core/crates/session/tests/a3947_a3955.rs::liberty_button_enable_sends_the_enabled_frame_as_one_operation"
+        },
+        {
+            "models": [
+                "A3955"
+            ],
+            "operation": "button_configuration",
+            "inbound": "lib/src/devices/soundcore/a3955/packets/inbound/state_update.rs::A3955StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/button_configuration/state_modifier.rs",
+            "evidence": "legacyFixture",
+            "reference": "lib/src/devices/soundcore/a3955.rs::BUTTON_CONFIGURATION_SETTINGS",
+            "result": "confirmedReadBack",
+            "missing": "The 04 81 body is derived from the legacy per-button builder and the measured action block at body 110-117 is read back after the write; a disabled button keeps the legacy 0F id in the active TWS half and the other half is preserved. The written TWS half is chosen from the status reported by the fresh state, so session tests cover both the connected and the disconnected half, and an unrecognized TWS status byte refuses the write before any frame. The model reports no enabled flag, so no 04 83 frame exists for it. The 04 82 reset is confirmed only by the empty acknowledgement of the same command followed by a fresh state read; no captured A3955 acknowledgement or post-reset block exists, so the reset outcome is Accepted, never Applied.",
+            "test": "core/crates/session/tests/a3947_a3955.rs::p40i_button_disable_writes_the_disabled_action_half"
         },
         {
             "models": [
@@ -6656,7 +6723,51 @@
                     "resetButtonsToDefault"
                 ]
             },
-            "stateParserSource": "lib/src/devices/soundcore/a3947/packets/state_update.rs::A3947StateUpdatePacket"
+            "stateParserSource": "lib/src/devices/soundcore/a3947/packets/state_update.rs::A3947StateUpdatePacket",
+            "coreCoverage": [
+                {
+                    "operation": "identify",
+                    "core": "legacyFixture",
+                    "firmware": "05.88",
+                    "outbound": "core/data/a3947-pilot-state.bin",
+                    "inbound": "core/data/a3947-pilot-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/a3947-pilot-state.bin",
+                    "inbound": "core/data/a3947-pilot-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "writeAmbientSoundMode",
+                    "core": "legacyFixture",
+                    "firmware": "05.88",
+                    "outbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "inbound": "core/data/a3947-pilot-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies"
+                },
+                {
+                    "operation": "writeGamingMode",
+                    "core": "legacyFixture",
+                    "firmware": "05.88",
+                    "outbound": "lib/src/devices/soundcore/a3947/modules/flag.rs::add_a3947_gaming_mode",
+                    "inbound": "core/data/a3947-pilot-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies"
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "legacyFixture",
+                    "firmware": "05.88",
+                    "outbound": "core/data/a3947-eq-write.bin",
+                    "inbound": "core/data/a3947-pilot-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies"
+                }
+            ]
         },
         {
             "code": "A3948",
@@ -7650,7 +7761,52 @@
                     "resetButtonsToDefault"
                 ]
             },
-            "stateParserSource": "lib/src/devices/soundcore/a3955/packets/inbound/state_update.rs::A3955StateUpdatePacket"
+            "stateParserSource": "lib/src/devices/soundcore/a3955/packets/inbound/state_update.rs::A3955StateUpdatePacket",
+            "coreCoverage": [
+                {
+                    "operation": "identify",
+                    "core": "legacyFixture",
+                    "firmware": "01.61",
+                    "outbound": "core/data/a3955-pilot-state.bin",
+                    "inbound": "core/data/a3955-pilot-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "firmware": "01.61",
+                    "outbound": "core/data/a3955-pilot-state.bin",
+                    "inbound": "core/data/a3955-pilot-state.bin",
+                    "result": "confirmedState"
+                },
+                {
+                    "operation": "writeAmbientSoundMode",
+                    "core": "legacyFixture",
+                    "firmware": "01.61",
+                    "outbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "inbound": "core/data/a3955-pilot-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::confirms_p40i_sound_mode_and_equalizer_from_preset_replies"
+                },
+                {
+                    "operation": "writeEqualizer",
+                    "core": "legacyFixture",
+                    "firmware": "01.61",
+                    "outbound": "core/data/a3955-eq-write.bin",
+                    "inbound": "core/data/a3955-pilot-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::confirms_p40i_sound_mode_and_equalizer_from_preset_replies"
+                },
+                {
+                    "operation": "writeImmersiveExperience",
+                    "core": "legacy",
+                    "firmware": "01.61",
+                    "outbound": "lib/src/devices/soundcore/a3955/packets/outbound.rs::set_immersive_experience",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "acceptedAcknowledgement",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::accepts_the_p40i_immersive_experience_from_an_acknowledgement"
+                }
+            ]
         },
         {
             "code": "A3957",

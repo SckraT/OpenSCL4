@@ -58,6 +58,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
     // the only confirmed channel.
     let equalizer = a3028::equalizer_setting(body);
     Ok(DeviceState {
+        extended_sound_modes: None,
+        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: battery_percent(body[0], BATTERY_SCALE, 0)?,

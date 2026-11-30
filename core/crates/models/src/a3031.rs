@@ -106,6 +106,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     // The public snapshot keeps the first confirmed channel.
     let equalizer = equalizer_left.or(equalizer_right);
     Ok(DeviceState {
+        extended_sound_modes: None,
+        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3031,
         battery: BatteryLevels {
             device: None,

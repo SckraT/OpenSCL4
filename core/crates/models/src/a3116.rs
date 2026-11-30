@@ -80,6 +80,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         return Err(ModelError::UnknownModel);
     }
     Ok(DeviceState {
+        extended_sound_modes: None,
+        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: battery_percent(body[BATTERY_LEVEL], BATTERY_SCALE, 0)?,

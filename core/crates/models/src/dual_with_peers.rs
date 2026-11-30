@@ -546,6 +546,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         .and_then(volume_balance);
 
     Ok(DeviceState {
+        extended_sound_modes: None,
+        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: None,

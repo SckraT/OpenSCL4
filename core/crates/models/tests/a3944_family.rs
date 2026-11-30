@@ -715,6 +715,7 @@ mod tests {
                 .and_then(|buttons| buttons.status(FamilyButton::LeftDoublePress)),
             Some(openscl4_models::FamilyButtonStatus {
                 enabled: Some(true),
+                tws_enabled: None,
                 connected_action: 0xF,
                 disconnected_action: 6,
             })
@@ -725,6 +726,7 @@ mod tests {
                 .and_then(|buttons| buttons.status(FamilyButton::LeftSinglePress)),
             Some(openscl4_models::FamilyButtonStatus {
                 enabled: Some(true),
+                tws_enabled: None,
                 connected_action: 3,
                 disconnected_action: 3,
             })
@@ -749,6 +751,7 @@ mod tests {
                 .and_then(|buttons| buttons.status(FamilyButton::RightSinglePress)),
             Some(FamilyButtonStatus {
                 enabled: None,
+                tws_enabled: None,
                 connected_action: 0,
                 disconnected_action: 0xF,
             })
@@ -761,6 +764,7 @@ mod tests {
                 .and_then(|buttons| buttons.status(FamilyButton::RightDoublePress)),
             Some(FamilyButtonStatus {
                 enabled: None,
+                tws_enabled: None,
                 connected_action: 0xF,
                 disconnected_action: 6,
             })
@@ -776,6 +780,7 @@ mod tests {
                 .and_then(|buttons| buttons.status(FamilyButton::LeftLongPress)),
             Some(FamilyButtonStatus {
                 enabled: None,
+                tws_enabled: None,
                 connected_action: 2,
                 disconnected_action: 3,
             })
@@ -791,6 +796,7 @@ mod tests {
                 .and_then(|buttons| buttons.status(FamilyButton::LeftDoublePress)),
             Some(FamilyButtonStatus {
                 enabled: Some(false),
+                tws_enabled: None,
                 connected_action: 0,
                 disconnected_action: 0,
             })
@@ -806,6 +812,7 @@ mod tests {
                 .and_then(|buttons| buttons.status(FamilyButton::LeftSinglePress)),
             Some(FamilyButtonStatus {
                 enabled: None,
+                tws_enabled: None,
                 connected_action: 1,
                 disconnected_action: 0xF,
             })

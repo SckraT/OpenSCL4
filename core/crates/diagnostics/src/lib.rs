@@ -242,6 +242,7 @@ fn state_identifiers(model: ModelDriver, body: &[u8]) -> Option<&'static [(usize
         ModelDriver::A3944 if body.len() == A3944_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
         ModelDriver::A3945 if body.len() == A3945_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
         ModelDriver::A3948 if body.len() == A3948_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
+        ModelDriver::A3947 if body.len() == 159 => &[(16, 32)],
         ModelDriver::A3949 if body.len() == 88 => &[(16, 32)],
         // The Liberty decoders accept one measured body length each and reject
         // a serial from another model, so the trailing decode below makes these
@@ -252,6 +253,7 @@ fn state_identifiers(model: ModelDriver, body: &[u8]) -> Option<&'static [(usize
             &[(16, 32), (38, 44)]
         }
         ModelDriver::A3959 if body.len() == A3959_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
+        ModelDriver::A3955 if body.len() == 155 => &[(16, 32)],
         _ => return None,
     };
     // The decoder admits only states whose serial names this model, so an

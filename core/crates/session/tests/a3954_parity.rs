@@ -1206,6 +1206,7 @@ mod tests {
             Some(FamilyButtonStatus {
                 connected_action: 0,
                 enabled: None,
+                tws_enabled: None,
                 disconnected_action: 3,
             })
         );
@@ -1262,8 +1263,6 @@ mod tests {
             // The device does not acknowledge; the read-back confirms the write.
             (request(BUTTON_COMMAND, &[0x00, 0x00, 0x30]), None),
             (request(STATE_COMMAND, &[]), Some(inbound(&applied))),
-            // The corrupted button write is refused after that same fresh read.
-            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
         ]));
         let state = ready(&handle).await;
         let buttons = state.family_buttons.expect(
@@ -1275,6 +1274,7 @@ mod tests {
             Some(FamilyButtonStatus {
                 connected_action: 2,
                 enabled: None,
+                tws_enabled: None,
                 disconnected_action: 3,
             })
         );
@@ -1299,6 +1299,7 @@ mod tests {
             Some(FamilyButtonStatus {
                 connected_action: 0,
                 enabled: None,
+                tws_enabled: None,
                 disconnected_action: 3,
             })
         );
@@ -1358,7 +1359,6 @@ mod tests {
         let handle = start_replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), Some(identity())),
             (request(STATE_COMMAND, &[]), Some(inbound(&body))),
-            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
         ]));
         assert_eq!(ready(&handle).await.tws_connected, None);
         assert_eq!(
@@ -1415,10 +1415,9 @@ mod tests {
             (request(IDENTITY_COMMAND, &[]), Some(identity())),
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
-            // The write is sent but never acknowledged.
+            // The write is sent but never acknowledged. A missed
+            // acknowledgement is not reconciled with a fallback state read.
             (request(RESET_BUTTONS_COMMAND, &[]), None),
-            // The fallback read refreshes the snapshot; it does not confirm.
-            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
         ]));
         ready(&handle).await;
         assert_eq!(

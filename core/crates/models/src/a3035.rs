@@ -84,6 +84,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     let custom_transparency = sound_mode_fields[5].clamp(1, 5);
     let auto_power_off = crate::auto_power_off_fields(&body[A3035_AUTO_POWER_OFF]);
     Ok(DeviceState {
+        extended_sound_modes: None,
+        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3035,
         battery: BatteryLevels {
             device: battery_percent(body[BATTERY], BATTERY_SCALE, 0)?,

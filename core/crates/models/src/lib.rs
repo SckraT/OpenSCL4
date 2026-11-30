@@ -24,11 +24,13 @@ mod a3933;
 mod a3936;
 mod a3944;
 mod a3945;
+mod a3947;
 mod a3948;
 mod a3949;
 mod a3951;
 mod a3952;
 mod a3953;
+mod a3955;
 mod a3957;
 mod a3959;
 mod a3968;
@@ -112,6 +114,10 @@ pub use a3945::{
     A3945_BUTTONS, A3945_EQUALIZER_LEFT_BANDS, A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS,
     A3945_GAMING_MODE, A3945_TOUCH_TONE, A3945_WEARING_DETECTION,
 };
+pub use a3947::{
+    A3947_AUTO_POWER_OFF, A3947_BUTTONS, A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET,
+    A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND, A3947_SOUND_MODE_FIELDS,
+};
 pub use a3948::{A3948_BUTTONS, A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3948_TOUCH_TONE};
 pub use a3949::A3949_GAMING_MODE;
 pub use a3952::{
@@ -121,6 +127,11 @@ pub use a3952::{
 pub use a3953::{
     A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET, A3953_EQUALIZER_RIGHT_BANDS,
     A3953_PRESS_SENSITIVITY, A3953_SOUND_MODE_FIELDS, A3953_SPATIAL_AUDIO, SPATIAL_AUDIO_COMMAND,
+};
+pub use a3955::{
+    A3955_ANC_PERSONALIZED_TO_EAR_CANAL, A3955_AUTO_POWER_OFF, A3955_BUTTONS,
+    A3955_EQUALIZER_BANDS, A3955_EQUALIZER_PRESET, A3955_SOUND_MODE_FIELDS,
+    IMMERSIVE_EXPERIENCE_COMMAND,
 };
 pub use a3957::{
     A3957_EQUALIZER_BANDS, A3957_EQUALIZER_PRESET, A3957_EQUALIZER_RIGHT_BANDS, A3957_GAMING_MODE,
@@ -207,6 +218,9 @@ pub const BUTTON_ENABLED_COMMAND: [u8; 2] = [0x04, 0x83];
 
 /// Reset every button action to the device defaults.
 pub const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
+
+/// The measured P40i ear-canal ANC write.
+pub const ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND: [u8; 2] = [0x03, 0x90];
 
 /// Write the inverted "disable all buttons" flag of a paired model.
 pub const BUTTONS_ENABLED_COMMAND: [u8; 2] = [0x10, 0x94];
@@ -431,6 +445,8 @@ pub enum ModelDriver {
     A3944,
     /// Soundcore Life Note 3S.
     A3945,
+    /// Soundcore Liberty 4 NC.
+    A3947,
     /// Soundcore A20i.
     A3948,
     /// Soundcore P20i, P25i and R50i.
@@ -443,6 +459,8 @@ pub enum ModelDriver {
     A3953,
     /// Soundcore Liberty 4 Pro.
     A3954,
+    /// Soundcore P40i.
+    A3955,
     /// Soundcore Liberty 5.
     A3957,
     /// Soundcore P30i.
@@ -485,6 +503,8 @@ impl ModelDriver {
                     | Self::A3953
                     | Self::A3957
                     | Self::A3959
+                    | Self::A3947
+                    | Self::A3955
                     | Self::A3968
             ),
             equalizer_write: matches!(
@@ -521,6 +541,8 @@ impl ModelDriver {
                     | Self::A3954
                     | Self::A3957
                     | Self::A3959
+                    | Self::A3947
+                    | Self::A3955
                     | Self::A3968
                     | Self::D1101
             ),
@@ -531,6 +553,7 @@ impl ModelDriver {
                     | Self::A3936
                     | Self::A3939
                     | Self::A3945
+                    | Self::A3947
                     | Self::A3949
                     | Self::A3957
                     | Self::A3959
@@ -552,6 +575,8 @@ impl ModelDriver {
                     | Self::A3952
                     | Self::A3954
                     | Self::A3959
+                    | Self::A3947
+                    | Self::A3955
                     | Self::A3968
                     | Self::D1101
             ),
@@ -588,7 +613,9 @@ impl ModelDriver {
                     | Self::A3936
                     | Self::A3939
                     | Self::A3944
+                    | Self::A3947
                     | Self::A3948
+                    | Self::A3955
                     | Self::A3951
                     | Self::A3952
                     | Self::A3954
@@ -611,7 +638,9 @@ impl ModelDriver {
                     | Self::A3935
                     | Self::A3939
                     | Self::A3945
+                    | Self::A3947
                     | Self::A3948
+                    | Self::A3955
                     | Self::A3951
                     | Self::A3954
                     | Self::A3959
@@ -684,6 +713,46 @@ impl ModelDriver {
             case_language_write: matches!(self, Self::A3954),
             // The session can confirm writes of the earbud press sensitivity.
             press_sensitivity_write: matches!(self, Self::A3953),
+            // The session can accept writes of a value the state does not report.
+            immersive_experience_write: matches!(self, Self::A3955),
+            // The session can confirm writes of the extended sound-mode sub-modes.
+            extended_sound_mode_write: matches!(self, Self::A3947 | Self::A3955),
+            // The session can confirm the P40i ear-canal ANC write from the state.
+            anc_personalized_to_ear_canal_write: matches!(self, Self::A3955),
+            // The state reports a per-button enabled flag before the action byte.
+            button_enabled_flags: matches!(self, Self::A3947),
+        }
+    }
+
+    /// Whether the model's state stores the named extended sound-mode field.
+    pub const fn supports_extended_sound_mode(self, setting: ExtendedSoundModeSetting) -> bool {
+        match self {
+            Self::A3947 => matches!(
+                setting,
+                ExtendedSoundModeSetting::Transparency(_)
+                    | ExtendedSoundModeSetting::NoiseCanceling(
+                        NoiseCancelingMode::Manual
+                            | NoiseCancelingMode::Adaptive
+                            | NoiseCancelingMode::Transportation,
+                    )
+                    | ExtendedSoundModeSetting::ManualNoiseCanceling(_)
+                    | ExtendedSoundModeSetting::Transportation(_)
+                    | ExtendedSoundModeSetting::WindNoiseSuppression(_)
+                    | ExtendedSoundModeSetting::EnvironmentDetection(_)
+            ),
+            Self::A3955 => matches!(
+                setting,
+                ExtendedSoundModeSetting::Transparency(_)
+                    | ExtendedSoundModeSetting::NoiseCanceling(
+                        NoiseCancelingMode::Manual
+                            | NoiseCancelingMode::Adaptive
+                            | NoiseCancelingMode::MultiScene,
+                    )
+                    | ExtendedSoundModeSetting::ManualNoiseCanceling(_)
+                    | ExtendedSoundModeSetting::MultiScene(_)
+                    | ExtendedSoundModeSetting::WindNoiseSuppression(_)
+            ),
+            _ => false,
         }
     }
 
@@ -715,12 +784,14 @@ impl ModelDriver {
             Self::A3936 => "A3936",
             Self::A3944 => "A3944",
             Self::A3945 => "A3945",
+            Self::A3947 => "A3947",
             Self::A3948 => "A3948",
             Self::A3949 => "A3949",
             Self::A3951 => "A3951",
             Self::A3952 => "A3952",
             Self::A3953 => "A3953",
             Self::A3954 => "A3954",
+            Self::A3955 => "A3955",
             Self::A3957 => "A3957",
             Self::A3959 => "A3959",
             Self::A3968 => "A3968",
@@ -759,12 +830,14 @@ impl ModelDriver {
             | Self::A3939
             | Self::A3944
             | Self::A3945
+            | Self::A3947
             | Self::A3948
             | Self::A3949
             | Self::A3951
             | Self::A3952
             | Self::A3953
             | Self::A3954
+            | Self::A3955
             | Self::A3957
             | Self::A3959
             | Self::A3968
@@ -819,6 +892,8 @@ impl ModelDriver {
             | Self::A3953
             | Self::A3957
             | Self::A3959
+            | Self::A3947
+            | Self::A3955
             | Self::A3968 => !matches!(mode, SoundMode::AirplaneMode),
             Self::A3930 => a3930::supports_ambient_mode(mode),
             Self::A3951 => a3951::supports_ambient_mode(mode),
@@ -859,6 +934,8 @@ impl ModelDriver {
             Self::A3931 | Self::A3935 => a3931::EQUALIZER_BAND_COUNT,
             Self::A3953 | Self::A3957 => a3953::VISIBLE_EQUALIZER_BANDS,
             Self::A3062
+            | Self::A3947
+            | Self::A3955
             | Self::A3933
             | Self::A3936
             | Self::A3939
@@ -904,6 +981,8 @@ impl ModelDriver {
             | Self::A3952
             | Self::A3968
             | Self::A3949
+            | Self::A3947
+            | Self::A3955
             | Self::A3953
             | Self::A3954
             | Self::A3957 => EQUALIZER_COMMAND,
@@ -913,6 +992,7 @@ impl ModelDriver {
     /// The wire command for the model's gaming-mode write.
     pub const fn gaming_mode_command(self) -> [u8; 2] {
         match self {
+            Self::A3947 => A3947_GAMING_MODE_COMMAND,
             Self::A3957 => A3957_GAMING_MODE_COMMAND,
             _ => GAMING_MODE_COMMAND,
         }
@@ -924,7 +1004,7 @@ impl ModelDriver {
     /// confirmation must compare them separately.
     pub const fn equalizer_write_channels(self) -> usize {
         match self {
-            Self::A3953 | Self::A3954 | Self::A3957 => 2,
+            Self::A3947 | Self::A3953 | Self::A3954 | Self::A3955 | Self::A3957 => 2,
             Self::A3028 | Self::A3029 | Self::A3031 | Self::A3062 => 1,
             Self::A3004
             | Self::A3005
@@ -987,6 +1067,8 @@ impl ModelDriver {
             | Self::A3954
             | Self::A3957
             | Self::A3959
+            | Self::A3947
+            | Self::A3955
             | Self::A3968
             | Self::A3330
             | Self::A3388
@@ -1033,6 +1115,8 @@ impl ModelDriver {
             | Self::A3936
             | Self::A3952
             | Self::A3954
+            | Self::A3947
+            | Self::A3955
             | Self::A3968
             | Self::D1101 => a3028::AUTO_POWER_OFF_DURATION_COUNT,
         }
@@ -1085,6 +1169,8 @@ impl ModelDriver {
                 | Self::A3957
                 | Self::A3954
                 | Self::A3959
+                | Self::A3947
+                | Self::A3955
                 | Self::A3968
                 | Self::D1101 => true,
                 // The A3909 preset check returns above.
@@ -1145,7 +1231,10 @@ impl ModelDriver {
     /// curve to both channels, so a read-back must report both to confirm the
     /// write and a mismatch reports both channels.
     pub const fn equalizer_is_stereo(self) -> bool {
-        matches!(self, Self::A3031 | Self::A3953 | Self::A3954 | Self::A3957)
+        matches!(
+            self,
+            Self::A3031 | Self::A3947 | Self::A3953 | Self::A3954 | Self::A3955 | Self::A3957
+        )
     }
 
     /// Whether the legacy equalizer module gates writes on the TWS status.
@@ -1164,11 +1253,13 @@ impl ModelDriver {
                 | Self::A3939
                 | Self::A3944
                 | Self::A3945
+                | Self::A3947
                 | Self::A3948
                 | Self::A3031
                 | Self::A3951
                 | Self::A3953
                 | Self::A3954
+                | Self::A3955
                 | Self::A3957
                 | Self::A3959
         )
@@ -1190,7 +1281,10 @@ impl ModelDriver {
         // value is not a second measurement but it is the value the state shows.
         if self == Self::A3909
             || self.equalizer_reports_both_channels()
-            || matches!(self, Self::A3388 | Self::A3954 | Self::D1101)
+            || matches!(
+                self,
+                Self::A3388 | Self::A3947 | Self::A3954 | Self::A3955 | Self::D1101
+            )
         {
             [Some(setting), Some(setting)]
         } else {
@@ -1266,7 +1360,7 @@ impl ModelDriver {
                     | FamilyButton::LeftLongPress
                     | FamilyButton::RightLongPress
             ),
-            Self::A3959 => true,
+            Self::A3947 | Self::A3955 | Self::A3959 => true,
             _ => false,
         }
     }
@@ -1304,6 +1398,7 @@ impl ModelDriver {
                 }
                 _ => Some(A3954_BUTTON_ACTIONS),
             },
+            Self::A3947 | Self::A3955 => Some(&COMMON_BUTTON_ACTIONS[..]),
             Self::A3959 => Some(&[0, 1, 2, 3, 4, 5, 6]),
             Self::A3944 | Self::A3948 => Some(&[0, 1, 2, 3, 5, 6]),
             _ => None,
@@ -1348,6 +1443,8 @@ impl ModelDriver {
             | Self::A3954
             | Self::A3957
             | Self::A3959
+            | Self::A3947
+            | Self::A3955
             | Self::A3968
             | Self::D1101 => None,
         }
@@ -1411,6 +1508,8 @@ impl ModelDriver {
             | Self::A3954
             | Self::A3957
             | Self::A3959
+            | Self::A3947
+            | Self::A3955
             | Self::A3968
             | Self::D1101 => false,
         }
@@ -1491,7 +1590,7 @@ impl ModelDriver {
     /// A3936 and A3952 report a per-button enabled byte, so a disabled button
     /// needs the `04 83` write in addition to the `04 81` action write.
     pub const fn button_enabled_flags(self) -> bool {
-        matches!(self, Self::A3936 | Self::A3952)
+        matches!(self, Self::A3936 | Self::A3952 | Self::A3947)
     }
 
     /// The playback modes the model's spatial-audio setting accepts.
@@ -1546,12 +1645,14 @@ impl ModelDriver {
             Self::A3936 => a3936::decode_state(body),
             Self::A3944 => a3944::decode_state(body),
             Self::A3945 => a3945::decode_state(body),
+            Self::A3947 => a3947::decode_state(body),
             Self::A3948 => a3948::decode_state(body),
             Self::A3949 => a3949::decode_state(body),
             Self::A3951 => a3951::decode_state(body),
             Self::A3952 => a3952::decode_state(body),
             Self::A3953 => a3953::decode_state(body),
             Self::A3954 => self.decode_a3954_state(body),
+            Self::A3955 => a3955::decode_state(body),
             Self::A3957 => a3957::decode_state(body),
             Self::A3959 => a3959::decode_state(body),
             Self::A3968 => a3968::decode_state(body),
@@ -1613,12 +1714,14 @@ impl ModelDriver {
             Self::A3936 => a3936::has_confirmed_layout(body),
             Self::A3944 => a3944::has_confirmed_layout(body),
             Self::A3945 => a3945::has_confirmed_layout(body),
+            Self::A3947 => body.len() == a3947::STATE_LENGTH,
             Self::A3948 => a3948::has_confirmed_layout(body),
             Self::A3949 => body.len() == a3949::STATE_LENGTH,
             Self::A3951 => a3951::has_confirmed_layout(body),
             Self::A3952 => a3952::has_confirmed_layout(body),
             Self::A3953 => a3953::has_confirmed_layout(body),
             Self::A3954 => body.len() == A3954_STATE_LENGTH,
+            Self::A3955 => body.len() == a3955::STATE_LENGTH,
             Self::A3957 => a3957::has_confirmed_layout(body),
             Self::A3959 => a3959::has_confirmed_layout(body),
             Self::A3968 => a3968::has_confirmed_layout(body),
@@ -1645,6 +1748,7 @@ impl ModelDriver {
             Self::A3936 => a3936::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3944 => a3944::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3945 => a3945::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
+            Self::A3947 => a3947::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3948 => a3948::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3952 => a3952::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3953 => a3953::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
@@ -1652,6 +1756,7 @@ impl ModelDriver {
             Self::A3959 => a3959::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3968 => a3968::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3954 => a3954_state_serial_is_recognized(body),
+            Self::A3955 => a3955::state_serial(body).is_ok_and(|serial| serial.identifies(self)),
             Self::A3931 | Self::A3935 => true,
             Self::A3031
             | Self::A3062
@@ -1709,6 +1814,8 @@ impl ModelDriver {
             | Self::A3954
             | Self::A3957
             | Self::A3959
+            | Self::A3947
+            | Self::A3955
             | Self::A3968
             | Self::D1101 => Vec::new(),
         }
@@ -1755,6 +1862,8 @@ impl ModelDriver {
             | Self::A3954
             | Self::A3957
             | Self::A3959
+            | Self::A3947
+            | Self::A3955
             | Self::A3968
             | Self::D1101 => Err(ModelError::IncompleteState),
         }
@@ -1780,6 +1889,8 @@ impl ModelDriver {
             (None, None)
         };
         Ok(DeviceState {
+            extended_sound_modes: None,
+            anc_personalized_to_ear_canal: None,
             model: self,
             battery,
             battery_charging: None,
@@ -1913,6 +2024,14 @@ impl ModelDriver {
                 EQUALIZER_COMMAND,
                 a3954_equalizer_write_body(setting, state)?,
             )),
+            Self::A3947 => Ok(EqualizerWrite::new(
+                EQUALIZER_COMMAND,
+                a3947::equalizer_write_body(setting, state)?,
+            )),
+            Self::A3955 => Ok(EqualizerWrite::new(
+                EQUALIZER_COMMAND,
+                a3955::equalizer_write_body(setting, state)?,
+            )),
             Self::A3116 | Self::A3949 => Err(ModelError::InvalidEqualizerWrite),
             Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => Ok(EqualizerWrite::new(
                 self.equalizer_command(),
@@ -2011,6 +2130,14 @@ pub struct Capabilities {
     pub case_language_write: bool,
     /// The session can confirm writes of the earbud press sensitivity.
     pub press_sensitivity_write: bool,
+    /// The session can accept writes of a value the state does not report.
+    pub immersive_experience_write: bool,
+    /// The session can confirm writes of the extended sound-mode sub-modes.
+    pub extended_sound_mode_write: bool,
+    /// The session can confirm the P40i ear-canal ANC write from the state.
+    pub anc_personalized_to_ear_canal_write: bool,
+    /// The state reports a per-button enabled flag before the action byte.
+    pub button_enabled_flags: bool,
 }
 
 /// Case toggles carried by one A3954 case-feature write.
@@ -2600,6 +2727,10 @@ pub struct DeviceState {
     /// [`SettingsSnapshot::dual_connections`]; [`Self::dual_connections_enabled`]
     /// reads either representation so the session has one answer for the family.
     pub dual_connections: Option<bool>,
+    /// The decoded extended sound-mode block of the Liberty 4 NC and P40i.
+    pub extended_sound_modes: Option<ExtendedSoundModes>,
+    /// The reported ear-canal ANC flag of the P40i, when the state carries it.
+    pub anc_personalized_to_ear_canal: Option<bool>,
     /// The firmware of a device with a single battery, if reported.
     pub firmware_device: Option<FirmwareVersion>,
     /// Left earbud firmware, if reported.
@@ -2979,6 +3110,139 @@ impl DeviceState {
         Ok([u8::from(enabled)])
     }
 
+    /// Builds an ambient-mode write from the latest extended sound-mode fields.
+    ///
+    /// The Liberty 4 NC and P40i share the seven-byte `06 81` layout; only the
+    /// ambient-mode byte changes and the other measured controls are echoed.
+    pub fn extended_sound_mode_write(self, mode: SoundMode) -> Result<[u8; 7], ModelError> {
+        if !self.model.capabilities().extended_sound_mode_write
+            || !matches!(
+                mode,
+                SoundMode::NoiseCanceling | SoundMode::Transparency | SoundMode::Normal
+            )
+        {
+            return Err(ModelError::InvalidSoundModeWrite);
+        }
+        let Some(mut modes) = self.extended_sound_modes else {
+            return Err(ModelError::InvalidSoundModeWrite);
+        };
+        modes.block[0] = mode.wire();
+        Ok(modes.block)
+    }
+
+    /// Builds one extended sound-mode sub-mode write from a fresh state.
+    ///
+    /// The legacy drivers change these fields through the ordered sound-mode
+    /// migration. A field whose migration requirement is already met is a
+    /// single `06 81` step, which is the write built here; a field that needs a
+    /// parent change first is refused with the named missing step instead of
+    /// imitating a multi-step sequence.
+    pub fn extended_submode_write(
+        self,
+        setting: ExtendedSoundModeSetting,
+    ) -> Result<[u8; 7], ModelError> {
+        if !self.model.supports_extended_sound_mode(setting) {
+            return Err(ModelError::InvalidSoundModeWrite);
+        }
+        let Some(modes) = self.extended_sound_modes else {
+            return Err(ModelError::InvalidSoundModeWrite);
+        };
+        let ambient = self.sound_mode.ok_or(ModelError::InvalidSoundModeWrite)?;
+        modes.with_change(self.model, setting, ambient)
+    }
+
+    /// Whether a fresh state reports the requested extended sub-mode value.
+    pub fn extended_submode_matches(self, setting: ExtendedSoundModeSetting) -> bool {
+        let Some(modes) = self.extended_sound_modes else {
+            return false;
+        };
+        match setting {
+            ExtendedSoundModeSetting::Transparency(value) => modes.transparency_mode == Some(value),
+            ExtendedSoundModeSetting::NoiseCanceling(value) => {
+                modes.noise_canceling_mode == Some(value)
+            }
+            ExtendedSoundModeSetting::ManualNoiseCanceling(level) => {
+                modes.manual_noise_canceling == Some(level)
+            }
+            ExtendedSoundModeSetting::Transportation(value) => {
+                modes.transportation_mode == Some(value)
+            }
+            ExtendedSoundModeSetting::MultiScene(value) => {
+                modes.multi_scene_noise_canceling == Some(value)
+            }
+            ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
+                modes.wind_noise_suppression == Some(enabled)
+            }
+            ExtendedSoundModeSetting::EnvironmentDetection(enabled) => {
+                modes.environment_detection == Some(enabled)
+            }
+        }
+    }
+
+    /// The value a fresh state reports for the requested extended sub-mode.
+    pub fn extended_submode_observed(
+        self,
+        setting: ExtendedSoundModeSetting,
+    ) -> Option<ExtendedSoundModeSetting> {
+        let modes = self.extended_sound_modes?;
+        modes.observed(setting)
+    }
+
+    /// Builds the P40i ear-canal ANC write.
+    pub fn anc_personalized_to_ear_canal_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self
+            .model
+            .capabilities()
+            .anc_personalized_to_ear_canal_write
+            || self.anc_personalized_to_ear_canal.is_none()
+        {
+            return Err(ModelError::InvalidAncPersonalizedWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Whether a fresh state reports the requested ear-canal ANC flag.
+    pub fn anc_personalized_to_ear_canal_matches(self, enabled: bool) -> bool {
+        self.anc_personalized_to_ear_canal == Some(enabled)
+    }
+
+    /// The action the model reports for one button in the current TWS state.
+    ///
+    /// A disabled button and an action the legacy table does not offer both
+    /// report no action.
+    pub fn button_action(self, button: FamilyButton) -> Option<u8> {
+        let connected = self.tws_connected?;
+        let status = self.family_buttons?.status(button)?;
+        if status.is_disabled(connected) {
+            return None;
+        }
+        let action = status.action(connected);
+        self.model
+            .family_button_actions(button)
+            .is_some_and(|actions| actions.contains(&action))
+            .then_some(action)
+    }
+
+    /// Whether the state reports the button as enabled, when it carries a flag.
+    pub fn button_enabled(self, button: FamilyButton) -> Option<bool> {
+        let connected = self.tws_connected?;
+        self.family_buttons?.status(button)?.enabled(connected)
+    }
+
+    /// Builds a write for an action the state does not report.
+    ///
+    /// The P40i immersive experience has no readable field, so the session can
+    /// only confirm the device's acceptance of this one-byte body.
+    pub fn immersive_experience_write(
+        self,
+        experience: ImmersiveExperience,
+    ) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().immersive_experience_write {
+            return Err(ModelError::InvalidImmersiveExperienceWrite);
+        }
+        Ok(a3955::immersive_experience_write(experience))
+    }
+
     /// Builds a gaming-mode write for a device that reports the measured flag.
     pub fn gaming_mode_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
         if !self.model.capabilities().gaming_mode_write || self.gaming_mode.is_none() {
@@ -3173,12 +3437,36 @@ impl DeviceState {
             .family_buttons
             .and_then(|buttons| buttons.status(button))
             .ok_or(ModelError::InvalidButtonWrite)?;
-        if status.is_disabled(tws_connected) && self.model != ModelDriver::A3954 {
-            // Enabling a family button whose layout reports a separate enabled
-            // state needs a second `04 83` frame. The A3954 layout has no
-            // enabled flag: the measured disabled action is the sentinel the
-            // same `04 81` write replaces.
-            return Err(ModelError::ButtonUnavailable);
+        // Enabling a disabled button also changes its enabled state. A layout
+        // that reports the enabled flag receives the legacy second `04 83`
+        // frame after the action frame, and both are one operation confirmed by
+        // the fresh read-back. A layout that reports no flag at all cannot
+        // express the change, so it stays typed; the A3954 ignores the flag and
+        // replaces the measured disabled action in the same `04 81` write.
+        let mut enabled = None;
+        if status.is_disabled(tws_connected) {
+            match status.enabled(tws_connected) {
+                Some(false) => {
+                    let current = status.tws_enabled.map(|halves| {
+                        let mut halves = halves;
+                        halves[usize::from(!tws_connected)] = true;
+                        halves
+                    });
+                    let byte = match (current, status.enabled) {
+                        (Some(halves), _) => (u8::from(halves[1]) << 4) | u8::from(halves[0]),
+                        (None, Some(_)) => 1,
+                        (None, None) => return Err(ModelError::ButtonUnavailable),
+                    };
+                    let wire_id = self
+                        .model
+                        .button_wire_id(button)
+                        .ok_or(ModelError::InvalidButtonWrite)?;
+                    enabled = Some([button.side(), wire_id, byte]);
+                }
+                Some(true) => {}
+                None if self.model == ModelDriver::A3954 => {}
+                None => return Err(ModelError::ButtonUnavailable),
+            }
         }
         let requested = action.unwrap_or(DISABLED_ACTION);
         let (connected_action, disconnected_action) = if tws_connected {
@@ -3196,10 +3484,11 @@ impl DeviceState {
                 wire_id,
                 (disconnected_action << 4) | connected_action,
             ],
+            enabled,
             expected: FamilyButtonExpectation {
                 button,
                 tws_connected,
-                enabled: status.enabled,
+                enabled: enabled.map(|_| true).or(status.enabled),
                 action: Some(requested),
             },
         })
@@ -3223,7 +3512,7 @@ impl DeviceState {
         };
         expected
             .enabled
-            .is_none_or(|enabled| status.enabled == Some(enabled))
+            .is_none_or(|enabled| status.enabled(expected.tws_connected) == Some(enabled))
             && expected
                 .action
                 .is_none_or(|action| status.action(expected.tws_connected) == action)
@@ -3600,6 +3889,396 @@ pub enum SoundMode {
     Normal,
     /// Airplane mode.
     AirplaneMode,
+}
+
+/// The P40i immersive-experience value.
+///
+/// The legacy driver records the measured write value and notes that the state
+/// update does not report the current experience, so this setting is write-only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImmersiveExperience {
+    /// Immersive experience disabled.
+    Disabled,
+    /// Gaming mode.
+    GamingMode,
+    /// Movie mode.
+    MovieMode,
+}
+
+impl ImmersiveExperience {
+    /// The one-byte wire value of the immersive experience.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::Disabled => 0,
+            Self::GamingMode => 1,
+            Self::MovieMode => 2,
+        }
+    }
+
+    /// Returns the stable CLI identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Disabled => "Disabled",
+            Self::GamingMode => "GamingMode",
+            Self::MovieMode => "MovieMode",
+        }
+    }
+}
+
+/// Transparency sub-mode of the measured extended sound modes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransparencyMode {
+    /// Fully transparent.
+    FullyTransparent,
+    /// Vocal mode.
+    VocalMode,
+}
+
+impl TransparencyMode {
+    /// The wire value of the sub-mode.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::FullyTransparent => 0,
+            Self::VocalMode => 1,
+        }
+    }
+
+    /// Returns the stable code.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::FullyTransparent => "FullyTransparent",
+            Self::VocalMode => "VocalMode",
+        }
+    }
+
+    fn decode(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::FullyTransparent),
+            1 => Some(Self::VocalMode),
+            _ => None,
+        }
+    }
+}
+
+/// Noise-canceling sub-mode of the measured extended sound modes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoiseCancelingMode {
+    /// Manual level.
+    Manual,
+    /// Adaptive level.
+    Adaptive,
+    /// Transportation scenario selector.
+    Transportation,
+    /// Multi-scene scenario selector.
+    MultiScene,
+}
+
+impl NoiseCancelingMode {
+    /// The wire value of the sub-mode.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::Manual => 0,
+            Self::Adaptive => 1,
+            Self::Transportation | Self::MultiScene => 2,
+        }
+    }
+
+    /// Returns the stable code.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Manual => "Manual",
+            Self::Adaptive => "Adaptive",
+            Self::Transportation => "Transportation",
+            Self::MultiScene => "MultiScene",
+        }
+    }
+
+    fn decode(model: ModelDriver, byte: u8) -> Option<Self> {
+        match (model, byte) {
+            (ModelDriver::A3947, 0) | (ModelDriver::A3955, 0) => Some(Self::Manual),
+            (ModelDriver::A3947, 1) | (ModelDriver::A3955, 1) => Some(Self::Adaptive),
+            (ModelDriver::A3947, 2) => Some(Self::Transportation),
+            (ModelDriver::A3955, 2) => Some(Self::MultiScene),
+            _ => None,
+        }
+    }
+}
+
+/// Transportation scenario of the Liberty 4 NC noise-canceling sub-mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransportationMode {
+    /// Plane.
+    Plane,
+    /// Train.
+    Train,
+    /// Bus.
+    Bus,
+    /// Car.
+    Car,
+}
+
+impl TransportationMode {
+    /// The wire value of the scenario.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::Plane => 0,
+            Self::Train => 1,
+            Self::Bus => 2,
+            Self::Car => 3,
+        }
+    }
+
+    /// Returns the stable code.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Plane => "Plane",
+            Self::Train => "Train",
+            Self::Bus => "Bus",
+            Self::Car => "Car",
+        }
+    }
+
+    fn decode(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Plane),
+            1 => Some(Self::Train),
+            2 => Some(Self::Bus),
+            3 => Some(Self::Car),
+            _ => None,
+        }
+    }
+}
+
+/// Multi-scene scenario of the P40i noise-canceling sub-mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MultiSceneNoiseCanceling {
+    /// Transport.
+    Transport,
+    /// Outdoor.
+    Outdoor,
+    /// Indoor.
+    Indoor,
+    /// The legacy parser accepts the value but the setting table does not offer it.
+    Custom,
+}
+
+impl MultiSceneNoiseCanceling {
+    /// The wire value of the scenario.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::Transport => 0,
+            Self::Outdoor => 1,
+            Self::Indoor => 2,
+            Self::Custom => 3,
+        }
+    }
+
+    /// Whether the legacy setting table offers the scenario for a write.
+    pub const fn is_selectable(self) -> bool {
+        !matches!(self, Self::Custom)
+    }
+
+    /// Returns the stable code.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Transport => "Transport",
+            Self::Outdoor => "Outdoor",
+            Self::Indoor => "Indoor",
+            Self::Custom => "Custom",
+        }
+    }
+
+    fn decode(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Transport),
+            1 => Some(Self::Outdoor),
+            2 => Some(Self::Indoor),
+            3 => Some(Self::Custom),
+            _ => None,
+        }
+    }
+}
+
+/// One extended sound-mode field the session can write on its own step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtendedSoundModeSetting {
+    /// Transparency sub-mode.
+    Transparency(TransparencyMode),
+    /// Noise-canceling sub-mode.
+    NoiseCanceling(NoiseCancelingMode),
+    /// Manual noise-canceling level on the device's one-to-five scale.
+    ManualNoiseCanceling(u8),
+    /// Transportation scenario.
+    Transportation(TransportationMode),
+    /// Multi-scene scenario.
+    MultiScene(MultiSceneNoiseCanceling),
+    /// Wind-noise suppression flag.
+    WindNoiseSuppression(bool),
+    /// Environment detection flag.
+    EnvironmentDetection(bool),
+}
+
+impl ExtendedSoundModeSetting {
+    /// The field name used in the typed migration refusal and in diagnostics.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Transparency(_) => "transparency mode",
+            Self::NoiseCanceling(_) => "noise canceling mode",
+            Self::ManualNoiseCanceling(_) => "manual noise canceling",
+            Self::Transportation(_) => "transportation mode",
+            Self::MultiScene(_) => "multi-scene noise canceling",
+            Self::WindNoiseSuppression(_) => "wind noise suppression",
+            Self::EnvironmentDetection(_) => "environment detection",
+        }
+    }
+}
+
+/// The decoded seven-byte extended sound-mode block of the Liberty 4 NC and P40i.
+///
+/// Every field the legacy parser accepts is decoded into a value; a byte outside
+/// the documented set decodes as `None`, never as a known default. The raw block
+/// is kept so a sub-mode write can echo the fields it does not change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExtendedSoundModes {
+    block: [u8; 7],
+    /// Manual noise-canceling level, when the state reports a documented value.
+    pub manual_noise_canceling: Option<u8>,
+    /// Adaptive noise-canceling level, when the state reports a documented value.
+    pub adaptive_noise_canceling: Option<u8>,
+    /// Transparency sub-mode.
+    pub transparency_mode: Option<TransparencyMode>,
+    /// Noise-canceling sub-mode.
+    pub noise_canceling_mode: Option<NoiseCancelingMode>,
+    /// Wind-noise suppression flag.
+    pub wind_noise_suppression: Option<bool>,
+    /// Wind-noise detection flag.
+    pub wind_noise_detected: Option<bool>,
+    /// Environment-detection flag of the Liberty 4 NC.
+    pub environment_detection: Option<bool>,
+    /// Transportation scenario of the Liberty 4 NC.
+    pub transportation_mode: Option<TransportationMode>,
+    /// Multi-scene scenario of the P40i.
+    pub multi_scene_noise_canceling: Option<MultiSceneNoiseCanceling>,
+    /// Adaptive-sensitivity byte of the P40i, read-only for the pilot.
+    pub adaptive_sensitivity_level: Option<u8>,
+}
+
+impl ExtendedSoundModes {
+    /// Builds the single-step write for one sub-mode from a fresh block.
+    fn with_change(
+        self,
+        model: ModelDriver,
+        setting: ExtendedSoundModeSetting,
+        ambient: SoundMode,
+    ) -> Result<[u8; 7], ModelError> {
+        let mut block = self.block;
+        match setting {
+            ExtendedSoundModeSetting::Transparency(value) => {
+                if ambient != SoundMode::Transparency {
+                    return Err(ModelError::AncSubmodeMigration(setting.code()));
+                }
+                block[2] = value.wire();
+            }
+            ExtendedSoundModeSetting::NoiseCanceling(value) => {
+                if !model.supports_extended_sound_mode(setting) {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                }
+                if ambient != SoundMode::NoiseCanceling {
+                    return Err(ModelError::AncSubmodeMigration(setting.code()));
+                }
+                block[3] = value.wire();
+            }
+            ExtendedSoundModeSetting::ManualNoiseCanceling(level) => {
+                if !(1..=5).contains(&level) {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                }
+                if ambient != SoundMode::NoiseCanceling {
+                    return Err(ModelError::AncSubmodeMigration(setting.code()));
+                }
+                match self.noise_canceling_mode {
+                    Some(NoiseCancelingMode::Manual) => {}
+                    Some(_) => return Err(ModelError::AncSubmodeMigration(setting.code())),
+                    None => {
+                        return Err(ModelError::UnknownSoundModeField("noise canceling mode"));
+                    }
+                }
+                block[1] = (level << 4) | (block[1] & 0x0f);
+            }
+            ExtendedSoundModeSetting::Transportation(value) => {
+                if model != ModelDriver::A3947 {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                }
+                match self.noise_canceling_mode {
+                    Some(NoiseCancelingMode::Transportation) => {}
+                    Some(_) => return Err(ModelError::AncSubmodeMigration(setting.code())),
+                    None => {
+                        return Err(ModelError::UnknownSoundModeField("noise canceling mode"));
+                    }
+                }
+                block[6] = value.wire();
+            }
+            ExtendedSoundModeSetting::MultiScene(value) => {
+                if model != ModelDriver::A3955 || !value.is_selectable() {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                }
+                match self.noise_canceling_mode {
+                    Some(NoiseCancelingMode::MultiScene) => {}
+                    Some(_) => return Err(ModelError::AncSubmodeMigration(setting.code())),
+                    None => {
+                        return Err(ModelError::UnknownSoundModeField("noise canceling mode"));
+                    }
+                }
+                block[6] = value.wire();
+            }
+            ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
+                if !matches!(ambient, SoundMode::NoiseCanceling | SoundMode::Transparency) {
+                    return Err(ModelError::AncSubmodeMigration(setting.code()));
+                }
+                block[4] = (block[4] & !1) | u8::from(enabled);
+            }
+            ExtendedSoundModeSetting::EnvironmentDetection(enabled) => {
+                if model != ModelDriver::A3947 {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                }
+                match self.noise_canceling_mode {
+                    Some(NoiseCancelingMode::Adaptive) => {}
+                    Some(_) => return Err(ModelError::AncSubmodeMigration(setting.code())),
+                    None => {
+                        return Err(ModelError::UnknownSoundModeField("noise canceling mode"));
+                    }
+                }
+                block[5] = u8::from(enabled);
+            }
+        }
+        Ok(block)
+    }
+
+    /// The sub-mode value the fresh block reports for the requested field.
+    pub fn observed(self, setting: ExtendedSoundModeSetting) -> Option<ExtendedSoundModeSetting> {
+        match setting {
+            ExtendedSoundModeSetting::Transparency(_) => self
+                .transparency_mode
+                .map(ExtendedSoundModeSetting::Transparency),
+            ExtendedSoundModeSetting::NoiseCanceling(_) => self
+                .noise_canceling_mode
+                .map(ExtendedSoundModeSetting::NoiseCanceling),
+            ExtendedSoundModeSetting::ManualNoiseCanceling(_) => self
+                .manual_noise_canceling
+                .map(ExtendedSoundModeSetting::ManualNoiseCanceling),
+            ExtendedSoundModeSetting::Transportation(_) => self
+                .transportation_mode
+                .map(ExtendedSoundModeSetting::Transportation),
+            ExtendedSoundModeSetting::MultiScene(_) => self
+                .multi_scene_noise_canceling
+                .map(ExtendedSoundModeSetting::MultiScene),
+            ExtendedSoundModeSetting::WindNoiseSuppression(_) => self
+                .wind_noise_suppression
+                .map(ExtendedSoundModeSetting::WindNoiseSuppression),
+            ExtendedSoundModeSetting::EnvironmentDetection(_) => self
+                .environment_detection
+                .map(ExtendedSoundModeSetting::EnvironmentDetection),
+        }
+    }
 }
 
 impl SoundMode {
@@ -4239,8 +4918,11 @@ impl FamilyButton {
 /// One button entry reported by the family's shared state layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FamilyButtonStatus {
-    /// The reported enabled flag, when the layout carries one.
+    /// The reported enabled flag of a layout that carries one flag per entry.
     pub enabled: Option<bool>,
+    /// The per-TWS-half enabled flags of a layout that packs them, as the A3947
+    /// and dual-battery registrations do.
+    pub tws_enabled: Option<[bool; 2]>,
     /// The action id used while both earbuds are connected.
     pub connected_action: u8,
     /// The action id used while the earbuds are not connected together.
@@ -4252,8 +4934,33 @@ impl FamilyButtonStatus {
     pub(crate) const fn tws_low_bits(enabled: Option<bool>, byte: u8) -> Self {
         Self {
             enabled,
+            tws_enabled: None,
             connected_action: byte & 0x0F,
             disconnected_action: byte >> 4,
+        }
+    }
+
+    /// Builds an entry whose layout packs the enabled flags of both TWS halves
+    /// into one byte, as the measured A3947 registration does.
+    pub(crate) const fn tws_low_bits_with_flags(enabled: u8, byte: u8) -> Self {
+        Self {
+            enabled: None,
+            tws_enabled: Some([enabled & 0x0F == 1, enabled >> 4 == 1]),
+            connected_action: byte & 0x0F,
+            disconnected_action: byte >> 4,
+        }
+    }
+
+    /// The enabled flag the layout reports for the given TWS status.
+    ///
+    /// A layout that packs both halves answers for the selected half; a layout
+    /// with one flag reports it unchanged; a layout that reports no flag leaves
+    /// the flag unknown.
+    pub const fn enabled(self, tws_connected: bool) -> Option<bool> {
+        match (self.enabled, self.tws_enabled) {
+            (Some(enabled), _) => Some(enabled),
+            (None, Some(halves)) => Some(if tws_connected { halves[0] } else { halves[1] }),
+            (None, None) => None,
         }
     }
 
@@ -4273,7 +4980,7 @@ impl FamilyButtonStatus {
     /// whose legacy registration ignores the flag encodes the disabled state in
     /// the action nibble instead: the measured disabled action id.
     pub const fn is_disabled(self, tws_connected: bool) -> bool {
-        match self.enabled {
+        match self.enabled(tws_connected) {
             Some(enabled) => !enabled,
             None => self.action(tws_connected) == DISABLED_ACTION,
         }
@@ -4320,9 +5027,9 @@ pub struct FamilyButtonExpectation {
     /// The TWS status that selected the changed action half when the write was
     /// resolved. A read-back does not re-select the half from its own status.
     pub tws_connected: bool,
-    /// The enabled flag the write was resolved from, or `None` when the model's
-    /// layout ignores the legacy flag. The write does not change the flag, so a
-    /// read-back must report the same one when the layout decodes it.
+    /// The enabled flag the read-back must report for the changed TWS half, or
+    /// `None` when the model's layout reports no flag. A write that enables a
+    /// disabled button also carries the second `04 83` frame.
     pub enabled: Option<bool>,
     /// The expected action id in the half the write changed.
     pub action: Option<u8>,
@@ -4332,6 +5039,7 @@ pub struct FamilyButtonExpectation {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FamilyButtonWrite {
     body: Vec<u8>,
+    enabled: Option<[u8; 3]>,
     expected: FamilyButtonExpectation,
 }
 
@@ -4339,6 +5047,12 @@ impl FamilyButtonWrite {
     /// The `04 81` body.
     pub fn body(&self) -> &[u8] {
         &self.body
+    }
+
+    /// The optional three-byte `04 83` enabled body a layout with enabled flags
+    /// needs after the action frame.
+    pub const fn enabled(&self) -> Option<[u8; 3]> {
+        self.enabled
     }
 
     /// The value a fresh state response must report for this write.
@@ -5207,6 +5921,15 @@ pub enum ModelError {
     /// The device does not report a writable auto power off value.
     #[error("unsupported device auto power off write")]
     InvalidAutoPowerOffWrite,
+    /// The device does not support the write-only immersive experience.
+    #[error("unsupported device immersive experience write")]
+    InvalidImmersiveExperienceWrite,
+    /// The state does not report a recognized value for a field the write needs.
+    #[error("the {0} field is not a recognized device value")]
+    UnknownSoundModeField(&'static str),
+    /// The device does not support the P40i ear-canal ANC write.
+    #[error("unsupported device ear-canal ANC write")]
+    InvalidAncPersonalizedWrite,
     /// The device does not report writable spatial-audio controls.
     #[error("unsupported device spatial audio write")]
     InvalidSpatialAudioWrite,
@@ -5308,6 +6031,81 @@ pub enum ModelError {
     /// A firmware string does not follow the reported version format.
     #[error("invalid device firmware version")]
     InvalidFirmware,
+}
+
+/// Decodes the seven extended sound-mode fields and their ambient mode.
+///
+/// A byte outside the documented set decodes as `None` where the field is
+/// readable, never as a known default: such a value does not confirm a write and
+/// cannot satisfy a sub-mode migration requirement. The raw block is retained so
+/// a single-step write can echo the fields it does not change. An unrecognized
+/// ambient byte leaves the whole state unusable, matching the existing decoder.
+fn decode_extended_sound_modes(
+    model: ModelDriver,
+    body: &[u8],
+) -> Result<(SoundMode, ExtendedSoundModes), ModelError> {
+    let fields = match model {
+        ModelDriver::A3947 => A3947_SOUND_MODE_FIELDS,
+        ModelDriver::A3955 => A3955_SOUND_MODE_FIELDS,
+        _ => return Err(ModelError::UnknownModel),
+    };
+    let block: [u8; 7] = body
+        .get(fields)
+        .and_then(|controls| controls.try_into().ok())
+        .ok_or(ModelError::IncompleteState)?;
+    let mode = match block[0] {
+        0 => SoundMode::NoiseCanceling,
+        1 => SoundMode::Transparency,
+        2 => SoundMode::Normal,
+        _ => return Err(ModelError::UnknownSoundMode),
+    };
+    let (manual_noise_canceling, adaptive_noise_canceling) = match model {
+        ModelDriver::A3947 => (
+            Some(block[1] >> 4).filter(|level| *level <= 5),
+            Some(block[1] & 0x0f).filter(|level| *level <= 5),
+        ),
+        ModelDriver::A3955 => (
+            Some(block[1] >> 4).filter(|level| (1..=5).contains(level)),
+            Some(block[1] & 0x0f).filter(|level| (1..=3).contains(level)),
+        ),
+        _ => (None, None),
+    };
+    let (environment_detection, transportation_mode, multi_scene, adaptive_sensitivity_level) =
+        match model {
+            ModelDriver::A3947 => (
+                match block[5] {
+                    0 => Some(false),
+                    1 => Some(true),
+                    _ => None,
+                },
+                TransportationMode::decode(block[6]),
+                None,
+                None,
+            ),
+            ModelDriver::A3955 => (
+                None,
+                None,
+                MultiSceneNoiseCanceling::decode(block[6]),
+                Some(block[5]),
+            ),
+            _ => (None, None, None, None),
+        };
+    Ok((
+        mode,
+        ExtendedSoundModes {
+            block,
+            manual_noise_canceling,
+            adaptive_noise_canceling,
+            transparency_mode: TransparencyMode::decode(block[2]),
+            noise_canceling_mode: NoiseCancelingMode::decode(model, block[3]),
+            wind_noise_suppression: Some(block[4] & 1 != 0),
+            wind_noise_detected: Some(block[4] & 2 != 0),
+            environment_detection,
+            transportation_mode,
+            multi_scene_noise_canceling: multi_scene,
+            adaptive_sensitivity_level,
+        },
+    ))
 }
 
 /// Reads both measured A3954 equalizer channels. A channel that starts with the
@@ -5680,6 +6478,10 @@ mod tests {
                 include_bytes!("../../../data/a3949-pilot-state.bin").as_slice(),
             ),
             (
+                ModelDriver::A3947,
+                include_bytes!("../../../data/a3947-pilot-state.bin").as_slice(),
+            ),
+            (
                 ModelDriver::A3953,
                 include_bytes!("../../../data/a3953-pilot-state.bin").as_slice(),
             ),
@@ -5690,6 +6492,10 @@ mod tests {
             (
                 ModelDriver::A3954,
                 include_bytes!("../../../data/a3954-pilot-state.bin").as_slice(),
+            ),
+            (
+                ModelDriver::A3955,
+                include_bytes!("../../../data/a3955-pilot-state.bin").as_slice(),
             ),
         ] {
             let body = &fixture[9..fixture.len() - 1];
@@ -5881,7 +6687,7 @@ mod tests {
             Ok(StereoEqualizer { left, right })
         }
 
-        fn button_action(self, expected: FamilyButtonExpectation) -> Option<u8> {
+        fn family_button_action(self, expected: FamilyButtonExpectation) -> Option<u8> {
             let status = self.family_buttons?.status(expected.button)?;
             Some(status.action(expected.tws_connected))
         }
@@ -6370,6 +7176,7 @@ mod tests {
                 FamilyButtonStatus {
                     connected_action: 6,
                     enabled: None,
+                    tws_enabled: None,
                     disconnected_action: 6,
                 },
             ),
@@ -6378,6 +7185,7 @@ mod tests {
                 FamilyButtonStatus {
                     connected_action: 6,
                     enabled: None,
+                    tws_enabled: None,
                     disconnected_action: 6,
                 },
             ),
@@ -6386,6 +7194,7 @@ mod tests {
                 FamilyButtonStatus {
                     connected_action: 2,
                     enabled: None,
+                    tws_enabled: None,
                     disconnected_action: 3,
                 },
             ),
@@ -6394,6 +7203,7 @@ mod tests {
                 FamilyButtonStatus {
                     connected_action: 3,
                     enabled: None,
+                    tws_enabled: None,
                     disconnected_action: 3,
                 },
             ),
@@ -6402,6 +7212,7 @@ mod tests {
                 FamilyButtonStatus {
                     connected_action: 0x0F,
                     enabled: None,
+                    tws_enabled: None,
                     disconnected_action: 0x0F,
                 },
             ),
@@ -6410,6 +7221,7 @@ mod tests {
                 FamilyButtonStatus {
                     connected_action: 0x0F,
                     enabled: None,
+                    tws_enabled: None,
                     disconnected_action: 0x0F,
                 },
             ),
@@ -6418,6 +7230,7 @@ mod tests {
                 FamilyButtonStatus {
                     connected_action: 4,
                     enabled: None,
+                    tws_enabled: None,
                     disconnected_action: 4,
                 },
             ),
@@ -6426,6 +7239,7 @@ mod tests {
                 FamilyButtonStatus {
                     connected_action: 4,
                     enabled: None,
+                    tws_enabled: None,
                     disconnected_action: 4,
                 },
             ),
@@ -6434,6 +7248,7 @@ mod tests {
                 FamilyButtonStatus {
                     connected_action: 0,
                     enabled: None,
+                    tws_enabled: None,
                     disconnected_action: 0,
                 },
             ),
@@ -6442,6 +7257,7 @@ mod tests {
                 FamilyButtonStatus {
                     connected_action: 0,
                     enabled: None,
+                    tws_enabled: None,
                     disconnected_action: 0,
                 },
             ),
@@ -6450,6 +7266,7 @@ mod tests {
                 FamilyButtonStatus {
                     connected_action: 1,
                     enabled: None,
+                    tws_enabled: None,
                     disconnected_action: 1,
                 },
             ),
@@ -6458,6 +7275,7 @@ mod tests {
                 FamilyButtonStatus {
                     connected_action: 1,
                     enabled: None,
+                    tws_enabled: None,
                     disconnected_action: 1,
                 },
             ),
@@ -6583,7 +7401,7 @@ mod tests {
             .expected();
         assert!(expected.connected());
         assert_eq!(expected.action(), Some(2));
-        assert_eq!(connected.button_action(expected), Some(6));
+        assert_eq!(connected.family_button_action(expected), Some(6));
 
         // The device ignored the write and the earbuds separated: only the
         // separated half carries the requested action (`2F`).
@@ -6593,8 +7411,11 @@ mod tests {
         let ignored = ModelDriver::A3954
             .decode_state(&ignored_body)
             .expect("measured layout");
-        assert_eq!(ignored.button_action(expected), Some(DISABLED_ACTION));
-        assert_ne!(ignored.button_action(expected), expected.action());
+        assert_eq!(
+            ignored.family_button_action(expected),
+            Some(DISABLED_ACTION)
+        );
+        assert_ne!(ignored.family_button_action(expected), expected.action());
 
         // The changed half reports the action although the TWS status changed.
         let mut applied_body = body.to_vec();
@@ -6603,7 +7424,7 @@ mod tests {
         let applied = ModelDriver::A3954
             .decode_state(&applied_body)
             .expect("measured layout");
-        assert_eq!(applied.button_action(expected), Some(2));
+        assert_eq!(applied.family_button_action(expected), Some(2));
     }
 
     #[test]

@@ -4,9 +4,10 @@ use openscl4_models::{
     AmbientSoundModeCycleState, AutoPowerOff, ButtonExpectation, ColorfulLightsWrite,
     DUAL_CONNECTIONS_FORGET_COMMAND, DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState, DualButtonStatus,
     DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting,
-    FamilyButtonExpectation, IDENTITY_COMMAND, IdentityFirmware, LDAC_STATE_COMMAND,
-    LimitHighVolume, ModelDriver, ModelError, PairedButtonExpectation, PeerIdentity, STATE_COMMAND,
-    SpatialAudioState, VolumeBalanceWrite, decode_identity_firmware, decode_ldac_state, registry,
+    ExtendedSoundModeSetting, FamilyButtonExpectation, IDENTITY_COMMAND, IdentityFirmware,
+    LDAC_STATE_COMMAND, LimitHighVolume, ModelDriver, ModelError, PairedButtonExpectation,
+    PeerIdentity, STATE_COMMAND, SpatialAudioState, VolumeBalanceWrite, decode_identity_firmware,
+    decode_ldac_state, registry,
 };
 use openscl4_protocol::{ChecksumKind, Direction, Frame};
 use openscl4_transport::TransportError;
@@ -360,6 +361,10 @@ struct ActiveWrite {
     expected_cycle: Option<AmbientSoundModeCycleState>,
     /// The high-volume limiter value a read-back must report.
     expected_limit_high_volume: Option<LimitHighVolume>,
+    /// The extended sub-mode a read-back must report.
+    expected_extended_sound_mode: Option<ExtendedSoundModeSetting>,
+    /// The ear-canal ANC flag a read-back must report.
+    expected_anc_personalized: Option<bool>,
     /// The last flag value a targeted request reported.
     targeted_observed: Option<bool>,
 }
@@ -379,6 +384,8 @@ impl ActiveWrite {
             dual_button: self.expected_dual_button,
             cycle: self.expected_cycle,
             limit_high_volume: self.expected_limit_high_volume,
+            extended_sound_mode: self.expected_extended_sound_mode,
+            anc_personalized: self.expected_anc_personalized,
         }
     }
 
@@ -785,6 +792,46 @@ impl SessionMachine {
                 SessionCommand::SetAutoPowerOff(setting) => {
                     (WriteTarget::AutoPowerOff(setting), None)
                 }
+                SessionCommand::SetImmersiveExperience(experience) => {
+                    (WriteTarget::ImmersiveExperience(experience), None)
+                }
+                SessionCommand::SetTransparencyMode(value) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::Transparency(value)),
+                    None,
+                ),
+                SessionCommand::SetExtendedNoiseCancelingMode(value) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::NoiseCanceling(value)),
+                    None,
+                ),
+                SessionCommand::SetExtendedManualNoiseCanceling(level) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::ManualNoiseCanceling(
+                        level,
+                    )),
+                    None,
+                ),
+                SessionCommand::SetTransportationMode(value) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::Transportation(value)),
+                    None,
+                ),
+                SessionCommand::SetExtendedMultiSceneNoiseCanceling(value) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::MultiScene(value)),
+                    None,
+                ),
+                SessionCommand::SetExtendedWindNoiseSuppression(enabled) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::WindNoiseSuppression(
+                        enabled,
+                    )),
+                    None,
+                ),
+                SessionCommand::SetEnvironmentDetection(enabled) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::EnvironmentDetection(
+                        enabled,
+                    )),
+                    None,
+                ),
+                SessionCommand::SetAncPersonalizedToEarCanal(enabled) => {
+                    (WriteTarget::AncPersonalized(enabled), None)
+                }
                 SessionCommand::SetCaseFeatures(setting) => {
                     (WriteTarget::CaseFeatures(setting), None)
                 }
@@ -876,6 +923,8 @@ impl SessionMachine {
                 expected_dual_button: None,
                 expected_cycle: None,
                 expected_limit_high_volume: None,
+                expected_extended_sound_mode: None,
+                expected_anc_personalized: None,
                 targeted_observed: None,
             });
             return Effect::read(now, device.model.state_command());
@@ -925,6 +974,8 @@ impl SessionMachine {
                     expected_dual_button: None,
                     expected_cycle: None,
                     expected_limit_high_volume: None,
+                    expected_extended_sound_mode: None,
+                    expected_anc_personalized: None,
                     targeted_observed: None,
                 });
                 return Effect::read(now, device.model.state_command());
@@ -938,6 +989,20 @@ impl SessionMachine {
                 // acknowledgement with; the state read still proves the
                 // connection, so a lost acknowledgement surfaces as an
                 // unconfirmed action instead of a silent success.
+                WriteStage::Ack
+                    if write.target.is_ack_only() || write.target.confirms_with_ack() =>
+                {
+                    self.active = None;
+                    self.reply_deadline = None;
+                    let result = Err(CommandError::Unconfirmed(SessionError::Timeout(
+                        IoStage::Receive,
+                    )));
+                    let continue_effect = self.next_effect(now);
+                    return match write.id {
+                        Some(id) => Effect::Complete(id, result),
+                        None => continue_effect,
+                    };
+                }
                 WriteStage::Ack => return self.read_back(now, write, None, None),
                 WriteStage::TargetedRead {
                     deadline: Some(deadline),
@@ -1510,6 +1575,8 @@ impl SessionMachine {
                     expected_dual_button: resolved.expected_dual_button,
                     expected_cycle: resolved.expected_cycle,
                     expected_limit_high_volume: resolved.expected_limit_high_volume,
+                    expected_extended_sound_mode: resolved.expected_extended_sound_mode,
+                    expected_anc_personalized: resolved.expected_anc_personalized,
                     requests: resolved.requests,
                     next_request: 0,
                     ..write
@@ -1539,6 +1606,22 @@ impl SessionMachine {
             // timer and no outcome; the deadline expires into the typed
             // receive timeout instead.
             self.reply_deadline = Some(now + POWER_OFF_LINK_END_TIMEOUT);
+            return match write.id {
+                Some(id) => Effect::Complete(id, Ok(CommandOutcome::Accepted(state))),
+                None => self.next_effect(now),
+            };
+        }
+
+        if write.target.is_ack_only() {
+            // The value is not reported by the state, so the matching
+            // acknowledgement is the confirmation. The last confirmed snapshot
+            // is published unchanged.
+            self.active = None;
+            self.reply_deadline = None;
+            let state = match self.view.connection {
+                ConnectionState::Ready(state) => state,
+                _ => return self.next_effect(now),
+            };
             return match write.id {
                 Some(id) => Effect::Complete(id, Ok(CommandOutcome::Accepted(state))),
                 None => self.next_effect(now),
@@ -2165,6 +2248,17 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             }
         }
         WriteTarget::PowerOff => CommandError::PowerOffUnconfirmed,
+        WriteTarget::ImmersiveExperience(_) => {
+            CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))
+        }
+        WriteTarget::ExtendedSoundMode(requested) => CommandError::ExtendedSoundModeMismatch {
+            requested,
+            observed: state.extended_sound_modes,
+        },
+        WriteTarget::AncPersonalized(requested) => CommandError::AncPersonalizedMismatch {
+            requested,
+            observed: state.anc_personalized_to_ear_canal,
+        },
         WriteTarget::ButtonAction {
             button,
             gesture,
@@ -2560,6 +2654,8 @@ mod tests {
             expected_dual_button: None,
             expected_cycle: None,
             expected_limit_high_volume: None,
+            expected_extended_sound_mode: None,
+            expected_anc_personalized: None,
             targeted_observed: None,
         });
         machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
@@ -3117,6 +3213,8 @@ mod tests {
                 expected_dual_button: None,
                 expected_cycle: None,
                 expected_limit_high_volume: None,
+                expected_extended_sound_mode: None,
+                expected_anc_personalized: None,
                 targeted_observed: None,
             });
             let effect = machine.input(

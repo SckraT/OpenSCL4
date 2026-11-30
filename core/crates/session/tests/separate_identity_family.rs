@@ -1283,8 +1283,8 @@ mod tests {
                 request(STATE_COMMAND, &[]),
                 Some(Body::into_frame(state.clone())),
             ),
+            // A missed acknowledgement is not reconciled with a fallback read.
             (request(BUTTON_RESET_COMMAND, &[]), None),
-            (request(STATE_COMMAND, &[]), Some(Body::into_frame(state))),
         ]));
         let handle = SessionRunner::start(replay, target());
         ready(&handle).await;

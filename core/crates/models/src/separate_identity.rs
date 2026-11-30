@@ -526,6 +526,8 @@ pub fn shared_state(
     buttons: Option<ButtonConfiguration>,
 ) -> Result<DeviceState, ModelError> {
     Ok(DeviceState {
+        extended_sound_modes: None,
+        anc_personalized_to_ear_canal: None,
         model,
         battery: decode_battery(body)?,
         battery_charging: None,

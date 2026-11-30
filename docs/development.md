@@ -360,3 +360,17 @@ Screenshots in `docs/images/` are captures from the release packages, not genera
 ## Historical material
 
 [Origin and historical assets](history/upstream.md) distinguish inherited screenshots, store metadata, dependencies and release records from current OpenSCL4 deliverables. Preserve copyright and license notices when editing inherited code. Keep release keys and local data out of Git.
+
+The Liberty 4 NC pilot reports both earbud and case batteries, both firmware
+versions, the extended sound mode and gaming mode from the reference state in
+[core/data](../core/data/README.md#a3947-and-a3955-state-reference). Add
+--cycle-mode to switch gaming mode and restore its original value. The P40i
+pilot reports both earbud and case batteries, both firmware versions and the
+extended sound mode from its own reference state. Add --cycle-mode to switch
+the ambient mode and restore it. No identity response is recorded for either
+model, so both are discovered from the state response. Each result requires a
+fresh state response.
+`sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3947
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3955
+`

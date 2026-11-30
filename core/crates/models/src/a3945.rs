@@ -72,6 +72,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     }
     let (equalizer_left, equalizer_right) = equalizer_settings(body);
     Ok(DeviceState {
+        extended_sound_modes: None,
+        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3945,
         battery_charging: None,
         volume: None,
@@ -164,6 +166,7 @@ fn buttons(body: &[u8]) -> Option<FamilyButtonConfiguration> {
         let status = if SINGLE_PRESS_ENTRIES.contains(&index) {
             FamilyButtonStatus {
                 enabled: Some(enabled),
+                tws_enabled: None,
                 connected_action: action,
                 disconnected_action: action,
             }

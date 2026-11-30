@@ -351,6 +351,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     let firmware_left = FirmwareVersion::parse(&body[FIRMWARE_LEFT])?;
     let firmware_right = FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?;
     Ok(DeviceState {
+        extended_sound_modes: None,
+        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3959,
         battery_charging: None,
         volume: None,

@@ -2,11 +2,12 @@
 
 use crate::{
     ModelDriver, ModelError, RedactedSerial, a3004, a3005, a3027, a3028, a3033, a3035, a3040,
-    a3116, a3933, a3944, a3945, a3948, a3949, a3953, a3957, a3959, dual, dual_with_peers,
+    a3116, a3933, a3944, a3945, a3947, a3948, a3949, a3953, a3955, a3957, a3959, dual,
+    dual_with_peers,
 };
 
 /// Models implemented by the new session.
-pub const DRIVERS: [ModelDriver; 35] = [
+pub const DRIVERS: [ModelDriver; 37] = [
     ModelDriver::A3004,
     ModelDriver::A3005,
     ModelDriver::A3027,
@@ -32,12 +33,14 @@ pub const DRIVERS: [ModelDriver; 35] = [
     ModelDriver::A3939,
     ModelDriver::A3944,
     ModelDriver::A3945,
+    ModelDriver::A3947,
     ModelDriver::A3948,
     ModelDriver::A3949,
     ModelDriver::A3951,
     ModelDriver::A3952,
     ModelDriver::A3953,
     ModelDriver::A3954,
+    ModelDriver::A3955,
     ModelDriver::A3957,
     ModelDriver::A3959,
     ModelDriver::A3968,
@@ -99,6 +102,20 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
         return match from_serial(&a3028::state_serial(body)?)? {
             model @ (ModelDriver::A3028 | ModelDriver::A3029) => Ok(model),
             _ => Err(ModelError::UnknownModel),
+        };
+    }
+    // The Liberty 4 NC and P40i do not have a recorded identity response, so
+    // their measured state length and serial select the driver.
+    if body.len() == a3947::STATE_LENGTH {
+        return match a3947::state_serial(body).and_then(|serial| from_serial(&serial)) {
+            Ok(ModelDriver::A3947) => Ok(ModelDriver::A3947),
+            Ok(_) | Err(_) => Err(ModelError::UnknownModel),
+        };
+    }
+    if body.len() == a3955::STATE_LENGTH {
+        return match a3955::state_serial(body).and_then(|serial| from_serial(&serial)) {
+            Ok(ModelDriver::A3955) => Ok(ModelDriver::A3955),
+            Ok(_) | Err(_) => Err(ModelError::UnknownModel),
         };
     }
     // The Liberty states have distinct measured lengths, so they cannot be
@@ -215,10 +232,12 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
 /// unexpected length stays unidentified instead of admitting writes.
 fn has_confirmed_layout(model: ModelDriver, body: &[u8]) -> bool {
     match model {
+        ModelDriver::A3947 => body.len() == a3947::STATE_LENGTH,
         ModelDriver::A3944 => a3944::has_confirmed_layout(body),
         ModelDriver::A3945 => a3945::has_confirmed_layout(body),
         ModelDriver::A3948 => a3948::has_confirmed_layout(body),
         ModelDriver::A3949 => body.len() >= a3949::STATE_LENGTH,
+        ModelDriver::A3955 => body.len() == a3955::STATE_LENGTH,
         ModelDriver::A3959 => a3959::has_confirmed_layout(body),
         ModelDriver::A3004
         | ModelDriver::A3005

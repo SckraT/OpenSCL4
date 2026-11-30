@@ -114,6 +114,8 @@ pub fn decode_state(
         return Err(ModelError::UnknownSoundMode);
     }
     Ok(DeviceState {
+        extended_sound_modes: None,
+        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: None,

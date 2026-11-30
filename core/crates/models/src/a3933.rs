@@ -74,6 +74,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
     let controls = ambient_sound_mode_controls(noise_canceling, transparency, custom)?;
     let (equalizer_left, equalizer_right) = equalizer_channels(body);
     Ok(DeviceState {
+        extended_sound_modes: None,
+        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: None,

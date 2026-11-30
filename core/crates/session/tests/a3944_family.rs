@@ -819,6 +819,7 @@ mod tests {
                 .and_then(|buttons| buttons.status(FamilyButton::RightSinglePress)),
             Some(openscl4_models::FamilyButtonStatus {
                 enabled: None,
+                tws_enabled: None,
                 connected_action: 3,
                 disconnected_action: 0xF,
             })
@@ -913,6 +914,7 @@ mod tests {
                 .and_then(|buttons| buttons.status(FamilyButton::LeftLongPress)),
             Some(openscl4_models::FamilyButtonStatus {
                 enabled: None,
+                tws_enabled: None,
                 connected_action: 3,
                 disconnected_action: 3,
             })
@@ -1049,6 +1051,7 @@ mod tests {
                     .and_then(|buttons| buttons.status(FamilyButton::RightSinglePress)),
                 Some(openscl4_models::FamilyButtonStatus {
                     enabled: None,
+                    tws_enabled: None,
                     connected_action: 3,
                     disconnected_action: 0xF,
                 }),
@@ -1539,16 +1542,13 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn reset_buttons_without_an_acknowledgement_is_unconfirmed() {
         let initial = body(A3945_FRAME);
-        // The fallback state read reports a reset-looking button block; only
-        // the acknowledgement may accept the action, so this stays unconfirmed.
-        let mut reset_looking = initial.clone();
-        reset_looking[54..66].fill(0);
+        // A missed acknowledgement is not reconciled with a state read: only
+        // the acknowledgement may accept the reset, so no fallback read follows.
         let replay = Replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), None),
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
             (Bytes::from_static(BUTTON_RESET_FRAME), None),
-            (request(STATE_COMMAND, &[]), Some(inbound(&reset_looking))),
         ]));
         let handle = SessionRunner::start(replay, target());
         ready(&handle).await;

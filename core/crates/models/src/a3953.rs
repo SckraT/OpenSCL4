@@ -73,6 +73,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         .map_err(|_| ModelError::IncompleteState)?;
     let (equalizer_left, equalizer_right) = equalizer_channels(body);
     Ok(DeviceState {
+        extended_sound_modes: None,
+        anc_personalized_to_ear_canal: None,
         model: ModelDriver::A3953,
         battery: BatteryLevels {
             device: None,
