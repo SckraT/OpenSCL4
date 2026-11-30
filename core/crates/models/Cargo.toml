@@ -7,5 +7,12 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+# Internal integration with `openscl4-session`: gates the hidden hook that
+# returns a peer address so the session can build the `0B 83` frame. External
+# consumers leave it off and cannot obtain the address.
+peer-frame-internals = []
+
 [dependencies]
 thiserror.workspace = true

@@ -271,10 +271,13 @@ hex, derivation and masking:
 The model parser publishes only each peer's connection flag; its position in the
 list is the opaque identifier used by a per-peer command. Names are dropped while
 parsing. The six address bytes stay inside the opaque list value because the
-`0B 83` forget command needs them; the public API returns them only as an opaque
-command body with no byte accessor, only the internal, doc-hidden frame hook
-unwraps them, and no `Debug` form returns them. The diagnostic export keeps
-inbound pages as metadata only and masks the address of an outbound
+`0B 83` forget command needs them. The opaque command body exposes no bytes by
+default: only the internal, doc-hidden frame hook unwraps the address, and it is
+compiled only with the `peer-frame-internals` feature. That feature is off by
+default and enabled only by `openscl4-session`, so a default consumer of
+`openscl4-models` cannot obtain the address at all, and no `Debug` form returns
+it. The diagnostic export keeps inbound pages as metadata only and masks the
+address of an outbound
 `0B 81`/`0B 82`/`0B 83` body. The outbound forget frame for the
 second position is the fixed
 `08 EE 00 00 00 0B 83 10 00 02 11 22 33 44 66 A6` from
@@ -289,7 +292,10 @@ rejects those two actions instead of reporting an unconfirmed result.
 The models test
 `core/crates/models/tests/a3004_a3005_a3033.rs::reads_the_a3005_dual_connections_peer_pages_without_publishing_identifiers`
 parses all three pages, checks the opaque list operations and checks that no
-address or name survives the published values. The session tests
+address or name survives the published values. The feature-gated test
+`the_peer_frame_internals_feature_unwraps_the_a3005_peer_address`, which runs
+when the session enables the internal feature, checks the six bytes the hidden
+frame hook returns. The session tests
 `forgets_the_a3005_peer_at_a_confirmed_position_and_confirms_it_from_a_fresh_list`,
 `forget_is_confirmed_when_the_device_acknowledgement_is_missing`,
 `forget_reports_a_mismatch_when_a_different_peer_is_listed`,

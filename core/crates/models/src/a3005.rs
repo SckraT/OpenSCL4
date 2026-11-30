@@ -49,8 +49,8 @@ const PEER_RECORD_HEADER: usize = 8;
 /// parser keeps each record's address inside this value so the reassembled list
 /// can address the peer with the `0B 83` forget command; the published entries
 /// and the `Debug` form expose only the connection states, the address leaves
-/// the crate only as the opaque [`PeerCommandBody`], and the name is dropped
-/// while parsing.
+/// the crate only as the opaque [`PeerCommandBody`] behind the internal
+/// `peer-frame-internals` feature, and the name is dropped while parsing.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DualConnectionsPage {
     total: u8,
@@ -67,22 +67,35 @@ struct PeerRecord {
 /// The opaque body of one outbound per-peer command.
 ///
 /// The value carries the six address bytes the `0B 83` frame needs, but the
-/// published API exposes no bytes: `Debug` prints no field, no published
-/// accessor returns or formats an address, and the session obtains the bytes
-/// only through the internal, doc-hidden `into_frame_body` hook while it builds
-/// the frame.
-///
-/// The published API has no conversion to the raw bytes, so this does not
-/// compile:
-///
-/// ```compile_fail
-/// use openscl4_models::{DualConnectionsPage, DualConnectionsPeers};
-///
-/// let peers = DualConnectionsPeers::from_pages(Vec::<DualConnectionsPage>::new());
-/// let _body: [u8; 6] = peers.peer_command_body(0).expect("missing peer");
-/// ```
+/// default API exposes no bytes: `Debug` prints no field and no accessor
+/// available in a default build returns or formats an address. The raw bytes
+/// are reachable only through the internal, doc-hidden `into_frame_body` hook
+/// compiled with the `peer-frame-internals` feature. That feature is off by
+/// default; it is internal to `openscl4-session`, which enables it to build the
+/// `0B 83` frame, so a consumer that leaves the default features alone cannot
+/// obtain the address.
+#[cfg_attr(
+    not(feature = "peer-frame-internals"),
+    doc = r#"
+A default build compiles no method that converts the body to raw bytes, so this
+does not compile:
+
+```compile_fail
+use openscl4_models::{DualConnectionsPage, DualConnectionsPeers};
+
+let peers = DualConnectionsPeers::from_pages(Vec::<DualConnectionsPage>::new());
+let _body: [u8; 6] = peers
+    .peer_command_body(0)
+    .expect("missing peer")
+    .into_frame_body();
+```
+"#
+)]
 #[derive(Clone, Copy)]
 pub struct PeerCommandBody {
+    // Read only by the internal `into_frame_body` hook, which a default build
+    // does not compile.
+    #[cfg_attr(not(feature = "peer-frame-internals"), allow(dead_code))]
     body: [u8; 6],
 }
 
@@ -96,10 +109,13 @@ impl PeerCommandBody {
     /// The six raw bytes of the `0B 83` frame body.
     ///
     /// This is an internal integration hook between `openscl4-models` and the
-    /// session, not part of the published API: it is hidden from the generated
-    /// documentation because it returns the peer address, and the session calls
-    /// it only when it prepares the outbound frame. No other accessor returns
-    /// the address and nothing formats it.
+    /// session, not part of the default published API: it is compiled only with
+    /// the `peer-frame-internals` feature, hidden from the generated
+    /// documentation because it returns the peer address, and the session is
+    /// the only crate that enables the feature. The session calls it only when
+    /// it prepares the outbound frame; no other accessor returns the address
+    /// and nothing formats it.
+    #[cfg(feature = "peer-frame-internals")]
     #[doc(hidden)]
     pub const fn into_frame_body(self) -> [u8; 6] {
         self.body
@@ -164,9 +180,11 @@ impl fmt::Debug for DualConnectionsPage {
 /// Pages are concatenated in device order. Each peer's address stays inside
 /// this value so the `0B 83` forget command can address it, and the value
 /// returns it only as the opaque [`PeerCommandBody`]. The published entries keep
-/// only the connection state, no published accessor returns or formats an
-/// address, and the bytes leave the crate only through the internal, doc-hidden
-/// [`PeerCommandBody::into_frame_body`] hook the session uses to build the frame.
+/// only the connection state and no accessor available in a default build
+/// returns or formats an address. The bytes leave the crate only through the
+/// internal, doc-hidden `PeerCommandBody::into_frame_body` hook, compiled only
+/// with the `peer-frame-internals` feature that `openscl4-session` enables; a
+/// default build of this crate cannot return an address.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DualConnectionsPeers {
     peers: Vec<PeerRecord>,
@@ -204,8 +222,9 @@ impl DualConnectionsPeers {
     ///
     /// The returned value carries the address but exposes no bytes. The session
     /// prepares the command frame from it with the internal, doc-hidden
-    /// `PeerCommandBody::into_frame_body` hook; no published accessor returns or
-    /// formats the address.
+    /// `PeerCommandBody::into_frame_body` hook, which is compiled only with the
+    /// `peer-frame-internals` feature that `openscl4-session` enables; no public
+    /// accessor outside that hook returns or formats the address.
     pub fn peer_command_body(&self, slot: usize) -> Result<PeerCommandBody, ModelError> {
         self.peers
             .get(slot)

@@ -189,19 +189,15 @@ mod tests {
             ]
         );
         // The command body is opaque: its `Debug` form prints no field, and the
-        // only way to obtain the bytes is the explicitly internal, doc-hidden
-        // hook the session uses to build the `0B 83` frame. The `compile_fail`
-        // doctest on `PeerCommandBody` also keeps a consumer from coercing the
-        // value into the six bytes through the published API.
+        // public API exposes no bytes. The raw frame hook is compiled only with
+        // the internal `peer-frame-internals` feature, so the gated test below,
+        // which runs when the session enables the feature, is the only one that
+        // unwraps the address. The `compile_fail` doctest on `PeerCommandBody`
+        // also keeps a default consumer from calling the absent hook.
         let body = list
             .peer_command_body(1)
             .expect("position one has a command body");
         assert_eq!(format!("{body:?}"), "<redacted-peer-command-body>");
-        assert_eq!(
-            body.into_frame_body(),
-            [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
-            "only the internal frame hook yields the address"
-        );
         assert_eq!(
             list.peer_command_body(3).err(),
             Some(ModelError::InvalidDualConnectionsPeer)
@@ -214,20 +210,6 @@ mod tests {
                 DualConnectionsPeer { connected: true },
                 DualConnectionsPeer { connected: false },
             ]
-        );
-        assert_eq!(
-            remaining
-                .peer_command_body(0)
-                .expect("position zero has a command body")
-                .into_frame_body(),
-            [0x02, 0x11, 0x22, 0x33, 0x44, 0x55]
-        );
-        assert_eq!(
-            remaining
-                .peer_command_body(1)
-                .expect("position one has a command body")
-                .into_frame_body(),
-            [0x02, 0x11, 0x22, 0x33, 0x44, 0x77]
         );
         assert_eq!(list.without(3), None);
 
@@ -256,6 +238,44 @@ mod tests {
                 "parsed peer value kept identifier {identifier}"
             );
         }
+    }
+
+    // The raw frame hook is compiled only with the internal feature that the
+    // session enables. Running `cargo test -p openscl4-models
+    // -p openscl4-session` unifies the dependency features, so this test runs
+    // there and is skipped by a default `cargo test -p openscl4-models`.
+    #[cfg(feature = "peer-frame-internals")]
+    #[test]
+    fn the_peer_frame_internals_feature_unwraps_the_a3005_peer_address() {
+        let first = ModelDriver::A3005
+            .decode_dual_connections_page(peer_page_body(A3005_PEERS_PAGE_1))
+            .expect("first fixed peer page");
+        let second = ModelDriver::A3005
+            .decode_dual_connections_page(peer_page_body(A3005_PEERS_PAGE_2))
+            .expect("second fixed peer page");
+        let list = DualConnectionsPeers::from_pages(vec![first, second]);
+        assert_eq!(
+            list.peer_command_body(1)
+                .expect("position one has a command body")
+                .into_frame_body(),
+            [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
+            "only the internal frame hook yields the address"
+        );
+        let remaining = list.without(1).expect("position one is in the list");
+        assert_eq!(
+            remaining
+                .peer_command_body(0)
+                .expect("position zero has a command body")
+                .into_frame_body(),
+            [0x02, 0x11, 0x22, 0x33, 0x44, 0x55]
+        );
+        assert_eq!(
+            remaining
+                .peer_command_body(1)
+                .expect("position one has a command body")
+                .into_frame_body(),
+            [0x02, 0x11, 0x22, 0x33, 0x44, 0x77]
+        );
     }
 
     #[test]

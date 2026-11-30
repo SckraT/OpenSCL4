@@ -103,7 +103,10 @@ impl SessionHandle {
     /// order; peer names are dropped while parsing and no published value
     /// returns or formats an address. The session keeps an address only inside
     /// the opaque list entry that the `0B 83` forget command needs and never
-    /// publishes it. `None` means the list is unavailable.
+    /// publishes it: the models crate compiles its raw frame hook only with the
+    /// internal `peer-frame-internals` feature that this crate enables, so a
+    /// default consumer of `openscl4-models` cannot obtain an address at all.
+    /// `None` means the list is unavailable.
     pub fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {
         (*self.peers.borrow()).clone()
     }
