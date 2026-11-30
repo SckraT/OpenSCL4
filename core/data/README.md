@@ -91,35 +91,35 @@ revision: the checked-in example is the source, and it names neither peers nor
 any other Bluetooth identifier that would need masking. The core decodes it as
 a second measured layout next to the pilot capture:
 
-| Field | Body offsets |
-| --- | --- |
-| Case firmware | 32–36 |
-| Equalizer preset and two channel curves | 44–65 |
-| Hear-id block echoed by the equalizer write | 67–114 |
-| Case features | 132–135 |
-| Auto power off | 143–144 |
-| Spatial audio | 148–150 |
-| Sound leak compensation | 153 |
-| Case language | 157 |
+| Field                                       | Body offsets |
+| ------------------------------------------- | ------------ |
+| Case firmware                               | 32–36        |
+| Equalizer preset and two channel curves     | 44–65        |
+| Hear-id block echoed by the equalizer write | 67–114       |
+| Case features                               | 132–135      |
+| Auto power off                              | 143–144      |
+| Spatial audio                               | 148–150      |
+| Sound leak compensation                     | 153          |
+| Case language                               | 157          |
 
 The transferred A3954 writes take their wire bodies from the legacy driver and
 its tests, and the session replays an independent reply for each operation:
 
-| Operation | Command | Wire body reference | Read-back |
-| --- | --- | --- | --- |
-| Equalizer | `03 87` | 114-byte body asserted by the legacy `set_eq_packet` test: preset `FE FE`, the requested curve on both channels, the state's hear-id block with hear id disabled, and the active curve interleaved with zeroes | Both measured channels at 44–65; a reply carrying only the first channel is not confirmed |
-| Case features | `07 87` | `00 00 00 01` from the legacy `case_spatial_audio_is_separate_from_the_earbuds_spatial_audio` test | Case features at 132–135 |
-| Spatial audio enable | `10 81` | `01 01 00` from the same legacy test | Spatial audio at 148–150 |
-| Spatial audio disable | `03 87` | The legacy `equalizer/state_modifier.rs::handle_spatial_audio` resends the current equalizer configuration instead of `10 81` with the enable flag unset. The resend keeps the state's preset and genre, both measured channel curves (an absent channel stays `FF`), and the hear-id block including its enable flag, and interleaves the curve the enabled hear id makes effective | Spatial audio disabled at 148; the hear-id flag at 67 and both curves at 44–65 stay unchanged |
-| Spatial audio disable with a mode change | `10 81`, then `03 87` | The same legacy handler first sends the enable command with the requested mode (`is_enabled` set, the current music mode kept) and then the equalizer resend above; the session applies both as confirmed writes | Spatial audio disabled in the requested mode at 148–150 |
-| Sound leak compensation | `10 9A` | `01` from the legacy `set_sound_leak_compensation` test | Flag at 153 |
-| Spatial audio tracking | `10 81` | The second byte of the measured controls above; the legacy `handle_spatial_audio` keeps the enable flag and playback mode when only the tracking byte changes | Tracking byte at 149 |
-| Spatial audio tracking while disabled | `10 81`, then `03 87` | The same legacy handler first enables spatial audio with the requested tracking and then disables it by resending the equalizer configuration (the disable frame carries no tracking byte) | Tracking byte at 149, spatial audio disabled at 148 |
-| Button action | `04 81` | `[side, button_id, action]` from the legacy `SetButtonConfiguration` builder. The action byte packs both TWS halves (`ActionStatus::byte`: `(disconnected << 4) | connected`); the write replaces the half the fresh TWS status selects and keeps the neighbouring half. Button ids are the A3954 registration order: single `02`, double `00`, triple `05`, long `01`, slide up `06`, slide down `07` | Button bytes at 116–123 and 161–164; a read-back compares the half the write changed. An action id outside the button's legacy table leaves only that button unavailable: its write is refused with `InvalidButtonWrite`, while the other buttons stay readable and writable |
-| Reset buttons | `04 82` | Empty body from the legacy `ResetButtonConfigurationsToDefault` builder. There is no readable post-reset value, so only the device acknowledgement confirms the action; the following state read refreshes the snapshot without confirming it | None; an acknowledgement or a typed `Unconfirmed` result |
-| Case language | `07 8A` | One language byte from the legacy outbound builder | Language at 157 |
-| Auto power off | `01 86` | Enable flag and duration index from the common outbound builder; the duration table is 10, 20, 30 and 60 minutes | Value at 143–144 |
-| Dual connections | `0B 84` | `[enabled]` from the legacy `set_dual_connections_enabled` builder | Flag at 142; a confirmed disable drops the published peer list and a confirmed enable re-reads it |
+| Operation                                | Command               | Wire body reference                                                                                                                                                                                                                                                                                                                                                                  | Read-back                                                                                                                                                                                                                            |
+| ---------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Equalizer                                | `03 87`               | 114-byte body asserted by the legacy `set_eq_packet` test: preset `FE FE`, the requested curve on both channels, the state's hear-id block with hear id disabled, and the active curve interleaved with zeroes                                                                                                                                                                       | Both measured channels at 44–65; a reply carrying only the first channel is not confirmed                                                                                                                                            |
+| Case features                            | `07 87`               | `00 00 00 01` from the legacy `case_spatial_audio_is_separate_from_the_earbuds_spatial_audio` test                                                                                                                                                                                                                                                                                   | Case features at 132–135                                                                                                                                                                                                             |
+| Spatial audio enable                     | `10 81`               | `01 01 00` from the same legacy test                                                                                                                                                                                                                                                                                                                                                 | Spatial audio at 148–150                                                                                                                                                                                                             |
+| Spatial audio disable                    | `03 87`               | The legacy `equalizer/state_modifier.rs::handle_spatial_audio` resends the current equalizer configuration instead of `10 81` with the enable flag unset. The resend keeps the state's preset and genre, both measured channel curves (an absent channel stays `FF`), and the hear-id block including its enable flag, and interleaves the curve the enabled hear id makes effective | Spatial audio disabled at 148; the hear-id flag at 67 and both curves at 44–65 stay unchanged                                                                                                                                        |
+| Spatial audio disable with a mode change | `10 81`, then `03 87` | The same legacy handler first sends the enable command with the requested mode (`is_enabled` set, the current music mode kept) and then the equalizer resend above; the session applies both as confirmed writes                                                                                                                                                                     | Spatial audio disabled in the requested mode at 148–150                                                                                                                                                                              |
+| Sound leak compensation                  | `10 9A`               | `01` from the legacy `set_sound_leak_compensation` test                                                                                                                                                                                                                                                                                                                              | Flag at 153                                                                                                                                                                                                                          |
+| Spatial audio tracking                   | `10 81`               | The second byte of the measured controls above; the legacy `handle_spatial_audio` keeps the enable flag and playback mode when only the tracking byte changes                                                                                                                                                                                                                        | Tracking byte at 149                                                                                                                                                                                                                 |
+| Spatial audio tracking while disabled    | `10 81`, then `03 87` | The same legacy handler first enables spatial audio with the requested tracking and then disables it by resending the equalizer configuration (the disable frame carries no tracking byte)                                                                                                                                                                                           | Tracking byte at 149, spatial audio disabled at 148                                                                                                                                                                                  |
+| Button action                            | `04 81`               | `[side, button_id, action]` from the legacy `SetButtonConfiguration` builder. The action byte packs both TWS halves (`ActionStatus::byte`: `(disconnected << 4)                                                                                                                                                                                                                      | connected`); the write replaces the half the fresh TWS status selects and keeps the neighbouring half. Button ids are the A3954 registration order: single `02`, double `00`, triple `05`, long `01`, slide up `06`, slide down `07` | Button bytes at 116–123 and 161–164; a read-back compares the half the write changed. An action id outside the button's legacy table leaves only that button unavailable: its write is refused with `InvalidButtonWrite`, while the other buttons stay readable and writable |
+| Reset buttons                            | `04 82`               | Empty body from the legacy `ResetButtonConfigurationsToDefault` builder. There is no readable post-reset value, so only the device acknowledgement confirms the action; the following state read refreshes the snapshot without confirming it                                                                                                                                        | None; an acknowledgement or a typed `Unconfirmed` result                                                                                                                                                                             |
+| Case language                            | `07 8A`               | One language byte from the legacy outbound builder                                                                                                                                                                                                                                                                                                                                   | Language at 157                                                                                                                                                                                                                      |
+| Auto power off                           | `01 86`               | Enable flag and duration index from the common outbound builder; the duration table is 10, 20, 30 and 60 minutes                                                                                                                                                                                                                                                                     | Value at 143–144                                                                                                                                                                                                                     |
+| Dual connections                         | `0B 84`               | `[enabled]` from the legacy `set_dual_connections_enabled` builder                                                                                                                                                                                                                                                                                                                   | Flag at 142; a confirmed disable drops the published peer list and a confirmed enable re-reads it                                                                                                                                    |
 
 The A3954 duration table has four entries, the same count as the A3028 family,
 so the shared auto power off command body is used unchanged. The legacy driver
@@ -170,10 +170,10 @@ no real peer identifier is published, and the frame checksums are computed over
 these exact bytes. The reference JSON records the hex, derivation and masking:
 [a3954-peers-reference.json](a3954-peers-reference.json).
 
-| Fixture                                                   | SHA-256                                                            |
-| --------------------------------------------------------- | ------------------------------------------------------------------ |
-| [a3954-peers-page-1.bin](a3954-peers-page-1.bin)          | `eefb0ccdcb8dd1b970a928d99bd3e0ba64f78f178162267f585378af4764e421` |
-| [a3954-peers-page-2.bin](a3954-peers-page-2.bin)          | `af9092408ce8104b4d60964829515d59ebad1815ba6dc45583fb0c9e6e8f5cee` |
+| Fixture                                                      | SHA-256                                                            |
+| ------------------------------------------------------------ | ------------------------------------------------------------------ |
+| [a3954-peers-page-1.bin](a3954-peers-page-1.bin)             | `eefb0ccdcb8dd1b970a928d99bd3e0ba64f78f178162267f585378af4764e421` |
+| [a3954-peers-page-2.bin](a3954-peers-page-2.bin)             | `af9092408ce8104b4d60964829515d59ebad1815ba6dc45583fb0c9e6e8f5cee` |
 | [a3954-peers-after-forget.bin](a3954-peers-after-forget.bin) | `55b770c839c66dcc999faa8fd5c04c94a30ad70620124714cd78794df853ca79` |
 
 The model parser publishes only each peer's connection flag; its position in the
@@ -417,12 +417,12 @@ synthetic model-specific value `3330TEST00000000`, `3388TEST00000000`,
 The bytes after the parsed layout are retained as captured. No parsed field of
 the layouts carries a Bluetooth address; the only identifier is the serial.
 
-| Fixture                                              | Body | Parsed prefix | Full frame | SHA-256                                                            |
-| ---------------------------------------------------- | ---- | ------------- | ---------- | ------------------------------------------------------------------ |
-| [a3330-paired-state.bin](a3330-paired-state.bin)     | 70   | 67            | 80         | `efa36692dcaeda006c2a08b27c6f2586face65f68b27d2efe5482b4c4bcf8134` |
-| [a3388-paired-state.bin](a3388-paired-state.bin)     | 66   | 62            | 76         | `3509cfd6717b96f0e40d209004d77db7bae59cd5e6d9114fc2411fc2e95df92a` |
-| [a3876-paired-state.bin](a3876-paired-state.bin)     | 94   | 82            | 104        | `f42ab56f2b44af3273743bcd1f515da852d65fd1e76cb522c20da5c598eaab0a` |
-| [d1101-paired-state.bin](d1101-paired-state.bin)     | 69   | 58            | 79         | `bfd402562130a1efa0bd7ea7b1694929d64b8a930fd510dd25393ee2d697b54a` |
+| Fixture                                          | Body | Parsed prefix | Full frame | SHA-256                                                            |
+| ------------------------------------------------ | ---- | ------------- | ---------- | ------------------------------------------------------------------ |
+| [a3330-paired-state.bin](a3330-paired-state.bin) | 70   | 67            | 80         | `efa36692dcaeda006c2a08b27c6f2586face65f68b27d2efe5482b4c4bcf8134` |
+| [a3388-paired-state.bin](a3388-paired-state.bin) | 66   | 62            | 76         | `3509cfd6717b96f0e40d209004d77db7bae59cd5e6d9114fc2411fc2e95df92a` |
+| [a3876-paired-state.bin](a3876-paired-state.bin) | 94   | 82            | 104        | `f42ab56f2b44af3273743bcd1f515da852d65fd1e76cb522c20da5c598eaab0a` |
+| [d1101-paired-state.bin](d1101-paired-state.bin) | 69   | 58            | 79         | `bfd402562130a1efa0bd7ea7b1694929d64b8a930fd510dd25393ee2d697b54a` |
 
 The body SHA-256 values, in the same order, are:
 [a3330-paired-state.bin](a3330-paired-state.bin) body SHA-256 `ca2c90b79aef84536e87e50c2f623391fb7e59380a27479f552006bcc30286f5`;
@@ -432,12 +432,12 @@ The body SHA-256 values, in the same order, are:
 The traced layout starts with the TWS status at 0–1, the left and right battery
 levels at 2 and 3, the two firmware strings at 4–13 and the serial at 14–29:
 
-| Model | Case battery | Buttons disabled | Equalizer                                    | Flags                                                                                               |
-| ----- | ------------ | ---------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| A3330 | 35 (scale 5) | 48               | preset 50–51, one channel 52–61              | touch 45, low battery 46, dual connections 47                                                       |
-| A3388 | 35 (scale 10) | 48              | preset 50–51, one curve 52–61                 | touch 45, low battery 46, dual connections 47                                                       |
-| A3876 | absent       | absent           | preset 36–37, channels 38–47 and 48–57       | lights 67–73, voice 75, auto power off 76–77, gaming 79, balance 80, dual connections 81            |
-| D1101 | absent       | 54               | preset 30–31, one curve 32–41                 | low battery 52, dual connections 53, auto power off 55–56, LDAC 57                                   |
+| Model | Case battery  | Buttons disabled | Equalizer                              | Flags                                                                                    |
+| ----- | ------------- | ---------------- | -------------------------------------- | ---------------------------------------------------------------------------------------- |
+| A3330 | 35 (scale 5)  | 48               | preset 50–51, one channel 52–61        | touch 45, low battery 46, dual connections 47                                            |
+| A3388 | 35 (scale 10) | 48               | preset 50–51, one curve 52–61          | touch 45, low battery 46, dual connections 47                                            |
+| A3876 | absent        | absent           | preset 36–37, channels 38–47 and 48–57 | lights 67–73, voice 75, auto power off 76–77, gaming 79, balance 80, dual connections 81 |
+| D1101 | absent        | 54               | preset 30–31, one curve 32–41          | low battery 52, dual connections 53, auto power off 55–56, LDAC 57                       |
 
 The A3388 and D1101 state parsers read one measured curve and repeat it for both
 equalizer channels, as their legacy state models do (`CommonEqualizerConfiguration`
@@ -877,6 +877,7 @@ field offsets.
 [a3035-a3040-peers-after-forget.bin](a3035-a3040-peers-after-forget.bin) are the
 fixed inbound `0B 01` pages that exercise the family's multipoint list. The
 format comes from the legacy driver, not from the code under test:
+
 - [request_dual_connections_devices](../../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
   sends `0B 01` with an empty body.
 - [take_dual_connection_devices](../../lib/src/devices/soundcore/common/modules/dual_connections.rs)
@@ -1090,6 +1091,7 @@ frame hook returns. The session tests
 `exports_the_a3005_forget_frame_with_a_masked_peer_address` cover the forget
 confirmation, the acknowledgement and re-read failure paths, the typed rejection
 of connect/disconnect and the diagnostic masking.
+
 ## A3944, A3945, A3948 and A3959 state reference
 
 [a3944-a3945-a3948-a3959-state-reference.json](a3944-a3945-a3948-a3959-state-reference.json)
@@ -1452,17 +1454,17 @@ below come from the legacy state parser and match the 88-byte P20i capture; the
 last 15 bytes of the capture are not described by that parser and stay
 unassigned.
 
-| Field                    | Body offsets | Description                                                          |
-| ------------------------ | ------------ | -------------------------------------------------------------------- |
-| TWS status               | 0–1          | Host device (`00` left, `01` right) and both-earbuds-connected flag. |
-| Batteries                | 2–5          | Left and right step, then left and right charging flags.             |
-| Firmware                 | 6–15         | Two five-byte version strings, left then right.                      |
-| Serial number            | 16–31        | Masked to the synthetic `3949TEST00000000` value.                    |
-| Equalizer preset         | 32–33        | Preset identifier, little-endian.                                    |
-| Equalizer bands          | 34–43        | Ten raw band values; a band value is the gain plus 120. A first byte of `FF` marks an absent block. |
-| Button entries           | 55–66        | Six pairs: enabled flag and action byte.                             |
-| Gaming mode              | 71           | `00` off, `01` on. The measured cycle is described above.            |
-| Touch tone               | 72           | `00` off, `01` on.                                                   |
+| Field            | Body offsets | Description                                                                                         |
+| ---------------- | ------------ | --------------------------------------------------------------------------------------------------- |
+| TWS status       | 0–1          | Host device (`00` left, `01` right) and both-earbuds-connected flag.                                |
+| Batteries        | 2–5          | Left and right step, then left and right charging flags.                                            |
+| Firmware         | 6–15         | Two five-byte version strings, left then right.                                                     |
+| Serial number    | 16–31        | Masked to the synthetic `3949TEST00000000` value.                                                   |
+| Equalizer preset | 32–33        | Preset identifier, little-endian.                                                                   |
+| Equalizer bands  | 34–43        | Ten raw band values; a band value is the gain plus 120. A first byte of `FF` marks an absent block. |
+| Button entries   | 55–66        | Six pairs: enabled flag and action byte.                                                            |
+| Gaming mode      | 71           | `00` off, `01` on. The measured cycle is described above.                                           |
+| Touch tone       | 72           | `00` off, `01` on.                                                                                  |
 
 The equalizer block is read by the legacy shared parser: a two-byte preset id
 followed by the ten band bytes, which go through
@@ -1491,13 +1493,13 @@ The write formats come from the legacy driver. The A3949 does not use the
 shared four-byte sound-mode command and does not support the set-all-buttons
 packet.
 
-| Operation       | Command | Body                                                                   |
-| --------------- | ------- | ---------------------------------------------------------------------- |
-| Equalizer (DRC) | `02 83` | Equalizer preset (two bytes), ten raw band bytes, ten DRC bytes.        |
-| Button action   | `04 81` | Side, button id, packed action byte (both TWS halves, see above).      |
-| Touch tone      | `01 83` | One enable byte.                                                       |
-| Reset buttons   | `04 82` | Empty.                                                                 |
-| Gaming mode     | `01 87` | One enable byte.                                                       |
+| Operation       | Command | Body                                                              |
+| --------------- | ------- | ----------------------------------------------------------------- |
+| Equalizer (DRC) | `02 83` | Equalizer preset (two bytes), ten raw band bytes, ten DRC bytes.  |
+| Button action   | `04 81` | Side, button id, packed action byte (both TWS halves, see above). |
+| Touch tone      | `01 83` | One enable byte.                                                  |
+| Reset buttons   | `04 82` | Empty.                                                            |
+| Gaming mode     | `01 87` | One enable byte.                                                  |
 
 The A3949 has no custom preset. Its legacy registration passes
 `custom_preset_id: None` to `equalizer_with_drc_tws` ("device doesn't support
@@ -1796,14 +1798,14 @@ planner step is one full seven-byte `06 81` body sent after the previous step's
 reply. From the measured state (noise canceling, manual mode, strength 5) the
 derived plans below would be (body bytes are offsets 119–125):
 
-| Sub-setting                | Required plan                                                                                                                                                                     |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Noise-canceling mode       | One step changing byte 3 while ambient is noise canceling; from transparency or normal, first switch ambient (byte 0), then the NC-mode byte.                                      |
-| Manual strength (1–5)      | One step changing byte 1's high nibble while ambient is noise canceling and the NC mode is manual (the measured state); two steps when the NC mode is adaptive or transportation; three from transparency or normal. |
-| Adaptive sensitivity       | Two steps from the measured state (byte 3 to adaptive, then byte 5); three from transparency or normal (byte 0, byte 3, byte 5).                                                  |
-| Transparency mode          | One step changing byte 2 while ambient is transparency; two steps from the measured state or from normal (ambient byte 0 first, then byte 2).                                     |
-| Transportation mode        | Two steps from the measured state (byte 3 to transportation, then byte 6); three from transparency or normal (byte 0, byte 3, byte 6).                                             |
-| Wind-noise suppression     | One step changing byte 4's low bit while ambient is noise canceling or transparency (the measured state); two steps from normal (ambient to noise canceling first).               |
+| Sub-setting            | Required plan                                                                                                                                                                                                        |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Noise-canceling mode   | One step changing byte 3 while ambient is noise canceling; from transparency or normal, first switch ambient (byte 0), then the NC-mode byte.                                                                        |
+| Manual strength (1–5)  | One step changing byte 1's high nibble while ambient is noise canceling and the NC mode is manual (the measured state); two steps when the NC mode is adaptive or transportation; three from transparency or normal. |
+| Adaptive sensitivity   | Two steps from the measured state (byte 3 to adaptive, then byte 5); three from transparency or normal (byte 0, byte 3, byte 5).                                                                                     |
+| Transparency mode      | One step changing byte 2 while ambient is transparency; two steps from the measured state or from normal (ambient byte 0 first, then byte 2).                                                                        |
+| Transportation mode    | Two steps from the measured state (byte 3 to transportation, then byte 6); three from transparency or normal (byte 0, byte 3, byte 6).                                                                               |
+| Wind-noise suppression | One step changing byte 4's low bit while ambient is noise canceling or transparency (the measured state); two steps from normal (ambient to noise canceling first).                                                  |
 
 The blocker: those plans are what the legacy planner would emit, not recorded
 frames. The legacy tests for this model cover only the state read and the
@@ -2022,14 +2024,14 @@ a changed list that applies the captured `14 81` update of slot 0 to the filled
 list; the changed list is derived, while both `14 81` record writes and the
 `14 82` delete are captured frames.
 
-| Fixture                                                 | Command    | SHA-256                                                            |
-| ------------------------------------------------------- | ---------- | ------------------------------------------------------------------ |
-| [d1301-auto-stop-timer.bin](d1301-auto-stop-timer.bin)  | `15 03`    | `514c602360d79debaac860ebb0705169af01a123a21610746f0be59d1f4c759c` |
-| [d1301-alarms-empty.bin](d1301-alarms-empty.bin)        | `14 01`    | `907e793686160bdc6b132905a88d8faf6c7575c62dd3b6a34cb7ba322f7014a7` |
-| [d1301-alarms-filled.bin](d1301-alarms-filled.bin)      | `14 01`    | `37b4ec25b5858658c7b507cb490be22d60c823d1077c1a273e8a331f5c751b79` |
-| [d1301-alarms-changed.bin](d1301-alarms-changed.bin)    | `14 01`    | `d23b25590742cac658b4417a5035dc6cb1bf031ae8f26520cb6b0436906a666e` |
+| Fixture                                                                | Command | SHA-256                                                            |
+| ---------------------------------------------------------------------- | ------- | ------------------------------------------------------------------ |
+| [d1301-auto-stop-timer.bin](d1301-auto-stop-timer.bin)                 | `15 03` | `514c602360d79debaac860ebb0705169af01a123a21610746f0be59d1f4c759c` |
+| [d1301-alarms-empty.bin](d1301-alarms-empty.bin)                       | `14 01` | `907e793686160bdc6b132905a88d8faf6c7575c62dd3b6a34cb7ba322f7014a7` |
+| [d1301-alarms-filled.bin](d1301-alarms-filled.bin)                     | `14 01` | `37b4ec25b5858658c7b507cb490be22d60c823d1077c1a273e8a331f5c751b79` |
+| [d1301-alarms-changed.bin](d1301-alarms-changed.bin)                   | `14 01` | `d23b25590742cac658b4417a5035dc6cb1bf031ae8f26520cb6b0436906a666e` |
 | [d1301-auto-stop-timer-enabled.bin](d1301-auto-stop-timer-enabled.bin) | `15 03` | `bf437d7cec80ce2416ac7dfa50b93b15179cf1a12364f0ce71a5769db8bd9317` |
-| [d1301-alarms-after-delete.bin](d1301-alarms-after-delete.bin) | `14 01` | `0b226732f22a439cb7adc8cdd9e226c1a2561613092e9f8bdbd3dcc85c9b318a` |
+| [d1301-alarms-after-delete.bin](d1301-alarms-after-delete.bin)         | `14 01` | `0b226732f22a439cb7adc8cdd9e226c1a2561613092e9f8bdbd3dcc85c9b318a` |
 
 The alarm writers are the request body builders documented in the legacy
 `packets/outbound.rs`. The auto-stop timer write repeats the enable flag, the
