@@ -3011,7 +3011,8 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_battery_family.rs::enables_a_disabled_button_with_two_confirmed_frames"
+                    "test": "core/crates/session/tests/dual_battery_family.rs::enables_a_disabled_button_with_two_confirmed_frames",
+                    "missing": "No `04 83` acknowledgement was captured for these models; the empty ACK form is borrowed from the measured A3062 `06 81` reply."
                 },
                 {
                     "operation": "writeEqualizer",
@@ -3019,7 +3020,36 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels"
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
+                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered."
+                },
+                {
+                    "operation": "ldac",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy LDAC read (`01 7F`) and write are not transferred to the new session."
+                },
+                {
+                    "operation": "touch_tone",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy touch tone flag read and write are not transferred to the new session."
+                },
+                {
+                    "operation": "reset_button_configuration",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy reset buttons action is not transferred to the new session."
+                },
+                {
+                    "operation": "dual_connections",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy dual connections read (`0B 01`) and write are not transferred to the new session."
                 }
             ]
         },
@@ -3599,7 +3629,8 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_battery_family.rs::enables_a_disabled_liberty_4_button_with_two_confirmed_frames"
+                    "test": "core/crates/session/tests/dual_battery_family.rs::enables_a_disabled_liberty_3_pro_button_with_two_confirmed_frames",
+                    "missing": "No `04 83` acknowledgement was captured for these models; the empty ACK form is borrowed from the measured A3062 `06 81` reply."
                 },
                 {
                     "operation": "writeEqualizer",
@@ -3607,7 +3638,36 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels"
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
+                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered."
+                },
+                {
+                    "operation": "ldac",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy LDAC read (`01 7F`) and write are not transferred to the new session."
+                },
+                {
+                    "operation": "touch_tone",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy touch tone flag read and write are not transferred to the new session."
+                },
+                {
+                    "operation": "wearing_detection",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy wearing detection flag read and write are not transferred to the new session."
+                },
+                {
+                    "operation": "reset_button_configuration",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy reset buttons action is not transferred to the new session."
                 }
             ]
         },
@@ -4206,7 +4266,22 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels"
+                    "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
+                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered."
+                },
+                {
+                    "operation": "touch_tone",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy touch tone flag read and write are not transferred to the new session."
+                },
+                {
+                    "operation": "dual_connections",
+                    "core": "legacy",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
+                    "result": "parityPending",
+                    "missing": "The legacy dual connections read (`0B 01`) and write are not transferred to the new session."
                 }
             ]
         },

@@ -216,7 +216,7 @@ impl TransportProvider for VirtualA3949 {
 /// A virtual Space A40 that answers state reads from its recorded layout.
 pub struct VirtualA3936;
 
-/// A virtual Liberty 4 that answers state reads from its recorded layout.
+/// A virtual Liberty 3 Pro that answers state reads from its recorded layout.
 pub struct VirtualA3952;
 
 /// A virtual Sport X20 that answers state reads from its recorded layout.

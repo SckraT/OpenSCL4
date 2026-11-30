@@ -79,7 +79,7 @@ pub enum ModelDriver {
     A3936,
     /// Soundcore P20i, P25i and R50i.
     A3949,
-    /// Soundcore Liberty 4.
+    /// Soundcore Liberty 3 Pro.
     A3952,
     /// Soundcore Liberty 4 Pro.
     A3954,

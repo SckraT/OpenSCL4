@@ -665,7 +665,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn enables_a_disabled_liberty_4_button_with_two_confirmed_frames() {
+    async fn enables_a_disabled_liberty_3_pro_button_with_two_confirmed_frames() {
         let model = MODELS[1];
         let initial_reply = inbound(body(model.frame));
         let changed_reply = inbound(&body_with_bytes(
@@ -1076,7 +1076,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_truncated_liberty_4_state_is_not_confirmed() {
+    async fn a_truncated_liberty_3_pro_state_is_not_confirmed() {
         let truncated = &body(A3952_FRAME)[..141];
         let replay = Replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), None),
@@ -1098,7 +1098,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn reads_the_short_liberty_4_layout_the_legacy_writer_produces() {
+    async fn reads_the_short_liberty_3_pro_layout_the_legacy_writer_produces() {
         let short = &body(A3952_FRAME)[..140];
         let state = ModelDriver::A3952
             .decode_confirmed_state(short)

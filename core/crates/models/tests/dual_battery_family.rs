@@ -106,7 +106,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_a3952_liberty_4_state() {
+    fn reads_the_a3952_liberty_3_pro_state() {
         let state = state(ModelDriver::A3952);
         assert_eq!(state.model, ModelDriver::A3952);
         assert_eq!(state.sound_mode, Some(SoundMode::Normal));
@@ -519,7 +519,7 @@ mod tests {
     }
 
     #[test]
-    fn writes_the_liberty_4_sound_mode_block() {
+    fn writes_the_liberty_3_pro_sound_mode_block() {
         let state = state(ModelDriver::A3952);
         assert_eq!(
             state.dual_sound_mode_write(SoundMode::NoiseCanceling),

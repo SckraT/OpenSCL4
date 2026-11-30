@@ -27,7 +27,7 @@ mod tests {
     }
 
     #[test]
-    fn pilot_reads_the_virtual_liberty_4_state() {
+    fn pilot_reads_the_virtual_liberty_3_pro_state() {
         assert_eq!(
             pilot("A3952", &[]),
             json!({
@@ -85,7 +85,7 @@ mod tests {
     }
 
     #[test]
-    fn pilot_cycles_the_virtual_liberty_4_sound_mode_and_restores_it() {
+    fn pilot_cycles_the_virtual_liberty_3_pro_sound_mode_and_restores_it() {
         let snapshot = pilot("A3952", &["--cycle-mode"]);
         assert_eq!(snapshot["soundMode"], "Normal");
         assert_eq!(

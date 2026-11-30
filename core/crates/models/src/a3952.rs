@@ -1,4 +1,4 @@
-//! State layout of the Soundcore Liberty 4 (A3952).
+//! State layout of the Soundcore Liberty 3 Pro (A3952).
 
 use std::ops::Range;
 
