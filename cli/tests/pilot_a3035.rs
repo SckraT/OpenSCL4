@@ -28,6 +28,9 @@ mod tests {
                 "firmware": {"device": "02.34"},
                 "battery": {"devicePercent": 60},
                 "soundMode": "NoiseCanceling",
+                // The reference state enables multipoint, so the session reads
+                // the fixed peer pages and publishes only their connection flags.
+                "dualConnectionsPeers": [true, true],
             })
         );
     }

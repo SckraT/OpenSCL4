@@ -1719,7 +1719,7 @@
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3035_a3040.rs",
-            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The state flag is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. The 0B 01 connection list and the connect/forget commands stay untransferred: no captured page reply and no sanitized peer-identifier fixture exist for this family, so the page sequence and masking are unverified."
+            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The state flag is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. The conditional 0B 01 peer read is ported: pages are collected at their reported positions in any order under one deadline and published without addresses or names, and a confirmed toggle drops or refreshes the list. The 0B 83 forget action is confirmed from a fresh list read rather than from its acknowledgement. The 0B 81/0B 82 connect and disconnect actions stay pending: the legacy driver sends them without a response and no measured acknowledgement contract exists, so the session rejects them."
         },
         {
             "models": [
@@ -1854,7 +1854,7 @@
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3035_a3040.rs",
-            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The state flag is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. The 0B 01 connection list and the connect/forget commands stay untransferred: no captured page reply and no sanitized peer-identifier fixture exist for this family, so the page sequence and masking are unverified."
+            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The state flag is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. The conditional 0B 01 peer read is ported: pages are collected at their reported positions in any order under one deadline and published without addresses or names, and a confirmed toggle drops or refreshes the list. The 0B 83 forget action is confirmed from a fresh list read rather than from its acknowledgement. The 0B 81/0B 82 connect and disconnect actions stay pending: the legacy driver sends them without a response and no measured acknowledgement contract exists, so the session rejects them."
         },
         {
             "models": [
@@ -2449,6 +2449,26 @@
                     "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings_from_fixed_states"
                 },
                 {
+                    "operation": "readDualConnectionsPeers",
+                    "core": "protocolFixture",
+                    "firmware": "06.87",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+                    "inbound": "core/data/a3035-a3040-peers-reference.json",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3035_a3040.rs::reads_the_a3040_peer_list_and_publishes_only_connection_flags",
+                    "missing": "No A3035 peer-list capture exists. The two pages are built from the A3035 legacy two-peer list and the measured a3953 page container with synthetic identifiers, so they confirm the conditional read, page reassembly and masking, not a physical Space One response."
+                },
+                {
+                    "operation": "forgetDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "06.87",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "inbound": "core/data/a3035-a3040-peers-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3035_a3040.rs::forgets_a_peer_and_confirms_it_from_a_fresh_list",
+                    "missing": "The legacy driver waits for a 0B 83 response, but no captured response body exists. The fixture reply is an empty-body acknowledgement; it is not treated as confirmation. The session re-reads 0B 01 and confirms the expected removal from the fixed after-forget page. Connect and disconnect stay rejected because the legacy driver sends them without a response and no acknowledgement contract exists."
+                },
+                {
                     "operation": "writeLdac",
                     "core": "protocolFixture",
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
@@ -2599,6 +2619,26 @@
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_button_and_ldac_from_fixed_states"
+                },
+                {
+                    "operation": "readDualConnectionsPeers",
+                    "core": "protocolFixture",
+                    "firmware": "02.34",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+                    "inbound": "core/data/a3035-a3040-peers-reference.json",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3035_a3040.rs::reads_the_a3040_peer_list_and_publishes_only_connection_flags",
+                    "missing": "No A3040 peer-list capture exists. The two pages are built from the A3035 legacy two-peer list and the measured a3953 page container with synthetic identifiers, so they confirm the conditional read, page reassembly and masking, not a physical Space Q45 response."
+                },
+                {
+                    "operation": "forgetDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "02.34",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "inbound": "core/data/a3035-a3040-peers-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3035_a3040.rs::forgets_a_peer_and_confirms_it_from_a_fresh_list",
+                    "missing": "The legacy driver waits for a 0B 83 response, but no captured response body exists. The fixture reply is an empty-body acknowledgement; it is not treated as confirmation. The session re-reads 0B 01 and confirms the expected removal from the fixed after-forget page. Connect and disconnect stay rejected because the legacy driver sends them without a response and no acknowledgement contract exists."
                 },
                 {
                     "operation": "writeLdac",

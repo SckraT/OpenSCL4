@@ -8,12 +8,23 @@ mod tests {
         A3035_VOICE_PROMPT, A3040_AUTO_POWER_OFF, A3040_BUTTON_CONFIGURATION,
         A3040_DUAL_CONNECTIONS, A3040_LDAC, A3040_LIMIT_HIGH_VOLUME, A3040_LOW_BATTERY_PROMPT,
         A3040_VOICE_PROMPT, AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, ButtonAction,
-        ButtonConfiguration, EqualizerSetting, LimitHighVolume, ModelDriver, ModelError,
-        SettingsSnapshot, SoundMode, VolumeLimitRefreshRate, registry,
+        ButtonConfiguration, DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting,
+        LimitHighVolume, ModelDriver, ModelError, SettingsSnapshot, SoundMode,
+        VolumeLimitRefreshRate, decode_dual_connections_page, registry,
     };
 
     const A3035_STATE: &[u8] = include_bytes!("../../../data/a3035-state-reference.bin");
     const A3040_STATE: &[u8] = include_bytes!("../../../data/a3040-state-reference.bin");
+    /// The A3035 legacy driver's two-peer list, split into pages for the shared
+    /// container. Peer identifiers are synthetic; see `core/data/README.md`.
+    const PEERS_PAGE_1: &[u8] = include_bytes!("../../../data/a3035-a3040-peers-page-1.bin");
+    const PEERS_PAGE_2: &[u8] = include_bytes!("../../../data/a3035-a3040-peers-page-2.bin");
+    const PEERS_AFTER_FORGET: &[u8] =
+        include_bytes!("../../../data/a3035-a3040-peers-after-forget.bin");
+    const PEER_ADDRESSES: [[u8; 6]; 2] = [
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
+    ];
 
     /// The measured curve in the A3035 reference: SoundcoreSignature preset 0.
     const A3035_REFERENCE_CURVE: EqualizerSetting = EqualizerSetting {
@@ -569,6 +580,8 @@ mod tests {
         assert!(a3035.ambient_sound_mode_cycle_write);
         assert!(a3035.limit_high_volume_write);
         assert!(a3035.dual_connections_write);
+        assert!(a3035.dual_connections_peer_read);
+        assert!(a3035.dual_connections_peer_forget);
         assert!(a3035.ldac_write);
         assert!(a3035.auto_play_pause_write);
         assert!(a3035.battery_alert_write);
@@ -592,6 +605,154 @@ mod tests {
             Some("A3040")
         );
         assert_eq!(registry::DRIVERS.len(), 7);
+    }
+
+    #[test]
+    fn reads_the_dual_connections_peer_pages_without_publishing_identifiers() {
+        for model in [ModelDriver::A3035, ModelDriver::A3040] {
+            let page_1 = model
+                .decode_dual_connections_page(frame_body(PEERS_PAGE_1))
+                .expect("first reference peer page");
+            let page_2 = model
+                .decode_dual_connections_page(frame_body(PEERS_PAGE_2))
+                .expect("second reference peer page");
+            assert_eq!((page_1.total(), page_1.index()), (2, 1));
+            assert_eq!((page_2.total(), page_2.index()), (2, 2));
+            assert_eq!(
+                page_1.peers(),
+                vec![DualConnectionsPeer { connected: true }]
+            );
+            assert_eq!(
+                page_2.peers(),
+                vec![DualConnectionsPeer { connected: true }]
+            );
+
+            let list = DualConnectionsPeers::from_pages(vec![page_1.clone(), page_2.clone()]);
+            assert_eq!(list.len(), 2);
+            assert_eq!(
+                list.peers(),
+                vec![
+                    DualConnectionsPeer { connected: true },
+                    DualConnectionsPeer { connected: true }
+                ]
+            );
+            assert_eq!(list.peer_command_body(0), Ok(PEER_ADDRESSES[0]));
+            assert_eq!(list.peer_command_body(1), Ok(PEER_ADDRESSES[1]));
+            assert_eq!(
+                list.peer_command_body(2),
+                Err(ModelError::InvalidDualConnectionsPeer)
+            );
+            let without = list.without(1).expect("a supported removal");
+            assert_eq!(without.len(), 1);
+            assert_eq!(
+                without.peers(),
+                vec![DualConnectionsPeer { connected: true }]
+            );
+            assert_eq!(list.without(2), None);
+            // Both peers report the same connection flag, so only the retained
+            // identifiers distinguish the lists: removing peer two leaves a
+            // value unequal to the list holding peer one.
+            assert_ne!(without, list.without(0).expect("the other removal"));
+
+            // The parser keeps addresses only inside the opaque values: neither
+            // the published peers nor any Debug form carries an identifier.
+            for rendered in [
+                format!("{page_1:?}"),
+                format!("{page_2:?}"),
+                format!("{list:?}"),
+                format!("{:?}", list.peers()),
+            ] {
+                let lower = rendered.to_ascii_lowercase();
+                assert!(!lower.contains("021122334455"), "{rendered}");
+                assert!(!lower.contains("021122334466"), "{rendered}");
+                assert!(!rendered.contains("Synthetic"), "{rendered}");
+            }
+        }
+
+        let after_forget = decode_dual_connections_page(frame_body(PEERS_AFTER_FORGET))
+            .expect("reference page after the forgotten peer");
+        assert_eq!((after_forget.total(), after_forget.index()), (1, 1));
+        assert_eq!(
+            after_forget.peers(),
+            vec![DualConnectionsPeer { connected: true }]
+        );
+
+        assert_eq!(
+            ModelDriver::A3949.decode_dual_connections_page(frame_body(PEERS_PAGE_1)),
+            Err(ModelError::InvalidDualConnectionsPage),
+            "a model without the legacy dual-connections module reads no peer list"
+        );
+    }
+
+    #[test]
+    fn decodes_a_disconnected_peer_and_an_empty_page() {
+        let mut page = vec![1, 1, 0x28, 0x00, 0x02, 0x11, 0x22, 0x33, 0x44, 0x55];
+        page.extend_from_slice(b"Disconnected");
+        let decoded = decode_dual_connections_page(&page).expect("disconnected peer page");
+        assert_eq!(
+            decoded.peers(),
+            vec![DualConnectionsPeer { connected: false }]
+        );
+        let empty = decode_dual_connections_page(&[1, 1]).expect("empty peer list page");
+        assert!(empty.is_empty());
+        assert!(empty.peers().is_empty());
+    }
+
+    #[test]
+    fn rejects_pages_that_do_not_follow_the_container_layout() {
+        let valid_record = [
+            0x28, 0x01, 0x02, 0x11, 0x22, 0x33, 0x44, 0x55, b'N', b'a', b'm', b'e', 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        assert_eq!(valid_record.len(), 40);
+        for body in [
+            vec![],
+            vec![1],
+            vec![0, 1],
+            vec![1, 0],
+            vec![1, 2],
+            // A record length that cannot cover the header.
+            vec![1, 1, 0x07, 0x01, 0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
+            // A truncated record header.
+            vec![1, 1, 0x28, 0x01, 0x02, 0x11],
+            // An unknown connection flag.
+            vec![1, 1, 0x28, 0x02, 0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
+        ] {
+            assert_eq!(
+                decode_dual_connections_page(&body),
+                Err(ModelError::InvalidDualConnectionsPage),
+                "{body:?}"
+            );
+        }
+
+        // A trailing record whose own length byte is honest decodes; a second
+        // record after it that starts inside an unknown layout is rejected.
+        let mut body = vec![1, 1];
+        body.extend_from_slice(&valid_record);
+        assert_eq!(
+            decode_dual_connections_page(&body).map(|page| page.len()),
+            Ok(1)
+        );
+        body.extend_from_slice(&[0x28, 0x01]);
+        assert_eq!(
+            decode_dual_connections_page(&body),
+            Err(ModelError::InvalidDualConnectionsPage)
+        );
+    }
+
+    #[test]
+    fn clamps_a_final_record_whose_padding_is_shorter_than_its_length_byte() {
+        // Real devices send a final record padded short of the 32-byte name
+        // field; the legacy parser clamps it instead of losing the whole page.
+        let mut body = vec![1, 1, 0x28, 0x01, 0x02, 0x11, 0x22, 0x33, 0x44, 0x55];
+        body.extend_from_slice(b"Short");
+        let page = decode_dual_connections_page(&body).expect("clamped final record");
+        assert_eq!(page.peers(), vec![DualConnectionsPeer { connected: true }]);
+    }
+
+    fn frame_body(fixture: &[u8]) -> &[u8] {
+        assert_eq!(fixture[5..7], [0x0b, 0x01]);
+        &fixture[9..fixture.len() - 1]
     }
 
     fn confirmed(model: ModelDriver, fixture: &[u8]) -> openscl4_models::DeviceState {

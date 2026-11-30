@@ -9,6 +9,7 @@ mod a3035;
 mod a3040;
 mod a3062;
 mod a3949;
+mod dual_connections;
 pub mod registry;
 
 pub use a3028::{
@@ -27,6 +28,9 @@ pub use a3040::{
 };
 pub use a3062::{A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS};
 pub use a3949::A3949_GAMING_MODE;
+pub use dual_connections::{
+    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, decode_dual_connections_page,
+};
 
 /// Probe for the firmware versions and the device identifier.
 pub const IDENTITY_COMMAND: [u8; 2] = [0x01, 0x05];
@@ -60,6 +64,18 @@ pub const LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND: [u8; 2] = [0x20, 0x81];
 
 /// Write the dual-connections enabled flag.
 pub const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0b, 0x84];
+
+/// Read the remembered dual-connections peers, one page per response.
+pub const DUAL_CONNECTIONS_PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
+
+/// Disconnect the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_DISCONNECT_COMMAND: [u8; 2] = [0x0b, 0x81];
+
+/// Connect the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_CONNECT_COMMAND: [u8; 2] = [0x0b, 0x82];
+
+/// Forget the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_FORGET_COMMAND: [u8; 2] = [0x0b, 0x83];
 
 /// Write the LDAC flag.
 pub const LDAC_COMMAND: [u8; 2] = [0x01, 0xff];
@@ -129,6 +145,8 @@ impl ModelDriver {
             ambient_sound_mode_cycle_write: matches!(self, Self::A3035 | Self::A3040),
             limit_high_volume_write: matches!(self, Self::A3035 | Self::A3040),
             dual_connections_write: matches!(self, Self::A3035 | Self::A3040),
+            dual_connections_peer_read: matches!(self, Self::A3035 | Self::A3040),
+            dual_connections_peer_forget: matches!(self, Self::A3035 | Self::A3040),
             ldac_write: matches!(self, Self::A3035 | Self::A3040),
             auto_play_pause_write: matches!(self, Self::A3035),
             battery_alert_write: matches!(self, Self::A3035),
@@ -193,6 +211,21 @@ impl ModelDriver {
             Self::A3062 => a3062::decode_state(body),
             Self::A3949 => a3949::decode_state(body),
             Self::A3954 => self.decode_a3954_state(body),
+        }
+    }
+
+    /// Decodes one `0B 01` peer-list page for a model that reports the list.
+    ///
+    /// The page container is shared by the models that register the legacy
+    /// dual-connections module; a model without that module rejects the body.
+    pub fn decode_dual_connections_page(
+        self,
+        body: &[u8],
+    ) -> Result<DualConnectionsPage, ModelError> {
+        if self.capabilities().dual_connections_peer_read {
+            decode_dual_connections_page(body)
+        } else {
+            Err(ModelError::InvalidDualConnectionsPage)
         }
     }
 
@@ -297,6 +330,10 @@ pub struct Capabilities {
     pub limit_high_volume_write: bool,
     /// The session can confirm writes of the dual-connections flag.
     pub dual_connections_write: bool,
+    /// The session can read the masked dual-connections peer list.
+    pub dual_connections_peer_read: bool,
+    /// The session can forget a peer and confirm it from a fresh list read.
+    pub dual_connections_peer_forget: bool,
     /// The session can confirm writes of the LDAC flag.
     pub ldac_write: bool,
     /// The session can confirm writes of the auto play/pause flag.
@@ -1054,6 +1091,15 @@ pub enum ModelError {
     /// The device does not report a writable dual-connections flag.
     #[error("unsupported device dual connections write")]
     InvalidDualConnectionsWrite,
+    /// A peer-list page does not follow the measured container layout.
+    #[error("invalid device dual connections peer page")]
+    InvalidDualConnectionsPage,
+    /// The device cannot address the requested peer position.
+    #[error("invalid device dual connections peer")]
+    InvalidDualConnectionsPeer,
+    /// The operation has no measured acknowledgement or list read-back.
+    #[error("unconfirmed device dual connections peer action")]
+    UnconfirmedDualConnectionsPeer,
     /// The device does not report a writable LDAC flag.
     #[error("unsupported device LDAC write")]
     InvalidLdacWrite,

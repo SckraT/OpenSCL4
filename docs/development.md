@@ -63,8 +63,11 @@ response because no identity response is recorded for the single-peer family.
 The A3035 reports firmware 06.87 and one 100% device battery, the A3040 reports
 firmware 02.34 and one 60% device battery, both from the reference state in
 [`core/data`](../core/data/README.md#a3035-and-a3040-state-reference). Both
-report noise canceling as the current mode. Add `--cycle-mode` to write Normal
-and restore NoiseCanceling, each confirmed by a fresh state response.
+report noise canceling as the current mode. The A3040 reference enables
+multipoint, so its pilot also reads the fixed `0B 01` pages and reports the
+published connection flags as `dualConnectionsPeers`. Add `--cycle-mode` to
+write Normal and restore NoiseCanceling, each confirmed by a fresh state
+response.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3035

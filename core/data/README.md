@@ -235,14 +235,81 @@ play/pause, the battery and low battery prompts, the voice prompt and the
 high-volume limiter enable byte) are decoded the same way: only `0` and `1` are
 known values, and any other byte makes the setting unavailable, so it can
 neither confirm an enable nor a disable. The `0b 84` enable
-switch is confirmed by the state flag alone; the `0b 01` connection list stays
-untransferred because no page reply or sanitized peer identifiers were captured
-for this family, so the page sequence and masking remain unverified.
+switch is confirmed by the state flag alone. The conditional `0b 01` connection
+list, the forget action and its masked fixture are covered in
+[A3035 and A3040 dual-connections peer list](#a3035-and-a3040-dual-connections-peer-list).
 
 No identity response is recorded for either model, so the pilots discover them
 from the state serial, as the A3028 family does. No physical A3035 or A3040
 capture exists for these sessions: the virtual transport replays the reference
 state with its checksums recomputed and applies the documented write effects.
+
+## A3035 and A3040 dual-connections peer list
+
+[a3035-a3040-peers-page-1.bin](a3035-a3040-peers-page-1.bin),
+[a3035-a3040-peers-page-2.bin](a3035-a3040-peers-page-2.bin) and
+[a3035-a3040-peers-after-forget.bin](a3035-a3040-peers-after-forget.bin) are the
+fixed inbound `0B 01` pages that exercise the family's multipoint list. The
+format comes from the legacy driver, not from the code under test:
+
+- [request_dual_connections_devices](../../lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs)
+  sends `0B 01` with an empty body.
+- [take_dual_connection_devices](../../lib/src/devices/soundcore/common/modules/dual_connections.rs)
+  reads the pages right after a state whose dual-connections flag is enabled and
+  stops at the page numbered by the total.
+- [A3035 driver](../../lib/src/devices/soundcore/a3035.rs) and
+  [A3040 driver](../../lib/src/devices/soundcore/a3040.rs) gate the read on the
+  state's dual-connections flag.
+- [DualConnectionsDevicePacket](../../lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs)
+  defines the page container: the total page count, the one-based page index and
+  then the device records.
+- [DualConnectionsDevice](../../lib/src/devices/soundcore/common/structures/dual_connections.rs)
+  defines a 40-byte record: a one-byte length (`0x28`), the connection flag, a
+  six-byte Bluetooth address and a zero-padded 32-byte name.
+
+The two peers and both connection flags are the ones in the A3035 legacy driver
+test `realistic_dual_connections_devices`. The measured two-page container is
+the one in
+[a3953.rs::parses_real_dual_connections_device_list_capture](../../lib/src/devices/soundcore/a3953.rs).
+**No A3035 or A3040 peer-list capture exists**, so the published pages are a
+`protocolFixture`: the same two records are repartitioned into one record per
+page to exercise page collection, and the after-forget page is the remaining
+first record with a total page count of one. The peer addresses
+(`02 11 22 33 44 55`, `02 11 22 33 44 66`) and names (`Synthetic Peer One`,
+`Synthetic Peer Two`) are synthetic placeholders; no real peer identifier is
+published, and the frame checksums are computed over these exact bytes. The
+reference JSON records the hex, derivation and masking:
+[a3035-a3040-peers-reference.json](a3035-a3040-peers-reference.json).
+
+| Fixture                                                          | SHA-256                                                            |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------ |
+| [a3035-a3040-peers-page-1.bin](a3035-a3040-peers-page-1.bin)     | `cf6d6453bf41afa28a1795c501571f9ee8dcbafb75e2f66e131554cf8b9c22e7` |
+| [a3035-a3040-peers-page-2.bin](a3035-a3040-peers-page-2.bin)     | `5caffab0c47d68fa527e4818a8a27a1576e01be0deb8e733e4d63426abf61b33` |
+| [a3035-a3040-peers-after-forget.bin](a3035-a3040-peers-after-forget.bin) | `cf8fdff699e4c6c0ee8747f072cc85a658a5b2f8f311390bacb80bea20d684aa` |
+
+The model parser publishes only each peer's connection flag; its position in the
+list is the opaque identifier used by a peer command. Names are dropped while
+parsing. The six address bytes stay inside the opaque page value because the
+`0B 83` forget command needs them; no accessor or `Debug` form returns them, and
+the diagnostic export keeps inbound pages as metadata only and masks the address
+of an outbound `0B 81`/`0B 82`/`0B 83` body. The outbound forget frame for the
+second position is the fixed `08 ee 00 00 00 0b 83 10 00 02 11 22 33 44 66 a6`
+from `dual_connections_forget`. No captured `0B 83` response body exists; the
+fixture reply is the same command with an empty body, and the session does not
+treat it as confirmation. It re-reads `0B 01` and confirms the expected removal
+from the after-forget page. The legacy driver sends `0B 81` and `0B 82` without
+a response and no measured acknowledgement contract exists for this family, so
+the session rejects those two actions instead of reporting an unconfirmed
+result.
+
+The models test
+`core/crates/models/tests/a3035_a3040.rs::reads_the_dual_connections_peer_pages_without_publishing_identifiers`
+parses both pages and checks that no address or name survives the published
+peers. The session tests
+`core/crates/session/tests/a3035_a3040.rs::reads_the_a3040_peer_list_and_publishes_only_connection_flags`,
+`forgets_a_peer_and_confirms_it_from_a_fresh_list` and
+`exports_peer_pages_as_metadata_and_masks_the_peer_address` cover the conditional
+read, page reassembly, the forget confirmation and the diagnostic masking.
 
 ## A3949 pilot state
 

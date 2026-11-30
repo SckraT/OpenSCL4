@@ -13,10 +13,10 @@ use openscl4_models::{
     A3040_SOUND_MODE_FIELDS, A3040_VOICE_PROMPT, A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET,
     A3062_SOUND_MODE_FIELDS, A3949_GAMING_MODE, AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_COMMAND,
     BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND, DUAL_CONNECTIONS_COMMAND,
-    EQUALIZER_COMMAND, GAMING_MODE_COMMAND, IDENTITY_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND,
-    LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, ModelDriver,
-    SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, STATE_COMMAND, SoundModeWrite,
-    VOICE_PROMPT_COMMAND,
+    DUAL_CONNECTIONS_FORGET_COMMAND, EQUALIZER_COMMAND, GAMING_MODE_COMMAND, IDENTITY_COMMAND,
+    LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
+    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, ModelDriver, SOUND_MODE_COMMAND,
+    SOUND_MODE_CYCLE_COMMAND, STATE_COMMAND, SoundModeWrite, VOICE_PROMPT_COMMAND,
 };
 use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
 use openscl4_transport::{ConnectTarget, TransportError, TransportLink, TransportProvider};
@@ -60,6 +60,18 @@ const A3029_STATE_BODY: &[u8] = &[
 /// derived from the known layout, not a separate capture.
 const AUTO_POWER_OFF_EXTRA_FIELDS: [u8; 7] = [0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x01];
 const DUAL_CONNECTIONS_READ_COMMAND: [u8; 2] = [0x0b, 0x01];
+/// Fixed inbound `0B 01` pages replayed for the A3035/A3040 multipoint list.
+/// The records and flags come from the A3035 legacy two-peer list; identifiers
+/// are synthetic. See `core/data/README.md`.
+const A3035_A3040_PEERS_PAGE_1: &[u8] =
+    include_bytes!("../../../core/data/a3035-a3040-peers-page-1.bin");
+const A3035_A3040_PEERS_PAGE_2: &[u8] =
+    include_bytes!("../../../core/data/a3035-a3040-peers-page-2.bin");
+const A3035_A3040_PEERS_AFTER_FORGET: &[u8] =
+    include_bytes!("../../../core/data/a3035-a3040-peers-after-forget.bin");
+/// The synthetic peer address the virtual forget command removes: peer two of
+/// the fixed list.
+const A3035_A3040_FORGOTTEN_PEER: [u8; 6] = [0x02, 0x11, 0x22, 0x33, 0x44, 0x66];
 const SOUND_MODE_ACK: &[u8] = b"\x09\xff\0\0\x01\x06\x81\x0a\0\x9a";
 
 /// A virtual Soundcore Liberty 4 Pro with per-connection sound-mode state.
@@ -331,6 +343,8 @@ struct DeviceResponder {
     decoder: FrameDecoder,
     state: Arc<Mutex<Vec<u8>>>,
     options: ResponderOptions,
+    /// Whether the fixed multipoint list already lost its second peer.
+    peers_forgotten: bool,
 }
 
 impl DeviceResponder {
@@ -356,6 +370,7 @@ impl DeviceResponder {
             decoder: FrameDecoder::default(),
             state,
             options,
+            peers_forgotten: false,
         }
     }
 
@@ -389,13 +404,34 @@ impl DeviceResponder {
                 if let Ok(reply) = encode_frame(Direction::Inbound, frame.command, &[body]) {
                     replies.extend_from_slice(&reply);
                 }
-            } else if self.model == ModelDriver::A3954
-                && frame.command == DUAL_CONNECTIONS_READ_COMMAND
-                && frame.body.is_empty()
+            } else if frame.command == DUAL_CONNECTIONS_READ_COMMAND && frame.body.is_empty() {
+                if self.model == ModelDriver::A3954 {
+                    // The fixture has no stored peers. Reply with one empty list
+                    // segment.
+                    if let Ok(peers) = encode_frame(Direction::Inbound, frame.command, &[1, 1]) {
+                        replies.extend_from_slice(&peers);
+                    }
+                } else if matches!(self.model, ModelDriver::A3035 | ModelDriver::A3040) {
+                    if self.peers_forgotten {
+                        replies.extend_from_slice(A3035_A3040_PEERS_AFTER_FORGET);
+                    } else {
+                        replies.extend_from_slice(A3035_A3040_PEERS_PAGE_1);
+                        replies.extend_from_slice(A3035_A3040_PEERS_PAGE_2);
+                    }
+                }
+            } else if matches!(self.model, ModelDriver::A3035 | ModelDriver::A3040)
+                && frame.command == DUAL_CONNECTIONS_FORGET_COMMAND
+                && frame.body.as_ref() == A3035_A3040_FORGOTTEN_PEER
+                && !self.peers_forgotten
             {
-                // The fixture has no stored peers. Reply with one empty list segment.
-                if let Ok(peers) = encode_frame(Direction::Inbound, frame.command, &[1, 1]) {
-                    replies.extend_from_slice(&peers);
+                // The fixed list shrinks to its remaining peer. The command's
+                // own response is only an acknowledgement; the next list read
+                // is the independent confirmation.
+                self.peers_forgotten = true;
+                if let Ok(ack) =
+                    encode_frame(Direction::Inbound, DUAL_CONNECTIONS_FORGET_COMMAND, &[])
+                {
+                    replies.extend_from_slice(&ack);
                 }
             } else if frame.command == SOUND_MODE_COMMAND
                 && self.apply_sound_mode(&frame.body)

@@ -1,8 +1,14 @@
 #![forbid(unsafe_code)]
 
 #[cfg(test)]
+#[path = "support/capture_replay.rs"]
+mod capture_replay;
+
+#[cfg(test)]
 mod tests {
     use std::{
+        collections::VecDeque,
+        fs,
         sync::{Arc, Mutex},
         time::Duration,
     };
@@ -20,8 +26,9 @@ mod tests {
     };
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
-        CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, ModelDriver,
-        PendingCommand, SessionCommand, SessionHandle, SessionRunner, SoundMode,
+        CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, DispatchError,
+        DualConnectionsPeer, ModelDriver, PendingCommand, SessionCommand, SessionHandle,
+        SessionRunner, SoundMode,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -29,7 +36,10 @@ mod tests {
     };
     use openscl4_transport_mock::{VirtualA3035, VirtualA3040};
 
+    use super::capture_replay::Replay;
+
     /// Reference wire opcodes from the legacy fixtures and packet builders.
+    const IDENTITY: [u8; 2] = [0x01, 0x05];
     const STATE_COMMAND: [u8; 2] = [0x01, 0x01];
     const SOUND_MODE_COMMAND: [u8; 2] = [0x06, 0x81];
     const EQUALIZER_COMMAND: [u8; 2] = [0x03, 0x87];
@@ -44,9 +54,29 @@ mod tests {
     const AUTO_PLAY_PAUSE_COMMAND: [u8; 2] = [0x01, 0x81];
     const VOICE_PROMPT_COMMAND: [u8; 2] = [0x01, 0xae];
     const PROMPT_COMMAND: [u8; 2] = [0x01, 0xaf];
+    const PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
+    const FORGET_COMMAND: [u8; 2] = [0x0b, 0x83];
 
     const A3035_STATE: &[u8] = include_bytes!("../../../data/a3035-state-reference.bin");
     const A3040_STATE: &[u8] = include_bytes!("../../../data/a3040-state-reference.bin");
+    /// Fixed peer-list pages derived from the A3035 legacy two-peer list. The
+    /// record layout and both connection flags come from that legacy test; the
+    /// identifiers are synthetic and the page split exercises page reassembly.
+    /// See `core/data/README.md`.
+    const PEERS_PAGE_1: &[u8] = include_bytes!("../../../data/a3035-a3040-peers-page-1.bin");
+    const PEERS_PAGE_2: &[u8] = include_bytes!("../../../data/a3035-a3040-peers-page-2.bin");
+    const PEERS_AFTER_FORGET: &[u8] =
+        include_bytes!("../../../data/a3035-a3040-peers-after-forget.bin");
+    /// Synthetic addresses carried by the fixed pages; neither is published.
+    const PEER_ADDRESSES: [[u8; 6]; 2] = [
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
+    ];
+    const PEER_NAMES: [&str; 2] = ["Synthetic Peer One", "Synthetic Peer Two"];
+    const PEER_LIST: [DualConnectionsPeer; 2] = [
+        DualConnectionsPeer { connected: true },
+        DualConnectionsPeer { connected: true },
+    ];
 
     #[tokio::test(start_paused = true)]
     async fn reads_the_reference_states() {
@@ -887,8 +917,10 @@ mod tests {
         let applied = dispatch(&handle, SessionCommand::SetDualConnections(true)).await;
         assert_eq!(applied.settings.dual_connections, Some(true));
         assert_sent(&frames, DUAL_CONNECTIONS_COMMAND, &[1]);
-        // The enable switch is confirmed separately from the 0B 01 peer list.
-        assert!(!commands(&frames).contains(&[0x0b, 0x01]));
+        // A confirmed enable reads the peer list, but this responder has no
+        // fixed pages, so the list stays unavailable instead of being invented.
+        assert!(commands(&frames).contains(&[0x0b, 0x01]));
+        assert_eq!(handle.dual_connections_peers(), None);
 
         handle.close().await.expect("close virtual link");
     }
@@ -942,8 +974,16 @@ mod tests {
         let applied = dispatch(&handle, SessionCommand::SetDualConnections(false)).await;
         assert_eq!(applied.settings.dual_connections, Some(false));
         assert_sent(&frames, DUAL_CONNECTIONS_COMMAND, &[0]);
-        // The enable switch is confirmed separately from the 0B 01 peer list.
-        assert!(!commands(&frames).contains(&[0x0b, 0x01]));
+        // The startup state enabled multipoint and triggered one peer read. A
+        // confirmed disable drops the list and never starts another read.
+        assert_eq!(
+            commands(&frames)
+                .iter()
+                .filter(|command| **command == [0x0b, 0x01])
+                .count(),
+            1
+        );
+        assert_eq!(handle.dual_connections_peers(), None);
         handle.close().await.expect("close virtual link");
     }
 
@@ -1142,6 +1182,691 @@ mod tests {
         assert_sent(&frames, command, body);
         handle.close().await.expect("close virtual link");
         applied
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reads_the_a3040_peer_list_and_publishes_only_connection_flags() {
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+        ])));
+        let state = ready(&handle).await;
+        assert_eq!(state.settings.dual_connections, Some(true));
+        let peers = handle
+            .dual_connections_peers()
+            .expect("the enabled flag starts the conditional peer read");
+        assert_eq!(&*peers, &PEER_LIST);
+        assert_peer_identifiers_absent(&format!("{peers:?}"));
+        assert_peer_identifiers_absent(&format!("{state:?}"));
+        handle.close().await.expect("close replay link");
+
+        assert_eq!(
+            commands(&frames),
+            vec![IDENTITY, STATE_COMMAND, PEERS_COMMAND],
+            "the peer list is read once, only for a model that reports it"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn skips_the_peer_read_when_multipoint_is_disabled() {
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3035_STATE))),
+            ),
+        ])));
+        let state = ready(&handle).await;
+        assert_eq!(state.settings.dual_connections, Some(false));
+        assert_eq!(
+            handle.dual_connections_peers(),
+            None,
+            "a disabled flag never starts the peer read"
+        );
+        handle.close().await.expect("close replay link");
+        assert!(
+            !commands(&frames).contains(&PEERS_COMMAND),
+            "no peer-list request without the enabled flag"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn collects_peer_pages_at_their_reported_position_in_any_order() {
+        for pages in [
+            vec![PEERS_PAGE_2, PEERS_PAGE_1],
+            vec![PEERS_PAGE_1, PEERS_PAGE_1, PEERS_PAGE_2],
+            vec![PEERS_PAGE_1, PEERS_PAGE_2, PEERS_PAGE_2],
+        ] {
+            let (handle, _) = start(Replay(VecDeque::from([
+                (request(IDENTITY, &[]), None),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+                ),
+                (request(PEERS_COMMAND, &[]), Some(peer_pages(&pages))),
+            ])));
+            ready(&handle).await;
+            assert_eq!(
+                handle.dual_connections_peers().as_deref(),
+                Some(PEER_LIST.as_slice()),
+                "pages {pages:?}"
+            );
+            handle.close().await.expect("close replay link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ignores_a_peer_page_with_a_different_page_count_or_unknown_layout() {
+        let inconsistent = inbound(
+            PEERS_COMMAND,
+            &[3, 2, 0x28, 0x01, 0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
+        );
+        let mut unknown = vec![0x28, 0x01];
+        unknown.extend_from_slice(&[0x02, 0x11, 0x22, 0x33, 0x44, 0x55]);
+        let unknown = inbound(PEERS_COMMAND, &unknown);
+        let mut replies = Vec::new();
+        replies.extend_from_slice(PEERS_PAGE_1);
+        replies.extend_from_slice(&inconsistent);
+        replies.extend_from_slice(&unknown);
+        replies.extend_from_slice(PEERS_PAGE_2);
+        let (handle, _) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+            ),
+            (request(PEERS_COMMAND, &[]), Some(Bytes::from(replies))),
+        ])));
+        ready(&handle).await;
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(PEER_LIST.as_slice()),
+            "a conflicting page is ignored, not merged"
+        );
+        handle.close().await.expect("close replay link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_incomplete_peer_page_sequence_publishes_no_list() {
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(Bytes::from_static(PEERS_PAGE_1)),
+            ),
+        ])));
+        // The shared peer-page deadline still admits the confirmed state.
+        ready(&handle).await;
+        assert_eq!(
+            handle.dual_connections_peers(),
+            None,
+            "an incomplete page sequence never publishes a partial list"
+        );
+        handle.close().await.expect("close replay link");
+        assert_eq!(commands(&frames).len(), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refreshes_the_peer_list_after_a_confirmed_enable() {
+        let disabled = state_body(A3035_STATE);
+        let mut enabled = disabled.clone();
+        enabled[A3035_DUAL_CONNECTIONS] = 1;
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &disabled)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &disabled)),
+            ),
+            (
+                request(DUAL_CONNECTIONS_COMMAND, &[1]),
+                Some(inbound(DUAL_CONNECTIONS_COMMAND, &[])),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &enabled)),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+        ])));
+        ready(&handle).await;
+        assert_eq!(handle.dual_connections_peers(), None);
+
+        let applied = dispatch(&handle, SessionCommand::SetDualConnections(true)).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        assert_sent(&frames, DUAL_CONNECTIONS_COMMAND, &[1]);
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(PEER_LIST.as_slice()),
+            "the confirmed enable reports after the refreshed list is read"
+        );
+        handle.close().await.expect("close replay link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn drops_the_peer_list_after_a_confirmed_disable() {
+        let enabled = state_body(A3040_STATE);
+        let mut disabled = enabled.clone();
+        disabled[A3040_DUAL_CONNECTIONS] = 0;
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &enabled)),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &enabled)),
+            ),
+            (
+                request(DUAL_CONNECTIONS_COMMAND, &[0]),
+                Some(inbound(DUAL_CONNECTIONS_COMMAND, &[])),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &disabled)),
+            ),
+        ])));
+        ready(&handle).await;
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(PEER_LIST.as_slice())
+        );
+
+        let applied = dispatch(&handle, SessionCommand::SetDualConnections(false)).await;
+        assert_eq!(applied.settings.dual_connections, Some(false));
+        assert_eq!(
+            handle.dual_connections_peers(),
+            None,
+            "the list of the previous multipoint session is dropped"
+        );
+        handle.close().await.expect("close replay link");
+        assert_eq!(
+            commands(&frames)
+                .iter()
+                .filter(|command| **command == PEERS_COMMAND)
+                .count(),
+            1,
+            "a disable never starts another peer read"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forgets_a_peer_and_confirms_it_from_a_fresh_list() {
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            (
+                request(FORGET_COMMAND, &PEER_ADDRESSES[1]),
+                Some(inbound(FORGET_COMMAND, &[])),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(Bytes::from_static(PEERS_AFTER_FORGET)),
+            ),
+        ])));
+        ready(&handle).await;
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(PEER_LIST.as_slice())
+        );
+
+        let applied = dispatch(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some([DualConnectionsPeer { connected: true }].as_slice()),
+            "the re-read list confirms the removed position"
+        );
+        handle.close().await.expect("close replay link");
+        assert_sent(&frames, FORGET_COMMAND, &PEER_ADDRESSES[1]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_checks_the_list_when_the_ack_is_missing() {
+        let (handle, _) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            (request(FORGET_COMMAND, &PEER_ADDRESSES[1]), None),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(Bytes::from_static(PEERS_AFTER_FORGET)),
+            ),
+        ])));
+        ready(&handle).await;
+
+        let applied = dispatch(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some([DualConnectionsPeer { connected: true }].as_slice()),
+            "a missing acknowledgement is replaced by the independent list read"
+        );
+        handle.close().await.expect("close replay link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_reports_a_mismatch_when_a_different_peer_is_listed() {
+        // Both fixture peers report the same connection flag, so only the
+        // retained identifiers can tell the lists apart. Removing position one
+        // and then reading a list that only holds position zero must not be
+        // reported as applied even though both published flags are `true`.
+        let mut wrong = vec![1, 1];
+        wrong.extend_from_slice(&PEERS_PAGE_2[11..PEERS_PAGE_2.len() - 1]);
+        let (handle, _) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            (
+                request(FORGET_COMMAND, &PEER_ADDRESSES[1]),
+                Some(inbound(FORGET_COMMAND, &[])),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(inbound(PEERS_COMMAND, &wrong)),
+            ),
+        ])));
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .expect("queue the forget"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::PeerListMismatch {
+                slot: 1,
+                expected: 1,
+                observed: 1,
+            })
+        );
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some([DualConnectionsPeer { connected: true }].as_slice()),
+            "the device's re-read list is published, but it is not the expected one"
+        );
+        handle.close().await.expect("close replay link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_reports_a_mismatch_when_the_peer_is_still_listed() {
+        let (handle, _) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            (
+                request(FORGET_COMMAND, &PEER_ADDRESSES[1]),
+                Some(inbound(FORGET_COMMAND, &[])),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+        ])));
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .expect("queue the forget"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::PeerListMismatch {
+                slot: 1,
+                expected: 1,
+                observed: 2,
+            })
+        );
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(PEER_LIST.as_slice()),
+            "the device's re-read list stays the source of truth"
+        );
+        handle.close().await.expect("close replay link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_is_unconfirmed_when_the_list_cannot_be_re_read() {
+        let (handle, _) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            (
+                request(FORGET_COMMAND, &PEER_ADDRESSES[1]),
+                Some(inbound(FORGET_COMMAND, &[])),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(Bytes::from_static(PEERS_PAGE_1)),
+            ),
+        ])));
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .expect("queue the forget"),
+        )
+        .await;
+        assert!(matches!(
+            result,
+            Err(CommandError::Unconfirmed(
+                openscl4_session::SessionError::Timeout(openscl4_session::IoStage::Receive)
+            ))
+        ));
+        assert_eq!(handle.dual_connections_peers(), None);
+        handle.close().await.expect("close replay link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn peer_actions_are_rejected_before_transmission_without_a_confirmed_list() {
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3035_STATE))),
+            ),
+        ])));
+        ready(&handle).await;
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { slot: 0 })
+                .err(),
+            Some(DispatchError::PeerListUnavailable)
+        );
+        // Legacy sends connect and disconnect without a response and no
+        // measured acknowledgement contract exists, so the session refuses.
+        for command in [
+            SessionCommand::ConnectPeer { slot: 0 },
+            SessionCommand::DisconnectPeer { slot: 0 },
+        ] {
+            assert_eq!(
+                handle.dispatch(command).err(),
+                Some(DispatchError::UnconfirmedPeerAction)
+            );
+        }
+        handle.close().await.expect("close replay link");
+        assert!(
+            !commands(&frames)
+                .iter()
+                .any(|command| matches!(command, [0x0b, 0x81..=0x83]))
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_forget_position_outside_the_confirmed_list_is_rejected() {
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+        ])));
+        ready(&handle).await;
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { slot: 2 })
+                .err(),
+            Some(DispatchError::PeerSlotOutOfRange { slot: 2, peers: 2 })
+        );
+        handle.close().await.expect("close replay link");
+        assert!(!commands(&frames).contains(&FORGET_COMMAND));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_virtual_a3040_forgets_the_fixture_peer_and_publishes_the_fixed_list() {
+        let (handle, frames) = start(VirtualA3040);
+        ready(&handle).await;
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(PEER_LIST.as_slice())
+        );
+
+        dispatch(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        assert_sent(&frames, FORGET_COMMAND, &PEER_ADDRESSES[1]);
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some([DualConnectionsPeer { connected: true }].as_slice())
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn exports_peer_pages_as_metadata_and_masks_the_peer_address() {
+        let directory = tempfile::tempdir().expect("local export directory");
+        let path = directory.path().join("a3035-a3040-peers.zip");
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (request(IDENTITY, &[]), None),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+                ),
+                (
+                    request(PEERS_COMMAND, &[]),
+                    Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+                ),
+                (
+                    request(FORGET_COMMAND, &PEER_ADDRESSES[1]),
+                    Some(inbound(FORGET_COMMAND, &[])),
+                ),
+                (
+                    request(PEERS_COMMAND, &[]),
+                    Some(Bytes::from_static(PEERS_AFTER_FORGET)),
+                ),
+            ])),
+            target(),
+        );
+        handle.set_frame_capture_enabled(true);
+        ready(&handle).await;
+        dispatch(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        handle.set_frame_capture_enabled(false);
+        handle.close().await.expect("close replay link");
+        handle
+            .export_diagnostics(&path)
+            .await
+            .expect("export the captured session");
+
+        let archive = fs::read(&path).expect("read generated archive");
+        let text = String::from_utf8_lossy(&archive).to_ascii_lowercase();
+        for address in PEER_ADDRESSES {
+            assert!(!text.contains(&hex(address)), "peer address leaked");
+        }
+        for name in PEER_NAMES {
+            assert!(
+                !text.contains(&name.to_ascii_lowercase()),
+                "peer name leaked"
+            );
+        }
+
+        let records = capture_records(&archive);
+        let pages: Vec<_> = records
+            .iter()
+            .filter(|record| {
+                record.contains("\"direction\":\"inbound\"")
+                    && record.contains("\"command\":[11,1]")
+            })
+            .collect();
+        assert!(!pages.is_empty(), "the peer pages were captured");
+        for page in pages {
+            assert!(
+                page.contains("\"metadata_only\""),
+                "a peer page keeps metadata only: {page}"
+            );
+            assert!(
+                !page.contains("\"frame_hex\""),
+                "a peer page body was serialized: {page}"
+            );
+        }
+        let forget = records
+            .iter()
+            .find(|record| record.contains("\"command\":[11,131]"))
+            .expect("the forget request was captured");
+        assert!(forget.contains("\"sanitized\""));
+        let frame = decode_hex_frame(forget);
+        assert_eq!(frame[5..7], FORGET_COMMAND);
+        assert_eq!(&frame[9..15], &[0; 6], "the peer address is cleared");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn peer_command_frames_carry_the_address_and_never_publish_it() {
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            (
+                request(FORGET_COMMAND, &PEER_ADDRESSES[1]),
+                Some(inbound(FORGET_COMMAND, &[])),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(Bytes::from_static(PEERS_AFTER_FORGET)),
+            ),
+        ])));
+        ready(&handle).await;
+        dispatch(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        let sent = sent_frame(&frames, FORGET_COMMAND).expect("forget frame");
+        assert_eq!(
+            sent, PEER_ADDRESSES[1],
+            "the outbound body is the synthetic address of the listed position"
+        );
+        let published = handle.dual_connections_peers().expect("published list");
+        assert_peer_identifiers_absent(&format!("{published:?}"));
+        handle.close().await.expect("close replay link");
+    }
+
+    /// Asserts neither a fixture peer address nor its name appears in `text`.
+    fn assert_peer_identifiers_absent(text: &str) {
+        let lower = text.to_ascii_lowercase();
+        for address in PEER_ADDRESSES {
+            assert!(
+                !lower.contains(&hex(address)),
+                "peer address leaked: {text}"
+            );
+            let decimal = address.map(|byte| byte.to_string()).join(",");
+            assert!(!lower.contains(&decimal), "peer address leaked: {text}");
+        }
+        for name in PEER_NAMES {
+            assert!(
+                !lower.contains(&name.to_ascii_lowercase()),
+                "peer name leaked: {text}"
+            );
+        }
+    }
+
+    fn hex(bytes: [u8; 6]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    fn peer_pages(pages: &[&[u8]]) -> Bytes {
+        let mut bodies = Vec::new();
+        for page in pages {
+            bodies.extend_from_slice(page);
+        }
+        Bytes::from(bodies)
+    }
+
+    fn request(command: [u8; 2], body: &[u8]) -> Bytes {
+        encode_frame(Direction::Outbound, command, body).expect("outbound frame")
+    }
+
+    fn inbound(command: [u8; 2], body: &[u8]) -> Bytes {
+        encode_frame(Direction::Inbound, command, body).expect("inbound frame")
+    }
+
+    fn capture_records(archive: &[u8]) -> Vec<String> {
+        let text = String::from_utf8_lossy(archive);
+        let mut records = Vec::new();
+        let mut rest = text.as_ref();
+        while let Some(start) = rest.find("{\"elapsed_millis\":") {
+            let after = &rest[start..];
+            let Some(end) = after.find('}') else {
+                break;
+            };
+            records.push(after[..=end].to_owned());
+            rest = &after[end + 1..];
+        }
+        records
+    }
+
+    fn decode_hex_frame(record: &str) -> Vec<u8> {
+        let marker = "\"frame_hex\":\"";
+        let start = record.find(marker).expect("sanitized frame hex") + marker.len();
+        let rest = &record[start..];
+        let end = rest.find('"').expect("frame hex terminator");
+        rest.as_bytes()[..end]
+            .chunks(2)
+            .map(|pair| {
+                let text = std::str::from_utf8(pair).expect("ASCII hex");
+                u8::from_str_radix(text, 16).expect("hex byte")
+            })
+            .collect()
     }
 
     async fn dispatch(handle: &SessionHandle, command: SessionCommand) -> DeviceState {

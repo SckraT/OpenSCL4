@@ -20,8 +20,8 @@ use tokio::{
 
 use crate::{
     CommandError, CommandId, CommandResult, ConnectionState, DeviceState, DiagnosticExportError,
-    DispatchError, EqualizerSetting, IoStage, ReconnectPolicy, SessionCommand, SessionError,
-    SessionEvent, SessionView,
+    DispatchError, DualConnectionsPeer, EqualizerSetting, IoStage, ReconnectPolicy, SessionCommand,
+    SessionError, SessionEvent, SessionView,
     diagnostics::{Capture, CaptureDecoder},
     machine::{CLOSE_TIMEOUT, Effect, Input, QueuedCommand, SessionMachine},
 };
@@ -54,6 +54,7 @@ struct LiveEq {
 /// A shared handle for observing, controlling and closing one session.
 pub struct SessionHandle {
     view: watch::Receiver<Arc<SessionView>>,
+    peers: watch::Receiver<Option<Arc<[DualConnectionsPeer]>>>,
     events: broadcast::Receiver<SessionEvent>,
     close_requested: watch::Sender<bool>,
     commands: mpsc::Sender<Dispatch>,
@@ -68,6 +69,7 @@ impl Clone for SessionHandle {
     fn clone(&self) -> Self {
         Self {
             view: self.view.clone(),
+            peers: self.peers.clone(),
             events: self.events.resubscribe(),
             close_requested: self.close_requested.clone(),
             commands: self.commands.clone(),
@@ -89,6 +91,18 @@ impl SessionHandle {
     /// Starts receiving new session notifications.
     pub fn events(&self) -> broadcast::Receiver<SessionEvent> {
         self.events.resubscribe()
+    }
+
+    /// Returns the masked dual-connections peer list of the current connection.
+    ///
+    /// The list is read during synchronization when the model supports the
+    /// legacy read and its state enables multipoint, dropped when a confirmed
+    /// state cannot have peers, and re-read after a confirmed toggle enables
+    /// multipoint. Entries keep only their connection state, in device order;
+    /// peer addresses and names are never published. `None` means the list is
+    /// unavailable.
+    pub fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {
+        (*self.peers.borrow()).clone()
     }
 
     /// Enables or pauses capture of sanitized frames for this session.
@@ -144,6 +158,27 @@ impl SessionHandle {
         // Discrete admission and live publication share an order across cloned handles.
         let mut last_command = self.last_command.lock().expect("session submission order");
         let (generation, _) = self.ready_device()?;
+        match command {
+            // The legacy driver sends these actions without waiting for a
+            // response and no measured acknowledgement contract exists, so the
+            // session refuses them instead of guessing an outcome.
+            SessionCommand::ConnectPeer { .. } | SessionCommand::DisconnectPeer { .. } => {
+                return Err(DispatchError::UnconfirmedPeerAction);
+            }
+            SessionCommand::ForgetPeer { slot } => {
+                let peers = self.peers.borrow();
+                let Some(peers) = peers.as_ref() else {
+                    return Err(DispatchError::PeerListUnavailable);
+                };
+                if usize::from(slot) >= peers.len() {
+                    return Err(DispatchError::PeerSlotOutOfRange {
+                        slot: usize::from(slot),
+                        peers: peers.len(),
+                    });
+                }
+            }
+            _ => {}
+        }
         let slot = Arc::clone(&self.slots)
             .try_acquire_owned()
             .map_err(|_| DispatchError::QueueFull)?;
@@ -242,6 +277,7 @@ pub struct SessionRunner {
     machine: SessionMachine,
     capture: Capture,
     view: watch::Sender<Arc<SessionView>>,
+    peers: watch::Sender<Option<Arc<[DualConnectionsPeer]>>>,
     events: broadcast::Sender<SessionEvent>,
     close_requested: watch::Receiver<bool>,
     commands: mpsc::Receiver<Dispatch>,
@@ -263,6 +299,7 @@ impl SessionRunner {
     ) -> SessionHandle {
         let machine = SessionMachine::new(reconnect_policy);
         let (view, view_rx) = watch::channel(Arc::new(machine.view()));
+        let (peers, peers_rx) = watch::channel::<Option<Arc<[DualConnectionsPeer]>>>(None);
         let (events, events_rx) = broadcast::channel(16);
         let (close, close_requested) = watch::channel(false);
         let (commands, incoming) = mpsc::channel(COMMAND_CAPACITY);
@@ -273,6 +310,7 @@ impl SessionRunner {
             machine,
             capture: capture.clone(),
             view,
+            peers,
             events,
             close_requested,
             commands: incoming,
@@ -283,6 +321,7 @@ impl SessionRunner {
 
         SessionHandle {
             view: view_rx,
+            peers: peers_rx,
             events: events_rx,
             close_requested: close,
             commands,
@@ -542,12 +581,20 @@ impl SessionRunner {
 
     fn publish(&self) {
         let next = self.machine.view();
-        if self.view.borrow().revision == next.revision {
+        let peers = self.machine.dual_connections_peers();
+        let revision_changed = self.view.borrow().revision != next.revision;
+        let peers_changed = *self.peers.borrow() != peers;
+        if !revision_changed && !peers_changed {
             return;
         }
-        let view = Arc::new(next);
-        self.view.send_replace(Arc::clone(&view));
-        let _ = self.events.send(SessionEvent::ViewChanged(view));
+        // The masked peer list belongs to the same snapshot as the view, so it
+        // is published before subscribers can observe the new revision.
+        self.peers.send_replace(peers);
+        if revision_changed {
+            let view = Arc::new(next);
+            self.view.send_replace(Arc::clone(&view));
+            let _ = self.events.send(SessionEvent::ViewChanged(view));
+        }
     }
 }
 
