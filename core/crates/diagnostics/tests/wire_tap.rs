@@ -215,6 +215,29 @@ mod tests {
     }
 
     #[test]
+    fn keeps_d1202_peer_pages_metadata_only_and_masks_the_forget_address() {
+        let mut tap = WireTap::new(NonZeroUsize::new(2).unwrap());
+        tap.set_enabled(true);
+        let page = decode(include_bytes!("../../../data/d1202-peers-page-1.bin"));
+        assert_eq!(page.command, [0x0b, 0x01]);
+        tap.record_frame(Duration::ZERO, Some(ModelDriver::D1202), &page);
+        let forget = make_frame(Direction::Outbound, [0x0b, 0x83], &[2, 17, 34, 51, 68, 102]);
+        tap.record_frame(Duration::ZERO, Some(ModelDriver::D1202), &forget);
+
+        let mut records = tap.records();
+        // The peer page carries synthetic addresses and names, so only its
+        // metadata is retained.
+        let page = records.next().unwrap();
+        assert_eq!(page.metadata.outcome, CaptureOutcome::MetadataOnly);
+        assert!(page.frame_bytes().is_none());
+        // The forget body carries the peer address; it is cleared before the
+        // sanitized frame is retained.
+        let forget = records.next().unwrap();
+        assert_eq!(forget.metadata.outcome, CaptureOutcome::Sanitized);
+        assert_eq!(decode(forget.frame_bytes().unwrap()).body.as_ref(), [0; 6]);
+    }
+
+    #[test]
     fn evicts_the_oldest_record_when_full() {
         let mut tap = WireTap::new(NonZeroUsize::new(2).unwrap());
         tap.set_enabled(true);

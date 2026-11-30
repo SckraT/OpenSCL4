@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use openscl4_session::{
-    CommandOutcome, ConnectionState, DeviceState, ModelDriver, SessionCommand, SessionError,
-    SessionHandle, SessionRunner, SoundMode, SoundModeSetting, UnidentifiedReason,
+    CommandOutcome, ConnectionState, DeviceState, ModelDriver, PeerDevice, SessionCommand,
+    SessionError, SessionHandle, SessionRunner, SoundMode, SoundModeSetting, UnidentifiedReason,
     UnidentifiedState, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
@@ -93,14 +95,14 @@ async fn read_pilot(handle: &SessionHandle, cycle_mode: bool) -> anyhow::Result<
     };
 
     if !cycle_mode {
-        return Ok(snapshot_json(initial));
+        return Ok(snapshot_json(initial, handle.dual_connections_peers()));
     }
 
     let (change, restore) = mode_cycle_commands(initial)?;
     let changed = apply_mode(handle, change).await?;
     let restored = apply_mode(handle, restore).await?;
 
-    let mut output = snapshot_json(restored);
+    let mut output = snapshot_json(restored, handle.dual_connections_peers());
     output["modeCycle"] = json!({
         "changed": applied_json(changed),
         "restored": applied_json(restored),
@@ -173,7 +175,7 @@ fn unidentified_json(state: UnidentifiedState) -> Value {
     })
 }
 
-fn snapshot_json(device: DeviceState) -> Value {
+fn snapshot_json(device: DeviceState, peers: Option<Arc<[PeerDevice]>>) -> Value {
     let (firmware, battery) = match device.model {
         ModelDriver::A3028 | ModelDriver::A3029 | ModelDriver::A3062 => (
             json!({"device": device.firmware_device.map(|version| version.to_string())}),
@@ -221,6 +223,35 @@ fn snapshot_json(device: DeviceState) -> Value {
             "enabled": auto_power_off.enabled,
             "durationIndex": auto_power_off.duration,
         });
+    }
+    if let Some(connection) = device.connection {
+        if let Some(enabled) = connection.dual_connections_enabled {
+            snapshot["dualConnections"] = json!(enabled);
+        }
+        if let Some(enabled) = connection.ldac {
+            snapshot["ldac"] = json!(enabled);
+        }
+        if let Some(enabled) = connection.touch_tone {
+            snapshot["touchTone"] = json!(enabled);
+        }
+        if let Some(enabled) = connection.low_battery_prompt {
+            snapshot["lowBatteryPrompt"] = json!(enabled);
+        }
+        if let Some(limit) = connection.limit_high_volume {
+            snapshot["limitHighVolume"] = json!({
+                "enabled": limit.enabled,
+                "dbLimit": limit.db_limit,
+                "refreshRate": limit.refresh_rate.code(),
+            });
+        }
+    }
+    if let Some(peers) = peers {
+        snapshot["peers"] = Value::Array(
+            peers
+                .iter()
+                .map(|peer| json!({"connected": peer.connected}))
+                .collect(),
+        );
     }
     snapshot
 }

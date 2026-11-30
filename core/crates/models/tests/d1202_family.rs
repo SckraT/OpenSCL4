@@ -5,8 +5,8 @@ mod tests {
     use openscl4_models::{
         AutoPowerOff, AutoPowerOffSetting, ConnectionSettings, D1202_EQUALIZER_COMMAND,
         D1202_SERVICE_ID, D1202C_SERVICE_ID, DecibelReadingRefreshRate, EqualizerSetting,
-        HostDevice, LimitHighVolume, ModelDriver, ModelError, SpatialAudio, SpatialAudioMode,
-        SpatialAudioWrite, registry,
+        HostDevice, LimitHighVolume, ModelDriver, ModelError, PeerDevice, PeersList, SpatialAudio,
+        SpatialAudioMode, SpatialAudioWrite, decode_peers_page, registry,
     };
 
     /// The measured P31i state from `core/data/d1202-pilot-state.bin`.
@@ -212,14 +212,14 @@ mod tests {
                 tws_connected: true,
                 host_device: HostDevice::Right,
                 dual_connections_enabled: Some(true),
-                ldac: false,
-                touch_tone: true,
-                low_battery_prompt: true,
-                limit_high_volume: LimitHighVolume {
+                ldac: Some(false),
+                touch_tone: Some(true),
+                low_battery_prompt: Some(true),
+                limit_high_volume: Some(LimitHighVolume {
                     enabled: false,
                     db_limit: 90,
                     refresh_rate: DecibelReadingRefreshRate::RealTime,
-                },
+                }),
             })
         );
     }
@@ -256,11 +256,11 @@ mod tests {
         );
         assert_eq!(
             state.connection.map(|settings| settings.limit_high_volume),
-            Some(LimitHighVolume {
+            Some(Some(LimitHighVolume {
                 enabled: false,
                 db_limit: 95,
                 refresh_rate: DecibelReadingRefreshRate::RealTime,
-            })
+            }))
         );
     }
 
@@ -605,6 +605,246 @@ mod tests {
                 Err(ModelError::InvalidAutoPowerOffWrite)
             );
         }
+    }
+
+    /// The first page of a synthetic two-page `0B 01` list in the legacy
+    /// `DualConnectionsDevicePacket` container. The address and name are
+    /// synthetic; the record layout is the common dual-connections page format.
+    const PEERS_PAGE_ONE: [u8; 42] = [
+        2, 1, 40, 1, 2, 17, 34, 51, 68, 85, 83, 121, 110, 116, 104, 101, 116, 105, 99, 32, 80, 101,
+        101, 114, 32, 79, 110, 101, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    /// The second page of the same synthetic list; it reports a disconnected peer.
+    const PEERS_PAGE_TWO: [u8; 42] = [
+        2, 2, 40, 0, 2, 17, 34, 51, 68, 102, 83, 121, 110, 116, 104, 101, 116, 105, 99, 32, 80,
+        101, 101, 114, 32, 84, 119, 111, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+
+    #[test]
+    fn ldac_decodes_only_known_flags_and_refuses_unknown_states() {
+        let state = ModelDriver::D1202
+            .decode_confirmed_state(body(D1202_STATE))
+            .expect("measured P31i state");
+        assert_eq!(state.connection.expect("connection").ldac, Some(false));
+        assert_eq!(state.ldac_write(true), Ok([1]));
+        assert_eq!(state.ldac_write(false), Ok([0]));
+
+        // An unrecognized byte is not a confirmed disabled flag, and a write
+        // from that state is rejected before any frame is built.
+        let mut unknown = body(D1202_STATE).to_vec();
+        unknown[130] = 2;
+        let state = ModelDriver::D1202
+            .decode_confirmed_state(&unknown)
+            .expect("unknown LDAC flag");
+        assert_eq!(state.connection.expect("connection").ldac, None);
+        assert_eq!(
+            state.ldac_write(true),
+            Err(ModelError::InvalidLdacWrite),
+            "an unknown LDAC state must not admit a write"
+        );
+    }
+
+    #[test]
+    fn touch_tone_and_low_battery_prompt_decode_strictly() {
+        let state = ModelDriver::D1202
+            .decode_confirmed_state(body(D1202_STATE))
+            .expect("measured P31i state");
+        assert_eq!(state.connection.expect("connection").touch_tone, Some(true));
+        assert_eq!(state.touch_tone_write(false), Ok([0]));
+        assert_eq!(
+            state.connection.expect("connection").low_battery_prompt,
+            Some(true)
+        );
+        assert_eq!(state.low_battery_prompt_write(false), Ok([0]));
+
+        for (offset, touch_tone, low_battery_prompt) in
+            [(128, None, Some(true)), (129, Some(true), None)]
+        {
+            let mut unknown = body(D1202_STATE).to_vec();
+            unknown[offset] = 0xfe;
+            let state = ModelDriver::D1202
+                .decode_confirmed_state(&unknown)
+                .expect("unknown flag");
+            let connection = state.connection.expect("connection");
+            assert_eq!(connection.touch_tone, touch_tone, "offset {offset}");
+            assert_eq!(
+                connection.low_battery_prompt, low_battery_prompt,
+                "offset {offset}"
+            );
+            let touch_result = state.touch_tone_write(true);
+            let prompt_result = state.low_battery_prompt_write(true);
+            if touch_tone.is_none() {
+                assert_eq!(touch_result, Err(ModelError::InvalidTouchToneWrite));
+                assert_eq!(prompt_result, Ok([1]));
+            } else {
+                assert_eq!(touch_result, Ok([1]));
+                assert_eq!(prompt_result, Err(ModelError::InvalidLowBatteryPromptWrite));
+            }
+        }
+    }
+
+    #[test]
+    fn limit_high_volume_decodes_strictly_and_builds_both_legacy_frames() {
+        let state = ModelDriver::D1202
+            .decode_confirmed_state(body(D1202_STATE))
+            .expect("measured P31i state");
+        let current = state
+            .connection
+            .expect("connection")
+            .limit_high_volume
+            .expect("measured limit");
+        assert_eq!(
+            current,
+            LimitHighVolume {
+                enabled: false,
+                db_limit: 90,
+                refresh_rate: DecibelReadingRefreshRate::RealTime,
+            }
+        );
+        let requested = LimitHighVolume {
+            enabled: true,
+            db_limit: 95,
+            refresh_rate: DecibelReadingRefreshRate::TenSeconds,
+        };
+        let write = state
+            .limit_high_volume_write(requested)
+            .expect("two-frame legacy write");
+        assert_eq!(write.body(), [1, 95]);
+        assert_eq!(write.refresh_body(), [1]);
+        assert_eq!(write.expected(), requested);
+
+        // The legacy handler only accepts multiples of five inside 75..=100.
+        for db_limit in [74, 94, 101, 0, u8::MAX] {
+            assert_eq!(
+                state.limit_high_volume_write(LimitHighVolume {
+                    db_limit,
+                    ..requested
+                }),
+                Err(ModelError::InvalidLimitHighVolumeWrite),
+                "db limit {db_limit}"
+            );
+        }
+
+        // An unrecognized enable byte or refresh rate leaves the whole setting
+        // unknown, so neither frame is built.
+        for offset in [134, 136] {
+            let mut unknown = body(D1202_STATE).to_vec();
+            unknown[offset] = 0xfe;
+            let state = ModelDriver::D1202
+                .decode_confirmed_state(&unknown)
+                .expect("unknown limit field");
+            assert_eq!(
+                state.connection.expect("connection").limit_high_volume,
+                None
+            );
+            assert_eq!(
+                state.limit_high_volume_write(requested),
+                Err(ModelError::InvalidLimitHighVolumeWrite)
+            );
+        }
+    }
+
+    #[test]
+    fn decodes_the_legacy_peer_page_layout_without_identifiers() {
+        let page = decode_peers_page(&PEERS_PAGE_ONE).expect("legacy peer page");
+        assert_eq!(page.total(), 2);
+        assert_eq!(page.index(), 1);
+        assert_eq!(page.devices(), vec![PeerDevice { connected: true }]);
+        assert_eq!(page.len(), 1);
+        assert!(!page.is_empty());
+        let debug = format!("{page:?}");
+        assert!(
+            !debug.contains("17"),
+            "the address is not formatted: {debug}"
+        );
+        assert!(
+            !debug.to_lowercase().contains("synthetic"),
+            "the name is dropped while parsing: {debug}"
+        );
+
+        let page = decode_peers_page(&PEERS_PAGE_TWO).expect("legacy peer page");
+        assert_eq!(page.devices(), vec![PeerDevice { connected: false }]);
+
+        // The measured states of both public codes report the same layout; a
+        // model without the conditional read rejects the body.
+        for model in [ModelDriver::D1202, ModelDriver::D1202C] {
+            let _ = model
+                .decode_peers_page(&PEERS_PAGE_ONE)
+                .expect("the family decodes the page");
+        }
+        assert_eq!(
+            ModelDriver::A3028.decode_peers_page(&PEERS_PAGE_ONE),
+            Err(ModelError::InvalidPeers)
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_peer_pages() {
+        let cases: [&[u8]; 7] = [
+            // Empty and header-only bodies.
+            &[],
+            &[2],
+            // A zero page count or page index.
+            &[0, 1, 40, 1, 2, 17, 34, 51, 68, 85],
+            &[2, 0, 40, 1, 2, 17, 34, 51, 68, 85],
+            // A page index past the advertised count.
+            &[2, 3, 40, 1, 2, 17, 34, 51, 68, 85],
+            // A record shorter than its header and an unknown connection flag.
+            &[1, 1, 7, 1, 2, 17, 34, 51, 68, 85],
+            &[1, 1, 40, 2, 2, 17, 34, 51, 68, 85],
+        ];
+        for body in cases {
+            assert_eq!(
+                decode_peers_page(body),
+                Err(ModelError::InvalidPeers),
+                "{body:?}"
+            );
+        }
+
+        // A length byte claiming more name bytes than remain is clamped like
+        // the legacy parser, which accepts short padding from real devices.
+        let mut short = vec![1, 1, 40, 1, 2, 17, 34, 51, 68, 85];
+        short.extend_from_slice(b"Peer");
+        let page = decode_peers_page(&short).expect("short name padding");
+        assert_eq!(page.devices(), vec![PeerDevice { connected: true }]);
+    }
+
+    #[test]
+    fn reassembles_peer_pages_and_keeps_identifiers_opaque() {
+        let first = decode_peers_page(&PEERS_PAGE_ONE).expect("first page");
+        let second = decode_peers_page(&PEERS_PAGE_TWO).expect("second page");
+        let list = PeersList::from_pages(vec![first, second]);
+        assert_eq!(list.len(), 2);
+        assert_eq!(
+            list.devices(),
+            vec![
+                PeerDevice { connected: true },
+                PeerDevice { connected: false },
+            ]
+        );
+        // The position of a peer in the list is its opaque identifier. The
+        // outbound body keeps the synthetic address inside the session.
+        assert_eq!(list.forget_body(1), Ok([2, 17, 34, 51, 68, 102]));
+        assert_eq!(
+            list.forget_body(2),
+            Err(ModelError::InvalidDualConnectionsPeer)
+        );
+        let remaining = list.without(1).expect("the second position exists");
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(
+            remaining.devices(),
+            vec![PeerDevice { connected: true }],
+            "the remaining peers keep their order and identifiers"
+        );
+        let debug = format!("{list:?}");
+        assert!(
+            !debug.to_lowercase().contains("synthetic"),
+            "the name is dropped while parsing: {debug}"
+        );
+        assert!(
+            !debug.contains("17, 34, 51"),
+            "the address is never formatted: {debug}"
+        );
     }
 
     /// A hear-id volume block distinct from the equalizer curve, so a body that

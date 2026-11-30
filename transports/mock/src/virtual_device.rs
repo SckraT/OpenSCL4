@@ -6,10 +6,13 @@ use openscl4_models::{
     A3028_AUTO_POWER_OFF, A3028_EQUALIZER_BANDS, A3028_EQUALIZER_COMMAND, A3028_EQUALIZER_PRESET,
     A3028_SOUND_MODE_FIELDS, A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET,
     A3062_SOUND_MODE_FIELDS, A3949_GAMING_MODE, AUTO_POWER_OFF_COMMAND, D1202_AUTO_POWER_OFF,
-    D1202_EQUALIZER_BANDS, D1202_EQUALIZER_COMMAND, D1202_EQUALIZER_PRESET,
-    D1202_SOUND_MODE_FIELDS, D1202_SPATIAL_AUDIO, EQUALIZER_COMMAND, GAMING_MODE_COMMAND,
-    IDENTITY_COMMAND, ModelDriver, SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, STATE_COMMAND,
-    SoundModeWrite,
+    D1202_DUAL_CONNECTIONS, D1202_EQUALIZER_BANDS, D1202_EQUALIZER_COMMAND, D1202_EQUALIZER_PRESET,
+    D1202_LDAC, D1202_LIMIT_HIGH_VOLUME, D1202_LOW_BATTERY_PROMPT, D1202_SOUND_MODE_FIELDS,
+    D1202_SPATIAL_AUDIO, D1202_TOUCH_TONE, DUAL_CONNECTIONS_FORGET_COMMAND,
+    DUAL_CONNECTIONS_WRITE_COMMAND, EQUALIZER_COMMAND, GAMING_MODE_COMMAND, IDENTITY_COMMAND,
+    LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
+    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, ModelDriver, PEERS_COMMAND,
+    SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, STATE_COMMAND, SoundModeWrite, TOUCH_TONE_COMMAND,
 };
 use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
 use openscl4_transport::{ConnectTarget, TransportError, TransportLink, TransportProvider};
@@ -52,8 +55,34 @@ const A3029_STATE_BODY: &[u8] = &[
 /// ambient and battery alert prompt tones. The matrix lists this block as
 /// derived from the known layout, not a separate capture.
 const AUTO_POWER_OFF_EXTRA_FIELDS: [u8; 7] = [0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x01];
-const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0b, 0x01];
+const DUAL_CONNECTIONS_PEERS_COMMAND: [u8; 2] = PEERS_COMMAND;
 const SOUND_MODE_ACK: &[u8] = b"\x09\xff\0\0\x01\x06\x81\x0a\0\x9a";
+
+/// One remembered dual-connections peer of the virtual D1202 family.
+///
+/// The addresses and names are synthetic. The virtual device only proves the
+/// conditional page read, the masking and the per-position actions; it is not a
+/// capture.
+#[derive(Clone)]
+struct VirtualPeer {
+    connected: bool,
+    address: [u8; 6],
+    name: &'static str,
+}
+
+/// The synthetic remembered peers the virtual D1202 family starts with.
+const D1202_PEERS: [VirtualPeer; 2] = [
+    VirtualPeer {
+        connected: true,
+        address: [0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
+        name: "Synthetic Peer One",
+    },
+    VirtualPeer {
+        connected: false,
+        address: [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
+        name: "Synthetic Peer Two",
+    },
+];
 
 /// A virtual Soundcore Liberty 4 Pro with per-connection sound-mode state.
 pub struct VirtualSoundcoreDevice;
@@ -324,6 +353,8 @@ struct DeviceResponder {
     decoder: FrameDecoder,
     state: Arc<Mutex<Vec<u8>>>,
     options: ResponderOptions,
+    /// Remembered dual-connections peers of the virtual D1202 family.
+    peers: Option<Vec<VirtualPeer>>,
 }
 
 impl DeviceResponder {
@@ -344,11 +375,14 @@ impl DeviceResponder {
         options: ResponderOptions,
         state: Arc<Mutex<Vec<u8>>>,
     ) -> Self {
+        let peers =
+            matches!(model, ModelDriver::D1202 | ModelDriver::D1202C).then(|| D1202_PEERS.to_vec());
         Self {
             model,
             decoder: FrameDecoder::default(),
             state,
             options,
+            peers,
         }
     }
 
@@ -373,8 +407,55 @@ impl DeviceResponder {
                 if let Ok(state) = encode_frame(Direction::Inbound, frame.command, &state) {
                     replies.extend_from_slice(&state);
                 }
+            } else if matches!(self.model, ModelDriver::D1202 | ModelDriver::D1202C)
+                && frame.command == DUAL_CONNECTIONS_PEERS_COMMAND
+                && frame.body.is_empty()
+            {
+                if let Some(peers) = &self.peers {
+                    replies.extend_from_slice(&d1202_peer_pages(peers));
+                }
+            } else if matches!(self.model, ModelDriver::D1202 | ModelDriver::D1202C)
+                && frame.command == DUAL_CONNECTIONS_WRITE_COMMAND
+                && self.d1202_flag_applied(D1202_DUAL_CONNECTIONS, &frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) =
+                    encode_frame(Direction::Inbound, DUAL_CONNECTIONS_WRITE_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if matches!(self.model, ModelDriver::D1202 | ModelDriver::D1202C)
+                && frame.command == DUAL_CONNECTIONS_FORGET_COMMAND
+                && self.d1202_peer_forgotten(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) =
+                    encode_frame(Direction::Inbound, DUAL_CONNECTIONS_FORGET_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if matches!(self.model, ModelDriver::D1202 | ModelDriver::D1202C)
+                && (frame.command == LDAC_COMMAND
+                    && self.d1202_flag_applied(D1202_LDAC, &frame.body)
+                    || frame.command == TOUCH_TONE_COMMAND
+                        && self.d1202_flag_applied(D1202_TOUCH_TONE, &frame.body)
+                    || frame.command == LOW_BATTERY_PROMPT_COMMAND
+                        && self.d1202_flag_applied(D1202_LOW_BATTERY_PROMPT, &frame.body)
+                    || frame.command == LIMIT_HIGH_VOLUME_COMMAND
+                        && self.d1202_limit_applied(&frame.body)
+                    || frame.command == LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND
+                        && self.d1202_refresh_rate_applied(&frame.body))
+            {
+                // The legacy flag writes are fire-and-forget; the dedicated
+                // LDAC read or a fresh state read confirms them.
+            } else if matches!(self.model, ModelDriver::D1202 | ModelDriver::D1202C)
+                && frame.command == LDAC_STATE_COMMAND
+                && frame.body.is_empty()
+            {
+                let state = self.state.lock().expect("virtual state lock");
+                if let Ok(reply) =
+                    encode_frame(Direction::Inbound, LDAC_STATE_COMMAND, &[state[D1202_LDAC]])
+                {
+                    replies.extend_from_slice(&reply);
+                }
             } else if self.model == ModelDriver::A3954
-                && frame.command == DUAL_CONNECTIONS_COMMAND
+                && frame.command == DUAL_CONNECTIONS_PEERS_COMMAND
                 && frame.body.is_empty()
             {
                 // The fixture has no stored peers. Reply with one empty list segment.
@@ -433,6 +514,61 @@ impl DeviceResponder {
             }
         }
         (!replies.is_empty()).then(|| replies.freeze())
+    }
+
+    /// Applies a one-byte on/off flag of the virtual D1202 family.
+    fn d1202_flag_applied(&self, offset: usize, body: &[u8]) -> bool {
+        let [enabled @ 0..=1] = body else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(field) = state.get_mut(offset) else {
+            return false;
+        };
+        *field = *enabled;
+        true
+    }
+
+    /// Applies the `20 82` enable flag and decibel limit of the limiter.
+    fn d1202_limit_applied(&self, body: &[u8]) -> bool {
+        let [enabled @ 0..=1, db_limit] = body else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(fields) = state.get_mut(D1202_LIMIT_HIGH_VOLUME) else {
+            return false;
+        };
+        fields[0] = *enabled;
+        fields[1] = *db_limit;
+        true
+    }
+
+    /// Applies the `20 81` refresh rate of the limiter.
+    fn d1202_refresh_rate_applied(&self, body: &[u8]) -> bool {
+        let [refresh_rate @ 0..=2] = body else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(field) = state.get_mut(D1202_LIMIT_HIGH_VOLUME.start + 2) else {
+            return false;
+        };
+        *field = *refresh_rate;
+        true
+    }
+
+    /// Forgets the remembered peer whose address the `0B 83` body carries.
+    fn d1202_peer_forgotten(&mut self, body: &[u8]) -> bool {
+        let Ok(address) = <[u8; 6]>::try_from(body) else {
+            return false;
+        };
+        let Some(peers) = &mut self.peers else {
+            return false;
+        };
+        let Some(index) = peers.iter().position(|peer| peer.address == address) else {
+            return false;
+        };
+        peers.remove(index);
+        true
     }
 
     fn apply_gaming_mode(&self, body: &[u8]) -> bool {
@@ -633,6 +769,32 @@ impl ReadOnlyResponder {
         }
         (!replies.is_empty()).then(|| replies.freeze())
     }
+}
+
+/// Builds the fixed `0B 01` page responses of the virtual D1202 family.
+///
+/// One page carries one remembered peer in the legacy container layout: the
+/// page count, the one-based page index, then the record length, the connection
+/// flag, the synthetic address and the zero-padded synthetic name.
+fn d1202_peer_pages(peers: &[VirtualPeer]) -> Vec<u8> {
+    let total = u8::try_from(peers.len().max(1)).expect("virtual peer count");
+    let mut bytes = Vec::new();
+    for (index, peer) in peers.iter().enumerate() {
+        let mut body = vec![total, (index + 1) as u8, 0x28, u8::from(peer.connected)];
+        body.extend_from_slice(&peer.address);
+        let mut name = [0u8; 32];
+        name[..peer.name.len()].copy_from_slice(peer.name.as_bytes());
+        body.extend_from_slice(&name);
+        if let Ok(frame) = encode_frame(Direction::Inbound, DUAL_CONNECTIONS_PEERS_COMMAND, &body) {
+            bytes.extend_from_slice(&frame);
+        }
+    }
+    if peers.is_empty()
+        && let Ok(frame) = encode_frame(Direction::Inbound, DUAL_CONNECTIONS_PEERS_COMMAND, &[1, 1])
+    {
+        bytes.extend_from_slice(&frame);
+    }
+    bytes
 }
 
 fn initial_state(model: ModelDriver) -> Arc<Mutex<Vec<u8>>> {

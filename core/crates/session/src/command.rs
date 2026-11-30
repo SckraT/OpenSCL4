@@ -1,7 +1,10 @@
 use openscl4_models::{
     AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, AutoPowerOffSetting,
-    Capabilities, DUAL_CONNECTIONS_WRITE_COMMAND, EqualizerSetting, GAMING_MODE_COMMAND,
+    Capabilities, DUAL_CONNECTIONS_WRITE_COMMAND, DecibelReadingRefreshRate, EqualizerSetting,
+    GAMING_MODE_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
+    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
     ModelError, SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, SpatialAudio, SpatialAudioWrite,
+    TOUCH_TONE_COMMAND,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -78,6 +81,44 @@ pub enum SessionCommand {
     SetSpatialAudio(SpatialAudioWrite),
     /// Enable or disable multipoint connections on a device that reports it.
     SetDualConnections(bool),
+    /// Enable or disable LDAC on a device that reports the flag.
+    SetLdac(bool),
+    /// Enable or disable the touch tone on a device that reports the flag.
+    SetTouchTone(bool),
+    /// Enable or disable the low battery prompt on a device that reports the flag.
+    SetLowBatteryPrompt(bool),
+    /// Enable the high-volume limiter and set its limit and reading refresh rate.
+    SetLimitHighVolume {
+        /// Whether the limiter is enabled.
+        enabled: bool,
+        /// The limit in decibels.
+        db_limit: u8,
+        /// How often the reading is refreshed.
+        refresh_rate: DecibelReadingRefreshRate,
+    },
+    /// Forget the remembered peer at a zero-based position of the confirmed list.
+    ForgetPeer {
+        /// Zero-based position in the confirmed dual-connections peer list.
+        slot: u8,
+    },
+    /// Connect the listed peer at a zero-based position of the confirmed list.
+    ///
+    /// The legacy driver sends this command without waiting for a response and
+    /// no measured acknowledgement contract exists for the family, so the
+    /// session rejects it instead of reporting an unconfirmed result.
+    ConnectPeer {
+        /// Zero-based position in the confirmed dual-connections peer list.
+        slot: u8,
+    },
+    /// Disconnect the listed peer at a zero-based position of the confirmed list.
+    ///
+    /// The legacy driver sends this command without waiting for a response and
+    /// no measured acknowledgement contract exists for the family, so the
+    /// session rejects it instead of reporting an unconfirmed result.
+    DisconnectPeer {
+        /// Zero-based position in the confirmed dual-connections peer list.
+        slot: u8,
+    },
     /// Apply the enabled fields of one quick preset, one write at a time.
     ApplyQuickPreset(QuickPresetValues),
 }
@@ -108,6 +149,30 @@ impl SessionCommand {
             }
             Self::SetDualConnections(_) if !capabilities.dual_connections_write => {
                 Err(ModelError::InvalidDualConnectionsWrite)
+            }
+            Self::ForgetPeer { .. } if !capabilities.dual_connections_peer_forget => {
+                Err(ModelError::InvalidDualConnectionsPeer)
+            }
+            Self::ConnectPeer { .. } | Self::DisconnectPeer { .. }
+                if !capabilities.dual_connections_peer_forget =>
+            {
+                Err(ModelError::InvalidDualConnectionsPeer)
+            }
+            // The legacy driver sends these two actions without a response and
+            // no measured acknowledgement contract exists, so the session has
+            // no way to distinguish an applied action from a lost one.
+            Self::ConnectPeer { .. } | Self::DisconnectPeer { .. } => {
+                Err(ModelError::UnconfirmedDualConnectionsPeer)
+            }
+            Self::SetLdac(_) if !capabilities.ldac_write => Err(ModelError::InvalidLdacWrite),
+            Self::SetTouchTone(_) if !capabilities.touch_tone_write => {
+                Err(ModelError::InvalidTouchToneWrite)
+            }
+            Self::SetLowBatteryPrompt(_) if !capabilities.low_battery_prompt_write => {
+                Err(ModelError::InvalidLowBatteryPromptWrite)
+            }
+            Self::SetLimitHighVolume { .. } if !capabilities.limit_high_volume_write => {
+                Err(ModelError::InvalidLimitHighVolumeWrite)
             }
             Self::ApplyQuickPreset(preset) if preset.mode_unsupported(capabilities) => {
                 Err(ModelError::InvalidSoundModeWrite)
@@ -151,8 +216,25 @@ pub struct ResolvedWrite {
     pub command: Option<[u8; 2]>,
     /// The command body to transmit.
     pub body: Vec<u8>,
+    /// The second frame of a two-frame operation, sent after the first one
+    /// before any confirmation is read.
+    pub second_frame: Option<([u8; 2], [u8; 1])>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The value a read-back must report for a high-volume limiter write.
+    pub expected_limit_high_volume: Option<LimitHighVolume>,
+}
+
+/// The confirmation path of a write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Confirmation {
+    /// The device acknowledges the write with an empty response, then a state
+    /// response is read back.
+    Acknowledged,
+    /// The write has no acknowledgement; a state response is read back directly.
+    StateRead,
+    /// The write has no acknowledgement; the dedicated request confirms the flag.
+    Targeted([u8; 2]),
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -171,6 +253,21 @@ pub enum WriteTarget {
     SpatialAudio(SpatialAudioWrite),
     /// A multipoint enabled-flag change.
     DualConnections(bool),
+    /// An LDAC flag change.
+    Ldac(bool),
+    /// A touch-tone flag change.
+    TouchTone(bool),
+    /// A low battery prompt flag change.
+    LowBatteryPrompt(bool),
+    /// A high-volume limiter change, written with two frames.
+    LimitHighVolume {
+        /// Whether the limiter is enabled.
+        enabled: bool,
+        /// The limit in decibels.
+        db_limit: u8,
+        /// How often the reading is refreshed.
+        refresh_rate: DecibelReadingRefreshRate,
+    },
     /// An equalizer curve change.
     Equalizer(EqualizerSetting),
 }
@@ -184,14 +281,41 @@ impl WriteTarget {
             Self::AutoPowerOff(_) => AUTO_POWER_OFF_COMMAND,
             Self::SpatialAudio(_) => SPATIAL_AUDIO_COMMAND,
             Self::DualConnections(_) => DUAL_CONNECTIONS_WRITE_COMMAND,
+            Self::Ldac(_) => LDAC_COMMAND,
+            Self::TouchTone(_) => TOUCH_TONE_COMMAND,
+            Self::LowBatteryPrompt(_) => LOW_BATTERY_PROMPT_COMMAND,
+            Self::LimitHighVolume { .. } => LIMIT_HIGH_VOLUME_COMMAND,
             Self::Equalizer(_) => model.equalizer_command(),
+        }
+    }
+
+    /// How the device reports the write's result.
+    pub(crate) fn confirmation(self) -> Confirmation {
+        match self {
+            // The legacy driver writes these flags without waiting for a
+            // response. LDAC is confirmed by the dedicated `01 7F` request;
+            // the snapshot is the source of truth for the published state.
+            Self::Ldac(_) => Confirmation::Targeted(LDAC_STATE_COMMAND),
+            Self::TouchTone(_) | Self::LowBatteryPrompt(_) | Self::LimitHighVolume { .. } => {
+                Confirmation::StateRead
+            }
+            _ => Confirmation::Acknowledged,
+        }
+    }
+
+    /// The flag value the dedicated request must report, for a targeted write.
+    pub(crate) fn targeted_expected(self) -> Option<bool> {
+        match self {
+            Self::Ldac(enabled) => Some(enabled),
+            _ => None,
         }
     }
 
     /// Builds the write body from a fresh state response and its raw bytes.
     ///
     /// The equalizer write echoes the state's hear-id fields, so it needs the
-    /// raw response next to the decoded one.
+    /// raw response next to the decoded one. The high-volume limiter resolves
+    /// the two legacy frames from one fresh state.
     pub(crate) fn write_body(
         self,
         state: DeviceState,
@@ -200,7 +324,9 @@ impl WriteTarget {
         let mut resolved = ResolvedWrite {
             command: None,
             body: Vec::new(),
+            second_frame: None,
             expected_auto_power_off: None,
+            expected_limit_high_volume: None,
         };
         resolved.body = match self {
             Self::SoundMode(setting) => state.sound_mode_write(setting)?.bytes().to_vec(),
@@ -227,6 +353,24 @@ impl WriteTarget {
                 frame.body().to_vec()
             }
             Self::DualConnections(enabled) => state.dual_connections_write(enabled)?.to_vec(),
+            Self::Ldac(enabled) => state.ldac_write(enabled)?.to_vec(),
+            Self::TouchTone(enabled) => state.touch_tone_write(enabled)?.to_vec(),
+            Self::LowBatteryPrompt(enabled) => state.low_battery_prompt_write(enabled)?.to_vec(),
+            Self::LimitHighVolume {
+                enabled,
+                db_limit,
+                refresh_rate,
+            } => {
+                let write = state.limit_high_volume_write(LimitHighVolume {
+                    enabled,
+                    db_limit,
+                    refresh_rate,
+                })?;
+                resolved.second_frame =
+                    Some((LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, write.refresh_body()));
+                resolved.expected_limit_high_volume = Some(write.expected());
+                write.body().to_vec()
+            }
             Self::Equalizer(setting) => {
                 if !state.equalizer_write_available() {
                     return Err(ModelError::EqualizerUnavailable);
@@ -242,6 +386,7 @@ impl WriteTarget {
         self,
         state: DeviceState,
         expected_auto_power_off: Option<AutoPowerOff>,
+        expected_limit_high_volume: Option<LimitHighVolume>,
     ) -> bool {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
@@ -262,6 +407,24 @@ impl WriteTarget {
                     .and_then(|settings| settings.dual_connections_enabled)
                     == Some(enabled)
             }
+            Self::Ldac(enabled) => {
+                state.connection.and_then(|settings| settings.ldac) == Some(enabled)
+            }
+            Self::TouchTone(enabled) => {
+                state.connection.and_then(|settings| settings.touch_tone) == Some(enabled)
+            }
+            Self::LowBatteryPrompt(enabled) => {
+                state
+                    .connection
+                    .and_then(|settings| settings.low_battery_prompt)
+                    == Some(enabled)
+            }
+            Self::LimitHighVolume { .. } => expected_limit_high_volume.is_some_and(|expected| {
+                state
+                    .connection
+                    .and_then(|settings| settings.limit_high_volume)
+                    == Some(expected)
+            }),
             Self::Equalizer(setting) => state.equalizer_matches(setting),
         }
     }
@@ -298,6 +461,21 @@ pub enum DispatchError {
     /// A gain in the live-equalizer curve is outside the writable range.
     #[error("equalizer gain is outside the writable range")]
     InvalidEqualizer,
+    /// The legacy driver sends this peer action without a response, so the
+    /// session has no measured acknowledgement contract to confirm it.
+    #[error("peer action has no confirmation contract for this device")]
+    UnconfirmedPeerAction,
+    /// No complete peer list is confirmed for the current connection.
+    #[error("the confirmed peer list is unavailable")]
+    PeerListUnavailable,
+    /// The requested position is outside the confirmed peer list.
+    #[error("peer position {slot} is outside the confirmed list of {peers} peers")]
+    PeerSlotOutOfRange {
+        /// The requested zero-based position.
+        slot: usize,
+        /// Number of peers in the confirmed list.
+        peers: usize,
+    },
 }
 
 /// One quick-preset field whose read-back did not match the request.
@@ -377,6 +555,62 @@ pub enum CommandError {
         requested: bool,
         /// The multipoint flag reported by the device, if it reported one.
         observed: Option<bool>,
+    },
+    /// The dedicated LDAC request did not report the requested flag.
+    #[error(
+        "LDAC did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    LdacMismatch {
+        /// The flag requested by the command.
+        requested: bool,
+        /// The last flag reported by the dedicated request.
+        observed: Option<bool>,
+    },
+    /// The read-back did not match the requested flag.
+    #[error(
+        "{flag} did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    FlagMismatch {
+        /// The stable flag name.
+        flag: &'static str,
+        /// The flag requested by the command.
+        requested: bool,
+        /// The flag reported by the device, if it reported one.
+        observed: Option<bool>,
+    },
+    /// The read-back did not match the requested high-volume limiter value.
+    #[error(
+        "high-volume limiter did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    LimitHighVolumeMismatch {
+        /// The value requested by the command.
+        requested: Option<LimitHighVolume>,
+        /// The value reported by the device, if it reported one.
+        observed: Option<LimitHighVolume>,
+    },
+    /// No complete peer list is confirmed for the current connection.
+    #[error("the confirmed peer list is unavailable")]
+    PeerListUnavailable,
+    /// The requested position is outside the confirmed peer list.
+    #[error("peer position {slot} is outside the confirmed list of {peers} peers")]
+    PeerSlotOutOfRange {
+        /// The requested zero-based position.
+        slot: usize,
+        /// Number of peers in the confirmed list.
+        peers: usize,
+    },
+    /// The peer list re-read after the forget command did not confirm the
+    /// expected removal.
+    #[error(
+        "the peer list re-read did not confirm forgetting position {slot} (expected {expected} peers, observed {observed})"
+    )]
+    PeerListMismatch {
+        /// The requested zero-based position.
+        slot: usize,
+        /// Number of peers the confirmed removal would leave.
+        expected: usize,
+        /// Number of peers the device reported in the re-read list.
+        observed: usize,
     },
     /// The read-back did not match the requested mode or position.
     #[error(

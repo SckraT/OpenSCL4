@@ -17,6 +17,12 @@ mod tests {
                 "soundMode": "NoiseCanceling",
                 "spatialAudio": {"enabled": false, "mode": "Music"},
                 "autoPowerOff": {"enabled": true, "durationIndex": 2},
+                "dualConnections": true,
+                "ldac": false,
+                "touchTone": true,
+                "lowBatteryPrompt": true,
+                "limitHighVolume": {"enabled": false, "dbLimit": 90, "refreshRate": "RealTime"},
+                "peers": [{"connected": true}, {"connected": false}],
             })
         );
     }
@@ -32,6 +38,12 @@ mod tests {
                 "soundMode": "NoiseCanceling",
                 "spatialAudio": {"enabled": false, "mode": "Music"},
                 "autoPowerOff": {"enabled": true, "durationIndex": 3},
+                "dualConnections": true,
+                "ldac": false,
+                "touchTone": true,
+                "lowBatteryPrompt": true,
+                "limitHighVolume": {"enabled": false, "dbLimit": 95, "refreshRate": "RealTime"},
+                "peers": [{"connected": true}, {"connected": false}],
             })
         );
     }

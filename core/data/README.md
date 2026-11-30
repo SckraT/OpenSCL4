@@ -253,3 +253,47 @@ before the reported hear-id curve) and edits the curve at offsets 62–81. The
 expected `03 87` body then keeps the enabled flag, the reported hear-id fields
 and the hear-id curve as the active curve, which distinguishes it from the
 ordinary curve write that disables hear-id.
+
+## D1202 and D1202C dual-connections peers
+
+[d1202-peers-page-1.bin](d1202-peers-page-1.bin),
+[d1202-peers-page-2.bin](d1202-peers-page-2.bin) and
+[d1202-peers-after-forget.bin](d1202-peers-after-forget.bin) are inbound `0B 01`
+frames in the common legacy `DualConnectionsDevicePacket` container: the total
+page count, the one-based page index and peer records of a length byte, the
+connection flag, six address bytes and a zero-padded 32-byte name. No physical
+D1202 peer-list capture exists, so the pages are built from the legacy container
+with synthetic identifiers: `02:11:22:33:44:55` / "Synthetic Peer One"
+(connected) and `02:11:22:33:44:66` / "Synthetic Peer Two" (disconnected). Page
+one carries the connected peer and page two the disconnected one; the
+after-forget frame is the single remaining page after forgetting position one.
+The frame SHA-256 values are
+`cf6d6453bf41afa28a1795c501571f9ee8dcbafb75e2f66e131554cf8b9c22e7`,
+`d3753bab3dca42b5763f4f4a730fe0fefdb42dfb29be1e2a6bb7f8fe2e3e2014` and
+`cf8fdff699e4c6c0ee8747f072cc85a658a5b2f8f311390bacb80bea20d684aa`.
+The session tests use the fixed frames to prove the conditional read, page
+reassembly in any order, the shared deadline, the masking and the forget
+re-read; they are not a captured P31i or R60i NC response. Only the connection
+flag is published; the address stays inside the session for the `0B 83` body and
+is never formatted, and the name is dropped while parsing.
+
+## D1202 and D1202C flag writes
+
+LDAC is written with the common `01 FF` flag command and confirmed with the
+dedicated `01 7F` read from the common flag module. The dedicated reply is the
+documented one-byte flag: only `0` and `1` decode, and an unrecognized byte
+reports no flag. No captured `01 7F` reply exists for the family, so the tests
+use the documented format and a fixed `FE` reply that must not confirm either
+direction. The `01 01` snapshot is the source of truth for the published state:
+a snapshot that contradicts the confirmed flag is re-read until the legacy
+fifteen-second window and then reported as `Unconfirmed` instead of `Applied`
+with an opposite snapshot.
+
+Touch tone (`01 83`), the low battery prompt (`10 82`) and the high-volume
+limiter (`20 82` for the enable flag and decibel limit, `20 81` for the reading
+refresh rate) are legacy fire-and-forget writes with no captured
+acknowledgement. The session sends them and confirms the result from a fresh
+`01 01` read; the limiter's two frames are one operation. The state bytes of
+these settings decode only from their documented values (`0`/`1`, and the
+refresh rate from `0`/`1`/`2`), so an unknown byte leaves the setting unknown
+and a write from it is rejected before any frame is built.

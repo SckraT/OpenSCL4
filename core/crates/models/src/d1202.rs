@@ -13,9 +13,9 @@ use std::ops::Range;
 
 use crate::{
     AutoPowerOff, BatteryLevels, ConnectionSettings, DecibelReadingRefreshRate, DeviceState,
-    EqualizerSetting, FirmwareVersion, HostDevice, LimitHighVolume, ModelDriver, ModelError,
-    RedactedSerial, SoundMode, SoundModeControls, SpatialAudio, SpatialAudioMode,
-    SpatialAudioWrite, battery_percent,
+    EqualizerSetting, FirmwareVersion, HostDevice, LimitHighVolume, LimitHighVolumeWrite,
+    ModelDriver, ModelError, RedactedSerial, SoundMode, SoundModeControls, SpatialAudio,
+    SpatialAudioMode, SpatialAudioWrite, battery_percent, decode_flag,
 };
 
 /// Body length of both measured state layouts.
@@ -63,11 +63,16 @@ const BATTERY_LEVELS: Range<usize> = 2..4;
 const FIRMWARE_LEFT: Range<usize> = 6..11;
 const FIRMWARE_RIGHT: Range<usize> = 11..16;
 const CASE_BATTERY: usize = 37;
-const TOUCH_TONE: usize = 128;
-const LOW_BATTERY_PROMPT: usize = 129;
-const LDAC: usize = 130;
-const DUAL_CONNECTIONS: usize = 131;
-const LIMIT_HIGH_VOLUME: Range<usize> = 134..137;
+/// Body offset of the touch-tone flag.
+pub const TOUCH_TONE: usize = 128;
+/// Body offset of the low battery prompt flag.
+pub const LOW_BATTERY_PROMPT: usize = 129;
+/// Body offset of the LDAC flag.
+pub const LDAC: usize = 130;
+/// Body offset of the multipoint enabled flag.
+pub const DUAL_CONNECTIONS: usize = 131;
+/// Body offsets of the high-volume limit fields.
+pub const LIMIT_HIGH_VOLUME: Range<usize> = 134..137;
 /// Ten-step battery scale with a one-step offset.
 const BATTERY_SCALE: (u8, u8) = (10, 1);
 /// Length of the measured equalizer write body.
@@ -193,9 +198,9 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
                 1 => Some(true),
                 _ => None,
             },
-            ldac: body[LDAC] == 1,
-            touch_tone: body[TOUCH_TONE] == 1,
-            low_battery_prompt: body[LOW_BATTERY_PROMPT] == 1,
+            ldac: decode_flag(body[LDAC]),
+            touch_tone: decode_flag(body[TOUCH_TONE]),
+            low_battery_prompt: decode_flag(body[LOW_BATTERY_PROMPT]),
             limit_high_volume: limit_high_volume(body),
         }),
     })
@@ -232,14 +237,16 @@ fn spatial_audio(body: &[u8]) -> Option<SpatialAudio> {
     })
 }
 
-/// Reads the high-volume limit. The legacy structure clamps an unrecognized
-/// refresh rate to its default.
-fn limit_high_volume(body: &[u8]) -> LimitHighVolume {
-    LimitHighVolume {
-        enabled: body[LIMIT_HIGH_VOLUME.start] == 1,
-        db_limit: body[LIMIT_HIGH_VOLUME.start + 1],
-        refresh_rate: DecibelReadingRefreshRate::decode(body[LIMIT_HIGH_VOLUME.start + 2]),
-    }
+/// Reads the high-volume limit. An unrecognized enable byte or refresh rate
+/// leaves the whole setting unknown, so an unknown field cannot confirm a
+/// request for a known one.
+fn limit_high_volume(body: &[u8]) -> Option<LimitHighVolume> {
+    let [enabled, db_limit, refresh_rate] = body.get(LIMIT_HIGH_VOLUME)?.try_into().ok()?;
+    Some(LimitHighVolume {
+        enabled: decode_flag(enabled)?,
+        db_limit,
+        refresh_rate: DecibelReadingRefreshRate::decode(refresh_rate)?,
+    })
 }
 
 /// Reads auto power off only when both the flag and the duration index are
@@ -266,6 +273,24 @@ pub fn ambient_sound_mode_write(mode: SoundMode, controls: [u8; 7]) -> Result<[u
     body[0] = mode.wire();
     body[1..].copy_from_slice(&controls);
     Ok(body)
+}
+
+/// Builds the two-frame high-volume limiter write of the legacy state modifier.
+///
+/// The enable flag and decibel limit travel in `20 82`; the reading refresh rate
+/// travels in `20 81`. The legacy handler only accepts limits that are multiples
+/// of five inside 75..=100.
+pub fn limit_high_volume_write(
+    setting: LimitHighVolume,
+) -> Result<LimitHighVolumeWrite, ModelError> {
+    if !(75..=100).contains(&setting.db_limit) || !setting.db_limit.is_multiple_of(5) {
+        return Err(ModelError::InvalidLimitHighVolumeWrite);
+    }
+    Ok(LimitHighVolumeWrite {
+        body: [u8::from(setting.enabled), setting.db_limit],
+        refresh_body: [setting.refresh_rate.encode()],
+        expected: setting,
+    })
 }
 
 /// Builds the measured equalizer write from a fresh state response.

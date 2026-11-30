@@ -13,7 +13,7 @@ mod tests {
     use async_trait::async_trait;
     use bytes::Bytes;
     use openscl4_models::{
-        D1202_SERVICE_ID, D1202C_SERVICE_ID, EqualizerSetting, ModelDriver, ModelError,
+        D1202_SERVICE_ID, D1202C_SERVICE_ID, EqualizerSetting, ModelDriver, ModelError, PeerDevice,
         SpatialAudio, SpatialAudioMode, SpatialAudioWrite,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
@@ -41,6 +41,34 @@ mod tests {
     const SPATIAL_AUDIO_COMMAND: [u8; 2] = [0x10, 0x81];
     const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
     const DUAL_CONNECTIONS_WRITE_COMMAND: [u8; 2] = [0x0b, 0x84];
+    const PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
+    const FORGET_COMMAND: [u8; 2] = [0x0b, 0x83];
+    const LDAC_COMMAND: [u8; 2] = [0x01, 0xff];
+    const LDAC_STATE_COMMAND: [u8; 2] = [0x01, 0x7f];
+    const TOUCH_TONE_COMMAND: [u8; 2] = [0x01, 0x83];
+    const LOW_BATTERY_PROMPT_COMMAND: [u8; 2] = [0x10, 0x82];
+    const LIMIT_HIGH_VOLUME_COMMAND: [u8; 2] = [0x20, 0x82];
+    const LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND: [u8; 2] = [0x20, 0x81];
+
+    /// The synthetic first page of the `0B 01` peer list. The address and name
+    /// are synthetic; the layout is the legacy `DualConnectionsDevicePacket`
+    /// container. The pages only prove page reassembly and masking.
+    const PEER_PAGE_ONE: [u8; 42] = [
+        2, 1, 40, 1, 2, 17, 34, 51, 68, 85, 83, 121, 110, 116, 104, 101, 116, 105, 99, 32, 80, 101,
+        101, 114, 32, 79, 110, 101, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    /// The synthetic second page of the same list; the peer is disconnected.
+    const PEER_PAGE_TWO: [u8; 42] = [
+        2, 2, 40, 0, 2, 17, 34, 51, 68, 102, 83, 121, 110, 116, 104, 101, 116, 105, 99, 32, 80,
+        101, 101, 114, 32, 84, 119, 111, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    /// The one-page list after forgetting the second peer.
+    const PEER_PAGE_AFTER_FORGET: [u8; 42] = [
+        1, 1, 40, 1, 2, 17, 34, 51, 68, 85, 83, 121, 110, 116, 104, 101, 116, 105, 99, 32, 80, 101,
+        101, 114, 32, 79, 110, 101, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    /// The synthetic address the second position keeps inside the session.
+    const SECOND_PEER_ADDRESS: [u8; 6] = [2, 17, 34, 51, 68, 102];
 
     /// The legacy `set_preset_eq` state body from
     /// `lib/src/devices/soundcore/d1202.rs`, with the serial replaced by the
@@ -132,10 +160,10 @@ mod tests {
                 }
             }
             assert!(
-                script
-                    .commands()
-                    .iter()
-                    .all(|command| matches!(command, &IDENTITY_COMMAND | &STATE_COMMAND)),
+                script.commands().iter().all(|command| matches!(
+                    command,
+                    &IDENTITY_COMMAND | &STATE_COMMAND | &PEERS_COMMAND
+                )),
                 "a read-only or probing session must not write: {:?}",
                 script.commands()
             );
@@ -758,7 +786,7 @@ mod tests {
         body[119] = 3;
         let script = Script::new(Some(identity.to_vec()), vec![body], false);
         let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
-        let view = tokio::time::timeout(Duration::from_secs(3), handle.confirmed_view())
+        let view = tokio::time::timeout(Duration::from_secs(10), handle.confirmed_view())
             .await
             .expect("identity and state deadline")
             .expect("read-only view");
@@ -789,6 +817,648 @@ mod tests {
         assert!(script.outbound_bodies(&AMBIENT_MODE_COMMAND).is_empty());
         assert!(script.outbound_bodies(&SPATIAL_AUDIO_COMMAND).is_empty());
         handle.close().await.expect("close the read-only session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_ldac_after_the_dedicated_read_and_an_agreeing_snapshot() {
+        let before = frame_body(D1202_STATE).to_vec();
+        assert_eq!(before[130], 0, "the measured state reports LDAC disabled");
+        let applied = edited(&before, &[(130, 1)]);
+        let script =
+            Script::new(None, vec![before.clone(), before, applied], false).with_flag_reply(&[1]);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetLdac(true))
+                .expect("queue the LDAC enable"),
+        )
+        .await
+        .expect("confirm the LDAC enable");
+        assert_eq!(
+            state.connection.and_then(|settings| settings.ldac),
+            Some(true)
+        );
+        assert_eq!(
+            script.outbound_bodies(&LDAC_COMMAND),
+            vec![vec![1]],
+            "the legacy LDAC write body is the requested flag"
+        );
+        assert_eq!(
+            script.outbound_bodies(&LDAC_STATE_COMMAND),
+            vec![Vec::<u8>::new()],
+            "the dedicated 01 7F request confirms the flag"
+        );
+        let commands = script.commands();
+        let write = commands
+            .iter()
+            .position(|command| *command == LDAC_COMMAND)
+            .expect("LDAC write");
+        let targeted = commands
+            .iter()
+            .position(|command| *command == LDAC_STATE_COMMAND)
+            .expect("dedicated LDAC read");
+        assert!(
+            write < targeted,
+            "the dedicated read follows the write: {commands:?}"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_ldac_reply_does_not_confirm_the_write() {
+        let before = frame_body(D1202_STATE).to_vec();
+        let applied = edited(&before, &[(130, 1)]);
+        // The dedicated request answers with an unrecognized byte, and the
+        // snapshot would agree if it were allowed to confirm the write.
+        let script = Script::new(None, vec![before.clone(), before, applied], false)
+            .with_flag_reply(&[0xfe]);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetLdac(true))
+                .expect("queue the LDAC enable"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::LdacMismatch {
+                requested: true,
+                observed: None,
+            }),
+            "an unknown 01 7F byte must not confirm either direction"
+        );
+        assert_eq!(
+            script.outbound_bodies(&LDAC_COMMAND).len(),
+            1,
+            "the write is sent once"
+        );
+        assert_eq!(
+            state_of(&handle)
+                .connection
+                .and_then(|settings| settings.ldac),
+            Some(false),
+            "the contradictory snapshot is never published as applied"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_contradicting_ldac_snapshot_is_unconfirmed() {
+        let before = frame_body(D1202_STATE).to_vec();
+        // The dedicated request confirms the flag, but the snapshot keeps the
+        // old value: the snapshot is the source of truth, so the write must not
+        // be reported as applied with an opposite state.
+        let script = Script::new(None, vec![before.clone(), before], false).with_flag_reply(&[1]);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetLdac(true))
+                .expect("queue the LDAC enable"),
+        )
+        .await;
+        assert!(
+            matches!(
+                result,
+                Err(CommandError::Unconfirmed(
+                    openscl4_session::SessionError::Timeout(openscl4_session::IoStage::Receive)
+                ))
+            ),
+            "a snapshot that never agrees leaves the write unconfirmed: {result:?}"
+        );
+        assert_eq!(
+            state_of(&handle)
+                .connection
+                .and_then(|settings| settings.ldac),
+            Some(false),
+            "the published snapshot stays the source of truth"
+        );
+        assert!(
+            state_reads(&script) > 1,
+            "the contradicting snapshot is re-read until the deadline"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ldac_write_from_an_unknown_state_is_rejected_before_a_frame() {
+        let unknown = edited(frame_body(D1202_STATE), &[(130, 0xfe)]);
+        let script = Script::new(None, vec![unknown], false);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetLdac(true))
+                .expect("queue the LDAC enable"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::InvalidLdacWrite))
+        );
+        assert!(script.outbound_bodies(&LDAC_COMMAND).is_empty());
+        assert!(script.outbound_bodies(&LDAC_STATE_COMMAND).is_empty());
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_touch_tone_and_low_battery_prompt_from_a_state_read() {
+        let before = frame_body(D1202_STATE).to_vec();
+        assert_eq!(before[128], 1, "the measured state reports touch tone on");
+        assert_eq!(
+            before[129], 1,
+            "the measured state reports the low battery prompt on"
+        );
+        let touch_off = edited(&before, &[(128, 0)]);
+        let both_off = edited(&touch_off, &[(129, 0)]);
+        let script = Script::new(
+            None,
+            vec![
+                before.clone(),
+                before,
+                touch_off.clone(),
+                touch_off,
+                both_off,
+            ],
+            false,
+        );
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetTouchTone(false))
+                .expect("queue the touch tone disable"),
+        )
+        .await
+        .expect("confirm the touch tone disable");
+        assert_eq!(
+            state.connection.and_then(|settings| settings.touch_tone),
+            Some(false)
+        );
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetLowBatteryPrompt(false))
+                .expect("queue the prompt disable"),
+        )
+        .await
+        .expect("confirm the prompt disable");
+        assert_eq!(
+            state
+                .connection
+                .and_then(|settings| settings.low_battery_prompt),
+            Some(false)
+        );
+        assert_eq!(
+            script.outbound_bodies(&TOUCH_TONE_COMMAND),
+            vec![vec![0]],
+            "the legacy touch tone body is the flag byte"
+        );
+        assert_eq!(
+            script.outbound_bodies(&LOW_BATTERY_PROMPT_COMMAND),
+            vec![vec![0]],
+            "the legacy prompt body is the flag byte"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn flag_writes_from_unknown_states_are_rejected_before_a_frame() {
+        for (offset, wire_command, expected) in [
+            (128, TOUCH_TONE_COMMAND, ModelError::InvalidTouchToneWrite),
+            (
+                129,
+                LOW_BATTERY_PROMPT_COMMAND,
+                ModelError::InvalidLowBatteryPromptWrite,
+            ),
+        ] {
+            let unknown = edited(frame_body(D1202_STATE), &[(offset, 0xfe)]);
+            let script = Script::new(None, vec![unknown], false);
+            let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+            ready(&handle).await;
+            let command = if offset == 128 {
+                SessionCommand::SetTouchTone(true)
+            } else {
+                SessionCommand::SetLowBatteryPrompt(true)
+            };
+            let result = wait(handle.dispatch(command).expect("queue the flag write")).await;
+            assert_eq!(result, Err(CommandError::Model(expected)));
+            assert!(script.outbound_bodies(&wire_command).is_empty());
+            handle.close().await.expect("close the session");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_two_frame_high_volume_write_from_one_state_read() {
+        let before = frame_body(D1202_STATE).to_vec();
+        assert_eq!(&before[134..137], &[0, 90, 0]);
+        let applied = edited(&before, &[(134, 1), (135, 95), (136, 1)]);
+        let script = Script::new(None, vec![before.clone(), before, applied], false);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+
+        let requested = openscl4_session::LimitHighVolume {
+            enabled: true,
+            db_limit: 95,
+            refresh_rate: openscl4_session::DecibelReadingRefreshRate::TenSeconds,
+        };
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetLimitHighVolume {
+                    enabled: requested.enabled,
+                    db_limit: requested.db_limit,
+                    refresh_rate: requested.refresh_rate,
+                })
+                .expect("queue the limiter write"),
+        )
+        .await
+        .expect("confirm the limiter write");
+        assert_eq!(
+            state
+                .connection
+                .and_then(|settings| settings.limit_high_volume),
+            Some(requested)
+        );
+        assert_eq!(
+            script.outbound_bodies(&LIMIT_HIGH_VOLUME_COMMAND),
+            vec![vec![1, 95]],
+            "20 82 carries the enable flag and the decibel limit"
+        );
+        assert_eq!(
+            script.outbound_bodies(&LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND),
+            vec![vec![1]],
+            "20 81 carries the reading refresh rate"
+        );
+        let commands = script.commands();
+        let first = commands
+            .iter()
+            .position(|command| *command == LIMIT_HIGH_VOLUME_COMMAND)
+            .expect("20 82 frame");
+        let second = commands
+            .iter()
+            .position(|command| *command == LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND)
+            .expect("20 81 frame");
+        assert!(
+            first < second,
+            "both frames belong to one operation: {commands:?}"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn high_volume_write_from_an_unknown_state_is_rejected_before_a_frame() {
+        for offset in [134, 136] {
+            let unknown = edited(frame_body(D1202_STATE), &[(offset, 0xfe)]);
+            let script = Script::new(None, vec![unknown], false);
+            let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+            ready(&handle).await;
+            let result = wait(
+                handle
+                    .dispatch(SessionCommand::SetLimitHighVolume {
+                        enabled: true,
+                        db_limit: 95,
+                        refresh_rate: openscl4_session::DecibelReadingRefreshRate::RealTime,
+                    })
+                    .expect("queue the limiter write"),
+            )
+            .await;
+            assert_eq!(
+                result,
+                Err(CommandError::Model(ModelError::InvalidLimitHighVolumeWrite)),
+                "offset {offset}"
+            );
+            assert!(
+                script
+                    .outbound_bodies(&LIMIT_HIGH_VOLUME_COMMAND)
+                    .is_empty()
+            );
+            assert!(
+                script
+                    .outbound_bodies(&LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND)
+                    .is_empty()
+            );
+            handle.close().await.expect("close the session");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reads_the_peer_list_and_publishes_only_connection_flags() {
+        let script = Script::new(None, vec![frame_body(D1202_STATE).to_vec()], false);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        let peers = handle
+            .dual_connections_peers()
+            .expect("the enabled multipoint flag starts the conditional read");
+        assert_eq!(
+            &*peers,
+            &[
+                PeerDevice { connected: true },
+                PeerDevice { connected: false },
+            ]
+        );
+        assert_eq!(
+            std::mem::size_of::<PeerDevice>(),
+            1,
+            "the public entry has no room for an address or a name"
+        );
+        let debug = format!("{peers:?}");
+        assert_eq!(
+            debug, "[PeerDevice { connected: true }, PeerDevice { connected: false }]",
+            "the published form carries only connection states"
+        );
+        assert_eq!(
+            script
+                .commands()
+                .iter()
+                .filter(|command| **command == PEERS_COMMAND)
+                .count(),
+            1,
+            "the list is read once for the connection"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn collects_peer_pages_in_any_order_and_ignores_conflicts() {
+        let conflicting = [
+            3, 2, 40, 0, 2, 17, 34, 51, 68, 103, b'X', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        let malformed = [1, 1, 7, 1, 2, 17, 34, 51, 68, 85];
+        for pages in [
+            vec![&PEER_PAGE_TWO[..], &PEER_PAGE_ONE[..]],
+            vec![
+                &PEER_PAGE_ONE[..],
+                &PEER_PAGE_ONE[..],
+                &PEER_PAGE_TWO[..],
+                &PEER_PAGE_TWO[..],
+            ],
+            vec![
+                &PEER_PAGE_ONE[..],
+                &conflicting[..],
+                &malformed[..],
+                &PEER_PAGE_TWO[..],
+            ],
+        ] {
+            let script = Script::new(None, vec![frame_body(D1202_STATE).to_vec()], false)
+                .with_peer_pages(&pages);
+            let (handle, _) = start(script, Some(D1202_SERVICE_ID)).await;
+            ready(&handle).await;
+            assert_eq!(
+                handle.dual_connections_peers().as_deref(),
+                Some(
+                    [
+                        PeerDevice { connected: true },
+                        PeerDevice { connected: false },
+                    ]
+                    .as_slice()
+                ),
+                "pages {pages:?}"
+            );
+            handle.close().await.expect("close the session");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_incomplete_peer_page_sequence_publishes_no_list() {
+        let script = Script::new(None, vec![frame_body(D1202_STATE).to_vec()], false)
+            .with_peer_pages(&[&PEER_PAGE_ONE]);
+        let (handle, _) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        assert_eq!(
+            handle.dual_connections_peers(),
+            None,
+            "an incomplete page sequence never publishes a partial list"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refreshes_the_peer_list_after_a_confirmed_enable() {
+        let mut disabled = frame_body(D1202_STATE).to_vec();
+        disabled[131] = 0;
+        let enabled = edited(&disabled, &[(131, 1)]);
+        let script = Script::new(None, vec![disabled.clone(), disabled, enabled], true)
+            .with_peer_pages(&[&PEER_PAGE_ONE, &PEER_PAGE_TWO]);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        assert_eq!(handle.dual_connections_peers(), None);
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetDualConnections(true))
+                .expect("queue the multipoint enable"),
+        )
+        .await
+        .expect("confirm the multipoint enable");
+        assert_eq!(
+            state
+                .connection
+                .and_then(|settings| settings.dual_connections_enabled),
+            Some(true)
+        );
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some(
+                [
+                    PeerDevice { connected: true },
+                    PeerDevice { connected: false },
+                ]
+                .as_slice()
+            ),
+            "the confirmed enable reports after the refreshed list is read"
+        );
+        assert_eq!(
+            script
+                .commands()
+                .iter()
+                .filter(|command| **command == PEERS_COMMAND)
+                .count(),
+            1
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn drops_the_peer_list_after_a_confirmed_disable() {
+        let enabled = frame_body(D1202_STATE).to_vec();
+        let disabled = edited(&enabled, &[(131, 0)]);
+        let script = Script::new(None, vec![enabled.clone(), enabled, disabled], true);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        assert!(
+            handle.dual_connections_peers().is_some(),
+            "the initial enabled state reads the list"
+        );
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetDualConnections(false))
+                .expect("queue the multipoint disable"),
+        )
+        .await
+        .expect("confirm the multipoint disable");
+        assert_eq!(
+            state
+                .connection
+                .and_then(|settings| settings.dual_connections_enabled),
+            Some(false)
+        );
+        assert_eq!(
+            handle.dual_connections_peers(),
+            None,
+            "the list of the previous multipoint session is dropped"
+        );
+        assert_eq!(
+            script
+                .commands()
+                .iter()
+                .filter(|command| **command == PEERS_COMMAND)
+                .count(),
+            1,
+            "a disable never starts another peer read"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forgets_a_peer_and_confirms_it_from_a_fresh_list() {
+        let script = Script::new(None, vec![frame_body(D1202_STATE).to_vec()], true)
+            .with_peer_pages(&[&PEER_PAGE_ONE, &PEER_PAGE_TWO])
+            .with_peer_pages(&[&PEER_PAGE_AFTER_FORGET]);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        assert_eq!(
+            handle.dual_connections_peers().map(|peers| peers.len()),
+            Some(2)
+        );
+
+        let CommandOutcome::Applied(_) = wait(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .expect("queue the forget"),
+        )
+        .await
+        .expect("confirm the forget");
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some([PeerDevice { connected: true }].as_slice()),
+            "the re-read list confirms the removed position"
+        );
+        assert_eq!(
+            script.outbound_bodies(&FORGET_COMMAND),
+            vec![SECOND_PEER_ADDRESS.to_vec()],
+            "the forget body addresses the confirmed position"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_checks_the_list_when_the_ack_is_missing() {
+        let script = Script::new(None, vec![frame_body(D1202_STATE).to_vec()], false)
+            .with_peer_pages(&[&PEER_PAGE_ONE, &PEER_PAGE_TWO])
+            .with_peer_pages(&[&PEER_PAGE_AFTER_FORGET]);
+        let (handle, _) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(_) = wait(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .expect("queue the forget"),
+        )
+        .await
+        .expect("a missing acknowledgement is replaced by the independent list read");
+        assert_eq!(
+            handle.dual_connections_peers().as_deref(),
+            Some([PeerDevice { connected: true }].as_slice())
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forget_reports_a_mismatch_when_the_peer_is_still_listed() {
+        let script = Script::new(None, vec![frame_body(D1202_STATE).to_vec()], true)
+            .with_peer_pages(&[&PEER_PAGE_ONE, &PEER_PAGE_TWO])
+            .with_peer_pages(&[&PEER_PAGE_ONE, &PEER_PAGE_TWO]);
+        let (handle, _) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .expect("queue the forget"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::PeerListMismatch {
+                slot: 1,
+                expected: 1,
+                observed: 2,
+            })
+        );
+        assert_eq!(
+            handle.dual_connections_peers().map(|peers| peers.len()),
+            Some(2),
+            "the device's re-read list stays the source of truth"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn peer_actions_are_rejected_before_transmission_without_a_confirmed_list() {
+        let mut disabled = frame_body(D1202_STATE).to_vec();
+        disabled[131] = 0;
+        let script = Script::new(None, vec![disabled], false);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { slot: 0 })
+                .err(),
+            Some(DispatchError::PeerListUnavailable)
+        );
+        // Legacy sends connect and disconnect without a response and no
+        // measured acknowledgement contract exists, so the session refuses.
+        for command in [
+            SessionCommand::ConnectPeer { slot: 0 },
+            SessionCommand::DisconnectPeer { slot: 0 },
+        ] {
+            assert_eq!(
+                handle.dispatch(command).err(),
+                Some(DispatchError::UnconfirmedPeerAction)
+            );
+        }
+        assert!(
+            !script
+                .commands()
+                .iter()
+                .any(|command| matches!(command, [0x0b, 0x81..=0x83])),
+            "a refused peer action never reaches the transport"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_forget_position_outside_the_confirmed_list_is_rejected() {
+        let script = Script::new(None, vec![frame_body(D1202_STATE).to_vec()], false);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { slot: 2 })
+                .err(),
+            Some(DispatchError::PeerSlotOutOfRange { slot: 2, peers: 2 })
+        );
+        assert!(!script.commands().contains(&FORGET_COMMAND));
+        handle.close().await.expect("close the session");
     }
 
     fn family_fixtures() -> [([u8; 16], &'static [u8]); 2] {
@@ -857,6 +1527,20 @@ mod tests {
     }
 
     async fn start(script: Script, service: Option<[u8; 16]>) -> (SessionHandle, Script) {
+        // Every script that syncs a multipoint-enabled state needs a fixed
+        // peer-list response. A test that deliberately withholds or varies the
+        // pages queues its own entry first and opts out of this default.
+        let script = if script
+            .inner
+            .lock()
+            .expect("script lock")
+            .peer_pages
+            .is_empty()
+        {
+            script.with_peer_pages(&[&PEER_PAGE_ONE, &PEER_PAGE_TWO])
+        } else {
+            script
+        };
         let handle = SessionRunner::start(script.clone(), target(service));
         (handle, script)
     }
@@ -871,7 +1555,7 @@ mod tests {
     }
 
     async fn ready(handle: &SessionHandle) -> DeviceState {
-        let view = tokio::time::timeout(Duration::from_secs(3), handle.confirmed_view())
+        let view = tokio::time::timeout(Duration::from_secs(10), handle.confirmed_view())
             .await
             .expect("sync deadline")
             .expect("confirmed state");
@@ -884,9 +1568,19 @@ mod tests {
     async fn wait(
         pending: openscl4_session::PendingCommand,
     ) -> Result<CommandOutcome, CommandError> {
-        tokio::time::timeout(Duration::from_secs(10), pending.wait())
+        tokio::time::timeout(Duration::from_secs(30), pending.wait())
             .await
             .expect("command deadline")
+    }
+
+    /// The current confirmed state, read from the published view.
+    fn state_of(handle: &SessionHandle) -> DeviceState {
+        let view = handle.subscribe();
+        let view = view.borrow();
+        match view.connection {
+            ConnectionState::Ready(state) => state,
+            other => panic!("expected a confirmed state: {other:?}"),
+        }
     }
 
     /// The fixed response script one session test is allowed to use.
@@ -903,6 +1597,11 @@ mod tests {
         identity: Option<Vec<u8>>,
         states: VecDeque<Vec<u8>>,
         acknowledge_writes: bool,
+        /// One entry per `0B 01` request: the page bodies concatenated into one
+        /// response. An empty queue leaves the request unanswered.
+        peer_pages: VecDeque<Vec<Vec<u8>>>,
+        /// One entry per `01 7F` request: the fixed reply body.
+        flag_replies: VecDeque<Vec<u8>>,
         outbound: Vec<[u8; 2]>,
         outbound_bodies: Vec<([u8; 2], Vec<u8>)>,
     }
@@ -914,10 +1613,32 @@ mod tests {
                     identity,
                     states: states.into(),
                     acknowledge_writes,
+                    peer_pages: VecDeque::new(),
+                    flag_replies: VecDeque::new(),
                     outbound: Vec::new(),
                     outbound_bodies: Vec::new(),
                 })),
             }
+        }
+
+        /// Answers the next `0B 01` request with the given fixed pages.
+        fn with_peer_pages(self, pages: &[&[u8]]) -> Self {
+            self.inner
+                .lock()
+                .expect("script lock")
+                .peer_pages
+                .push_back(pages.iter().map(|page| page.to_vec()).collect());
+            self
+        }
+
+        /// Answers the next `01 7F` request with the given fixed body.
+        fn with_flag_reply(self, body: &[u8]) -> Self {
+            self.inner
+                .lock()
+                .expect("script lock")
+                .flag_replies
+                .push_back(body.to_vec());
+            self
         }
 
         fn commands(&self) -> Vec<[u8; 2]> {
@@ -1000,6 +1721,22 @@ mod tests {
                             inner.states.front().cloned().expect("scripted state")
                         };
                         Some(encode_frame(Direction::Inbound, STATE_COMMAND, &body).expect("state"))
+                    } else if frame.command == PEERS_COMMAND && frame.body.is_empty() {
+                        inner.peer_pages.pop_front().map(|pages| {
+                            let mut bytes = Vec::new();
+                            for page in pages {
+                                bytes.extend_from_slice(
+                                    &encode_frame(Direction::Inbound, PEERS_COMMAND, &page)
+                                        .expect("peer page"),
+                                );
+                            }
+                            Bytes::from(bytes)
+                        })
+                    } else if frame.command == LDAC_STATE_COMMAND && frame.body.is_empty() {
+                        inner.flag_replies.pop_front().map(|body| {
+                            encode_frame(Direction::Inbound, LDAC_STATE_COMMAND, &body)
+                                .expect("flag reply")
+                        })
                     } else if inner.acknowledge_writes {
                         Some(encode_frame(Direction::Inbound, frame.command, &[]).expect("ack"))
                     } else {

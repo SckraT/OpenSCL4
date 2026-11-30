@@ -1687,7 +1687,7 @@
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/d1202_family.rs",
             "result": "confirmedReadBack",
-            "missing": "Only the enabled flag (0B 84) is transferred. The read-back must carry a recognized 0B84 value: an unrecognized byte stays unknown instead of decoding as disabled. The peer list (0B 01) and connect/disconnect/forget (0B 81..83) stay pending: no captured paginated replies, no identifier-masking scheme, and no captured acknowledgements for the peer actions."
+            "missing": "The enabled flag (0B 84) is confirmed from a fresh read-back; an unrecognized byte stays unknown instead of decoding as disabled. When the confirmed state enables multipoint, the session reads the 0B 01 peer list, collects its pages at their reported positions under one shared deadline and publishes only the connection flags. A confirmed toggle drops or re-reads the list. 0B 83 forgets a confirmed position and is confirmed by re-reading the list; 0B 81/0B 82 are rejected before transmission because the legacy driver sends them without a response. No captured peer-list reply exists: the fixture pages are built in the legacy container with synthetic identifiers."
         },
         {
             "models": [
@@ -1698,9 +1698,10 @@
             "inbound": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs::flag!",
             "command": "01FF",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The legacy flag write is fire-and-forget (01 FF) and is only verified through a targeted 01 7F read. The session write contract needs a captured acknowledgement frame and the targeted-read consistency decision from #210/#218."
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "reference": "core/crates/session/tests/d1202_family.rs",
+            "missing": "The legacy write is fire-and-forget (01 FF) and is confirmed by the dedicated 01 7F read. No captured 01 7F reply exists: the dedicated reply is the documented one-byte flag (only 0 and 1 decode), and the 01 01 snapshot must agree. A contradicting snapshot is re-read until the fifteen-second legacy window and then reported as Unconfirmed; an unknown 01 7F byte does not confirm either direction."
         },
         {
             "models": [
@@ -1711,9 +1712,10 @@
             "inbound": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/device.rs::flag!(TouchTone)",
             "command": "0183",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The legacy flag write is fire-and-forget (01 83) and the session write contract confirms only an acknowledged frame followed by a fresh state. No captured acknowledgement for this command exists."
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "reference": "core/crates/session/tests/d1202_family.rs",
+            "missing": "The legacy write is fire-and-forget (01 83); no captured acknowledgement exists. The session sends it and confirms from a fresh 01 01 read. An unknown state byte leaves the flag unknown and a write from it is rejected before any frame."
         },
         {
             "models": [
@@ -1724,9 +1726,10 @@
             "inbound": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/device.rs::flag!(LowBatteryPrompt)",
             "command": "1082",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The legacy flag write is fire-and-forget (10 82) and the session write contract confirms only an acknowledged frame followed by a fresh state. No captured acknowledgement for this command exists."
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "reference": "core/crates/session/tests/d1202_family.rs",
+            "missing": "The legacy write is fire-and-forget (10 82); no captured acknowledgement exists. The session sends it and confirms from a fresh 01 01 read. An unknown state byte leaves the flag unknown and a write from it is rejected before any frame."
         },
         {
             "models": [
@@ -1737,9 +1740,10 @@
             "inbound": "lib/src/devices/soundcore/d1202/packets/inbound/state_update.rs::D1202StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs::set_limit_high_volume",
             "command": "2082",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The legacy modifier sends two separate frames (20 82 for enabled/db limit, 20 81 for the refresh rate) and needs two read-backs. The session applies one acknowledged write per command and no captured acknowledgements exist for either body."
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "reference": "core/crates/session/tests/d1202_family.rs",
+            "missing": "One setting needs two legacy frames (20 82 for the enabled flag and decibel limit, 20 81 for the reading refresh rate). Both are sent as one session operation and confirmed from one fresh 01 01 read. No captured acknowledgement exists, so the state read is the confirmation."
         }
     ],
     "models": [
@@ -4347,6 +4351,51 @@
                     "inbound": "core/crates/session/tests/d1202_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/d1202_family.rs::confirms_auto_power_off_from_a_fresh_read_back"
+                },
+                {
+                    "operation": "writeLdac",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_ldac_after_the_dedicated_read_and_an_agreeing_snapshot",
+                    "missing": "No captured 01 7F reply exists for the family. The dedicated reply is the documented one-byte flag (only 0 and 1 decode), and the 01 01 snapshot must agree with it; a contradicting snapshot is re-read until the legacy fifteen-second window and then reported as Unconfirmed. An unknown 01 7F byte reports no flag and does not confirm either direction."
+                },
+                {
+                    "operation": "writeTouchToneAndLowBatteryPrompt",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_touch_tone_and_low_battery_prompt_from_a_state_read",
+                    "missing": "The legacy writes are fire-and-forget (01 83 and 10 82) with no captured acknowledgement. The session confirms them from a fresh 01 01 read; an unknown state byte leaves the flag unknown and a write from it is rejected before any frame."
+                },
+                {
+                    "operation": "writeLimitHighVolume",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_two_frame_high_volume_write_from_one_state_read",
+                    "missing": "One setting needs two legacy frames (20 82 for the enable flag and decibel limit, 20 81 for the reading refresh rate). Both are sent as one session operation and confirmed from one fresh 01 01 read. No captured acknowledgement exists, so the state read is the confirmation."
+                },
+                {
+                    "operation": "readDualConnectionsPeers",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+                    "inbound": "core/data/d1202-peers-page-1.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/d1202_family.rs::reads_the_peer_list_and_publishes_only_connection_flags",
+                    "missing": "No D1202 peer-list capture exists. The pages are built in the common DualConnectionsDevicePacket container with synthetic addresses and names, so they confirm the conditional read, page reassembly in any order, the shared deadline and masking, not a physical P31i response. Only the connection flag is published; a position is the opaque identifier and the name is dropped while parsing."
+                },
+                {
+                    "operation": "forgetDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "inbound": "core/data/d1202-peers-after-forget.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::forgets_a_peer_and_confirms_it_from_a_fresh_list",
+                    "missing": "The legacy driver waits for a 0B 83 response, but no captured response body exists; the fixture reply is an empty acknowledgement and is not treated as confirmation. The session re-reads 0B 01 and confirms the expected removal from the fixed after-forget page. Connect and disconnect (0B 81/0B 82) stay rejected because the legacy driver sends them without a response and no acknowledgement contract exists."
                 }
             ]
         },
@@ -4528,6 +4577,51 @@
                     "inbound": "core/crates/session/tests/d1202_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/d1202_family.rs::confirms_auto_power_off_from_a_fresh_read_back"
+                },
+                {
+                    "operation": "writeLdac",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_ldac_after_the_dedicated_read_and_an_agreeing_snapshot",
+                    "missing": "No captured 01 7F reply exists for the family. The dedicated reply is the documented one-byte flag (only 0 and 1 decode), and the 01 01 snapshot must agree with it; a contradicting snapshot is re-read until the legacy fifteen-second window and then reported as Unconfirmed. An unknown 01 7F byte reports no flag and does not confirm either direction."
+                },
+                {
+                    "operation": "writeTouchToneAndLowBatteryPrompt",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_touch_tone_and_low_battery_prompt_from_a_state_read",
+                    "missing": "The legacy writes are fire-and-forget (01 83 and 10 82) with no captured acknowledgement. The session confirms them from a fresh 01 01 read; an unknown state byte leaves the flag unknown and a write from it is rejected before any frame."
+                },
+                {
+                    "operation": "writeLimitHighVolume",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_two_frame_high_volume_write_from_one_state_read",
+                    "missing": "One setting needs two legacy frames (20 82 for the enable flag and decibel limit, 20 81 for the reading refresh rate). Both are sent as one session operation and confirmed from one fresh 01 01 read. No captured acknowledgement exists, so the state read is the confirmation."
+                },
+                {
+                    "operation": "readDualConnectionsPeers",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+                    "inbound": "core/data/d1202-peers-page-1.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/d1202_family.rs::reads_the_peer_list_and_publishes_only_connection_flags",
+                    "missing": "No D1202 peer-list capture exists. The pages are built in the common DualConnectionsDevicePacket container with synthetic addresses and names, so they confirm the conditional read, page reassembly in any order, the shared deadline and masking, not a physical P31i response. Only the connection flag is published; a position is the opaque identifier and the name is dropped while parsing."
+                },
+                {
+                    "operation": "forgetDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "inbound": "core/data/d1202-peers-after-forget.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::forgets_a_peer_and_confirms_it_from_a_fresh_list",
+                    "missing": "The legacy driver waits for a 0B 83 response, but no captured response body exists; the fixture reply is an empty acknowledgement and is not treated as confirmation. The session re-reads 0B 01 and confirms the expected removal from the fixed after-forget page. Connect and disconnect (0B 81/0B 82) stay rejected because the legacy driver sends them without a response and no acknowledgement contract exists."
                 }
             ]
         },

@@ -74,7 +74,13 @@ requested curve on both channel blocks. Disabling spatial audio follows the
 legacy equalizer reset and preserves the reported HearID fields, while a disable
 that also changes the mode is rejected as a typed error because the legacy path
 needs two separate writes. Add `--cycle-mode` to write the Normal → ANC →
-Normal sequence, each confirmed by a fresh state response.
+Normal sequence, each confirmed by a fresh state response. The pilot JSON also
+reports the multipoint flag, the masked peer list, LDAC, touch tone, the low
+battery prompt and the high-volume limiter. The peer list carries only each
+peer's connection state in device order; a position is the opaque identifier,
+and addresses and names are never published. LDAC is confirmed by the dedicated
+`01 7f` read and the `01 01` snapshot must agree; the limiter is one operation
+of two frames (`20 82` + `20 81`) confirmed by a fresh state read.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model D1202

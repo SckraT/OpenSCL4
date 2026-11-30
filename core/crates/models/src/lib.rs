@@ -8,6 +8,7 @@ mod a3028;
 mod a3062;
 mod a3949;
 mod d1202;
+mod dual_connections;
 pub mod registry;
 
 pub use a3028::{
@@ -18,12 +19,14 @@ pub use a3062::{A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_
 pub use a3949::A3949_GAMING_MODE;
 pub use d1202::{
     AUTO_POWER_OFF as D1202_AUTO_POWER_OFF, D1202_SERVICE_ID, D1202C_SERVICE_ID,
-    EQUALIZER_BANDS as D1202_EQUALIZER_BANDS, EQUALIZER_COMMAND as D1202_EQUALIZER_COMMAND,
-    EQUALIZER_PRESET as D1202_EQUALIZER_PRESET,
-    EQUALIZER_RIGHT_BANDS as D1202_EQUALIZER_RIGHT_BANDS, SOUND_MODE as D1202_SOUND_MODE,
-    SOUND_MODE_FIELDS as D1202_SOUND_MODE_FIELDS, SPATIAL_AUDIO as D1202_SPATIAL_AUDIO,
-    SPATIAL_AUDIO_COMMAND,
+    DUAL_CONNECTIONS as D1202_DUAL_CONNECTIONS, EQUALIZER_BANDS as D1202_EQUALIZER_BANDS,
+    EQUALIZER_COMMAND as D1202_EQUALIZER_COMMAND, EQUALIZER_PRESET as D1202_EQUALIZER_PRESET,
+    EQUALIZER_RIGHT_BANDS as D1202_EQUALIZER_RIGHT_BANDS, LDAC as D1202_LDAC,
+    LIMIT_HIGH_VOLUME as D1202_LIMIT_HIGH_VOLUME, LOW_BATTERY_PROMPT as D1202_LOW_BATTERY_PROMPT,
+    SOUND_MODE as D1202_SOUND_MODE, SOUND_MODE_FIELDS as D1202_SOUND_MODE_FIELDS,
+    SPATIAL_AUDIO as D1202_SPATIAL_AUDIO, SPATIAL_AUDIO_COMMAND, TOUCH_TONE as D1202_TOUCH_TONE,
 };
+pub use dual_connections::{PeerDevice, PeersList, PeersPage, decode_peers_page};
 
 /// Probe for the firmware versions and the device identifier.
 pub const IDENTITY_COMMAND: [u8; 2] = [0x01, 0x05];
@@ -45,6 +48,36 @@ pub const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
 
 /// Write the multipoint (dual connections) enabled flag of a supporting model.
 pub const DUAL_CONNECTIONS_WRITE_COMMAND: [u8; 2] = [0x0b, 0x84];
+
+/// Read the remembered dual-connections peers, one page per response.
+pub const PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
+
+/// Disconnect the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_DISCONNECT_COMMAND: [u8; 2] = [0x0b, 0x81];
+
+/// Connect the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_CONNECT_COMMAND: [u8; 2] = [0x0b, 0x82];
+
+/// Forget the peer whose address is carried in the body.
+pub const DUAL_CONNECTIONS_FORGET_COMMAND: [u8; 2] = [0x0b, 0x83];
+
+/// Write the LDAC flag.
+pub const LDAC_COMMAND: [u8; 2] = [0x01, 0xff];
+
+/// Read the LDAC flag back with a dedicated request.
+pub const LDAC_STATE_COMMAND: [u8; 2] = [0x01, 0x7f];
+
+/// Write the touch-tone flag.
+pub const TOUCH_TONE_COMMAND: [u8; 2] = [0x01, 0x83];
+
+/// Write the low battery prompt flag.
+pub const LOW_BATTERY_PROMPT_COMMAND: [u8; 2] = [0x10, 0x82];
+
+/// Write the high-volume limiter enable flag and decibel limit.
+pub const LIMIT_HIGH_VOLUME_COMMAND: [u8; 2] = [0x20, 0x82];
+
+/// Write the high-volume limiter's level reading refresh rate.
+pub const LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND: [u8; 2] = [0x20, 0x81];
 
 const A3954_STATE_LENGTH: usize = 165;
 const A3954_CASE_BATTERY: usize = 37;
@@ -94,6 +127,12 @@ impl ModelDriver {
             ),
             spatial_audio_write: matches!(self, Self::D1202 | Self::D1202C),
             dual_connections_write: matches!(self, Self::D1202 | Self::D1202C),
+            dual_connections_peer_read: matches!(self, Self::D1202 | Self::D1202C),
+            dual_connections_peer_forget: matches!(self, Self::D1202 | Self::D1202C),
+            ldac_write: matches!(self, Self::D1202 | Self::D1202C),
+            touch_tone_write: matches!(self, Self::D1202 | Self::D1202C),
+            low_battery_prompt_write: matches!(self, Self::D1202 | Self::D1202C),
+            limit_high_volume_write: matches!(self, Self::D1202 | Self::D1202C),
         }
     }
 
@@ -187,6 +226,18 @@ impl ModelDriver {
             Self::A3949 => a3949::decode_state(body),
             Self::A3954 => self.decode_a3954_state(body),
             Self::D1202 | Self::D1202C => d1202::decode_state(self, body),
+        }
+    }
+
+    /// Decodes one `0B 01` peer-list page for a model that reports the list.
+    ///
+    /// The page container is the legacy dual-connections module's format; a
+    /// model that does not register the module rejects the body.
+    pub fn decode_peers_page(self, body: &[u8]) -> Result<PeersPage, ModelError> {
+        if self.capabilities().dual_connections_peer_read {
+            dual_connections::decode_peers_page(body)
+        } else {
+            Err(ModelError::InvalidPeers)
         }
     }
 
@@ -309,6 +360,18 @@ pub struct Capabilities {
     pub spatial_audio_write: bool,
     /// The session can confirm writes of the multipoint enabled flag.
     pub dual_connections_write: bool,
+    /// The session can read the masked dual-connections peer list.
+    pub dual_connections_peer_read: bool,
+    /// The session can forget a peer and confirm it from a fresh list read.
+    pub dual_connections_peer_forget: bool,
+    /// The session can confirm writes of the LDAC flag.
+    pub ldac_write: bool,
+    /// The session can confirm writes of the touch-tone flag.
+    pub touch_tone_write: bool,
+    /// The session can confirm writes of the low battery prompt flag.
+    pub low_battery_prompt_write: bool,
+    /// The session can confirm writes of the high-volume limiter.
+    pub limit_high_volume_write: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -472,6 +535,68 @@ impl DeviceState {
         Ok([u8::from(enabled)])
     }
 
+    /// Builds the LDAC flag write of a model that reports the flag.
+    ///
+    /// The legacy write is fire-and-forget; the session confirms it with the
+    /// dedicated `01 7F` request. An unrecognized reported flag leaves the
+    /// setting unknown, so it cannot admit a write.
+    pub fn ldac_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().ldac_write
+            || self.connection.and_then(|settings| settings.ldac).is_none()
+        {
+            return Err(ModelError::InvalidLdacWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Builds the touch-tone flag write of a model that reports the flag.
+    pub fn touch_tone_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().touch_tone_write
+            || self
+                .connection
+                .and_then(|settings| settings.touch_tone)
+                .is_none()
+        {
+            return Err(ModelError::InvalidTouchToneWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Builds the low battery prompt flag write of a model that reports the flag.
+    pub fn low_battery_prompt_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().low_battery_prompt_write
+            || self
+                .connection
+                .and_then(|settings| settings.low_battery_prompt)
+                .is_none()
+        {
+            return Err(ModelError::InvalidLowBatteryPromptWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Builds the two-frame high-volume limiter write.
+    ///
+    /// The legacy state modifier sends `20 82` for the enable flag and the
+    /// decibel limit and `20 81` for the reading refresh rate. One session
+    /// operation carries both frames, and a fresh state response confirms all
+    /// three fields. An unknown reported field rejects the write before any
+    /// frame is built.
+    pub fn limit_high_volume_write(
+        self,
+        setting: LimitHighVolume,
+    ) -> Result<LimitHighVolumeWrite, ModelError> {
+        if !self.model.capabilities().limit_high_volume_write
+            || self
+                .connection
+                .and_then(|settings| settings.limit_high_volume)
+                .is_none()
+        {
+            return Err(ModelError::InvalidLimitHighVolumeWrite);
+        }
+        d1202::limit_high_volume_write(setting)
+    }
+
     /// Builds a gaming-mode write for a device that reports the measured flag.
     pub fn gaming_mode_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
         if !self.model.capabilities().gaming_mode_write || self.gaming_mode.is_none() {
@@ -629,6 +754,31 @@ pub struct LimitHighVolume {
     pub refresh_rate: DecibelReadingRefreshRate,
 }
 
+/// The two wire bodies and the value that confirms a high-volume limiter write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LimitHighVolumeWrite {
+    body: [u8; 2],
+    refresh_body: [u8; 1],
+    expected: LimitHighVolume,
+}
+
+impl LimitHighVolumeWrite {
+    /// The `20 82` body with the enable flag and decibel limit.
+    pub const fn body(self) -> [u8; 2] {
+        self.body
+    }
+
+    /// The `20 81` body with the reading refresh rate.
+    pub const fn refresh_body(self) -> [u8; 1] {
+        self.refresh_body
+    }
+
+    /// The value a fresh state response must report for this write.
+    pub const fn expected(self) -> LimitHighVolume {
+        self.expected
+    }
+}
+
 /// Refresh rate of the high-volume decibel reading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DecibelReadingRefreshRate {
@@ -641,13 +791,26 @@ pub enum DecibelReadingRefreshRate {
 }
 
 impl DecibelReadingRefreshRate {
-    /// Decodes the measured rate byte; the legacy structure clamps an
-    /// unrecognized byte to the default real-time reading.
-    fn decode(byte: u8) -> Self {
+    /// Decodes the measured rate byte.
+    ///
+    /// An unrecognized byte is not reported as the default real-time reading:
+    /// clamping it would make an unknown field confirm a request for the
+    /// clamped value.
+    fn decode(byte: u8) -> Option<Self> {
         match byte {
-            1 => Self::TenSeconds,
-            2 => Self::OneMinute,
-            _ => Self::RealTime,
+            0 => Some(Self::RealTime),
+            1 => Some(Self::TenSeconds),
+            2 => Some(Self::OneMinute),
+            _ => None,
+        }
+    }
+
+    /// Encodes the rate byte for the `20 81` write.
+    const fn encode(self) -> u8 {
+        match self {
+            Self::RealTime => 0,
+            Self::TenSeconds => 1,
+            Self::OneMinute => 2,
         }
     }
 
@@ -663,8 +826,9 @@ impl DecibelReadingRefreshRate {
 
 /// Connection settings reported by the D1202 family.
 ///
-/// The multipoint enabled flag has a confirmed write; the remaining fields are
-/// read-only until their legacy command sequences gain checked-in responses.
+/// Every boolean flag is `None` when the reported byte is not a recognized
+/// enabled or disabled value, so an unknown value cannot be confirmed as either
+/// state and a write from it is rejected before a frame is built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConnectionSettings {
     /// Whether the earbuds are connected to each other.
@@ -672,18 +836,15 @@ pub struct ConnectionSettings {
     /// The side that hosts the current connection.
     pub host_device: HostDevice,
     /// Whether multipoint connections are enabled.
-    ///
-    /// `None` when the reported byte is not a recognized enabled or disabled
-    /// flag, so an unknown value cannot be confirmed as either state.
     pub dual_connections_enabled: Option<bool>,
     /// Whether LDAC is enabled.
-    pub ldac: bool,
+    pub ldac: Option<bool>,
     /// Whether the touch tone is enabled.
-    pub touch_tone: bool,
+    pub touch_tone: Option<bool>,
     /// Whether the low battery prompt is enabled.
-    pub low_battery_prompt: bool,
-    /// The high-volume limit.
-    pub limit_high_volume: LimitHighVolume,
+    pub low_battery_prompt: Option<bool>,
+    /// The high-volume limit, when every reported field is recognized.
+    pub limit_high_volume: Option<LimitHighVolume>,
 }
 
 /// Sound mode values reported by the device.
@@ -982,6 +1143,28 @@ pub enum ModelError {
     /// The device does not report a writable multipoint enabled flag.
     #[error("unsupported device dual connections write")]
     InvalidDualConnectionsWrite,
+    /// The device does not report the dual-connections peer list.
+    #[error("invalid device dual connections peer page")]
+    InvalidPeers,
+    /// The requested peer position is outside the confirmed list.
+    #[error("unsupported device dual connections peer")]
+    InvalidDualConnectionsPeer,
+    /// The legacy driver sends the peer action without a response, so the
+    /// session has no measured acknowledgement contract to confirm it.
+    #[error("unsupported unconfirmed device dual connections peer action")]
+    UnconfirmedDualConnectionsPeer,
+    /// The device does not report a writable LDAC flag.
+    #[error("unsupported device LDAC write")]
+    InvalidLdacWrite,
+    /// The device does not report a writable touch-tone flag.
+    #[error("unsupported device touch tone write")]
+    InvalidTouchToneWrite,
+    /// The device does not report a writable low battery prompt flag.
+    #[error("unsupported device low battery prompt write")]
+    InvalidLowBatteryPromptWrite,
+    /// The device does not report a writable high-volume limiter value.
+    #[error("unsupported device high-volume limiter write")]
+    InvalidLimitHighVolumeWrite,
     /// The confirmed state cannot support an equalizer write: the earbuds are
     /// not connected to each other, so the legacy registration hides the
     /// equalizer.
@@ -1051,6 +1234,18 @@ fn battery_percent(raw: u8, scale: u8, offset: u8) -> Result<Option<u8>, ModelEr
         return Err(ModelError::InvalidBattery);
     }
     Ok(Some((u16::from(step) * 100 / u16::from(scale)) as u8))
+}
+
+/// Reads a documented on/off flag byte.
+///
+/// Only `0` and `1` are known values. Any other byte reports no confirmed flag,
+/// so it can neither confirm an enable nor a disable.
+pub(crate) fn decode_flag(byte: u8) -> Option<bool> {
+    match byte {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
