@@ -239,6 +239,13 @@ fn state_identifiers(model: ModelDriver, body: &[u8]) -> Option<&'static [(usize
         ModelDriver::A3388 if body.len() == 66 => &[(14, 30)],
         ModelDriver::A3876 if body.len() == 94 => &[(14, 30)],
         ModelDriver::D1101 if body.len() == 69 => &[(14, 30)],
+        ModelDriver::D1301 if body.len() == 150 => {
+            // The serial is at body offsets 14-29. The six unidentified bytes
+            // that follow have the width of a Bluetooth address, the legacy
+            // parser ignores them and the published fixtures zero them, so the
+            // export redacts them as well.
+            &[(14, 36)]
+        }
         ModelDriver::A3944 if body.len() == A3944_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
         ModelDriver::A3945 if body.len() == A3945_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],
         ModelDriver::A3948 if body.len() == A3948_DOCUMENTED_LENGTH => &[DUAL_STATE_SERIAL],

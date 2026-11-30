@@ -232,6 +232,25 @@ not offer button actions or the reset. The identity comes from
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3031
 ```
 
+The Sleep A30 pilot reads a captured D1301 sleep state: both earbud batteries,
+both firmware versions, the listening mode, the noise canceling flag and the
+post-sleep audio action in
+[`core/data`](../core/data/README.md#d1301-sleep-states). Add `--cycle-mode` to
+switch the post-sleep audio action and restore it; each result comes from a fresh
+state response.
+
+The modular session also reads the auto-stop timer (`15 03`) and the alarm list
+(`14 01`) as separate typed operations, writes the timer with the timer body of
+`15 85`, and rewrites alarms with `14 81`/`14 82`, confirming each write with a
+fresh targeted read. An alarm list beyond the five-record limit or with ids that
+are not sequential is rejected with a typed error instead of being published or
+rewritten. See
+[`d1301_sleep.rs`](../core/crates/session/tests/d1301_sleep.rs).
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model D1301
+```
+
 The P20i pilot reports both earbud batteries, firmware versions and gaming mode
 from a captured A3949 state response. Add `--cycle-mode` to switch gaming mode
 and restore its original value. Each result requires a fresh state response.

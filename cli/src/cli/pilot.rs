@@ -1,9 +1,9 @@
 use openscl4_session::{
     A3954_BUTTONS, AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff,
     AutoPowerOffSetting, Button, CaseFeatures, CaseLanguage, CommandOutcome, ConnectionState,
-    DISABLED_ACTION, DeviceState, FamilyButton, Gesture, ModelDriver, SessionCommand, SessionError,
-    SessionHandle, SessionRunner, SoundMode, SoundModeSetting, SpatialAudioMusicMode,
-    SpatialAudioWrite, UnidentifiedReason, UnidentifiedState,
+    DISABLED_ACTION, DeviceState, FamilyButton, Gesture, ModelDriver, PostSleepAudio,
+    SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode, SoundModeSetting,
+    SpatialAudioMusicMode, SpatialAudioWrite, UnidentifiedReason, UnidentifiedState,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
@@ -13,7 +13,8 @@ use openscl4_transport_mock::{
     VirtualA3931, VirtualA3933, VirtualA3935, VirtualA3936, VirtualA3939, VirtualA3944,
     VirtualA3945, VirtualA3947, VirtualA3948, VirtualA3949, VirtualA3951, VirtualA3952,
     VirtualA3953, VirtualA3955, VirtualA3957, VirtualA3959, VirtualA3968, VirtualD1101,
-    VirtualIncompatibleA3954, VirtualSoundcoreDevice, VirtualUnknownIdentity, VirtualUnknownTws,
+    VirtualD1301, VirtualIncompatibleA3954, VirtualSoundcoreDevice, VirtualUnknownIdentity,
+    VirtualUnknownTws,
 };
 use serde_json::{Value, json};
 
@@ -61,6 +62,7 @@ pub async fn handle(
                 ModelDriver::A3945 => SessionRunner::start(VirtualA3945, target),
                 ModelDriver::A3947 => SessionRunner::start(VirtualA3947, target),
                 ModelDriver::A3948 => SessionRunner::start(VirtualA3948, target),
+                ModelDriver::D1301 => SessionRunner::start(VirtualD1301, target),
                 ModelDriver::A3949 => SessionRunner::start(VirtualA3949, target),
                 ModelDriver::A3951 => SessionRunner::start(VirtualA3951, target),
                 ModelDriver::A3952 => SessionRunner::start(VirtualA3952, target),
@@ -252,6 +254,7 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
             CommandOutcome::Applied(_) => {
                 anyhow::bail!("the reset action must not be confirmed by a state read-back");
             }
+            other => anyhow::bail!("the reset action returned an unexpected outcome: {other:?}"),
         }
     }
 
@@ -388,6 +391,7 @@ fn next_case_language(language: CaseLanguage) -> CaseLanguage {
 async fn apply(handle: &SessionHandle, command: SessionCommand) -> anyhow::Result<DeviceState> {
     match handle.dispatch(command)?.wait().await? {
         CommandOutcome::Applied(state) | CommandOutcome::Accepted(state) => Ok(state),
+        other => anyhow::bail!("the command returned an unexpected outcome: {other:?}"),
     }
 }
 
@@ -484,6 +488,31 @@ fn pilot_snapshot(handle: &SessionHandle, device: DeviceState) -> Value {
 }
 
 fn mode_cycle_commands(initial: DeviceState) -> anyhow::Result<(SessionCommand, SessionCommand)> {
+    if initial.model == ModelDriver::D1301 {
+        let sleep_audio = initial
+            .sleep_audio
+            .ok_or_else(|| anyhow::anyhow!("device model is read-only in the pilot"))?;
+        // The action is retained while the switch is off, so a disabled device
+        // cycles the switch instead of a value the pilot could not observe.
+        let enabled = sleep_audio
+            .enabled
+            .ok_or_else(|| anyhow::anyhow!("the device did not report a confirmed sleep switch"))?;
+        return if enabled {
+            let changed = match sleep_audio.action {
+                PostSleepAudio::Pause => PostSleepAudio::PlayLocal,
+                PostSleepAudio::PlayLocal => PostSleepAudio::Pause,
+            };
+            Ok((
+                SessionCommand::SetPostSleepAudio(changed),
+                SessionCommand::SetPostSleepAudio(sleep_audio.action),
+            ))
+        } else {
+            Ok((
+                SessionCommand::SetAutoSwitchOnceAsleep(true),
+                SessionCommand::SetAutoSwitchOnceAsleep(false),
+            ))
+        };
+    }
     if let Some(original) = initial.gaming_mode
         && initial.model.capabilities().gaming_mode_write
     {
@@ -542,13 +571,30 @@ async fn apply_mode(
     let outcome = handle.dispatch(command)?.wait().await?;
     let state = match outcome {
         CommandOutcome::Applied(state) | CommandOutcome::Accepted(state) => state,
+        other => panic!("expected an applied state write, got {other:?}"),
     };
     Ok(state)
+}
+
+fn applied(outcome: CommandOutcome) -> DeviceState {
+    match outcome {
+        CommandOutcome::Applied(state) | CommandOutcome::Accepted(state) => state,
+        other => panic!("expected an applied state write, got {other:?}"),
+    }
 }
 
 fn applied_json(state: DeviceState) -> Value {
     if let Some(enabled) = state.gaming_mode {
         return json!({"result": "Applied", "gamingMode": enabled});
+    }
+    if let Some(sleep_audio) = state.sleep_audio {
+        return json!({
+            "result": "Applied",
+            "sleepAudio": {
+                "enabled": sleep_audio.enabled,
+                "action": sleep_audio.action.code(),
+            },
+        });
     }
     let mut applied = json!({
         "result": "Applied",
@@ -630,6 +676,16 @@ fn snapshot_json(device: DeviceState) -> Value {
             }
             (dual_firmware_json(device), battery)
         }
+        ModelDriver::D1301 => (
+            json!({
+                "left": device.firmware_left.map(|version| version.to_string()),
+                "right": device.firmware_right.map(|version| version.to_string()),
+            }),
+            json!({
+                "leftPercent": device.battery.left,
+                "rightPercent": device.battery.right,
+            }),
+        ),
         ModelDriver::A3031
         | ModelDriver::A3909
         | ModelDriver::A3926
@@ -790,6 +846,21 @@ fn snapshot_json(device: DeviceState) -> Value {
         if let Some(enabled) = paired.dual_connections_enabled {
             snapshot["dualConnections"] = json!(enabled);
         }
+    }
+    if let Some(mode) = device.listening_mode {
+        snapshot["listeningMode"] = json!(mode.code());
+    }
+    if let Some(mode) = device.default_listening_mode {
+        snapshot["defaultListeningMode"] = json!(mode.code());
+    }
+    if let Some(enabled) = device.noise_canceling {
+        snapshot["noiseCanceling"] = json!(enabled);
+    }
+    if let Some(sleep_audio) = device.sleep_audio {
+        snapshot["sleepAudio"] = json!({
+            "enabled": sleep_audio.enabled,
+            "action": sleep_audio.action.code(),
+        });
     }
     snapshot
 }

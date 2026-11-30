@@ -664,7 +664,7 @@ mod tests {
             Some("A3040")
         );
         // The integration registry keeps every ported model of both waves.
-        assert_eq!(registry::DRIVERS.len(), 37);
+        assert_eq!(registry::DRIVERS.len(), 38);
     }
 
     #[test]

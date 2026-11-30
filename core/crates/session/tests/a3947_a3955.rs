@@ -1748,6 +1748,7 @@ mod tests {
         match outcome {
             CommandOutcome::Applied(state) => state,
             CommandOutcome::Accepted(_) => panic!("expected a read-back confirmation"),
+            other => panic!("expected an applied state write, got {other:?}"),
         }
     }
 

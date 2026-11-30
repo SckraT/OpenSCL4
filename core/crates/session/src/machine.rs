@@ -1,21 +1,23 @@
 use std::{collections::VecDeque, sync::Arc, time::Duration};
 
 use openscl4_models::{
-    AmbientSoundModeCycleState, AutoPowerOff, ButtonExpectation, ColorfulLightsWrite,
-    DUAL_CONNECTIONS_FORGET_COMMAND, DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState, DualButtonStatus,
-    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting,
-    ExtendedSoundModeSetting, FamilyButtonExpectation, IDENTITY_COMMAND, IdentityFirmware,
-    LDAC_STATE_COMMAND, LimitHighVolume, ModelDriver, ModelError, PairedButtonExpectation,
-    PeerIdentity, STATE_COMMAND, SpatialAudioState, VolumeBalanceWrite, decode_identity_firmware,
-    decode_ldac_state, registry,
+    Alarm, AmbientSoundModeCycleState, AutoPowerOff, AutoStopTimer, AutoStopTimerSetting,
+    ButtonExpectation, ColorfulLightsWrite, DUAL_CONNECTIONS_FORGET_COMMAND,
+    DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState, DualButtonStatus, DualConnectionsPage,
+    DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting, ExtendedSoundModeSetting,
+    FamilyButtonExpectation, IDENTITY_COMMAND, IdentityFirmware, LDAC_STATE_COMMAND,
+    LimitHighVolume, ModelDriver, ModelError, PairedButtonExpectation, PeerIdentity, STATE_COMMAND,
+    SpatialAudioState, VolumeBalanceWrite,
+    d1301::{self, D1301Setting},
+    decode_identity_firmware, decode_ldac_state, registry,
 };
 use openscl4_protocol::{ChecksumKind, Direction, Frame};
 use openscl4_transport::TransportError;
 
 use crate::{
-    CommandError, CommandId, CommandOutcome, CommandResult, IoStage, PresetFieldMismatch,
-    QuickPresetValues, SessionCommand, SessionError, WriteTarget, command::Confirmation,
-    command::ExpectedValues,
+    AlarmChange, CommandError, CommandId, CommandOutcome, CommandResult, IoStage,
+    PresetFieldMismatch, QuickPresetValues, SessionCommand, SessionError, WriteTarget,
+    command::Confirmation, command::ExpectedValues,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -398,6 +400,112 @@ impl ActiveWrite {
     }
 }
 
+/// A D1301 operation on a value outside the confirmed device snapshot.
+///
+/// The timer and the alarm list are separate targeted reads: `15 03` and
+/// `14 01` do not carry the state frame, and the timer write needs the
+/// unidentified byte from a fresh report. These operations therefore run
+/// through their own read/write/read-back sequence and return a typed value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AuxRequest {
+    /// Read the `15 03` timer report.
+    ReadTimer,
+    /// Read the `14 01` alarm list.
+    ReadAlarms,
+    /// Write the auto-stop timer.
+    SetTimer(AutoStopTimerSetting),
+    /// Create or replace one alarm.
+    SetAlarm(Alarm),
+    /// Delete one alarm.
+    DeleteAlarm(u8),
+}
+
+impl AuxRequest {
+    fn from_command(command: SessionCommand) -> Option<Self> {
+        match command {
+            SessionCommand::ReadAutoStopTimer => Some(Self::ReadTimer),
+            SessionCommand::ReadAlarms => Some(Self::ReadAlarms),
+            SessionCommand::SetAutoStopTimer(setting) => Some(Self::SetTimer(setting)),
+            SessionCommand::SetAlarm(alarm) => Some(Self::SetAlarm(alarm)),
+            SessionCommand::DeleteAlarm(id) => Some(Self::DeleteAlarm(id)),
+            _ => None,
+        }
+    }
+
+    /// The targeted read that starts every operation and confirms writes.
+    fn read_command(self) -> [u8; 2] {
+        match self {
+            Self::ReadTimer | Self::SetTimer(_) => d1301::AUTO_STOP_TIMER_COMMAND,
+            Self::ReadAlarms | Self::SetAlarm(_) | Self::DeleteAlarm(_) => d1301::ALARMS_COMMAND,
+        }
+    }
+
+    /// The write command of a mutating operation.
+    fn write_command(self) -> Option<[u8; 2]> {
+        match self {
+            Self::ReadTimer | Self::ReadAlarms => None,
+            Self::SetTimer(_) => Some(d1301::SLEEP_CONTROL_COMMAND),
+            Self::SetAlarm(_) => Some(d1301::SET_ALARM_COMMAND),
+            Self::DeleteAlarm(_) => Some(d1301::DELETE_ALARM_COMMAND),
+        }
+    }
+
+    /// The requested alarm change, for typed failures.
+    fn change(self) -> Option<AlarmChange> {
+        match self {
+            Self::SetAlarm(alarm) => Some(AlarmChange::Set(alarm)),
+            Self::DeleteAlarm(id) => Some(AlarmChange::Delete(id)),
+            _ => None,
+        }
+    }
+}
+
+/// A value read from one targeted D1301 reply.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum AuxRead {
+    /// The `15 03` timer report.
+    Timer(AutoStopTimer),
+    /// The `14 01` alarm list.
+    Alarms(Vec<Alarm>),
+}
+
+/// The value a mutating operation must be confirmed by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum AuxExpected {
+    /// The requested timer value.
+    Timer(AutoStopTimerSetting),
+    /// The alarm list the device must report after the change.
+    Alarms(Vec<Alarm>),
+}
+
+#[derive(Clone, Debug)]
+enum AuxStage {
+    /// The first targeted read of the operation is in flight.
+    ReadCurrent,
+    /// The write is in flight and waits for its acknowledgement.
+    Ack,
+    /// A confirming read is in flight; the overall deadline is captured on the
+    /// first confirming read.
+    ReadBack {
+        deadline: Option<Duration>,
+        observed: Option<AuxRead>,
+    },
+    /// The read-back did not confirm yet; wait for the retry interval.
+    WaitForReadBack {
+        deadline: Duration,
+        observed: AuxRead,
+    },
+}
+
+/// One in-flight targeted D1301 operation.
+#[derive(Clone, Debug)]
+struct ActiveAux {
+    id: CommandId,
+    request: AuxRequest,
+    stage: AuxStage,
+    expected: Option<AuxExpected>,
+}
+
 #[derive(Clone, Copy)]
 struct Recovery {
     deadline: Duration,
@@ -422,6 +530,7 @@ pub struct SessionMachine {
     reply_deadline: Option<Duration>,
     receive_cutoff: u64,
     active: Option<ActiveWrite>,
+    active_aux: Option<ActiveAux>,
     pending_eq: Option<PendingEq>,
     last_eq_preset: CommandId,
     queue: VecDeque<QueuedCommand>,
@@ -465,6 +574,7 @@ impl SessionMachine {
             reply_deadline: None,
             receive_cutoff: 0,
             active: None,
+            active_aux: None,
             pending_eq: None,
             last_eq_preset: CommandId(0),
             queue: VecDeque::new(),
@@ -607,17 +717,7 @@ impl SessionMachine {
                     Some(sync) => (now + MULTI_RESPONSE_PACKET_TIMEOUT).min(sync.deadline),
                     None => now + REPLY_TIMEOUT,
                 };
-                let deadline = match &mut self.active {
-                    Some(ActiveWrite {
-                        stage: WriteStage::ReadBack { deadline, .. },
-                        ..
-                    }) => *deadline.get_or_insert(timeout),
-                    Some(ActiveWrite {
-                        stage: WriteStage::TargetedSnapshot { deadline },
-                        ..
-                    }) => timeout.min(*deadline),
-                    _ => timeout,
-                };
+                let deadline = self.reply_deadline_for(timeout);
                 self.reply_deadline = Some(deadline);
                 self.next_effect(now)
             }
@@ -712,6 +812,7 @@ impl SessionMachine {
         if self.active.is_none()
             && self.peer_sync.is_none()
             && self.peer_action.is_none()
+            && self.active_aux.is_none()
             && let ConnectionState::Ready(device) = self.view.connection
             && let Some(command) = self.queue.pop_front()
         {
@@ -742,6 +843,15 @@ impl SessionMachine {
                     command.id,
                     Err(ModelError::UnconfirmedDualConnectionsPeer.into()),
                 );
+            }
+            if let Some(request) = AuxRequest::from_command(command.command) {
+                self.active_aux = Some(ActiveAux {
+                    id: command.id,
+                    request,
+                    stage: AuxStage::ReadCurrent,
+                    expected: None,
+                });
+                return Effect::read(now, request.read_command());
             }
             let (target, preset) = match command.command {
                 SessionCommand::SetSoundMode(setting) => (WriteTarget::SoundMode(setting), None),
@@ -893,6 +1003,32 @@ impl SessionMachine {
                 | SessionCommand::DisconnectPeer { .. } => {
                     unreachable!("peer actions are handled before the write pipeline")
                 }
+                SessionCommand::SetListeningMode(mode) => {
+                    (WriteTarget::D1301(D1301Setting::ListeningMode(mode)), None)
+                }
+                SessionCommand::SetDefaultListeningMode(mode) => (
+                    WriteTarget::D1301(D1301Setting::DefaultListeningMode(mode)),
+                    None,
+                ),
+                SessionCommand::SetNoiseCanceling(enabled) => (
+                    WriteTarget::D1301(D1301Setting::NoiseCanceling(enabled)),
+                    None,
+                ),
+                SessionCommand::SetPostSleepAudio(action) => (
+                    WriteTarget::D1301(D1301Setting::PostSleepAudio(action)),
+                    None,
+                ),
+                SessionCommand::SetAutoSwitchOnceAsleep(enabled) => (
+                    WriteTarget::D1301(D1301Setting::AutoSwitchOnceAsleep(enabled)),
+                    None,
+                ),
+                SessionCommand::ReadAutoStopTimer
+                | SessionCommand::ReadAlarms
+                | SessionCommand::SetAutoStopTimer(_)
+                | SessionCommand::SetAlarm(_)
+                | SessionCommand::DeleteAlarm(_) => {
+                    unreachable!("targeted D1301 operations start their own sequence")
+                }
                 SessionCommand::ApplyQuickPreset(preset) => match preset.first_field() {
                     Some((target, rest)) => (target, Some(rest)),
                     None => {
@@ -935,9 +1071,12 @@ impl SessionMachine {
             .into_iter()
             .chain(self.queue.front().map(QueuedCommand::expires_at))
             .chain(
-                (self.active.is_none() && self.peer_sync.is_none() && self.peer_action.is_none())
-                    .then(|| self.pending_eq.as_ref().map(|pending| pending.ready_at))
-                    .flatten(),
+                (self.active.is_none()
+                    && self.peer_sync.is_none()
+                    && self.peer_action.is_none()
+                    && self.active_aux.is_none())
+                .then(|| self.pending_eq.as_ref().map(|pending| pending.ready_at))
+                .flatten(),
             )
             .min();
         Effect::Receive(next_deadline)
@@ -948,6 +1087,7 @@ impl SessionMachine {
             if self.active.is_none()
                 && self.peer_sync.is_none()
                 && self.peer_action.is_none()
+                && self.active_aux.is_none()
                 && self.queue.is_empty()
                 && let ConnectionState::Ready(device) = self.view.connection
                 && let Some(pending) = self.pending_eq.take_if(|pending| now >= pending.ready_at)
@@ -1066,6 +1206,9 @@ impl SessionMachine {
         if let Some(sync) = self.peer_sync.take() {
             return self.finish_peer_sync_timeout(now, sync);
         }
+        if let Some(aux) = self.active_aux.take() {
+            return self.handle_aux_timeout(now, aux);
+        }
         match self.view.connection {
             ConnectionState::ProbingIdentity => {
                 self.probe_state(now, SessionError::Timeout(IoStage::Receive))
@@ -1151,6 +1294,40 @@ impl SessionMachine {
         }
         if self.peer_sync.is_some() {
             return self.on_peer_list_frame(now, frame, first_read);
+        }
+        if let Some(aux) = self.active_aux.take() {
+            if first_read <= self.receive_cutoff {
+                self.active_aux = Some(aux);
+                return self.next_effect(now);
+            }
+            // Only the reply to the outstanding request ends its receive
+            // window. An unrelated frame leaves the deadline in place so the
+            // expected reply is still matched and a missing one still times out.
+            return match aux.stage {
+                AuxStage::ReadCurrent if frame.command == aux.request.read_command() => {
+                    self.reply_deadline = None;
+                    self.aux_read_current(now, aux, &frame.body)
+                }
+                AuxStage::Ack
+                    if aux.request.write_command() == Some(frame.command)
+                        && frame.body.is_empty() =>
+                {
+                    self.reply_deadline = None;
+                    self.aux_read_back(now, aux, None, None)
+                }
+                AuxStage::ReadBack {
+                    deadline: Some(deadline),
+                    ..
+                } if frame.command == aux.request.read_command() => {
+                    self.reply_deadline = None;
+                    self.aux_observe(now, deadline, aux, &frame.body)
+                }
+                _ => {
+                    // Keep waiting for the expected reply under the same deadline.
+                    self.active_aux = Some(aux);
+                    self.next_effect(now)
+                }
+            };
         }
 
         match self.view.connection {
@@ -1935,6 +2112,280 @@ impl SessionMachine {
         self.next_effect(now)
     }
 
+    /// The reply deadline a sent request waits for.
+    ///
+    /// A confirming targeted read keeps the deadline captured on its first
+    /// request, so retries stay inside one bounded window.
+    fn reply_deadline_for(&mut self, timeout: Duration) -> Duration {
+        if let Some(aux) = &mut self.active_aux {
+            return match &mut aux.stage {
+                AuxStage::ReadBack { deadline, .. } => *deadline.get_or_insert(timeout),
+                AuxStage::WaitForReadBack { deadline, .. } => *deadline,
+                _ => timeout,
+            };
+        }
+        match &mut self.active {
+            Some(ActiveWrite {
+                stage: WriteStage::ReadBack { deadline, .. },
+                ..
+            }) => *deadline.get_or_insert(timeout),
+            Some(ActiveWrite {
+                stage: WriteStage::WaitForReadBack { deadline, .. },
+                ..
+            }) => *deadline,
+            Some(ActiveWrite {
+                stage: WriteStage::TargetedSnapshot { deadline },
+                ..
+            }) => timeout.min(*deadline),
+            _ => timeout,
+        }
+    }
+
+    /// Decodes a targeted reply for the kind of operation that reads it.
+    fn decode_aux_read(&self, request: AuxRequest, body: &[u8]) -> Result<AuxRead, ModelError> {
+        match request {
+            AuxRequest::ReadTimer | AuxRequest::SetTimer(_) => {
+                AutoStopTimer::decode(body).map(AuxRead::Timer)
+            }
+            AuxRequest::ReadAlarms | AuxRequest::SetAlarm(_) | AuxRequest::DeleteAlarm(_) => {
+                d1301::decode_alarms(body).map(AuxRead::Alarms)
+            }
+        }
+    }
+
+    /// Completes the first targeted read: a read result, or the write it resolves.
+    fn aux_read_current(&mut self, now: Duration, aux: ActiveAux, body: &[u8]) -> Effect {
+        let read = match self.decode_aux_read(aux.request, body) {
+            Ok(read) => read,
+            Err(error) => {
+                self.active_aux = None;
+                return Effect::Complete(aux.id, Err(error.into()));
+            }
+        };
+        match (aux.request, read) {
+            (AuxRequest::ReadTimer, AuxRead::Timer(timer)) => {
+                self.active_aux = None;
+                Effect::Complete(aux.id, Ok(CommandOutcome::AutoStopTimer(timer)))
+            }
+            (AuxRequest::ReadAlarms, AuxRead::Alarms(alarms)) => {
+                self.active_aux = None;
+                Effect::Complete(aux.id, Ok(CommandOutcome::Alarms(alarms)))
+            }
+            (AuxRequest::SetTimer(setting), AuxRead::Timer(timer)) => {
+                // The timer body repeats the unidentified byte of this report.
+                let body = d1301::SleepControlWrite::AutoStopTimer {
+                    setting,
+                    unknown: timer.unknown,
+                }
+                .encode()
+                .to_vec();
+                self.active_aux = Some(ActiveAux {
+                    stage: AuxStage::Ack,
+                    expected: Some(AuxExpected::Timer(setting)),
+                    ..aux
+                });
+                Effect::request(now, d1301::SLEEP_CONTROL_COMMAND, body)
+            }
+            (AuxRequest::SetAlarm(alarm), AuxRead::Alarms(alarms)) => {
+                let change = AlarmChange::Set(alarm);
+                match d1301::alarms_after_set(&alarms, alarm) {
+                    Ok(expected) => {
+                        self.active_aux = Some(ActiveAux {
+                            stage: AuxStage::Ack,
+                            expected: Some(AuxExpected::Alarms(expected)),
+                            ..aux
+                        });
+                        Effect::request(now, change.command(), change.write_body())
+                    }
+                    Err(_) => {
+                        self.active_aux = None;
+                        Effect::Complete(
+                            aux.id,
+                            Err(CommandError::AlarmUnavailable {
+                                requested: change,
+                                observed_len: alarms.len(),
+                            }),
+                        )
+                    }
+                }
+            }
+            (AuxRequest::DeleteAlarm(id), AuxRead::Alarms(alarms)) => {
+                let change = AlarmChange::Delete(id);
+                match d1301::alarms_after_delete(&alarms, id) {
+                    Ok(expected) => {
+                        self.active_aux = Some(ActiveAux {
+                            stage: AuxStage::Ack,
+                            expected: Some(AuxExpected::Alarms(expected)),
+                            ..aux
+                        });
+                        Effect::request(now, change.command(), change.write_body())
+                    }
+                    Err(_) => {
+                        self.active_aux = None;
+                        Effect::Complete(
+                            aux.id,
+                            Err(CommandError::AlarmUnavailable {
+                                requested: change,
+                                observed_len: alarms.len(),
+                            }),
+                        )
+                    }
+                }
+            }
+            // The decoder always returns the value the requested read carries.
+            _ => {
+                self.active_aux = None;
+                Effect::Complete(
+                    aux.id,
+                    Err(CommandError::Model(ModelError::InvalidSleepOperation)),
+                )
+            }
+        }
+    }
+
+    /// Sends or retries the confirming targeted read of a write.
+    fn aux_read_back(
+        &mut self,
+        now: Duration,
+        aux: ActiveAux,
+        deadline: Option<Duration>,
+        observed: Option<AuxRead>,
+    ) -> Effect {
+        self.reply_deadline = None;
+        self.active_aux = Some(ActiveAux {
+            stage: AuxStage::ReadBack { deadline, observed },
+            ..aux
+        });
+        let send_deadline = now + SEND_TIMEOUT;
+        Effect::Request {
+            command: aux.request.read_command(),
+            body: Vec::new(),
+            deadline: deadline.map_or(send_deadline, |deadline| deadline.min(send_deadline)),
+        }
+    }
+
+    /// Checks a confirming targeted reply against the requested value.
+    fn aux_observe(
+        &mut self,
+        now: Duration,
+        deadline: Duration,
+        aux: ActiveAux,
+        body: &[u8],
+    ) -> Effect {
+        let Ok(read) = self.decode_aux_read(aux.request, body) else {
+            // An unusable reply does not confirm; retry inside the deadline.
+            self.active_aux = Some(ActiveAux {
+                stage: AuxStage::ReadBack {
+                    deadline: Some(deadline),
+                    observed: None,
+                },
+                ..aux
+            });
+            self.reply_deadline = Some((now + READ_BACK_INTERVAL).min(deadline));
+            return self.next_effect(now);
+        };
+        let confirmed = match (&aux.expected, &read) {
+            (Some(AuxExpected::Timer(setting)), AuxRead::Timer(timer)) => setting.matches(*timer),
+            (Some(AuxExpected::Alarms(expected)), AuxRead::Alarms(alarms)) => expected == alarms,
+            _ => false,
+        };
+        if confirmed {
+            return self.finish_aux(aux, read);
+        }
+
+        self.active_aux = Some(ActiveAux {
+            stage: AuxStage::WaitForReadBack {
+                deadline,
+                observed: read,
+            },
+            ..aux
+        });
+        self.reply_deadline = Some((now + READ_BACK_INTERVAL).min(deadline));
+        self.next_effect(now)
+    }
+
+    /// Completes a targeted operation confirmed by the requested value.
+    fn finish_aux(&mut self, aux: ActiveAux, read: AuxRead) -> Effect {
+        self.active_aux = None;
+        let outcome = match read {
+            AuxRead::Timer(timer) => CommandOutcome::AutoStopTimer(timer),
+            AuxRead::Alarms(alarms) => CommandOutcome::Alarms(alarms),
+        };
+        Effect::Complete(aux.id, Ok(outcome))
+    }
+
+    /// Completes a targeted write whose read-back did not confirm the request.
+    fn aux_mismatch(&mut self, aux: ActiveAux, observed: Option<AuxRead>) -> Effect {
+        self.active_aux = None;
+        let error = match aux.request {
+            AuxRequest::SetTimer(requested) => CommandError::AutoStopTimerMismatch {
+                requested,
+                observed: match observed {
+                    Some(AuxRead::Timer(timer)) => Some(timer),
+                    _ => None,
+                },
+            },
+            request => CommandError::AlarmMismatch {
+                requested: request
+                    .change()
+                    .expect("only an alarm write reaches a mismatch"),
+                observed_len: match observed {
+                    Some(AuxRead::Alarms(alarms)) => Some(alarms.len()),
+                    _ => None,
+                },
+            },
+        };
+        Effect::Complete(aux.id, Err(error))
+    }
+
+    /// Handles an auxiliary operation whose reply deadline elapsed.
+    fn handle_aux_timeout(&mut self, now: Duration, aux: ActiveAux) -> Effect {
+        self.reply_deadline = None;
+        match aux.stage.clone() {
+            // A device can apply a write without acknowledging it.
+            AuxStage::Ack => self.aux_read_back(now, aux, None, None),
+            AuxStage::WaitForReadBack { deadline, observed } if now < deadline => {
+                self.aux_read_back(now, aux, Some(deadline), Some(observed))
+            }
+            AuxStage::WaitForReadBack { observed, .. } => self.aux_mismatch(aux, Some(observed)),
+            AuxStage::ReadBack {
+                deadline: Some(deadline),
+                observed,
+            } => {
+                if now < deadline {
+                    return self.aux_read_back(now, aux, Some(deadline), observed);
+                }
+                match observed {
+                    Some(observed) => self.aux_mismatch(aux, Some(observed)),
+                    None => self.aux_read_timeout(aux),
+                }
+            }
+            AuxStage::ReadBack {
+                deadline: None,
+                observed,
+            } => match observed {
+                Some(observed) => self.aux_mismatch(aux, Some(observed)),
+                None => self.aux_read_timeout(aux),
+            },
+            AuxStage::ReadCurrent => self.aux_read_timeout(aux),
+        }
+    }
+
+    /// Completes an auxiliary operation that never received a confirming reply.
+    fn aux_read_timeout(&mut self, aux: ActiveAux) -> Effect {
+        self.active_aux = None;
+        if aux.request.write_command().is_some() && !matches!(aux.stage, AuxStage::ReadCurrent) {
+            // The write may have reached the device; do not report success.
+            return self.aux_mismatch(aux, None);
+        }
+        Effect::Complete(
+            aux.id,
+            Err(CommandError::ReadTimeout(SessionError::Timeout(
+                IoStage::Receive,
+            ))),
+        )
+    }
+
     fn mark_write_attempt(&mut self) {
         // A pending peer action is always the forget frame being sent: the
         // session sends no other request while it waits for the reply.
@@ -1955,6 +2406,7 @@ impl SessionMachine {
         };
         let write = self.active.clone().filter(|write| write.id == Some(id));
         let may_have_written = write.as_ref().is_some_and(|write| write.may_have_written);
+        let aux = self.active_aux.as_ref().filter(|aux| aux.id == id);
         if let Some(partial) = write.and_then(|write| write.interrupted_preset(failure)) {
             return partial;
         }
@@ -1976,7 +2428,12 @@ impl SessionMachine {
             }
         ) {
             CommandError::Disconnected
-        } else if may_have_written || pending_peer {
+        } else if may_have_written
+            || pending_peer
+            || aux.is_some_and(|aux| {
+                aux.request.write_command().is_some() && !matches!(aux.stage, AuxStage::ReadCurrent)
+            })
+        {
             CommandError::Unconfirmed(failure)
         } else {
             failure.into()
@@ -2016,6 +2473,7 @@ impl SessionMachine {
                 .active
                 .take()
                 .and_then(|write| Some((write.id?, write.interrupted_preset(error)?)));
+            self.active_aux = None;
             self.pending_eq = None;
             self.queue.clear();
             self.receive_cutoff = 0;
@@ -2374,6 +2832,10 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             flag: "low battery prompt",
             requested,
             observed: state.settings.low_battery_prompt,
+        },
+        WriteTarget::D1301(requested) => CommandError::SleepSettingMismatch {
+            requested,
+            observed: requested.observed(state),
         },
     }
 }

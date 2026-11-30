@@ -152,6 +152,10 @@ pub fn decode_state(
         sound_leak_compensation: None,
         case_language: None,
         press_sensitivity: None,
+        listening_mode: None,
+        default_listening_mode: None,
+        noise_canceling: None,
+        sleep_audio: None,
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[layout.firmware..][..FIRMWARE_LENGTH])?,
         firmware_right: FirmwareVersion::parse(

@@ -647,4 +647,11 @@ mod tests {
             self.0.recv().await.ok_or(TransportError::Closed)
         }
     }
+
+    fn applied(outcome: CommandOutcome) -> DeviceState {
+        match outcome {
+            CommandOutcome::Applied(state) => state,
+            other => panic!("expected an applied state write, got {other:?}"),
+        }
+    }
 }

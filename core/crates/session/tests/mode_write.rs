@@ -5,8 +5,8 @@ mod tests {
     use std::time::Duration;
 
     use openscl4_session::{
-        CommandOutcome, ConnectionState, SessionCommand, SessionHandle, SessionRunner, SoundMode,
-        SoundModeSetting,
+        CommandOutcome, ConnectionState, DeviceState, SessionCommand, SessionHandle, SessionRunner,
+        SoundMode, SoundModeSetting,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
     use openscl4_transport_mock::{VirtualA3062, VirtualSoundcoreDevice};
@@ -108,5 +108,12 @@ mod tests {
             panic!("expected a confirmed snapshot");
         };
         state.sound_mode_setting().expect("A3954 scale position")
+    }
+
+    fn applied(outcome: CommandOutcome) -> DeviceState {
+        match outcome {
+            CommandOutcome::Applied(state) => state,
+            other => panic!("expected an applied state write, got {other:?}"),
+        }
     }
 }

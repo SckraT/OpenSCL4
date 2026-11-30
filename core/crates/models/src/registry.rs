@@ -2,12 +2,12 @@
 
 use crate::{
     ModelDriver, ModelError, RedactedSerial, a3004, a3005, a3027, a3028, a3033, a3035, a3040,
-    a3116, a3933, a3944, a3945, a3947, a3948, a3949, a3953, a3955, a3957, a3959, dual,
+    a3116, a3933, a3944, a3945, a3947, a3948, a3949, a3953, a3955, a3957, a3959, d1301, dual,
     dual_with_peers,
 };
 
 /// Models implemented by the new session.
-pub const DRIVERS: [ModelDriver; 37] = [
+pub const DRIVERS: [ModelDriver; 38] = [
     ModelDriver::A3004,
     ModelDriver::A3005,
     ModelDriver::A3027,
@@ -35,6 +35,7 @@ pub const DRIVERS: [ModelDriver; 37] = [
     ModelDriver::A3945,
     ModelDriver::A3947,
     ModelDriver::A3948,
+    ModelDriver::D1301,
     ModelDriver::A3949,
     ModelDriver::A3951,
     ModelDriver::A3952,
@@ -97,6 +98,12 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
             return Ok(ModelDriver::A3004);
         }
         return Err(ModelError::UnknownModel);
+    }
+    if d1301::has_confirmed_layout(body) {
+        return match d1301::state_serial(body) {
+            Ok(serial) if serial.identifies(ModelDriver::D1301) => Ok(ModelDriver::D1301),
+            _ => Err(ModelError::UnknownModel),
+        };
     }
     if a3028::has_confirmed_layout(body) {
         return match from_serial(&a3028::state_serial(body)?)? {
@@ -233,6 +240,7 @@ pub fn identify_state(body: &[u8]) -> Result<ModelDriver, ModelError> {
 fn has_confirmed_layout(model: ModelDriver, body: &[u8]) -> bool {
     match model {
         ModelDriver::A3947 => body.len() == a3947::STATE_LENGTH,
+        ModelDriver::D1301 => d1301::has_confirmed_layout(body),
         ModelDriver::A3944 => a3944::has_confirmed_layout(body),
         ModelDriver::A3945 => a3945::has_confirmed_layout(body),
         ModelDriver::A3948 => a3948::has_confirmed_layout(body),

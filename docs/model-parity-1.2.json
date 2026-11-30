@@ -972,8 +972,11 @@
             "outboundWrite": [
                 "lib/src/devices/soundcore/d1301/modules/alarms/state_modifier.rs"
             ],
-            "evidence": "legacy",
-            "result": "parityPending"
+            "evidence": "captureReplay",
+            "reference": "core/data/d1301-sleep-reference.json",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/d1301_sleep.rs::updates_an_alarm_and_confirms_by_a_fresh_list",
+            "missing": "The captured frames cover two 14 81 writes and one 14 82 delete, but no measured post-write list exists: the changed list applies the captured update to the filled capture and the post-delete list removes its last record, so both confirming replies are derived. The session reads the list only when an alarm command is dispatched, not during connect."
         },
         "d1301_auto_power_off_prompt": {
             "registration": "lib/src/devices/soundcore/d1301/modules.rs::flag!(auto_power_off_prompt)",
@@ -1004,8 +1007,11 @@
                 "lib/src/devices/soundcore/d1301/modules/auto_stop_timer/state_modifier.rs",
                 "lib/src/devices/soundcore/d1301/packets/outbound.rs::set_auto_stop_timer"
             ],
-            "evidence": "legacy",
-            "result": "parityPending",
+            "evidence": "captureReplay",
+            "reference": "core/data/d1301-sleep-reference.json",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/d1301_sleep.rs::writes_the_timer_with_its_own_15_85_body_and_confirms_by_15_03",
+            "missing": "No measured enabled 15 03 report or captured outbound timer frame exists: the timer body comes from the legacy builder and the enabled read-back fixture is derived from the published report. The session reads the timer only when a timer command is dispatched, not during connect.",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/d1301/modules/auto_stop_timer/packet_handler.rs"
             ]
@@ -1021,8 +1027,11 @@
                 "lib/src/devices/soundcore/d1301/modules/auto_switch_once_asleep/state_modifier.rs",
                 "lib/src/devices/soundcore/d1301/packets/outbound.rs::set_post_sleep_audio"
             ],
-            "evidence": "legacy",
-            "result": "parityPending"
+            "evidence": "captureReplay",
+            "reference": "core/data/d1301-sleep-reference.json",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/d1301_sleep.rs::confirms_each_sleep_setting_from_a_fresh_state_response",
+            "missing": "The action body and the separate enable flag write are confirmed by fresh 01 01 read-backs. The official app enables the feature before setting the action; the session exposes the two writes as separate commands."
         },
         "d1301_incoming_calls_during_bluetooth_mode": {
             "registration": "lib/src/devices/soundcore/d1301/modules.rs::flag!(incoming_calls_during_bluetooth_mode)",
@@ -1052,8 +1061,10 @@
             "outboundWrite": [
                 "lib/src/devices/soundcore/d1301/modules/listening_mode/state_modifier.rs"
             ],
-            "evidence": "legacy",
-            "result": "parityPending"
+            "evidence": "captureReplay",
+            "reference": "core/data/d1301-sleep-reference.json",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/d1301_sleep.rs::confirms_each_sleep_setting_from_a_fresh_state_response"
         },
         "d1301_listening_mode_prompt": {
             "registration": "lib/src/devices/soundcore/d1301/modules.rs::flag!(listening_mode_prompt)",
@@ -1084,8 +1095,10 @@
                 "lib/src/devices/soundcore/d1301/modules/flags.rs::add_d1301_noise_canceling",
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
-            "evidence": "legacy",
-            "result": "parityPending",
+            "evidence": "captureReplay",
+            "reference": "core/data/d1301-sleep-reference.json",
+            "result": "confirmedReadBack",
+            "test": "core/crates/session/tests/d1301_sleep.rs::confirms_each_sleep_setting_from_a_fresh_state_response",
             "moduleRegistration": "lib/src/devices/soundcore/d1301/modules/flags.rs::add_d1301_noise_canceling",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
@@ -1795,22 +1808,66 @@
             "inbound": "lib/src/devices/soundcore/d1301/packets/inbound/auto_stop_timer.rs",
             "outbound": "lib/src/devices/soundcore/d1301/packets/outbound.rs::set_auto_stop_timer",
             "command": "1585",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "Add exact 15 03 replies before and after setting the timer, including duration and the preserved final byte."
+            "evidence": "captureReplay",
+            "reference": "core/crates/session/tests/d1301_sleep.rs",
+            "result": "confirmedReadBack",
+            "missing": "No measured enabled 15 03 report or outbound timer frame was captured: the timer body comes from the legacy builder and the enabled read-back fixture is derived from the published report."
         },
         {
             "models": [
                 "D1301"
             ],
             "operation": "d1301_auto_switch_once_asleep",
+            "availability": "The action is reported and retained while the auto-switch flag is off, so the state-based setting is a three-way choice.",
+            "availabilitySource": "core/data/d1301-sleep-reference.json",
             "inbound": "lib/src/devices/soundcore/d1301/packets/inbound/state_update.rs",
             "outbound": "lib/src/devices/soundcore/d1301/packets/outbound.rs::set_post_sleep_audio",
             "command": "1585",
-            "evidence": "legacyFixture",
-            "reference": "lib/src/devices/soundcore/d1301/packets/inbound/state_update.rs",
-            "result": "parityPending",
-            "missing": "Replay the captured PostSleepAudio variants with the three FF timer sentinels in the outgoing body and verify the selected action."
+            "evidence": "captureReplay",
+            "reference": "core/crates/session/tests/d1301_sleep.rs",
+            "result": "confirmedReadBack",
+            "missing": "The action body and the separate enable flag write are confirmed by fresh 01 01 read-backs. The official app enables the feature before setting the action; the session exposes the two writes as separate commands."
+        },
+        {
+            "models": [
+                "D1301"
+            ],
+            "operation": "d1301_listening_mode",
+            "availability": "The listening mode and its power-on default are reported at body offsets 65 and 66 of the captured 150-byte state.",
+            "availabilitySource": "core/data/d1301-sleep-reference.json",
+            "inbound": "lib/src/devices/soundcore/d1301/packets/inbound/state_update.rs",
+            "outbound": "lib/src/devices/soundcore/d1301/modules/listening_mode/state_modifier.rs",
+            "command": "01A9",
+            "evidence": "captureReplay",
+            "reference": "core/crates/session/tests/d1301_sleep.rs",
+            "result": "confirmedReadBack"
+        },
+        {
+            "models": [
+                "D1301"
+            ],
+            "operation": "d1301_noise_canceling",
+            "inbound": "lib/src/devices/soundcore/d1301/packets/inbound/state_update.rs",
+            "outbound": "lib/src/devices/soundcore/d1301/modules/flags.rs::add_d1301_noise_canceling",
+            "command": "0687",
+            "evidence": "captureReplay",
+            "reference": "core/crates/session/tests/d1301_sleep.rs",
+            "result": "confirmedReadBack"
+        },
+        {
+            "models": [
+                "D1301"
+            ],
+            "operation": "d1301_alarms",
+            "availability": "The alarm writes depend on the list read with 14 01: the legacy handler only appends the next free id, stops at five records, and shifts and renumbers the records after a delete. Legacy registers the list unconditionally.",
+            "availabilitySource": "lib/src/devices/soundcore/d1301/modules/alarms/setting_handler.rs",
+            "inbound": "lib/src/devices/soundcore/d1301/packets/inbound/alarms.rs",
+            "outbound": "lib/src/devices/soundcore/d1301/modules/alarms/state_modifier.rs",
+            "command": "1481",
+            "evidence": "captureReplay",
+            "reference": "core/crates/session/tests/d1301_sleep.rs",
+            "result": "confirmedReadBack",
+            "missing": "The captured frames cover two 14 81 writes and one 14 82 delete, but no post-delete read-back; that list is derived from the legacy documented id shift."
         },
         {
             "models": [
@@ -8612,8 +8669,7 @@
             "stateParser": "D1301StateUpdatePacket",
             "startup": [
                 "readState",
-                "readAutoStopTimer",
-                "readAlarms"
+                "readIdentity"
             ],
             "modules": [
                 "d1301_tap_controls_disabled",
@@ -8667,9 +8723,110 @@
                 ]
             },
             "variants": [
-                "dynamicAlarms"
+                "dynamicAlarms",
+                "d1301-sleep-reference",
+                "stateOnlyIdentification"
             ],
-            "stateParserSource": "lib/src/devices/soundcore/d1301/packets/inbound/state_update.rs::D1301StateUpdatePacket"
+            "stateParserSource": "lib/src/devices/soundcore/d1301/packets/inbound/state_update.rs::D1301StateUpdatePacket",
+            "conditionalStartup": {
+                "readAutoStopTimer": "readOnDemand",
+                "readAlarms": "readOnDemand"
+            },
+            "reference": "core/data/d1301-sleep-reference.json",
+            "coreCoverage": [
+                {
+                    "operation": "identifyFromState",
+                    "core": "legacyFixture",
+                    "inbound": "core/data/d1301-post-sleep-pause.bin",
+                    "implementation": "core/crates/models/src/registry.rs"
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "firmware": "01.91",
+                    "inbound": "core/data/d1301-sleep-reference.json",
+                    "result": "confirmedState",
+                    "test": "core/crates/models/tests/d1301_reference.rs::decodes_the_three_captured_post_sleep_states"
+                },
+                {
+                    "operation": "readAutoStopTimer",
+                    "core": "legacyFixture",
+                    "inbound": "core/data/d1301-auto-stop-timer.bin",
+                    "result": "typedRead",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::reads_the_auto_stop_timer_from_its_own_report"
+                },
+                {
+                    "operation": "readAlarms",
+                    "core": "legacyFixture",
+                    "inbound": "core/data/d1301-alarms-filled.bin",
+                    "result": "typedRead",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::reads_the_empty_and_filled_alarm_lists"
+                },
+                {
+                    "operation": "writePostSleepAudio",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/d1301-sleep-reference.json",
+                    "inbound": "core/data/d1301-post-sleep-pause.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::confirms_each_sleep_setting_from_a_fresh_state_response"
+                },
+                {
+                    "operation": "writeAutoSwitchOnceAsleep",
+                    "core": "legacyFixture",
+                    "outbound": "core/data/d1301-sleep-reference.json",
+                    "inbound": "core/data/d1301-post-sleep-pause.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::confirms_each_sleep_setting_from_a_fresh_state_response"
+                },
+                {
+                    "operation": "writeListeningMode",
+                    "core": "protocolFixture",
+                    "outbound": "core/data/d1301-sleep-reference.json",
+                    "inbound": "core/data/d1301-post-sleep-pause.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::confirms_each_sleep_setting_from_a_fresh_state_response"
+                },
+                {
+                    "operation": "writeDefaultListeningMode",
+                    "core": "protocolFixture",
+                    "outbound": "core/data/d1301-sleep-reference.json",
+                    "inbound": "core/data/d1301-post-sleep-pause.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::confirms_each_sleep_setting_from_a_fresh_state_response"
+                },
+                {
+                    "operation": "writeNoiseCanceling",
+                    "core": "protocolFixture",
+                    "outbound": "core/data/d1301-sleep-reference.json",
+                    "inbound": "core/data/d1301-post-sleep-pause.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::confirms_each_sleep_setting_from_a_fresh_state_response"
+                },
+                {
+                    "operation": "writeAutoStopTimer",
+                    "core": "protocolFixture",
+                    "outbound": "core/data/d1301-sleep-reference.json",
+                    "inbound": "core/data/d1301-auto-stop-timer-enabled.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::writes_the_timer_with_its_own_15_85_body_and_confirms_by_15_03"
+                },
+                {
+                    "operation": "writeAlarms",
+                    "core": "protocolFixture",
+                    "outbound": "core/data/d1301-sleep-reference.json",
+                    "inbound": "core/data/d1301-alarms-changed.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::updates_an_alarm_and_confirms_by_a_fresh_list"
+                },
+                {
+                    "operation": "deleteAlarm",
+                    "core": "protocolFixture",
+                    "outbound": "core/data/d1301-sleep-reference.json",
+                    "inbound": "core/data/d1301-alarms-after-delete.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_sleep.rs::deletes_the_last_alarm_and_confirms_by_a_fresh_list"
+                }
+            ]
         }
     ]
 }

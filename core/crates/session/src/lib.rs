@@ -11,22 +11,24 @@ use std::sync::Arc;
 
 pub(crate) use command::WriteTarget;
 pub use command::{
-    CommandError, CommandId, CommandOutcome, CommandResult, DispatchError, PresetFieldMismatch,
-    QuickPresetValues, SessionCommand,
+    AlarmChange, CommandError, CommandId, CommandOutcome, CommandResult, DispatchError,
+    PresetFieldMismatch, QuickPresetValues, SessionCommand,
 };
 pub use diagnostics::DiagnosticExportError;
 pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
 };
 pub use openscl4_models::{
-    A3954_BUTTONS, A3959MultiScene, A3959NoiseCancelingMode, A3959SoundModeSetting,
-    AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, Button,
-    ButtonAction, CaseFeatures, CaseLanguage, ColorfulLights, ColorfulLightsMode,
-    ColorfulLightsSetting, DISABLED_ACTION, DeviceState, DoublePressConfiguration, DualButton,
-    DualButtonConfiguration, DualButtonStatus, DualConnectionsPeer, EqualizerSetting, FamilyButton,
-    Gesture, HostDevice, LimitHighVolume, ModelDriver, PairedState, RgbColor, SettingsSnapshot,
-    SoundMode, SoundModeSetting, SpatialAudioCommand, SpatialAudioMode, SpatialAudioMusicMode,
-    SpatialAudioState, SpatialAudioWrite, TwsStatus, VolumeLimitRefreshRate, registry,
+    A3954_BUTTONS, A3959MultiScene, A3959NoiseCancelingMode, A3959SoundModeSetting, Alarm,
+    AlarmRepeat, AlarmWakeUpTune, AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff,
+    AutoPowerOffSetting, AutoStopTimer, AutoStopTimerSetting, Button, ButtonAction, CaseFeatures,
+    CaseLanguage, ColorfulLights, ColorfulLightsMode, ColorfulLightsSetting, DISABLED_ACTION,
+    DeviceState, DoublePressConfiguration, DualButton, DualButtonConfiguration, DualButtonStatus,
+    DualConnectionsPeer, EqualizerSetting, FamilyButton, Gesture, HostDevice, LimitHighVolume,
+    ListeningMode, ModelDriver, PairedState, PostSleepAudio, RgbColor, SettingsSnapshot,
+    SleepAudio, SleepControlWrite, SoundMode, SoundModeSetting, SpatialAudioCommand,
+    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite, TwsStatus,
+    VolumeLimitRefreshRate, d1301::D1301Setting, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;

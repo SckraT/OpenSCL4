@@ -14,8 +14,8 @@ mod tests {
     use openscl4_models::{DUAL_CONNECTIONS_PEERS_COMMAND, IDENTITY_COMMAND, STATE_COMMAND};
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
-        CommandOutcome, ConnectionState, EqualizerSetting, QuickPresetValues, SessionCommand,
-        SessionHandle, SessionRunner,
+        CommandOutcome, ConnectionState, DeviceState, EqualizerSetting, QuickPresetValues,
+        SessionCommand, SessionHandle, SessionRunner,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
@@ -113,5 +113,12 @@ mod tests {
             .copied()
             .fold(0, u8::wrapping_add);
         Bytes::from(request)
+    }
+
+    fn applied(outcome: CommandOutcome) -> DeviceState {
+        match outcome {
+            CommandOutcome::Applied(state) => state,
+            other => panic!("expected an applied state write, got {other:?}"),
+        }
     }
 }

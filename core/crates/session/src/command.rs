@@ -2,21 +2,23 @@ use openscl4_models::{
     A3062_LOW_BATTERY_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND, A3959MultiScene,
     A3959NoiseCancelingMode, A3959SoundModeSetting, ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND,
     AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle,
-    AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, BATTERY_PROMPT_COMMAND,
-    BUTTON_CONFIGURATION_COMMAND, BUTTON_ENABLED_COMMAND, BUTTON_RESET_COMMAND,
-    BUTTONS_ENABLED_COMMAND, Button, ButtonAction, ButtonExpectation, CASE_FEATURES_COMMAND,
-    CASE_LANGUAGE_COMMAND, Capabilities, CaseFeatures, CaseLanguage, ColorfulLightsSetting,
-    ColorfulLightsWrite, DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND, DoublePressConfiguration,
-    DualButton, DualButtonStatus, EqualizerSetting, ExtendedSoundModeSetting, ExtendedSoundModes,
-    FamilyButton, FamilyButtonExpectation, Gesture, IMMERSIVE_EXPERIENCE_COMMAND,
-    ImmersiveExperience, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
+    AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, AutoStopTimer,
+    AutoStopTimerSetting, BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND,
+    BUTTON_ENABLED_COMMAND, BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND, Button, ButtonAction,
+    ButtonExpectation, CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, Capabilities, CaseFeatures,
+    CaseLanguage, ColorfulLightsSetting, ColorfulLightsWrite, DOLBY_AUDIO_COMMAND,
+    DUAL_CONNECTIONS_COMMAND, DoublePressConfiguration, DualButton, DualButtonStatus,
+    EqualizerSetting, ExtendedSoundModeSetting, ExtendedSoundModes, FamilyButton,
+    FamilyButtonExpectation, Gesture, IMMERSIVE_EXPERIENCE_COMMAND, ImmersiveExperience,
+    LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
     LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
-    ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode, PRESS_SENSITIVITY_COMMAND,
-    PairedButtonExpectation, SIDE_TONE_COMMAND, SOUND_LEAK_COMPENSATION_COMMAND,
-    SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SpatialAudioMode, SpatialAudioMusicMode,
-    SpatialAudioState, SpatialAudioWrite, TOUCH_TONE_COMMAND, TransparencyMode, TransportationMode,
-    VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND, VolumeBalanceWrite, VolumeLimitRefreshRate,
-    WEARING_DETECTION_COMMAND,
+    ListeningMode, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode,
+    PRESS_SENSITIVITY_COMMAND, PairedButtonExpectation, PostSleepAudio, SIDE_TONE_COMMAND,
+    SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
+    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
+    TOUCH_TONE_COMMAND, TransparencyMode, TransportationMode, VOICE_PROMPT_COMMAND,
+    VOLUME_BALANCE_COMMAND, VolumeBalanceWrite, VolumeLimitRefreshRate, WEARING_DETECTION_COMMAND,
+    d1301::{self, Alarm, D1301Setting},
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -75,6 +77,36 @@ impl QuickPresetValues {
     fn mode_unsupported(self, capabilities: Capabilities) -> bool {
         (self.sound_mode.is_some() && !capabilities.positioned_sound_mode_write)
             || (self.ambient_sound_mode.is_some() && !capabilities.ambient_sound_mode_write)
+    }
+}
+
+/// One requested alarm-list change.
+///
+/// The alarm list is not part of the confirmed device snapshot: a change is
+/// confirmed by a fresh `14 01` list, and the result is the confirmed list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlarmChange {
+    /// Create or replace one alarm record.
+    Set(Alarm),
+    /// Delete the alarm with this id.
+    Delete(u8),
+}
+
+impl AlarmChange {
+    /// The write command that carries this change.
+    pub(crate) const fn command(self) -> [u8; 2] {
+        match self {
+            Self::Set(_) => d1301::SET_ALARM_COMMAND,
+            Self::Delete(_) => d1301::DELETE_ALARM_COMMAND,
+        }
+    }
+
+    /// The write body that carries this change.
+    pub(crate) fn write_body(self) -> Vec<u8> {
+        match self {
+            Self::Set(alarm) => d1301::set_alarm_body(&alarm).to_vec(),
+            Self::Delete(id) => d1301::delete_alarm_body(id).to_vec(),
+        }
     }
 }
 
@@ -269,6 +301,25 @@ pub enum SessionCommand {
     SetEnvironmentDetection(bool),
     /// Set the P40i ear-canal ANC flag.
     SetAncPersonalizedToEarCanal(bool),
+    SetListeningMode(ListeningMode),
+    /// Set the listening mode a D1301 selects when it powers on.
+    SetDefaultListeningMode(ListeningMode),
+    /// Enable or disable the noise canceling flag of a D1301.
+    SetNoiseCanceling(bool),
+    /// Set the action a D1301 applies after it detects sleep.
+    SetPostSleepAudio(PostSleepAudio),
+    /// Enable or disable the post-sleep audio switch of a D1301.
+    SetAutoSwitchOnceAsleep(bool),
+    /// Read the auto-stop timer report of a D1301 (`15 03`).
+    ReadAutoStopTimer,
+    /// Read the alarm list of a D1301 (`14 01`).
+    ReadAlarms,
+    /// Write the auto-stop timer, confirmed by a fresh `15 03` report.
+    SetAutoStopTimer(AutoStopTimerSetting),
+    /// Create or replace one alarm, confirmed by a fresh `14 01` list.
+    SetAlarm(Alarm),
+    /// Delete the alarm with this id, confirmed by a fresh `14 01` list.
+    DeleteAlarm(u8),
     /// Apply the enabled fields of one quick preset, one write at a time.
     ApplyQuickPreset(QuickPresetValues),
 }
@@ -347,6 +398,31 @@ impl SessionCommand {
             Self::SetVolumeBalance(_) if !capabilities.volume_balance_write => {
                 Err(ModelError::InvalidVolumeBalanceWrite)
             }
+            Self::SetListeningMode(_) if !capabilities.listening_mode_write => {
+                Err(ModelError::InvalidSleepSettingWrite)
+            }
+            Self::SetDefaultListeningMode(_) if !capabilities.default_listening_mode_write => {
+                Err(ModelError::InvalidSleepSettingWrite)
+            }
+            Self::SetNoiseCanceling(_) if !capabilities.noise_canceling_write => {
+                Err(ModelError::InvalidSleepSettingWrite)
+            }
+            Self::SetPostSleepAudio(_) if !capabilities.post_sleep_audio_write => {
+                Err(ModelError::InvalidSleepSettingWrite)
+            }
+            Self::SetAutoSwitchOnceAsleep(_) if !capabilities.auto_switch_once_asleep_write => {
+                Err(ModelError::InvalidSleepSettingWrite)
+            }
+            Self::ReadAutoStopTimer | Self::SetAutoStopTimer(_)
+                if !capabilities.auto_stop_timer =>
+            {
+                Err(ModelError::InvalidSleepOperation)
+            }
+            Self::ReadAlarms | Self::SetAlarm(_) | Self::DeleteAlarm(_) if !capabilities.alarms => {
+                Err(ModelError::InvalidSleepOperation)
+            }
+            Self::SetAutoStopTimer(setting) => setting.validate(),
+            Self::SetAlarm(alarm) => alarm.validate_request(),
             Self::SetAutoPowerOff(AutoPowerOffSetting::Enabled(index))
                 if !capabilities.auto_power_off_write || index >= AUTO_POWER_OFF_DURATION_COUNT =>
             {
@@ -525,6 +601,14 @@ impl SessionCommand {
             | Self::SetDolbyAudio(_)
             | Self::SetSideTone(_)
             | Self::SetImmersiveExperience(_)
+            | Self::SetListeningMode(_)
+            | Self::SetDefaultListeningMode(_)
+            | Self::SetNoiseCanceling(_)
+            | Self::SetPostSleepAudio(_)
+            | Self::SetAutoSwitchOnceAsleep(_)
+            | Self::ReadAutoStopTimer
+            | Self::ReadAlarms
+            | Self::DeleteAlarm(_)
             | Self::ApplyQuickPreset(_) => Ok(()),
         }
     }
@@ -850,6 +934,8 @@ pub enum WriteTarget {
     SideTone(bool),
     /// The power off action.
     PowerOff,
+    /// A D1301 sleep setting change.
+    D1301(D1301Setting),
     /// An equalizer curve change.
     Equalizer(EqualizerSetting),
     /// One button's action change.
@@ -946,6 +1032,7 @@ impl WriteTarget {
             // The immersive experience is write-only: the acknowledgement is
             // the confirmation, so no state read confirms it.
             Self::ImmersiveExperience(_) => model.state_command(),
+            Self::D1301(_) => model.state_command(),
         }
     }
 
@@ -1330,6 +1417,12 @@ impl WriteTarget {
                     state.anc_personalized_to_ear_canal_write(enabled)?.to_vec(),
                 )
             }
+            Self::D1301(setting) => {
+                if !setting.is_reported(state) {
+                    return Err(ModelError::InvalidSleepSettingWrite);
+                }
+                request(setting.command(), setting.write_body())
+            }
         };
         Ok(resolved)
     }
@@ -1414,6 +1507,7 @@ impl WriteTarget {
             Self::ImmersiveExperience(_) => false,
             Self::ExtendedSoundMode(setting) => state.extended_submode_matches(setting),
             Self::AncPersonalized(enabled) => state.anc_personalized_to_ear_canal_matches(enabled),
+            Self::D1301(setting) => setting.matches(state),
         }
     }
 
@@ -1463,7 +1557,11 @@ fn button_configuration_matches(
 }
 
 /// Outcome backed by a device response.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// A state write is confirmed by the confirmed device snapshot. The D1301
+/// timer and alarm list are separate targeted reads, so their confirmed values
+/// travel with the outcome instead of widening the snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandOutcome {
     /// A read-back confirmed the requested value.
     ///
@@ -1478,6 +1576,10 @@ pub enum CommandOutcome {
     /// The snapshot is the last state confirmed before the action (a power
     /// off), or the fresh state read after the acknowledgement (a button reset).
     Accepted(DeviceState),
+    /// The device reported this auto-stop timer state from `15 03`.
+    AutoStopTimer(AutoStopTimer),
+    /// The device reported this alarm list from `14 01`.
+    Alarms(Vec<Alarm>),
 }
 
 /// Failure to accept a command.
@@ -1896,6 +1998,47 @@ pub enum CommandError {
         requested: u8,
         /// The value reported by the device, if it reported a recognized one.
         observed: Option<u8>,
+    },
+    /// The read-back did not match the requested D1301 sleep setting.
+    #[error(
+        "sleep setting did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    SleepSettingMismatch {
+        /// The setting requested by the command.
+        requested: D1301Setting,
+        /// The same setting as the device reported it, if it reported one.
+        observed: Option<D1301Setting>,
+    },
+    /// The `15 03` read did not arrive before its deadline.
+    #[error("device read timed out: {0}")]
+    ReadTimeout(SessionError),
+    /// The fresh `15 03` report did not match the requested timer value.
+    #[error(
+        "auto stop timer did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    AutoStopTimerMismatch {
+        /// The timer value requested by the command.
+        requested: AutoStopTimerSetting,
+        /// The timer state last reported by the device, if any arrived.
+        observed: Option<AutoStopTimer>,
+    },
+    /// The fresh `14 01` list did not confirm the requested change.
+    #[error(
+        "alarm list did not confirm the requested change (requested {requested:?}, observed length {observed_len:?})"
+    )]
+    AlarmMismatch {
+        /// The change requested by the command.
+        requested: AlarmChange,
+        /// The length of the last confirmed list, if any arrived.
+        observed_len: Option<usize>,
+    },
+    /// The current alarm list cannot accept the requested change.
+    #[error("alarm list cannot accept {requested:?} with {observed_len} records")]
+    AlarmUnavailable {
+        /// The change requested by the command.
+        requested: AlarmChange,
+        /// The length of the confirmed list.
+        observed_len: usize,
     },
     /// The read-back did not match the requested mode or position.
     #[error(

@@ -1449,8 +1449,8 @@ mod tests {
             .await
             .expect("command deadline")
             .map(|outcome| match outcome {
-                CommandOutcome::Applied(state) => state,
-                CommandOutcome::Accepted(state) => state,
+                CommandOutcome::Applied(state) | CommandOutcome::Accepted(state) => state,
+                other => panic!("expected an applied state write, got {other:?}"),
             })
     }
 

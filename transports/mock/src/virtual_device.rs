@@ -56,7 +56,7 @@ use openscl4_models::{
     ModelDriver, PRESS_SENSITIVITY_COMMAND, SEPARATE_IDENTITY_EQUALIZER_BANDS, SIDE_TONE_COMMAND,
     SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SOUND_MODES,
     SPATIAL_AUDIO_COMMAND, STATE_COMMAND, SoundModeWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND,
-    VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND, button_entries, paired_layout,
+    VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND, button_entries, d1301, paired_layout,
 };
 use openscl4_protocol::{Direction, Frame, FrameDecoder, encode_frame, encode_frame_with};
 use openscl4_transport::{ConnectTarget, TransportError, TransportLink, TransportProvider};
@@ -104,6 +104,13 @@ const A3949_GAMING_REPLIES: [&[u8]; 2] = [
     include_bytes!("../../../core/data/a3949-gaming-on.bin"),
 ];
 const A3954_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/a3954-pilot-state.bin");
+/// A captured D1301 sleep state: post-sleep audio enabled and set to pause.
+const D1301_STATE_REPLY: &[u8] = include_bytes!("../../../core/data/d1301-post-sleep-pause.bin");
+/// The published D1301 targeted replies for the values outside `01 01`.
+const D1301_AUTO_STOP_TIMER_REPLY: &[u8] =
+    include_bytes!("../../../core/data/d1301-auto-stop-timer.bin");
+const D1301_ALARMS_FILLED_REPLY: &[u8] =
+    include_bytes!("../../../core/data/d1301-alarms-filled.bin");
 /// The fixed masked peer-list pages the virtual A3954 replays. The record
 /// layout is the A3954 capture in the legacy parser test; identifiers are
 /// synthetic and the two-page container exercises page collection.
@@ -360,6 +367,9 @@ pub struct VirtualA3955;
 /// A virtual P20i with a gaming-mode flag backed by measured responses.
 pub struct VirtualA3949;
 
+/// A virtual Sleep A30 that answers state reads from a captured sleep state.
+pub struct VirtualD1301;
+
 /// A virtual Liberty 4 that answers identity and state from the masked capture.
 pub struct VirtualA3953;
 
@@ -495,6 +505,25 @@ impl TransportProvider for VirtualD1101 {
         _target: &ConnectTarget,
     ) -> Result<Box<dyn TransportLink>, TransportError> {
         Ok(model_link(ModelDriver::D1101, D1101_STATE_REPLY))
+    }
+}
+
+#[async_trait]
+impl TransportProvider for VirtualD1301 {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let model = ModelDriver::D1301;
+        Ok(open_link(Some(Responder::with_state(
+            model,
+            ResponderOptions {
+                acknowledge_writes: true,
+                apply_equalizer: false,
+            },
+            initial_state(model),
+        )))
+        .0)
     }
 }
 
@@ -1079,6 +1108,23 @@ struct DeviceResponder {
     voice_prompt: bool,
     /// Whether the fixed multipoint list already lost its second peer.
     peers_forgotten: bool,
+    /// The D1301 targeted values that are not part of the `01 01` state.
+    d1301_aux: Option<D1301Aux>,
+}
+
+/// Published auto-stop timer and alarm list bodies for the virtual device.
+struct D1301Aux {
+    timer: Vec<u8>,
+    alarms: Vec<u8>,
+}
+
+impl D1301Aux {
+    fn published() -> Self {
+        Self {
+            timer: fixture_frame_body(D1301_AUTO_STOP_TIMER_REPLY, d1301::AUTO_STOP_TIMER_COMMAND),
+            alarms: fixture_frame_body(D1301_ALARMS_FILLED_REPLY, d1301::ALARMS_COMMAND),
+        }
+    }
 }
 
 impl DeviceResponder {
@@ -1099,6 +1145,7 @@ impl DeviceResponder {
         options: ResponderOptions,
         state: Arc<Mutex<Vec<u8>>>,
     ) -> Self {
+        let d1301_aux = (model == ModelDriver::D1301).then(D1301Aux::published);
         Self {
             model,
             decoder: FrameDecoder::new(model.framing()),
@@ -1108,6 +1155,7 @@ impl DeviceResponder {
             options,
             voice_prompt: true,
             peers_forgotten: false,
+            d1301_aux,
         }
     }
 
@@ -1607,6 +1655,16 @@ impl DeviceResponder {
                 && self.apply_prompt_flag(frame.command, &frame.body)
             {
             } else if let Some(ack) = self.paired_write_ack(&frame) {
+                replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::D1301
+                && let Some(reply) = self.d1301_aux_reply(frame.command, &frame.body)
+            {
+                replies.extend_from_slice(&reply);
+            } else if self.model == ModelDriver::D1301
+                && self.d1301_setting_applied(frame.command, &frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, frame.command, &[])
+            {
                 replies.extend_from_slice(&ack);
             }
         }
@@ -2144,7 +2202,8 @@ impl DeviceResponder {
             | ModelDriver::A3948
             | ModelDriver::A3949
             | ModelDriver::A3116
-            | ModelDriver::D1101 => false,
+            | ModelDriver::D1101
+            | ModelDriver::D1301 => false,
         }
     }
 
@@ -2348,7 +2407,8 @@ impl DeviceResponder {
             | ModelDriver::A3330
             | ModelDriver::A3388
             | ModelDriver::A3876
-            | ModelDriver::D1101 => false,
+            | ModelDriver::D1101
+            | ModelDriver::D1301 => false,
         }
     }
 
@@ -2392,7 +2452,8 @@ impl DeviceResponder {
             | ModelDriver::A3926
             | ModelDriver::A3930
             | ModelDriver::A3951
-            | ModelDriver::D1101 => return false,
+            | ModelDriver::D1101
+            | ModelDriver::D1301 => return false,
         };
         let mut state = self.state.lock().expect("virtual state lock");
         state[range].copy_from_slice(body);
@@ -2627,6 +2688,102 @@ impl DeviceResponder {
         *value = *enabled;
         true
     }
+
+    /// Answers the targeted D1301 timer and alarm reads and writes.
+    ///
+    /// The post-sleep action body of `15 85` belongs to the confirmed state and
+    /// is handled by [`Self::d1301_setting_applied`] instead.
+    fn d1301_aux_reply(&mut self, command: [u8; 2], body: &[u8]) -> Option<Bytes> {
+        let acknowledge = self.options.acknowledge_writes;
+        let aux = self.d1301_aux.as_mut()?;
+        let ack = || encode_frame(Direction::Inbound, command, &[]).ok();
+        match (command, body) {
+            (d1301::AUTO_STOP_TIMER_COMMAND, []) => {
+                encode_frame(Direction::Inbound, command, &aux.timer).ok()
+            }
+            (d1301::ALARMS_COMMAND, []) => {
+                encode_frame(Direction::Inbound, command, &aux.alarms).ok()
+            }
+            (d1301::SLEEP_CONTROL_COMMAND, body) => {
+                if !matches!(
+                    d1301::SleepControlWrite::decode(body),
+                    Ok(d1301::SleepControlWrite::AutoStopTimer { .. })
+                ) {
+                    return None;
+                }
+                // The write repeats the recorded timer fields; the device keeps
+                // its own remaining time.
+                if let Some(fields) = aux.timer.get_mut(..d1301::SLEEP_CONTROL_LENGTH) {
+                    fields.copy_from_slice(body);
+                }
+                acknowledge.then(ack).flatten()
+            }
+            (d1301::SET_ALARM_COMMAND, body) if body.len() == d1301::ALARM_LENGTH => {
+                let id = usize::from(body[0]);
+                let slots = aux.alarms.len() / d1301::ALARM_LENGTH;
+                if id < slots {
+                    aux.alarms[id * d1301::ALARM_LENGTH..(id + 1) * d1301::ALARM_LENGTH]
+                        .copy_from_slice(body);
+                } else if id == slots && id < d1301::MAX_ALARMS {
+                    aux.alarms.extend_from_slice(body);
+                } else {
+                    return None;
+                }
+                acknowledge.then(ack).flatten()
+            }
+            (d1301::DELETE_ALARM_COMMAND, [id]) => {
+                let index = usize::from(*id);
+                let slots = aux.alarms.len() / d1301::ALARM_LENGTH;
+                if index >= slots {
+                    return None;
+                }
+                aux.alarms
+                    .drain(index * d1301::ALARM_LENGTH..(index + 1) * d1301::ALARM_LENGTH);
+                // The device renumbers the remaining records by position.
+                for (position, record) in aux
+                    .alarms
+                    .as_chunks_mut::<{ d1301::ALARM_LENGTH }>()
+                    .0
+                    .iter_mut()
+                    .enumerate()
+                {
+                    record[0] = u8::try_from(position).ok()?;
+                }
+                acknowledge.then(ack).flatten()
+            }
+            _ => None,
+        }
+    }
+
+    /// Applies one of the confirmed D1301 sleep settings to the virtual state.
+    ///
+    /// The captured state carries the sleep action, its enable flag, both
+    /// listening modes and the noise canceling flag. The other `15 85` body
+    /// (the auto-stop timer) is not modelled and is left unacknowledged.
+    fn d1301_setting_applied(&self, command: [u8; 2], body: &[u8]) -> bool {
+        let (offset, value) = match (command, body) {
+            (d1301::SLEEP_CONTROL_COMMAND, [0xFF, 0xFF, 0xFF, action @ 0..=1]) => {
+                (d1301::POST_SLEEP_AUDIO, *action)
+            }
+            (d1301::AUTO_SWITCH_ONCE_ASLEEP_COMMAND, [enabled @ 0..=1]) => {
+                (d1301::AUTO_SWITCH_ONCE_ASLEEP, *enabled)
+            }
+            (d1301::LISTENING_MODE_COMMAND, [mode @ 0..=1]) => (d1301::LISTENING_MODE, *mode),
+            (d1301::DEFAULT_LISTENING_MODE_COMMAND, [mode @ 0..=1]) => {
+                (d1301::DEFAULT_LISTENING_MODE, *mode)
+            }
+            (d1301::NOISE_CANCELING_COMMAND, [enabled @ 0..=1]) => {
+                (d1301::NOISE_CANCELING, *enabled)
+            }
+            _ => return false,
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(byte) = state.get_mut(offset) else {
+            return false;
+        };
+        *byte = value;
+        true
+    }
 }
 
 const fn sound_mode_fields(model: ModelDriver) -> Option<std::ops::Range<usize>> {
@@ -2784,7 +2941,7 @@ fn identity_reply(model: ModelDriver) -> Option<&'static [u8]> {
     match model {
         // The Liberty 4 NC and P40i have no recorded identity response: their
         // state length and serial select the driver.
-        ModelDriver::A3947 | ModelDriver::A3955 => None,
+        ModelDriver::A3947 | ModelDriver::A3955 | ModelDriver::D1301 => None,
         ModelDriver::A3909 => Some(A3909_IDENTITY_REPLY),
         ModelDriver::A3926 => Some(A3926_IDENTITY_REPLY),
         ModelDriver::A3930 => Some(A3930_IDENTITY_REPLY),
@@ -2906,6 +3063,7 @@ fn initial_state(model: ModelDriver) -> Arc<Mutex<Vec<u8>>> {
         ModelDriver::A3035 => fixture_body(model, A3035_STATE_REPLY),
         ModelDriver::A3040 => fixture_body(model, A3040_STATE_REPLY),
         ModelDriver::A3062 => fixture_body(model, A3062_MODE_REPLIES[2]),
+        ModelDriver::D1301 => fixture_body(model, D1301_STATE_REPLY),
         ModelDriver::A3116 => fixture_body(model, A3116_STATE_REPLY),
         ModelDriver::A3330 => fixture_body(model, A3330_STATE_REPLY),
         ModelDriver::A3388 => fixture_body(model, A3388_STATE_REPLY),
@@ -2975,4 +3133,17 @@ fn fixture_body(model: ModelDriver, bytes: &[u8]) -> Vec<u8> {
     assert_eq!(state.command, model.state_command());
     assert_eq!(state.direction, Direction::Inbound);
     state.body.to_vec()
+}
+
+/// Extracts the body of a published inbound frame with an expected command.
+fn fixture_frame_body(bytes: &[u8], command: [u8; 2]) -> Vec<u8> {
+    let mut decoder = FrameDecoder::default();
+    decoder.push(bytes);
+    let frame = decoder
+        .next_frame()
+        .expect("valid virtual reply fixture")
+        .expect("complete virtual reply fixture");
+    assert_eq!(frame.command, command);
+    assert_eq!(frame.direction, Direction::Inbound);
+    frame.body.to_vec()
 }

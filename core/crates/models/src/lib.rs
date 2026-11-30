@@ -34,6 +34,7 @@ mod a3955;
 mod a3957;
 mod a3959;
 mod a3968;
+pub mod d1301;
 mod drc;
 mod dual;
 mod dual_connections;
@@ -145,6 +146,10 @@ pub use a3959::{
 pub use a3968::{
     A3968_AMBIENT_SOUND_MODE_CYCLE, A3968_AUTO_POWER_OFF, A3968_BUTTONS, A3968_CASE_BATTERY,
     A3968_SOUND_MODE_FIELDS,
+};
+pub use d1301::{
+    Alarm, AlarmRepeat, AlarmWakeUpTune, AutoStopTimer, AutoStopTimerSetting, ListeningMode,
+    PostSleepAudio, SleepAudio, SleepControlWrite,
 };
 pub use dual_connections::{
     DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, PeerCommandBody, PeerIdentity,
@@ -469,6 +474,8 @@ pub enum ModelDriver {
     A3968,
     /// Soundcore C50i (D1101).
     D1101,
+    /// Soundcore Sleep A30 (D1301).
+    D1301,
 }
 
 impl ModelDriver {
@@ -721,6 +728,13 @@ impl ModelDriver {
             anc_personalized_to_ear_canal_write: matches!(self, Self::A3955),
             // The state reports a per-button enabled flag before the action byte.
             button_enabled_flags: matches!(self, Self::A3947),
+            listening_mode_write: matches!(self, Self::D1301),
+            default_listening_mode_write: matches!(self, Self::D1301),
+            noise_canceling_write: matches!(self, Self::D1301),
+            post_sleep_audio_write: matches!(self, Self::D1301),
+            auto_switch_once_asleep_write: matches!(self, Self::D1301),
+            auto_stop_timer: matches!(self, Self::D1301),
+            alarms: matches!(self, Self::D1301),
         }
     }
 
@@ -796,6 +810,7 @@ impl ModelDriver {
             Self::A3959 => "A3959",
             Self::A3968 => "A3968",
             Self::D1101 => "D1101",
+            Self::D1301 => "D1301",
         }
     }
 
@@ -841,7 +856,8 @@ impl ModelDriver {
             | Self::A3957
             | Self::A3959
             | Self::A3968
-            | Self::D1101 => ChecksumKind::Suffix,
+            | Self::D1101
+            | Self::D1301 => ChecksumKind::Suffix,
         }
     }
 
@@ -910,7 +926,8 @@ impl ModelDriver {
             | Self::A3948
             | Self::A3949
             | Self::A3954
-            | Self::D1101 => false,
+            | Self::D1101
+            | Self::D1301 => false,
         }
     }
 
@@ -950,7 +967,8 @@ impl ModelDriver {
             | Self::A3330
             | Self::A3388
             | Self::A3876
-            | Self::D1101 => EQUALIZER_BANDS,
+            | Self::D1101
+            | Self::D1301 => EQUALIZER_BANDS,
         }
     }
 
@@ -985,7 +1003,8 @@ impl ModelDriver {
             | Self::A3955
             | Self::A3953
             | Self::A3954
-            | Self::A3957 => EQUALIZER_COMMAND,
+            | Self::A3957
+            | Self::D1301 => EQUALIZER_COMMAND,
         }
     }
 
@@ -1033,7 +1052,8 @@ impl ModelDriver {
             | Self::A3952
             | Self::A3959
             | Self::A3968
-            | Self::D1101 => 1,
+            | Self::D1101
+            | Self::D1301 => 1,
         }
     }
 
@@ -1073,7 +1093,8 @@ impl ModelDriver {
             | Self::A3330
             | Self::A3388
             | Self::A3876
-            | Self::D1101 => AUTO_POWER_OFF_COMMAND,
+            | Self::D1101
+            | Self::D1301 => AUTO_POWER_OFF_COMMAND,
         }
     }
 
@@ -1103,7 +1124,8 @@ impl ModelDriver {
             | Self::A3949
             | Self::A3951
             | Self::A3953
-            | Self::A3957 => 0,
+            | Self::A3957
+            | Self::D1301 => 0,
             Self::A3005
             | Self::A3028
             | Self::A3029
@@ -1175,6 +1197,7 @@ impl ModelDriver {
                 | Self::D1101 => true,
                 // The A3909 preset check returns above.
                 Self::A3909 => true,
+                Self::D1301 => false,
             }
     }
 
@@ -1446,7 +1469,8 @@ impl ModelDriver {
             | Self::A3947
             | Self::A3955
             | Self::A3968
-            | Self::D1101 => None,
+            | Self::D1101
+            | Self::D1301 => None,
         }
     }
 
@@ -1511,7 +1535,8 @@ impl ModelDriver {
             | Self::A3947
             | Self::A3955
             | Self::A3968
-            | Self::D1101 => false,
+            | Self::D1101
+            | Self::D1301 => false,
         }
     }
 
@@ -1647,6 +1672,7 @@ impl ModelDriver {
             Self::A3945 => a3945::decode_state(body),
             Self::A3947 => a3947::decode_state(body),
             Self::A3948 => a3948::decode_state(body),
+            Self::D1301 => d1301::decode_state(body),
             Self::A3949 => a3949::decode_state(body),
             Self::A3951 => a3951::decode_state(body),
             Self::A3952 => a3952::decode_state(body),
@@ -1716,6 +1742,7 @@ impl ModelDriver {
             Self::A3945 => a3945::has_confirmed_layout(body),
             Self::A3947 => body.len() == a3947::STATE_LENGTH,
             Self::A3948 => a3948::has_confirmed_layout(body),
+            Self::D1301 => d1301::has_confirmed_layout(body),
             Self::A3949 => body.len() == a3949::STATE_LENGTH,
             Self::A3951 => a3951::has_confirmed_layout(body),
             Self::A3952 => a3952::has_confirmed_layout(body),
@@ -1764,7 +1791,8 @@ impl ModelDriver {
             | Self::A3926
             | Self::A3930
             | Self::A3949
-            | Self::A3951 => true,
+            | Self::A3951
+            | Self::D1301 => true,
             Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => {
                 dual_with_peers::state_serial(body).is_ok_and(|serial| serial.identifies(self))
             }
@@ -1817,7 +1845,8 @@ impl ModelDriver {
             | Self::A3947
             | Self::A3955
             | Self::A3968
-            | Self::D1101 => Vec::new(),
+            | Self::D1101
+            | Self::D1301 => Vec::new(),
         }
     }
 
@@ -1865,7 +1894,8 @@ impl ModelDriver {
             | Self::A3947
             | Self::A3955
             | Self::A3968
-            | Self::D1101 => Err(ModelError::IncompleteState),
+            | Self::D1101
+            | Self::D1301 => Err(ModelError::IncompleteState),
         }
     }
 
@@ -1924,6 +1954,10 @@ impl ModelDriver {
             voice_prompt: None,
             wearing_detection: None,
             dual_connections: optional_bool(body[A3954_DUAL_CONNECTIONS]),
+            listening_mode: None,
+            default_listening_mode: None,
+            noise_canceling: None,
+            sleep_audio: None,
             firmware_device: None,
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
             firmware_right: FirmwareVersion::parse(&body[11..16])?,
@@ -2032,7 +2066,7 @@ impl ModelDriver {
                 EQUALIZER_COMMAND,
                 a3955::equalizer_write_body(setting, state)?,
             )),
-            Self::A3116 | Self::A3949 => Err(ModelError::InvalidEqualizerWrite),
+            Self::A3116 | Self::A3949 | Self::D1301 => Err(ModelError::InvalidEqualizerWrite),
             Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101 => Ok(EqualizerWrite::new(
                 self.equalizer_command(),
                 dual_with_peers::equalizer_write_body(self, setting)?,
@@ -2138,6 +2172,20 @@ pub struct Capabilities {
     pub anc_personalized_to_ear_canal_write: bool,
     /// The state reports a per-button enabled flag before the action byte.
     pub button_enabled_flags: bool,
+    /// The session can confirm writes of the current listening mode.
+    pub listening_mode_write: bool,
+    /// The session can confirm writes of the default listening mode.
+    pub default_listening_mode_write: bool,
+    /// The session can confirm writes of the noise canceling flag.
+    pub noise_canceling_write: bool,
+    /// The session can confirm writes of the post-sleep audio action.
+    pub post_sleep_audio_write: bool,
+    /// The session can confirm writes of the auto-switch-once-asleep flag.
+    pub auto_switch_once_asleep_write: bool,
+    /// The session can read and rewrite the auto-stop timer report.
+    pub auto_stop_timer: bool,
+    /// The session can read and rewrite the alarm list.
+    pub alarms: bool,
 }
 
 /// Case toggles carried by one A3954 case-feature write.
@@ -2731,6 +2779,14 @@ pub struct DeviceState {
     pub extended_sound_modes: Option<ExtendedSoundModes>,
     /// The reported ear-canal ANC flag of the P40i, when the state carries it.
     pub anc_personalized_to_ear_canal: Option<bool>,
+    /// The current listening mode, when the model reports one.
+    pub listening_mode: Option<ListeningMode>,
+    /// The listening mode selected on power-on, when the model reports one.
+    pub default_listening_mode: Option<ListeningMode>,
+    /// The reported noise canceling flag, when the model reports one.
+    pub noise_canceling: Option<bool>,
+    /// The reported post-sleep audio behavior, when the model reports one.
+    pub sleep_audio: Option<SleepAudio>,
     /// The firmware of a device with a single battery, if reported.
     pub firmware_device: Option<FirmwareVersion>,
     /// Left earbud firmware, if reported.
@@ -6028,6 +6084,24 @@ pub enum ModelError {
     /// A state field carries an unrecognized value.
     #[error("invalid device state value")]
     InvalidStateValue,
+    /// The selected D1301 sleep setting does not match the measured write format.
+    #[error("unsupported device sleep setting write")]
+    InvalidSleepSettingWrite,
+    /// The selected timer, alarm or post-sleep operation is not supported here.
+    #[error("unsupported device sleep operation")]
+    InvalidSleepOperation,
+    /// A `15 85` body is neither a confirmed timer write nor a confirmed action write.
+    #[error("invalid device sleep control write")]
+    InvalidSleepControl,
+    /// The requested alarm record is outside the measured write format.
+    #[error("unsupported device alarm write")]
+    InvalidAlarmWrite,
+    /// An auto-stop timer reply or requested value is outside the measured format.
+    #[error("invalid device auto stop timer")]
+    InvalidAutoStopTimer,
+    /// An alarm list does not consist of whole measured records.
+    #[error("invalid device alarm list")]
+    InvalidAlarmList,
     /// A firmware string does not follow the reported version format.
     #[error("invalid device firmware version")]
     InvalidFirmware,

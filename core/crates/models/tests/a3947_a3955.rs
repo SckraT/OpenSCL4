@@ -49,7 +49,7 @@ mod tests {
         );
         assert_eq!(registry::by_code("A3947"), Some(ModelDriver::A3947));
         assert_eq!(registry::by_code("A3955"), Some(ModelDriver::A3955));
-        assert_eq!(registry::DRIVERS.len(), 37);
+        assert_eq!(registry::DRIVERS.len(), 38);
     }
 
     #[test]
