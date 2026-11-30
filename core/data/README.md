@@ -206,6 +206,9 @@ so the mutable responder never supplies the evidence. The power off action is
 confirmed by the empty `01 85` acknowledgement; the session then reports the
 typed expected link termination when the link drops, without starting recovery,
 and a lost acknowledgement is not reported as success.
+**No capture of the empty `01 85` acknowledgement exists**, so its shape is
+assumed from the checksum-less empty-ACK convention shared by the other write
+commands, and the acceptance is verified only on the virtual transport.
 **No physical A3116 capture exists** for these sessions; the fixtures are derived
 from the legacy driver test and its builders.
 
