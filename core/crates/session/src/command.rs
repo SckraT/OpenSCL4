@@ -1,8 +1,8 @@
 use openscl4_models::{
     AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, AutoPowerOffSetting,
     Capabilities, DeviceState, EqualizerChannels, EqualizerSetting, ModelError,
-    PRESS_SENSITIVITY_COMMAND, SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, SpatialAudioState,
-    SpatialAudioWrite,
+    PRESS_SENSITIVITY_COMMAND, SOUND_MODE_COMMAND, SPATIAL_AUDIO_COMMAND, SpatialAudioContentMode,
+    SpatialAudioState, SpatialAudioWrite,
 };
 
 use crate::{ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -80,6 +80,11 @@ pub enum SessionCommand {
     /// The shared request carries the enabled flag and the model mode; the
     /// driver selects the wire command and preserves the model's content mode.
     SetSpatialAudio(SpatialAudioWrite),
+    /// Set the content profile of the spatial-audio stage.
+    ///
+    /// This is a separate setting from the enabled flag and the stage mode; the
+    /// driver keeps those from the fresh state and selects the wire command.
+    SetSpatialAudioContent(SpatialAudioContentMode),
     /// Set the earbud press sensitivity on a device that reports it.
     SetPressSensitivity(u8),
     /// Apply the enabled fields of one quick preset, one write at a time.
@@ -109,6 +114,11 @@ impl SessionCommand {
             }
             Self::SetSpatialAudio(_) if !capabilities.spatial_audio_write => {
                 Err(ModelError::InvalidSpatialAudioWrite)
+            }
+            Self::SetSpatialAudioContent(_)
+                if !capabilities.spatial_audio_content_write || state.spatial_audio.is_none() =>
+            {
+                Err(ModelError::InvalidSpatialAudioContentWrite)
             }
             Self::SetPressSensitivity(value)
                 if !capabilities.press_sensitivity_write || value > 4 =>
@@ -148,6 +158,8 @@ pub struct ResolvedWrite {
     pub body: Vec<u8>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The controls a read-back must report for a content-profile write.
+    pub expected_spatial_audio: Option<SpatialAudioState>,
     /// The curve each equalizer channel must report after the write.
     pub expected_equalizer: Option<EqualizerChannels>,
 }
@@ -166,6 +178,8 @@ pub enum WriteTarget {
     AutoPowerOff(AutoPowerOffSetting),
     /// A spatial-audio controls change.
     SpatialAudio(SpatialAudioWrite),
+    /// A spatial-audio content-profile change.
+    SpatialAudioContent(SpatialAudioContentMode),
     /// A press sensitivity change.
     PressSensitivity(u8),
     /// An equalizer curve change.
@@ -181,7 +195,7 @@ impl WriteTarget {
             Self::SoundMode(_) | Self::AmbientMode(_) => SOUND_MODE_COMMAND,
             Self::GamingMode(_) => model.gaming_mode_command(),
             Self::AutoPowerOff(_) => AUTO_POWER_OFF_COMMAND,
-            Self::SpatialAudio(_) => SPATIAL_AUDIO_COMMAND,
+            Self::SpatialAudio(_) | Self::SpatialAudioContent(_) => SPATIAL_AUDIO_COMMAND,
             Self::PressSensitivity(_) => PRESS_SENSITIVITY_COMMAND,
             Self::Equalizer(_) => model.equalizer_command(),
         }
@@ -205,6 +219,7 @@ impl WriteTarget {
             command: None,
             body: Vec::new(),
             expected_auto_power_off: None,
+            expected_spatial_audio: None,
             expected_equalizer: None,
         };
         resolved.body = match self {
@@ -219,6 +234,11 @@ impl WriteTarget {
             Self::SpatialAudio(write) => {
                 let write = state.spatial_audio_write(write)?;
                 resolved.command = Some(write.command());
+                write.body().to_vec()
+            }
+            Self::SpatialAudioContent(content) => {
+                let write = state.spatial_audio_content_write(content)?;
+                resolved.expected_spatial_audio = Some(write.expected());
                 write.body().to_vec()
             }
             Self::PressSensitivity(value) => state.press_sensitivity_write(value)?.to_vec(),
@@ -239,6 +259,7 @@ impl WriteTarget {
         self,
         state: DeviceState,
         expected_auto_power_off: Option<AutoPowerOff>,
+        expected_spatial_audio: Option<SpatialAudioState>,
         expected_equalizer: Option<EqualizerChannels>,
     ) -> bool {
         match self {
@@ -250,6 +271,9 @@ impl WriteTarget {
             Self::SpatialAudio(write) => state.spatial_audio.is_some_and(|observed| {
                 observed.enabled == write.enabled && observed.mode == write.mode
             }),
+            Self::SpatialAudioContent(_) => {
+                expected_spatial_audio.is_some_and(|expected| state.spatial_audio == Some(expected))
+            }
             Self::PressSensitivity(value) => state.press_sensitivity == Some(value),
             Self::Equalizer(_) => {
                 expected_equalizer.is_some_and(|expected| expected.matches(state))
@@ -368,6 +392,16 @@ pub enum CommandError {
     SpatialAudioMismatch {
         /// The controls requested by the command.
         requested: SpatialAudioWrite,
+        /// The controls reported by the device, if it reported recognized ones.
+        observed: Option<SpatialAudioState>,
+    },
+    /// The read-back did not match the requested spatial-audio content profile.
+    #[error(
+        "spatial audio content did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    SpatialAudioContentMismatch {
+        /// The content profile requested by the command.
+        requested: SpatialAudioContentMode,
         /// The controls reported by the device, if it reported recognized ones.
         observed: Option<SpatialAudioState>,
     },

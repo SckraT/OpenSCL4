@@ -1648,7 +1648,7 @@
             "availabilitySource": "lib/src/devices/soundcore/a3957/modules/sound_modes.rs",
             "evidence": "legacy",
             "result": "parityPending",
-            "missing": "A single ambient-mode change is a root transition in the legacy migration planner and is confirmed as one 06 81 step. Multi-step sequences are needed only for the sub-settings that the session does not expose (noise-canceling mode, manual strength, transparency mode, transportation, wind, adaptive sensitivity); no recorded reference for such a sequence or its per-step replies exists, so none is emitted.",
+            "missing": "An ambient-mode change is a root transition in the legacy migration planner and is confirmed as one 06 81 step. Every other sub-setting needs the ordered migration sequence: one full seven-byte 06 81 body per step sent after the previous step's reply. From the measured noise-canceling/manual state, noise-canceling mode, manual strength and wind suppression would change one body byte each, while adaptive sensitivity (byte 3 then 5), transparency mode (byte 0 then 2) and transportation mode (byte 3 then 6) need two steps. From transparency or normal the NC-mode, manual, adaptive and transportation plans additionally start with an ambient byte 0 step, so the latter three take three steps. No recorded reference for those ordered bodies or their per-step replies exists: the legacy tests cover only the state read and the gaming-mode write, the planner is property-tested on a different test-local structure, and the shared 06 81 acknowledgement is only a controller-test fixture. The single-frame session write cannot express the sequence, so none is emitted.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3618,6 +3618,14 @@
                     "inbound": "core/crates/session/tests/a3953_a3957.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3953_a3957.rs::confirms_both_a3953_spatial_audio_directions"
+                },
+                {
+                    "operation": "writeSpatialAudioContent",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/a3953/modules/spatial_audio/setting_handler.rs",
+                    "inbound": "core/crates/session/tests/a3953_a3957.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3953_a3957.rs::confirms_the_a3953_spatial_content_profile"
                 },
                 {
                     "operation": "writePressSensitivity",

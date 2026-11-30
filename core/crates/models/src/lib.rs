@@ -94,6 +94,7 @@ impl ModelDriver {
             gaming_mode_write: matches!(self, Self::A3949 | Self::A3957),
             auto_power_off_write: matches!(self, Self::A3028 | Self::A3029),
             spatial_audio_write: matches!(self, Self::A3953),
+            spatial_audio_content_write: matches!(self, Self::A3953),
             press_sensitivity_write: matches!(self, Self::A3953),
         }
     }
@@ -275,6 +276,8 @@ pub struct Capabilities {
     pub auto_power_off_write: bool,
     /// The session can confirm writes of the spatial-audio controls.
     pub spatial_audio_write: bool,
+    /// The session can confirm writes of the spatial-audio content profile.
+    pub spatial_audio_content_write: bool,
     /// The session can confirm writes of the earbud press sensitivity.
     pub press_sensitivity_write: bool,
 }
@@ -403,6 +406,32 @@ impl DeviceState {
         Ok(SpatialAudioWriteBody {
             command: a3953::SPATIAL_AUDIO_COMMAND,
             body,
+        })
+    }
+
+    /// Builds a content-profile write for a device that reports a writable profile.
+    ///
+    /// The content profile is a separate model setting from the enabled flag and
+    /// the stage mode, so this write keeps the other two controls from the fresh
+    /// state exactly as the legacy setting handler does before its state
+    /// modifier serializes the whole three-byte block.
+    pub fn spatial_audio_content_write(
+        self,
+        content: SpatialAudioContentMode,
+    ) -> Result<SpatialAudioContentWrite, ModelError> {
+        if !self.model.capabilities().spatial_audio_content_write {
+            return Err(ModelError::InvalidSpatialAudioContentWrite);
+        }
+        let current = self
+            .spatial_audio
+            .ok_or(ModelError::InvalidSpatialAudioContentWrite)?;
+        let body = match self.model {
+            ModelDriver::A3953 => a3953::spatial_audio_content_write(content, current),
+            _ => return Err(ModelError::InvalidSpatialAudioContentWrite),
+        };
+        Ok(SpatialAudioContentWrite {
+            body,
+            expected: SpatialAudioState { content, ..current },
         })
     }
 
@@ -711,6 +740,26 @@ impl SpatialAudioWriteBody {
     /// The command body the driver encoded.
     pub fn body(&self) -> &[u8] {
         &self.body
+    }
+}
+
+/// A resolved spatial-audio content-profile write and the controls its read-back
+/// must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpatialAudioContentWrite {
+    body: [u8; 3],
+    expected: SpatialAudioState,
+}
+
+impl SpatialAudioContentWrite {
+    /// The documented `10 81` body.
+    pub const fn body(self) -> [u8; 3] {
+        self.body
+    }
+
+    /// The three controls a fresh state response must report after the write.
+    pub const fn expected(self) -> SpatialAudioState {
+        self.expected
     }
 }
 
@@ -1106,6 +1155,9 @@ pub enum ModelError {
     /// The device does not report writable spatial-audio controls.
     #[error("unsupported device spatial audio write")]
     InvalidSpatialAudioWrite,
+    /// The device does not report a writable spatial-audio content profile.
+    #[error("unsupported device spatial audio content write")]
+    InvalidSpatialAudioContentWrite,
     /// The requested press sensitivity is outside the documented scale.
     #[error("unsupported device press sensitivity write")]
     InvalidPressSensitivityWrite,
@@ -1207,9 +1259,19 @@ mod tests {
             assert!(!driver.capabilities().positioned_sound_mode_write);
         }
         assert!(ModelDriver::A3953.capabilities().spatial_audio_write);
+        assert!(
+            ModelDriver::A3953
+                .capabilities()
+                .spatial_audio_content_write
+        );
         assert!(ModelDriver::A3953.capabilities().press_sensitivity_write);
         assert!(ModelDriver::A3957.capabilities().gaming_mode_write);
         assert!(!ModelDriver::A3957.capabilities().spatial_audio_write);
+        assert!(
+            !ModelDriver::A3957
+                .capabilities()
+                .spatial_audio_content_write
+        );
     }
 
     #[test]

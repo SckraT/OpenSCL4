@@ -229,6 +229,7 @@ The session reference test sends these frames and compares them byte for byte
 | Ambient ANC      | `00 30 00 00 01 01` on `06 81`                  | `dd8dd1f47843e2a4ed2b9977c0d0f73217bb88b2ec9e2806223840b635b17f33` |
 | Spatial on       | `01 01 00` on `10 81`                           | `8b4a1389ad7d8908f3d75b7dd3c93c287e6b4cb883d4149ff3fe651313a03d87` |
 | Spatial off      | `00 01 00` on `10 81`                           | `be785201701d6c0217184b00a4bbac0e00a47d8fe048b743285b8bd9b18a7254` |
+| Spatial content  | `00 01 01` on `10 81`                           | `bd2fc9ed20999b380b7a0ab9e5c9156281b8372c838ee0d145e900c46ae185d1` |
 | Press 3          | `03` on `04 85`                                 | `d004fdd2fa867321b6400a052ce0d0a75537effe97691c13aed6eb76e6d371db` |
 | Custom equalizer | preset `FE FE`, captured hear-id, 8 bands twice | `eed04c12b628ec81f365e1d8eaeb839e0d1ffe9e4a1624c5ded28a5946255c98` |
 
@@ -245,7 +246,20 @@ the same shape for every model. The driver keeps the content mode from the fresh
 state and selects the `10 81` command; the disabled pilot capture answers an
 enable with the fixed/music controls it reports. Both directions are confirmed
 by a fresh state reply: a reply that still reports the previous enabled flag is a
-typed mismatch, not `Applied`. Press sensitivity is confirmed the same way; a
+typed mismatch, not `Applied`.
+
+The content profile is a separate model setting
+([legacy handler](../../lib/src/devices/soundcore/a3953/modules/spatial_audio/setting_handler.rs))
+and a separate command here. `SetSpatialAudioContent` keeps the enabled flag and
+the stage mode of the fresh state and changes only the third documented byte; the
+reference test also preloads a fresh reply whose controls differ from the
+confirmed snapshot (`01 02 01` on `10 81`, frame SHA-256
+`56d29a943c04035e0971f96fcceb928830bee9ff94fe7928663a7c2ab35e1c5f`) and checks
+that the write echoes them. The write is confirmed only by a read-back that
+reports all three controls of that plan; a reply that still reports the previous
+profile is a typed mismatch, not `Applied`. An unknown content byte decodes the
+whole spatial block as unavailable (`None`), so no `10 81` frame is sent for a
+write that could not be confirmed. Press sensitivity is confirmed the same way; a
 value outside the documented 0–4 scale is rejected before any frame is sent.
 
 The state carries two equalizer channel slots at body offsets 34–53. The capture
@@ -318,15 +332,35 @@ treats an ambient change as a root transition, so it plans exactly one step
 The session confirms the step by a fresh state reply that reports the requested
 ambient mode.
 
-Multi-step sequences remain outside the session and are a concrete blocker:
-the legacy planner needs intermediate steps only for the sub-settings that are
-not exposed as session commands (noise-canceling mode, manual strength,
-transparency mode, transportation mode, wind suppression and adaptive
-sensitivity). No reference for those transitions exists: there is no recorded
-sequence of `06 81` bodies or of their per-step replies — the legacy tests only
-property-test the generic planner with an unrelated test-local structure. Those
-operations stay pending parity (`a3957_sound_modes` in the matrix) and the
-session emits no sequence for them.
+Every other A3957 sound sub-setting needs an ordered migration sequence, so the
+single-frame session write cannot express it and the session exposes no command
+for it. The legacy driver registers the migration modifier for this model
+([module](../../lib/src/devices/soundcore/a3957/modules/sound_modes.rs)); each
+planner step is one full seven-byte `06 81` body sent after the previous step's
+reply. From the measured state (noise canceling, manual mode, strength 5) the
+derived plans below would be (body bytes are offsets 119–125):
+
+| Sub-setting                | Required plan                                                                                                                                                                     |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Noise-canceling mode       | One step changing byte 3 while ambient is noise canceling; from transparency or normal, first switch ambient (byte 0), then the NC-mode byte.                                      |
+| Manual strength (1–5)      | One step changing byte 1's high nibble while ambient is noise canceling and the NC mode is manual (the measured state); two steps when the NC mode is adaptive or transportation; three from transparency or normal. |
+| Adaptive sensitivity       | Two steps from the measured state (byte 3 to adaptive, then byte 5); three from transparency or normal (byte 0, byte 3, byte 5).                                                  |
+| Transparency mode          | One step changing byte 2 while ambient is transparency; two steps from the measured state or from normal (ambient byte 0 first, then byte 2).                                     |
+| Transportation mode        | Two steps from the measured state (byte 3 to transportation, then byte 6); three from transparency or normal (byte 0, byte 3, byte 6).                                             |
+| Wind-noise suppression     | One step changing byte 4's low bit while ambient is noise canceling or transparency (the measured state); two steps from normal (ambient to noise canceling first).               |
+
+The blocker: those plans are what the legacy planner would emit, not recorded
+frames. The legacy tests for this model cover only the state read and the
+gaming-mode write; the planner is property-tested on a different seven-slot
+test-local structure, and no capture or fixture contains the ordered seven-byte
+`06 81` bodies of a sub-setting transition or the replies that follow each step.
+The shared `06 81` acknowledgement (`09 FF 00 00 01 06 81 0A 00 9A`) is only a
+controller-test fixture, not a measured per-step reply. A session operation would
+also need a multi-step write contract — one accepted command, several ordered
+frames, an acknowledgement between them, and a final read-back — which the
+single-frame `Applied` path does not express. These sub-settings therefore stay
+`parityPending` (`a3957_sound_modes` in the matrix) with the plans above as the
+blocker; the session emits no sequence for them.
 
 The equalizer state also carries two channels, at body offsets 40–59, and the
 capture reports only the first one. As for A3953, a confirmed `03 87` write

@@ -44,6 +44,8 @@ mod tests {
     const A3953_AMBIENT_NORMAL: &str = "08EE00000006811000023000000101C1";
     const A3953_SPATIAL_ON: &str = "08EE00000010810D0001010096";
     const A3953_SPATIAL_OFF: &str = "08EE00000010810D0000010095";
+    const A3953_SPATIAL_CONTENT_MOVIE: &str = "08EE00000010810D0000010196";
+    const A3953_SPATIAL_CONTENT_MOVIE_HEAD_TRACKING: &str = "08EE00000010810D0001020198";
     const A3953_PRESS_3: &str = "08EE00000004850B00038D";
     const A3957_AMBIENT_TRANSPARENCY: &str = "08EE0000000681110001500000000000DF";
     const A3957_AMBIENT_NC: &str = "08EE0000000681110000500000000000DE";
@@ -322,6 +324,191 @@ mod tests {
                     content: SpatialAudioContentMode::Music,
                 }),
             })
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3953_spatial_content_profile() {
+        let pilot = body(A3953_STATE);
+        // The content profile closes the three-control block at body 146..149.
+        let mut movie = pilot.clone();
+        movie[148] = 1;
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), Some(hex(A3953_IDENTITY))),
+                (state_request(), Some(Bytes::from_static(A3953_STATE))),
+                (state_request(), Some(state_reply(&pilot))),
+                (
+                    hex(A3953_SPATIAL_CONTENT_MOVIE),
+                    Some(acknowledgement([0x10, 0x81])),
+                ),
+                (state_request(), Some(state_reply(&movie))),
+            ])),
+            target(),
+        );
+        handle.confirmed_view().await.expect("pilot state");
+
+        let CommandOutcome::Applied(state) = handle
+            .dispatch(SessionCommand::SetSpatialAudioContent(
+                SpatialAudioContentMode::Movie,
+            ))
+            .expect("accept the content write")
+            .wait()
+            .await
+            .expect("confirm the content write");
+        assert_eq!(
+            state.spatial_audio,
+            Some(SpatialAudioState {
+                enabled: false,
+                mode: SpatialAudioMode::Fixed,
+                content: SpatialAudioContentMode::Movie,
+            })
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a3953_spatial_content_write_preserves_the_fresh_controls() {
+        let pilot = body(A3953_STATE);
+        // The fresh state read before the write reports different controls than
+        // the confirmed snapshot; the write must echo them and change content.
+        let mut fresh = pilot.clone();
+        fresh[146..149].copy_from_slice(&[1, 2, 0]);
+        let mut after = fresh.clone();
+        after[148] = 1;
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), Some(hex(A3953_IDENTITY))),
+                (state_request(), Some(Bytes::from_static(A3953_STATE))),
+                (state_request(), Some(state_reply(&fresh))),
+                (
+                    hex(A3953_SPATIAL_CONTENT_MOVIE_HEAD_TRACKING),
+                    Some(acknowledgement([0x10, 0x81])),
+                ),
+                (state_request(), Some(state_reply(&after))),
+            ])),
+            target(),
+        );
+        handle.confirmed_view().await.expect("pilot state");
+
+        let CommandOutcome::Applied(state) = handle
+            .dispatch(SessionCommand::SetSpatialAudioContent(
+                SpatialAudioContentMode::Movie,
+            ))
+            .expect("accept the content write")
+            .wait()
+            .await
+            .expect("confirm the content write");
+        assert_eq!(
+            state.spatial_audio,
+            Some(SpatialAudioState {
+                enabled: true,
+                mode: SpatialAudioMode::HeadTracking,
+                content: SpatialAudioContentMode::Movie,
+            })
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lost_a3953_spatial_content_write_is_not_applied() {
+        let pilot = body(A3953_STATE);
+        let mut exchanges = VecDeque::from([
+            (identity_request(), Some(hex(A3953_IDENTITY))),
+            (state_request(), Some(Bytes::from_static(A3953_STATE))),
+            (state_request(), Some(state_reply(&pilot))),
+            (
+                hex(A3953_SPATIAL_CONTENT_MOVIE),
+                Some(acknowledgement([0x10, 0x81])),
+            ),
+        ]);
+        // Every confirmation read still reports the captured music profile.
+        exchanges.extend(retrying_state_replies(&pilot));
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        handle.confirmed_view().await.expect("pilot state");
+
+        let result = handle
+            .dispatch(SessionCommand::SetSpatialAudioContent(
+                SpatialAudioContentMode::Movie,
+            ))
+            .expect("accept the content write")
+            .wait()
+            .await;
+        assert_eq!(
+            result,
+            Err(CommandError::SpatialAudioContentMismatch {
+                requested: SpatialAudioContentMode::Movie,
+                observed: Some(SpatialAudioState {
+                    enabled: false,
+                    mode: SpatialAudioMode::Fixed,
+                    content: SpatialAudioContentMode::Music,
+                }),
+            })
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_the_a3953_spatial_content_write_with_an_unknown_content_byte() {
+        let mut unknown = body(A3953_STATE);
+        unknown[148] = 2;
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), Some(hex(A3953_IDENTITY))),
+                (state_request(), Some(state_reply(&unknown))),
+            ])),
+            target(),
+        );
+        let state = ready(&handle.confirmed_view().await.expect("documented layout"));
+        assert_eq!(state.spatial_audio, None);
+
+        let result = handle
+            .dispatch(SessionCommand::SetSpatialAudioContent(
+                SpatialAudioContentMode::Movie,
+            ))
+            .expect("the command reaches validation")
+            .wait()
+            .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(
+                ModelError::InvalidSpatialAudioContentWrite
+            ))
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_the_a3953_spatial_content_write_before_the_frame_on_an_unknown_fresh_byte() {
+        // The confirmed snapshot reports a known profile, but the fresh state read
+        // before the write carries an undocumented content byte. The write must be
+        // rejected instead of being sent with a guessed value.
+        let pilot = body(A3953_STATE);
+        let mut unknown = pilot.clone();
+        unknown[148] = 2;
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), Some(hex(A3953_IDENTITY))),
+                (state_request(), Some(Bytes::from_static(A3953_STATE))),
+                (state_request(), Some(state_reply(&unknown))),
+            ])),
+            target(),
+        );
+        handle.confirmed_view().await.expect("pilot state");
+
+        let result = handle
+            .dispatch(SessionCommand::SetSpatialAudioContent(
+                SpatialAudioContentMode::Movie,
+            ))
+            .expect("accept the content write")
+            .wait()
+            .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(
+                ModelError::InvalidSpatialAudioContentWrite
+            ))
         );
         handle.close().await.expect("release the link");
     }
@@ -779,6 +966,17 @@ mod tests {
             .wait()
             .await;
         assert!(spatial.is_err(), "A3957 reports no spatial-audio controls");
+        let content = handle
+            .dispatch(SessionCommand::SetSpatialAudioContent(
+                SpatialAudioContentMode::Movie,
+            ))
+            .expect("the command reaches validation")
+            .wait()
+            .await;
+        assert!(
+            content.is_err(),
+            "A3957 exposes no changeable content profile"
+        );
         let press = handle
             .dispatch(SessionCommand::SetPressSensitivity(3))
             .expect("the command reaches validation")

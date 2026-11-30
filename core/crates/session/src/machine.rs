@@ -2,7 +2,7 @@ use std::{collections::VecDeque, time::Duration};
 
 use openscl4_models::{
     AutoPowerOff, DeviceState, EqualizerChannels, EqualizerSetting, IDENTITY_COMMAND, ModelDriver,
-    ModelError, STATE_COMMAND, registry,
+    ModelError, STATE_COMMAND, SpatialAudioState, registry,
 };
 use openscl4_protocol::{Direction, Frame};
 use openscl4_transport::TransportError;
@@ -213,6 +213,9 @@ struct ActiveWrite {
     may_have_written: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
+    /// The spatial-audio controls a read-back must report, resolved from the
+    /// fresh state.
+    expected_spatial_audio: Option<SpatialAudioState>,
     /// The curve each equalizer channel must report, resolved from the fresh state.
     expected_equalizer: Option<EqualizerChannels>,
 }
@@ -426,6 +429,9 @@ impl SessionMachine {
                     (WriteTarget::AutoPowerOff(setting), None)
                 }
                 SessionCommand::SetSpatialAudio(write) => (WriteTarget::SpatialAudio(write), None),
+                SessionCommand::SetSpatialAudioContent(content) => {
+                    (WriteTarget::SpatialAudioContent(content), None)
+                }
                 SessionCommand::SetPressSensitivity(value) => {
                     (WriteTarget::PressSensitivity(value), None)
                 }
@@ -447,6 +453,7 @@ impl SessionMachine {
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
                 expected_auto_power_off: None,
+                expected_spatial_audio: None,
                 expected_equalizer: None,
             });
             return Effect::read(now, device.model.state_command());
@@ -483,6 +490,7 @@ impl SessionMachine {
                     stage: WriteStage::ReadCurrent,
                     may_have_written: false,
                     expected_auto_power_off: None,
+                    expected_spatial_audio: None,
                     expected_equalizer: None,
                 });
                 return Effect::read(now, device.model.state_command());
@@ -647,6 +655,7 @@ impl SessionMachine {
                     command,
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
+                    expected_spatial_audio: resolved.expected_spatial_audio,
                     expected_equalizer: resolved.expected_equalizer,
                     ..write
                 });
@@ -704,6 +713,7 @@ impl SessionMachine {
         if write.target.matches(
             state,
             write.expected_auto_power_off,
+            write.expected_spatial_audio,
             write.expected_equalizer,
         ) {
             return self.finish_write(now, write, state);
@@ -727,6 +737,7 @@ impl SessionMachine {
         if !write.target.matches(
             state,
             write.expected_auto_power_off,
+            write.expected_spatial_audio,
             write.expected_equalizer,
         ) {
             self.active = None;
@@ -966,6 +977,10 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested,
             observed: state.spatial_audio,
         },
+        WriteTarget::SpatialAudioContent(requested) => CommandError::SpatialAudioContentMismatch {
+            requested,
+            observed: state.spatial_audio,
+        },
         WriteTarget::PressSensitivity(requested) => CommandError::PressSensitivityMismatch {
             requested,
             observed: state.press_sensitivity,
@@ -1181,6 +1196,7 @@ mod tests {
             },
             may_have_written: true,
             expected_auto_power_off: None,
+            expected_spatial_audio: None,
             expected_equalizer: None,
         });
         machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
@@ -1477,6 +1493,7 @@ mod tests {
                 stage: WriteStage::Ack,
                 may_have_written: false,
                 expected_auto_power_off: None,
+                expected_spatial_audio: None,
                 expected_equalizer: None,
             });
             let effect = machine.input(

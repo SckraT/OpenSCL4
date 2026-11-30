@@ -6,8 +6,8 @@
 
 use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError,
-    RedactedSerial, SoundMode, SoundModeControls, SpatialAudioState, SpatialAudioWrite,
-    battery_percent, canonical_band_bytes, drc_band_bytes,
+    RedactedSerial, SoundMode, SoundModeControls, SpatialAudioContentMode, SpatialAudioState,
+    SpatialAudioWrite, battery_percent, canonical_band_bytes, drc_band_bytes,
 };
 /// Body length of the measured A3953 pilot state.
 pub const STATE_LENGTH: usize = 158;
@@ -193,6 +193,19 @@ pub fn spatial_audio_write(write: SpatialAudioWrite, current: SpatialAudioState)
     .bytes()
 }
 
+/// Encodes a content-profile write while keeping the fresh enabled flag and stage
+/// mode.
+///
+/// The legacy driver exposes the content profile as its own setting
+/// (`spatialAudioMode`); changing it serializes the whole `SpatialAudio` block
+/// from the current state, so only the third documented byte changes.
+pub fn spatial_audio_content_write(
+    content: SpatialAudioContentMode,
+    current: SpatialAudioState,
+) -> [u8; 3] {
+    SpatialAudioState { content, ..current }.bytes()
+}
+
 /// Encodes the documented one-byte `04 85` press-sensitivity body.
 pub fn press_sensitivity_write(value: u8) -> Result<[u8; 1], ModelError> {
     if value > 4 {
@@ -336,6 +349,12 @@ mod tests {
         let mut body = state_body(STATE).to_vec();
         body[A3953_PRESS_SENSITIVITY] = 5;
         assert_eq!(decode_state(&body).unwrap().press_sensitivity, None);
+        // The content profile has two documented values; an unknown byte makes
+        // the whole spatial-audio block unavailable instead of defaulting to
+        // music, so it can never confirm a content write.
+        let mut body = state_body(STATE).to_vec();
+        body[A3953_SPATIAL_AUDIO.start + 2] = 2;
+        assert_eq!(decode_state(&body).unwrap().spatial_audio, None);
     }
 
     #[test]
@@ -354,6 +373,30 @@ mod tests {
         assert_eq!(
             ambient_sound_mode_write(SoundMode::AirplaneMode, controls),
             Err(ModelError::InvalidSoundModeWrite)
+        );
+    }
+
+    #[test]
+    fn spatial_content_write_changes_only_the_content_byte() {
+        // The content profile is one of the three `SpatialAudio::bytes` controls;
+        // the stage mode and the enabled flag stay as the fresh state reported.
+        let current = SpatialAudioState {
+            enabled: true,
+            mode: SpatialAudioMode::HeadTracking,
+            content: SpatialAudioContentMode::Music,
+        };
+        assert_eq!(
+            spatial_audio_content_write(SpatialAudioContentMode::Movie, current),
+            [1, 2, 1]
+        );
+        let pilot = SpatialAudioState {
+            enabled: false,
+            mode: SpatialAudioMode::Fixed,
+            content: SpatialAudioContentMode::Movie,
+        };
+        assert_eq!(
+            spatial_audio_content_write(SpatialAudioContentMode::Music, pilot),
+            [0, 1, 0]
         );
     }
 
