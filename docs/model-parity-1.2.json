@@ -1774,7 +1774,7 @@
             "evidence": "legacyFixture",
             "reference": "lib/src/devices/soundcore/a3948.rs",
             "result": "confirmedReadBack",
-            "missing": "The A3944 registration shares the A3948 button settings and state order, so the fixed outgoing body comes from the A3948 legacy test; no A3944-specific legacy write test is recorded.",
+            "missing": "The A3944 registration shares the A3948 button settings and state order, so the fixed outgoing body comes from the A3948 legacy test; no A3944-specific legacy write test is recorded. Its registration also sets `ignore_enabled_flag`: the enabled byte is not decoded, the button is disabled only by the `0xF` action nibble, and enabling a disabled button stays rejected.",
             "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3944_button_action"
         },
         {
@@ -1800,7 +1800,7 @@
             "evidence": "legacyFixture",
             "reference": "lib/src/devices/soundcore/a3948.rs",
             "result": "confirmedReadBack",
-            "missing": "The legacy A3948 test records the outgoing bodies; the read-back patches the fixed state at the documented button offsets. Enabling a button whose flag is clear would need a second `04 83` frame and stays rejected.",
+            "missing": "The legacy A3948 test records the outgoing bodies; the read-back patches the fixed state at the documented button offsets. The registration sets `ignore_enabled_flag`, so the per-button enabled byte is not decoded: a button is disabled only by the `0xF` action nibble, the enabled byte is not required for write admission or read-back, and enabling a disabled button stays rejected.",
             "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3948_button_and_touch_tone_writes"
         },
         {

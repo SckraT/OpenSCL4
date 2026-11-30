@@ -10,8 +10,8 @@ mod tests {
         A3959_AUTO_POWER_OFF, A3959_BUTTONS, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET,
         A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3959_TOUCH_TONE, A3959MultiScene,
         A3959NoiseCancelingMode, A3959SoundModeSetting, AutoPowerOff, AutoPowerOffSetting, Button,
-        ButtonExpectation, EqualizerSetting, ModelDriver, ModelError, SoundMode, StereoEqualizer,
-        registry,
+        ButtonExpectation, ButtonStatus, EqualizerSetting, ModelDriver, ModelError, SoundMode,
+        StereoEqualizer, registry,
     };
 
     const A3944_FRAME: &[u8] = include_bytes!("../../../data/a3944-pilot-state.bin");
@@ -731,6 +731,87 @@ mod tests {
         );
     }
 
+    /// Regression: the A3944 and A3948 legacy registrations set
+    /// `ignore_enabled_flag`, so the per-button enabled byte is not decoded. A
+    /// button is disabled only when its action nibble is the measured disabled
+    /// action id, exactly as the legacy setting handler reads it. The models
+    /// that report an enabled flag keep decoding it.
+    #[test]
+    fn family_button_entries_ignore_the_legacy_enabled_byte() {
+        let a3948 = ModelDriver::A3948
+            .decode_confirmed_state(state_body(A3948_FRAME))
+            .expect("A3948 confirmed state");
+        // `00 F0`: the legacy enabled byte is cleared, but the connected action
+        // is the valid VolumeUp id, so the entry is not disabled.
+        assert_eq!(
+            a3948
+                .buttons
+                .and_then(|buttons| buttons.status(Button::RightSinglePress)),
+            Some(ButtonStatus {
+                enabled: None,
+                connected_action: 0,
+                disconnected_action: 0xF,
+            })
+        );
+        // `01 6F`: the enabled byte is set, but the connected action is the
+        // disabled action id, so the entry is disabled.
+        assert_eq!(
+            a3948
+                .buttons
+                .and_then(|buttons| buttons.status(Button::RightDoublePress)),
+            Some(ButtonStatus {
+                enabled: None,
+                connected_action: 0xF,
+                disconnected_action: 6,
+            })
+        );
+
+        // The A3944 layout shares the A3948 button format.
+        let a3944 = ModelDriver::A3944
+            .decode_confirmed_state(state_body(A3944_FRAME))
+            .expect("A3944 confirmed state");
+        assert_eq!(
+            a3944
+                .buttons
+                .and_then(|buttons| buttons.status(Button::LeftLongPress)),
+            Some(ButtonStatus {
+                enabled: None,
+                connected_action: 2,
+                disconnected_action: 3,
+            })
+        );
+
+        // The A3945 registration reports the enabled flag and is unchanged.
+        let a3945 = ModelDriver::A3945
+            .decode_confirmed_state(state_body(A3945_FRAME))
+            .expect("A3945 confirmed state");
+        assert_eq!(
+            a3945
+                .buttons
+                .and_then(|buttons| buttons.status(Button::LeftDoublePress)),
+            Some(ButtonStatus {
+                enabled: Some(false),
+                connected_action: 0,
+                disconnected_action: 0,
+            })
+        );
+
+        // The A3959 layout carries no enabled byte and already decodes `None`.
+        let a3959 = ModelDriver::A3959
+            .decode_confirmed_state(state_body(A3959_FRAME))
+            .expect("A3959 confirmed state");
+        assert_eq!(
+            a3959
+                .buttons
+                .and_then(|buttons| buttons.status(Button::LeftSinglePress)),
+            Some(ButtonStatus {
+                enabled: None,
+                connected_action: 1,
+                disconnected_action: 0xF,
+            })
+        );
+    }
+
     #[test]
     fn family_equalizer_expectations_cover_each_reported_channel() {
         let setting = EqualizerSetting {
@@ -769,21 +850,27 @@ mod tests {
     /// A3959 test covers the action and disabled bytes of its own layout.
     #[test]
     fn family_button_writes_match_the_legacy_bodies() {
+        // The fixed A3948 state reports RightDoublePress as disabled in the
+        // connected half (`01 6F`). The registration ignores the enabled byte,
+        // so the write is admitted from a state whose changed half carries a
+        // real action; the body stays the legacy test's `04 81 01 00 60`.
+        let mut enabled = state_body(A3948_FRAME).to_vec();
+        enabled[62] = 0x66;
         let a3948 = ModelDriver::A3948
-            .decode_confirmed_state(state_body(A3948_FRAME))
+            .decode_confirmed_state(&enabled)
             .expect("A3948 confirmed state");
         let write = a3948
             .button_write(Button::RightDoublePress, Some(0))
             .expect("RightDoublePress to VolumeUp");
         assert_eq!(write.body(), [1, 0, 0x60]);
-        // The fresh state reports both earbuds connected and the entry enabled,
-        // so the write changes the connected half.
+        // The fresh state reports both earbuds connected and the legacy enabled
+        // byte is not decoded, so the write changes the connected half.
         assert_eq!(
             write.expected(),
             ButtonExpectation {
                 button: Button::RightDoublePress,
                 tws_connected: true,
-                enabled: Some(true),
+                enabled: None,
                 action: Some(0),
             }
         );
@@ -832,13 +919,13 @@ mod tests {
             .expect("LeftLongPress to NextSong");
         assert_eq!(write.body(), [0, 1, (3 << 4) | 3]);
         // The changed half is fixed from the write-time state: connected 2 is
-        // replaced, separated 3 is kept.
+        // replaced, separated 3 is kept. The legacy enabled byte is not decoded.
         assert_eq!(
             write.expected(),
             ButtonExpectation {
                 button: Button::LeftLongPress,
                 tws_connected: true,
-                enabled: Some(true),
+                enabled: None,
                 action: Some(3),
             }
         );
@@ -857,14 +944,36 @@ mod tests {
         let a3948 = ModelDriver::A3948
             .decode_confirmed_state(state_body(A3948_FRAME))
             .expect("A3948 confirmed state");
-        // RightSinglePress starts disabled; enabling it would also change the
-        // enabled flag and needs a second `04 83` frame.
+        // `00 F0`: the legacy enabled byte is cleared, but the connected action
+        // is valid, so the write is admitted and changes only the action half.
+        let write = a3948
+            .button_write(Button::RightSinglePress, Some(3))
+            .expect("the ignored enabled byte does not block the write");
+        assert_eq!(write.body(), [1, 2, 0xF3]);
         assert_eq!(
-            a3948.button_write(Button::RightSinglePress, Some(0)),
+            write.expected(),
+            ButtonExpectation {
+                button: Button::RightSinglePress,
+                tws_connected: true,
+                enabled: None,
+                action: Some(3),
+            }
+        );
+        assert_eq!(
+            a3948
+                .button_write(Button::RightSinglePress, None)
+                .expect("disable RightSinglePress")
+                .body(),
+            [1, 2, 0xFF]
+        );
+        // `01 6F`: the changed half really carries the disabled action, so the
+        // button needs the enabled state the one-write contract cannot confirm.
+        assert_eq!(
+            a3948.button_write(Button::RightDoublePress, Some(0)),
             Err(ModelError::ButtonUnavailable)
         );
         assert_eq!(
-            a3948.button_write(Button::RightSinglePress, None),
+            a3948.button_write(Button::RightDoublePress, None),
             Err(ModelError::ButtonUnavailable)
         );
         // The A3948 registration does not offer the ambient-mode action (id 4)

@@ -205,7 +205,10 @@ enabled flag and the ten-minute-step duration index.
 Button actions write `04 81` with `[side, button_id, action byte]`; the legacy
 A3948 test records `04 81 01 00 60` for the right double press and the legacy
 A3959 test records `04 81 00 02 F0` for the left single press plus
-`04 81 00 02 FF` for the disabled action. The A3945 registration is the
+`04 81 00 02 FF` for the disabled action. The A3944 and A3948 registrations set
+`ignore_enabled_flag`, so their per-button enabled byte is ignored: a button is
+disabled only when its action nibble is the measured `0xF` action, and the
+session confirms those writes by the action alone. The A3945 registration is the
 enabled-flag variant that can emit a second `04 83` frame, so the one-write
 session contract leaves its button configuration pending. Touch tone writes
 `01 83` with one byte. The equalizer write is refused while the TWS status

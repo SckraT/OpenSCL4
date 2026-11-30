@@ -582,9 +582,12 @@ impl DeviceState {
     /// action byte, once the state can confirm it.
     ///
     /// The legacy state modifier updates the half of the action byte that the
-    /// current TWS status selects and keeps the other half. A button whose
-    /// enabled flag would also change needs a second `04 83` frame, which the
-    /// one-write session contract cannot confirm; that case stays typed.
+    /// current TWS status selects and keeps the other half. A disabled button
+    /// also changes its enabled state, which the legacy writes with a second
+    /// `04 83` frame; the one-write session contract cannot confirm that, so the
+    /// case stays typed. The enabled state comes from the reported flag or, for
+    /// a layout whose registration ignores the flag, from the disabled action
+    /// nibble.
     pub fn button_write(
         self,
         button: Button,
@@ -604,8 +607,8 @@ impl DeviceState {
             .buttons
             .and_then(|buttons| buttons.status(button))
             .ok_or(ModelError::InvalidButtonWrite)?;
-        if status.enabled == Some(false) {
-            // Enabling the button additionally changes its enabled flag, which
+        if status.is_disabled(tws_connected) {
+            // Enabling the button additionally changes its enabled state, which
             // needs a second `04 83` frame.
             return Err(ModelError::ButtonUnavailable);
         }
@@ -639,9 +642,10 @@ impl DeviceState {
     /// The write resolved the changed action half from the fresh state it was
     /// encoded with, so the read-back compares that saved half. A reply that
     /// reports another TWS status must not select the other half: the two halves
-    /// can carry different actions and the untouched one may already match. The
-    /// enabled flag is part of the expected state, so an entry that became
-    /// disabled does not confirm the write.
+    /// can carry different actions and the untouched one may already match. A
+    /// layout that ignores the legacy enabled flag reports no flag, so its
+    /// read-back is confirmed by the action alone; a reported flag must still
+    /// match.
     pub fn button_write_matches(self, expected: ButtonExpectation) -> bool {
         let Some(status) = self
             .buttons
@@ -649,7 +653,9 @@ impl DeviceState {
         else {
             return false;
         };
-        status.enabled == expected.enabled
+        expected
+            .enabled
+            .is_none_or(|enabled| status.enabled == Some(enabled))
             && expected
                 .action
                 .is_none_or(|action| status.action(expected.tws_connected) == action)
@@ -1019,6 +1025,18 @@ impl ButtonStatus {
             self.disconnected_action
         }
     }
+
+    /// Whether the entry reports the button as disabled.
+    ///
+    /// A layout with an enabled flag reports the disabled state there. A layout
+    /// whose legacy registration ignores the flag encodes the disabled state in
+    /// the action nibble instead: the measured disabled action id.
+    pub const fn is_disabled(self, tws_connected: bool) -> bool {
+        match self.enabled {
+            Some(enabled) => !enabled,
+            None => self.action(tws_connected) == DISABLED_ACTION,
+        }
+    }
 }
 
 /// The button entries a model's state reports, in canonical [`Button`] order.
@@ -1054,8 +1072,9 @@ pub struct ButtonExpectation {
     /// The TWS status that selected the changed action half when the write was
     /// resolved. A read-back does not re-select the half from its own status.
     pub tws_connected: bool,
-    /// The enabled flag the write was resolved from. The write does not change
-    /// the flag, so a read-back must report the same one.
+    /// The enabled flag the write was resolved from, or `None` when the model's
+    /// layout ignores the legacy flag. The write does not change the flag, so a
+    /// read-back must report the same one when the layout decodes it.
     pub enabled: Option<bool>,
     /// The expected action id in the half the write changed.
     pub action: Option<u8>,

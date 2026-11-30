@@ -81,6 +81,9 @@ session keeps the button actions, the ACK-confirmed button reset and the touch
 tone of A3945, A3948 and A3959 available in its API; the A3945 button
 registration can need a second frame and stays pending, while its
 wearing-detection flag is written with `01 81` and confirmed by a state read.
+The A3944 and A3948 button registrations set `ignore_enabled_flag`, so their
+writes are admitted and confirmed by the action nibble alone; a button whose
+changed half reports the `0xF` disabled action is refused before the frame.
 The session also writes the five single-command sound-mode sub-fields of A3959
 and refuses a change that needs the ordered legacy migration with a typed error
 naming the missing step.

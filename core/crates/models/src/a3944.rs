@@ -92,15 +92,18 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
 }
 
 /// Reads the six button entries in their measured parse order.
+///
+/// The legacy registration sets `ignore_enabled_flag`, so the per-button enabled
+/// byte is not decoded: the button is disabled only when its action nibble is
+/// the measured disabled action id, as the legacy setting handler reads it.
 fn buttons(body: &[u8]) -> Option<ButtonConfiguration> {
     let entries: [u8; A3944_BUTTON_COUNT * BUTTON_ENTRY_LENGTH] =
         body.get(A3944_BUTTONS)?.try_into().ok()?;
     let mut configuration = ButtonConfiguration::new();
     for (index, button) in BUTTON_ORDER.iter().enumerate() {
-        let enabled = entries[index * BUTTON_ENTRY_LENGTH] == 1;
         configuration.set(
             *button,
-            ButtonStatus::tws_low_bits(Some(enabled), entries[index * BUTTON_ENTRY_LENGTH + 1]),
+            ButtonStatus::tws_low_bits(None, entries[index * BUTTON_ENTRY_LENGTH + 1]),
         );
     }
     Some(configuration)

@@ -1028,10 +1028,11 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested: action,
             // Report the action half the write changed, not the half a reply
             // with another TWS status would select. A disabled entry reports no
-            // effective action.
+            // effective action; a layout that ignores the legacy enabled flag is
+            // disabled by its action nibble.
             observed: write.expected_button.and_then(|expected| {
                 let status = state.buttons?.status(expected.button)?;
-                if status.enabled == Some(false) {
+                if status.is_disabled(expected.tws_connected) {
                     None
                 } else {
                     Some(status.action(expected.tws_connected))

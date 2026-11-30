@@ -775,7 +775,8 @@ mod tests {
         );
     }
 
-    /// The A3948 legacy test records these exact button bodies. The read-back is
+    /// The A3948 legacy registration ignores the per-button enabled byte, so
+    /// the write is confirmed by the changed action half only. The read-back is
     /// a fixed state patched at the documented button offsets, not a reply the
     /// codec under test derives from the write.
     #[tokio::test(start_paused = true)]
@@ -783,8 +784,10 @@ mod tests {
         let initial = body(A3948_FRAME).to_vec();
         let mut button_changed = initial.clone();
         // The state order is single/single/double/double/long/long; the button
-        // entry starts at body offset 55 and each entry is two bytes.
-        button_changed[62] = 0x60;
+        // entry starts at body offset 55 and each entry is two bytes. The fixed
+        // RightSinglePress entry is `00 F0`: a cleared legacy enabled byte with
+        // the valid VolumeUp action in the connected half.
+        button_changed[58] = 0xF3;
         let mut touch_tone_changed = button_changed.clone();
         touch_tone_changed[72] = 0;
         let (handle, frames) = start_scripted(
@@ -802,8 +805,8 @@ mod tests {
         let outcome = wait(
             handle
                 .dispatch(SessionCommand::SetButtonAction {
-                    button: Button::RightDoublePress,
-                    action: Some(0),
+                    button: Button::RightSinglePress,
+                    action: Some(3),
                 })
                 .expect("queue the button action"),
         )
@@ -813,11 +816,11 @@ mod tests {
         assert_eq!(
             state
                 .buttons
-                .and_then(|buttons| buttons.status(Button::RightDoublePress)),
+                .and_then(|buttons| buttons.status(Button::RightSinglePress)),
             Some(openscl4_models::ButtonStatus {
-                enabled: Some(true),
-                connected_action: 0,
-                disconnected_action: 6,
+                enabled: None,
+                connected_action: 3,
+                disconnected_action: 0xF,
             })
         );
 
@@ -831,7 +834,7 @@ mod tests {
         handle.close().await.expect("close scripted link");
 
         let requests = sent_requests(&frames);
-        assert!(requests.contains(&request(BUTTON_COMMAND, &[1, 0, 0x60])));
+        assert!(requests.contains(&request(BUTTON_COMMAND, &[1, 2, 0xF3])));
         assert!(requests.contains(&request(TOUCH_TONE_COMMAND, &[0])));
     }
 
@@ -909,7 +912,7 @@ mod tests {
                 .buttons
                 .and_then(|buttons| buttons.status(Button::LeftLongPress)),
             Some(openscl4_models::ButtonStatus {
-                enabled: Some(true),
+                enabled: None,
                 connected_action: 3,
                 disconnected_action: 3,
             })
@@ -966,18 +969,21 @@ mod tests {
         assert!(sent_requests(&frames).contains(&request(BUTTON_COMMAND, &[0, 1, 0x33])));
     }
 
-    /// Regression: the enabled flag is part of the expected state of the changed
-    /// half. A read-back that reports the requested action id but disables the
-    /// entry must not confirm the write.
+    /// Regression: a read-back whose changed half reports the disabled action
+    /// must not confirm the write. The A3944 registration ignores the legacy
+    /// enabled byte, so the disabled state comes from the `0xF` action nibble,
+    /// not from the flag.
     #[tokio::test(start_paused = true)]
-    async fn a3944_rejects_a_button_read_back_that_disables_the_entry() {
+    async fn a3944_rejects_a_button_read_back_that_reports_the_disabled_action() {
         let initial = body(A3944_FRAME).to_vec();
-        assert_eq!(initial[63], 1, "LeftLongPress starts enabled");
-        // The device reports the requested id in the connected half but clears
-        // the enabled flag, so the button is not enabled.
+        assert_eq!(
+            initial[63], 1,
+            "LeftLongPress carries the ignored legacy enabled byte"
+        );
+        // The device reports the requested id in the separated half but keeps
+        // the connected half at the disabled action, so the write was ignored.
         let mut disabled = initial.clone();
-        disabled[63] = 0;
-        disabled[64] = 0x33;
+        disabled[64] = 0x3F;
         let (handle, frames) =
             start_scripted(ModelDriver::A3944, vec![initial.clone(), initial, disabled]);
         ready(&handle).await;
@@ -998,10 +1004,98 @@ mod tests {
                 requested: Some(3),
                 observed: None,
             }),
-            "the changed half reports the requested id, but the disabled entry does not confirm the action"
+            "the separated half carries the requested id, but the changed half reports the disabled action"
         );
         handle.close().await.expect("close scripted link");
         assert!(sent_requests(&frames).contains(&request(BUTTON_COMMAND, &[0, 1, 0x33])));
+    }
+
+    /// Regression: the A3944 and A3948 legacy registrations set
+    /// `ignore_enabled_flag`, so the per-button enabled byte must not gate the
+    /// button write. A state whose changed half carries a valid action (`00 F0`)
+    /// admits the single action frame and confirms it by the action only.
+    #[tokio::test(start_paused = true)]
+    async fn a3944_family_button_writes_ignore_the_legacy_enabled_byte() {
+        for (model, frame) in [
+            (ModelDriver::A3944, A3944_FRAME),
+            (ModelDriver::A3948, A3948_FRAME),
+        ] {
+            // RightSinglePress is two bytes: the legacy enabled byte followed by
+            // the TWS low-bits action byte. Clear the ignored flag and keep the
+            // valid VolumeUp action in the connected half.
+            let mut initial = body(frame);
+            initial[57] = 0;
+            initial[58] = 0xF0;
+            let mut changed = initial.clone();
+            changed[58] = 0xF3;
+            let (handle, frames) = start_scripted(model, vec![initial.clone(), initial, changed]);
+            ready(&handle).await;
+
+            let state = applied(
+                wait(
+                    handle
+                        .dispatch(SessionCommand::SetButtonAction {
+                            button: Button::RightSinglePress,
+                            action: Some(3),
+                        })
+                        .expect("queue the button action"),
+                )
+                .await
+                .expect("confirm the button action"),
+            );
+            assert_eq!(
+                state
+                    .buttons
+                    .and_then(|buttons| buttons.status(Button::RightSinglePress)),
+                Some(openscl4_models::ButtonStatus {
+                    enabled: None,
+                    connected_action: 3,
+                    disconnected_action: 0xF,
+                }),
+                "{}",
+                model.code()
+            );
+            handle.close().await.expect("close scripted link");
+            assert!(
+                sent_requests(&frames).contains(&request(BUTTON_COMMAND, &[1, 2, 0xF3])),
+                "{} sends one action frame",
+                model.code()
+            );
+        }
+    }
+
+    /// A button whose changed half really carries the disabled action cannot be
+    /// enabled by the one-write contract, so the command is refused before the
+    /// frame even when the ignored legacy enabled byte is set.
+    #[tokio::test(start_paused = true)]
+    async fn a3944_family_button_writes_refuse_the_disabled_action() {
+        for (model, frame) in [
+            (ModelDriver::A3944, A3944_FRAME),
+            (ModelDriver::A3948, A3948_FRAME),
+        ] {
+            let mut initial = body(frame);
+            initial[57] = 1;
+            initial[58] = 0x0F;
+            let (handle, frames) = start_scripted(model, vec![initial]);
+            ready(&handle).await;
+            assert_eq!(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::RightSinglePress,
+                        action: Some(0),
+                    })
+                    .err(),
+                Some(DispatchError::ButtonUnavailable),
+                "{}",
+                model.code()
+            );
+            handle.close().await.expect("close scripted link");
+            assert!(
+                !sent_commands(&frames).contains(&BUTTON_COMMAND),
+                "{} sent the refused button write",
+                model.code()
+            );
+        }
     }
 
     /// The A3945 legacy registration is the enabled-flag variant that can need a
