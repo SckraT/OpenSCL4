@@ -337,7 +337,6 @@ mod tests {
         for model in [
             ModelDriver::A3028,
             ModelDriver::A3029,
-            ModelDriver::A3062,
             ModelDriver::A3949,
             ModelDriver::A3954,
         ] {
@@ -346,8 +345,14 @@ mod tests {
             assert!(!model.capabilities().power_off);
             assert!(!model.capabilities().voice_prompt_write);
         }
+        // The A3062 shares the suffix framing but registers the auto power off
+        // pair and the voice prompt flag the other models here do not.
+        assert_eq!(ModelDriver::A3062.framing(), ChecksumKind::Suffix);
+        assert!(!ModelDriver::A3062.capabilities().volume_write);
+        assert!(!ModelDriver::A3062.capabilities().power_off);
+        assert!(ModelDriver::A3062.capabilities().voice_prompt_write);
         assert!(ModelDriver::A3028.capabilities().auto_power_off_write);
-        assert!(!ModelDriver::A3062.capabilities().auto_power_off_write);
+        assert!(ModelDriver::A3062.capabilities().auto_power_off_write);
     }
 
     #[test]

@@ -120,7 +120,14 @@ pub enum UnidentifiedReason {
 }
 
 /// An immutable session snapshot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// One revision is the single source of truth for the session: the connection
+/// state and the masked dual-connections peer list of the same confirmed
+/// connection are published together. The opaque identities of that list are
+/// kept beside the entries, so a submitted [`SessionCommand::ForgetPeer`] pins
+/// the peer of the snapshot it validated the position against; they never
+/// leave the crate.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionView {
     /// Increases when a new state is published.
     pub revision: u64,
@@ -130,6 +137,17 @@ pub struct SessionView {
     pub connection: ConnectionState,
     /// The most recent confirmed device snapshot, retained through link loss.
     pub last_confirmed: Option<DeviceState>,
+    /// The remembered multipoint peers read for this connection, when the model
+    /// reports them.
+    ///
+    /// Entries keep only their connection state, in device order; a peer's
+    /// position in the list is its opaque identifier, and the addresses and
+    /// names never leave the parser. The list is dropped when a confirmed state
+    /// cannot have peers, and a confirmed multipoint toggle drops or re-reads
+    /// it.
+    pub peers: Option<Arc<[DualConnectionsPeer]>>,
+    /// The opaque identities of the entries in [`Self::peers`], in device order.
+    pub(crate) peer_identities: Option<Arc<[PeerIdentity]>>,
 }
 
 pub struct QueuedCommand {
@@ -388,26 +406,7 @@ struct SyncExtras {
     pending: Vec<[u8; 2]>,
 }
 
-/// The published dual-connections peer list of one confirmed connection.
-///
-/// The masked entries are what callers observe. The opaque identities are
-/// published together with them so a submitted [`SessionCommand::ForgetPeer`]
-/// pins the peer of the same snapshot it validated the position against.
-#[derive(Clone, PartialEq, Eq)]
-pub struct PeerSnapshot {
-    pub peers: Arc<[DualConnectionsPeer]>,
-    pub identities: Arc<[PeerIdentity]>,
-}
-
-impl PeerSnapshot {
-    fn new(list: &DualConnectionsPeers) -> Self {
-        Self {
-            peers: list.peers().into(),
-            identities: list.identities().into(),
-        }
-    }
-}
-
+/// Publishes the confirmed peer list with its connection flags and identities.
 /// The state transition logic has no runtime or transport access.
 pub struct SessionMachine {
     view: SessionView,
@@ -451,6 +450,8 @@ impl SessionMachine {
                 generation: 0,
                 connection: ConnectionState::Connecting,
                 last_confirmed: None,
+                peers: None,
+                peer_identities: None,
             },
             reconnect_policy,
             recovery: None,
@@ -479,19 +480,39 @@ impl SessionMachine {
                     last_confirmed: recovery.last_confirmed,
                     reason: recovery.reason,
                 },
-                ..self.view
+                ..self.view.clone()
             },
-            None => self.view,
+            None => self.view.clone(),
         }
     }
 
-    /// The masked peer list and opaque identities read from the current
-    /// confirmed connection.
+    /// Publishes the confirmed peer list together with the identities of the
+    /// same snapshot.
     ///
-    /// The list is available only after a complete page sequence of a model
-    /// that reports the conditional read and a state that enabled multipoint.
-    pub(crate) fn peer_snapshot(&self) -> Option<Arc<PeerSnapshot>> {
-        self.peer_list.as_ref().map(PeerSnapshot::new).map(Arc::new)
+    /// The masked entries and the opaque identities change together, so the
+    /// snapshot revision moves with them and a caller that validated a position
+    /// against this view pins the peer of exactly this list.
+    fn publish_peer_list(&mut self, list: DualConnectionsPeers) {
+        let peers: Arc<[DualConnectionsPeer]> = list.peers().into();
+        let identities: Arc<[PeerIdentity]> = list.identities().into();
+        let changed = self.view.peers.as_deref() != Some(peers.as_ref())
+            || self.view.peer_identities.as_deref() != Some(identities.as_ref());
+        self.peer_list = Some(list);
+        self.view.peers = Some(peers);
+        self.view.peer_identities = Some(identities);
+        if changed {
+            self.view.revision += 1;
+        }
+    }
+
+    /// Drops the peer list of the ended multipoint session.
+    fn drop_peer_list(&mut self) {
+        self.peer_list = None;
+        if self.view.peers.is_some() || self.view.peer_identities.is_some() {
+            self.view.peers = None;
+            self.view.peer_identities = None;
+            self.view.revision += 1;
+        }
     }
 
     pub fn open(&mut self, now: Duration) -> Effect {
@@ -815,6 +836,8 @@ impl SessionMachine {
                 SessionCommand::SetLowBatteryPrompt(enabled) => {
                     (WriteTarget::LowBatteryPrompt(enabled), None)
                 }
+                SessionCommand::SetDolbyAudio(enabled) => (WriteTarget::DolbyAudio(enabled), None),
+                SessionCommand::SetSideTone(enabled) => (WriteTarget::SideTone(enabled), None),
                 SessionCommand::PowerOff => (WriteTarget::PowerOff, None),
                 // Peer actions are handled before the write pipeline and never
                 // reach a state read-back.
@@ -1161,7 +1184,7 @@ impl SessionMachine {
                     return self.begin_peer_sync(now, model, state, PeerSyncCompletion::Startup);
                 }
                 // A state that cannot have multipoint peers never keeps a list.
-                self.peer_list = None;
+                self.drop_peer_list();
                 self.transition(ConnectionState::SyncingState(model));
                 let mut pending = model.post_state_reads(&state);
                 if pending.is_empty() {
@@ -1237,7 +1260,7 @@ impl SessionMachine {
         state: DeviceState,
         completion: PeerSyncCompletion,
     ) -> Effect {
-        self.peer_list = None;
+        self.drop_peer_list();
         self.peer_sync = Some(PeerSync {
             model,
             state,
@@ -1350,7 +1373,7 @@ impl SessionMachine {
             PeerSyncCompletion::Forget { expected, .. } => list.has_same_identities(expected),
             PeerSyncCompletion::Startup | PeerSyncCompletion::Toggle(_) => false,
         };
-        self.peer_list = Some(list);
+        self.publish_peer_list(list);
         self.transition(ConnectionState::Ready(sync.state));
         match sync.completion {
             PeerSyncCompletion::Startup => self.next_effect(now),
@@ -1657,7 +1680,7 @@ impl SessionMachine {
             if matches!(write.target, WriteTarget::DualConnections(_))
                 && state.dual_connections_enabled() != Some(true)
             {
-                self.peer_list = None;
+                self.drop_peer_list();
             }
             self.active = None;
             return match write.id {
@@ -1718,7 +1741,7 @@ impl SessionMachine {
             return self.begin_peer_sync(now, write.model, state, PeerSyncCompletion::Toggle(id));
         }
         if matches!(write.target, WriteTarget::DualConnections(_)) {
-            self.peer_list = None;
+            self.drop_peer_list();
         }
 
         match write.id {
@@ -1961,12 +1984,12 @@ impl SessionMachine {
             self.view.last_confirmed = Some(state);
             // A state that cannot have multipoint peers never keeps a list.
             if state.dual_connections_enabled() != Some(true) {
-                self.peer_list = None;
+                self.drop_peer_list();
             }
         } else {
             // The masked peer list belongs to one confirmed connection and is
             // not carried across a reconnect or a read-only fallback.
-            self.peer_list = None;
+            self.drop_peer_list();
             // A close still has to answer a peer operation that may have
             // reached the device: the runner computes the terminal result after
             // the state machine stops, so the in-flight operation is kept until
@@ -2116,6 +2139,16 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::Volume(requested) => CommandError::VolumeMismatch {
             requested,
             observed: state.volume,
+        },
+        WriteTarget::DolbyAudio(requested) => CommandError::FlagMismatch {
+            flag: "Dolby Audio",
+            requested,
+            observed: state.settings.dolby_audio,
+        },
+        WriteTarget::SideTone(requested) => CommandError::FlagMismatch {
+            flag: "side tone",
+            requested,
+            observed: state.side_tone,
         },
         WriteTarget::VoicePrompt(requested) => {
             if state.model == ModelDriver::A3116 {
@@ -2278,13 +2311,17 @@ fn parse_flag_body(body: &[u8]) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
-    use openscl4_models::{EQUALIZER_COMMAND, SOUND_MODE_COMMAND, SoundMode, SoundModeSetting};
+    use openscl4_models::{
+        A3062_LDAC, EQUALIZER_COMMAND, LDAC_COMMAND, SOUND_MODE_COMMAND, SoundMode,
+        SoundModeSetting,
+    };
     use openscl4_protocol::encode_frame;
 
     use super::*;
 
     const STATE: &[u8] = include_bytes!("../../../data/a3954-pilot-state.bin");
     const A3062_STATE: &[u8] = include_bytes!("../../../data/a3062-pilot-state.bin");
+    const A3062_PEERS: &[u8] = include_bytes!("../../../data/a3062-dual-connections.bin");
     const A3062_NORMAL: &[u8] = include_bytes!("../../../data/a3062-mode-normal.bin");
     const A3062_TRANSPARENCY: &[u8] = include_bytes!("../../../data/a3062-mode-transparency.bin");
     // The a3062-anc/transparency frame from conformance.json.
@@ -2560,6 +2597,19 @@ mod tests {
         body
     }
 
+    /// The captured A3062 peer page, as the session receives it after a state
+    /// that enables multipoint.
+    fn a3062_peers_body() -> bytes::Bytes {
+        let mut decoder = openscl4_protocol::FrameDecoder::default();
+        decoder.push(A3062_PEERS);
+        let frame = decoder
+            .next_frame()
+            .expect("valid A3062 peer frame")
+            .expect("complete A3062 peer frame");
+        assert_eq!(frame.command, DUAL_CONNECTIONS_PEERS_COMMAND);
+        frame.body
+    }
+
     fn state_body(fixture: &[u8]) -> bytes::Bytes {
         let mut decoder = openscl4_protocol::FrameDecoder::default();
         decoder.push(fixture);
@@ -2594,6 +2644,13 @@ mod tests {
         machine.input(now, inbound(IDENTITY_COMMAND, &[]));
         machine.input(now, sent());
         machine.input(now, inbound(STATE_COMMAND, &state_body(A3062_STATE)));
+        // The measured state enables multipoint, so the peer list is read
+        // before the connection is confirmed.
+        machine.input(now, sent());
+        machine.input(
+            now,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
+        );
 
         let id = CommandId(1);
         let refresh = machine.input(
@@ -2673,6 +2730,12 @@ mod tests {
                 first_read: 2,
             },
         );
+        // The state enables multipoint; the peer read follows it.
+        machine.input(now, Input::RequestSent { receive_cutoff: 2 });
+        machine.input(
+            now,
+            inbound_at(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body(), 3),
+        );
 
         let ConnectionState::Ready(snapshot) = machine.view().connection else {
             panic!("expected confirmed A3062 state");
@@ -2695,6 +2758,204 @@ mod tests {
                 if completed == id
         ));
         assert_eq!(machine.view().connection, ConnectionState::Ready(snapshot));
+    }
+
+    /// The captured A3062 peer list split into its two records: the page
+    /// container is rebuilt around each record of the measured capture.
+    fn a3062_peer_pages() -> (bytes::Bytes, bytes::Bytes) {
+        let body = a3062_peers_body();
+        assert_eq!(body.len(), 82);
+        let mut first = vec![2, 1];
+        first.extend_from_slice(&body[2..42]);
+        let mut second = vec![2, 2];
+        second.extend_from_slice(&body[42..82]);
+        (first.into(), second.into())
+    }
+
+    /// A machine that answered the measured A3062 identity and state with
+    /// multipoint enabled and is now waiting for the peer list pages.
+    fn machine_awaiting_a3062_peers() -> SessionMachine {
+        let now = Duration::ZERO;
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let mut machine = SessionMachine::new(ReconnectPolicy::External);
+        machine.input(now, Input::Opened);
+        machine.input(now, sent());
+        machine.input(now, inbound(IDENTITY_COMMAND, &[]));
+        machine.input(now, sent());
+        machine.input(now, inbound(STATE_COMMAND, &state_body(A3062_STATE)));
+        machine.input(now, sent());
+        machine
+    }
+
+    fn captured_a3062_peers() -> [DualConnectionsPeer; 2] {
+        [
+            DualConnectionsPeer { connected: true },
+            DualConnectionsPeer { connected: false },
+        ]
+    }
+
+    #[test]
+    fn a3062_peer_list_is_confirmed_only_after_every_page_in_any_order() {
+        let (first, second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+
+        let waiting = machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &second),
+        );
+        assert!(
+            matches!(waiting, Effect::Receive(Some(_))),
+            "the last page must not confirm a list without the first page"
+        );
+        assert!(
+            !matches!(machine.view().connection, ConnectionState::Ready(_)),
+            "the connection is not confirmed before the complete list"
+        );
+
+        machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &first),
+        );
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+        assert_eq!(
+            machine.view().peers.as_deref(),
+            Some(&captured_a3062_peers()[..])
+        );
+        let debug = format!("{:?}", machine.view().peers);
+        assert_eq!(
+            debug,
+            "Some([DualConnectionsPeer { connected: true }, DualConnectionsPeer { connected: false }])"
+        );
+        assert!(!debug.contains("Desktop"));
+        assert!(!debug.contains("Phone model"));
+    }
+
+    #[test]
+    fn a3062_peer_page_duplicate_does_not_extend_the_read_deadline() {
+        let (first, _second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+        let waiting = machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &first),
+        );
+        let Effect::Receive(Some(first_deadline)) = waiting else {
+            panic!("the first page must wait for the remaining page");
+        };
+
+        let duplicate = machine.input(
+            Duration::from_millis(500),
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &first),
+        );
+        assert!(
+            matches!(duplicate, Effect::Receive(Some(at)) if at == first_deadline),
+            "a duplicate page must not push the shared peer-list deadline"
+        );
+        // The startup read is part of the synchronization: an unreadable list
+        // leaves the connection confirmed without peers instead of blocking it.
+        let stopped = machine.input(first_deadline, Input::TimerElapsed);
+        assert!(!matches!(stopped, Effect::Stop));
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+        assert_eq!(machine.view().peers, None);
+    }
+
+    #[test]
+    fn an_incomplete_peer_list_times_out_at_the_shared_deadline() {
+        let (_first, second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+        let waiting = machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &second),
+        );
+        let Effect::Receive(Some(deadline)) = waiting else {
+            panic!("an incomplete list must wait for its remaining page");
+        };
+
+        let stopped = machine.input(deadline, Input::TimerElapsed);
+        assert!(!matches!(stopped, Effect::Stop));
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+        assert_eq!(machine.view().peers, None);
+    }
+
+    #[test]
+    fn a_peer_page_with_a_different_page_count_does_not_complete_the_list() {
+        let (first, second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+        machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &first),
+        );
+
+        // The second response advertises a different number of pages than the
+        // first one, so it cannot complete the captured two-page list.
+        let mut inconsistent = second.to_vec();
+        inconsistent[0] = 3;
+        inconsistent[1] = 3;
+        let waiting = machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &inconsistent),
+        );
+        assert!(
+            matches!(waiting, Effect::Receive(Some(_))),
+            "a page count mismatch must not confirm the list"
+        );
+        assert!(!matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+
+        // The consistent page still completes the list.
+        machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &second),
+        );
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+        assert_eq!(
+            machine.view().peers.as_deref(),
+            Some(&captured_a3062_peers()[..])
+        );
+    }
+
+    #[test]
+    fn an_invalid_peer_page_index_neither_completes_nor_blocks_the_list() {
+        let (first, second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+
+        let mut invalid = first.to_vec();
+        invalid[1] = 3;
+        let ignored = machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &invalid),
+        );
+        assert!(matches!(ignored, Effect::Receive(Some(_))));
+
+        machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &first),
+        );
+        machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &second),
+        );
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+        assert_eq!(
+            machine.view().peers.as_deref(),
+            Some(&captured_a3062_peers()[..])
+        );
     }
 
     #[test]
@@ -2911,7 +3172,134 @@ mod tests {
         machine.input(now, inbound(IDENTITY_COMMAND, &[]));
         machine.input(now, sent());
         machine.input(now, inbound(STATE_COMMAND, &state_body(A3062_STATE)));
+        // The measured state enables multipoint, so the peer list is read
+        // before the connection is confirmed.
+        machine.input(now, sent());
+        machine.input(
+            now,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
+        );
         machine
+    }
+
+    fn a3062_state_with_ldac(enabled: bool) -> Vec<u8> {
+        let mut body = state_body(A3062_STATE).to_vec();
+        body[A3062_LDAC] = u8::from(enabled);
+        body
+    }
+
+    /// Drives an accepted LDAC write to the dedicated `01 7F` confirmation and
+    /// leaves the machine waiting for the state snapshot after it.
+    fn ldac_write_awaiting_snapshot(machine: &mut SessionMachine, requested: bool) -> CommandId {
+        let now = Duration::ZERO;
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let id = CommandId(1);
+        let refresh = machine.input(
+            now,
+            Input::Command(QueuedCommand {
+                id,
+                command: SessionCommand::SetLdac(requested),
+                pinned_peer: None,
+                submitted_at: now,
+            }),
+        );
+        assert!(
+            matches!(refresh, Effect::Request { command: STATE_COMMAND, body, .. } if body.is_empty())
+        );
+        machine.input(now, sent());
+        let write = machine.input(now, inbound(STATE_COMMAND, &state_body(A3062_STATE)));
+        assert!(
+            matches!(write, Effect::Request { command: LDAC_COMMAND, ref body, .. }
+                if body.as_slice() == [u8::from(requested)]),
+            "the LDAC write body must carry the requested flag"
+        );
+        machine.input(now, sent());
+        // Sending the LDAC write immediately requests the dedicated flag read;
+        // sending that request arms its reply deadline.
+        machine.input(now, sent());
+        let targeted = machine.input(now, inbound(LDAC_STATE_COMMAND, &[u8::from(requested)]));
+        assert!(
+            matches!(targeted, Effect::Request { command: STATE_COMMAND, body, .. } if body.is_empty()),
+            "a matching dedicated flag request must be followed by a snapshot read"
+        );
+        machine.input(now, sent());
+        id
+    }
+
+    #[test]
+    fn a3062_ldac_snapshot_must_agree_with_the_confirmed_flag() {
+        let mut machine = ready_a3062(ReconnectPolicy::External);
+        // The captured state reports LDAC disabled and the request enables it,
+        // but the first snapshot contradicts the `01 7F` confirmation.
+        let id = ldac_write_awaiting_snapshot(&mut machine, true);
+        let waiting = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &a3062_state_with_ldac(false)),
+        );
+        assert!(
+            matches!(waiting, Effect::Receive(Some(at)) if at == READ_BACK_INTERVAL),
+            "a contradicting snapshot must not complete the LDAC write"
+        );
+
+        let retry = machine.input(READ_BACK_INTERVAL, Input::TimerElapsed);
+        assert!(
+            matches!(retry, Effect::Request { command: STATE_COMMAND, body, .. } if body.is_empty())
+        );
+        machine.input(READ_BACK_INTERVAL, Input::RequestSent { receive_cutoff: 0 });
+        let completed = machine.input(
+            READ_BACK_INTERVAL,
+            inbound(STATE_COMMAND, &a3062_state_with_ldac(true)),
+        );
+        assert!(matches!(
+            completed,
+            Effect::Complete(completed, Ok(CommandOutcome::Applied(state)))
+                if completed == id && state.settings.ldac == Some(true)
+        ));
+    }
+
+    #[test]
+    fn a3062_ldac_snapshot_that_never_agrees_is_unconfirmed() {
+        let mut machine = ready_a3062(ReconnectPolicy::External);
+        let id = ldac_write_awaiting_snapshot(&mut machine, true);
+        let waiting = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &a3062_state_with_ldac(false)),
+        );
+        assert!(matches!(waiting, Effect::Receive(Some(at)) if at == READ_BACK_INTERVAL));
+
+        let contradictory = a3062_state_with_ldac(false);
+        let mut now = READ_BACK_INTERVAL;
+        loop {
+            match machine.input(now, Input::TimerElapsed) {
+                Effect::Request {
+                    command: STATE_COMMAND,
+                    body,
+                    ..
+                } if body.is_empty() => {
+                    machine.input(now, Input::RequestSent { receive_cutoff: 0 });
+                    match machine.input(now, inbound(STATE_COMMAND, &contradictory)) {
+                        Effect::Receive(Some(at)) => now = at,
+                        _ => panic!("unexpected effect after a snapshot"),
+                    }
+                }
+                Effect::Receive(Some(at)) => now = at,
+                Effect::Complete(completed, Err(error)) => {
+                    assert_eq!(completed, id);
+                    assert_eq!(
+                        error,
+                        CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))
+                    );
+                    break;
+                }
+                _ => panic!("unexpected effect while waiting for the LDAC deadline"),
+            }
+        }
+
+        // The published snapshot is the device's actual value, not the request.
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(state) if state.settings.ldac == Some(false)
+        ));
     }
 
     /// One band byte in the measured A3062 wire scale.
@@ -3152,6 +3540,11 @@ mod tests {
         machine.input(
             RETRY_INTERVAL,
             inbound(STATE_COMMAND, &state_body(A3062_STATE)),
+        );
+        machine.input(RETRY_INTERVAL, sent());
+        machine.input(
+            RETRY_INTERVAL,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
         );
 
         // The deferred curve was cleared with the connection.

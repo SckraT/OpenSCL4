@@ -15,7 +15,10 @@ use openscl4_models::{
     A3040_AUTO_POWER_OFF, A3040_BUTTON_CONFIGURATION, A3040_DUAL_CONNECTIONS,
     A3040_EQUALIZER_BANDS, A3040_EQUALIZER_PRESET, A3040_LDAC, A3040_LIMIT_HIGH_VOLUME,
     A3040_LOW_BATTERY_PROMPT, A3040_SOUND_MODE_CYCLE, A3040_SOUND_MODE_FIELDS, A3040_VOICE_PROMPT,
-    A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS,
+    A3062_AUTO_POWER_OFF, A3062_BUTTON_CONFIGURATION, A3062_DOLBY_AUDIO, A3062_DUAL_CONNECTIONS,
+    A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_LDAC, A3062_LIMIT_HIGH_VOLUME,
+    A3062_LOW_BATTERY_PROMPT, A3062_LOW_BATTERY_PROMPT_COMMAND, A3062_SIDE_TONE,
+    A3062_SOUND_MODE_CYCLE, A3062_SOUND_MODE_FIELDS, A3062_VOICE_PROMPT,
     A3116_AUTO_POWER_OFF_COMMAND, A3116_AUTO_POWER_OFF_FIELD, A3116_EQUALIZER_BANDS,
     A3116_EQUALIZER_BANDS_COMMAND, A3116_EQUALIZER_PRESET, A3116_EQUALIZER_PRESET_COMMAND,
     A3116_POWER_OFF_COMMAND, A3116_VOICE_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND,
@@ -43,14 +46,14 @@ use openscl4_models::{
     BUTTONS_ENABLED_COMMAND, CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND,
     COLORFUL_LIGHTS_AUTO_OFF_COMMAND, COLORFUL_LIGHTS_BRIGHTNESS_COMMAND,
     COLORFUL_LIGHTS_COLOR_COMMAND, COLORFUL_LIGHTS_ENABLED_COMMAND, COLORFUL_LIGHTS_MODE_COMMAND,
-    DISABLED_ACTION, DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND, EQUALIZER_COMMAND,
-    EQUALIZER_PRESET, EQUALIZER_WITH_DRC_COMMAND, FamilyButton, GAMING_MODE_COMMAND,
-    IDENTITY_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
-    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, ModelDriver, PRESS_SENSITIVITY_COMMAND,
-    SEPARATE_IDENTITY_EQUALIZER_BANDS, SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND,
-    SOUND_MODE_CYCLE_COMMAND, SOUND_MODES, SPATIAL_AUDIO_COMMAND, STATE_COMMAND, SoundModeWrite,
-    TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND,
-    button_entries, paired_layout,
+    DISABLED_ACTION, DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND,
+    DUAL_CONNECTIONS_FORGET_COMMAND, EQUALIZER_COMMAND, EQUALIZER_PRESET,
+    EQUALIZER_WITH_DRC_COMMAND, FamilyButton, GAMING_MODE_COMMAND, IDENTITY_COMMAND, LDAC_COMMAND,
+    LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND,
+    ModelDriver, PRESS_SENSITIVITY_COMMAND, SEPARATE_IDENTITY_EQUALIZER_BANDS, SIDE_TONE_COMMAND,
+    SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SOUND_MODES,
+    SPATIAL_AUDIO_COMMAND, STATE_COMMAND, SoundModeWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND,
+    VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND, button_entries, paired_layout,
 };
 use openscl4_protocol::{Direction, Frame, FrameDecoder, encode_frame, encode_frame_with};
 use openscl4_transport::{ConnectTarget, TransportError, TransportLink, TransportProvider};
@@ -114,6 +117,11 @@ const A3062_MODE_REPLIES: [&[u8]; 3] = [
     include_bytes!("../../../core/data/a3062-mode-transparency.bin"),
     include_bytes!("../../../core/data/a3062-mode-normal.bin"),
 ];
+/// The masked `0B 01` capture from `core/data/a3062-dual-connections.bin`.
+const A3062_PEERS_REPLY: &[u8] = include_bytes!("../../../core/data/a3062-dual-connections.bin");
+/// The same capture after its second remembered peer was forgotten.
+const A3062_PEERS_AFTER_FORGET: &[u8] =
+    include_bytes!("../../../core/data/a3062-dual-connections-after-forget.bin");
 /// A3116 state responses derived from the legacy driver fixture. The frames
 /// carry no checksum, and the firmware variant decides whether the targeted
 /// voice prompt read is available.
@@ -1123,7 +1131,7 @@ impl DeviceResponder {
                 {
                     replies.extend_from_slice(&ldac);
                 }
-            } else if matches!(self.model, ModelDriver::A3035 | ModelDriver::A3040)
+            } else if ldac_offset(self.model).is_some()
                 && frame.command == LDAC_STATE_COMMAND
                 && frame.body.is_empty()
             {
@@ -1155,6 +1163,33 @@ impl DeviceResponder {
                     for page in A3005_PEER_PAGES {
                         replies.extend_from_slice(page);
                     }
+                } else if self.model == ModelDriver::A3062 {
+                    // The measured state enables multipoint, so serve the masked
+                    // capture; a confirmed disable leaves no readable list.
+                    if self.dual_connections_enabled() {
+                        replies.extend_from_slice(if self.peers_forgotten {
+                            A3062_PEERS_AFTER_FORGET
+                        } else {
+                            A3062_PEERS_REPLY
+                        });
+                    } else if let Ok(empty) =
+                        encode_frame(Direction::Inbound, frame.command, &[1, 1])
+                    {
+                        replies.extend_from_slice(&empty);
+                    }
+                }
+            } else if self.model == ModelDriver::A3062
+                && frame.command == DUAL_CONNECTIONS_FORGET_COMMAND
+                && frame.body.len() == 6
+            {
+                // The captured list shrinks to the record the session did not
+                // address; the response is only the acknowledgement and the
+                // next list read is the confirmation.
+                self.peers_forgotten = true;
+                if let Ok(ack) =
+                    encode_frame(Direction::Inbound, DUAL_CONNECTIONS_FORGET_COMMAND, &[])
+                {
+                    replies.extend_from_slice(&ack);
                 }
             } else if self.model == ModelDriver::A3954
                 && frame.command == DUAL_CONNECTIONS_FORGET_COMMAND
@@ -1293,6 +1328,7 @@ impl DeviceResponder {
                     | ModelDriver::A3029
                     | ModelDriver::A3035
                     | ModelDriver::A3040
+                    | ModelDriver::A3062
                     | ModelDriver::A3931
                     | ModelDriver::A3935
                     | ModelDriver::A3031
@@ -1385,8 +1421,10 @@ impl DeviceResponder {
                 )
             {
                 replies.extend_from_slice(&ack);
-            } else if matches!(self.model, ModelDriver::A3035 | ModelDriver::A3040)
-                && frame.command == BUTTON_CONFIGURATION_COMMAND
+            } else if matches!(
+                self.model,
+                ModelDriver::A3035 | ModelDriver::A3040 | ModelDriver::A3062
+            ) && frame.command == BUTTON_CONFIGURATION_COMMAND
                 && self.apply_button_configuration(&frame.body)
                 && self.options.acknowledge_writes
                 && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_CONFIGURATION_COMMAND, &[])
@@ -1401,22 +1439,28 @@ impl DeviceResponder {
                 && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_CONFIGURATION_COMMAND, &[])
             {
                 replies.extend_from_slice(&ack);
-            } else if matches!(self.model, ModelDriver::A3035 | ModelDriver::A3040)
-                && frame.command == SOUND_MODE_CYCLE_COMMAND
+            } else if matches!(
+                self.model,
+                ModelDriver::A3035 | ModelDriver::A3040 | ModelDriver::A3062
+            ) && frame.command == SOUND_MODE_CYCLE_COMMAND
                 && self.apply_sound_mode_cycle(&frame.body)
                 && self.options.acknowledge_writes
                 && let Ok(ack) = encode_frame(Direction::Inbound, SOUND_MODE_CYCLE_COMMAND, &[])
             {
                 replies.extend_from_slice(&ack);
-            } else if matches!(self.model, ModelDriver::A3035 | ModelDriver::A3040)
-                && frame.command == LIMIT_HIGH_VOLUME_COMMAND
+            } else if matches!(
+                self.model,
+                ModelDriver::A3035 | ModelDriver::A3040 | ModelDriver::A3062
+            ) && frame.command == LIMIT_HIGH_VOLUME_COMMAND
                 && self.apply_limit_high_volume(&frame.body)
                 && self.options.acknowledge_writes
                 && let Ok(ack) = encode_frame(Direction::Inbound, LIMIT_HIGH_VOLUME_COMMAND, &[])
             {
                 replies.extend_from_slice(&ack);
-            } else if matches!(self.model, ModelDriver::A3035 | ModelDriver::A3040)
-                && frame.command == LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND
+            } else if matches!(
+                self.model,
+                ModelDriver::A3035 | ModelDriver::A3040 | ModelDriver::A3062
+            ) && frame.command == LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND
                 && self.apply_limit_high_volume_refresh_rate(&frame.body)
                 && self.options.acknowledge_writes
                 && let Ok(ack) = encode_frame(
@@ -1426,8 +1470,10 @@ impl DeviceResponder {
                 )
             {
                 replies.extend_from_slice(&ack);
-            } else if matches!(self.model, ModelDriver::A3035 | ModelDriver::A3040)
-                && frame.command == DUAL_CONNECTIONS_COMMAND
+            } else if matches!(
+                self.model,
+                ModelDriver::A3035 | ModelDriver::A3040 | ModelDriver::A3062
+            ) && frame.command == DUAL_CONNECTIONS_COMMAND
                 && self.apply_dual_connections(&frame.body)
                 && self.options.acknowledge_writes
                 && let Ok(ack) = encode_frame(Direction::Inbound, DUAL_CONNECTIONS_COMMAND, &[])
@@ -1474,16 +1520,25 @@ impl DeviceResponder {
                 && let Ok(ack) = encode_frame(Direction::Inbound, A3028_EQUALIZER_COMMAND, &[])
             {
                 replies.extend_from_slice(&ack);
-            } else if matches!(self.model, ModelDriver::A3035 | ModelDriver::A3040)
-                && frame.command == LDAC_COMMAND
+            } else if matches!(
+                self.model,
+                ModelDriver::A3035 | ModelDriver::A3040 | ModelDriver::A3062
+            ) && frame.command == LDAC_COMMAND
                 && self.apply_ldac(&frame.body)
             {
                 // The legacy driver sets this flag without waiting for a response.
-            } else if matches!(self.model, ModelDriver::A3035 | ModelDriver::A3040)
-                && frame.command == VOICE_PROMPT_COMMAND
+            } else if matches!(
+                self.model,
+                ModelDriver::A3035 | ModelDriver::A3040 | ModelDriver::A3062
+            ) && frame.command == VOICE_PROMPT_COMMAND
                 && self.apply_prompt_flag(VOICE_PROMPT_COMMAND, &frame.body)
             {
                 // Flags are set without a response; the state read confirms them.
+            } else if self.model == ModelDriver::A3062
+                && self.a3062_flag_applied(&frame.command, &frame.body)
+            {
+                // The A3062 registers these flags without a response; the state
+                // read is the confirmation.
             } else if matches!(self.model, ModelDriver::A3035 | ModelDriver::A3040)
                 && (frame.command == BATTERY_PROMPT_COMMAND
                     || (self.model == ModelDriver::A3035
@@ -2203,6 +2258,7 @@ impl DeviceResponder {
         };
         let range = match self.model {
             ModelDriver::A3028 | ModelDriver::A3029 => A3028_AUTO_POWER_OFF,
+            ModelDriver::A3062 => A3062_AUTO_POWER_OFF,
             ModelDriver::A3035 => A3035_AUTO_POWER_OFF,
             ModelDriver::A3040 => A3040_AUTO_POWER_OFF,
             ModelDriver::A3005 => A3005_AUTO_POWER_OFF,
@@ -2214,7 +2270,6 @@ impl DeviceResponder {
             ModelDriver::A3959 => A3959_AUTO_POWER_OFF,
             ModelDriver::A3027
             | ModelDriver::A3030
-            | ModelDriver::A3062
             | ModelDriver::A3933
             | ModelDriver::A3939
             | ModelDriver::A3944
@@ -2386,6 +2441,36 @@ impl DeviceResponder {
         true
     }
 
+    /// Applies the A3062 flag writes the legacy driver sends without a reply.
+    ///
+    /// The state read that follows every such write is the confirmation, so the
+    /// virtual device only records the new value.
+    fn a3062_flag_applied(&self, command: &[u8; 2], body: &[u8]) -> bool {
+        if self.model != ModelDriver::A3062 {
+            return false;
+        }
+        let [enabled @ 0..=1] = body else {
+            return false;
+        };
+        let offset = match *command {
+            A3062_LOW_BATTERY_PROMPT_COMMAND => A3062_LOW_BATTERY_PROMPT,
+            DOLBY_AUDIO_COMMAND => A3062_DOLBY_AUDIO,
+            SIDE_TONE_COMMAND => A3062_SIDE_TONE,
+            _ => return false,
+        };
+        self.state.lock().expect("virtual state lock")[offset] = *enabled;
+        true
+    }
+
+    /// Whether the virtual A3062 state reports multipoint as enabled.
+    fn dual_connections_enabled(&self) -> bool {
+        self.state
+            .lock()
+            .expect("virtual state lock")
+            .get(A3062_DUAL_CONNECTIONS)
+            == Some(&1)
+    }
+
     /// Applies a one-byte prompt flag at the offset its command targets.
     fn apply_prompt_flag(&self, command: [u8; 2], body: &[u8]) -> bool {
         let [enabled @ 0..=1] = body else {
@@ -2397,6 +2482,7 @@ impl DeviceResponder {
             (ModelDriver::A3035, AUTO_PLAY_PAUSE_COMMAND) => A3035_AUTO_PLAY_PAUSE,
             (ModelDriver::A3040, VOICE_PROMPT_COMMAND) => A3040_VOICE_PROMPT,
             (ModelDriver::A3040, BATTERY_PROMPT_COMMAND) => A3040_LOW_BATTERY_PROMPT,
+            (ModelDriver::A3062, VOICE_PROMPT_COMMAND) => A3062_VOICE_PROMPT,
             _ => return false,
         };
         let mut state = self.state.lock().expect("virtual state lock");
@@ -2470,6 +2556,7 @@ const fn button_configuration_offset(model: ModelDriver) -> Option<usize> {
     match model {
         ModelDriver::A3035 => Some(A3035_BUTTON_CONFIGURATION),
         ModelDriver::A3040 => Some(A3040_BUTTON_CONFIGURATION),
+        ModelDriver::A3062 => Some(A3062_BUTTON_CONFIGURATION),
         _ => None,
     }
 }
@@ -2478,6 +2565,7 @@ const fn sound_mode_cycle_offset(model: ModelDriver) -> Option<usize> {
     match model {
         ModelDriver::A3035 => Some(A3035_SOUND_MODE_CYCLE),
         ModelDriver::A3040 => Some(A3040_SOUND_MODE_CYCLE),
+        ModelDriver::A3062 => Some(A3062_SOUND_MODE_CYCLE),
         _ => None,
     }
 }
@@ -2486,6 +2574,7 @@ const fn limit_high_volume_offset(model: ModelDriver) -> Option<usize> {
     match model {
         ModelDriver::A3035 => Some(A3035_LIMIT_HIGH_VOLUME.start),
         ModelDriver::A3040 => Some(A3040_LIMIT_HIGH_VOLUME.start),
+        ModelDriver::A3062 => Some(A3062_LIMIT_HIGH_VOLUME.start),
         _ => None,
     }
 }
@@ -2495,6 +2584,7 @@ const fn dual_connections_offset(model: ModelDriver) -> Option<usize> {
         ModelDriver::A3035 => Some(A3035_DUAL_CONNECTIONS),
         ModelDriver::A3040 => Some(A3040_DUAL_CONNECTIONS),
         ModelDriver::A3005 => Some(A3005_DUAL_CONNECTIONS),
+        ModelDriver::A3062 => Some(A3062_DUAL_CONNECTIONS),
         _ => None,
     }
 }
@@ -2503,6 +2593,7 @@ const fn ldac_offset(model: ModelDriver) -> Option<usize> {
     match model {
         ModelDriver::A3035 => Some(A3035_LDAC),
         ModelDriver::A3040 => Some(A3040_LDAC),
+        ModelDriver::A3062 => Some(A3062_LDAC),
         _ => None,
     }
 }

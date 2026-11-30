@@ -29,6 +29,9 @@ mod tests {
                 "firmware": {"device": "04.39"},
                 "battery": {"devicePercent": 30},
                 "soundMode": "Normal",
+                // The measured state enables multipoint, so the pilot publishes
+                // the masked peer list of the captured `0B 01` pages.
+                "dualConnectionsPeers": [true, false],
             })
         );
         assert!(!database.exists());

@@ -1,15 +1,15 @@
 use openscl4_models::{
-    A3116_VOICE_PROMPT_READ_COMMAND, A3959MultiScene, A3959NoiseCancelingMode,
-    A3959SoundModeSetting, AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT,
-    AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting,
-    BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND,
-    BUTTONS_ENABLED_COMMAND, Button, ButtonAction, ButtonExpectation, CASE_FEATURES_COMMAND,
-    CASE_LANGUAGE_COMMAND, Capabilities, CaseFeatures, CaseLanguage, ColorfulLightsSetting,
-    ColorfulLightsWrite, DUAL_CONNECTIONS_COMMAND, DoublePressConfiguration, DualButton,
-    DualButtonStatus, EqualizerSetting, FamilyButton, FamilyButtonExpectation, Gesture,
-    LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
+    A3062_LOW_BATTERY_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND, A3959MultiScene,
+    A3959NoiseCancelingMode, A3959SoundModeSetting, AUTO_PLAY_PAUSE_COMMAND,
+    AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff,
+    AutoPowerOffSetting, BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND,
+    BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND, Button, ButtonAction, ButtonExpectation,
+    CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, Capabilities, CaseFeatures, CaseLanguage,
+    ColorfulLightsSetting, ColorfulLightsWrite, DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND,
+    DoublePressConfiguration, DualButton, DualButtonStatus, EqualizerSetting, FamilyButton,
+    FamilyButtonExpectation, Gesture, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
     LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
-    ModelError, PRESS_SENSITIVITY_COMMAND, PairedButtonExpectation,
+    ModelError, PRESS_SENSITIVITY_COMMAND, PairedButtonExpectation, SIDE_TONE_COMMAND,
     SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
     SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
     TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND, VolumeBalanceWrite,
@@ -241,6 +241,10 @@ pub enum SessionCommand {
     PowerOff,
     /// Enable or disable the low battery prompt.
     SetLowBatteryPrompt(bool),
+    /// Enable or disable the Dolby Audio flag on a model that reports it.
+    SetDolbyAudio(bool),
+    /// Enable or disable the side tone flag on a model that reports it.
+    SetSideTone(bool),
     /// Apply the enabled fields of one quick preset, one write at a time.
     ApplyQuickPreset(QuickPresetValues),
 }
@@ -413,6 +417,12 @@ impl SessionCommand {
             Self::SetLowBatteryPrompt(_) if !capabilities.low_battery_prompt_write => {
                 Err(ModelError::InvalidLowBatteryPromptWrite)
             }
+            Self::SetDolbyAudio(_) if !capabilities.dolby_audio_write => {
+                Err(ModelError::InvalidDolbyAudioWrite)
+            }
+            Self::SetSideTone(_) if !capabilities.side_tone_write => {
+                Err(ModelError::InvalidSideToneWrite)
+            }
             Self::ApplyQuickPreset(preset) if preset.mode_unsupported(capabilities) => {
                 Err(ModelError::InvalidSoundModeWrite)
             }
@@ -456,6 +466,8 @@ impl SessionCommand {
             | Self::SetVolume(_)
             | Self::SetVoicePrompt(_)
             | Self::SetLowBatteryPrompt(_)
+            | Self::SetDolbyAudio(_)
+            | Self::SetSideTone(_)
             | Self::ApplyQuickPreset(_) => Ok(()),
         }
     }
@@ -767,6 +779,10 @@ pub enum WriteTarget {
     VoicePrompt(bool),
     /// A low battery prompt flag change.
     LowBatteryPrompt(bool),
+    /// A Dolby Audio flag change.
+    DolbyAudio(bool),
+    /// A side tone flag change.
+    SideTone(bool),
     /// The power off action.
     PowerOff,
     /// An equalizer curve change.
@@ -841,6 +857,8 @@ impl WriteTarget {
             | Self::BatteryAlert(_)
             | Self::VoicePrompt(_)
             | Self::LowBatteryPrompt(_)
+            | Self::DolbyAudio(_)
+            | Self::SideTone(_)
             | Self::ButtonsEnabled(_)
             | Self::ColorfulLights(_)
             | Self::VolumeBalance(_) => model.state_command(),
@@ -865,7 +883,9 @@ impl WriteTarget {
             Self::AutoPlayPause(_)
             | Self::BatteryAlert(_)
             | Self::VoicePrompt(_)
-            | Self::LowBatteryPrompt(_) => Confirmation::StateRead,
+            | Self::LowBatteryPrompt(_)
+            | Self::DolbyAudio(_)
+            | Self::SideTone(_) => Confirmation::StateRead,
             _ => Confirmation::Acknowledged,
         }
     }
@@ -1140,7 +1160,25 @@ impl WriteTarget {
                 if state.settings.low_battery_prompt.is_none() {
                     return Err(ModelError::InvalidLowBatteryPromptWrite);
                 }
-                request(LOW_BATTERY_PROMPT_COMMAND, vec![u8::from(enabled)])
+                let command = if state.model == ModelDriver::A3062 {
+                    A3062_LOW_BATTERY_PROMPT_COMMAND
+                } else {
+                    LOW_BATTERY_PROMPT_COMMAND
+                };
+                request(command, vec![u8::from(enabled)])
+            }
+            Self::DolbyAudio(enabled) => {
+                if state.settings.dolby_audio.is_none() {
+                    return Err(ModelError::InvalidDolbyAudioWrite);
+                }
+                request(DOLBY_AUDIO_COMMAND, vec![u8::from(enabled)])
+            }
+            Self::SideTone(enabled) => {
+                // The side tone flag is published as part of the bulk state.
+                if state.side_tone.is_none() {
+                    return Err(ModelError::InvalidSideToneWrite);
+                }
+                request(SIDE_TONE_COMMAND, vec![u8::from(enabled)])
             }
             Self::WearingDetection(enabled) => {
                 let body = state.wearing_detection_write(enabled)?;
@@ -1242,6 +1280,8 @@ impl WriteTarget {
             Self::AutoPlayPause(enabled) => state.settings.auto_play_pause == Some(enabled),
             Self::BatteryAlert(enabled) => state.settings.battery_alert == Some(enabled),
             Self::LowBatteryPrompt(enabled) => state.settings.low_battery_prompt == Some(enabled),
+            Self::DolbyAudio(enabled) => state.settings.dolby_audio == Some(enabled),
+            Self::SideTone(enabled) => state.side_tone == Some(enabled),
             Self::ButtonsEnabled(enabled) => {
                 state.paired.and_then(|paired| paired.buttons_enabled) == Some(enabled)
             }

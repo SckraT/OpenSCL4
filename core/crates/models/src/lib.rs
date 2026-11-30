@@ -65,7 +65,13 @@ pub use a3040::{
     A3040_EQUALIZER_BANDS, A3040_EQUALIZER_PRESET, A3040_LDAC, A3040_LIMIT_HIGH_VOLUME,
     A3040_LOW_BATTERY_PROMPT, A3040_SOUND_MODE_CYCLE, A3040_SOUND_MODE_FIELDS, A3040_VOICE_PROMPT,
 };
-pub use a3062::{A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS};
+pub use a3062::{
+    A3062_AUTO_POWER_OFF, A3062_BUTTON_CONFIGURATION, A3062_DOLBY_AUDIO, A3062_DUAL_CONNECTIONS,
+    A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_LDAC, A3062_LIMIT_HIGH_VOLUME,
+    A3062_LOW_BATTERY_PROMPT, A3062_SIDE_TONE, A3062_SOUND_MODE_CYCLE, A3062_SOUND_MODE_FIELDS,
+    A3062_VOICE_PROMPT, PARSED_LENGTH, button_configuration_write,
+    limit_high_volume_refresh_rate_write, limit_high_volume_write, sound_mode_cycle_write,
+};
 pub use a3116::{
     A3116_AUTO_POWER_OFF_COMMAND, A3116_AUTO_POWER_OFF_FIELD, A3116_EQUALIZER_BANDS,
     A3116_EQUALIZER_BANDS_COMMAND, A3116_EQUALIZER_PRESET, A3116_EQUALIZER_PRESET_COMMAND,
@@ -274,8 +280,21 @@ pub const VOICE_PROMPT_COMMAND: [u8; 2] = [0x01, 0xae];
 /// Write the battery notice flag (A3035 power-on notice, A3040 low battery).
 pub const BATTERY_PROMPT_COMMAND: [u8; 2] = [0x01, 0xaf];
 
-/// Write the low battery prompt flag.
+/// Write the low battery prompt flag of the models whose `01 AF` flag is shared
+/// with the battery notice.
 pub const LOW_BATTERY_PROMPT_COMMAND: [u8; 2] = [0x01, 0xaf];
+
+/// Write the A3062 low battery prompt flag.
+///
+/// The A3062 registers the prompt as its own `10 82` setting, so it does not
+/// share [`LOW_BATTERY_PROMPT_COMMAND`] with the A3040.
+pub const A3062_LOW_BATTERY_PROMPT_COMMAND: [u8; 2] = [0x10, 0x82];
+
+/// Write the Dolby Audio flag.
+pub const DOLBY_AUDIO_COMMAND: [u8; 2] = [0x02, 0x86];
+
+/// Write the side tone flag.
+pub const SIDE_TONE_COMMAND: [u8; 2] = [0x01, 0x84];
 
 const A3954_STATE_LENGTH: usize = 165;
 const A3954_TWS_CONNECTED: usize = 1;
@@ -524,6 +543,7 @@ impl ModelDriver {
                     | Self::A3031
                     | Self::A3035
                     | Self::A3040
+                    | Self::A3062
                     | Self::A3116
                     | Self::A3876
                     | Self::A3931
@@ -547,7 +567,10 @@ impl ModelDriver {
                     | Self::A3957
             ),
             volume_write: matches!(self, Self::A3116),
-            voice_prompt_write: matches!(self, Self::A3035 | Self::A3040 | Self::A3116),
+            voice_prompt_write: matches!(
+                self,
+                Self::A3035 | Self::A3040 | Self::A3062 | Self::A3116
+            ),
             power_off: matches!(self, Self::A3116),
             button_configuration_write: matches!(
                 self,
@@ -593,9 +616,10 @@ impl ModelDriver {
                     | Self::A3954
                     | Self::A3959
             ),
-            // Only the A3035/A3040 family reports the single double-press
-            // configuration byte; the other button models have per-button state.
-            button_double_press_write: matches!(self, Self::A3035 | Self::A3040),
+            // Only the A3035/A3040 family and the A3062 report the single
+            // double-press configuration byte; the other button models have
+            // per-button state.
+            button_double_press_write: matches!(self, Self::A3035 | Self::A3040 | Self::A3062),
             colorful_lights: matches!(self, Self::A3876),
             colorful_lights_write: matches!(self, Self::A3876),
             volume_balance: matches!(self, Self::A3876),
@@ -604,13 +628,14 @@ impl ModelDriver {
                 self,
                 Self::A3035
                     | Self::A3040
+                    | Self::A3062
                     | Self::A3933
                     | Self::A3936
                     | Self::A3939
                     | Self::A3952
                     | Self::A3968
             ),
-            limit_high_volume_write: matches!(self, Self::A3035 | Self::A3040),
+            limit_high_volume_write: matches!(self, Self::A3035 | Self::A3040 | Self::A3062),
             wearing_detection_write: matches!(
                 self,
                 Self::A3027 | Self::A3030 | Self::A3033 | Self::A3933 | Self::A3939 | Self::A3945
@@ -630,20 +655,23 @@ impl ModelDriver {
             ),
             dual_connections_write: matches!(
                 self,
-                Self::A3005 | Self::A3035 | Self::A3040 | Self::A3954
+                Self::A3005 | Self::A3035 | Self::A3040 | Self::A3062 | Self::A3954
             ),
             dual_connections_peer_read: matches!(
                 self,
-                Self::A3005 | Self::A3035 | Self::A3040 | Self::A3954
+                Self::A3005 | Self::A3035 | Self::A3040 | Self::A3062 | Self::A3954
             ),
             dual_connections_peer_forget: matches!(
                 self,
-                Self::A3005 | Self::A3035 | Self::A3040 | Self::A3954
+                Self::A3005 | Self::A3035 | Self::A3040 | Self::A3062 | Self::A3954
             ),
-            ldac_write: matches!(self, Self::A3035 | Self::A3040 | Self::D1101),
+            ldac_write: matches!(self, Self::A3035 | Self::A3040 | Self::A3062 | Self::D1101),
             auto_play_pause_write: matches!(self, Self::A3035),
             battery_alert_write: matches!(self, Self::A3035),
-            low_battery_prompt_write: matches!(self, Self::A3040),
+            low_battery_prompt_write: matches!(self, Self::A3040 | Self::A3062),
+            // The A3062 registers its own Dolby Audio and side tone flags.
+            dolby_audio_write: matches!(self, Self::A3062),
+            side_tone_write: matches!(self, Self::A3062),
             // The session can confirm writes of the spatial-audio controls.
             spatial_audio_write: matches!(self, Self::A3953 | Self::A3954),
             // The session can confirm writes of the spatial-audio content profile.
@@ -980,7 +1008,6 @@ impl ModelDriver {
             | Self::A3027
             | Self::A3030
             | Self::A3033
-            | Self::A3062
             | Self::A3330
             | Self::A3388
             | Self::A3909
@@ -1001,6 +1028,7 @@ impl ModelDriver {
             | Self::A3031
             | Self::A3035
             | Self::A3040
+            | Self::A3062
             | Self::A3876
             | Self::A3936
             | Self::A3952
@@ -1967,6 +1995,10 @@ pub struct Capabilities {
     pub battery_alert_write: bool,
     /// The session can confirm writes of the low battery prompt flag.
     pub low_battery_prompt_write: bool,
+    /// The session can confirm writes of the Dolby Audio flag.
+    pub dolby_audio_write: bool,
+    /// The session can confirm writes of the side tone flag.
+    pub side_tone_write: bool,
     /// The session can confirm writes of the spatial-audio controls.
     pub spatial_audio_write: bool,
     /// The session can confirm writes of the spatial-audio content profile.
@@ -4816,6 +4848,8 @@ pub struct SettingsSnapshot {
     pub voice_prompt: Option<bool>,
     /// Whether the low battery prompt is enabled.
     pub low_battery_prompt: Option<bool>,
+    /// Whether the Dolby Audio flag is enabled.
+    pub dolby_audio: Option<bool>,
 }
 
 /// Re-encodes raw band bytes through the measured gain scale.
@@ -5249,6 +5283,12 @@ pub enum ModelError {
     /// The device does not report a writable low battery prompt flag.
     #[error("unsupported device low battery prompt write")]
     InvalidLowBatteryPromptWrite,
+    /// The device does not report a writable Dolby Audio flag.
+    #[error("unsupported device Dolby Audio write")]
+    InvalidDolbyAudioWrite,
+    /// The device does not report a writable side tone flag.
+    #[error("unsupported device side tone write")]
+    InvalidSideToneWrite,
     /// The device does not report a writable buttons-enabled flag.
     #[error("unsupported device buttons write")]
     InvalidButtonsEnabledWrite,

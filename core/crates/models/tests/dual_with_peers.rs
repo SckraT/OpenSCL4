@@ -710,7 +710,9 @@ mod tests {
         let headphones = ModelDriver::A3062
             .decode_confirmed_state(body(A3062_STATE))
             .expect("confirmed A3062 state");
-        assert!(!headphones.ldac_write_available(), "the model has no LDAC");
+        // The A3062 reports LDAC in its settings snapshot and confirms the
+        // write with the dedicated 01 7F request.
+        assert!(headphones.ldac_write_available());
     }
 
     #[test]

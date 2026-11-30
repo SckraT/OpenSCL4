@@ -249,11 +249,16 @@ mod tests {
         assert!(ModelDriver::A3936.capabilities().gaming_mode_write);
         assert!(!ModelDriver::A3952.capabilities().gaming_mode_write);
         assert!(!ModelDriver::A3968.capabilities().gaming_mode_write);
-        for model in [ModelDriver::A3028, ModelDriver::A3062, ModelDriver::A3949] {
+        for model in [ModelDriver::A3028, ModelDriver::A3949] {
             let capabilities = model.capabilities();
             assert!(!capabilities.button_configuration_write, "{model:?}");
             assert!(!capabilities.ambient_sound_mode_cycle_write, "{model:?}");
         }
+        // The A3062 reports the single ambient-cycle byte, but its button
+        // settings are the double-press configuration, not per-button state.
+        let a3062 = ModelDriver::A3062.capabilities();
+        assert!(!a3062.button_configuration_write);
+        assert!(a3062.ambient_sound_mode_cycle_write);
     }
 
     #[test]

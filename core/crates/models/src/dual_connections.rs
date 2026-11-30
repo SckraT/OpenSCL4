@@ -33,6 +33,9 @@ use crate::ModelError;
 /// Bytes of a peer record before the name: length, flag and address.
 const PEER_RECORD_HEADER: usize = 8;
 
+/// Bytes of the Bluetooth address inside a peer record.
+const PEER_ADDRESS_LEN: usize = 6;
+
 /// The opaque identity of one remembered peer.
 ///
 /// The value wraps the six address bytes with no accessor: it exists so the
@@ -42,11 +45,11 @@ const PEER_RECORD_HEADER: usize = 8;
 /// the token never reveals an address.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PeerIdentity {
-    address: [u8; 6],
+    address: [u8; PEER_ADDRESS_LEN],
 }
 
 impl PeerIdentity {
-    const fn new(address: [u8; 6]) -> Self {
+    const fn new(address: [u8; PEER_ADDRESS_LEN]) -> Self {
         Self { address }
     }
 }
@@ -90,12 +93,12 @@ pub struct PeerCommandBody {
     // Read only by the internal `into_frame_body` hook, which a default build
     // does not compile.
     #[cfg_attr(not(feature = "peer-frame-internals"), allow(dead_code))]
-    body: [u8; 6],
+    body: [u8; PEER_ADDRESS_LEN],
 }
 
 impl PeerCommandBody {
     /// Wraps the six address bytes of one peer.
-    pub(crate) const fn new(body: [u8; 6]) -> Self {
+    pub(crate) const fn new(body: [u8; PEER_ADDRESS_LEN]) -> Self {
         Self { body }
     }
 
@@ -111,7 +114,7 @@ impl PeerCommandBody {
     /// diagnostic export never format an address.
     #[cfg(feature = "peer-frame-internals")]
     #[doc(hidden)]
-    pub const fn into_frame_body(self) -> [u8; 6] {
+    pub const fn into_frame_body(self) -> [u8; PEER_ADDRESS_LEN] {
         self.body
     }
 }
@@ -137,7 +140,7 @@ pub struct DualConnectionsPage {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct PeerRecord {
     connected: bool,
-    address: [u8; 6],
+    address: [u8; PEER_ADDRESS_LEN],
 }
 
 /// One entry of the published dual-connections peer list.
@@ -476,5 +479,122 @@ mod tests {
             decode_dual_connections_page(&short_record),
             Err(ModelError::InvalidDualConnectionsPage)
         );
+    }
+
+    const A3062_PEERS: &[u8] = include_bytes!("../../../data/a3062-dual-connections.bin");
+
+    /// The captured A3062 frame body starts after the nine header bytes and
+    /// excludes the checksum.
+    fn captured_body() -> &'static [u8] {
+        assert_eq!(A3062_PEERS[5..7], [0x0b, 0x01]);
+        &A3062_PEERS[9..A3062_PEERS.len() - 1]
+    }
+
+    /// Builds a one-page body with a 40-byte record per `(flag, address)`.
+    fn page_with(records: &[(u8, [u8; PEER_ADDRESS_LEN])]) -> Vec<u8> {
+        let mut body = vec![1, 1];
+        for (flag, address) in records {
+            body.push(0x28);
+            body.push(*flag);
+            body.extend_from_slice(address);
+            body.extend_from_slice(&[0; 32]);
+        }
+        body
+    }
+
+    #[test]
+    fn the_remaining_lists_are_told_apart_by_their_identities() {
+        // Two remembered peers can publish the same connection flag. Removing
+        // the first or the second position leaves the same published flags, so
+        // only the retained opaque identities distinguish the expected lists.
+        let records = [
+            (1, [0x02, 0x00, 0x00, 0x00, 0x00, 0x01]),
+            (1, [0x02, 0x00, 0x00, 0x00, 0x00, 0x02]),
+        ];
+        let page = decode_dual_connections_page(&page_with(&records)).expect("synthetic page");
+        assert_eq!(
+            page.peers(),
+            [
+                DualConnectionsPeer { connected: true },
+                DualConnectionsPeer { connected: true },
+            ]
+        );
+
+        let list = DualConnectionsPeers::from_pages(vec![page]);
+        let without_first = list.without(0).expect("first position");
+        let without_second = list.without(1).expect("second position");
+        assert_eq!(without_first.peers(), without_second.peers());
+        assert_ne!(
+            without_first, without_second,
+            "the remaining lists must keep the identities of the kept peer"
+        );
+        assert_ne!(
+            without_first.identities(),
+            without_second.identities(),
+            "the opaque identities tell the two remaining lists apart"
+        );
+        assert!(without_first.peer_command_body(0).is_ok());
+        assert!(without_second.peer_command_body(0).is_ok());
+        assert!(!without_first.has_same_identities(&without_second.identities()));
+    }
+
+    #[test]
+    fn decodes_the_captured_page_without_publishing_identifiers() {
+        let page = decode_dual_connections_page(captured_body()).expect("captured page");
+        assert_eq!((page.total(), page.index()), (1, 1));
+        assert_eq!(page.len(), 2);
+        assert!(!page.is_empty());
+        assert_eq!(
+            page.peers(),
+            [
+                DualConnectionsPeer { connected: true },
+                DualConnectionsPeer { connected: false },
+            ]
+        );
+        let debug = format!("{page:?}");
+        assert!(!debug.contains("Desktop"));
+        assert!(!debug.contains("Phone model"));
+        assert!(!debug.contains("2, 0, 0, 0, 0, 1"));
+    }
+
+    #[test]
+    fn clamps_a_short_name_padding_like_the_legacy_parser() {
+        // A real device has been observed claiming a longer name than the final
+        // page carries. The legacy parser clamps it to the bytes that remain;
+        // the capture's last record claims 32 name bytes, so raising its length
+        // byte by eight exercises that clamp.
+        let mut body = captured_body().to_vec();
+        body[42] = 0x30;
+        let page = decode_dual_connections_page(&body).expect("short padding");
+        assert_eq!(page.len(), 2);
+        assert_eq!(page.peers()[1], DualConnectionsPeer { connected: false });
+
+        // A record is rejected when its length byte leaves no room for the
+        // header even though the remaining bytes would fit it.
+        let mut truncated = captured_body().to_vec();
+        truncated[2] = 0x07;
+        assert_eq!(
+            decode_dual_connections_page(&truncated),
+            Err(ModelError::InvalidDualConnectionsPage)
+        );
+    }
+
+    #[test]
+    fn rejects_record_layouts_that_cannot_be_a_confirmed_page() {
+        for body in [
+            Vec::new(),
+            vec![1],
+            vec![0, 0],
+            vec![1, 2],
+            vec![1, 1, 0x28],
+            vec![1, 1, 0x07, 0, 0, 0, 0, 0, 0],
+            vec![1, 1, 0x28, 2, 0, 0, 0, 0, 0],
+        ] {
+            assert_eq!(
+                decode_dual_connections_page(&body).map_err(|_| ()),
+                Err(()),
+                "body {body:?}"
+            );
+        }
     }
 }

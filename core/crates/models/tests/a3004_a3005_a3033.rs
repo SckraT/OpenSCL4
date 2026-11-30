@@ -314,7 +314,6 @@ mod tests {
             ModelDriver::A3028,
             ModelDriver::A3029,
             ModelDriver::A3033,
-            ModelDriver::A3062,
             ModelDriver::A3949,
         ] {
             assert!(
@@ -334,6 +333,20 @@ mod tests {
                 model.code()
             );
         }
+
+        // The A3062 registers the same `0B 01` page container and the `0B 83`
+        // forget action, so it decodes a page of the shared layout.
+        assert!(ModelDriver::A3062.capabilities().dual_connections_peer_read);
+        assert!(
+            ModelDriver::A3062
+                .capabilities()
+                .dual_connections_peer_forget
+        );
+        assert!(
+            ModelDriver::A3062
+                .decode_dual_connections_page(peer_page_body(A3005_PEERS_PAGE_2))
+                .is_ok()
+        );
     }
 
     #[test]

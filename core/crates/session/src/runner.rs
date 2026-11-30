@@ -23,7 +23,7 @@ use crate::{
     DispatchError, DualConnectionsPeer, EqualizerSetting, IoStage, ReconnectPolicy, SessionCommand,
     SessionError, SessionEvent, SessionView,
     diagnostics::{Capture, CaptureDecoder},
-    machine::{CLOSE_TIMEOUT, Effect, Input, PeerSnapshot, QueuedCommand, SessionMachine},
+    machine::{CLOSE_TIMEOUT, Effect, Input, QueuedCommand, SessionMachine},
 };
 
 const COMMAND_CAPACITY: usize = 8;
@@ -54,7 +54,6 @@ struct LiveEq {
 /// A shared handle for observing, controlling and closing one session.
 pub struct SessionHandle {
     view: watch::Receiver<Arc<SessionView>>,
-    peers: watch::Receiver<Option<Arc<PeerSnapshot>>>,
     events: broadcast::Receiver<SessionEvent>,
     close_requested: watch::Sender<bool>,
     commands: mpsc::Sender<Dispatch>,
@@ -69,7 +68,6 @@ impl Clone for SessionHandle {
     fn clone(&self) -> Self {
         Self {
             view: self.view.clone(),
-            peers: self.peers.clone(),
             events: self.events.resubscribe(),
             close_requested: self.close_requested.clone(),
             commands: self.commands.clone(),
@@ -100,7 +98,10 @@ impl SessionHandle {
     /// state cannot have peers, and re-read after a confirmed toggle enables
     /// multipoint. Entries keep only their connection state, in device order;
     /// peer names are dropped while parsing and this accessor never publishes
-    /// peer addresses or names. The session keeps each address only inside the
+    /// peer addresses or names. The value is read from the same session
+    /// snapshot as [`Self::subscribe`]: it is exactly the `peers` field of the
+    /// current revision, so the list and the confirmed connection never come
+    /// from different snapshots. The session keeps each address only inside the
     /// opaque list value and builds the `0B 83` forget frame through the
     /// internal, doc-hidden `peer-frame-internals` hook that this crate
     /// enables. That hook is an integration seam, not a barrier: Cargo unifies
@@ -109,10 +110,7 @@ impl SessionHandle {
     /// form, log or diagnostic export formats an address. `None` means the list
     /// is unavailable.
     pub fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {
-        self.peers
-            .borrow()
-            .as_ref()
-            .map(|snapshot| Arc::clone(&snapshot.peers))
+        self.view.borrow().peers.clone()
     }
 
     /// Enables or pauses capture of sanitized frames for this session.
@@ -181,15 +179,17 @@ impl SessionHandle {
                 // Pin the peer of the same published snapshot that the
                 // position is validated against, so a refresh between
                 // submission and transmission is detected before any frame.
-                let peers = self.peers.borrow();
-                let Some(snapshot) = peers.as_ref() else {
+                // The opaque identities travel inside the snapshot, next to
+                // the masked entries the caller selected the position from.
+                let view = self.view.borrow();
+                let Some(identities) = view.peer_identities.as_ref() else {
                     return Err(DispatchError::PeerListUnavailable);
                 };
                 let slot = usize::from(slot);
-                let Some(identity) = snapshot.identities.get(slot).copied() else {
+                let Some(identity) = identities.get(slot).copied() else {
                     return Err(DispatchError::PeerSlotOutOfRange {
                         slot,
-                        peers: snapshot.identities.len(),
+                        peers: identities.len(),
                     });
                 };
                 pinned_peer = Some(identity);
@@ -303,7 +303,6 @@ pub struct SessionRunner {
     machine: SessionMachine,
     capture: Capture,
     view: watch::Sender<Arc<SessionView>>,
-    peers: watch::Sender<Option<Arc<PeerSnapshot>>>,
     events: broadcast::Sender<SessionEvent>,
     close_requested: watch::Receiver<bool>,
     commands: mpsc::Receiver<Dispatch>,
@@ -325,7 +324,6 @@ impl SessionRunner {
     ) -> SessionHandle {
         let machine = SessionMachine::new(reconnect_policy);
         let (view, view_rx) = watch::channel(Arc::new(machine.view()));
-        let (peers, peers_rx) = watch::channel::<Option<Arc<PeerSnapshot>>>(None);
         let (events, events_rx) = broadcast::channel(16);
         let (close, close_requested) = watch::channel(false);
         let (commands, incoming) = mpsc::channel(COMMAND_CAPACITY);
@@ -336,7 +334,6 @@ impl SessionRunner {
             machine,
             capture: capture.clone(),
             view,
-            peers,
             events,
             close_requested,
             commands: incoming,
@@ -347,7 +344,6 @@ impl SessionRunner {
 
         SessionHandle {
             view: view_rx,
-            peers: peers_rx,
             events: events_rx,
             close_requested: close,
             commands,
@@ -621,20 +617,14 @@ impl SessionRunner {
 
     fn publish(&self) {
         let next = self.machine.view();
-        let peers = self.machine.peer_snapshot();
-        let revision_changed = self.view.borrow().revision != next.revision;
-        let peers_changed = *self.peers.borrow() != peers;
-        if !revision_changed && !peers_changed {
+        // The masked peer list is part of the view, so a new list always moves
+        // the revision and every subscriber sees one consistent snapshot.
+        if self.view.borrow().revision == next.revision {
             return;
         }
-        // The masked peer list belongs to the same snapshot as the view, so it
-        // is published before subscribers can observe the new revision.
-        self.peers.send_replace(peers);
-        if revision_changed {
-            let view = Arc::new(next);
-            self.view.send_replace(Arc::clone(&view));
-            let _ = self.events.send(SessionEvent::ViewChanged(view));
-        }
+        let view = Arc::new(next);
+        self.view.send_replace(Arc::clone(&view));
+        let _ = self.events.send(SessionEvent::ViewChanged(view));
     }
 }
 
