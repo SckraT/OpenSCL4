@@ -3,9 +3,9 @@
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
-        AutoPowerOff, AutoPowerOffSetting, ColorfulLights, ColorfulLightsMode, EqualizerSetting,
-        HostDevice, ModelDriver, ModelError, RgbColor, SoundMode, StereoEqualizer, paired_layout,
-        registry,
+        AutoPowerOff, AutoPowerOffSetting, Button, ColorfulLights, ColorfulLightsMode,
+        ColorfulLightsSetting, EqualizerSetting, Gesture, HostDevice, ModelDriver, ModelError,
+        RgbColor, SoundMode, StereoEqualizer, paired_layout, registry,
     };
 
     const A3330_STATE: &[u8] = include_bytes!("../../../data/a3330-paired-state.bin");
@@ -192,10 +192,10 @@ mod tests {
         assert_eq!(
             paired.colorful_lights,
             Some(ColorfulLights {
-                enabled: true,
-                brightness: 4,
-                auto_lights_off_minutes: 45,
-                mode: ColorfulLightsMode::Breathing,
+                enabled: Some(true),
+                brightness: Some(4),
+                auto_lights_off_minutes: Some(45),
+                mode: Some(ColorfulLightsMode::Breathing),
                 color: RgbColor {
                     red: 23,
                     green: 187,
@@ -836,5 +836,544 @@ mod tests {
             unknown.auto_power_off_write(AutoPowerOffSetting::Disabled),
             Err(ModelError::InvalidAutoPowerOffWrite)
         );
+    }
+
+    /// Patches one body byte of a paired reference state.
+    fn with_byte(fixture: &[u8], offset: usize, byte: u8) -> Vec<u8> {
+        let mut body = body(fixture).to_vec();
+        body[offset] = byte;
+        body
+    }
+
+    #[test]
+    fn reads_the_button_gestures_of_each_paired_state() {
+        for (model, fixture, expected) in [
+            (
+                ModelDriver::A3330,
+                A3330_STATE,
+                &[
+                    (Button::Left, Gesture::Double, Some(1), Some(6)),
+                    (Button::Right, Gesture::Double, Some(0), Some(6)),
+                    (Button::Left, Gesture::Triple, Some(3), Some(3)),
+                    (Button::Right, Gesture::Triple, Some(3), Some(3)),
+                    (Button::Left, Gesture::Long, Some(6), None),
+                    (Button::Right, Gesture::Long, Some(6), None),
+                ][..],
+            ),
+            (
+                ModelDriver::A3388,
+                A3388_STATE,
+                &[
+                    (Button::Left, Gesture::Double, Some(6), Some(6)),
+                    (Button::Right, Gesture::Double, Some(6), Some(6)),
+                    (Button::Left, Gesture::Triple, Some(2), Some(3)),
+                    (Button::Right, Gesture::Triple, Some(3), Some(3)),
+                ][..],
+            ),
+            (
+                ModelDriver::A3876,
+                A3876_STATE,
+                &[
+                    (Button::Left, Gesture::Single, None, None),
+                    (Button::Right, Gesture::Single, Some(6), None),
+                    (Button::Left, Gesture::Double, Some(3), None),
+                    (Button::Right, Gesture::Double, Some(3), Some(6)),
+                    (Button::Left, Gesture::Triple, None, None),
+                    (Button::Right, Gesture::Triple, Some(5), None),
+                    (Button::Left, Gesture::Long, None, None),
+                    (Button::Right, Gesture::Long, Some(0), None),
+                ][..],
+            ),
+            (
+                ModelDriver::D1101,
+                D1101_STATE,
+                &[
+                    (Button::Left, Gesture::Single, Some(6), Some(6)),
+                    (Button::Right, Gesture::Single, Some(6), None),
+                    (Button::Left, Gesture::Double, Some(2), Some(3)),
+                    (Button::Right, Gesture::Double, Some(3), None),
+                    (Button::Left, Gesture::Triple, None, None),
+                    (Button::Right, Gesture::Triple, None, None),
+                    (Button::Left, Gesture::Long, Some(1), None),
+                    (Button::Right, Gesture::Long, Some(0), None),
+                ][..],
+            ),
+        ] {
+            let state = model
+                .decode_confirmed_state(body(fixture))
+                .expect("confirmed paired state");
+            let buttons = state
+                .paired
+                .and_then(|paired| paired.buttons)
+                .expect("button block");
+            for (button, gesture, connected, disconnected) in expected {
+                let status = buttons
+                    .status(*button, *gesture)
+                    .unwrap_or_else(|| panic!("{model:?} {button:?} {gesture:?}"));
+                assert_eq!(
+                    status.action(true),
+                    *connected,
+                    "{model:?} {button:?} {gesture:?} connected half"
+                );
+                assert_eq!(
+                    status.action(false),
+                    *disconnected,
+                    "{model:?} {button:?} {gesture:?} disconnected half"
+                );
+            }
+        }
+
+        // Gestures a model does not register report no status at all.
+        let a3330 = ModelDriver::A3330
+            .decode_confirmed_state(body(A3330_STATE))
+            .expect("confirmed A3330 state")
+            .paired
+            .and_then(|paired| paired.buttons)
+            .expect("button block");
+        assert_eq!(a3330.status(Button::Left, Gesture::Single), None);
+        let a3388 = ModelDriver::A3388
+            .decode_confirmed_state(body(A3388_STATE))
+            .expect("confirmed A3388 state")
+            .paired
+            .and_then(|paired| paired.buttons)
+            .expect("button block");
+        assert_eq!(a3388.status(Button::Left, Gesture::Long), None);
+    }
+
+    #[test]
+    fn unknown_button_action_bytes_are_not_confirmed_values() {
+        for (model, fixture, offset, button, gesture, action) in [
+            (
+                ModelDriver::A3330,
+                A3330_STATE,
+                37,
+                Button::Left,
+                Gesture::Double,
+                0,
+            ),
+            (
+                ModelDriver::A3388,
+                A3388_STATE,
+                37,
+                Button::Left,
+                Gesture::Double,
+                0,
+            ),
+            (
+                ModelDriver::A3876,
+                A3876_STATE,
+                61,
+                Button::Left,
+                Gesture::Double,
+                0,
+            ),
+            (
+                ModelDriver::D1101,
+                D1101_STATE,
+                45,
+                Button::Left,
+                Gesture::Double,
+                2,
+            ),
+        ] {
+            // 0x07 is outside every paired action table and is not the 0xF marker.
+            let raw = with_byte(fixture, offset, 0x07);
+            let state = model
+                .decode_confirmed_state(&raw)
+                .expect("the rest of the state is readable");
+            assert_eq!(
+                state
+                    .paired
+                    .and_then(|paired| paired.buttons)
+                    .and_then(|buttons| buttons.status(button, gesture)),
+                None,
+                "{model:?} unknown action byte"
+            );
+            assert_eq!(
+                state.button_write(button, gesture, action),
+                Err(ModelError::InvalidButtonWrite),
+                "{model:?} refuses the write before a frame"
+            );
+        }
+
+        // The legacy TWS parser accepts only 0 and 1 for the connection flag.
+        let raw = with_byte(A3330_STATE, 1, 2);
+        let state = ModelDriver::A3330
+            .decode_confirmed_state(&raw)
+            .expect("the rest of the state is readable");
+        assert_eq!(
+            state.tws_connected, None,
+            "an unmeasured connection byte is unknown"
+        );
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Double, 3),
+            Err(ModelError::InvalidButtonWrite),
+            "the TWS half cannot be selected from an unknown connection byte"
+        );
+    }
+
+    #[test]
+    fn writes_button_actions_with_the_legacy_side_and_button_id() {
+        for (model, fixture, button, gesture, action, expected) in [
+            (
+                ModelDriver::A3330,
+                A3330_STATE,
+                Button::Left,
+                Gesture::Double,
+                3,
+                [0, 0, 0x63],
+            ),
+            (
+                ModelDriver::A3330,
+                A3330_STATE,
+                Button::Right,
+                Gesture::Triple,
+                5,
+                [1, 5, 0x35],
+            ),
+            (
+                ModelDriver::A3388,
+                A3388_STATE,
+                Button::Left,
+                Gesture::Triple,
+                6,
+                [0, 5, 0x36],
+            ),
+            (
+                ModelDriver::A3876,
+                A3876_STATE,
+                Button::Left,
+                Gesture::Single,
+                0,
+                [0, 2, 0xF0],
+            ),
+            (
+                ModelDriver::A3876,
+                A3876_STATE,
+                Button::Right,
+                Gesture::Long,
+                3,
+                [1, 1, 0xF3],
+            ),
+            (
+                ModelDriver::A3876,
+                A3876_STATE,
+                Button::Left,
+                Gesture::Double,
+                14,
+                [0, 0, 0xFE],
+            ),
+            (
+                ModelDriver::D1101,
+                D1101_STATE,
+                Button::Left,
+                Gesture::Single,
+                2,
+                [0, 2, 0x62],
+            ),
+            (
+                ModelDriver::D1101,
+                D1101_STATE,
+                Button::Left,
+                Gesture::Double,
+                5,
+                [0, 0, 0x35],
+            ),
+            (
+                ModelDriver::D1101,
+                D1101_STATE,
+                Button::Right,
+                Gesture::Long,
+                1,
+                [1, 1, 0xF1],
+            ),
+        ] {
+            let state = model
+                .decode_confirmed_state(body(fixture))
+                .expect("confirmed paired state");
+            let write = state
+                .button_write(button, gesture, action)
+                .unwrap_or_else(|error| panic!("{model:?} {button:?} {gesture:?}: {error}"));
+            assert_eq!(
+                write.body(),
+                expected,
+                "{model:?} {button:?} {gesture:?} action {action}"
+            );
+            assert!(write.expected().tws_connected());
+            assert!(
+                !write.expected().matches(state),
+                "the unchanged state carries the old action and cannot confirm the write"
+            );
+        }
+
+        // The half selected by the TWS status at write time is the changed one.
+        let disconnected = with_byte(A3330_STATE, 1, 0);
+        let state = ModelDriver::A3330
+            .decode_confirmed_state(&disconnected)
+            .expect("confirmed one-earbud state");
+        let write = state
+            .button_write(Button::Left, Gesture::Double, 3)
+            .expect("the disconnected half is writable");
+        assert_eq!(write.body(), [0, 0, 0x31]);
+        assert!(!write.expected().tws_connected());
+    }
+
+    #[test]
+    fn refuses_button_actions_outside_the_model_table() {
+        for (model, fixture, button, gesture, action) in [
+            (
+                ModelDriver::A3330,
+                A3330_STATE,
+                Button::Left,
+                Gesture::Double,
+                4,
+            ),
+            (
+                ModelDriver::A3388,
+                A3388_STATE,
+                Button::Left,
+                Gesture::Double,
+                14,
+            ),
+            (
+                ModelDriver::A3876,
+                A3876_STATE,
+                Button::Left,
+                Gesture::Double,
+                4,
+            ),
+            (
+                ModelDriver::A3876,
+                A3876_STATE,
+                Button::Left,
+                Gesture::Single,
+                14,
+            ),
+            (
+                ModelDriver::D1101,
+                D1101_STATE,
+                Button::Left,
+                Gesture::Long,
+                6,
+            ),
+            (
+                ModelDriver::D1101,
+                D1101_STATE,
+                Button::Left,
+                Gesture::Double,
+                0,
+            ),
+            // A gesture the model does not register.
+            (
+                ModelDriver::A3330,
+                A3330_STATE,
+                Button::Left,
+                Gesture::Single,
+                0,
+            ),
+            (
+                ModelDriver::A3388,
+                A3388_STATE,
+                Button::Left,
+                Gesture::Long,
+                0,
+            ),
+        ] {
+            let state = model
+                .decode_confirmed_state(body(fixture))
+                .expect("confirmed paired state");
+            assert_eq!(
+                state.button_write(button, gesture, action),
+                Err(ModelError::InvalidButtonWrite),
+                "{model:?} {button:?} {gesture:?} action {action}"
+            );
+        }
+    }
+
+    #[test]
+    fn button_reset_needs_the_model_registration() {
+        for (model, fixture) in [
+            (ModelDriver::A3330, A3330_STATE),
+            (ModelDriver::A3388, A3388_STATE),
+            (ModelDriver::A3876, A3876_STATE),
+        ] {
+            let state = model
+                .decode_confirmed_state(body(fixture))
+                .expect("confirmed paired state");
+            assert_eq!(state.button_reset(), Ok(()), "{model:?}");
+        }
+
+        // The D1101 legacy driver does not register the reset module, so the
+        // `04 82` action has no evidence for this model.
+        let d1101 = ModelDriver::D1101
+            .decode_confirmed_state(body(D1101_STATE))
+            .expect("confirmed D1101 state");
+        assert_eq!(d1101.button_reset(), Err(ModelError::InvalidButtonReset));
+
+        let headphones = ModelDriver::A3062
+            .decode_confirmed_state(body(A3062_STATE))
+            .expect("confirmed A3062 state");
+        assert_eq!(
+            headphones.button_reset(),
+            Err(ModelError::InvalidButtonReset)
+        );
+        assert_eq!(
+            headphones.button_write(Button::Left, Gesture::Double, 0),
+            Err(ModelError::InvalidButtonWrite)
+        );
+    }
+
+    #[test]
+    fn unknown_light_and_balance_bytes_are_not_confirmed_values() {
+        for (offset, value, setting) in [
+            (67, 2, ColorfulLightsSetting::Enabled(true)),
+            (68, 0, ColorfulLightsSetting::Brightness(4)),
+            (69, 121, ColorfulLightsSetting::AutoLightsOffMinutes(45)),
+            (
+                70,
+                4,
+                ColorfulLightsSetting::Mode(ColorfulLightsMode::Breathing),
+            ),
+        ] {
+            let raw = with_byte(A3876_STATE, offset, value);
+            let state = ModelDriver::A3876
+                .decode_confirmed_state(&raw)
+                .expect("the rest of the state is readable");
+            let lights = state
+                .paired
+                .and_then(|paired| paired.colorful_lights)
+                .expect("lights block");
+            match offset {
+                67 => assert_eq!(lights.enabled, None, "offset {offset}"),
+                68 => assert_eq!(lights.brightness, None, "offset {offset}"),
+                69 => assert_eq!(lights.auto_lights_off_minutes, None, "offset {offset}"),
+                _ => assert_eq!(lights.mode, None, "offset {offset}"),
+            }
+            assert_eq!(
+                state.colorful_lights_write(setting),
+                Err(ModelError::InvalidColorfulLightsWrite),
+                "offset {offset} refuses the write before a frame"
+            );
+        }
+
+        for (value, expected) in [
+            (0, None),
+            (93, None),
+            (94, Some(-6)),
+            (100, Some(0)),
+            (106, Some(6)),
+            (107, None),
+            (255, None),
+        ] {
+            let raw = with_byte(A3876_STATE, 80, value);
+            let state = ModelDriver::A3876
+                .decode_confirmed_state(&raw)
+                .expect("the rest of the state is readable");
+            assert_eq!(
+                state.paired.and_then(|paired| paired.volume_balance),
+                expected,
+                "balance byte {value}"
+            );
+            if expected.is_none() {
+                assert_eq!(
+                    state.volume_balance_write(0),
+                    Err(ModelError::InvalidVolumeBalanceWrite)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn writes_the_a3876_colorful_lights_with_the_legacy_builders() {
+        let state = ModelDriver::A3876
+            .decode_confirmed_state(body(A3876_STATE))
+            .expect("confirmed A3876 state");
+        for (setting, command, body) in [
+            (
+                ColorfulLightsSetting::Enabled(false),
+                [0x0E, 0x87],
+                &[0][..],
+            ),
+            (ColorfulLightsSetting::Brightness(7), [0x0E, 0x82], &[7][..]),
+            (
+                ColorfulLightsSetting::AutoLightsOffMinutes(30),
+                [0x0E, 0x84],
+                &[30][..],
+            ),
+            (
+                ColorfulLightsSetting::Mode(ColorfulLightsMode::Flash),
+                [0x0E, 0x86],
+                &[2][..],
+            ),
+            (
+                ColorfulLightsSetting::Color(RgbColor {
+                    red: 1,
+                    green: 2,
+                    blue: 3,
+                }),
+                [0x0E, 0x85],
+                &[1, 2, 3][..],
+            ),
+        ] {
+            assert_eq!(setting.command(), command);
+            let write = state
+                .colorful_lights_write(setting)
+                .expect("the measured state admits the field");
+            assert_eq!(write.body(), body);
+            assert_eq!(write.expected(), setting);
+        }
+
+        for setting in [
+            ColorfulLightsSetting::Brightness(0),
+            ColorfulLightsSetting::Brightness(11),
+            ColorfulLightsSetting::AutoLightsOffMinutes(0),
+            ColorfulLightsSetting::AutoLightsOffMinutes(121),
+        ] {
+            assert_eq!(
+                state.colorful_lights_write(setting),
+                Err(ModelError::InvalidColorfulLightsWrite)
+            );
+        }
+
+        for (model, fixture) in [
+            (ModelDriver::A3330, A3330_STATE),
+            (ModelDriver::A3388, A3388_STATE),
+            (ModelDriver::D1101, D1101_STATE),
+        ] {
+            let state = model
+                .decode_confirmed_state(body(fixture))
+                .expect("confirmed paired state");
+            assert_eq!(
+                state.colorful_lights_write(ColorfulLightsSetting::Enabled(true)),
+                Err(ModelError::InvalidColorfulLightsWrite),
+                "{model:?}"
+            );
+            assert_eq!(
+                state.volume_balance_write(0),
+                Err(ModelError::InvalidVolumeBalanceWrite),
+                "{model:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn writes_the_a3876_volume_balance() {
+        let state = ModelDriver::A3876
+            .decode_confirmed_state(body(A3876_STATE))
+            .expect("confirmed A3876 state");
+        for (balance, byte) in [(-6, 94), (0, 100), (3, 103), (6, 106)] {
+            let write = state
+                .volume_balance_write(balance)
+                .expect("the measured state admits the balance");
+            assert_eq!(write.body(), [byte]);
+            assert_eq!(write.expected(), balance);
+        }
+        for balance in [-7, 7] {
+            assert_eq!(
+                state.volume_balance_write(balance),
+                Err(ModelError::InvalidVolumeBalanceWrite),
+                "balance {balance} is outside the legacy range"
+            );
+        }
     }
 }

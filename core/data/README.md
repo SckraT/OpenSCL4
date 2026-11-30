@@ -227,13 +227,27 @@ layouts is the legacy state-model rule, not a second measurement, so it is not
 independent read-back evidence for a write. The A3330 state reports one channel.
 
 The buttons blocks at body 37–42 (A3330), 37–40 with the long-press slots at
-41–42 (A3388), 59–66 (A3876) and 43–50 (D1101) are preserved in the fixtures but
-are not decoded by the new driver. The gesture settings and their reset remain
-legacy-only: besides the inverted all-buttons flag at 48 (A3330, A3388), 54
-(D1101) there is no `SessionCommand` that carries per-button actions or a reset,
-and the core has no `ButtonStatusCollection` decoder or `04 82` reset frame. The
-legacy write patterns are `04 81`/`04 84` for actions, `04 83` for per-button
-enablement and `04 82` for the reset, with the A3330 call buttons using `04 87`.
+41–42 (A3388), 59–66 (A3876) and 43–50 (D1101) are decoded as packed TWS action
+bytes. Each half carries the action id for the connected or disconnected pair,
+and `0xF` is the known disabled marker. A half outside the model's legacy table
+decodes as unknown (`None`) and refuses a write before any frame is sent. The
+TWS connection byte is strict as well (only 0 and 1): an unknown byte leaves the
+connection status unknown, so the gesture write cannot select a half and is
+refused before the frame. The
+action tables are the legacy `COMMON_ACTIONS_WITHOUT_SOUND_MODES` (A3330 and
+A3388), `COMMON_ACTIONS_MINIMAL` for A3876 single presses with `BUTTON_ACTIONS`
+for its other gestures, and the D1101 `MULTI_PRESS_ACTIONS` for double and triple
+presses with `LONG_PRESS_ACTIONS` for long presses. The per-gesture write is
+`04 81` with the legacy side and button id and the requested action packed into
+the TWS half the fresh state reports, keeping the other half; its read-back
+compares only that half. The reset `04 82` is registered by the A3330, A3388 and
+A3876 legacy drivers and is accepted only by the matching device ACK, never by a
+state read. The A3330 also registers a second action table for the call buttons
+(body 63–66, `DURING_CALL_BUTTON_ACTIONS`) with its own `04 87` command; the
+shared single-table `SetButtonAction { button, gesture, action }` shape cannot
+express a second table, so that table is not ported and is listed as a blocker
+in the matrix. The D1101 legacy driver does not register the reset module, so
+its `04 82` action is not claimed.
 The models also differ in their auto power off duration tables: A3876 uses 10,
 20, 30 and 60 minutes, while D1101 uses 30, 60, 90 and 120 minutes; both write the
 same `[enabled, duration index]` body. An index outside the model's four-entry
@@ -247,10 +261,20 @@ A3388 and D1101 send the same curve for both channels. For the reference curve
 `6D 86 70 88 7B 66 7E 79 78 00`, matching the legacy
 `set_equalizer_with_drc` and A3876 `set_custom_eq` examples. The commands are
 `02 83` for A3330, A3388 and A3876, and `02 81` for D1101. The remaining flag
-writes are `01 87` for gaming, `01 86` for auto power off, `01 FF` for LDAC and
-the inverted `10 94` for the button controls. The virtual transports also
-answer a `01 05` identity read with the two firmware strings and the synthetic
-serial, so both the identity and the state-only discovery paths are exercised.
+writes are `01 87` for gaming, `01 86` for auto power off, `01 FF` for LDAC,
+the inverted `10 94` for the button controls, `04 81` for one button gesture and
+`04 82` for the reset. The A3876 colorful-light fields are written with the
+legacy builders: `0E 87` enabled, `0E 82` brightness, `0E 84` auto-off minutes,
+`0E 85` color and `0E 86` mode, plus `10 8C` for the balance byte (`balance +
+100`). A brightness outside 1–10, an auto-off duration outside 1–120 or a
+balance outside -6–6 is refused instead of being clamped, and a state byte
+outside the measured values decodes as unknown (`None`) so it cannot confirm a
+write. The virtual transports also answer a `01 05` identity read with the two
+firmware strings and the synthetic serial, so both the identity and the
+state-only discovery paths are exercised. They apply the equalizer, flag,
+button action, reset, light and balance writes to the fixed reference bodies; a
+reset restores each entry's first legacy table action on both TWS halves, which
+is the legacy `default_status_collection` rule, not a device capture.
 
 The equalizer is also gated on the TWS state. The legacy A3876 registration is
 the `*_tws` equalizer variant, so its curve is not writable while the earbuds
@@ -272,8 +296,13 @@ state-model rule, not patched as a second measurement. The A3876 after-state set
 both separately measured equalizer channels to the requested curve, matching the
 legacy state modifier, which assigns the requested equalizer configuration to its
 state after a write; whether the device reports the DRC block on the second channel
-is not covered by a capture. **No new physical capture was made for these
-read-backs.**
+is not covered by a capture. The button, light and balance after-states patch the
+single documented action or field byte; the reset is confirmed only by the
+scripted ACK and its after-state is the unchanged read-back. The mutable virtual
+transports are used only for the end-to-end `SessionHandle` scenario of the
+button action and reset, the light fields and the balance, where the applied
+state is checked by the same read-back. **No new physical capture was made for
+these read-backs.**
 
 ## A3949 pilot state
 

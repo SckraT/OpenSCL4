@@ -5,9 +5,13 @@ use bytes::{Bytes, BytesMut};
 use openscl4_models::{
     A3028_AUTO_POWER_OFF, A3028_EQUALIZER_BANDS, A3028_EQUALIZER_COMMAND, A3028_EQUALIZER_PRESET,
     A3028_SOUND_MODE_FIELDS, A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET,
-    A3062_SOUND_MODE_FIELDS, A3949_GAMING_MODE, AUTO_POWER_OFF_COMMAND, BUTTONS_ENABLED_COMMAND,
+    A3062_SOUND_MODE_FIELDS, A3949_GAMING_MODE, AUTO_POWER_OFF_COMMAND,
+    BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND,
+    COLORFUL_LIGHTS_AUTO_OFF_COMMAND, COLORFUL_LIGHTS_BRIGHTNESS_COMMAND,
+    COLORFUL_LIGHTS_COLOR_COMMAND, COLORFUL_LIGHTS_ENABLED_COMMAND, COLORFUL_LIGHTS_MODE_COMMAND,
     EQUALIZER_COMMAND, GAMING_MODE_COMMAND, IDENTITY_COMMAND, LDAC_COMMAND, ModelDriver,
-    SOUND_MODE_COMMAND, STATE_COMMAND, SoundModeWrite, paired_layout,
+    SOUND_MODE_COMMAND, STATE_COMMAND, SoundModeWrite, VOLUME_BALANCE_COMMAND, button_entries,
+    paired_layout,
 };
 use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
 use openscl4_transport::{ConnectTarget, TransportError, TransportLink, TransportProvider};
@@ -548,6 +552,77 @@ impl DeviceResponder {
                     return None;
                 };
                 state[offset] = *disabled;
+                true
+            }
+            BUTTON_CONFIGURATION_COMMAND => {
+                let [side, button_id, action] = frame.body.as_ref() else {
+                    return None;
+                };
+                let entries = button_entries(self.model)?;
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.button.side() == *side && entry.button_id == *button_id)?;
+                state[entry.state_offset] = *action;
+                true
+            }
+            BUTTON_RESET_COMMAND => {
+                if !self.model.capabilities().button_reset || !frame.body.is_empty() {
+                    return None;
+                }
+                // The legacy reset restores each entry's first table action on
+                // both TWS halves; the device-side defaults are not captured.
+                for entry in button_entries(self.model)? {
+                    let default = entry.default_action();
+                    state[entry.state_offset] = (default << 4) | default;
+                }
+                true
+            }
+            command if command == COLORFUL_LIGHTS_ENABLED_COMMAND => {
+                let offsets = layout.colorful_lights.as_ref()?;
+                let [enabled @ 0..=1] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offsets.enabled] = *enabled;
+                true
+            }
+            command if command == COLORFUL_LIGHTS_BRIGHTNESS_COMMAND => {
+                let offsets = layout.colorful_lights.as_ref()?;
+                let [brightness @ 1..=10] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offsets.brightness] = *brightness;
+                true
+            }
+            command if command == COLORFUL_LIGHTS_AUTO_OFF_COMMAND => {
+                let offsets = layout.colorful_lights.as_ref()?;
+                let [minutes @ 1..=120] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offsets.auto_lights_off_minutes] = *minutes;
+                true
+            }
+            command if command == COLORFUL_LIGHTS_MODE_COMMAND => {
+                let offsets = layout.colorful_lights.as_ref()?;
+                let [mode @ 0..=3] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offsets.mode] = *mode;
+                true
+            }
+            command if command == COLORFUL_LIGHTS_COLOR_COMMAND => {
+                let offsets = layout.colorful_lights.as_ref()?;
+                if frame.body.len() != 3 {
+                    return None;
+                }
+                state[offsets.color.clone()].copy_from_slice(&frame.body);
+                true
+            }
+            VOLUME_BALANCE_COMMAND => {
+                let offset = layout.volume_balance?;
+                let [balance @ 94..=106] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offset] = *balance;
                 true
             }
             _ => false,

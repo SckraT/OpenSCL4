@@ -19,9 +19,9 @@ pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
 };
 pub use openscl4_models::{
-    AutoPowerOff, AutoPowerOffSetting, ColorfulLights, ColorfulLightsMode, DeviceState,
-    EqualizerSetting, HostDevice, ModelDriver, PairedState, RgbColor, SoundMode, SoundModeSetting,
-    TwsStatus, registry,
+    AutoPowerOff, AutoPowerOffSetting, Button, ColorfulLights, ColorfulLightsMode,
+    ColorfulLightsSetting, DeviceState, EqualizerSetting, Gesture, HostDevice, ModelDriver,
+    PairedState, RgbColor, SoundMode, SoundModeSetting, TwsStatus, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;

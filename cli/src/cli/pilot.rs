@@ -142,7 +142,9 @@ async fn apply_mode(
     handle: &SessionHandle,
     command: SessionCommand,
 ) -> anyhow::Result<DeviceState> {
-    let CommandOutcome::Applied(state) = handle.dispatch(command)?.wait().await?;
+    let CommandOutcome::Applied(state) = handle.dispatch(command)?.wait().await? else {
+        panic!("expected an applied outcome")
+    };
     Ok(state)
 }
 
@@ -228,17 +230,26 @@ fn snapshot_json(device: DeviceState) -> Value {
             snapshot["ldac"] = json!(enabled);
         }
         if let Some(lights) = paired.colorful_lights {
-            snapshot["colorfulLights"] = json!({
-                "enabled": lights.enabled,
-                "brightness": lights.brightness,
-                "autoLightsOffMinutes": lights.auto_lights_off_minutes,
-                "mode": lights.mode.code(),
+            let mut known = json!({
                 "color": {
                     "red": lights.color.red,
                     "green": lights.color.green,
                     "blue": lights.color.blue,
                 },
             });
+            if let Some(enabled) = lights.enabled {
+                known["enabled"] = json!(enabled);
+            }
+            if let Some(brightness) = lights.brightness {
+                known["brightness"] = json!(brightness);
+            }
+            if let Some(minutes) = lights.auto_lights_off_minutes {
+                known["autoLightsOffMinutes"] = json!(minutes);
+            }
+            if let Some(mode) = lights.mode {
+                known["mode"] = json!(mode.code());
+            }
+            snapshot["colorfulLights"] = known;
         }
         if let Some(balance) = paired.volume_balance {
             snapshot["volumeBalance"] = json!(balance);

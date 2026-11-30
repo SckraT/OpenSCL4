@@ -1,7 +1,9 @@
 use openscl4_models::{
     AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, AutoPowerOffSetting,
-    BUTTONS_ENABLED_COMMAND, Capabilities, EqualizerSetting, GAMING_MODE_COMMAND, LDAC_COMMAND,
-    ModelError, SOUND_MODE_COMMAND, StereoEqualizer,
+    BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND, Button,
+    ButtonExpectation, Capabilities, ColorfulLightsSetting, ColorfulLightsWrite, EqualizerSetting,
+    GAMING_MODE_COMMAND, Gesture, LDAC_COMMAND, ModelError, SOUND_MODE_COMMAND, StereoEqualizer,
+    VOLUME_BALANCE_COMMAND, VolumeBalanceWrite,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -79,6 +81,29 @@ pub enum SessionCommand {
     SetAutoPowerOff(AutoPowerOffSetting),
     /// Enable or disable the button controls on a paired model.
     SetButtonsEnabled(bool),
+    /// Change one button gesture's action for the earbuds currently in use.
+    ///
+    /// The action id must be one the model's legacy action table offers. The
+    /// write changes the half of the action byte the reported TWS status
+    /// selects and keeps the other half as the device reported it.
+    SetButtonAction {
+        /// The earbud whose button changes.
+        button: Button,
+        /// The press gesture of that button.
+        gesture: Gesture,
+        /// The action id from the model's legacy table.
+        action: u8,
+    },
+    /// Reset every button action to the device defaults.
+    ///
+    /// The action has no readable setting: only a device acknowledgement that
+    /// matches the frame accepts it, and a missed acknowledgement is a typed
+    /// [`CommandError::Unconfirmed`].
+    ResetButtons,
+    /// Change one colorful-light field of a model that reports the settings.
+    SetColorfulLights(ColorfulLightsSetting),
+    /// Set the volume balance of a model that reports the value.
+    SetVolumeBalance(i8),
     /// Enable or disable LDAC on a model that reports the flag.
     SetLdac(bool),
     /// Apply the enabled fields of one quick preset, one write at a time.
@@ -108,6 +133,22 @@ impl SessionCommand {
             }
             Self::SetButtonsEnabled(_) if !capabilities.buttons_enabled_write => {
                 Err(ModelError::InvalidButtonsEnabledWrite)
+            }
+            Self::SetButtonAction {
+                button,
+                gesture,
+                action,
+            } if !capabilities.button_configuration_write
+                || !model.button_action_supported(button, gesture, action) =>
+            {
+                Err(ModelError::InvalidButtonWrite)
+            }
+            Self::ResetButtons if !capabilities.button_reset => Err(ModelError::InvalidButtonReset),
+            Self::SetColorfulLights(_) if !capabilities.colorful_lights_write => {
+                Err(ModelError::InvalidColorfulLightsWrite)
+            }
+            Self::SetVolumeBalance(_) if !capabilities.volume_balance_write => {
+                Err(ModelError::InvalidVolumeBalanceWrite)
             }
             Self::SetLdac(_) if !capabilities.ldac_write => Err(ModelError::InvalidLdacWrite),
             Self::ApplyQuickPreset(preset) if preset.mode_unsupported(capabilities) => {
@@ -150,6 +191,25 @@ impl SessionCommand {
             {
                 Err(DispatchError::LdacUnavailable)
             }
+            Self::SetButtonAction {
+                button,
+                gesture,
+                action,
+            } => state
+                .button_write(button, gesture, action)
+                .map(|_| ())
+                .map_err(|_| DispatchError::ButtonsUnavailable),
+            Self::ResetButtons => state
+                .button_reset()
+                .map_err(|_| DispatchError::ButtonsUnavailable),
+            Self::SetColorfulLights(setting) => state
+                .colorful_lights_write(setting)
+                .map(|_| ())
+                .map_err(|_| DispatchError::ColorfulLightsUnavailable),
+            Self::SetVolumeBalance(balance) => state
+                .volume_balance_write(balance)
+                .map(|_| ())
+                .map_err(|_| DispatchError::VolumeBalanceUnavailable),
             Self::ApplyQuickPreset(preset) => {
                 let Some(requested) = preset.equalizer else {
                     return Ok(());
@@ -175,6 +235,12 @@ pub struct ResolvedWrite {
     pub body: Vec<u8>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The action half a read-back must report for a button write.
+    pub expected_button: Option<ButtonExpectation>,
+    /// The colorful-light field a read-back must report.
+    pub expected_colorful_lights: Option<ColorfulLightsWrite>,
+    /// The volume balance a read-back must report.
+    pub expected_volume_balance: Option<VolumeBalanceWrite>,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -191,6 +257,21 @@ pub enum WriteTarget {
     AutoPowerOff(AutoPowerOffSetting),
     /// A buttons-enabled flag change.
     ButtonsEnabled(bool),
+    /// One button gesture's action change.
+    ButtonAction {
+        /// The earbud whose button changes.
+        button: Button,
+        /// The press gesture of that button.
+        gesture: Gesture,
+        /// The requested action id from the model's legacy table.
+        action: u8,
+    },
+    /// The reset-buttons action, confirmed by the device acknowledgement.
+    ResetButtons,
+    /// One colorful-light field change.
+    ColorfulLights(ColorfulLightsSetting),
+    /// A volume-balance change.
+    VolumeBalance(i8),
     /// An LDAC flag change.
     Ldac(bool),
     /// A stereo equalizer curve change and the result each channel must report.
@@ -213,6 +294,10 @@ impl WriteTarget {
             Self::GamingMode(_) => GAMING_MODE_COMMAND,
             Self::AutoPowerOff(_) => AUTO_POWER_OFF_COMMAND,
             Self::ButtonsEnabled(_) => BUTTONS_ENABLED_COMMAND,
+            Self::ButtonAction { .. } => BUTTON_CONFIGURATION_COMMAND,
+            Self::ResetButtons => BUTTON_RESET_COMMAND,
+            Self::ColorfulLights(setting) => setting.command(),
+            Self::VolumeBalance(_) => VOLUME_BALANCE_COMMAND,
             Self::Ldac(_) => LDAC_COMMAND,
             Self::Equalizer { .. } => model.equalizer_command(),
         }
@@ -230,6 +315,9 @@ impl WriteTarget {
         let mut resolved = ResolvedWrite {
             body: Vec::new(),
             expected_auto_power_off: None,
+            expected_button: None,
+            expected_colorful_lights: None,
+            expected_volume_balance: None,
         };
         resolved.body = match self {
             Self::SoundMode(setting) => state.sound_mode_write(setting)?.bytes().to_vec(),
@@ -246,6 +334,29 @@ impl WriteTarget {
                 write.body().to_vec()
             }
             Self::ButtonsEnabled(enabled) => state.buttons_enabled_write(enabled)?.to_vec(),
+            Self::ButtonAction {
+                button,
+                gesture,
+                action,
+            } => {
+                let write = state.button_write(button, gesture, action)?;
+                resolved.expected_button = Some(write.expected());
+                write.body().to_vec()
+            }
+            Self::ResetButtons => {
+                state.button_reset()?;
+                Vec::new()
+            }
+            Self::ColorfulLights(setting) => {
+                let write = state.colorful_lights_write(setting)?;
+                resolved.expected_colorful_lights = Some(write);
+                write.body().to_vec()
+            }
+            Self::VolumeBalance(balance) => {
+                let write = state.volume_balance_write(balance)?;
+                resolved.expected_volume_balance = Some(write);
+                write.body().to_vec()
+            }
             Self::Ldac(enabled) => state.ldac_write(enabled)?.to_vec(),
             Self::Equalizer { requested, .. } => {
                 state.model.equalizer_write_body(requested, raw_state)?
@@ -278,6 +389,9 @@ impl WriteTarget {
         self,
         state: DeviceState,
         expected_auto_power_off: Option<AutoPowerOff>,
+        expected_button: Option<ButtonExpectation>,
+        expected_colorful_lights: Option<ColorfulLightsWrite>,
+        expected_volume_balance: Option<VolumeBalanceWrite>,
     ) -> bool {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
@@ -287,6 +401,18 @@ impl WriteTarget {
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
             Self::ButtonsEnabled(enabled) => {
                 state.paired.and_then(|paired| paired.buttons_enabled) == Some(enabled)
+            }
+            Self::ButtonAction { .. } => {
+                expected_button.is_some_and(|expected| expected.matches(state))
+            }
+            // The reset action has no measured post-reset state; its outcome is
+            // confirmed by the device acknowledgement instead.
+            Self::ResetButtons => true,
+            Self::ColorfulLights(_) => {
+                expected_colorful_lights.is_some_and(|expected| expected.matches(state))
+            }
+            Self::VolumeBalance(_) => {
+                expected_volume_balance.is_some_and(|expected| expected.matches(state))
             }
             Self::Ldac(enabled) => state.paired.and_then(|paired| paired.ldac) == Some(enabled),
             Self::Equalizer { expected, .. }
@@ -303,6 +429,12 @@ impl WriteTarget {
             Self::Equalizer { requested, .. } => state.equalizer == Some(requested),
         }
     }
+
+    /// Whether an empty acknowledgement completes this target without a value
+    /// read-back. Only actions that have no measured post-action state use it.
+    pub(crate) fn confirms_with_ack(self) -> bool {
+        matches!(self, Self::ResetButtons)
+    }
 }
 
 /// Outcome backed by a device response.
@@ -310,6 +442,13 @@ impl WriteTarget {
 pub enum CommandOutcome {
     /// A read-back confirmed the requested value.
     Applied(DeviceState),
+    /// The device acknowledged an action that has no readable setting.
+    ///
+    /// Only a received acknowledgement produces this outcome: a state read after
+    /// a missed acknowledgement reports [`CommandError::Unconfirmed`] instead.
+    ///
+    /// The snapshot is the fresh state read after the acknowledgement.
+    Accepted(DeviceState),
 }
 
 /// Failure to accept a command.
@@ -341,6 +480,16 @@ pub enum DispatchError {
     /// connected.
     #[error("LDAC cannot be changed while only one earbud is connected")]
     LdacUnavailable,
+    /// The confirmed state cannot report a button write: the gesture's action
+    /// byte is unknown or the model does not report the gesture.
+    #[error("the button cannot be written in the current device state")]
+    ButtonsUnavailable,
+    /// The confirmed state does not report the colorful-light field.
+    #[error("the colorful lights cannot be written in the current device state")]
+    ColorfulLightsUnavailable,
+    /// The confirmed state does not report a recognized volume balance.
+    #[error("the volume balance cannot be written in the current device state")]
+    VolumeBalanceUnavailable,
 }
 
 /// One quick-preset field whose read-back did not match the request.
@@ -410,6 +559,40 @@ pub enum CommandError {
         requested: bool,
         /// The last flag reported by the device.
         observed: Option<bool>,
+    },
+    /// The read-back did not match the requested button action.
+    #[error(
+        "button action did not match the device read-back (button {button:?}, gesture {gesture:?}, requested {requested}, observed {observed:?})"
+    )]
+    ButtonActionMismatch {
+        /// The earbud whose button was changed.
+        button: Button,
+        /// The press gesture of that button.
+        gesture: Gesture,
+        /// The requested action id.
+        requested: u8,
+        /// The action reported for the changed half, if it is a recognized one.
+        observed: Option<u8>,
+    },
+    /// The read-back did not match the requested colorful-light field.
+    #[error(
+        "colorful lights did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    ColorfulLightsMismatch {
+        /// The requested field value.
+        requested: ColorfulLightsSetting,
+        /// The field value reported by the device, if it is a recognized one.
+        observed: Option<ColorfulLightsSetting>,
+    },
+    /// The read-back did not match the requested volume balance.
+    #[error(
+        "volume balance did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    VolumeBalanceMismatch {
+        /// The requested balance.
+        requested: i8,
+        /// The balance reported by the device, if it is a recognized one.
+        observed: Option<i8>,
     },
     /// The read-back did not match the requested LDAC flag.
     #[error(

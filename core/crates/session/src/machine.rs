@@ -1,8 +1,8 @@
 use std::{collections::VecDeque, time::Duration};
 
 use openscl4_models::{
-    AutoPowerOff, DeviceState, EqualizerSetting, IDENTITY_COMMAND, ModelDriver, ModelError,
-    STATE_COMMAND, registry,
+    AutoPowerOff, ButtonExpectation, ColorfulLightsWrite, DeviceState, EqualizerSetting,
+    IDENTITY_COMMAND, ModelDriver, ModelError, STATE_COMMAND, VolumeBalanceWrite, registry,
 };
 use openscl4_protocol::{Direction, Frame};
 use openscl4_transport::TransportError;
@@ -209,8 +209,16 @@ struct ActiveWrite {
     model: ModelDriver,
     stage: WriteStage,
     may_have_written: bool,
+    /// Whether the device acknowledged the write command.
+    ack_received: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
+    /// The action half a read-back must report for a button write.
+    expected_button: Option<ButtonExpectation>,
+    /// The colorful-light field a read-back must report.
+    expected_colorful_lights: Option<ColorfulLightsWrite>,
+    /// The volume balance a read-back must report.
+    expected_volume_balance: Option<VolumeBalanceWrite>,
 }
 
 impl ActiveWrite {
@@ -423,6 +431,25 @@ impl SessionMachine {
                 SessionCommand::SetButtonsEnabled(enabled) => {
                     (WriteTarget::ButtonsEnabled(enabled), None)
                 }
+                SessionCommand::SetButtonAction {
+                    button,
+                    gesture,
+                    action,
+                } => (
+                    WriteTarget::ButtonAction {
+                        button,
+                        gesture,
+                        action,
+                    },
+                    None,
+                ),
+                SessionCommand::ResetButtons => (WriteTarget::ResetButtons, None),
+                SessionCommand::SetColorfulLights(setting) => {
+                    (WriteTarget::ColorfulLights(setting), None)
+                }
+                SessionCommand::SetVolumeBalance(balance) => {
+                    (WriteTarget::VolumeBalance(balance), None)
+                }
                 SessionCommand::SetLdac(enabled) => (WriteTarget::Ldac(enabled), None),
                 SessionCommand::ApplyQuickPreset(preset) => {
                     match preset.first_field(device.model) {
@@ -445,7 +472,11 @@ impl SessionMachine {
                 model: device.model,
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
+                expected_button: None,
+                expected_colorful_lights: None,
+                expected_volume_balance: None,
             });
             return Effect::read(now, device.model.state_command());
         }
@@ -482,7 +513,11 @@ impl SessionMachine {
                     model: device.model,
                     stage: WriteStage::ReadCurrent,
                     may_have_written: false,
+                    ack_received: false,
                     expected_auto_power_off: None,
+                    expected_button: None,
+                    expected_colorful_lights: None,
+                    expected_volume_balance: None,
                 });
                 return Effect::read(now, device.model.state_command());
             }
@@ -535,7 +570,15 @@ impl SessionMachine {
                     if frame.command == write.target.command(write.model)
                         && frame.body.is_empty() =>
                 {
-                    self.read_back(now, write, None, None)
+                    self.read_back(
+                        now,
+                        ActiveWrite {
+                            ack_received: true,
+                            ..write
+                        },
+                        None,
+                        None,
+                    )
                 }
                 WriteStage::ReadBack {
                     deadline: Some(deadline),
@@ -644,6 +687,9 @@ impl SessionMachine {
                 self.active = Some(ActiveWrite {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
+                    expected_button: resolved.expected_button,
+                    expected_colorful_lights: resolved.expected_colorful_lights,
+                    expected_volume_balance: resolved.expected_volume_balance,
                     ..write
                 });
                 Effect::request(now, write.target.command(write.model), resolved.body)
@@ -697,7 +743,18 @@ impl SessionMachine {
             // Keep the confirmed state and the original deadline for a valid reply.
             return self.next_effect(now);
         };
-        if write.target.matches(state, write.expected_auto_power_off) {
+        // An action without a readable setting is decided by the acknowledgement
+        // that arrived before this state read.
+        if write.target.confirms_with_ack() {
+            return self.finish_write(now, write, state);
+        }
+        if write.target.matches(
+            state,
+            write.expected_auto_power_off,
+            write.expected_button,
+            write.expected_colorful_lights,
+            write.expected_volume_balance,
+        ) {
             return self.finish_write(now, write, state);
         }
 
@@ -716,7 +773,31 @@ impl SessionMachine {
     fn finish_write(&mut self, now: Duration, write: ActiveWrite, state: DeviceState) -> Effect {
         self.transition(ConnectionState::Ready(state));
 
-        if !write.target.matches(state, write.expected_auto_power_off) {
+        // A reset has no readable value: only the matching acknowledgement
+        // accepts it. A state read never turns a missed acknowledgement into a
+        // success, even when the state is unchanged.
+        if write.target.confirms_with_ack() {
+            self.active = None;
+            let result = if write.ack_received {
+                Ok(CommandOutcome::Accepted(state))
+            } else {
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                )))
+            };
+            return match write.id {
+                Some(id) => Effect::Complete(id, result),
+                None => self.continue_live_eq(now),
+            };
+        }
+
+        if !write.target.matches(
+            state,
+            write.expected_auto_power_off,
+            write.expected_button,
+            write.expected_colorful_lights,
+            write.expected_volume_balance,
+        ) {
             self.active = None;
             return match write.id {
                 Some(id) => Effect::Complete(id, Err(write_failure(write, state))),
@@ -734,6 +815,11 @@ impl SessionMachine {
                 confirmed_preset: Some(state),
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ack_received: false,
+                expected_auto_power_off: None,
+                expected_button: None,
+                expected_colorful_lights: None,
+                expected_volume_balance: None,
                 ..write
             });
             return Effect::read(now, write.model.state_command());
@@ -944,6 +1030,42 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::ButtonsEnabled(requested) => CommandError::ButtonsEnabledMismatch {
             requested,
             observed: state.paired.and_then(|paired| paired.buttons_enabled),
+        },
+        WriteTarget::ButtonAction {
+            button,
+            gesture,
+            action,
+        } => {
+            let tws_connected = write
+                .expected_button
+                .is_none_or(ButtonExpectation::tws_connected);
+            CommandError::ButtonActionMismatch {
+                button,
+                gesture,
+                requested: action,
+                observed: state
+                    .paired
+                    .and_then(|paired| paired.buttons)
+                    .and_then(|buttons| buttons.status(button, gesture))
+                    .and_then(|status| status.action(tws_connected)),
+            }
+        }
+        // A reset is decided by the acknowledgement path and never reaches the
+        // read-back mismatch mapping.
+        WriteTarget::ResetButtons => {
+            CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))
+        }
+        WriteTarget::ColorfulLights(requested) => CommandError::ColorfulLightsMismatch {
+            requested,
+            observed: write
+                .expected_colorful_lights
+                .and_then(|expected| expected.observed(state)),
+        },
+        WriteTarget::VolumeBalance(requested) => CommandError::VolumeBalanceMismatch {
+            requested,
+            observed: write
+                .expected_volume_balance
+                .and_then(|expected| expected.observed(state)),
         },
         WriteTarget::Ldac(requested) => CommandError::LdacMismatch {
             requested,
@@ -1158,7 +1280,11 @@ mod tests {
                 observed: None,
             },
             may_have_written: true,
+            ack_received: false,
             expected_auto_power_off: None,
+            expected_button: None,
+            expected_colorful_lights: None,
+            expected_volume_balance: None,
         });
         machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
         let retry = machine.input(Duration::ZERO, inbound(model.state_command(), &original));
@@ -1452,7 +1578,11 @@ mod tests {
                 model: ModelDriver::A3954,
                 stage: WriteStage::Ack,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
+                expected_button: None,
+                expected_colorful_lights: None,
+                expected_volume_balance: None,
             });
             let effect = machine.input(
                 Duration::ZERO,

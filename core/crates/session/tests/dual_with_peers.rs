@@ -10,12 +10,15 @@ mod tests {
 
     use async_trait::async_trait;
     use bytes::Bytes;
-    use openscl4_models::{AutoPowerOff, AutoPowerOffSetting, EqualizerSetting, ModelError};
+    use openscl4_models::{
+        AutoPowerOff, AutoPowerOffSetting, Button, ColorfulLightsMode, ColorfulLightsSetting,
+        EqualizerSetting, Gesture, ModelError, RgbColor,
+    };
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, DispatchError,
-        ModelDriver, PendingCommand, PresetFieldMismatch, QuickPresetValues, SessionCommand,
-        SessionHandle, SessionRunner, UnidentifiedReason,
+        IoStage, ModelDriver, PendingCommand, PresetFieldMismatch, QuickPresetValues,
+        SessionCommand, SessionError, SessionHandle, SessionRunner, UnidentifiedReason,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -29,6 +32,14 @@ mod tests {
     const GAMING_MODE_COMMAND: [u8; 2] = [0x01, 0x87];
     const LDAC_COMMAND: [u8; 2] = [0x01, 0xFF];
     const BUTTONS_ENABLED_COMMAND: [u8; 2] = [0x10, 0x94];
+    const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
+    const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
+    const LIGHTS_ENABLED_COMMAND: [u8; 2] = [0x0E, 0x87];
+    const LIGHTS_BRIGHTNESS_COMMAND: [u8; 2] = [0x0E, 0x82];
+    const LIGHTS_AUTO_OFF_COMMAND: [u8; 2] = [0x0E, 0x84];
+    const LIGHTS_COLOR_COMMAND: [u8; 2] = [0x0E, 0x85];
+    const LIGHTS_MODE_COMMAND: [u8; 2] = [0x0E, 0x86];
+    const VOLUME_BALANCE_COMMAND: [u8; 2] = [0x10, 0x8C];
 
     const A3330_STATE: &[u8] = include_bytes!("../../../../core/data/a3330-paired-state.bin");
     const A3388_STATE: &[u8] = include_bytes!("../../../../core/data/a3388-paired-state.bin");
@@ -173,7 +184,9 @@ mod tests {
                 .expect("queue equalizer preset"),
         )
         .await
-        .expect("both channels confirmed");
+        .expect("both channels confirmed") else {
+            panic!("expected an applied outcome")
+        };
         assert_eq!(state.equalizer, Some(REFERENCE_CURVE));
         assert_eq!(state.equalizer_left, Some(REFERENCE_CURVE));
         assert_eq!(state.equalizer_right, Some(REFERENCE_CURVE));
@@ -412,7 +425,9 @@ mod tests {
                     .expect("queue the equalizer preset"),
             )
             .await
-            .expect("the measured curve confirms the write");
+            .expect("the measured curve confirms the write") else {
+                panic!("expected an applied outcome")
+            };
             assert_eq!(state.equalizer, Some(REFERENCE_CURVE), "{model:?}");
             assert_eq!(
                 state.equalizer_left,
@@ -459,7 +474,9 @@ mod tests {
                 .expect("queue gaming mode"),
         )
         .await
-        .expect("confirm gaming mode");
+        .expect("confirm gaming mode") else {
+            panic!("expected an applied outcome")
+        };
         assert_eq!(gaming.gaming_mode, Some(true));
 
         let CommandOutcome::Applied(enabled) = wait(
@@ -470,7 +487,9 @@ mod tests {
                 .expect("queue auto power off enable"),
         )
         .await
-        .expect("confirm auto power off enable");
+        .expect("confirm auto power off enable") else {
+            panic!("expected an applied outcome")
+        };
         assert_eq!(
             enabled.auto_power_off,
             Some(AutoPowerOff {
@@ -487,7 +506,9 @@ mod tests {
                 .expect("queue auto power off disable"),
         )
         .await
-        .expect("confirm auto power off disable");
+        .expect("confirm auto power off disable") else {
+            panic!("expected an applied outcome")
+        };
         assert_eq!(
             disabled.auto_power_off,
             Some(AutoPowerOff {
@@ -527,7 +548,9 @@ mod tests {
         )
         .await
         .expect("confirm LDAC");
-        let CommandOutcome::Applied(ldac) = outcome;
+        let CommandOutcome::Applied(ldac) = outcome else {
+            panic!("expected an applied outcome")
+        };
         assert_eq!(ldac.paired.and_then(|paired| paired.ldac), Some(true));
 
         let outcome = wait(
@@ -537,7 +560,9 @@ mod tests {
         )
         .await
         .expect("confirm button controls");
-        let CommandOutcome::Applied(buttons) = outcome;
+        let CommandOutcome::Applied(buttons) = outcome else {
+            panic!("expected an applied outcome")
+        };
         assert_eq!(
             buttons.paired.and_then(|paired| paired.buttons_enabled),
             Some(false)
@@ -568,7 +593,9 @@ mod tests {
                 .expect("queue gaming mode"),
         )
         .await
-        .expect("the fixed read-back confirms gaming mode");
+        .expect("the fixed read-back confirms gaming mode") else {
+            panic!("expected an applied outcome")
+        };
         assert_eq!(state.gaming_mode, Some(true));
         assert_eq!(
             state.auto_power_off,
@@ -611,7 +638,9 @@ mod tests {
                 .expect("queue auto power off disable"),
         )
         .await
-        .expect("the fixed read-back confirms the disabled timer");
+        .expect("the fixed read-back confirms the disabled timer") else {
+            panic!("expected an applied outcome")
+        };
         assert_eq!(
             state.auto_power_off,
             Some(AutoPowerOff {
@@ -650,7 +679,9 @@ mod tests {
                 .expect("queue the last table index"),
         )
         .await
-        .expect("the fixed read-back confirms the last duration");
+        .expect("the fixed read-back confirms the last duration") else {
+            panic!("expected an applied outcome")
+        };
         assert_eq!(
             state.auto_power_off,
             Some(AutoPowerOff {
@@ -737,7 +768,9 @@ mod tests {
                 .expect("queue LDAC"),
         )
         .await
-        .expect("the fixed read-back confirms LDAC");
+        .expect("the fixed read-back confirms LDAC") else {
+            panic!("expected an applied outcome")
+        };
         assert_eq!(ldac.paired.and_then(|paired| paired.ldac), Some(true));
 
         let CommandOutcome::Applied(buttons) = wait(
@@ -746,7 +779,9 @@ mod tests {
                 .expect("queue button controls"),
         )
         .await
-        .expect("the fixed read-back confirms the inverted flag");
+        .expect("the fixed read-back confirms the inverted flag") else {
+            panic!("expected an applied outcome")
+        };
         assert_eq!(
             buttons.paired.and_then(|paired| paired.buttons_enabled),
             Some(false)
@@ -760,7 +795,9 @@ mod tests {
                 .expect("queue the C50i timer"),
         )
         .await
-        .expect("the fixed read-back confirms the C50i timer");
+        .expect("the fixed read-back confirms the C50i timer") else {
+            panic!("expected an applied outcome")
+        };
         assert_eq!(
             timer.auto_power_off,
             Some(AutoPowerOff {
@@ -805,7 +842,9 @@ mod tests {
                     .expect("queue button controls"),
             )
             .await
-            .expect("the fixed read-back confirms the inverted flag");
+            .expect("the fixed read-back confirms the inverted flag") else {
+                panic!("expected an applied outcome")
+            };
             assert_eq!(
                 state.paired.and_then(|paired| paired.buttons_enabled),
                 Some(false),
@@ -982,7 +1021,9 @@ mod tests {
             )
             .await
             .expect("confirm button controls");
-            let CommandOutcome::Applied(disabled) = outcome;
+            let CommandOutcome::Applied(disabled) = outcome else {
+                panic!("expected an applied outcome")
+            };
             assert_eq!(
                 disabled.paired.and_then(|paired| paired.buttons_enabled),
                 Some(false)
@@ -1076,6 +1117,711 @@ mod tests {
         }
     }
 
+    /// Patches one body byte of a paired reference state.
+    fn with_byte(body: &[u8], offset: usize, value: u8) -> Vec<u8> {
+        let mut patched = body.to_vec();
+        patched[offset] = value;
+        patched
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_button_actions_from_fixed_frames() {
+        for (model, fixture, button, gesture, offset, action, write_body, applied_byte) in [
+            (
+                ModelDriver::A3330,
+                A3330_STATE,
+                Button::Left,
+                Gesture::Double,
+                37,
+                3,
+                [0, 0, 0x63],
+                0x63,
+            ),
+            (
+                ModelDriver::A3388,
+                A3388_STATE,
+                Button::Left,
+                Gesture::Triple,
+                39,
+                6,
+                [0, 5, 0x36],
+                0x36,
+            ),
+            (
+                ModelDriver::A3876,
+                A3876_STATE,
+                Button::Left,
+                Gesture::Single,
+                59,
+                0,
+                [0, 2, 0xF0],
+                0xF0,
+            ),
+            (
+                ModelDriver::A3876,
+                A3876_STATE,
+                Button::Right,
+                Gesture::Long,
+                66,
+                3,
+                [1, 1, 0xF3],
+                0xF3,
+            ),
+            (
+                ModelDriver::D1101,
+                D1101_STATE,
+                Button::Left,
+                Gesture::Double,
+                45,
+                5,
+                [0, 0, 0x35],
+                0x35,
+            ),
+            (
+                ModelDriver::D1101,
+                D1101_STATE,
+                Button::Right,
+                Gesture::Long,
+                50,
+                1,
+                [1, 1, 0xF1],
+                0xF1,
+            ),
+        ] {
+            let initial = body(fixture).to_vec();
+            let applied = with_byte(&initial, offset, applied_byte);
+            let (handle, frames) =
+                start_fixture_states(model, vec![initial.clone(), initial, applied]);
+            ready(&handle).await;
+
+            let CommandOutcome::Applied(state) = wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button,
+                        gesture,
+                        action,
+                    })
+                    .expect("queue the button action"),
+            )
+            .await
+            .expect("the fixed read-back confirms the button action") else {
+                panic!("a button write is confirmed by a read-back")
+            };
+            assert_eq!(
+                state
+                    .paired
+                    .and_then(|paired| paired.buttons)
+                    .and_then(|buttons| buttons.status(button, gesture))
+                    .and_then(|status| status.action(true)),
+                Some(action),
+                "{model:?} {button:?} {gesture:?}"
+            );
+            handle.close().await.expect("close scripted link");
+
+            let writes: Vec<_> = sent(&frames)
+                .into_iter()
+                .filter(|(command, _)| *command == BUTTON_CONFIGURATION_COMMAND)
+                .collect();
+            assert_eq!(
+                writes,
+                vec![(BUTTON_CONFIGURATION_COMMAND, write_body.to_vec())],
+                "{model:?} {button:?} {gesture:?}"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_button_write_uses_the_fresh_tws_half_and_confirms_only_that_half() {
+        let initial = body(A3330_STATE).to_vec();
+        // The pair separates between admission and the fresh state read.
+        let mut fresh = initial.clone();
+        fresh[1] = 0;
+        let mut applied = fresh.clone();
+        // The disconnected half becomes 3, while the connected half also
+        // changed; only the half selected at write time is compared.
+        applied[37] = 0x35;
+        let (handle, frames) =
+            start_fixture_states(ModelDriver::A3330, vec![initial, fresh, applied]);
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 3,
+                })
+                .expect("the confirmed snapshot admits the write"),
+        )
+        .await
+        .expect("the disconnected half confirms the write") else {
+            panic!("a button write is confirmed by a read-back")
+        };
+        assert_eq!(
+            state
+                .paired
+                .and_then(|paired| paired.buttons)
+                .and_then(|buttons| buttons.status(Button::Left, Gesture::Double))
+                .and_then(|status| status.action(false)),
+            Some(3)
+        );
+        handle.close().await.expect("close scripted link");
+
+        let writes: Vec<_> = sent(&frames)
+            .into_iter()
+            .filter(|(command, _)| *command == BUTTON_CONFIGURATION_COMMAND)
+            .collect();
+        assert_eq!(
+            writes,
+            vec![(BUTTON_CONFIGURATION_COMMAND, vec![0, 0, 0x31])],
+            "the write packs the disconnected half"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_button_read_back_that_keeps_the_old_action_is_a_typed_mismatch() {
+        let initial = body(A3330_STATE).to_vec();
+        let (handle, frames) = start_fixture_states(
+            ModelDriver::A3330,
+            vec![initial.clone(), initial.clone(), initial],
+        );
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 3,
+                })
+                .expect("queue the button action"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::ButtonActionMismatch {
+                button: Button::Left,
+                gesture: Gesture::Double,
+                requested: 3,
+                observed: Some(1),
+            }),
+            "an unchanged action does not confirm the write"
+        );
+        handle.close().await.expect("close scripted link");
+
+        assert_eq!(
+            sent(&frames)
+                .into_iter()
+                .filter(|(command, _)| *command == BUTTON_CONFIGURATION_COMMAND)
+                .count(),
+            1,
+            "the write reached the device once"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_button_action_outside_the_model_table_is_refused_before_the_frame() {
+        let (handle, frames) =
+            start_fixture_states(ModelDriver::A3330, vec![body(A3330_STATE).to_vec()]);
+        ready(&handle).await;
+
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 4,
+                })
+                .err(),
+            Some(DispatchError::ButtonsUnavailable),
+            "the legacy table has no action 4"
+        );
+        handle.close().await.expect("close scripted link");
+        assert!(
+            !sent(&frames)
+                .iter()
+                .any(|(command, _)| *command == BUTTON_CONFIGURATION_COMMAND),
+            "no button frame reaches the transport"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_button_byte_on_the_fresh_state_refuses_the_write() {
+        let initial = body(A3330_STATE).to_vec();
+        // 0x07 is outside the legacy table and is not the 0xF disabled marker.
+        let fresh = with_byte(&initial, 37, 0x07);
+        let (handle, frames) = start_fixture_states(ModelDriver::A3330, vec![initial, fresh]);
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::Left,
+                        gesture: Gesture::Double,
+                        action: 3,
+                    })
+                    .expect("the confirmed snapshot admits the write"),
+            )
+            .await,
+            Err(CommandError::Model(ModelError::InvalidButtonWrite)),
+            "an unknown action byte cannot build the write"
+        );
+        handle.close().await.expect("close scripted link");
+        assert!(
+            !sent(&frames)
+                .iter()
+                .any(|(command, _)| *command == BUTTON_CONFIGURATION_COMMAND),
+            "no button frame reaches the transport"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_tws_byte_refuses_the_button_write() {
+        let initial = body(A3330_STATE).to_vec();
+        // The legacy TWS parser accepts only 0 and 1 for the connection flag.
+        let fresh = with_byte(&initial, 1, 2);
+        let (handle, frames) = start_fixture_states(ModelDriver::A3330, vec![initial, fresh]);
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::Left,
+                        gesture: Gesture::Double,
+                        action: 3,
+                    })
+                    .expect("the confirmed snapshot admits the write"),
+            )
+            .await,
+            Err(CommandError::Model(ModelError::InvalidButtonWrite)),
+            "an unknown TWS byte cannot select the half to write"
+        );
+        handle.close().await.expect("close scripted link");
+        assert!(
+            !sent(&frames)
+                .iter()
+                .any(|(command, _)| *command == BUTTON_CONFIGURATION_COMMAND),
+            "no button frame reaches the transport"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reset_buttons_is_accepted_only_with_the_device_acknowledgement() {
+        for (model, fixture) in [
+            (ModelDriver::A3330, A3330_STATE),
+            (ModelDriver::A3388, A3388_STATE),
+            (ModelDriver::A3876, A3876_STATE),
+        ] {
+            let initial = body(fixture).to_vec();
+            let (handle, frames) =
+                start_fixture_states(model, vec![initial.clone(), initial.clone()]);
+            let confirmed = ready(&handle).await;
+
+            let CommandOutcome::Accepted(state) = wait(
+                handle
+                    .dispatch(SessionCommand::ResetButtons)
+                    .expect("queue the reset"),
+            )
+            .await
+            .expect("the acknowledgement accepts the reset") else {
+                panic!("only a device acknowledgement accepts a reset")
+            };
+            assert_eq!(state, confirmed, "{model:?}");
+            handle.close().await.expect("close scripted link");
+
+            let writes: Vec<_> = sent(&frames)
+                .into_iter()
+                .filter(|(command, _)| *command == BUTTON_RESET_COMMAND)
+                .collect();
+            assert_eq!(
+                writes,
+                vec![(BUTTON_RESET_COMMAND, Vec::new())],
+                "{model:?}"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reset_buttons_without_an_acknowledgement_is_unconfirmed() {
+        let (handle, frames) = start_fixture_states_without_ack(
+            ModelDriver::A3330,
+            vec![body(A3330_STATE).to_vec()],
+            vec![BUTTON_RESET_COMMAND],
+        );
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::ResetButtons)
+                    .expect("queue the reset"),
+            )
+            .await,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive
+            ))),
+            "a state read after the missed acknowledgement must not accept the reset"
+        );
+        handle.close().await.expect("close scripted link");
+
+        assert_eq!(
+            sent(&frames)
+                .into_iter()
+                .filter(|(command, _)| *command == BUTTON_RESET_COMMAND)
+                .count(),
+            1
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3876_colorful_lights_writes() {
+        let initial = body(A3876_STATE).to_vec();
+        for (setting, command, body, patches) in [
+            (
+                ColorfulLightsSetting::Enabled(false),
+                LIGHTS_ENABLED_COMMAND,
+                vec![0],
+                vec![(67, 0)],
+            ),
+            (
+                ColorfulLightsSetting::Brightness(7),
+                LIGHTS_BRIGHTNESS_COMMAND,
+                vec![7],
+                vec![(68, 7)],
+            ),
+            (
+                ColorfulLightsSetting::AutoLightsOffMinutes(30),
+                LIGHTS_AUTO_OFF_COMMAND,
+                vec![30],
+                vec![(69, 30)],
+            ),
+            (
+                ColorfulLightsSetting::Mode(ColorfulLightsMode::Flash),
+                LIGHTS_MODE_COMMAND,
+                vec![2],
+                vec![(70, 2)],
+            ),
+            (
+                ColorfulLightsSetting::Color(RgbColor {
+                    red: 1,
+                    green: 2,
+                    blue: 3,
+                }),
+                LIGHTS_COLOR_COMMAND,
+                vec![1, 2, 3],
+                vec![(71, 1), (72, 2), (73, 3)],
+            ),
+        ] {
+            let mut applied = initial.clone();
+            for (offset, value) in patches {
+                applied[offset] = value;
+            }
+            let (handle, frames) = start_fixture_states(
+                ModelDriver::A3876,
+                vec![initial.clone(), initial.clone(), applied],
+            );
+            ready(&handle).await;
+
+            let CommandOutcome::Applied(state) = wait(
+                handle
+                    .dispatch(SessionCommand::SetColorfulLights(setting))
+                    .expect("queue the colorful-light field"),
+            )
+            .await
+            .expect("the fixed read-back confirms the colorful-light field") else {
+                panic!("a colorful-light write is confirmed by a read-back")
+            };
+            assert!(
+                state
+                    .paired
+                    .and_then(|paired| paired.colorful_lights)
+                    .is_some(),
+                "{setting:?}"
+            );
+            handle.close().await.expect("close scripted link");
+
+            let writes: Vec<_> = sent(&frames)
+                .into_iter()
+                .filter(|(sent_command, _)| *sent_command == command)
+                .collect();
+            assert_eq!(writes, vec![(command, body)], "{setting:?}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_colorful_light_read_back_is_a_typed_mismatch() {
+        let initial = body(A3876_STATE).to_vec();
+        // 0 is outside the brightness scale.
+        let unknown = with_byte(&initial, 68, 0);
+        let (handle, _frames) =
+            start_fixture_states(ModelDriver::A3876, vec![initial.clone(), initial, unknown]);
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetColorfulLights(
+                    ColorfulLightsSetting::Brightness(7),
+                ))
+                .expect("queue the brightness"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::ColorfulLightsMismatch {
+                requested: ColorfulLightsSetting::Brightness(7),
+                observed: None,
+            }),
+            "an unknown byte is not a confirmed brightness"
+        );
+        handle.close().await.expect("close scripted link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_light_byte_is_refused_before_the_frame() {
+        let unknown = with_byte(body(A3876_STATE), 68, 0);
+        let (handle, frames) = start_fixture_states(ModelDriver::A3876, vec![unknown]);
+        ready(&handle).await;
+
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetColorfulLights(
+                    ColorfulLightsSetting::Brightness(7),
+                ))
+                .err(),
+            Some(DispatchError::ColorfulLightsUnavailable)
+        );
+        handle.close().await.expect("close scripted link");
+        assert!(
+            !sent(&frames)
+                .iter()
+                .any(|(command, _)| *command == LIGHTS_BRIGHTNESS_COMMAND)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3876_volume_balance_write() {
+        let initial = body(A3876_STATE).to_vec();
+        // Balance -3 is wire byte 97.
+        let applied = with_byte(&initial, 80, 97);
+        let (handle, frames) =
+            start_fixture_states(ModelDriver::A3876, vec![initial.clone(), initial, applied]);
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetVolumeBalance(-3))
+                .expect("queue the balance"),
+        )
+        .await
+        .expect("the fixed read-back confirms the balance") else {
+            panic!("a balance write is confirmed by a read-back")
+        };
+        assert_eq!(
+            state.paired.and_then(|paired| paired.volume_balance),
+            Some(-3)
+        );
+        handle.close().await.expect("close scripted link");
+
+        let writes: Vec<_> = sent(&frames)
+            .into_iter()
+            .filter(|(command, _)| *command == VOLUME_BALANCE_COMMAND)
+            .collect();
+        assert_eq!(
+            writes,
+            vec![(VOLUME_BALANCE_COMMAND, vec![97])],
+            "the legacy byte is the balance plus 100"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_volume_balance_read_back_is_a_typed_mismatch() {
+        let initial = body(A3876_STATE).to_vec();
+        // 200 is outside the six-step range around the neutral 100.
+        let unknown = with_byte(&initial, 80, 200);
+        let (handle, _frames) =
+            start_fixture_states(ModelDriver::A3876, vec![initial.clone(), initial, unknown]);
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetVolumeBalance(-3))
+                    .expect("queue the balance"),
+            )
+            .await,
+            Err(CommandError::VolumeBalanceMismatch {
+                requested: -3,
+                observed: None,
+            }),
+            "an unknown byte is not a confirmed balance"
+        );
+        handle.close().await.expect("close scripted link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_light_and_balance_operations_on_other_paired_models() {
+        for (provider, model) in [
+            (PairedProvider::A3330(VirtualA3330), ModelDriver::A3330),
+            (PairedProvider::A3388(VirtualA3388), ModelDriver::A3388),
+            (PairedProvider::D1101(VirtualD1101), ModelDriver::D1101),
+        ] {
+            let (handle, frames) = start(provider);
+            let initial = ready(&handle).await;
+            assert_eq!(initial.model, model);
+
+            assert_eq!(
+                handle
+                    .dispatch(SessionCommand::SetColorfulLights(
+                        ColorfulLightsSetting::Enabled(true),
+                    ))
+                    .err(),
+                Some(DispatchError::ColorfulLightsUnavailable),
+                "{model:?}"
+            );
+            assert_eq!(
+                handle.dispatch(SessionCommand::SetVolumeBalance(0)).err(),
+                Some(DispatchError::VolumeBalanceUnavailable),
+                "{model:?}"
+            );
+            if model == ModelDriver::D1101 {
+                assert_eq!(
+                    handle.dispatch(SessionCommand::ResetButtons).err(),
+                    Some(DispatchError::ButtonsUnavailable),
+                    "the C50i legacy driver registers no reset module"
+                );
+            }
+            handle.close().await.expect("close virtual link");
+            assert!(
+                !sent(&frames).iter().any(|(command, _)| {
+                    command[0] == 0x0E || *command == VOLUME_BALANCE_COMMAND
+                }),
+                "{model:?} sends no light or balance frame"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_virtual_c30i_applies_a_button_action_and_the_reset() {
+        let (handle, frames) = start(VirtualA3330);
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 3,
+                })
+                .expect("queue the button action"),
+        )
+        .await
+        .expect("the virtual device applies the button action") else {
+            panic!("a button write is confirmed by a read-back")
+        };
+        assert_eq!(
+            state
+                .paired
+                .and_then(|paired| paired.buttons)
+                .and_then(|buttons| buttons.status(Button::Left, Gesture::Double))
+                .and_then(|status| status.action(true)),
+            Some(3)
+        );
+
+        let CommandOutcome::Accepted(state) = wait(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue the reset"),
+        )
+        .await
+        .expect("the virtual device acknowledges and applies the reset") else {
+            panic!("only a device acknowledgement accepts a reset")
+        };
+        assert_eq!(
+            state
+                .paired
+                .and_then(|paired| paired.buttons)
+                .and_then(|buttons| buttons.status(Button::Left, Gesture::Double))
+                .and_then(|status| status.action(true)),
+            Some(0),
+            "the reset restores the first legacy table action"
+        );
+        handle.close().await.expect("close virtual link");
+
+        let writes = sent(&frames);
+        assert!(writes.contains(&(BUTTON_CONFIGURATION_COMMAND, vec![0, 0, 0x63])));
+        assert!(writes.contains(&(BUTTON_RESET_COMMAND, Vec::new())));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_virtual_v20i_applies_the_light_and_balance_writes() {
+        let (handle, frames) = start(VirtualA3876);
+        ready(&handle).await;
+
+        for setting in [
+            ColorfulLightsSetting::Enabled(false),
+            ColorfulLightsSetting::Brightness(7),
+            ColorfulLightsSetting::AutoLightsOffMinutes(30),
+            ColorfulLightsSetting::Mode(ColorfulLightsMode::Flash),
+            ColorfulLightsSetting::Color(RgbColor {
+                red: 1,
+                green: 2,
+                blue: 3,
+            }),
+        ] {
+            let CommandOutcome::Applied(state) = wait(
+                handle
+                    .dispatch(SessionCommand::SetColorfulLights(setting))
+                    .expect("queue the colorful-light field"),
+            )
+            .await
+            .expect("the virtual device applies the colorful-light field") else {
+                panic!("a colorful-light write is confirmed by a read-back")
+            };
+            let lights = state
+                .paired
+                .and_then(|paired| paired.colorful_lights)
+                .expect("light settings");
+            match setting {
+                ColorfulLightsSetting::Enabled(enabled) => {
+                    assert_eq!(lights.enabled, Some(enabled));
+                }
+                ColorfulLightsSetting::Brightness(brightness) => {
+                    assert_eq!(lights.brightness, Some(brightness));
+                }
+                ColorfulLightsSetting::AutoLightsOffMinutes(minutes) => {
+                    assert_eq!(lights.auto_lights_off_minutes, Some(minutes));
+                }
+                ColorfulLightsSetting::Mode(mode) => assert_eq!(lights.mode, Some(mode)),
+                ColorfulLightsSetting::Color(color) => assert_eq!(lights.color, color),
+            }
+        }
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetVolumeBalance(-3))
+                .expect("queue the balance"),
+        )
+        .await
+        .expect("the virtual device applies the balance") else {
+            panic!("a balance write is confirmed by a read-back")
+        };
+        assert_eq!(
+            state.paired.and_then(|paired| paired.volume_balance),
+            Some(-3)
+        );
+        handle.close().await.expect("close virtual link");
+
+        let writes = sent(&frames);
+        assert!(writes.contains(&(LIGHTS_ENABLED_COMMAND, vec![0])));
+        assert!(writes.contains(&(LIGHTS_BRIGHTNESS_COMMAND, vec![7])));
+        assert!(writes.contains(&(LIGHTS_AUTO_OFF_COMMAND, vec![30])));
+        assert!(writes.contains(&(LIGHTS_MODE_COMMAND, vec![2])));
+        assert!(writes.contains(&(LIGHTS_COLOR_COMMAND, vec![1, 2, 3])));
+        assert!(writes.contains(&(VOLUME_BALANCE_COMMAND, vec![97])));
+    }
+
     /// One of the four paired virtual devices, selected at runtime.
     enum PairedProvider {
         A3330(VirtualA3330),
@@ -1145,8 +1891,8 @@ mod tests {
             .paired
             .and_then(|paired| paired.colorful_lights)
             .expect("light settings");
-        assert_eq!(lights.mode.code(), "Breathing");
-        assert_eq!(lights.brightness, 4);
+        assert_eq!(lights.mode.map(|mode| mode.code()), Some("Breathing"));
+        assert_eq!(lights.brightness, Some(4));
         assert_eq!(
             state.paired.and_then(|paired| paired.volume_balance),
             Some(0)
@@ -1241,14 +1987,37 @@ mod tests {
         start(ScriptedDevice::new(model, states))
     }
 
+    /// Starts a session whose device withholds the empty write ACK of the given
+    /// commands while still answering state reads.
+    fn start_fixture_states_without_ack(
+        model: ModelDriver,
+        states: Vec<Vec<u8>>,
+        withheld_acks: Vec<[u8; 2]>,
+    ) -> (SessionHandle, Arc<Mutex<Vec<Vec<u8>>>>) {
+        start(ScriptedDevice::with_withheld_acks(
+            model,
+            states,
+            withheld_acks,
+        ))
+    }
+
     struct ScriptedDevice {
         identity: Vec<u8>,
         states: Arc<Mutex<VecDeque<Vec<u8>>>>,
         fallback: Vec<u8>,
+        withheld_acks: Vec<[u8; 2]>,
     }
 
     impl ScriptedDevice {
         fn new(model: ModelDriver, states: Vec<Vec<u8>>) -> Self {
+            Self::with_withheld_acks(model, states, Vec::new())
+        }
+
+        fn with_withheld_acks(
+            model: ModelDriver,
+            states: Vec<Vec<u8>>,
+            withheld_acks: Vec<[u8; 2]>,
+        ) -> Self {
             let fallback = states.last().cloned().expect("at least one fixed state");
             // The identity reply is the fixed firmware prefix and serial of the
             // reference state, the same layout the measured device answers.
@@ -1264,6 +2033,7 @@ mod tests {
                 identity,
                 states: Arc::new(Mutex::new(states.into())),
                 fallback,
+                withheld_acks,
             }
         }
     }
@@ -1279,6 +2049,7 @@ mod tests {
                 identity: self.identity.clone(),
                 states: Arc::clone(&self.states),
                 fallback: self.fallback.clone(),
+                withheld_acks: self.withheld_acks.clone(),
             }))
         }
     }
@@ -1288,6 +2059,7 @@ mod tests {
         identity: Vec<u8>,
         states: Arc<Mutex<VecDeque<Vec<u8>>>>,
         fallback: Vec<u8>,
+        withheld_acks: Vec<[u8; 2]>,
     }
 
     impl TransportLink for ScriptedLink {
@@ -1299,6 +2071,7 @@ mod tests {
                     identity: self.identity,
                     states: self.states,
                     fallback: self.fallback,
+                    withheld_acks: self.withheld_acks,
                     replies: tx,
                 }),
                 Box::new(ScriptedRx(rx)),
@@ -1311,6 +2084,7 @@ mod tests {
         identity: Vec<u8>,
         states: Arc<Mutex<VecDeque<Vec<u8>>>>,
         fallback: Vec<u8>,
+        withheld_acks: Vec<[u8; 2]>,
         replies: tokio::sync::mpsc::UnboundedSender<Bytes>,
     }
 
@@ -1328,6 +2102,8 @@ mod tests {
                     let mut states = self.states.lock().expect("scripted state frames");
                     let state = states.pop_front().unwrap_or_else(|| self.fallback.clone());
                     encode_frame(Direction::Inbound, STATE_COMMAND, &state)
+                } else if self.withheld_acks.contains(&frame.command) {
+                    continue;
                 } else {
                     encode_frame(Direction::Inbound, frame.command, &[])
                 }

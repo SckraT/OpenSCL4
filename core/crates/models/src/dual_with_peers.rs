@@ -7,9 +7,10 @@
 use std::ops::Range;
 
 use crate::{
-    AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BatteryLevels, ColorfulLights, ColorfulLightsMode,
-    DeviceState, EqualizerSetting, FirmwareVersion, HostDevice, ModelDriver, ModelError,
-    PairedState, RedactedSerial, RgbColor, TwsStatus, battery_percent,
+    AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BUTTON_GESTURES, BatteryLevels, Button,
+    ButtonConfiguration, ButtonStatus, ColorfulLights, ColorfulLightsMode, DeviceState,
+    EqualizerSetting, FirmwareVersion, Gesture, HostDevice, ModelDriver, ModelError, PairedState,
+    RedactedSerial, RgbColor, TwsStatus, battery_percent, button_index,
 };
 
 /// Serial offset shared by the four measured state layouts.
@@ -18,6 +19,95 @@ const SERIAL: Range<usize> = 14..30;
 const BATTERY_SCALE_TEN: (u8, u8) = (10, 1);
 /// The five-step scale of the A3330.
 const BATTERY_SCALE_FIVE: (u8, u8) = (5, 0);
+
+/// Action ids of the legacy `COMMON_ACTIONS_WITHOUT_SOUND_MODES` table.
+const COMMON_ACTIONS_WITHOUT_SOUND_MODES: &[u8] = &[0, 1, 2, 3, 5, 6];
+/// Action ids of the legacy `COMMON_ACTIONS_MINIMAL` table.
+const COMMON_ACTIONS_MINIMAL: &[u8] = &[0, 1, 2, 3, 6];
+/// Action ids of the legacy A3876 `BUTTON_ACTIONS` table.
+const A3876_ACTIONS: &[u8] = &[0, 1, 2, 3, 5, 6, 14];
+/// Action ids of the legacy D1101 `MULTI_PRESS_ACTIONS` table.
+const D1101_MULTI_PRESS_ACTIONS: &[u8] = &[2, 3, 5, 6];
+/// Action ids of the legacy D1101 `LONG_PRESS_ACTIONS` table.
+const D1101_LONG_PRESS_ACTIONS: &[u8] = &[0, 1, 5];
+
+/// One button entry of a model's legacy action table and its state offset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonEntry {
+    /// The earbud side whose button the entry configures.
+    pub button: Button,
+    /// The press gesture of the entry.
+    pub gesture: Gesture,
+    /// Body offset of the entry's packed TWS action byte.
+    pub state_offset: usize,
+    /// The button id byte of the legacy per-button write.
+    pub button_id: u8,
+    /// Action ids the legacy table offers for this gesture.
+    pub actions: &'static [u8],
+}
+
+impl ButtonEntry {
+    /// The first action of the legacy table, which is the reset default.
+    pub fn default_action(self) -> u8 {
+        self.actions[0]
+    }
+}
+
+/// The button action block of a paired state layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonLayout {
+    /// The entries in the order the legacy registration parses them.
+    pub entries: &'static [ButtonEntry],
+}
+
+impl ButtonLayout {
+    fn entry(self, button: Button, gesture: Gesture) -> Option<ButtonEntry> {
+        self.entries
+            .iter()
+            .find(|entry| entry.button == button && entry.gesture == gesture)
+            .copied()
+    }
+
+    /// Decodes the action bytes. An entry whose half carries an id outside the
+    /// legacy table stays `None` and refuses writes; the `0xF` half is the known
+    /// disabled marker.
+    fn decode(self, body: &[u8]) -> Option<ButtonConfiguration> {
+        let mut statuses: [Option<ButtonStatus>; BUTTON_GESTURES] = [None; BUTTON_GESTURES];
+        for entry in self.entries {
+            let raw = *body.get(entry.state_offset)?;
+            let connected = decode_action_half(raw & 0x0F, entry.actions)?;
+            let disconnected = decode_action_half(raw >> 4, entry.actions)?;
+            statuses[button_index(entry.button, entry.gesture)] =
+                Some(ButtonStatus::new(raw, connected, disconnected));
+        }
+        Some(ButtonConfiguration::new(statuses))
+    }
+}
+
+/// Decodes one half of a packed action byte: the `0xF` marker is the known
+/// disabled value and an id outside the legacy table is unknown.
+fn decode_action_half(nibble: u8, actions: &[u8]) -> Option<Option<u8>> {
+    if nibble == 0xF {
+        Some(None)
+    } else {
+        actions.contains(&nibble).then_some(Some(nibble))
+    }
+}
+
+/// Body offsets of the A3876 colorful-light block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColorfulLightsOffsets {
+    /// Offset of the enabled flag.
+    pub enabled: usize,
+    /// Offset of the brightness value.
+    pub brightness: usize,
+    /// Offset of the auto-off duration in minutes.
+    pub auto_lights_off_minutes: usize,
+    /// Offset of the light mode.
+    pub mode: usize,
+    /// Offsets of the red, green and blue color bytes.
+    pub color: Range<usize>,
+}
 
 /// A measured state layout and the body offsets the virtual transport applies.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,6 +129,12 @@ pub struct PairedLayout {
     pub equalizer_channels: u8,
     /// Inverted "disable all buttons" flag, when the model reports it.
     pub buttons_disabled: Option<usize>,
+    /// Button action block, when the model reports configurable gestures.
+    pub buttons: Option<ButtonLayout>,
+    /// Colorful-light block, when the model reports the light settings.
+    pub colorful_lights: Option<ColorfulLightsOffsets>,
+    /// Volume-balance byte, when the model reports the value.
+    pub volume_balance: Option<usize>,
     /// Gaming-mode flag, when the model reports it.
     pub gaming_mode: Option<usize>,
     /// Auto power off value, when the model reports it.
@@ -46,6 +142,205 @@ pub struct PairedLayout {
     /// LDAC flag, when the model reports it.
     pub ldac: Option<usize>,
 }
+
+const A3330_BUTTONS: ButtonLayout = ButtonLayout {
+    entries: &[
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Double,
+            state_offset: 37,
+            button_id: 0,
+            actions: COMMON_ACTIONS_WITHOUT_SOUND_MODES,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Double,
+            state_offset: 38,
+            button_id: 0,
+            actions: COMMON_ACTIONS_WITHOUT_SOUND_MODES,
+        },
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Triple,
+            state_offset: 39,
+            button_id: 5,
+            actions: COMMON_ACTIONS_WITHOUT_SOUND_MODES,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Triple,
+            state_offset: 40,
+            button_id: 5,
+            actions: COMMON_ACTIONS_WITHOUT_SOUND_MODES,
+        },
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Long,
+            state_offset: 41,
+            button_id: 1,
+            actions: COMMON_ACTIONS_WITHOUT_SOUND_MODES,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Long,
+            state_offset: 42,
+            button_id: 1,
+            actions: COMMON_ACTIONS_WITHOUT_SOUND_MODES,
+        },
+    ],
+};
+const A3388_BUTTONS: ButtonLayout = ButtonLayout {
+    entries: &[
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Double,
+            state_offset: 37,
+            button_id: 0,
+            actions: COMMON_ACTIONS_WITHOUT_SOUND_MODES,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Double,
+            state_offset: 38,
+            button_id: 0,
+            actions: COMMON_ACTIONS_WITHOUT_SOUND_MODES,
+        },
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Triple,
+            state_offset: 39,
+            button_id: 5,
+            actions: COMMON_ACTIONS_WITHOUT_SOUND_MODES,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Triple,
+            state_offset: 40,
+            button_id: 5,
+            actions: COMMON_ACTIONS_WITHOUT_SOUND_MODES,
+        },
+    ],
+};
+const A3876_BUTTONS: ButtonLayout = ButtonLayout {
+    entries: &[
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Single,
+            state_offset: 59,
+            button_id: 2,
+            actions: COMMON_ACTIONS_MINIMAL,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Single,
+            state_offset: 60,
+            button_id: 2,
+            actions: COMMON_ACTIONS_MINIMAL,
+        },
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Double,
+            state_offset: 61,
+            button_id: 0,
+            actions: A3876_ACTIONS,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Double,
+            state_offset: 62,
+            button_id: 0,
+            actions: A3876_ACTIONS,
+        },
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Triple,
+            state_offset: 63,
+            button_id: 5,
+            actions: A3876_ACTIONS,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Triple,
+            state_offset: 64,
+            button_id: 5,
+            actions: A3876_ACTIONS,
+        },
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Long,
+            state_offset: 65,
+            button_id: 1,
+            actions: A3876_ACTIONS,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Long,
+            state_offset: 66,
+            button_id: 1,
+            actions: A3876_ACTIONS,
+        },
+    ],
+};
+const D1101_BUTTONS: ButtonLayout = ButtonLayout {
+    entries: &[
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Single,
+            state_offset: 43,
+            button_id: 2,
+            actions: COMMON_ACTIONS_WITHOUT_SOUND_MODES,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Single,
+            state_offset: 44,
+            button_id: 2,
+            actions: COMMON_ACTIONS_WITHOUT_SOUND_MODES,
+        },
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Double,
+            state_offset: 45,
+            button_id: 0,
+            actions: D1101_MULTI_PRESS_ACTIONS,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Double,
+            state_offset: 46,
+            button_id: 0,
+            actions: D1101_MULTI_PRESS_ACTIONS,
+        },
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Triple,
+            state_offset: 47,
+            button_id: 5,
+            actions: D1101_MULTI_PRESS_ACTIONS,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Triple,
+            state_offset: 48,
+            button_id: 5,
+            actions: D1101_MULTI_PRESS_ACTIONS,
+        },
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Long,
+            state_offset: 49,
+            button_id: 1,
+            actions: D1101_LONG_PRESS_ACTIONS,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Long,
+            state_offset: 50,
+            button_id: 1,
+            actions: D1101_LONG_PRESS_ACTIONS,
+        },
+    ],
+};
 
 const A3330_LAYOUT: PairedLayout = PairedLayout {
     state_length: 70,
@@ -55,6 +350,9 @@ const A3330_LAYOUT: PairedLayout = PairedLayout {
     equalizer_right_bands: None,
     equalizer_channels: 1,
     buttons_disabled: Some(48),
+    buttons: Some(A3330_BUTTONS),
+    colorful_lights: None,
+    volume_balance: None,
     gaming_mode: None,
     auto_power_off: None,
     ldac: None,
@@ -67,6 +365,9 @@ const A3388_LAYOUT: PairedLayout = PairedLayout {
     equalizer_right_bands: None,
     equalizer_channels: 2,
     buttons_disabled: Some(48),
+    buttons: Some(A3388_BUTTONS),
+    colorful_lights: None,
+    volume_balance: None,
     gaming_mode: None,
     auto_power_off: None,
     ldac: None,
@@ -79,6 +380,15 @@ const A3876_LAYOUT: PairedLayout = PairedLayout {
     equalizer_right_bands: Some(48..58),
     equalizer_channels: 2,
     buttons_disabled: None,
+    buttons: Some(A3876_BUTTONS),
+    colorful_lights: Some(ColorfulLightsOffsets {
+        enabled: 67,
+        brightness: 68,
+        auto_lights_off_minutes: 69,
+        mode: 70,
+        color: 71..74,
+    }),
+    volume_balance: Some(80),
     gaming_mode: Some(79),
     auto_power_off: Some(76..78),
     ldac: None,
@@ -91,6 +401,9 @@ const D1101_LAYOUT: PairedLayout = PairedLayout {
     equalizer_right_bands: None,
     equalizer_channels: 2,
     buttons_disabled: Some(54),
+    buttons: Some(D1101_BUTTONS),
+    colorful_lights: None,
+    volume_balance: None,
     gaming_mode: None,
     auto_power_off: Some(55..57),
     ldac: Some(57),
@@ -105,6 +418,26 @@ pub const fn layout(model: ModelDriver) -> Option<PairedLayout> {
         ModelDriver::D1101 => Some(D1101_LAYOUT),
         _ => None,
     }
+}
+
+/// Returns the button action table of a dualWithPeers model.
+pub fn button_entries(model: ModelDriver) -> Option<&'static [ButtonEntry]> {
+    layout(model)
+        .and_then(|layout| layout.buttons)
+        .map(|buttons| buttons.entries)
+}
+
+/// Whether the model's legacy table offers the action for one button gesture.
+pub fn button_table_action_supported(
+    model: ModelDriver,
+    button: Button,
+    gesture: Gesture,
+    action: u8,
+) -> bool {
+    layout(model)
+        .and_then(|layout| layout.buttons)
+        .and_then(|buttons| buttons.entry(button, gesture))
+        .is_some_and(|entry| entry.actions.contains(&action))
 }
 
 /// Reads the model-specific serial from the shared state offset.
@@ -180,9 +513,12 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         ModelDriver::D1101 => Some(body[53] == 1),
         _ => unreachable!("only dualWithPeers models reach this decoder"),
     };
-    let tws_connected = body[1] == 1;
+    // The legacy `TwsStatus` parser accepts only 0 and 1 for the connection
+    // flag, so any other byte leaves the connection status unknown and refuses
+    // the writes that need it.
+    let tws_connected = measured_flag(body[1]);
     let tws = TwsStatus {
-        connected: tws_connected,
+        connected: tws_connected == Some(true),
         host: match body[0] {
             0 => HostDevice::Left,
             1 => HostDevice::Right,
@@ -199,18 +535,14 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         None if layout.equalizer_channels > 1 => equalizer_left,
         None => None,
     };
-    let colorful_lights = (model == ModelDriver::A3876).then(|| ColorfulLights {
-        enabled: body[67] == 1,
-        brightness: body[68].clamp(1, 10),
-        auto_lights_off_minutes: body[69].clamp(1, 120),
-        mode: ColorfulLightsMode::decode(body[70]),
-        color: RgbColor {
-            red: body[71],
-            green: body[72],
-            blue: body[73],
-        },
-    });
-    let volume_balance = (model == ModelDriver::A3876).then(|| volume_balance(body[80]));
+    let buttons = layout.buttons.and_then(|buttons| buttons.decode(body));
+    let colorful_lights = layout
+        .colorful_lights
+        .and_then(|offsets| decode_colorful_lights(body, offsets));
+    let volume_balance = layout
+        .volume_balance
+        .and_then(|offset| body.get(offset).copied())
+        .and_then(volume_balance);
 
     Ok(DeviceState {
         model,
@@ -225,7 +557,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         equalizer: equalizer_left,
         equalizer_left,
         equalizer_right,
-        tws_connected: Some(tws_connected),
+        tws_connected,
         gaming_mode,
         auto_power_off,
         firmware_device: None,
@@ -234,6 +566,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         paired: Some(PairedState {
             tws,
             buttons_enabled,
+            buttons,
             ldac,
             colorful_lights,
             volume_balance,
@@ -298,13 +631,39 @@ fn dual_firmware(
     Ok((left, right))
 }
 
-/// Decodes the volume balance byte as the legacy structure does, clamping to
-/// the six-step range.
-fn volume_balance(byte: u8) -> i8 {
-    i8::try_from(byte)
-        .unwrap_or(100)
-        .saturating_sub(100)
-        .clamp(-6, 6)
+/// Decodes the A3876 colorful-light block. A byte outside the legacy structure's
+/// values stays unknown instead of being clamped or replaced by a default.
+fn decode_colorful_lights(body: &[u8], offsets: ColorfulLightsOffsets) -> Option<ColorfulLights> {
+    let enabled = measured_flag(*body.get(offsets.enabled)?);
+    let brightness = body
+        .get(offsets.brightness)
+        .copied()
+        .filter(|brightness| (1..=10).contains(brightness));
+    let auto_lights_off_minutes = body
+        .get(offsets.auto_lights_off_minutes)
+        .copied()
+        .filter(|minutes| (1..=120).contains(minutes));
+    let mode = body
+        .get(offsets.mode)
+        .copied()
+        .and_then(ColorfulLightsMode::decode);
+    let [red, green, blue] = body.get(offsets.color.clone())?.try_into().ok()?;
+    Some(ColorfulLights {
+        enabled,
+        brightness,
+        auto_lights_off_minutes,
+        mode,
+        color: RgbColor { red, green, blue },
+    })
+}
+
+/// Decodes the volume balance byte as the legacy structure does, accepting only
+/// the six-step range around the neutral `100`. A byte outside the range is
+/// unknown rather than a clamped value.
+fn volume_balance(byte: u8) -> Option<i8> {
+    (94..=106)
+        .contains(&byte)
+        .then(|| i8::try_from(byte).expect("94-106 fits in i8") - 100)
 }
 
 /// Builds an equalizer write body from the model's legacy builder.

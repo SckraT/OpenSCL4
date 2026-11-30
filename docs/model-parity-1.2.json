@@ -1798,6 +1798,75 @@
             "reference": "core/crates/session/tests/dual_with_peers.rs",
             "result": "confirmedReadBack",
             "test": "core/crates/session/tests/dual_with_peers.rs::the_c50i_ldac_buttons_and_timer_confirm_from_fixed_frames"
+        },
+        {
+            "models": [
+                "A3330",
+                "A3388",
+                "A3876",
+                "D1101"
+            ],
+            "operation": "button_configuration",
+            "availability": "The action id must be one the model's legacy table offers for the gesture. A state action half outside the table is unknown and refuses the write before the frame; a gesture the model does not register has no status.",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/button_configuration.rs",
+            "inbound": "lib/src/devices/soundcore/a3330/packets/inbound/state_update.rs::A3330StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+            "command": "0481",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "test": "core/crates/session/tests/dual_with_peers.rs::confirms_button_actions_from_fixed_frames",
+            "readBack": "The requested action is packed into the TWS half the fresh state reports, keeping the other half; the read-back compares only that half, so a TWS change between write and read-back cannot confirm another half."
+        },
+        {
+            "models": [
+                "A3330",
+                "A3388",
+                "A3876"
+            ],
+            "operation": "reset_button_configuration",
+            "availability": "Registered by the A3330, A3388 and A3876 legacy drivers. The D1101 driver does not register the reset module and refuses the action.",
+            "availabilitySource": "lib/src/devices/soundcore/common/modules/reset_button_configuration.rs",
+            "inbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration.rs",
+            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
+            "command": "0482",
+            "evidence": "legacyFixture",
+            "result": "confirmedAck",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "test": "core/crates/session/tests/dual_with_peers.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement",
+            "readBack": "Only the matching device ACK accepts the action. A state read after a missed ACK reports Unconfirmed(Timeout(Receive)) and never turns the reset into a success."
+        },
+        {
+            "models": [
+                "A3876"
+            ],
+            "operation": "a3876_colorful_lights",
+            "availability": "Each field is one legacy frame. A brightness outside 1-10, an auto-off duration outside 1-120 or an unknown current state byte is refused before the frame.",
+            "availabilitySource": "lib/src/devices/soundcore/a3876/packets/outbound.rs",
+            "inbound": "lib/src/devices/soundcore/a3876/packets/inbound/state_update.rs::A3876StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/a3876/packets/outbound.rs",
+            "command": "0E82/0E84/0E85/0E86/0E87",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_a3876_colorful_lights_writes",
+            "readBack": "The read-back compares the corresponding state byte; an unknown byte stays None and does not confirm the write."
+        },
+        {
+            "models": [
+                "A3876"
+            ],
+            "operation": "a3876_volume_balance",
+            "availability": "A balance outside the legacy -6..6 range or an unknown current state byte is refused before the frame.",
+            "availabilitySource": "lib/src/devices/soundcore/a3876/packets/outbound.rs",
+            "inbound": "lib/src/devices/soundcore/a3876/packets/inbound/state_update.rs::A3876StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/a3876/packets/outbound.rs::set_volume_balance",
+            "command": "108C",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "reference": "core/crates/session/tests/dual_with_peers.rs",
+            "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_a3876_volume_balance_write",
+            "readBack": "The read-back compares the balance byte; a byte outside 94..106 is unknown and does not confirm."
         }
     ],
     "models": [
@@ -2584,11 +2653,37 @@
                 },
                 {
                     "operation": "readButtonConfiguration",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/a3330.rs",
+                    "inbound": "lib/src/devices/soundcore/a3330/packets/inbound/state_update.rs::A3330StateUpdatePacket",
+                    "result": "confirmedState",
+                    "note": "The packed action bytes decode per TWS half; 0xF is the known disabled marker and an id outside the model's legacy table decodes as unknown (None)."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_button_actions_from_fixed_frames",
+                    "note": "The action is packed into the half of the action byte the fresh state's TWS status selects, keeping the other half; the read-back compares only that half. An action id outside the model's legacy table, an unknown state half or an unregistered gesture is refused before a frame."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedAck",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement",
+                    "note": "Only the matching device acknowledgement accepts the action; a state read after a missed acknowledgement reports Unconfirmed(Timeout(Receive)). The command is 04 82 with an empty body."
+                },
+                {
+                    "operation": "a3330CallButtonConfiguration",
                     "core": "legacy",
                     "outbound": "lib/src/devices/soundcore/a3330.rs",
                     "inbound": "lib/src/devices/soundcore/a3330/packets/inbound/state_update.rs::A3330StateUpdatePacket",
                     "result": "parityPending",
-                    "missing": "Gestures and reset are legacy-only: the session has no SessionCommand for per-button actions or reset, no ButtonStatusCollection<6> and <4> decoder, and the legacy writes 04 81/04 84 (normal buttons) and 04 87 (call buttons) with reset 04 82 are not ported."
+                    "missing": "The A3330 registers a second action table for the call buttons (state body 63-66, DURING_CALL_BUTTON_ACTIONS) with its own command 04 87. The shared single-table SetButtonAction { button, gesture, action } shape cannot express a second table, so the call-button table is not ported."
                 }
             ]
         },
@@ -2692,11 +2787,29 @@
                 },
                 {
                     "operation": "readButtonConfiguration",
-                    "core": "legacy",
+                    "core": "legacyFixture",
                     "outbound": "lib/src/devices/soundcore/a3388.rs",
                     "inbound": "lib/src/devices/soundcore/a3388/packets/inbound/state_update.rs::A3388StateUpdatePacket",
-                    "result": "parityPending",
-                    "missing": "Gestures and reset are legacy-only: the session has no SessionCommand for per-button actions or reset, no ButtonStatusCollection<4> decoder, and the legacy writes 04 81/04 84 and per-button enablement 04 83 with reset 04 82 are not ported."
+                    "result": "confirmedState",
+                    "note": "The packed action bytes decode per TWS half; 0xF is the known disabled marker and an id outside the model's legacy table decodes as unknown (None)."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_button_actions_from_fixed_frames",
+                    "note": "The action is packed into the half of the action byte the fresh state's TWS status selects, keeping the other half; the read-back compares only that half. An action id outside the model's legacy table, an unknown state half or an unregistered gesture is refused before a frame."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedAck",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement",
+                    "note": "Only the matching device acknowledgement accepts the action; a state read after a missed acknowledgement reports Unconfirmed(Timeout(Receive)). The command is 04 82 with an empty body."
                 }
             ]
         },
@@ -2825,11 +2938,47 @@
                 },
                 {
                     "operation": "readButtonConfiguration",
-                    "core": "legacy",
+                    "core": "legacyFixture",
                     "outbound": "lib/src/devices/soundcore/a3876.rs",
                     "inbound": "lib/src/devices/soundcore/a3876/packets/inbound/state_update.rs::A3876StateUpdatePacket",
-                    "result": "parityPending",
-                    "missing": "Gestures and reset are legacy-only: the session has no SessionCommand for per-button actions or reset, no ButtonStatusCollection<8> decoder, and the legacy writes 04 81/04 84 and per-button enablement 04 83 with reset 04 82 are not ported."
+                    "result": "confirmedState",
+                    "note": "The packed action bytes decode per TWS half; 0xF is the known disabled marker and an id outside the model's legacy table decodes as unknown (None)."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_button_actions_from_fixed_frames",
+                    "note": "The action is packed into the half of the action byte the fresh state's TWS status selects, keeping the other half; the read-back compares only that half. An action id outside the model's legacy table, an unknown state half or an unregistered gesture is refused before a frame."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedAck",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement",
+                    "note": "Only the matching device acknowledgement accepts the action; a state read after a missed acknowledgement reports Unconfirmed(Timeout(Receive)). The command is 04 82 with an empty body."
+                },
+                {
+                    "operation": "writeColorfulLights",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/a3876/packets/outbound.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_a3876_colorful_lights_writes",
+                    "note": "Each field is one legacy frame: 0E 87 enabled, 0E 82 brightness, 0E 84 auto-off minutes, 0E 85 color and 0E 86 mode. A value outside the legacy scale or a state byte outside the measured values is refused before the frame; the read-back compares the corresponding state byte."
+                },
+                {
+                    "operation": "writeVolumeBalance",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/a3876/packets/outbound.rs::set_volume_balance",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_a3876_volume_balance_write",
+                    "note": "The 10 8C body is the balance plus 100. A balance outside -6..6 or a state byte outside 94..106 is refused or unknown and does not confirm."
                 }
             ]
         },
@@ -4449,11 +4598,28 @@
                 },
                 {
                     "operation": "readButtonConfiguration",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/d1101.rs",
+                    "inbound": "lib/src/devices/soundcore/d1101/packets/inbound/state_update.rs::D1101StateUpdatePacket",
+                    "result": "confirmedState",
+                    "note": "The packed action bytes decode per TWS half; 0xF is the known disabled marker and an id outside the model's legacy table decodes as unknown (None)."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::SetButtonConfiguration",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_button_actions_from_fixed_frames",
+                    "note": "The action is packed into the half of the action byte the fresh state's TWS status selects, keeping the other half; the read-back compares only that half. An action id outside the model's legacy table, an unknown state half or an unregistered gesture is refused before a frame."
+                },
+                {
+                    "operation": "resetButtons",
                     "core": "legacy",
                     "outbound": "lib/src/devices/soundcore/d1101.rs",
                     "inbound": "lib/src/devices/soundcore/d1101/packets/inbound/state_update.rs::D1101StateUpdatePacket",
                     "result": "parityPending",
-                    "missing": "Gestures and reset are legacy-only: the session has no SessionCommand for per-button actions or reset, no ButtonStatusCollection<8> decoder, and the legacy writes 04 81/04 84 and per-button enablement 04 83 with reset 04 82 are not ported."
+                    "missing": "The D1101 legacy driver does not register reset_button_configuration, so the 04 82 action has no evidence for this model and is refused before a frame."
                 }
             ]
         },

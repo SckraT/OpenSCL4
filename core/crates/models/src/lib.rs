@@ -16,7 +16,10 @@ pub use a3028::{
 };
 pub use a3062::{A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS};
 pub use a3949::A3949_GAMING_MODE;
-pub use dual_with_peers::{PairedLayout, layout as paired_layout};
+pub use dual_with_peers::{
+    ButtonEntry, ButtonLayout, ColorfulLightsOffsets, PairedLayout, button_entries,
+    button_table_action_supported, layout as paired_layout,
+};
 
 /// Probe for the firmware versions and the device identifier.
 pub const IDENTITY_COMMAND: [u8; 2] = [0x01, 0x05];
@@ -41,6 +44,30 @@ pub const LDAC_COMMAND: [u8; 2] = [0x01, 0xFF];
 
 /// Write the inverted "disable all buttons" flag of a model that reports it.
 pub const BUTTONS_ENABLED_COMMAND: [u8; 2] = [0x10, 0x94];
+
+/// Write one button gesture's action on a model with a legacy action table.
+pub const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
+
+/// Reset every button action to the device defaults.
+pub const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
+
+/// Write the colorful-lights enabled flag of the A3876.
+pub const COLORFUL_LIGHTS_ENABLED_COMMAND: [u8; 2] = [0x0E, 0x87];
+
+/// Write the colorful-lights brightness of the A3876.
+pub const COLORFUL_LIGHTS_BRIGHTNESS_COMMAND: [u8; 2] = [0x0E, 0x82];
+
+/// Write the colorful-lights auto-off duration of the A3876.
+pub const COLORFUL_LIGHTS_AUTO_OFF_COMMAND: [u8; 2] = [0x0E, 0x84];
+
+/// Write the colorful-lights color of the A3876.
+pub const COLORFUL_LIGHTS_COLOR_COMMAND: [u8; 2] = [0x0E, 0x85];
+
+/// Write the colorful-lights mode of the A3876.
+pub const COLORFUL_LIGHTS_MODE_COMMAND: [u8; 2] = [0x0E, 0x86];
+
+/// Write the volume balance of the A3876.
+pub const VOLUME_BALANCE_COMMAND: [u8; 2] = [0x10, 0x8C];
 
 const A3954_STATE_LENGTH: usize = 165;
 const A3954_CASE_BATTERY: usize = 37;
@@ -96,11 +123,31 @@ impl ModelDriver {
                 Self::A3028 | Self::A3029 | Self::A3876 | Self::D1101
             ),
             buttons_enabled_write: matches!(self, Self::A3330 | Self::A3388 | Self::D1101),
+            button_configuration_write: matches!(
+                self,
+                Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101
+            ),
+            button_reset: matches!(self, Self::A3330 | Self::A3388 | Self::A3876),
             ldac_write: matches!(self, Self::D1101),
             case_battery: matches!(self, Self::A3330 | Self::A3388 | Self::A3954),
             colorful_lights: matches!(self, Self::A3876),
+            colorful_lights_write: matches!(self, Self::A3876),
             volume_balance: matches!(self, Self::A3876),
+            volume_balance_write: matches!(self, Self::A3876),
         }
+    }
+
+    /// Whether the legacy action table of a button gesture offers an action id.
+    ///
+    /// Each model registers its own table per gesture: the A3330 and A3388 share
+    /// `COMMON_ACTIONS_WITHOUT_SOUND_MODES` for every gesture, the A3876 offers
+    /// `BUTTON_ACTIONS` for double, triple and long presses and
+    /// `COMMON_ACTIONS_MINIMAL` for single presses, and the D1101 offers
+    /// `MULTI_PRESS_ACTIONS` for double and triple presses and
+    /// `LONG_PRESS_ACTIONS` for long presses.
+    pub fn button_action_supported(self, button: Button, gesture: Gesture, action: u8) -> bool {
+        self.capabilities().button_configuration_write
+            && dual_with_peers::button_table_action_supported(self, button, gesture, action)
     }
 
     /// Returns the stable model code.
@@ -292,14 +339,22 @@ pub struct Capabilities {
     pub auto_power_off_write: bool,
     /// The session can confirm writes of the buttons-enabled flag.
     pub buttons_enabled_write: bool,
+    /// The session can write one button gesture's action from the model's table.
+    pub button_configuration_write: bool,
+    /// The session can confirm the button reset action through the device ACK.
+    pub button_reset: bool,
     /// The session can confirm writes of the LDAC flag.
     pub ldac_write: bool,
     /// The state reports a charging-case battery level.
     pub case_battery: bool,
     /// The state reports the colorful-light settings.
     pub colorful_lights: bool,
+    /// The session can confirm writes of the colorful-light settings.
+    pub colorful_lights_write: bool,
     /// The state reports a volume balance value.
     pub volume_balance: bool,
+    /// The session can confirm writes of the volume balance.
+    pub volume_balance_write: bool,
 }
 
 /// The side of the pair that hosts the current connection.
@@ -344,14 +399,25 @@ pub enum ColorfulLightsMode {
 }
 
 impl ColorfulLightsMode {
-    /// Decodes a measured mode byte; an unrecognized byte reports the default
-    /// steady light rather than failing the whole state.
-    fn decode(byte: u8) -> Self {
+    /// Decodes a measured mode byte. An unrecognized byte stays unknown instead
+    /// of being reported as a confirmed mode.
+    fn decode(byte: u8) -> Option<Self> {
         match byte {
-            1 => Self::Breathing,
-            2 => Self::Flash,
-            3 => Self::MusicFollows,
-            _ => Self::LightOn,
+            0 => Some(Self::LightOn),
+            1 => Some(Self::Breathing),
+            2 => Some(Self::Flash),
+            3 => Some(Self::MusicFollows),
+            _ => None,
+        }
+    }
+
+    /// Encodes the mode byte of the legacy builder.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::LightOn => 0,
+            Self::Breathing => 1,
+            Self::Flash => 2,
+            Self::MusicFollows => 3,
         }
     }
 
@@ -378,18 +444,284 @@ pub struct RgbColor {
 }
 
 /// Colorful-light settings reported by the A3876 state.
+///
+/// Every field is `None` when the measured byte is outside the values the
+/// legacy structures recognize; an unknown byte is not a confirmed value and
+/// does not confirm a write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ColorfulLights {
     /// Whether the lights are enabled.
-    pub enabled: bool,
+    pub enabled: Option<bool>,
     /// Brightness on the model's one-to-ten scale.
-    pub brightness: u8,
+    pub brightness: Option<u8>,
     /// Inactivity period before the lights turn off, in minutes.
-    pub auto_lights_off_minutes: u8,
+    pub auto_lights_off_minutes: Option<u8>,
     /// Selected light mode.
-    pub mode: ColorfulLightsMode,
+    pub mode: Option<ColorfulLightsMode>,
     /// Selected color.
     pub color: RgbColor,
+}
+
+/// One earbud side whose button is configured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    /// The left earbud's button.
+    Left,
+    /// The right earbud's button.
+    Right,
+}
+
+impl Button {
+    /// The side byte of the legacy per-button write: zero for the left earbud.
+    pub const fn side(self) -> u8 {
+        match self {
+            Self::Left => 0,
+            Self::Right => 1,
+        }
+    }
+}
+
+/// One press gesture of a button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gesture {
+    /// A single press.
+    Single,
+    /// A double press.
+    Double,
+    /// A triple press.
+    Triple,
+    /// A long press.
+    Long,
+}
+
+impl Gesture {
+    /// The button id byte of the legacy per-button write for this gesture.
+    pub const fn button_id(self) -> u8 {
+        match self {
+            Self::Double => 0,
+            Self::Long => 1,
+            Self::Single => 2,
+            Self::Triple => 5,
+        }
+    }
+}
+
+/// Number of (side, gesture) pairs a button configuration can carry.
+pub const BUTTON_GESTURES: usize = 8;
+
+pub(crate) const fn button_index(button: Button, gesture: Gesture) -> usize {
+    (gesture as usize) * 2 + (button as usize)
+}
+
+/// Reported action state of one button gesture.
+///
+/// The legacy layouts pack the connected and disconnected TWS action ids into
+/// one byte, and the `0xF` half marks the gesture as disabled. Both halves must
+/// carry a known id or the disabled marker for the entry to be decoded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonStatus {
+    raw: u8,
+    connected: Option<u8>,
+    disconnected: Option<u8>,
+}
+
+impl ButtonStatus {
+    pub(crate) const fn new(raw: u8, connected: Option<u8>, disconnected: Option<u8>) -> Self {
+        Self {
+            raw,
+            connected,
+            disconnected,
+        }
+    }
+
+    /// The raw action byte with both TWS halves, used to keep the untouched half.
+    pub const fn raw(self) -> u8 {
+        self.raw
+    }
+
+    /// The action id for the reported TWS connection, or none for the disabled
+    /// `0xF` marker.
+    pub const fn action(self, tws_connected: bool) -> Option<u8> {
+        if tws_connected {
+            self.connected
+        } else {
+            self.disconnected
+        }
+    }
+}
+
+/// Decoded per-gesture button actions of one state response.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonConfiguration {
+    statuses: [Option<ButtonStatus>; BUTTON_GESTURES],
+}
+
+impl ButtonConfiguration {
+    pub(crate) fn new(statuses: [Option<ButtonStatus>; BUTTON_GESTURES]) -> Self {
+        Self { statuses }
+    }
+
+    /// The reported status of one side and gesture.
+    ///
+    /// `None` means the model does not report that gesture or that the measured
+    /// byte carries an action id outside the model's table; neither confirms a
+    /// write.
+    pub fn status(self, button: Button, gesture: Gesture) -> Option<ButtonStatus> {
+        self.statuses[button_index(button, gesture)]
+    }
+}
+
+/// A button action write and the half a read-back must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonWrite {
+    body: [u8; 3],
+    expected: ButtonExpectation,
+}
+
+impl ButtonWrite {
+    /// The `04 81` body: the side, the button id and the packed action byte.
+    pub const fn body(self) -> [u8; 3] {
+        self.body
+    }
+
+    /// The half of the action byte a read-back must report.
+    pub const fn expected(self) -> ButtonExpectation {
+        self.expected
+    }
+}
+
+/// The action half of a button write a fresh read-back must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonExpectation {
+    button: Button,
+    gesture: Gesture,
+    tws_connected: bool,
+    action: u8,
+}
+
+impl ButtonExpectation {
+    /// Whether the write selected the connected half of the TWS action byte.
+    pub const fn tws_connected(self) -> bool {
+        self.tws_connected
+    }
+
+    /// Whether the state reports the requested action in the changed half.
+    ///
+    /// Only the half selected when the write was built is compared, so a TWS
+    /// change between the write and its read-back cannot confirm another half.
+    pub fn matches(self, state: DeviceState) -> bool {
+        state
+            .paired
+            .and_then(|paired| paired.buttons)
+            .and_then(|buttons| buttons.status(self.button, self.gesture))
+            .is_some_and(|status| status.action(self.tws_connected) == Some(self.action))
+    }
+}
+
+/// One colorful-light field write of the A3876.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorfulLightsSetting {
+    /// Enable or disable the lights.
+    Enabled(bool),
+    /// Set the brightness on the model's one-to-ten scale.
+    Brightness(u8),
+    /// Set the inactivity period before the lights turn off, in minutes.
+    AutoLightsOffMinutes(u8),
+    /// Select the light mode.
+    Mode(ColorfulLightsMode),
+    /// Select the light color.
+    Color(RgbColor),
+}
+
+impl ColorfulLightsSetting {
+    /// The wire command of the legacy builder for this field.
+    pub const fn command(self) -> [u8; 2] {
+        match self {
+            Self::Enabled(_) => COLORFUL_LIGHTS_ENABLED_COMMAND,
+            Self::Brightness(_) => COLORFUL_LIGHTS_BRIGHTNESS_COMMAND,
+            Self::AutoLightsOffMinutes(_) => COLORFUL_LIGHTS_AUTO_OFF_COMMAND,
+            Self::Mode(_) => COLORFUL_LIGHTS_MODE_COMMAND,
+            Self::Color(_) => COLORFUL_LIGHTS_COLOR_COMMAND,
+        }
+    }
+}
+
+/// The wire body and the value that confirms a colorful-light write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColorfulLightsWrite {
+    body: [u8; 3],
+    len: u8,
+    expected: ColorfulLightsSetting,
+}
+
+impl ColorfulLightsWrite {
+    pub(crate) const fn new(body: [u8; 3], len: u8, expected: ColorfulLightsSetting) -> Self {
+        Self {
+            body,
+            len,
+            expected,
+        }
+    }
+
+    /// The body of the legacy builder for the written field.
+    pub fn body(&self) -> &[u8] {
+        &self.body[..usize::from(self.len)]
+    }
+
+    /// The field value a fresh state response must report.
+    pub const fn expected(&self) -> ColorfulLightsSetting {
+        self.expected
+    }
+
+    /// Whether the state reports the written field with the requested value.
+    pub fn matches(&self, state: DeviceState) -> bool {
+        self.observed(state) == Some(self.expected)
+    }
+
+    /// The field value the read-back reported, when it is a recognized value.
+    pub fn observed(&self, state: DeviceState) -> Option<ColorfulLightsSetting> {
+        let lights = state.paired?.colorful_lights?;
+        match self.expected {
+            ColorfulLightsSetting::Enabled(_) => lights.enabled.map(ColorfulLightsSetting::Enabled),
+            ColorfulLightsSetting::Brightness(_) => {
+                lights.brightness.map(ColorfulLightsSetting::Brightness)
+            }
+            ColorfulLightsSetting::AutoLightsOffMinutes(_) => lights
+                .auto_lights_off_minutes
+                .map(ColorfulLightsSetting::AutoLightsOffMinutes),
+            ColorfulLightsSetting::Mode(_) => lights.mode.map(ColorfulLightsSetting::Mode),
+            ColorfulLightsSetting::Color(_) => Some(ColorfulLightsSetting::Color(lights.color)),
+        }
+    }
+}
+
+/// The wire body and the value that confirms a volume-balance write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VolumeBalanceWrite {
+    body: [u8; 1],
+    expected: i8,
+}
+
+impl VolumeBalanceWrite {
+    /// The `10 8C` body.
+    pub const fn body(self) -> [u8; 1] {
+        self.body
+    }
+
+    /// The balance a fresh state response must report.
+    pub const fn expected(self) -> i8 {
+        self.expected
+    }
+
+    /// Whether the state reports the requested balance.
+    pub fn matches(self, state: DeviceState) -> bool {
+        self.observed(state) == Some(self.expected)
+    }
+
+    /// The balance the read-back reported, when it is a recognized value.
+    pub fn observed(self, state: DeviceState) -> Option<i8> {
+        state.paired?.volume_balance
+    }
 }
 
 /// Read-only settings reported by the dualWithPeers state layouts.
@@ -399,6 +731,8 @@ pub struct PairedState {
     pub tws: TwsStatus,
     /// Whether the button controls are enabled, when the model reports them.
     pub buttons_enabled: Option<bool>,
+    /// Per-gesture button actions, when the model reports its action block.
+    pub buttons: Option<ButtonConfiguration>,
     /// Whether LDAC is enabled, when the model reports the flag.
     pub ldac: Option<bool>,
     /// Colorful-light settings, when the model reports them.
@@ -456,8 +790,9 @@ pub struct DeviceState {
     pub equalizer_right: Option<EqualizerSetting>,
     /// Whether the earbuds report that they are connected to each other.
     ///
-    /// `None` when the model does not report a TWS status. Settings that need
-    /// both earbuds are unavailable while this is `Some(false)`.
+    /// `None` when the model does not report a TWS status or reports a byte
+    /// outside the measured values. Settings that need both earbuds are
+    /// unavailable while this is `Some(false)`.
     pub tws_connected: Option<bool>,
     /// Whether gaming mode is on, when the device reports a recognized flag.
     pub gaming_mode: Option<bool>,
@@ -587,6 +922,121 @@ impl DeviceState {
             return Err(ModelError::InvalidLdacWrite);
         }
         Ok([u8::from(enabled)])
+    }
+
+    /// Builds one button gesture's action write and the half a read-back must
+    /// report.
+    ///
+    /// The action id is packed into the half byte the reported TWS status
+    /// selects at build time, keeping the other half as the device reported it.
+    /// The state must report the gesture with a known action byte: an unknown
+    /// byte refuses the write before any frame is sent. The `0xF` disabled
+    /// marker is a known value and is replaced by the requested action, which is
+    /// how the legacy action write enables a disabled gesture.
+    pub fn button_write(
+        self,
+        button: Button,
+        gesture: Gesture,
+        action: u8,
+    ) -> Result<ButtonWrite, ModelError> {
+        if !self.model.button_action_supported(button, gesture, action) {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        let status = self
+            .paired
+            .and_then(|paired| paired.buttons)
+            .and_then(|buttons| buttons.status(button, gesture))
+            .ok_or(ModelError::InvalidButtonWrite)?;
+        let tws_connected = self.tws_connected.ok_or(ModelError::InvalidButtonWrite)?;
+        let packed = if tws_connected {
+            (status.raw() & 0xF0) | action
+        } else {
+            (action << 4) | (status.raw() & 0x0F)
+        };
+        Ok(ButtonWrite {
+            body: [button.side(), gesture.button_id(), packed],
+            expected: ButtonExpectation {
+                button,
+                gesture,
+                tws_connected,
+                action,
+            },
+        })
+    }
+
+    /// Validates the reset-buttons action for the connected model.
+    pub fn button_reset(self) -> Result<(), ModelError> {
+        if !self.model.capabilities().button_reset {
+            return Err(ModelError::InvalidButtonReset);
+        }
+        Ok(())
+    }
+
+    /// Builds one colorful-light field write from the legacy builder.
+    ///
+    /// The current state must report the field with a recognized value, and a
+    /// brightness or auto-off duration outside the model's scale is refused
+    /// instead of being clamped silently.
+    pub fn colorful_lights_write(
+        self,
+        setting: ColorfulLightsSetting,
+    ) -> Result<ColorfulLightsWrite, ModelError> {
+        if !self.model.capabilities().colorful_lights_write {
+            return Err(ModelError::InvalidColorfulLightsWrite);
+        }
+        let lights = self
+            .paired
+            .and_then(|paired| paired.colorful_lights)
+            .ok_or(ModelError::InvalidColorfulLightsWrite)?;
+        let (body, len) = match setting {
+            ColorfulLightsSetting::Enabled(enabled) => {
+                lights
+                    .enabled
+                    .ok_or(ModelError::InvalidColorfulLightsWrite)?;
+                ([u8::from(enabled), 0, 0], 1)
+            }
+            ColorfulLightsSetting::Brightness(brightness) => {
+                if !(1..=10).contains(&brightness) {
+                    return Err(ModelError::InvalidColorfulLightsWrite);
+                }
+                lights
+                    .brightness
+                    .ok_or(ModelError::InvalidColorfulLightsWrite)?;
+                ([brightness, 0, 0], 1)
+            }
+            ColorfulLightsSetting::AutoLightsOffMinutes(minutes) => {
+                if !(1..=120).contains(&minutes) {
+                    return Err(ModelError::InvalidColorfulLightsWrite);
+                }
+                lights
+                    .auto_lights_off_minutes
+                    .ok_or(ModelError::InvalidColorfulLightsWrite)?;
+                ([minutes, 0, 0], 1)
+            }
+            ColorfulLightsSetting::Mode(mode) => {
+                lights.mode.ok_or(ModelError::InvalidColorfulLightsWrite)?;
+                ([mode.wire(), 0, 0], 1)
+            }
+            ColorfulLightsSetting::Color(color) => ([color.red, color.green, color.blue], 3),
+        };
+        Ok(ColorfulLightsWrite::new(body, len, setting))
+    }
+
+    /// Builds the volume-balance write of the A3876.
+    ///
+    /// The balance must be inside the legacy six-step range and the current
+    /// state must report a recognized byte.
+    pub fn volume_balance_write(self, balance: i8) -> Result<VolumeBalanceWrite, ModelError> {
+        if !self.model.capabilities().volume_balance_write || !(-6..=6).contains(&balance) {
+            return Err(ModelError::InvalidVolumeBalanceWrite);
+        }
+        self.paired
+            .and_then(|paired| paired.volume_balance)
+            .ok_or(ModelError::InvalidVolumeBalanceWrite)?;
+        Ok(VolumeBalanceWrite {
+            body: [u8::try_from(balance + 100).expect("range 94-106 fits in u8")],
+            expected: balance,
+        })
     }
 
     /// Whether a fresh read-back can confirm an equalizer write.
@@ -929,6 +1379,18 @@ pub enum ModelError {
     /// The device does not report a writable buttons-enabled flag.
     #[error("unsupported device buttons write")]
     InvalidButtonsEnabledWrite,
+    /// The selected button action or its state is not writable.
+    #[error("unsupported device button action write")]
+    InvalidButtonWrite,
+    /// The device does not register the reset-buttons action.
+    #[error("unsupported device button reset")]
+    InvalidButtonReset,
+    /// The selected colorful-light field or its state is not writable.
+    #[error("unsupported device colorful lights write")]
+    InvalidColorfulLightsWrite,
+    /// The selected volume balance or its state is not writable.
+    #[error("unsupported device volume balance write")]
+    InvalidVolumeBalanceWrite,
     /// The device does not report a writable LDAC flag.
     #[error("unsupported device LDAC write")]
     InvalidLdacWrite,
