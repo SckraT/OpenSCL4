@@ -234,15 +234,43 @@ pub struct VirtualD1101;
 
 /// Opens a virtual paired-model link with identity and state replies.
 fn paired_link(model: ModelDriver) -> Box<dyn TransportLink> {
+    paired_link_with_state(model, initial_state(model))
+}
+
+/// Opens a virtual paired-model link that answers from the given state.
+fn paired_link_with_state(
+    model: ModelDriver,
+    state: Arc<Mutex<Vec<u8>>>,
+) -> Box<dyn TransportLink> {
     open_link(Some(Responder::with_state(
         model,
         ResponderOptions {
             acknowledge_writes: true,
             apply_equalizer: true,
         },
-        initial_state(model),
+        state,
     )))
     .0
+}
+
+/// A virtual C30i whose measured TWS connection byte is outside the values the
+/// state parser accepts.
+pub struct VirtualUnknownTws;
+
+#[async_trait]
+impl TransportProvider for VirtualUnknownTws {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let model = ModelDriver::A3330;
+        let mut state = fixture_body(model, A3330_STATE_REPLY);
+        // Body offset 1 is the measured TWS connection flag. The legacy parser
+        // accepts only 0 and 1, so this byte is an unknown value, not a
+        // confirmed disconnection.
+        state[1] = 0x02;
+        Ok(paired_link_with_state(model, Arc::new(Mutex::new(state))))
+    }
 }
 
 #[async_trait]

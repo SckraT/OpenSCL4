@@ -67,13 +67,17 @@ AeroClip; lights, volume balance, voice prompt, auto power off and gaming mode
 for the V20i; LDAC, button controls and auto power off for the C50i. Add
 `--cycle-mode` on the V20i to switch gaming mode and restore it, each result
 confirmed by a fresh state response. The other three have no writable mode in
-the pilot and report the state only.
+the pilot and report the state only. The virtual C30i also reports
+`tws.connected` as `null` when the measured TWS byte is outside the values the
+state parser accepts, so an unmeasured byte is not shown as a confirmed
+disconnection.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3330
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3388
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3876 --cycle-mode
 cargo run --locked -p openscq30-cli -- pilot --mock-model D1101
+cargo run --locked -p openscq30-cli -- pilot --mock-scenario unknown-tws
 ```
 
 The P20i pilot reports both earbud batteries, firmware versions and gaming mode

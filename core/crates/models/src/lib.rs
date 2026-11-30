@@ -380,7 +380,11 @@ impl HostDevice {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TwsStatus {
     /// Whether the earbuds are connected to each other.
-    pub connected: bool,
+    ///
+    /// `None` when the state reports a byte outside the measured values: an
+    /// unknown byte is not a confirmed disconnection. This mirrors
+    /// [`DeviceState::tws_connected`].
+    pub connected: Option<bool>,
     /// The side that hosts the connection.
     pub host: HostDevice,
 }

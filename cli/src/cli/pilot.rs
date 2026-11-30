@@ -7,7 +7,7 @@ use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
     VirtualA3028, VirtualA3029, VirtualA3062, VirtualA3330, VirtualA3388, VirtualA3876,
     VirtualA3949, VirtualD1101, VirtualIncompatibleA3954, VirtualSoundcoreDevice,
-    VirtualUnknownIdentity,
+    VirtualUnknownIdentity, VirtualUnknownTws,
 };
 use serde_json::{Value, json};
 
@@ -25,6 +25,7 @@ pub async fn handle(
         None => match scenario {
             Some("unknown-identity") => SessionRunner::start(VirtualUnknownIdentity, target),
             Some("incompatible-state") => SessionRunner::start(VirtualIncompatibleA3954, target),
+            Some("unknown-tws") => SessionRunner::start(VirtualUnknownTws, target),
             _ => match mock_model {
                 ModelDriver::A3028 => SessionRunner::start(VirtualA3028, target),
                 ModelDriver::A3029 => SessionRunner::start(VirtualA3029, target),

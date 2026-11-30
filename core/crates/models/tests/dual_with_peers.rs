@@ -127,7 +127,7 @@ mod tests {
             Some("04.27".to_owned())
         );
         let paired = state.paired.expect("paired readings");
-        assert!(paired.tws.connected);
+        assert_eq!(paired.tws.connected, Some(true));
         assert_eq!(paired.tws.host, HostDevice::Right);
         assert_eq!(paired.buttons_enabled, Some(true));
         assert_eq!(paired.touch_tone, Some(true));
@@ -764,6 +764,34 @@ mod tests {
                 .and_then(|paired| paired.buttons_enabled),
             Some(false)
         );
+    }
+
+    #[test]
+    fn an_unknown_tws_byte_is_not_a_confirmed_disconnection() {
+        // Body offset 1 is the measured TWS connection flag. The legacy parser
+        // accepts only 0 and 1, so any other byte is unknown rather than a
+        // confirmed disconnection in either representation.
+        let state = ModelDriver::A3330
+            .decode_confirmed_state(&with_byte(A3330_STATE, 1, 2))
+            .expect("the rest of the state is readable");
+        assert_eq!(state.tws_connected, None);
+        assert_eq!(
+            state.paired.expect("paired readings").tws.connected,
+            None,
+            "an unmeasured connection byte is not a confirmed disconnection"
+        );
+
+        for (byte, expected) in [(0, Some(false)), (1, Some(true))] {
+            let state = ModelDriver::A3330
+                .decode_confirmed_state(&with_byte(A3330_STATE, 1, byte))
+                .expect("confirmed state");
+            assert_eq!(state.tws_connected, expected, "byte {byte}");
+            assert_eq!(
+                state.paired.expect("paired readings").tws.connected,
+                expected,
+                "byte {byte}"
+            );
+        }
     }
 
     #[test]

@@ -514,11 +514,11 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         _ => unreachable!("only dualWithPeers models reach this decoder"),
     };
     // The legacy `TwsStatus` parser accepts only 0 and 1 for the connection
-    // flag, so any other byte leaves the connection status unknown and refuses
-    // the writes that need it.
+    // flag, so any other byte leaves the connection status unknown instead of
+    // reporting a confirmed disconnection.
     let tws_connected = measured_flag(body[1]);
     let tws = TwsStatus {
-        connected: tws_connected == Some(true),
+        connected: tws_connected,
         host: match body[0] {
             0 => HostDevice::Left,
             1 => HostDevice::Right,

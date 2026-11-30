@@ -84,6 +84,19 @@ mod tests {
     }
 
     #[test]
+    fn pilot_does_not_report_an_unknown_tws_byte_as_disconnected() {
+        let snapshot = pilot_scenario("unknown-tws");
+        assert_eq!(
+            snapshot["tws"]["connected"],
+            Value::Null,
+            "an unmeasured TWS byte is unknown, not a confirmed disconnection"
+        );
+        assert_ne!(snapshot["tws"]["connected"], json!(false));
+        assert_eq!(snapshot["tws"]["hostDevice"], json!("Right"));
+        assert_eq!(snapshot["battery"]["leftPercent"], 100);
+    }
+
+    #[test]
     fn pilot_cycles_the_v20i_gaming_mode_and_restores_it() {
         let snapshot = pilot("A3876", &["--cycle-mode"]);
         assert_eq!(snapshot["gamingMode"], false);
@@ -97,10 +110,19 @@ mod tests {
     }
 
     fn pilot(model: &str, args: &[&str]) -> Value {
+        let mut command = vec!["pilot", "--mock-model", model];
+        command.extend_from_slice(args);
+        run(&command)
+    }
+
+    fn pilot_scenario(scenario: &str) -> Value {
+        run(&["pilot", "--mock-scenario", scenario])
+    }
+
+    fn run(args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
         let database = directory.path().join("pilot.sqlite");
         let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
-            .args(["pilot", "--mock-model", model])
             .args(args)
             .env("OPENSCQ30_DATABASE_PATH", &database)
             .output()

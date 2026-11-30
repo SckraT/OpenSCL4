@@ -927,6 +927,22 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn an_unknown_tws_byte_is_not_a_confirmed_disconnection() {
+        let mut unknown = body(A3330_STATE).to_vec();
+        // Body offset 1 is the measured TWS connection flag.
+        unknown[1] = 0x02;
+        let (handle, _frames) = start_fixture_states(ModelDriver::A3330, vec![unknown]);
+        let state = ready(&handle).await;
+        assert_eq!(state.tws_connected, None);
+        assert_eq!(
+            state.paired.map(|paired| paired.tws.connected),
+            Some(None),
+            "an unmeasured connection byte is not a confirmed disconnection"
+        );
+        handle.close().await.expect("close scripted link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn an_ldac_write_is_refused_while_only_one_earbud_is_connected() {
         let mut disconnected = body(D1101_STATE).to_vec();
         // Body offset 1 is the TWS connection flag of the measured layout.
@@ -1857,7 +1873,7 @@ mod tests {
             Some("04.27".to_owned())
         );
         let paired = state.paired.expect("paired readings");
-        assert!(paired.tws.connected);
+        assert_eq!(paired.tws.connected, Some(true));
         assert_eq!(paired.buttons_enabled, Some(true));
         assert_eq!(state.equalizer.map(|eq| eq.preset_id), Some(0xfefe));
         handle.close().await.expect("close virtual link");
