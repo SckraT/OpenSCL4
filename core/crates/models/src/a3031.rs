@@ -1,12 +1,15 @@
 use crate::{
-    AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting,
-    ModelDriver, ModelError, SoundMode, SoundModeControls, battery_percent,
+    AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BatteryLevels, Button, ButtonConfiguration,
+    ButtonStatus, DeviceState, EqualizerSetting, Gesture, HostDevice, ModelDriver, ModelError,
+    SoundMode, SoundModeControls, battery_percent,
 };
 
 /// Body length of the measured A3031 state.
 pub const STATE_LENGTH: usize = 44;
 /// Body offsets of the TWS status in the measured layout.
 pub const A3031_TWS_STATUS: std::ops::Range<usize> = 0..2;
+/// Body offset of the host device in the measured TWS status.
+pub const A3031_HOST_DEVICE: usize = 0;
 /// Body offset of the TWS-connected flag in the measured layout.
 pub const A3031_TWS_CONNECTED: usize = 1;
 /// Body offsets of the sound mode and its controls in the measured layout.
@@ -17,8 +20,25 @@ pub const A3031_EQUALIZER_PRESET: std::ops::Range<usize> = 6..8;
 pub const A3031_EQUALIZER_CHANNEL_1: std::ops::Range<usize> = 8..16;
 /// Body offsets of the second equalizer channel in the measured layout.
 pub const A3031_EQUALIZER_CHANNEL_2: std::ops::Range<usize> = 16..24;
+/// Body offsets of the six reported button statuses.
+pub const A3031_BUTTONS: std::ops::Range<usize> = 24..36;
+/// Body offset of the side-tone flag in the measured layout.
+pub const A3031_SIDE_TONE: usize = 40;
+/// Body offset of the touch-tone flag in the measured layout.
+pub const A3031_TOUCH_TONE: usize = 41;
 /// Body offsets of the auto power off value in the measured layout.
 pub const A3031_AUTO_POWER_OFF: std::ops::Range<usize> = 42..44;
+
+/// The action ids the legacy `COMMON_SETTINGS` table offers for every gesture.
+///
+/// The official application also offers the gaming-mode id 9 only for gestures
+/// whose table includes it; the A3031 driver uses the shared table without it.
+const BUTTON_ACTIONS: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
+
+/// Whether the legacy A3031 action table offers an action id.
+pub fn button_action_supported(action: u8) -> bool {
+    BUTTON_ACTIONS.contains(&action)
+}
 
 const BATTERY_LEVELS: std::ops::Range<usize> = 2..4;
 const SOUND_MODE: usize = A3031_SOUND_MODE_FIELDS.start;
@@ -38,9 +58,11 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     if !has_confirmed_layout(body) {
         return Err(ModelError::IncompleteState);
     }
-    if body[A3031_TWS_STATUS.start] > 1 {
-        return Err(ModelError::InvalidTwsStatus);
-    }
+    let host_device = match body[A3031_HOST_DEVICE] {
+        0 => HostDevice::Left,
+        1 => HostDevice::Right,
+        _ => return Err(ModelError::InvalidTwsStatus),
+    };
     let sound_mode = SoundMode::decode(body[SOUND_MODE])?;
     if sound_mode == SoundMode::AirplaneMode {
         return Err(ModelError::UnknownSoundMode);
@@ -92,10 +114,71 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         auto_power_off: auto_power_off(body),
         wearing_detection: None,
         tws_connected: Some(tws_connected),
+        host_device: Some(host_device),
+        touch_tone: optional_bool(body[A3031_TOUCH_TONE]),
+        side_tone: optional_bool(body[A3031_SIDE_TONE]),
+        buttons: Some(decode_buttons(body, tws_connected)),
         firmware_device: None,
         firmware_left: None,
         firmware_right: None,
     })
+}
+
+/// Reads one flag byte only when it is one of the measured values.
+///
+/// The legacy parser treats every non-one byte as `false`; an unrecognized value
+/// is not a confirmed setting for a write, so it stays unknown instead.
+fn optional_bool(byte: u8) -> Option<bool> {
+    match byte {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+/// Reads the six reported button statuses in the legacy parse order.
+///
+/// A gesture whose enabled flag or selected action byte is outside the known
+/// legacy values is reported as unknown, not as a disabled or default action.
+fn decode_buttons(body: &[u8], tws_connected: bool) -> ButtonConfiguration {
+    ButtonConfiguration::new([
+        decode_button(body, Button::Left, Gesture::Double, tws_connected),
+        decode_button(body, Button::Left, Gesture::Long, tws_connected),
+        decode_button(body, Button::Right, Gesture::Double, tws_connected),
+        decode_button(body, Button::Right, Gesture::Long, tws_connected),
+        decode_button(body, Button::Left, Gesture::Single, tws_connected),
+        decode_button(body, Button::Right, Gesture::Single, tws_connected),
+    ])
+}
+
+fn decode_button(
+    body: &[u8],
+    button: Button,
+    gesture: Gesture,
+    tws_connected: bool,
+) -> Option<ButtonStatus> {
+    let start = A3031_BUTTONS.start + 2 * gesture.state_position(button);
+    let enabled = match *body.get(start)? {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    let action_byte = *body.get(start + 1)?;
+    if gesture.uses_tws_halves() {
+        // The legacy byte packs the connected action in the low nibble and the
+        // disconnected action in the high one.
+        let connected = action_byte & 0x0F;
+        let disconnected = action_byte >> 4;
+        let selected = if tws_connected {
+            connected
+        } else {
+            disconnected
+        };
+        button_action_supported(selected)
+            .then(|| ButtonStatus::tws(enabled, connected, disconnected))
+    } else {
+        button_action_supported(action_byte).then(|| ButtonStatus::single(enabled, action_byte))
+    }
 }
 
 /// Reads the curve of one channel. A band block that starts with the absent

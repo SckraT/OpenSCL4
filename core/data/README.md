@@ -222,8 +222,39 @@ The confirmation therefore keeps both channel blocks: an answer that changed onl
 the first channel is a typed mismatch. The independent session replay
 [a3031_replay.rs](../../core/crates/session/tests/a3031_replay.rs) patches the
 preset and channel offsets documented above to build the fixed states before and
-after each write and asserts the outgoing `01 05`, `01 01`, `06 81`, `02 81` and
-`01 86` frames.
+after each write and asserts the outgoing `01 05`, `01 01`, `06 81`, `02 81`,
+`01 83`, `04 81`, `04 82` and `01 86` frames.
+
+The TWS status also reports the leading earbud at body offset 0 (`00` left, `01`
+right). The session exposes it read-only as `DeviceState.host_device`; no
+operation writes it. The touch tone at body offset 41 is written by the shared
+legacy flag builder as `08 EE 00 00 00 01 83 0B 00 00 85` (off) and
+`08 EE 00 00 00 01 83 0B 00 01 86` (on) without an acknowledgement and confirmed
+by the next `01 01` response; an unrecognized byte is not a confirmed value and
+the write is refused before the frame.
+
+The six button statuses at body offsets 24–35 follow the shared legacy
+`COMMON_SETTINGS` order (left and right double and long presses, then the two
+single presses). Each entry is the enabled flag followed by the action byte; the
+double and long action bytes pack the connected action in the low nibble and the
+disconnected action in the high one. The session writes one gesture from the
+shared `04 81` builder; the replay fixes
+`08 EE 00 00 00 04 81 0D 00 00 00 12 9A` for the left double-press action 2 with
+the connected half selected and confirms only the half the write changed, so a
+TWS change before the read-back cannot confirm an ignored write through the other
+half. A button outside the legacy action table, a disabled button or an unknown
+state byte is refused before the frame; enabling a disabled button together with
+its action needs the two legacy frames `04 81` and `04 83`, which the one-frame
+session contract does not express, so that operation stays a documented gap. The
+reset action `08 EE 00 00 00 04 82 0A 00 86` has no readable state and is
+accepted only from its matching acknowledgement; a state read after a missed
+acknowledgement stays `Unconfirmed`. No physical acknowledgement capture exists,
+so the reset acceptance uses the agreed session acknowledgement contract rather
+than a device measurement.
+
+The side tone at body offset 40 stays read-only: the legacy A3031 driver parses
+the byte but registers no side-tone setting and has no write body, so the
+operation is a documented gap in the parity matrix instead of an invented write.
 
 ## A3949 pilot state
 

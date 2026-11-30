@@ -71,7 +71,10 @@ mod tests {
                 equalizer: Some(preset_curve),
             }))
             .expect("queue preset");
-        let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed");
+        let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed")
+        else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(applied.sound_mode, Some(SoundMode::Transparency));
         assert_eq!(applied.equalizer, Some(preset_curve));
 
@@ -98,7 +101,10 @@ mod tests {
                 equalizer: None,
             }))
             .expect("queue preset");
-        let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed");
+        let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed")
+        else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(applied.sound_mode, Some(SoundMode::Transparency));
 
         // The deferred position still applies after the preset completes.
@@ -166,7 +172,10 @@ mod tests {
             .set_eq_live(live_curve)
             .expect("publish the next live position");
 
-        let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed");
+        let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed")
+        else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(applied.sound_mode, Some(SoundMode::Transparency));
         assert_eq!(applied.equalizer, Some(preset_curve));
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -215,7 +224,10 @@ mod tests {
                 ..QuickPresetValues::default()
             }))
             .expect("queue ambient preset");
-        let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed");
+        let CommandOutcome::Applied(applied) = preset.wait().await.expect("preset confirmed")
+        else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(applied.sound_mode, Some(SoundMode::Transparency));
         assert_eq!(applied.equalizer, Some(live_curve));
     }
@@ -318,13 +330,13 @@ mod tests {
             assert_eq!(queued.wait().await, Err(CommandError::Disconnected));
             let view = handle.subscribe();
             let view = view.borrow();
-            assert_eq!(view.last_confirmed, Some(confirmed));
+            assert_eq!(view.last_confirmed, Some(*confirmed));
             assert_eq!(
                 view.connection,
                 match policy {
                     ReconnectPolicy::External => ConnectionState::Failed(error),
                     ReconnectPolicy::Internal => ConnectionState::Reconnecting {
-                        last_confirmed: confirmed,
+                        last_confirmed: *confirmed,
                         reason: error,
                     },
                 }

@@ -9,8 +9,8 @@ mod tests {
     use std::time::Duration;
 
     use openscl4_models::{
-        AutoPowerOff, AutoPowerOffSetting, EqualizerSetting, ModelDriver, ModelError, SoundMode,
-        WEARING_DETECTION_COMMAND,
+        AutoPowerOff, AutoPowerOffSetting, Button, EqualizerSetting, Gesture, HostDevice,
+        ModelDriver, ModelError, SoundMode, WEARING_DETECTION_COMMAND,
     };
     use openscl4_session::{
         CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, PendingCommand,
@@ -25,6 +25,9 @@ mod tests {
     const SOUND_MODE_COMMAND: [u8; 2] = [0x06, 0x81];
     const EQUALIZER_COMMAND: [u8; 2] = [0x02, 0x81];
     const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
+    const TOUCH_TONE_COMMAND: [u8; 2] = [0x01, 0x83];
+    const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
+    const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
     const REFERENCE_CURVE: EqualizerSetting = EqualizerSetting {
         preset_id: 0xfefe,
         volume_adjustments: [-60, 60, 23, 40, 22, 60, -4, 16, 0, 0],
@@ -56,6 +59,17 @@ mod tests {
         );
         assert_eq!(state.sound_mode, Some(SoundMode::Normal));
         assert_eq!(state.tws_connected, Some(true));
+        assert_eq!(state.host_device, Some(HostDevice::Left));
+        assert_eq!(state.touch_tone, Some(true));
+        assert_eq!(state.side_tone, Some(false));
+        assert_eq!(
+            state.buttons.expect("reported button block").action(
+                Button::Left,
+                Gesture::Double,
+                true
+            ),
+            Some(1)
+        );
         assert_eq!(state.equalizer, Some(REFERENCE_CURVE));
         assert_eq!(
             state.auto_power_off,
@@ -84,7 +98,9 @@ mod tests {
                 .expect("queue noise canceling"),
         )
         .await
-        .expect("confirm noise canceling");
+        .expect("confirm noise canceling") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(changed.sound_mode, Some(SoundMode::NoiseCanceling));
         assert_eq!(changed.firmware_left, initial.firmware_left);
         assert_eq!(changed.firmware_right, initial.firmware_right);
@@ -96,7 +112,9 @@ mod tests {
                 .expect("queue normal"),
         )
         .await
-        .expect("confirm normal");
+        .expect("confirm normal") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(restored.sound_mode, Some(SoundMode::Normal));
         assert_eq!(
             recorder.count(&request(SOUND_MODE_COMMAND, &[0x00, 0x00, 0x01, 0x00])),
@@ -123,7 +141,9 @@ mod tests {
                 .expect("queue disable"),
         )
         .await
-        .expect("confirm disable");
+        .expect("confirm disable") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(
             disabled.auto_power_off,
             Some(AutoPowerOff {
@@ -141,7 +161,9 @@ mod tests {
                 .expect("queue enable"),
         )
         .await
-        .expect("confirm enable");
+        .expect("confirm enable") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(
             enabled.auto_power_off,
             Some(AutoPowerOff {
@@ -251,6 +273,186 @@ mod tests {
         );
         assert!(recorder.bodies(AUTO_POWER_OFF_COMMAND).is_empty());
         handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_touch_tone_and_button_writes_and_accepts_the_reset() {
+        let recorder = Recorder::new();
+        let handle = recorder.start(VirtualA3031);
+        let initial = ready(&handle).await;
+        let original_touch_tone = initial.touch_tone.expect("reported touch tone");
+
+        let CommandOutcome::Applied(changed) = wait(
+            handle
+                .dispatch(SessionCommand::SetTouchTone(!original_touch_tone))
+                .expect("queue the touch-tone change"),
+        )
+        .await
+        .expect("confirm the touch-tone change") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(changed.touch_tone, Some(!original_touch_tone));
+
+        let CommandOutcome::Applied(restored) = wait(
+            handle
+                .dispatch(SessionCommand::SetTouchTone(original_touch_tone))
+                .expect("queue the touch-tone restore"),
+        )
+        .await
+        .expect("confirm the touch-tone restore") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(restored.touch_tone, Some(original_touch_tone));
+
+        let buttons = initial.buttons.expect("reported button block");
+        let original_action = buttons
+            .action(Button::Left, Gesture::Double, true)
+            .expect("known left double-press action");
+        let target_action = if original_action == 2 { 1 } else { 2 };
+        let CommandOutcome::Applied(changed) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: target_action,
+                })
+                .expect("queue the button action"),
+        )
+        .await
+        .expect("confirm the button action") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            changed.buttons.expect("reported button block").action(
+                Button::Left,
+                Gesture::Double,
+                true
+            ),
+            Some(target_action)
+        );
+
+        let CommandOutcome::Applied(restored) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: original_action,
+                })
+                .expect("queue the button action restore"),
+        )
+        .await
+        .expect("confirm the button action restore") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            restored.buttons.expect("reported button block").action(
+                Button::Left,
+                Gesture::Double,
+                true
+            ),
+            Some(original_action)
+        );
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue the button reset"),
+        )
+        .await;
+        assert!(
+            matches!(result, Ok(CommandOutcome::Accepted(_))),
+            "the reset is accepted only after the device acknowledgement, got {result:?}"
+        );
+        handle.close().await.expect("close virtual link");
+
+        assert_eq!(
+            recorder.bodies(TOUCH_TONE_COMMAND),
+            vec![
+                vec![u8::from(!original_touch_tone)],
+                vec![u8::from(original_touch_tone)],
+            ]
+        );
+        assert_eq!(
+            recorder.bodies(BUTTON_CONFIGURATION_COMMAND),
+            vec![vec![0x00, 0x00, 0x12], vec![0x00, 0x00, 0x11],],
+            "the connected half changes from action 1 to 2 and back"
+        );
+        assert_eq!(
+            recorder.bodies(BUTTON_RESET_COMMAND),
+            vec![Vec::<u8>::new()],
+            "the reset body is empty"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a_button_action_write_on_the_disconnected_tws_half() {
+        let recorder = Recorder::new();
+        let handle = recorder.start(VirtualA3031::with_disconnected_tws());
+        let initial = ready(&handle).await;
+        assert_eq!(initial.tws_connected, Some(false));
+        let original = initial
+            .buttons
+            .expect("reported button block")
+            .action(Button::Left, Gesture::Double, false)
+            .expect("known left double-press action");
+        let target = if original == 2 { 1 } else { 2 };
+
+        let CommandOutcome::Applied(changed) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: target,
+                })
+                .expect("queue the disconnected-half action"),
+        )
+        .await
+        .expect("confirm the disconnected-half action") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            changed.buttons.expect("reported button block").action(
+                Button::Left,
+                Gesture::Double,
+                false
+            ),
+            Some(target)
+        );
+        handle.close().await.expect("close virtual link");
+        assert_eq!(
+            recorder.bodies(BUTTON_CONFIGURATION_COMMAND),
+            vec![vec![0x00, 0x00, (target << 4) | original]],
+            "the disconnected half changes and keeps the connected half"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unsupported_models_reject_the_touch_tone_and_button_commands() {
+        let recorder = Recorder::new();
+        let handle = recorder.start(VirtualA3030);
+        ready(&handle).await;
+        for (command, expected) in [
+            (
+                SessionCommand::SetTouchTone(true),
+                ModelError::InvalidTouchToneWrite,
+            ),
+            (
+                SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: 2,
+                },
+                ModelError::InvalidButtonWrite,
+            ),
+            (SessionCommand::ResetButtons, ModelError::InvalidButtonReset),
+        ] {
+            let result = wait(handle.dispatch(command).expect("queue the typed rejection")).await;
+            assert_eq!(result, Err(CommandError::Model(expected)));
+        }
+        handle.close().await.expect("close virtual link");
+        assert!(recorder.bodies(TOUCH_TONE_COMMAND).is_empty());
+        assert!(recorder.bodies(BUTTON_CONFIGURATION_COMMAND).is_empty());
+        assert!(recorder.bodies(BUTTON_RESET_COMMAND).is_empty());
     }
 
     async fn ready(handle: &SessionHandle) -> DeviceState {

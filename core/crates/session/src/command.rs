@@ -1,7 +1,8 @@
 use openscl4_models::{
     AUTO_POWER_OFF_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, AutoPowerOffSetting,
-    Capabilities, EqualizerSetting, GAMING_MODE_COMMAND, ModelError, SOUND_MODE_COMMAND,
-    WEARING_DETECTION_COMMAND,
+    BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, Button, ButtonExpectation, Capabilities,
+    EqualizerSetting, GAMING_MODE_COMMAND, Gesture, ModelError, SOUND_MODE_COMMAND,
+    TOUCH_TONE_COMMAND, WEARING_DETECTION_COMMAND,
 };
 
 use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting};
@@ -76,6 +77,29 @@ pub enum SessionCommand {
     SetAutoPowerOff(AutoPowerOffSetting),
     /// Enable or disable wearing detection on a model that reports the flag.
     SetWearingDetection(bool),
+    /// Enable or disable the touch tone on a supported device.
+    SetTouchTone(bool),
+    /// Change one button gesture's action for the earbuds currently in use.
+    ///
+    /// The action id must be one the model's legacy table offers; the A3031
+    /// offers `0, 1, 2, 3, 4, 5, 6`. Any other id, an unknown state byte or a
+    /// disabled button is rejected before a frame is sent. The write changes the
+    /// half of the action byte the reported TWS status selects and keeps the
+    /// other half as the device reported it.
+    SetButtonAction {
+        /// The earbud whose button changes.
+        button: Button,
+        /// The press gesture of that button.
+        gesture: Gesture,
+        /// The action id from the model's legacy action table.
+        action: u8,
+    },
+    /// Reset every button action to the device defaults.
+    ///
+    /// The action has no readable setting: only a device acknowledgement that
+    /// matches the frame accepts it, and a missed acknowledgement is a typed
+    /// [`CommandError::Unconfirmed`].
+    ResetButtons,
     /// Apply the enabled fields of one quick preset, one write at a time.
     ApplyQuickPreset(QuickPresetValues),
 }
@@ -113,6 +137,19 @@ impl SessionCommand {
             Self::SetWearingDetection(_) if !capabilities.wearing_detection_write => {
                 Err(ModelError::InvalidWearingDetectionWrite)
             }
+            Self::SetTouchTone(_) if !capabilities.touch_tone_write => {
+                Err(ModelError::InvalidTouchToneWrite)
+            }
+            Self::SetTouchTone(enabled) => state.touch_tone_write(enabled).map(|_| ()),
+            Self::SetButtonAction { action, .. } if !model.button_action_supported(action) => {
+                Err(ModelError::InvalidButtonWrite)
+            }
+            Self::SetButtonAction {
+                button,
+                gesture,
+                action,
+            } => state.button_write(button, gesture, action).map(|_| ()),
+            Self::ResetButtons if !capabilities.button_reset => Err(ModelError::InvalidButtonReset),
             Self::ApplyQuickPreset(preset) if preset.mode_unsupported(capabilities) => {
                 Err(ModelError::InvalidSoundModeWrite)
             }
@@ -139,6 +176,8 @@ pub struct ResolvedWrite {
     pub body: Vec<u8>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The half of the button action byte a read-back must report.
+    pub expected_button_action: Option<ButtonExpectation>,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -155,6 +194,19 @@ pub enum WriteTarget {
     AutoPowerOff(AutoPowerOffSetting),
     /// A wearing-detection flag change.
     WearingDetection(bool),
+    /// A touch-tone flag change.
+    TouchTone(bool),
+    /// One button gesture's action change.
+    ButtonAction {
+        /// The earbud whose button changes.
+        button: Button,
+        /// The press gesture of that button.
+        gesture: Gesture,
+        /// The requested action id from the model's legacy table.
+        action: u8,
+    },
+    /// The reset-buttons action, confirmed by the device acknowledgement.
+    ResetButtons,
     /// An equalizer curve change.
     Equalizer(EqualizerSetting),
 }
@@ -167,6 +219,9 @@ impl WriteTarget {
             Self::GamingMode(_) => GAMING_MODE_COMMAND,
             Self::AutoPowerOff(_) => AUTO_POWER_OFF_COMMAND,
             Self::WearingDetection(_) => WEARING_DETECTION_COMMAND,
+            Self::TouchTone(_) => TOUCH_TONE_COMMAND,
+            Self::ButtonAction { .. } => BUTTON_CONFIGURATION_COMMAND,
+            Self::ResetButtons => BUTTON_RESET_COMMAND,
             Self::Equalizer(_) => model.equalizer_command(),
         }
     }
@@ -177,7 +232,13 @@ impl WriteTarget {
     /// a response and confirmed by the next state read; every other measured
     /// write has a captured acknowledgement.
     pub(crate) fn expects_ack(self) -> bool {
-        !matches!(self, Self::WearingDetection(_))
+        !matches!(self, Self::WearingDetection(_) | Self::TouchTone(_))
+    }
+
+    /// Whether an empty acknowledgement completes this target without a value
+    /// read-back. Only actions that have no measured post-action state use it.
+    pub(crate) fn confirms_with_ack(self) -> bool {
+        matches!(self, Self::ResetButtons)
     }
 
     /// Builds the write body from a fresh state response and its raw bytes.
@@ -192,6 +253,7 @@ impl WriteTarget {
         let mut resolved = ResolvedWrite {
             body: Vec::new(),
             expected_auto_power_off: None,
+            expected_button_action: None,
         };
         resolved.body = match self {
             Self::SoundMode(setting) => state.sound_mode_write(setting)?.bytes().to_vec(),
@@ -215,6 +277,20 @@ impl WriteTarget {
                 write.body().to_vec()
             }
             Self::WearingDetection(enabled) => state.wearing_detection_write(enabled)?.to_vec(),
+            Self::TouchTone(enabled) => state.touch_tone_write(enabled)?.to_vec(),
+            Self::ButtonAction {
+                button,
+                gesture,
+                action,
+            } => {
+                let write = state.button_write(button, gesture, action)?;
+                resolved.expected_button_action = Some(write.expected());
+                write.body().to_vec()
+            }
+            Self::ResetButtons => {
+                state.button_reset()?;
+                Vec::new()
+            }
             Self::Equalizer(setting) => state.model.equalizer_write_body(setting, raw_state)?,
         };
         Ok(resolved)
@@ -223,11 +299,13 @@ impl WriteTarget {
     /// Whether the confirmed state already carries this write's requested value.
     ///
     /// A stereo equalizer write needs the requested curve on both channels; a
-    /// single confirmed channel does not confirm the write.
+    /// single confirmed channel does not confirm the write. A button write
+    /// compares the half of the action byte that the write changed.
     pub(crate) fn matches(
         self,
         state: DeviceState,
         expected_auto_power_off: Option<AutoPowerOff>,
+        expected_button_action: Option<ButtonExpectation>,
     ) -> bool {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
@@ -236,6 +314,12 @@ impl WriteTarget {
             Self::AutoPowerOff(_) => expected_auto_power_off
                 .is_some_and(|expected| state.auto_power_off == Some(expected)),
             Self::WearingDetection(enabled) => state.wearing_detection == Some(enabled),
+            Self::TouchTone(enabled) => state.touch_tone == Some(enabled),
+            Self::ButtonAction { .. } => expected_button_action
+                .is_some_and(|expected| state.button_action(expected) == Some(expected.action())),
+            // The reset action has no measured post-reset state; its outcome is
+            // confirmed by the device acknowledgement instead.
+            Self::ResetButtons => true,
             Self::Equalizer(setting) => state.equalizer_matches(setting),
         }
     }
@@ -246,6 +330,12 @@ impl WriteTarget {
 pub enum CommandOutcome {
     /// A read-back confirmed the requested value.
     Applied(DeviceState),
+    /// The device acknowledged an action that has no readable setting.
+    ///
+    /// Only a received acknowledgement produces this outcome: a state read
+    /// after a missed acknowledgement reports
+    /// [`CommandError::Unconfirmed`] instead.
+    Accepted(DeviceState),
 }
 
 /// Failure to accept a command.
@@ -338,6 +428,32 @@ pub enum CommandError {
         /// The last flag reported by the device.
         observed: Option<bool>,
     },
+    /// The device reported a different touch-tone flag at the confirmation deadline.
+    #[error(
+        "touch tone did not match the device read-back (requested {requested}, observed {observed:?})"
+    )]
+    TouchToneMismatch {
+        /// The requested flag.
+        requested: bool,
+        /// The last flag reported by the device, if it reported a recognized one.
+        observed: Option<bool>,
+    },
+    /// The device reported a different button action at the confirmation deadline.
+    #[error(
+        "button action did not match the device read-back (requested {requested} for {} {}, observed {observed:?})",
+        button.code(),
+        gesture.code()
+    )]
+    ButtonMismatch {
+        /// The earbud whose button was written.
+        button: Button,
+        /// The press gesture that was written.
+        gesture: Gesture,
+        /// The action id that was requested.
+        requested: u8,
+        /// The action id the written half reports, if it reports a recognized one.
+        observed: Option<u8>,
+    },
     /// The command expired before it could be sent.
     #[error("session command expired in the queue")]
     QueueTimeout,
@@ -392,8 +508,9 @@ pub enum CommandError {
         error: SessionError,
         /// Whether the unfinished write may have reached the device.
         may_have_written: bool,
-        /// The snapshot from the confirmation of the last completed field.
-        confirmed: DeviceState,
+        /// The snapshot from the confirmation of the last completed field. It is
+        /// boxed because the snapshot is larger than the other failure payloads.
+        confirmed: Box<DeviceState>,
     },
     /// The device link was lost before the command could be confirmed.
     #[error("device disconnected")]

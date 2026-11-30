@@ -3,10 +3,12 @@
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
-        A3031_AUTO_POWER_OFF, A3031_EQUALIZER_CHANNEL_1, A3031_EQUALIZER_CHANNEL_2,
-        A3031_EQUALIZER_PRESET, A3031_SOUND_MODE_FIELDS, A3031_TWS_CONNECTED, AutoPowerOff,
-        AutoPowerOffSetting, EqualizerSetting, ModelDriver, ModelError, SoundMode,
-        identity_firmware, registry,
+        A3031_AUTO_POWER_OFF, A3031_BUTTONS, A3031_EQUALIZER_CHANNEL_1, A3031_EQUALIZER_CHANNEL_2,
+        A3031_EQUALIZER_PRESET, A3031_HOST_DEVICE, A3031_SIDE_TONE, A3031_SOUND_MODE_FIELDS,
+        A3031_TOUCH_TONE, A3031_TWS_CONNECTED, AutoPowerOff, AutoPowerOffSetting,
+        BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, Button, EqualizerSetting, Gesture,
+        HostDevice, ModelDriver, ModelError, SoundMode, TOUCH_TONE_COMMAND, identity_firmware,
+        registry,
     };
 
     /// Inbound frames built from the legacy A3031 layouts. The state carries no
@@ -279,15 +281,283 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_host_device_buttons_touch_tone_and_side_tone() {
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(body(STATE_FRAME))
+            .expect("confirmed state");
+        assert_eq!(state.host_device, Some(HostDevice::Left));
+        assert_eq!(state.touch_tone, Some(true));
+        assert_eq!(state.side_tone, Some(false));
+
+        let buttons = state.buttons.expect("reported button block");
+        assert_eq!(buttons.enabled(Button::Left, Gesture::Double), Some(true));
+        assert_eq!(
+            buttons.action(Button::Left, Gesture::Double, true),
+            Some(1),
+            "both halves of the measured action byte carry the legacy action id 1"
+        );
+        assert_eq!(
+            buttons.action(Button::Left, Gesture::Double, false),
+            Some(1)
+        );
+        assert_eq!(
+            buttons.action(Button::Right, Gesture::Single, true),
+            Some(6)
+        );
+
+        // The same layout with the other reported host device and flags.
+        let mut other = body(STATE_FRAME).to_vec();
+        other[A3031_HOST_DEVICE] = 1;
+        other[A3031_TOUCH_TONE] = 0;
+        other[A3031_SIDE_TONE] = 1;
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(&other)
+            .expect("confirmed state");
+        assert_eq!(state.host_device, Some(HostDevice::Right));
+        assert_eq!(state.touch_tone, Some(false));
+        assert_eq!(state.side_tone, Some(true));
+        assert_eq!(HostDevice::Left.code(), "Left");
+    }
+
+    #[test]
+    fn writes_the_touch_tone_flag() {
+        let mut disabled = body(STATE_FRAME).to_vec();
+        disabled[A3031_TOUCH_TONE] = 0;
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(&disabled)
+            .expect("confirmed state");
+        assert_eq!(state.touch_tone_write(true), Ok([1]));
+        assert_eq!(state.touch_tone_write(false), Ok([0]));
+
+        // An unrecognized flag byte is not a confirmed value and the write is
+        // refused before the frame.
+        let mut unknown = body(STATE_FRAME).to_vec();
+        unknown[A3031_TOUCH_TONE] = 2;
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(&unknown)
+            .expect("the rest of the state stays readable");
+        assert_eq!(state.touch_tone, None);
+        assert_eq!(
+            state.touch_tone_write(false),
+            Err(ModelError::InvalidTouchToneWrite)
+        );
+        assert_eq!(
+            ModelDriver::A3031.decode_state(&unknown).map(|_| ()),
+            Ok(()),
+            "an unknown flag byte keeps the state readable"
+        );
+    }
+
+    #[test]
+    fn writes_one_tws_half_of_a_button_action_and_keeps_the_other() {
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(body(STATE_FRAME))
+            .expect("confirmed state");
+        let write = state
+            .button_write(Button::Left, Gesture::Double, 2)
+            .expect("supported connected-half write");
+        assert_eq!(
+            write.body(),
+            [0x00, 0x00, 0x12],
+            "the connected half changes and keeps the disconnected half"
+        );
+        let expected = write.expected();
+        assert_eq!(expected.action(), 2);
+
+        let mut after = body(STATE_FRAME).to_vec();
+        after[A3031_BUTTONS.start + 1] = 0x12;
+        let read_back = ModelDriver::A3031
+            .decode_confirmed_state(&after)
+            .expect("confirmed read-back");
+        assert_eq!(read_back.button_action(expected), Some(2));
+
+        // With TWS disconnected the other half is the one the write changes.
+        let mut disconnected = body(STATE_FRAME).to_vec();
+        disconnected[A3031_TWS_CONNECTED] = 0;
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(&disconnected)
+            .expect("confirmed disconnected state");
+        let write = state
+            .button_write(Button::Left, Gesture::Double, 2)
+            .expect("supported disconnected-half write");
+        assert_eq!(write.body(), [0x00, 0x00, 0x21]);
+        let expected = write.expected();
+
+        // A read-back that reports the other TWS state still compares the half
+        // that was written, not the half the new TWS state would select.
+        let mut switched = body(STATE_FRAME).to_vec();
+        switched[A3031_BUTTONS.start + 1] = 0x21;
+        let read_back = ModelDriver::A3031
+            .decode_confirmed_state(&switched)
+            .expect("confirmed read-back");
+        assert_eq!(read_back.button_action(expected), Some(2));
+
+        // A read-back whose other half already carries the requested action must
+        // not confirm an ignored write to the written half. Choosing the half
+        // from the new TWS state would return the requested 2 here.
+        let mut initial = body(STATE_FRAME).to_vec();
+        initial[A3031_BUTTONS.start + 1] = 0x21;
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(&initial)
+            .expect("confirmed state");
+        let write = state
+            .button_write(Button::Left, Gesture::Double, 2)
+            .expect("supported connected-half write");
+        assert_eq!(write.body(), [0x00, 0x00, 0x22]);
+        let expected = write.expected();
+
+        let mut ignored = body(STATE_FRAME).to_vec();
+        ignored[A3031_TWS_CONNECTED] = 0;
+        ignored[A3031_BUTTONS.start + 1] = 0x21;
+        let read_back = ModelDriver::A3031
+            .decode_confirmed_state(&ignored)
+            .expect("confirmed read-back");
+        let buttons = read_back.buttons.expect("reported button block");
+        assert_eq!(
+            buttons.action(Button::Left, Gesture::Double, false),
+            Some(2),
+            "the disconnected half already carries the requested action"
+        );
+        assert_eq!(
+            read_back.button_action(expected),
+            Some(1),
+            "the ignored written half kept action 1"
+        );
+    }
+
+    #[test]
+    fn writes_a_single_press_action() {
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(body(STATE_FRAME))
+            .expect("confirmed state");
+        let write = state
+            .button_write(Button::Right, Gesture::Single, 3)
+            .expect("supported single-press write");
+        assert_eq!(write.body(), [0x01, 0x02, 0x03]);
+        let expected = write.expected();
+
+        let mut after = body(STATE_FRAME).to_vec();
+        after[A3031_BUTTONS.start + 2 * 5 + 1] = 0x03;
+        let read_back = ModelDriver::A3031
+            .decode_confirmed_state(&after)
+            .expect("confirmed read-back");
+        assert_eq!(read_back.button_action(expected), Some(3));
+    }
+
+    #[test]
+    fn refuses_unknown_or_disabled_button_state_before_a_write() {
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(body(STATE_FRAME))
+            .expect("confirmed state");
+        for action in [7, 9, 0x0F] {
+            assert_eq!(
+                state.button_write(Button::Left, Gesture::Double, action),
+                Err(ModelError::InvalidButtonWrite),
+                "action {action} is outside the legacy A3031 table"
+            );
+        }
+
+        let mut disabled = body(STATE_FRAME).to_vec();
+        disabled[A3031_BUTTONS.start] = 0;
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(&disabled)
+            .expect("the rest of the state stays readable");
+        assert_eq!(
+            state
+                .buttons
+                .expect("reported button block")
+                .enabled(Button::Left, Gesture::Double),
+            Some(false)
+        );
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Double, 2),
+            Err(ModelError::InvalidButtonWrite),
+            "setting an action on a disabled button needs a second enable frame"
+        );
+
+        let mut unknown_action = body(STATE_FRAME).to_vec();
+        unknown_action[A3031_BUTTONS.start + 1] = 0x0F;
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(&unknown_action)
+            .expect("the rest of the state stays readable");
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Double, 2),
+            Err(ModelError::InvalidButtonWrite)
+        );
+
+        let mut unknown_single = body(STATE_FRAME).to_vec();
+        unknown_single[A3031_BUTTONS.start + 2 * 4 + 1] = 0x09;
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(&unknown_single)
+            .expect("the rest of the state stays readable");
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Single, 2),
+            Err(ModelError::InvalidButtonWrite)
+        );
+
+        // An unrecognized enabled flag is unknown, not a disabled button.
+        let mut unknown_enabled = body(STATE_FRAME).to_vec();
+        unknown_enabled[A3031_BUTTONS.start] = 2;
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(&unknown_enabled)
+            .expect("the rest of the state stays readable");
+        assert_eq!(
+            state
+                .buttons
+                .expect("reported button block")
+                .enabled(Button::Left, Gesture::Double),
+            None
+        );
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Double, 2),
+            Err(ModelError::InvalidButtonWrite)
+        );
+    }
+
+    #[test]
+    fn declares_the_registered_touch_tone_and_button_operations() {
+        let capabilities = ModelDriver::A3031.capabilities();
+        assert!(capabilities.touch_tone_write);
+        assert!(capabilities.button_configuration_write);
+        assert!(capabilities.button_reset);
+        assert!(ModelDriver::A3031.button_action_supported(3));
+        assert!(!ModelDriver::A3031.button_action_supported(9));
+        assert!(!ModelDriver::A3062.capabilities().button_reset);
+        assert!(!ModelDriver::A3062.capabilities().button_configuration_write);
+        assert!(!ModelDriver::A3062.capabilities().touch_tone_write);
+
+        let state = ModelDriver::A3031
+            .decode_confirmed_state(body(STATE_FRAME))
+            .expect("confirmed state");
+        assert_eq!(state.button_reset(), Ok(()));
+        assert_eq!(
+            ModelDriver::A3031
+                .decode_confirmed_state(body(STATE_FRAME))
+                .expect("confirmed state")
+                .touch_tone_write(true),
+            Ok([1])
+        );
+    }
+
+    #[test]
     fn layout_offsets_match_the_legacy_state_packet() {
+        assert_eq!(A3031_HOST_DEVICE, 0);
         assert_eq!(A3031_TWS_CONNECTED, 1);
         assert_eq!(A3031_SOUND_MODE_FIELDS, 36..40);
+        assert_eq!(A3031_SIDE_TONE, 40);
+        assert_eq!(A3031_TOUCH_TONE, 41);
         assert_eq!(A3031_EQUALIZER_PRESET, 6..8);
         assert_eq!(A3031_EQUALIZER_CHANNEL_1, 8..16);
         assert_eq!(A3031_EQUALIZER_CHANNEL_2, 16..24);
+        assert_eq!(A3031_BUTTONS, 24..36);
         assert_eq!(A3031_AUTO_POWER_OFF, 42..44);
+        assert_eq!(TOUCH_TONE_COMMAND, [0x01, 0x83]);
+        assert_eq!(BUTTON_CONFIGURATION_COMMAND, [0x04, 0x81]);
+        assert_eq!(BUTTON_RESET_COMMAND, [0x04, 0x82]);
         let body = body(STATE_FRAME);
         assert_eq!(body[36], 0x02);
+        assert_eq!(body[40], 0x00);
+        assert_eq!(body[41], 0x01);
         assert_eq!(body[42..44], [0x01, 0x01]);
     }
 

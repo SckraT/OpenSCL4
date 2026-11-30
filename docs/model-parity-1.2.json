@@ -1725,12 +1725,12 @@
             "inbound": "lib/src/devices/soundcore/a3031/packets/state_update_packet.rs::A3031StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "command": "0183",
-            "availability": "The legacy flag write is sent without a response and confirmed by the next state read; the state carries the touch-tone byte at body offset 41.",
+            "availability": "The legacy flag write is sent without a response and confirmed by the next state read; the state carries the touch-tone byte at body offset 41. An unrecognized byte is unknown state and the write is refused before the frame.",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
-            "evidence": "legacy",
+            "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/a3031_replay.rs",
-            "result": "parityPending",
-            "missing": "The modular session exposes no touch-tone command and the confirmed state does not carry the flag yet; the replay has no golden 01 83 request or changed state byte."
+            "result": "confirmedReadBack",
+            "missing": "No physical capture exists; the fixed write frame and the patched state byte are reconstructed from the legacy flag builder and parser."
         },
         {
             "models": [
@@ -1739,12 +1739,11 @@
             "operation": "tws_status",
             "inbound": "lib/src/devices/soundcore/a3031/packets/state_update_packet.rs::A3031StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/modules/tws_status.rs",
-            "availability": "The connected flag is exposed as DeviceState.tws_connected; the legacy read-only information also reports the host device (left or right).",
+            "availability": "The connected flag is exposed as DeviceState.tws_connected and the leading earbud as the read-only DeviceState.host_device; the CLI pilot prints it as hostDevice. No operation writes the TWS status.",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/tws_status/setting_handler.rs",
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/a3031_replay.rs",
-            "result": "parityPending",
-            "missing": "The host-device information is not exposed in DeviceState; a fixed state variant with the other host device is needed to prove that field."
+            "result": "confirmedState"
         }
     ],
     "models": [
@@ -2244,6 +2243,48 @@
                     "inbound": "core/data/a3031-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3031_replay.rs::replays_auto_power_off_writes_with_fixed_frames"
+                },
+                {
+                    "operation": "readHostDevice",
+                    "core": "protocolFixture",
+                    "outbound": "core/data/a3031-state.bin",
+                    "inbound": "core/data/a3031-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3031_replay.rs::replays_the_other_reported_host_device"
+                },
+                {
+                    "operation": "writeTouchTone",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/data/a3031-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3031_replay.rs::replays_touch_tone_writes_with_fixed_frames"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/data/a3031-state.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3031_replay.rs::replays_button_action_writes_with_fixed_frames",
+                    "missing": "Setting an action on a disabled button needs the legacy frames 04 81 and 04 83; the one-frame session contract refuses that operation before transmission. The legacy A3031 driver parses the button block but does not register the setting in its own driver; the shared table and builder are the format source."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/data/a3031-state.bin",
+                    "result": "confirmedAck",
+                    "test": "core/crates/session/tests/a3031_replay.rs::accepts_reset_buttons_only_with_the_device_acknowledgement",
+                    "missing": "No physical reset acknowledgement capture exists; acceptance relies on the agreed session acknowledgement contract and a state read after a missed acknowledgement stays Unconfirmed."
+                },
+                {
+                    "operation": "readSideTone",
+                    "core": "protocolFixture",
+                    "outbound": "core/data/a3031-state.bin",
+                    "inbound": "core/data/a3031-state.bin",
+                    "result": "parityPending",
+                    "missing": "The legacy A3031 driver parses the side-tone byte at body offset 40 but registers no side-tone setting and has no write body, so no write was invented. The read-only byte is exposed as DeviceState.side_tone."
                 }
             ]
         },

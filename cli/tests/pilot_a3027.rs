@@ -44,8 +44,43 @@ mod tests {
                 "battery": {"leftPercent": 100, "rightPercent": 80},
                 "soundMode": "Normal",
                 "twsConnected": true,
+                "hostDevice": "Left",
+                "touchTone": true,
+                "sideTone": false,
             })
         );
+    }
+
+    #[test]
+    fn pilot_cycles_and_restores_the_a3031_touch_tone_and_buttons() {
+        let snapshot = pilot("A3031", &["--cycle-settings"]);
+        assert_eq!(snapshot["hostDevice"], "Left");
+        let cycle = &snapshot["settingsCycle"];
+        assert_eq!(
+            cycle["touchTone"],
+            json!({
+                "changed": {"result": "Applied", "touchTone": false},
+                "restored": {"result": "Applied", "touchTone": true},
+            })
+        );
+        assert_eq!(
+            cycle["buttonAction"],
+            json!({
+                "changed": {
+                    "result": "Applied",
+                    "button": "Left",
+                    "gesture": "Double",
+                    "action": 2,
+                },
+                "restored": {
+                    "result": "Applied",
+                    "button": "Left",
+                    "gesture": "Double",
+                    "action": 1,
+                },
+            })
+        );
+        assert_eq!(cycle["resetButtons"], json!({"result": "Accepted"}));
     }
 
     #[test]

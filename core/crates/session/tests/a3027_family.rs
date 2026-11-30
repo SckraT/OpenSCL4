@@ -153,7 +153,9 @@ mod tests {
                 .expect("queue noise canceling"),
         )
         .await
-        .expect("confirm noise canceling");
+        .expect("confirm noise canceling") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(changed.sound_mode, Some(SoundMode::NoiseCanceling));
         assert_eq!(changed.equalizer, initial.equalizer);
 
@@ -163,7 +165,9 @@ mod tests {
                 .expect("queue normal"),
         )
         .await
-        .expect("confirm normal");
+        .expect("confirm normal") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(restored.sound_mode, Some(SoundMode::Normal));
         assert_eq!(restored.equalizer, initial.equalizer);
         assert_eq!(ready(&handle).await, restored);
@@ -209,7 +213,9 @@ mod tests {
                 .expect("queue wearing detection off"),
         )
         .await
-        .expect("confirm wearing detection off");
+        .expect("confirm wearing detection off") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(disabled.wearing_detection, Some(false));
 
         let CommandOutcome::Applied(enabled) = wait(
@@ -218,7 +224,9 @@ mod tests {
                 .expect("queue wearing detection on"),
         )
         .await
-        .expect("confirm wearing detection on");
+        .expect("confirm wearing detection on") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(enabled.wearing_detection, Some(true));
 
         // The legacy flag write is sent without waiting for a response; the

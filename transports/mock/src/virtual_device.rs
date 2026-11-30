@@ -4,12 +4,13 @@ use async_trait::async_trait;
 use bytes::{Bytes, BytesMut};
 use openscl4_models::{
     A3027_WEARING_DETECTION, A3028_AUTO_POWER_OFF, A3028_EQUALIZER_BANDS, A3028_EQUALIZER_COMMAND,
-    A3028_EQUALIZER_PRESET, A3028_SOUND_MODE_FIELDS, A3031_AUTO_POWER_OFF,
+    A3028_EQUALIZER_PRESET, A3028_SOUND_MODE_FIELDS, A3031_AUTO_POWER_OFF, A3031_BUTTONS,
     A3031_EQUALIZER_CHANNEL_1, A3031_EQUALIZER_CHANNEL_2, A3031_EQUALIZER_PRESET,
-    A3031_SOUND_MODE_FIELDS, A3031_TWS_CONNECTED, A3062_EQUALIZER_BANDS, A3062_EQUALIZER_PRESET,
-    A3062_SOUND_MODE_FIELDS, A3949_GAMING_MODE, AUTO_POWER_OFF_COMMAND, EQUALIZER_COMMAND,
-    GAMING_MODE_COMMAND, IDENTITY_COMMAND, ModelDriver, SOUND_MODE_COMMAND, STATE_COMMAND,
-    SoundModeWrite, WEARING_DETECTION_COMMAND,
+    A3031_SOUND_MODE_FIELDS, A3031_TOUCH_TONE, A3031_TWS_CONNECTED, A3062_EQUALIZER_BANDS,
+    A3062_EQUALIZER_PRESET, A3062_SOUND_MODE_FIELDS, A3949_GAMING_MODE, AUTO_POWER_OFF_COMMAND,
+    BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND, EQUALIZER_COMMAND, GAMING_MODE_COMMAND,
+    IDENTITY_COMMAND, ModelDriver, SOUND_MODE_COMMAND, STATE_COMMAND, SoundModeWrite,
+    TOUCH_TONE_COMMAND, WEARING_DETECTION_COMMAND,
 };
 use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
 use openscl4_transport::{ConnectTarget, TransportError, TransportLink, TransportProvider};
@@ -464,9 +465,87 @@ impl DeviceResponder {
                 && let Ok(ack) = encode_frame(Direction::Inbound, AUTO_POWER_OFF_COMMAND, &[])
             {
                 replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::A3031 && frame.command == TOUCH_TONE_COMMAND {
+                // The legacy touch-tone flag write is sent without waiting for a
+                // response; the next state read confirms the flag.
+                self.apply_touch_tone(&frame.body);
+            } else if self.model == ModelDriver::A3031
+                && frame.command == BUTTON_CONFIGURATION_COMMAND
+                && self.apply_button_action(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_CONFIGURATION_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::A3031
+                && frame.command == BUTTON_RESET_COMMAND
+                && frame.body.is_empty()
+                && self.apply_button_reset()
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_RESET_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
             }
         }
         (!replies.is_empty()).then(|| replies.freeze())
+    }
+
+    /// Applies the touch-tone flag write to the measured state byte.
+    fn apply_touch_tone(&self, body: &[u8]) -> bool {
+        let [enabled @ 0..=1] = body else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(value) = state.get_mut(A3031_TOUCH_TONE) else {
+            return false;
+        };
+        *value = *enabled;
+        true
+    }
+
+    /// Applies a legacy per-button action write to the measured state block.
+    ///
+    /// The body is the side, the button id and the action byte the legacy
+    /// builder packed; the virtual device stores that byte as the button's
+    /// action state, so the half the session wrote is the half it reads back.
+    fn apply_button_action(&self, body: &[u8]) -> bool {
+        let [side @ 0..=1, button_id @ 0..=2, action] = body else {
+            return false;
+        };
+        let position = match (side, button_id) {
+            (0, 0) => 0,
+            (0, 1) => 1,
+            (1, 0) => 2,
+            (1, 1) => 3,
+            (0, 2) => 4,
+            (1, 2) => 5,
+            _ => return false,
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let action_byte = A3031_BUTTONS.start + 2 * position + 1;
+        let Some(value) = state.get_mut(action_byte) else {
+            return false;
+        };
+        // The legacy builder already packed the TWS halves into this byte.
+        *value = *action;
+        true
+    }
+
+    /// Restores the default status collection of the A3031 button block.
+    fn apply_button_reset(&self) -> bool {
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(buttons) = state.get_mut(A3031_BUTTONS) else {
+            return false;
+        };
+        if buttons.len() != 12 {
+            return false;
+        }
+        // The legacy default status collection enables every button with the
+        // first table action id, which is zero for the six measured entries.
+        for status in buttons.as_chunks_mut::<2>().0 {
+            status[0] = 1;
+            status[1] = 0;
+        }
+        true
     }
 
     fn apply_gaming_mode(&self, body: &[u8]) -> bool {

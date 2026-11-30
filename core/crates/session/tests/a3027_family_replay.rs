@@ -126,7 +126,9 @@ mod tests {
                     .expect("queue noise canceling"),
             )
             .await
-            .expect("confirm noise canceling");
+            .expect("confirm noise canceling") else {
+                panic!("expected an applied outcome");
+            };
             assert_eq!(state.model, model);
             assert_eq!(state.sound_mode, Some(SoundMode::NoiseCanceling));
             handle.close().await.expect("close the virtual link");
@@ -172,7 +174,9 @@ mod tests {
                     .expect("queue the equalizer preset"),
             )
             .await
-            .expect("confirm the curve");
+            .expect("confirm the curve") else {
+                panic!("expected an applied outcome");
+            };
             assert_eq!(state.model, model);
             assert_eq!(state.equalizer, Some(SIGNATURE_CURVE));
             assert_eq!(state.equalizer_left, Some(SIGNATURE_CURVE));
@@ -214,7 +218,9 @@ mod tests {
                     .expect("queue wearing detection off"),
             )
             .await
-            .expect("confirm wearing detection off");
+            .expect("confirm wearing detection off") else {
+                panic!("expected an applied outcome");
+            };
             assert_eq!(state.wearing_detection, Some(false));
 
             let CommandOutcome::Applied(state) = wait(
@@ -223,7 +229,9 @@ mod tests {
                     .expect("queue wearing detection on"),
             )
             .await
-            .expect("confirm wearing detection on");
+            .expect("confirm wearing detection on") else {
+                panic!("expected an applied outcome");
+            };
             assert_eq!(state.wearing_detection, Some(true));
             handle.close().await.expect("close the virtual link");
 

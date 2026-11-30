@@ -19,8 +19,8 @@ pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
 };
 pub use openscl4_models::{
-    AutoPowerOff, AutoPowerOffSetting, DeviceState, EqualizerSetting, ModelDriver, SoundMode,
-    SoundModeSetting, registry,
+    AutoPowerOff, AutoPowerOffSetting, Button, ButtonConfiguration, ButtonExpectation, DeviceState,
+    EqualizerSetting, Gesture, HostDevice, ModelDriver, SoundMode, SoundModeSetting, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;
