@@ -189,6 +189,14 @@ the BassUp double-press action, all three modes in the cycle, the high-volume
 limiter disabled at 90 dB, dual connections enabled, LDAC disabled, the voice
 prompt and the low battery prompt enabled, and no auto play/pause flag.
 
+The state body carries the current equalizer curve at the same offsets on both
+models. The preset id is a little-endian `u16` at body offsets 23–24 and the ten
+band gains are the bytes at 25–34. A band byte is the gain in tenths of a
+decibel offset by 120 (`78` is 0 dB, `3C` is −6 dB); a first band byte of `FF`
+means the state carries no curve. These are the documented offsets the
+fixed-state equalizer tests edit; no other state byte changes between the fixed
+before and after frames.
+
 The write bodies are derived from the legacy builders and their unit-test
 examples; the session tests compare the complete outgoing frames against them:
 
@@ -214,12 +222,21 @@ examples; the session tests compare the complete outgoing frames against them:
 
 The session tests replay fixed before/after frames for the reviewed writes: each
 body is the reference state with its documented field offsets edited, so the
-expected read-back is independent of a mutable virtual device. The `04 81`
-double-press byte at body offset 67 (A3035) and 47 (A3040) reports the explicit
-disable `0F` and the BassUp action `7` as distinct values; any other byte, like a
-missing field, yields no confirmed value. Only `0F` confirms a disable, an
-unknown byte never confirms one, a write from an unknown value is rejected before
-any frame, and a state that reports `0F` still admits enabling the action again.
+expected read-back is independent of a mutable virtual device. The `03 87`
+equalizer write is confirmed the same way: the after state is the reference
+`01 01` frame with only the documented preset and band offsets edited, so its
+confirmation does not depend on a transport that applies the write to its own
+snapshot. The virtual transport still applies and confirms the same `03 87`
+write as an end-to-end scenario. The fixed replays are
+`confirms_the_a3035_custom_equalizer_from_fixed_states` and
+`confirms_the_a3040_custom_equalizer_from_fixed_states`;
+`an_unchanged_fixed_state_does_not_confirm_the_equalizer_write` shows that the
+acknowledgement alone never confirms the curve. The `04 81` double-press byte at
+body offset 67 (A3035) and 47 (A3040) reports the explicit disable `0F` and the
+BassUp action `7` as distinct values; any other byte, like a missing field,
+yields no confirmed value. Only `0F` confirms a disable, an unknown byte never
+confirms one, a write from an unknown value is rejected before any frame, and a
+state that reports `0F` still admits enabling the action again.
 The `01 86` auto power off index is decoded only inside the four-entry half-hour
 table (`0..=3`);
 an unknown index makes the setting unavailable, and a disable is rejected before
@@ -242,7 +259,9 @@ list, the forget action and its masked fixture are covered in
 No identity response is recorded for either model, so the pilots discover them
 from the state serial, as the A3028 family does. No physical A3035 or A3040
 capture exists for these sessions: the virtual transport replays the reference
-state with its checksums recomputed and applies the documented write effects.
+state with its checksums recomputed and applies the documented write effects,
+and the fixed-state tests replay fixed frames whose only edits are the documented
+field offsets.
 
 ## A3035 and A3040 dual-connections peer list
 
@@ -281,18 +300,21 @@ published, and the frame checksums are computed over these exact bytes. The
 reference JSON records the hex, derivation and masking:
 [a3035-a3040-peers-reference.json](a3035-a3040-peers-reference.json).
 
-| Fixture                                                          | SHA-256                                                            |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------ |
-| [a3035-a3040-peers-page-1.bin](a3035-a3040-peers-page-1.bin)     | `cf6d6453bf41afa28a1795c501571f9ee8dcbafb75e2f66e131554cf8b9c22e7` |
-| [a3035-a3040-peers-page-2.bin](a3035-a3040-peers-page-2.bin)     | `5caffab0c47d68fa527e4818a8a27a1576e01be0deb8e733e4d63426abf61b33` |
+| Fixture                                                                  | SHA-256                                                            |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| [a3035-a3040-peers-page-1.bin](a3035-a3040-peers-page-1.bin)             | `cf6d6453bf41afa28a1795c501571f9ee8dcbafb75e2f66e131554cf8b9c22e7` |
+| [a3035-a3040-peers-page-2.bin](a3035-a3040-peers-page-2.bin)             | `5caffab0c47d68fa527e4818a8a27a1576e01be0deb8e733e4d63426abf61b33` |
 | [a3035-a3040-peers-after-forget.bin](a3035-a3040-peers-after-forget.bin) | `cf8fdff699e4c6c0ee8747f072cc85a658a5b2f8f311390bacb80bea20d684aa` |
 
 The model parser publishes only each peer's connection flag; its position in the
 list is the opaque identifier used by a peer command. Names are dropped while
-parsing. The six address bytes stay inside the opaque page value because the
-`0B 83` forget command needs them; no accessor or `Debug` form returns them, and
-the diagnostic export keeps inbound pages as metadata only and masks the address
-of an outbound `0B 81`/`0B 82`/`0B 83` body. The outbound forget frame for the
+parsing. The six address bytes stay inside the opaque page and list values
+because the `0B 83` forget command needs them. They are returned only by
+`DualConnectionsPeers::peer_command_body`, an accessor that exists so the session
+can build that outbound frame body; the address is never published as a peer
+entry, formatted by a `Debug` form or included in the diagnostic export. The
+diagnostic export keeps inbound pages as metadata only and masks the address of
+an outbound `0B 81`/`0B 82`/`0B 83` body. The outbound forget frame for the
 second position is the fixed `08 ee 00 00 00 0b 83 10 00 02 11 22 33 44 66 a6`
 from `dual_connections_forget`. No captured `0B 83` response body exists; the
 fixture reply is the same command with an empty body, and the session does not
@@ -302,10 +324,11 @@ a response and no measured acknowledgement contract exists for this family, so
 the session rejects those two actions instead of reporting an unconfirmed
 result.
 
-The models test
+The models tests
 `core/crates/models/tests/a3035_a3040.rs::reads_the_dual_connections_peer_pages_without_publishing_identifiers`
-parses both pages and checks that no address or name survives the published
-peers. The session tests
+and `...::releases_a_peer_address_only_as_the_peer_command_body` parse both pages,
+check that no address or name survives the published peers, and check that the
+documented frame-body accessor is the only release path. The session tests
 `core/crates/session/tests/a3035_a3040.rs::reads_the_a3040_peer_list_and_publishes_only_connection_flags`,
 `forgets_a_peer_and_confirms_it_from_a_fresh_list` and
 `exports_peer_pages_as_metadata_and_masks_the_peer_address` cover the conditional

@@ -17,18 +17,20 @@ mod tests {
     use bytes::Bytes;
     use openscl4_models::{
         A3035_AUTO_PLAY_PAUSE, A3035_AUTO_POWER_OFF, A3035_BATTERY_ALERT,
-        A3035_BUTTON_CONFIGURATION, A3035_DUAL_CONNECTIONS, A3035_LDAC, A3035_LIMIT_HIGH_VOLUME,
-        A3035_SOUND_MODE_CYCLE, A3035_SOUND_MODE_FIELDS, A3035_VOICE_PROMPT, A3040_AUTO_POWER_OFF,
-        A3040_BUTTON_CONFIGURATION, A3040_DUAL_CONNECTIONS, A3040_LDAC, A3040_LIMIT_HIGH_VOLUME,
-        A3040_LOW_BATTERY_PROMPT, A3040_SOUND_MODE_CYCLE, A3040_SOUND_MODE_FIELDS,
-        A3040_VOICE_PROMPT, AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, ButtonAction,
-        ButtonConfiguration, EqualizerSetting, LimitHighVolume, ModelError, VolumeLimitRefreshRate,
+        A3035_BUTTON_CONFIGURATION, A3035_DUAL_CONNECTIONS, A3035_EQUALIZER_BANDS,
+        A3035_EQUALIZER_PRESET, A3035_LDAC, A3035_LIMIT_HIGH_VOLUME, A3035_SOUND_MODE_CYCLE,
+        A3035_SOUND_MODE_FIELDS, A3035_VOICE_PROMPT, A3040_AUTO_POWER_OFF,
+        A3040_BUTTON_CONFIGURATION, A3040_DUAL_CONNECTIONS, A3040_EQUALIZER_BANDS,
+        A3040_EQUALIZER_PRESET, A3040_LDAC, A3040_LIMIT_HIGH_VOLUME, A3040_LOW_BATTERY_PROMPT,
+        A3040_SOUND_MODE_CYCLE, A3040_SOUND_MODE_FIELDS, A3040_VOICE_PROMPT, AmbientSoundModeCycle,
+        AutoPowerOff, AutoPowerOffSetting, ButtonAction, ButtonConfiguration, EqualizerSetting,
+        LimitHighVolume, ModelError, VolumeLimitRefreshRate,
     };
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, DispatchError,
-        DualConnectionsPeer, ModelDriver, PendingCommand, SessionCommand, SessionHandle,
-        SessionRunner, SoundMode,
+        DualConnectionsPeer, ModelDriver, PendingCommand, PresetFieldMismatch, QuickPresetValues,
+        SessionCommand, SessionHandle, SessionRunner, SoundMode,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -59,6 +61,47 @@ mod tests {
 
     const A3035_STATE: &[u8] = include_bytes!("../../../data/a3035-state-reference.bin");
     const A3040_STATE: &[u8] = include_bytes!("../../../data/a3040-state-reference.bin");
+    /// The custom curve replayed by the fixed equalizer tests: the custom preset
+    /// marker and the same ten gains the measured custom write carries.
+    const A3035_CUSTOM_CURVE: EqualizerSetting = EqualizerSetting {
+        preset_id: 0xfefe,
+        volume_adjustments: [-60, 0, 0, 0, 0, 0, 0, 60, 0, 0],
+    };
+    const A3040_CUSTOM_CURVE: EqualizerSetting = EqualizerSetting {
+        preset_id: 0xfefe,
+        volume_adjustments: [60, 0, 0, 0, 0, 0, 0, -60, 0, 0],
+    };
+    /// Fixed outbound `03 87` custom-curve bodies: the requested curve, the
+    /// reference state's hear-id fields with hear-id disabled, and the model's
+    /// dynamic range compression. Recorded by the model tests.
+    const A3035_CUSTOM_EQUALIZER_BODY: &[u8] = &[
+        254, 254, // preset
+        0, 0, // favorite music genre
+        60, 120, 120, 120, 120, 120, 120, 180, 120, 120, // requested curve
+        255, 255, // unknown hear-id block
+        0,   // hear id disabled
+        255, 255, 255, 255, 255, 255, 255, 255, 255, 0, // hear-id volume
+        0, 0, 0, 0, // hear-id time
+        0, // hear-id type
+        255, 255, 255, 255, 255, 255, 255, 255, 255, 0, // custom hear-id curve
+        112, 124, 119, 121, 119, 121, 116, 129, 120, 0, // dynamic range compression
+        0, // unknown
+    ];
+    const A3040_CUSTOM_EQUALIZER_BODY: &[u8] = &[
+        254, 254, // preset
+        17, 0, // favorite music genre
+        180, 120, 120, 120, 120, 120, 120, 60, 120, 120, // requested curve, channel one
+        180, 120, 120, 120, 120, 120, 120, 60, 120, 120, // requested curve, channel two
+        0, 1, 0, // hear id disabled
+        143, 143, 128, 138, 150, 150, 143, 143, 60, 60, // hear-id volume, channel one
+        143, 143, 128, 138, 150, 150, 143, 143, 60, 60, // hear-id volume, channel two
+        100, 152, 140, 205, 0, // hear-id time and type
+        143, 143, 128, 138, 150, 150, 143, 143, 60, 60, // custom hear-id curve
+        143, 143, 128, 138, 150, 150, 143, 143, 60, 60, // repeated custom hear-id curve
+        128, 116, 121, 119, 121, 119, 124, 111, 120, 0, // dynamic range compression
+        128, 116, 121, 119, 121, 119, 124, 111, 120, 0, // repeated compression
+        0, // unknown
+    ];
     /// Fixed peer-list pages derived from the A3035 legacy two-peer list. The
     /// record layout and both connection flags come from that legacy test; the
     /// identifiers are synthetic and the page split exercises page reassembly.
@@ -189,40 +232,32 @@ mod tests {
         );
     }
 
+    /// End-to-end equalizer scenario through the virtual transport, which applies
+    /// the write to its own snapshot before confirming it. The fixed-state tests
+    /// below confirm the same write without a mutable responder.
     #[tokio::test(start_paused = true)]
-    async fn confirms_the_a3035_reference_custom_equalizer() {
+    async fn confirms_the_a3035_reference_custom_equalizer_through_the_virtual_device() {
         let (handle, frames) = start(VirtualA3035);
         ready(&handle).await;
 
-        let requested = EqualizerSetting {
-            preset_id: 0xfefe,
-            volume_adjustments: [-60, 0, 0, 0, 0, 0, 0, 60, 0, 0],
-        };
+        let requested = A3035_CUSTOM_CURVE;
         handle.set_eq_live(requested).expect("accept live curve");
         let applied = wait_for_equalizer(&handle, requested).await;
         assert_eq!(applied.equalizer, Some(requested));
         handle.close().await.expect("close virtual link");
 
-        assert_sent(
-            &frames,
-            EQUALIZER_COMMAND,
-            &[
-                254, 254, 0, 0, 60, 120, 120, 120, 120, 120, 120, 180, 120, 120, 255, 255, 0, 255,
-                255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255,
-                255, 255, 255, 255, 0, 112, 124, 119, 121, 119, 121, 116, 129, 120, 0, 0,
-            ],
-        );
+        assert_sent(&frames, EQUALIZER_COMMAND, A3035_CUSTOM_EQUALIZER_BODY);
     }
 
+    /// End-to-end equalizer scenario through the virtual transport, which applies
+    /// the write to its own snapshot before confirming it. The fixed-state tests
+    /// below confirm the same write without a mutable responder.
     #[tokio::test(start_paused = true)]
-    async fn confirms_the_a3040_reference_custom_equalizer() {
+    async fn confirms_the_a3040_reference_custom_equalizer_through_the_virtual_device() {
         let (handle, frames) = start(VirtualA3040);
         ready(&handle).await;
 
-        let requested = EqualizerSetting {
-            preset_id: 0xfefe,
-            volume_adjustments: [60, 0, 0, 0, 0, 0, 0, -60, 0, 0],
-        };
+        let requested = A3040_CUSTOM_CURVE;
         handle.set_eq_live(requested).expect("accept live curve");
         let applied = wait_for_equalizer(&handle, requested).await;
         assert_eq!(applied.equalizer, Some(requested));
@@ -231,15 +266,7 @@ mod tests {
         let Some(frame) = sent_frame(&frames, EQUALIZER_COMMAND) else {
             panic!("the measured equalizer write was not sent");
         };
-        assert_eq!(frame.len(), 93);
-        assert_eq!(&frame[0..4], &[254, 254, 17, 0]);
-        assert_eq!(
-            &frame[72..92],
-            &[
-                128, 116, 121, 119, 121, 119, 124, 111, 120, 0, 128, 116, 121, 119, 121, 119, 124,
-                111, 120, 0
-            ]
-        );
+        assert_eq!(frame, A3040_CUSTOM_EQUALIZER_BODY);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1159,6 +1186,84 @@ mod tests {
         assert_eq!(applied.settings.low_battery_prompt, Some(false));
     }
 
+    /// The A3035 custom curve is confirmed from fixed frames: the after state is
+    /// the reference `01 01` body with only the documented preset and band
+    /// offsets edited, so the confirmation does not depend on the virtual device
+    /// that copies the write into its own snapshot.
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3035_custom_equalizer_from_fixed_states() {
+        let after = equalizer_after_state(
+            A3035_STATE,
+            A3035_EQUALIZER_PRESET,
+            A3035_EQUALIZER_BANDS,
+            A3035_CUSTOM_CURVE,
+        );
+        let applied = confirms_fixed_state(
+            A3035_STATE,
+            &after,
+            EQUALIZER_COMMAND,
+            A3035_CUSTOM_EQUALIZER_BODY,
+            quick_preset_equalizer(A3035_CUSTOM_CURVE),
+        )
+        .await;
+        assert_eq!(applied.equalizer, Some(A3035_CUSTOM_CURVE));
+    }
+
+    /// The A3040 custom curve is confirmed from fixed frames: the after state is
+    /// the reference `01 01` body with only the documented preset and band
+    /// offsets edited, so the confirmation does not depend on the virtual device
+    /// that copies the write into its own snapshot.
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3040_custom_equalizer_from_fixed_states() {
+        let after = equalizer_after_state(
+            A3040_STATE,
+            A3040_EQUALIZER_PRESET,
+            A3040_EQUALIZER_BANDS,
+            A3040_CUSTOM_CURVE,
+        );
+        let applied = confirms_fixed_state(
+            A3040_STATE,
+            &after,
+            EQUALIZER_COMMAND,
+            A3040_CUSTOM_EQUALIZER_BODY,
+            quick_preset_equalizer(A3040_CUSTOM_CURVE),
+        )
+        .await;
+        assert_eq!(applied.equalizer, Some(A3040_CUSTOM_CURVE));
+    }
+
+    /// The acknowledgement alone never confirms the curve: replaying the
+    /// reference state as the read-back leaves the write unconfirmed, which is
+    /// why the fixed after-state above is the evidence.
+    #[tokio::test(start_paused = true)]
+    async fn an_unchanged_fixed_state_does_not_confirm_the_equalizer_write() {
+        let reference = state_body(A3035_STATE);
+        let (handle, frames) = start(Scripted::new(
+            vec![reference.clone(), reference.clone(), reference],
+            Vec::new(),
+        ));
+        ready(&handle).await;
+        let error = wait(
+            handle
+                .dispatch(quick_preset_equalizer(A3035_CUSTOM_CURVE))
+                .expect("queue the custom curve"),
+        )
+        .await
+        .expect_err("the unedited reference state never confirms the curve");
+        assert!(
+            matches!(
+                error,
+                CommandError::PresetMismatch {
+                    field: PresetFieldMismatch::Equalizer { requested, .. },
+                    ..
+                } if requested == A3035_CUSTOM_CURVE
+            ),
+            "unexpected confirmation failure: {error:?}"
+        );
+        assert_sent(&frames, EQUALIZER_COMMAND, A3035_CUSTOM_EQUALIZER_BODY);
+        handle.close().await.expect("close virtual link");
+    }
+
     /// Confirms one write from the reference state and a copy edited at the
     /// documented offsets; the incoming frames are fixed, not echoed writes.
     async fn confirms_fixed_write(
@@ -1173,8 +1278,21 @@ mod tests {
         for (offset, value) in edits {
             after[*offset] = *value;
         }
+        confirms_fixed_state(fixture, &after, command, body, request).await
+    }
+
+    /// Serves the reference state, then the fixed after state, and returns the
+    /// confirmed write result. Neither incoming frame echoes the write.
+    async fn confirms_fixed_state(
+        fixture: &[u8],
+        after: &[u8],
+        command: [u8; 2],
+        body: &[u8],
+        request: SessionCommand,
+    ) -> DeviceState {
+        let before = state_body(fixture);
         let (handle, frames) = start(Scripted::new(
-            vec![before.clone(), before, after],
+            vec![before.clone(), before, after.to_vec()],
             Vec::new(),
         ));
         ready(&handle).await;
@@ -1182,6 +1300,29 @@ mod tests {
         assert_sent(&frames, command, body);
         handle.close().await.expect("close virtual link");
         applied
+    }
+
+    /// Copies the reference state and writes the requested curve only at the
+    /// documented preset and band offsets of the captured `01 01` layout.
+    fn equalizer_after_state(
+        fixture: &[u8],
+        preset: std::ops::Range<usize>,
+        bands: std::ops::Range<usize>,
+        setting: EqualizerSetting,
+    ) -> Vec<u8> {
+        let mut after = state_body(fixture);
+        after[preset].copy_from_slice(&setting.preset_id.to_le_bytes());
+        for (offset, gain) in bands.zip(setting.volume_adjustments) {
+            after[offset] = (gain - openscl4_models::EQUALIZER_MIN_GAIN) as u8;
+        }
+        after
+    }
+
+    fn quick_preset_equalizer(setting: EqualizerSetting) -> SessionCommand {
+        SessionCommand::ApplyQuickPreset(QuickPresetValues {
+            equalizer: Some(setting),
+            ..QuickPresetValues::default()
+        })
     }
 
     #[tokio::test(start_paused = true)]
@@ -1728,16 +1869,10 @@ mod tests {
             .expect("export the captured session");
 
         let archive = fs::read(&path).expect("read generated archive");
-        let text = String::from_utf8_lossy(&archive).to_ascii_lowercase();
-        for address in PEER_ADDRESSES {
-            assert!(!text.contains(&hex(address)), "peer address leaked");
-        }
-        for name in PEER_NAMES {
-            assert!(
-                !text.contains(&name.to_ascii_lowercase()),
-                "peer name leaked"
-            );
-        }
+        let text = String::from_utf8_lossy(&archive);
+        // Neither the hex nor the decimal form of a peer address may survive the
+        // export, and no peer name is written either.
+        assert_peer_identifiers_absent(&text);
 
         let records = capture_records(&archive);
         let pages: Vec<_> = records

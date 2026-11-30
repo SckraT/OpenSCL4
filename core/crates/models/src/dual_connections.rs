@@ -8,9 +8,11 @@
 //!
 //! Only a peer's connection state is published. Its position in the list is the
 //! opaque identifier a per-peer command addresses. The six address bytes stay
-//! inside the opaque page and list values because an outbound peer command
-//! needs them; no accessor returns them, and the name is dropped while parsing,
-//! so neither a published entry nor the `Debug` form carries a peer identifier.
+//! inside the opaque page and list values because the outbound `0B 83` forget
+//! command needs them; they are released only by
+//! [`DualConnectionsPeers::peer_command_body`], which exists to build that frame
+//! body. The name is dropped while parsing, so no published entry, `Debug` form
+//! or diagnostic export carries a peer identifier.
 
 use std::fmt;
 
@@ -92,8 +94,10 @@ impl fmt::Debug for DualConnectionsPage {
 /// The reassembled peer list of one confirmed multipoint session.
 ///
 /// Pages are concatenated in device order. Each peer's address stays inside
-/// this value so an outbound peer command can address it; no accessor returns
-/// or formats an address.
+/// this value so the outbound `0B 83` forget command can address it. The address
+/// is released only by [`DualConnectionsPeers::peer_command_body`], which exists
+/// to build that frame body; it is never published as a peer entry, formatted by
+/// `Debug` or included in the diagnostic export.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DualConnectionsPeers {
     peers: Vec<PeerRecord>,
@@ -127,10 +131,13 @@ impl DualConnectionsPeers {
         self.peers.is_empty()
     }
 
-    /// The six address bytes of the peer at `slot`, for an outbound peer command.
+    /// The six address bytes of the peer at `slot`, for the outbound `0B 83`
+    /// forget command body.
     ///
-    /// The body is written straight into the command frame; the address never
-    /// leaves the session and is never published.
+    /// This is the only accessor that releases an address. The caller writes the
+    /// returned body straight into the frame; no published entry, `Debug` form
+    /// or diagnostic export carries it. The accessor is public because the
+    /// session crate, which builds the frame, is a separate crate.
     pub fn peer_command_body(&self, slot: usize) -> Result<[u8; 6], ModelError> {
         self.peers
             .get(slot)

@@ -25,6 +25,7 @@ mod tests {
         [0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
         [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
     ];
+    const PEER_NAMES: [&str; 2] = ["Synthetic Peer One", "Synthetic Peer Two"];
 
     /// The measured curve in the A3035 reference: SoundcoreSignature preset 0.
     const A3035_REFERENCE_CURVE: EqualizerSetting = EqualizerSetting {
@@ -661,11 +662,9 @@ mod tests {
                 format!("{page_2:?}"),
                 format!("{list:?}"),
                 format!("{:?}", list.peers()),
+                format!("{without:?}"),
             ] {
-                let lower = rendered.to_ascii_lowercase();
-                assert!(!lower.contains("021122334455"), "{rendered}");
-                assert!(!lower.contains("021122334466"), "{rendered}");
-                assert!(!rendered.contains("Synthetic"), "{rendered}");
+                assert_peer_identifiers_absent(&rendered);
             }
         }
 
@@ -682,6 +681,76 @@ mod tests {
             Err(ModelError::InvalidDualConnectionsPage),
             "a model without the legacy dual-connections module reads no peer list"
         );
+    }
+
+    /// The six address bytes are released only as the outbound `0B 83` command
+    /// body. No published peer value or `Debug` form formats them, so a future
+    /// field that carried an address would fail here.
+    #[test]
+    fn releases_a_peer_address_only_as_the_peer_command_body() {
+        let page = ModelDriver::A3035
+            .decode_dual_connections_page(frame_body(PEERS_PAGE_1))
+            .expect("first reference peer page");
+        let list = DualConnectionsPeers::from_pages(vec![
+            page.clone(),
+            ModelDriver::A3035
+                .decode_dual_connections_page(frame_body(PEERS_PAGE_2))
+                .expect("second reference peer page"),
+        ]);
+
+        // The documented frame-body accessor is the only release path.
+        assert_eq!(list.peer_command_body(0), Ok(PEER_ADDRESSES[0]));
+        assert_eq!(list.peer_command_body(1), Ok(PEER_ADDRESSES[1]));
+        assert_eq!(
+            list.peer_command_body(2),
+            Err(ModelError::InvalidDualConnectionsPeer)
+        );
+
+        // Every other public form is exact, so adding an address field to a
+        // published value or a Debug implementation fails the comparison.
+        assert_eq!(
+            format!("{page:?}"),
+            "DualConnectionsPage { total: 2, index: 1, peers: [DualConnectionsPeer { connected: true }] }"
+        );
+        assert_eq!(
+            format!("{list:?}"),
+            "DualConnectionsPeers { peers: [DualConnectionsPeer { connected: true }, DualConnectionsPeer { connected: true }] }"
+        );
+        assert_eq!(
+            format!("{:?}", list.peers()),
+            "[DualConnectionsPeer { connected: true }, DualConnectionsPeer { connected: true }]"
+        );
+        let without = list.without(1).expect("a supported removal");
+        assert_eq!(
+            format!("{without:?}"),
+            "DualConnectionsPeers { peers: [DualConnectionsPeer { connected: true }] }"
+        );
+        for rendered in [
+            format!("{page:?}"),
+            format!("{list:?}"),
+            format!("{:?}", list.peers()),
+            format!("{without:?}"),
+        ] {
+            assert_peer_identifiers_absent(&rendered);
+        }
+    }
+
+    /// Asserts no fixture peer address appears in hex or decimal and no name is
+    /// formatted.
+    fn assert_peer_identifiers_absent(text: &str) {
+        let lower = text.to_ascii_lowercase();
+        for address in PEER_ADDRESSES {
+            let hex: String = address.iter().map(|byte| format!("{byte:02x}")).collect();
+            assert!(!lower.contains(&hex), "peer address leaked: {text}");
+            let decimal = address.map(|byte| byte.to_string()).join(",");
+            assert!(!lower.contains(&decimal), "peer address leaked: {text}");
+        }
+        for name in PEER_NAMES {
+            assert!(
+                !lower.contains(&name.to_ascii_lowercase()),
+                "peer name leaked: {text}"
+            );
+        }
     }
 
     #[test]

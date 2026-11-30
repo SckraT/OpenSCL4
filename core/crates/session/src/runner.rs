@@ -99,8 +99,8 @@ impl SessionHandle {
     /// legacy read and its state enables multipoint, dropped when a confirmed
     /// state cannot have peers, and re-read after a confirmed toggle enables
     /// multipoint. Entries keep only their connection state, in device order;
-    /// peer addresses and names are never published. `None` means the list is
-    /// unavailable.
+    /// this accessor never publishes peer addresses or names. `None` means the
+    /// list is unavailable.
     pub fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {
         (*self.peers.borrow()).clone()
     }

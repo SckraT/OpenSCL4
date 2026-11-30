@@ -108,7 +108,7 @@
             ],
             "evidence": "legacy",
             "result": "confirmedReadBack",
-            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_reference_custom_equalizer"
+            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_custom_equalizer_from_fixed_states"
         },
         "a3035_sound_modes": {
             "registration": "lib/src/devices/soundcore/a3035/modules.rs::a3035_sound_modes",
@@ -154,7 +154,7 @@
             ],
             "evidence": "legacy",
             "result": "confirmedReadBack",
-            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_reference_custom_equalizer"
+            "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_custom_equalizer_from_fixed_states"
         },
         "a3040_low_battery_prompt": {
             "registration": "lib/src/devices/soundcore/a3040/modules.rs::a3040_low_battery_prompt",
@@ -2406,7 +2406,7 @@
                     "outbound": "lib/src/devices/soundcore/a3035/packets/outbound.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_reference_custom_equalizer"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_custom_equalizer_from_fixed_states"
                 },
                 {
                     "operation": "writeAutoPowerOff",
@@ -2578,7 +2578,7 @@
                     "outbound": "lib/src/devices/soundcore/a3040/packets/set_equalizer.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_reference_custom_equalizer"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_custom_equalizer_from_fixed_states"
                 },
                 {
                     "operation": "writeAutoPowerOff",
