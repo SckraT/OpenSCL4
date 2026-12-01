@@ -350,17 +350,23 @@ naming the missing step.
 The virtual states and the golden write frames are described in
 [`core/data`](../core/data/README.md#a3944-a3945-a3948-and-a3959-state-reference).
 
-The Liberty 4 (A3953) pilot reports both earbud batteries, the case battery,
-firmware versions, the ambient mode, spatial audio and press sensitivity from a
-masked capture of the legacy driver test. Add `--cycle-mode` to switch the
-ambient mode and restore it, each confirmed by a fresh state response. The
-session also confirms spatial-audio and press-sensitivity writes in both
-directions; an equalizer write is confirmed only when the stereo read-back
-reports both channels and is unavailable while the earbuds are not paired. The
-Liberty 5 (A3957) pilot reports the ten-level earbud and case batteries, firmware
-versions, sound mode and gaming mode; `--cycle-mode` toggles gaming mode. The
-session confirms ambient-mode and gaming-mode writes by a fresh state response
-and applies the same stereo-equalizer and pairing rules.
+The Liberty 4 (A3953) and Liberty 5 (A3957) pilots use masked legacy captures.
+`--cycle-settings` changes and restores twelve model-specific settings per model,
+including the common flags, LDAC, gestures and multipoint; A3953 also cycles
+spatial audio and press sensitivity, while A3957 cycles touch tone, sound-leak
+compensation and both volume-limit fields. `--mock-scenario multipoint
+--cycle-peers --peer-index 2` connects and disconnects one explicitly selected
+synthetic peer and verifies its restoration from fresh complete lists. The reset
+operation is `Accepted` only after its acknowledgement, not `Applied`. The A3957
+session also supports the ordered seven-byte `06 81` submode planner: every step
+requires an ACK and the final full block must match a fresh read-back.
+
+`--cycle-mode` switches and restores the A3953 ambient mode or A3957 gaming mode.
+Both models preserve the existing EQ/HearID behavior: an equalizer write requires
+both stereo channels in the read-back and is unavailable while the earbuds are
+not paired. A3953 spatial-audio and press-sensitivity writes retain their fresh
+state confirmation. These are virtual-transport and independent replay checks;
+neither model has passed physical hardware acceptance.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3944
