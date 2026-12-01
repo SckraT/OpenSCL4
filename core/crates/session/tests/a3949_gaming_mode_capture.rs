@@ -53,6 +53,7 @@ mod tests {
             Replay(exchanges),
             ConnectTarget {
                 mac: RedactedMac::from_octets([0; 6]),
+                service: None,
             },
         );
         let initial = handle.confirmed_view().await.expect("captured baseline");
@@ -68,7 +69,10 @@ mod tests {
                 .expect("accept the gaming-mode command")
                 .wait()
                 .await
-                .expect("confirm the gaming mode");
+                .expect("confirm the gaming mode")
+            else {
+                panic!("expected a confirmed state");
+            };
             assert!(start.elapsed() >= Duration::from_millis(delay_ms));
             assert_eq!(state.gaming_mode, Some(requested));
         }

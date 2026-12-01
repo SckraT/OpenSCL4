@@ -117,7 +117,9 @@ mod tests {
                     .expect("queue noise canceling"),
             )
             .await
-            .expect("confirm noise canceling");
+            .expect("confirm noise canceling") else {
+                panic!("expected a confirmed state");
+            };
             assert_eq!(changed.sound_mode, Some(SoundMode::NoiseCanceling));
             assert_eq!(changed.equalizer, initial_state.equalizer);
 
@@ -127,7 +129,9 @@ mod tests {
                     .expect("queue normal"),
             )
             .await
-            .expect("confirm normal");
+            .expect("confirm normal") else {
+                panic!("expected a confirmed state");
+            };
             assert_eq!(restored.sound_mode, Some(SoundMode::Normal));
             assert_eq!(restored.equalizer, initial_state.equalizer);
             assert_eq!(ready(&handle).await, restored);
@@ -201,7 +205,9 @@ mod tests {
                     .expect("queue disable"),
             )
             .await
-            .expect("confirm disable");
+            .expect("confirm disable") else {
+                panic!("expected a confirmed state");
+            };
             assert_eq!(
                 disabled.auto_power_off,
                 Some(AutoPowerOff {
@@ -218,7 +224,9 @@ mod tests {
                     .expect("queue enable"),
             )
             .await
-            .expect("confirm enable");
+            .expect("confirm enable") else {
+                panic!("expected a confirmed state");
+            };
             assert_eq!(
                 enabled.auto_power_off,
                 Some(AutoPowerOff {
@@ -361,24 +369,30 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a3062_keeps_auto_power_off_unsupported() {
+    async fn a3062_confirms_auto_power_off_from_the_shared_write() {
         let (handle, frames) = start(VirtualA3062);
         ready(&handle).await;
-        let result = wait(
+        let CommandOutcome::Applied(state) = wait(
             handle
                 .dispatch(SessionCommand::SetAutoPowerOff(
-                    AutoPowerOffSetting::Enabled(0),
+                    AutoPowerOffSetting::Enabled(2),
                 ))
-                .expect("queue the typed rejection"),
+                .expect("queue auto power off"),
         )
-        .await;
+        .await
+        .expect("confirm auto power off") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(
-            result,
-            Err(CommandError::Model(ModelError::InvalidAutoPowerOffWrite))
+            state.auto_power_off,
+            Some(AutoPowerOff {
+                enabled: true,
+                duration: 2,
+            })
         );
         assert_eq!(
-            count(&frames, &request(AUTO_POWER_OFF_COMMAND, &[0x01, 0x00])),
-            0
+            count(&frames, &request(AUTO_POWER_OFF_COMMAND, &[0x01, 0x02])),
+            1
         );
         handle.close().await.expect("close virtual link");
     }
@@ -448,6 +462,7 @@ mod tests {
     fn target() -> ConnectTarget {
         ConnectTarget {
             mac: RedactedMac::from_octets([0; 6]),
+            service: None,
         }
     }
 

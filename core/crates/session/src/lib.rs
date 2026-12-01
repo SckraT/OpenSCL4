@@ -11,16 +11,24 @@ use std::sync::Arc;
 
 pub(crate) use command::WriteTarget;
 pub use command::{
-    CommandError, CommandId, CommandOutcome, CommandResult, DispatchError, PresetFieldMismatch,
-    QuickPresetValues, SessionCommand,
+    AlarmChange, CommandError, CommandId, CommandOutcome, CommandResult, DispatchError,
+    PresetFieldMismatch, QuickPresetValues, SessionCommand,
 };
 pub use diagnostics::DiagnosticExportError;
 pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
 };
 pub use openscl4_models::{
-    AutoPowerOff, AutoPowerOffSetting, DeviceState, EqualizerSetting, ModelDriver, SoundMode,
-    SoundModeSetting, registry,
+    A3954_BUTTONS, A3959MultiScene, A3959NoiseCancelingMode, A3959SoundModeSetting, Alarm,
+    AlarmRepeat, AlarmWakeUpTune, AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff,
+    AutoPowerOffSetting, AutoStopTimer, AutoStopTimerSetting, Button, ButtonAction, CaseFeatures,
+    CaseLanguage, ColorfulLights, ColorfulLightsMode, ColorfulLightsSetting, DISABLED_ACTION,
+    DeviceState, DoublePressConfiguration, DualButton, DualButtonConfiguration, DualButtonStatus,
+    DualConnectionsPeer, EqualizerSetting, FamilyButton, Gesture, HostDevice, LimitHighVolume,
+    ListeningMode, ModelDriver, PairedState, PeerId, PostSleepAudio, RgbColor, SettingsSnapshot,
+    SleepAudio, SleepControlWrite, SoundMode, SoundModeSetting, SpatialAudioCommand,
+    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite, TwsStatus,
+    VolumeLimitRefreshRate, d1301::D1301Setting, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;
@@ -65,6 +73,10 @@ pub enum SessionError {
 }
 
 /// Notifications published separately from the last known state.
+// The command outcome carries the confirmed snapshot every subscriber needs;
+// a box would tax every construction site for a few hundred bytes on the
+// internal event channel.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum SessionEvent {
     /// An updated connection state or confirmed device snapshot.

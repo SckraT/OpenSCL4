@@ -7,5 +7,13 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+# Exposes the raw bytes of an opaque `PeerCommandBody` so the session can build
+# the outbound `0B 83` frame body. Only `openscl4-session` enables it; a default
+# consumer of this crate cannot obtain a peer address.
+peer-frame-internals = []
+
 [dependencies]
+openscl4-protocol.workspace = true
 thiserror.workspace = true

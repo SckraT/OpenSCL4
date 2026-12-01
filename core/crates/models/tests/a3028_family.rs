@@ -4,7 +4,7 @@
 mod tests {
     use openscl4_models::{
         AutoPowerOff, AutoPowerOffSetting, EqualizerSetting, ModelDriver, ModelError, SoundMode,
-        registry,
+        SoundModeSetting, registry,
     };
 
     /// State bodies from `core/data/a3028-a3029-mode-reference.json`. The
@@ -107,15 +107,22 @@ mod tests {
             .decode_confirmed_state(A3028_BODY)
             .expect("confirmed state");
         assert_eq!(
-            state.family_sound_mode_write(SoundMode::NoiseCanceling),
+            state.sound_modes_write(SoundMode::NoiseCanceling),
             Ok([0x00, 0x00, 0x01, 0x00])
         );
         assert_eq!(
-            state.family_sound_mode_write(SoundMode::Normal),
+            state.sound_modes_write(SoundMode::Normal),
             Ok([0x02, 0x00, 0x01, 0x00])
         );
         assert_eq!(
             state.ambient_sound_mode_write(SoundMode::NoiseCanceling),
+            Err(ModelError::InvalidSoundModeWrite)
+        );
+        assert_eq!(
+            ModelDriver::A3028
+                .decode_confirmed_state(A3028_BODY)
+                .expect("confirmed state")
+                .sound_mode_write(SoundModeSetting::NORMAL),
             Err(ModelError::InvalidSoundModeWrite)
         );
     }
@@ -128,7 +135,8 @@ mod tests {
         assert_eq!(
             state
                 .model
-                .equalizer_write_body(reference_curve(), A3028_BODY),
+                .equalizer_write(reference_curve(), A3028_BODY)
+                .map(|write| write.body().to_vec()),
             Ok(vec![
                 0xfe, 0xfe, 0x3c, 0xb4, 0x8f, 0xa0, 0x8e, 0xb4, 0x74, 0x88,
             ])
@@ -141,15 +149,17 @@ mod tests {
         assert_eq!(
             state
                 .model
-                .equalizer_write_body(signature, A3028_BODY)
-                .expect("eight-band signature write"),
+                .equalizer_write(signature, A3028_BODY)
+                .expect("eight-band signature write")
+                .body()
+                .to_vec(),
             vec![0x00, 0x00, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78]
         );
 
         let mut out_of_range = signature;
         out_of_range.volume_adjustments[9] = 1;
         assert_eq!(
-            state.model.equalizer_write_body(out_of_range, A3028_BODY),
+            state.model.equalizer_write(out_of_range, A3028_BODY),
             Err(ModelError::InvalidEqualizerWrite)
         );
     }
@@ -304,7 +314,7 @@ mod tests {
                 .decode_confirmed_state(&body)
                 .expect("custom value is accepted and clamped");
             assert_eq!(
-                state.family_sound_mode_write(SoundMode::Normal),
+                state.sound_modes_write(SoundMode::Normal),
                 Ok([0x02, 0x00, 0x01, expected])
             );
         }

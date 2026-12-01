@@ -1,0 +1,35 @@
+{
+  "legacyRevision": "7e90bb787a6f7a4f925f1c10a98f48f4b5006413",
+  "models": ["A3035", "A3040"],
+  "peerPages": {
+    "evidence": "protocolFixture",
+    "formatSource": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+    "pageLayoutSource": "lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs::DualConnectionsDevicePacket and lib/src/devices/soundcore/common/structures/dual_connections.rs::DualConnectionsDevice",
+    "recordSource": "lib/src/devices/soundcore/a3035.rs::realistic_dual_connections_devices",
+    "measurementSource": "The page container (total page count, one-based page index and 40-byte records) is the one measured in lib/src/devices/soundcore/a3953.rs::parses_real_dual_connections_device_list_capture. No A3035 or A3040 peer-list capture exists.",
+    "derivation": "The two peers and both connection flags come from the A3035 legacy driver test. They are repartitioned into the measured two-page container, one record per page, to exercise the page collection the legacy take_dual_connection_devices supports. The after-forget page is the same first record after the second position is forgotten, with the total page count reduced to one.",
+    "masking": "Peer addresses and names are synthetic placeholders (02 11 22 33 44 55, 02 11 22 33 44 66 and Synthetic Peer One/Two); no real device or peer identifier is published. The model parser publishes only each peer's connection flag and drops every name; the session keeps the address inside the opaque page for the outbound command, and the diagnostic export masks that address.",
+    "frameFiles": {
+      "page1": "a3035-a3040-peers-page-1.bin",
+      "page2": "a3035-a3040-peers-page-2.bin",
+      "afterForget": "a3035-a3040-peers-after-forget.bin"
+    },
+    "frames": {
+      "page1": "09 FF 00 00 01 0B 01 34 00 02 01 28 01 02 11 22 33 44 55 53 79 6E 74 68 65 74 69 63 20 50 65 65 72 20 4F 6E 65 00 00 00 00 00 00 00 00 00 00 00 00 00 00 1F",
+      "page2": "09 FF 00 00 01 0B 01 34 00 02 02 28 01 02 11 22 33 44 66 53 79 6E 74 68 65 74 69 63 20 50 65 65 72 20 54 77 6F 00 00 00 00 00 00 00 00 00 00 00 00 00 00 49",
+      "afterForget": "09 FF 00 00 01 0B 01 34 00 01 01 28 01 02 11 22 33 44 55 53 79 6E 74 68 65 74 69 63 20 50 65 65 72 20 4F 6E 65 00 00 00 00 00 00 00 00 00 00 00 00 00 00 1E"
+    },
+    "checksums": {
+      "page1": "cf6d6453bf41afa28a1795c501571f9ee8dcbafb75e2f66e131554cf8b9c22e7",
+      "page2": "5caffab0c47d68fa527e4818a8a27a1576e01be0deb8e733e4d63426abf61b33",
+      "afterForget": "cf8fdff699e4c6c0ee8747f072cc85a658a5b2f8f311390bacb80bea20d684aa"
+    },
+    "forget": {
+      "command": "0b83",
+      "body": "02 11 22 33 44 66",
+      "frame": "08 EE 00 00 00 0B 83 10 00 02 11 22 33 44 66 A6",
+      "source": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+      "missing": "The legacy driver waits for a response to 0B 83, but no captured response body exists. The fixture reply is the same command with an empty body, the same acknowledgement shape the virtual transport uses for the other reviewed writes. The session does not report the action from that response: it re-reads the 0B 01 list and confirms the expected removal from fixed pages."
+    }
+  }
+}

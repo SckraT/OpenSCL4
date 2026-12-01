@@ -8,7 +8,7 @@ use std::{
     },
 };
 
-use openscl4_protocol::{Direction, Frame, encode_frame};
+use openscl4_protocol::{ChecksumKind, Direction, Frame, encode_frame_with};
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
 };
@@ -20,10 +20,11 @@ use tokio::{
 
 use crate::{
     CommandError, CommandId, CommandResult, ConnectionState, DeviceState, DiagnosticExportError,
-    DispatchError, EqualizerSetting, IoStage, ReconnectPolicy, SessionCommand, SessionError,
-    SessionEvent, SessionView,
+    DispatchError, DualConnectionsPeer, EqualizerSetting, IoStage, ReconnectPolicy, SessionCommand,
+    SessionError, SessionEvent, SessionView,
     diagnostics::{Capture, CaptureDecoder},
     machine::{CLOSE_TIMEOUT, Effect, Input, QueuedCommand, SessionMachine},
+    registry,
 };
 
 const COMMAND_CAPACITY: usize = 8;
@@ -91,6 +92,32 @@ impl SessionHandle {
         self.events.resubscribe()
     }
 
+    /// Returns the masked dual-connections peer list of the current connection.
+    ///
+    /// The list is read during synchronization when the model supports the
+    /// legacy read and its state enables multipoint, dropped when a confirmed
+    /// state cannot have peers, and re-read after a confirmed toggle enables
+    /// multipoint. Entries carry their connection state and the opaque
+    /// [`crate::PeerId`] of the same snapshot, in device order; peer names are
+    /// dropped while parsing and this accessor never publishes peer addresses
+    /// or names. The id, not the position, is what
+    /// [`SessionCommand::ForgetPeer`] accepts: it keeps addressing the same
+    /// remembered device when the list shifts, and an id the confirmed list no
+    /// longer holds is rejected before a frame. The value is read from the same
+    /// session snapshot as [`Self::subscribe`]: it is exactly the `peers` field
+    /// of the current revision, so the list and the confirmed connection never
+    /// come from different snapshots. The session keeps each address only
+    /// inside the opaque list value and builds the `0B 83` forget frame through
+    /// the internal, doc-hidden `peer-frame-internals` hook that this crate
+    /// enables. That hook is an integration seam, not a barrier: Cargo unifies
+    /// features, so a crate that depends on both `openscl4-models` and this
+    /// crate compiles it too. The guarantee is that no published value, `Debug`
+    /// form, log or diagnostic export formats an address. `None` means the list
+    /// is unavailable.
+    pub fn dual_connections_peers(&self) -> Option<Arc<[DualConnectionsPeer]>> {
+        self.view.borrow().peers.clone()
+    }
+
     /// Enables or pauses capture of sanitized frames for this session.
     pub fn set_frame_capture_enabled(&self, enabled: bool) {
         self.capture.set_enabled(enabled);
@@ -143,7 +170,30 @@ impl SessionHandle {
     pub fn dispatch(&self, command: SessionCommand) -> Result<PendingCommand, DispatchError> {
         // Discrete admission and live publication share an order across cloned handles.
         let mut last_command = self.last_command.lock().expect("session submission order");
-        let (generation, _) = self.ready_device()?;
+        let (generation, device) = self.ready_device()?;
+        command.check_state(device)?;
+        match command {
+            // The legacy driver sends these actions without waiting for a
+            // response and no measured acknowledgement contract exists, so the
+            // session refuses them instead of guessing an outcome.
+            SessionCommand::ConnectPeer { .. } | SessionCommand::DisconnectPeer { .. } => {
+                return Err(DispatchError::UnconfirmedPeerAction);
+            }
+            SessionCommand::ForgetPeer { id } => {
+                // The opaque identity is validated against the same published
+                // snapshot the caller selected it from. An identity the current
+                // confirmed list does not hold — an already forgotten peer, or
+                // one from a stale list — is rejected before any frame is sent.
+                let view = self.view.borrow();
+                let Some(peers) = view.peers.as_ref() else {
+                    return Err(DispatchError::PeerListUnavailable);
+                };
+                if !peers.iter().any(|peer| peer.id == id) {
+                    return Err(DispatchError::PeerNotFound);
+                }
+            }
+            _ => {}
+        }
         let slot = Arc::clone(&self.slots)
             .try_acquire_owned()
             .map_err(|_| DispatchError::QueueFull)?;
@@ -188,8 +238,16 @@ impl SessionHandle {
         if !device.model.capabilities().equalizer_write {
             return Err(DispatchError::UnsupportedEqualizer);
         }
+        if !device.equalizer_write_available() {
+            return Err(DispatchError::EqualizerUnavailable);
+        }
         if !device.model.equalizer_is_writable(setting) {
             return Err(DispatchError::InvalidEqualizer);
+        }
+        if !device.equalizer_write_available()
+            || !device.reports_equalizer_channels(device.model.equalizer_expected_state(setting))
+        {
+            return Err(DispatchError::EqualizerUnavailable);
         }
         self.live_eq.send_replace(Some(LiveEq {
             generation,
@@ -208,7 +266,7 @@ impl SessionHandle {
             .await
             .map_err(|_| SessionError::Closed)?;
         match snapshot.connection {
-            ConnectionState::Closed => Ok(()),
+            ConnectionState::Closed | ConnectionState::PoweredOff => Ok(()),
             ConnectionState::Failed(error) => Err(error),
             _ => Err(SessionError::Closed),
         }
@@ -261,7 +319,8 @@ impl SessionRunner {
         target: ConnectTarget,
         reconnect_policy: ReconnectPolicy,
     ) -> SessionHandle {
-        let machine = SessionMachine::new(reconnect_policy);
+        let mut machine = SessionMachine::new(reconnect_policy);
+        machine.set_model_hint(target.service.as_ref().and_then(registry::identify_service));
         let (view, view_rx) = watch::channel(Arc::new(machine.view()));
         let (events, events_rx) = broadcast::channel(16);
         let (close, close_requested) = watch::channel(false);
@@ -302,12 +361,16 @@ impl SessionRunner {
     ) {
         let mut active = None;
         let mut last_disconnected = 0;
+        let mut checksum_kind = ChecksumKind::Suffix;
         let mut effect = self.machine.open(started.elapsed());
 
         loop {
             let generation = self.machine.view().generation;
             let input = match effect {
-                Effect::Open { deadline } => {
+                Effect::Open {
+                    deadline,
+                    checksum_kind: requested,
+                } => {
                     self.publish();
                     let opening = async {
                         timeout_at(started + deadline, provider.connect(&target))
@@ -317,8 +380,12 @@ impl SessionRunner {
                     };
                     match until_close(&mut self.close_requested, opening).await {
                         Ok(link) => {
-                            let decoder =
-                                CaptureDecoder::new(self.capture.clone(), self.view.subscribe());
+                            checksum_kind = requested;
+                            let decoder = CaptureDecoder::new(
+                                self.capture.clone(),
+                                self.view.subscribe(),
+                                checksum_kind,
+                            );
                             active = Some(ActiveLink::new(link, self.events.clone(), decoder));
                             Input::Opened
                         }
@@ -360,11 +427,16 @@ impl SessionRunner {
                     };
                     let connection = self.machine.view().connection;
                     let sending = async {
-                        let request = encode_frame(frame.direction, frame.command, &frame.body)?;
+                        let request = encode_frame_with(
+                            checksum_kind,
+                            frame.direction,
+                            frame.command,
+                            &frame.body,
+                        )?;
                         let receive_cutoff = link.receive_order.load(Ordering::SeqCst);
                         timeout_at(started + deadline, async {
                             send_started = true;
-                            self.capture.record_frame(connection, &frame);
+                            self.capture.record_frame(connection, checksum_kind, &frame);
                             link.tx.send(request).await
                         })
                         .await
@@ -509,8 +581,8 @@ impl SessionRunner {
         interrupted_preset: Option<(CommandId, CommandError)>,
     ) {
         for (id, reply) in std::mem::take(&mut self.replies) {
-            let error = match interrupted_preset {
-                Some((preset_id, error)) if id == preset_id => error,
+            let error = match &interrupted_preset {
+                Some((preset_id, error)) if id == *preset_id => error.clone(),
                 _ => CommandError::Disconnected,
             };
             Self::complete(&self.events, id, reply, Err(error));
@@ -536,12 +608,15 @@ impl SessionRunner {
             _slot: slot,
         } = reply;
         drop(slot);
-        let _ = sender.send(result);
+        // The submitter and the event subscribers each receive the outcome.
+        let _ = sender.send(result.clone());
         let _ = events.send(SessionEvent::CommandCompleted { id, result });
     }
 
     fn publish(&self) {
         let next = self.machine.view();
+        // The masked peer list is part of the view, so a new list always moves
+        // the revision and every subscriber sees one consistent snapshot.
         if self.view.borrow().revision == next.revision {
             return;
         }

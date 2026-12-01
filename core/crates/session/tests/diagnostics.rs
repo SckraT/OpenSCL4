@@ -12,7 +12,7 @@ mod tests {
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
         TransportProvider,
     };
-    use openscl4_transport_mock::{VirtualIncompatibleA3954, VirtualUnknownIdentity};
+    use openscl4_transport_mock::{VirtualA3116, VirtualIncompatibleA3954, VirtualUnknownIdentity};
     use tokio::sync::mpsc;
 
     const SERIAL: &[u8; 16] = b"3954PRIVATE00000";
@@ -67,6 +67,78 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a3116_capture_exports_the_checksum_less_frames_and_declared_lengths() {
+        let directory = tempfile::tempdir().expect("local export directory");
+        let path = directory.path().join("a3116.zip");
+        let handle = SessionRunner::start(
+            VirtualA3116,
+            ConnectTarget {
+                service: None,
+                mac: RedactedMac::from_octets(*MAC),
+            },
+        );
+        handle.set_frame_capture_enabled(true);
+        handle
+            .confirmed_view()
+            .await
+            .expect("confirmed A3116 state");
+        handle.set_frame_capture_enabled(false);
+        handle.close().await.expect("close the captured A3116 link");
+        handle
+            .export_diagnostics(&path)
+            .await
+            .expect("export A3116 capture");
+
+        let archive = fs::read(&path).expect("read generated archive");
+        let records = capture_records(&archive);
+        let outbound: Vec<&String> = records
+            .iter()
+            .filter(|record| {
+                record.contains("\"direction\":\"outbound\"")
+                    && record.contains("\"command\":[1,1]")
+            })
+            .collect();
+        // The checksummed framing attempt keeps its ten-byte probe, and the
+        // successful retry keeps the nine-byte checksum-less request unchanged.
+        let checksummed = outbound
+            .iter()
+            .find(|record| record.contains("\"length\":10"))
+            .expect("the checksummed state probe");
+        assert_eq!(
+            published_frame(checksummed),
+            "08ee00000001010a0002",
+            "the probe of the checksummed attempt keeps its framing"
+        );
+        let state_read = outbound
+            .iter()
+            .find(|record| record.contains("\"length\":9"))
+            .expect("the checksum-less state request");
+        assert_eq!(
+            published_frame(state_read),
+            "08ee00000001010900",
+            "the A3116 request keeps its checksum-less framing and declared length"
+        );
+
+        let state = records
+            .iter()
+            .find(|record| {
+                record.contains("\"direction\":\"inbound\"")
+                    && record.contains("\"command\":[1,1]")
+                    && record.contains("\"outcome\":\"sanitized\"")
+            })
+            .expect("the sanitized A3116 state");
+        assert!(state.contains("\"length\":45"));
+        let published = published_frame(state);
+        assert_eq!(published.len(), 45 * 2, "no checksum was appended");
+        assert_eq!(
+            &published[..18],
+            "09ff00000101012d00",
+            "the declared length stays the published frame's length"
+        );
+        assert_marker_absent(&String::from_utf8_lossy(&archive), b"3116TEST00000000");
+    }
+
+    #[tokio::test]
     async fn unknown_identity_keeps_safe_metadata_only_in_the_archive_and_view() {
         let directory = tempfile::tempdir().expect("local export directory");
         let path = directory.path().join("unknown.zip");
@@ -74,6 +146,7 @@ mod tests {
             VirtualUnknownIdentity,
             ConnectTarget {
                 mac: RedactedMac::from_octets(*MAC),
+                service: None,
             },
         );
         let mut events = handle.events();
@@ -124,6 +197,7 @@ mod tests {
             VirtualIncompatibleA3954,
             ConnectTarget {
                 mac: RedactedMac::from_octets(*MAC),
+                service: None,
             },
         );
         let mut events = handle.events();
@@ -187,6 +261,15 @@ mod tests {
             .expect("captured inbound record")
     }
 
+    fn published_frame(record: &str) -> &str {
+        let start = record
+            .find("\"frame_hex\":\"")
+            .expect("published frame bytes")
+            + "\"frame_hex\":\"".len();
+        let rest = &record[start..];
+        &rest[..rest.find('"').expect("frame hex terminator")]
+    }
+
     fn assert_marker_absent(text: &str, marker: &[u8]) {
         let text = text.to_ascii_lowercase();
         let raw = std::str::from_utf8(marker)
@@ -205,6 +288,7 @@ mod tests {
             Device,
             ConnectTarget {
                 mac: RedactedMac::from_octets(*MAC),
+                service: None,
             },
         )
     }
@@ -261,6 +345,11 @@ mod tests {
                     body[16..32].copy_from_slice(SERIAL);
                     body[38..44].copy_from_slice(CASE);
                     encode_frame(Direction::Inbound, [0x01, 0x01], &body).expect("state response")
+                }
+                // The measured state enables multipoint, so the conditional
+                // peer read follows; this link remembers no peers.
+                [0x0b, 0x01] => {
+                    encode_frame(Direction::Inbound, [0x0b, 0x01], &[1, 1]).expect("peer page")
                 }
                 _ => panic!("unexpected diagnostic test request"),
             };

@@ -1,28 +1,57 @@
-use std::{collections::VecDeque, time::Duration};
+use std::{collections::VecDeque, sync::Arc, time::Duration};
 
 use openscl4_models::{
-    AutoPowerOff, DeviceState, EqualizerSetting, IDENTITY_COMMAND, ModelDriver, ModelError,
-    STATE_COMMAND, registry,
+    Alarm, AmbientSoundModeCycleState, AutoPowerOff, AutoStopTimer, AutoStopTimerSetting,
+    ButtonExpectation, ColorfulLightsWrite, DUAL_CONNECTIONS_FORGET_COMMAND,
+    DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState, DualButtonStatus, DualConnectionsPage,
+    DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting, ExtendedSoundModeSetting,
+    FamilyButtonExpectation, IDENTITY_COMMAND, IdentityFirmware, LDAC_STATE_COMMAND,
+    LimitHighVolume, ModelDriver, ModelError, PairedButtonExpectation, PeerId, STATE_COMMAND,
+    SpatialAudioState, VolumeBalanceWrite,
+    d1301::{self, D1301Setting},
+    decode_identity_firmware, decode_ldac_state, registry,
 };
-use openscl4_protocol::{Direction, Frame};
+use openscl4_protocol::{ChecksumKind, Direction, Frame};
 use openscl4_transport::TransportError;
 
 use crate::{
-    CommandError, CommandId, CommandOutcome, CommandResult, IoStage, PresetFieldMismatch,
-    QuickPresetValues, SessionCommand, SessionError, WriteTarget,
+    AlarmChange, CommandError, CommandId, CommandOutcome, CommandResult, IoStage,
+    PresetFieldMismatch, QuickPresetValues, SessionCommand, SessionError, WriteTarget,
+    command::Confirmation, command::ExpectedValues, command::WriteStep,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const SEND_TIMEOUT: Duration = Duration::from_secs(2);
 const REPLY_TIMEOUT: Duration = Duration::from_millis(1500);
+/// How long the legacy packet controller waits for a complete multi-page
+/// response (`MULTI_RESPONSE_TIMEOUT`).
+const MULTI_RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
+/// The wait one packet of a multi-page response grants, matching the legacy
+/// `MULTI_RESPONSE_PACKET_TIMEOUT`.
+const MULTI_RESPONSE_PACKET_TIMEOUT: Duration = Duration::from_secs(2);
 const READ_BACK_INTERVAL: Duration = Duration::from_millis(100);
 const QUEUE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 const RECOVERY_WINDOW: Duration = Duration::from_secs(30);
 const RETRY_INTERVAL: Duration = Duration::from_millis(250);
+/// How long the session waits for the expected end of the link after the
+/// device acknowledged a power-off action.
+///
+/// The speaker drops its Bluetooth link once it has powered down, so the
+/// expected end normally arrives at once. It needs a bound of its own because
+/// it is not a reply: a transport that never reports the remote disconnect
+/// would otherwise leave [`ConnectionState::PoweringOff`] with no timer at
+/// all. Two seconds matches the legacy client's default confirmation window
+/// (`DEFAULT_CONFIRMATION_TIMEOUT` in `lib/src/devices/soundcore/common/write.rs`):
+/// enough for the teardown to reach the transport, short enough not to stall a
+/// caller whose transport lost the device silently.
+const POWER_OFF_LINK_END_TIMEOUT: Duration = Duration::from_secs(2);
 /// The interval a live-equalizer value waits between writes, inside the
 /// 50–80 ms window agreed with the Sans-IO session contract.
 const EQ_WRITE_INTERVAL: Duration = Duration::from_millis(80);
+/// The window in which the dedicated LDAC request confirms a flag write. The
+/// legacy driver waits up to fifteen seconds for the switch to settle.
+const TARGETED_CONFIRMATION_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Chooses which layer manages recovery after losing a confirmed connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +71,8 @@ pub enum ConnectionState {
     ProbingIdentity,
     /// A read-only state probe after the identity query failed.
     ProbingState(SessionError),
+    /// The model is known and its separate LDAC read is in progress.
+    SyncingLdac(ModelDriver),
     /// The model is known and the initial state read is in progress.
     SyncingState(ModelDriver),
     /// A validated state response has been parsed for the current link.
@@ -55,6 +86,11 @@ pub enum ConnectionState {
         /// Why recovery started.
         reason: SessionError,
     },
+    /// The device confirmed a power-off action; the session waits a bounded
+    /// time for the expected end of the link without starting recovery.
+    PoweringOff,
+    /// The device confirmed the power-off action and the link ended as expected.
+    PoweredOff,
     /// The link has been released.
     Closed,
     /// The session ended with a typed failure.
@@ -63,7 +99,7 @@ pub enum ConnectionState {
 
 impl ConnectionState {
     pub fn is_terminal(self) -> bool {
-        matches!(self, Self::Closed | Self::Failed(_))
+        matches!(self, Self::PoweredOff | Self::Closed | Self::Failed(_))
     }
 }
 
@@ -82,12 +118,22 @@ pub enum UnidentifiedReason {
     /// An explicit identity names no registered model, or the probed state
     /// selects none after an unavailable identity response.
     UnknownIdentity,
+    /// The state serial names a model family whose public code needs a
+    /// discriminating connection feature the connection did not provide.
+    AmbiguousModel,
     /// The registered model's state did not match its measured format.
     IncompatibleState,
 }
 
 /// An immutable session snapshot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// One revision is the single source of truth for the session: the connection
+/// state and the masked dual-connections peer list of the same confirmed
+/// connection are published together. Every entry carries the opaque [`PeerId`]
+/// of the same snapshot, so a submitted [`SessionCommand::ForgetPeer`] can
+/// address the peer by identity instead of by a position that a refresh can
+/// reassign.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionView {
     /// Increases when a new state is published.
     pub revision: u64,
@@ -97,6 +143,14 @@ pub struct SessionView {
     pub connection: ConnectionState,
     /// The most recent confirmed device snapshot, retained through link loss.
     pub last_confirmed: Option<DeviceState>,
+    /// The remembered multipoint peers read for this connection, when the model
+    /// reports them.
+    ///
+    /// Entries carry their connection state and opaque identity, in device
+    /// order; the addresses and names never leave the parser. The list is
+    /// dropped when a confirmed state cannot have peers, and a confirmed
+    /// multipoint toggle drops or re-reads it.
+    pub peers: Option<Arc<[DualConnectionsPeer]>>,
 }
 
 pub struct QueuedCommand {
@@ -138,9 +192,15 @@ pub enum Input {
     CleanupFailed(SessionError),
 }
 
+// The event carries the complete command result, including the confirmed
+// snapshot every caller needs; a box would tax every construction site for a
+// few hundred bytes on the internal machine effect channel.
+#[allow(clippy::large_enum_variant)]
 pub enum Effect {
     Open {
         deadline: Duration,
+        /// The framing to use for this connection attempt.
+        checksum_kind: ChecksumKind,
     },
     Release {
         deadline: Duration,
@@ -175,6 +235,19 @@ impl Effect {
 enum WriteStage {
     ReadCurrent,
     Ack,
+    /// The dedicated flag request has been sent and its reply is awaited.
+    TargetedRead {
+        deadline: Option<Duration>,
+    },
+    /// The flag is confirmed; a fresh state response supplies the snapshot. A
+    /// snapshot opposite to the confirmed flag keeps the previous confirmed
+    /// state and is retried until the confirmation deadline.
+    TargetedSnapshot {
+        deadline: Duration,
+    },
+    /// A composite step awaits the state response that confirms the previous
+    /// frame and supplies the values for the next one.
+    ConfirmStep,
     ReadBack {
         deadline: Option<Duration>,
         observed: Option<DeviceState>,
@@ -193,9 +266,64 @@ struct PendingEq {
     ready_at: Duration,
 }
 
+/// A read of a model's dual-connections peer list.
+///
+/// The legacy driver reads the list when the confirmed state enables
+/// multipoint and collects the fixed pages until every advertised page has
+/// arrived. Pages may arrive in any order: each one is stored at its reported
+/// position and the shared deadline of the read is never extended. Only a
+/// complete set becomes the published list; an interrupted or malformed
+/// sequence leaves the list unavailable.
+struct PeerSync {
+    model: ModelDriver,
+    /// The confirmed state published when the list is finished or the read is
+    /// abandoned.
+    state: DeviceState,
+    /// The overall deadline of the read, from its request. Each accepted page
+    /// extends the shared reply deadline by one packet window, but the
+    /// extension never passes this deadline.
+    deadline: Duration,
+    /// Page count reported by the first accepted page.
+    total: Option<u8>,
+    /// One slot per advertised page, in device order.
+    pages: Vec<Option<DualConnectionsPage>>,
+    /// The command waiting for the read's outcome, if any.
+    completion: PeerSyncCompletion,
+}
+
+/// Who waits for the outcome of a peer-list read.
+#[derive(Clone)]
+enum PeerSyncCompletion {
+    /// The read follows a confirmed state that enabled multipoint.
+    Startup,
+    /// A confirmed dual-connections write refreshes the list before reporting.
+    Toggle(CommandId),
+    /// A forget action verifies its removal by re-reading the list.
+    Forget {
+        /// The accepted forget command.
+        id: CommandId,
+        /// Position the submitted peer occupied when the frame was sent.
+        position: usize,
+        /// The identities the removal would leave, in device order.
+        expected: Vec<PeerId>,
+    },
+}
+
+/// A peer command waiting for the device's response.
+struct PeerAction {
+    /// The accepted forget command.
+    id: CommandId,
+    /// Position the submitted peer occupied when the frame was sent.
+    position: usize,
+    /// The identities the removal would leave, in device order.
+    expected: Vec<PeerId>,
+    /// Whether the forget frame was handed to the transport.
+    sent: bool,
+}
+
 /// One in-flight device write: a discrete command, one field of a quick preset,
 /// or a coalesced live-equalizer value.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct ActiveWrite {
     /// The submitter's command id, or none for a coalesced live-equalizer write.
     id: Option<CommandId>,
@@ -209,18 +337,177 @@ struct ActiveWrite {
     model: ModelDriver,
     stage: WriteStage,
     may_have_written: bool,
+    /// Whether the device acknowledged the write command.
+    ack_received: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
+    /// The spatial-audio controls a read-back must report.
+    expected_spatial_audio: Option<SpatialAudioState>,
+    /// The wire steps of this write, in order.
+    requests: Vec<WriteStep>,
+    /// Index of the request awaiting its acknowledgement.
+    next_request: usize,
+    /// The curve a read-back must report on each equalizer channel.
+    expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
+    /// The action half a read-back must report after a button write.
+    expected_button: Option<ButtonExpectation>,
+    /// The action half a read-back must report after a paired-layout button write.
+    expected_paired_button: Option<PairedButtonExpectation>,
+    /// The colorful-light field a read-back must report.
+    expected_colorful_lights: Option<ColorfulLightsWrite>,
+    /// The volume balance a read-back must report.
+    expected_volume_balance: Option<VolumeBalanceWrite>,
+    /// The action half a read-back must report after a family button write.
+    expected_family_button: Option<FamilyButtonExpectation>,
+    /// The complete button status a read-back must report after a dual-battery
+    /// button write.
+    expected_dual_button: Option<DualButtonStatus>,
+    /// How a read-back must report the ambient sound mode cycle of a dual-battery
+    /// model.
+    expected_cycle: Option<AmbientSoundModeCycleState>,
+    /// The high-volume limiter value a read-back must report.
+    expected_limit_high_volume: Option<LimitHighVolume>,
+    /// The extended sub-mode a read-back must report.
+    expected_extended_sound_mode: Option<ExtendedSoundModeSetting>,
+    /// The ear-canal ANC flag a read-back must report.
+    expected_anc_personalized: Option<bool>,
+    /// The last flag value a targeted request reported.
+    targeted_observed: Option<bool>,
 }
 
 impl ActiveWrite {
+    /// The values the write's read-back must report.
+    fn expectations(&self) -> ExpectedValues {
+        ExpectedValues {
+            auto_power_off: self.expected_auto_power_off,
+            spatial_audio: self.expected_spatial_audio,
+            equalizer: self.expected_equalizer,
+            button: self.expected_button,
+            paired_button: self.expected_paired_button,
+            colorful_lights: self.expected_colorful_lights,
+            volume_balance: self.expected_volume_balance,
+            family_button: self.expected_family_button,
+            dual_button: self.expected_dual_button,
+            cycle: self.expected_cycle,
+            limit_high_volume: self.expected_limit_high_volume,
+            extended_sound_mode: self.expected_extended_sound_mode,
+            anc_personalized: self.expected_anc_personalized,
+        }
+    }
+
     fn interrupted_preset(self, error: SessionError) -> Option<CommandError> {
         Some(CommandError::PresetInterrupted {
             error,
             may_have_written: self.may_have_written,
-            confirmed: self.confirmed_preset?,
+            confirmed: Box::new(self.confirmed_preset?),
         })
     }
+}
+
+/// A D1301 operation on a value outside the confirmed device snapshot.
+///
+/// The timer and the alarm list are separate targeted reads: `15 03` and
+/// `14 01` do not carry the state frame, and the timer write needs the
+/// unidentified byte from a fresh report. These operations therefore run
+/// through their own read/write/read-back sequence and return a typed value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AuxRequest {
+    /// Read the `15 03` timer report.
+    ReadTimer,
+    /// Read the `14 01` alarm list.
+    ReadAlarms,
+    /// Write the auto-stop timer.
+    SetTimer(AutoStopTimerSetting),
+    /// Create or replace one alarm.
+    SetAlarm(Alarm),
+    /// Delete one alarm.
+    DeleteAlarm(u8),
+}
+
+impl AuxRequest {
+    fn from_command(command: SessionCommand) -> Option<Self> {
+        match command {
+            SessionCommand::ReadAutoStopTimer => Some(Self::ReadTimer),
+            SessionCommand::ReadAlarms => Some(Self::ReadAlarms),
+            SessionCommand::SetAutoStopTimer(setting) => Some(Self::SetTimer(setting)),
+            SessionCommand::SetAlarm(alarm) => Some(Self::SetAlarm(alarm)),
+            SessionCommand::DeleteAlarm(id) => Some(Self::DeleteAlarm(id)),
+            _ => None,
+        }
+    }
+
+    /// The targeted read that starts every operation and confirms writes.
+    fn read_command(self) -> [u8; 2] {
+        match self {
+            Self::ReadTimer | Self::SetTimer(_) => d1301::AUTO_STOP_TIMER_COMMAND,
+            Self::ReadAlarms | Self::SetAlarm(_) | Self::DeleteAlarm(_) => d1301::ALARMS_COMMAND,
+        }
+    }
+
+    /// The write command of a mutating operation.
+    fn write_command(self) -> Option<[u8; 2]> {
+        match self {
+            Self::ReadTimer | Self::ReadAlarms => None,
+            Self::SetTimer(_) => Some(d1301::SLEEP_CONTROL_COMMAND),
+            Self::SetAlarm(_) => Some(d1301::SET_ALARM_COMMAND),
+            Self::DeleteAlarm(_) => Some(d1301::DELETE_ALARM_COMMAND),
+        }
+    }
+
+    /// The requested alarm change, for typed failures.
+    fn change(self) -> Option<AlarmChange> {
+        match self {
+            Self::SetAlarm(alarm) => Some(AlarmChange::Set(alarm)),
+            Self::DeleteAlarm(id) => Some(AlarmChange::Delete(id)),
+            _ => None,
+        }
+    }
+}
+
+/// A value read from one targeted D1301 reply.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum AuxRead {
+    /// The `15 03` timer report.
+    Timer(AutoStopTimer),
+    /// The `14 01` alarm list.
+    Alarms(Vec<Alarm>),
+}
+
+/// The value a mutating operation must be confirmed by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum AuxExpected {
+    /// The requested timer value.
+    Timer(AutoStopTimerSetting),
+    /// The alarm list the device must report after the change.
+    Alarms(Vec<Alarm>),
+}
+
+#[derive(Clone, Debug)]
+enum AuxStage {
+    /// The first targeted read of the operation is in flight.
+    ReadCurrent,
+    /// The write is in flight and waits for its acknowledgement.
+    Ack,
+    /// A confirming read is in flight; the overall deadline is captured on the
+    /// first confirming read.
+    ReadBack {
+        deadline: Option<Duration>,
+        observed: Option<AuxRead>,
+    },
+    /// The read-back did not confirm yet; wait for the retry interval.
+    WaitForReadBack {
+        deadline: Duration,
+        observed: AuxRead,
+    },
+}
+
+/// One in-flight targeted D1301 operation.
+#[derive(Clone, Debug)]
+struct ActiveAux {
+    id: CommandId,
+    request: AuxRequest,
+    stage: AuxStage,
+    expected: Option<AuxExpected>,
 }
 
 #[derive(Clone, Copy)]
@@ -230,17 +517,51 @@ struct Recovery {
     reason: SessionError,
 }
 
+/// A model's extra state read in progress before the initial state is confirmed.
+struct SyncExtras {
+    model: ModelDriver,
+    state: DeviceState,
+    command: [u8; 2],
+    pending: Vec<[u8; 2]>,
+}
+
+/// Publishes the confirmed peer list with its connection flags and identities.
 /// The state transition logic has no runtime or transport access.
 pub struct SessionMachine {
     view: SessionView,
     reconnect_policy: ReconnectPolicy,
+    /// Connection metadata that selects a public code with shared wire formats.
+    model_hint: Option<ModelDriver>,
     recovery: Option<Recovery>,
     reply_deadline: Option<Duration>,
     receive_cutoff: u64,
     active: Option<ActiveWrite>,
+    active_aux: Option<ActiveAux>,
     pending_eq: Option<PendingEq>,
     last_eq_preset: CommandId,
     queue: VecDeque<QueuedCommand>,
+    /// The framing of the current connection attempt.
+    checksum_kind: ChecksumKind,
+    /// Whether the alternate framing was already probed for this session.
+    alternate_probe: bool,
+    /// The identity failure that made the session retry with the alternate framing.
+    fallback_reason: Option<SessionError>,
+    /// Extra model-specific reads that run before the state is confirmed.
+    syncing_extras: Option<SyncExtras>,
+    /// Firmware read from the current connection's separate identity response.
+    identity_firmware: Option<IdentityFirmware>,
+    /// LDAC flag read from the current connection's separate LDAC response.
+    ldac: Option<bool>,
+    /// Masked peer list of the current confirmed connection, once read.
+    ///
+    /// The list describes the multipoint session of the confirmed state: it is
+    /// dropped when a confirmed state cannot have peers and re-read when a
+    /// confirmed toggle starts a new multipoint session.
+    peer_list: Option<DualConnectionsPeers>,
+    /// Peer-list synchronization in progress after a confirmed state.
+    peer_sync: Option<PeerSync>,
+    /// A forget command whose device response is still awaited.
+    peer_action: Option<PeerAction>,
 }
 
 impl SessionMachine {
@@ -251,16 +572,38 @@ impl SessionMachine {
                 generation: 0,
                 connection: ConnectionState::Connecting,
                 last_confirmed: None,
+                peers: None,
             },
             reconnect_policy,
+            model_hint: None,
             recovery: None,
             reply_deadline: None,
             receive_cutoff: 0,
             active: None,
+            active_aux: None,
             pending_eq: None,
             last_eq_preset: CommandId(0),
             queue: VecDeque::new(),
+            checksum_kind: ChecksumKind::Suffix,
+            alternate_probe: false,
+            fallback_reason: None,
+            syncing_extras: None,
+            identity_firmware: None,
+            ldac: None,
+            peer_list: None,
+            peer_sync: None,
+            peer_action: None,
         }
+    }
+
+    /// Records the connection metadata that selects an overlapping public code.
+    ///
+    /// The D1202 family reports one state serial for both public codes, so the
+    /// Soundcore RFCOMM service seen during discovery selects the code. A
+    /// missing or unrelated value leaves the family on its ambiguous result and
+    /// the session read-only instead of defaulting to the canonical code.
+    pub fn set_model_hint(&mut self, hint: Option<ModelDriver>) {
+        self.model_hint = hint;
     }
 
     pub fn view(&self) -> SessionView {
@@ -270,17 +613,45 @@ impl SessionMachine {
                     last_confirmed: recovery.last_confirmed,
                     reason: recovery.reason,
                 },
-                ..self.view
+                ..self.view.clone()
             },
-            None => self.view,
+            None => self.view.clone(),
+        }
+    }
+
+    /// Publishes the confirmed peer list with the identity of every entry.
+    ///
+    /// The masked entries and their opaque identities are one snapshot, so the
+    /// revision moves with them and a caller that took an identity from this
+    /// view addresses exactly the peer of this list.
+    fn publish_peer_list(&mut self, list: DualConnectionsPeers) {
+        let peers: Arc<[DualConnectionsPeer]> = list.peers().into();
+        let changed = self.view.peers.as_deref() != Some(peers.as_ref());
+        self.peer_list = Some(list);
+        self.view.peers = Some(peers);
+        if changed {
+            self.view.revision += 1;
+        }
+    }
+
+    /// Drops the peer list of the ended multipoint session.
+    fn drop_peer_list(&mut self) {
+        self.peer_list = None;
+        if self.view.peers.is_some() {
+            self.view.peers = None;
+            self.view.revision += 1;
         }
     }
 
     pub fn open(&mut self, now: Duration) -> Effect {
         self.view.generation += 1;
+        // Firmware and LDAC evidence belong to one connection.
+        self.identity_firmware = None;
+        self.ldac = None;
         self.transition(ConnectionState::Connecting);
         self.limit_to_recovery(Effect::Open {
             deadline: now + CONNECT_TIMEOUT,
+            checksum_kind: self.checksum_kind,
         })
     }
 
@@ -301,22 +672,63 @@ impl SessionMachine {
 
         let effect = match input {
             Input::Opened => {
-                self.transition(ConnectionState::ProbingIdentity);
-                Effect::read(now, IDENTITY_COMMAND)
+                // After an identity probe failed in the first framing, the
+                // retried connection starts from the measured state read in the
+                // alternate framing: the identity is already known unavailable.
+                if let Some(reason) = self.fallback_reason {
+                    self.transition(ConnectionState::ProbingState(reason));
+                    Effect::read(now, STATE_COMMAND)
+                } else {
+                    self.transition(ConnectionState::ProbingIdentity);
+                    Effect::read(now, IDENTITY_COMMAND)
+                }
             }
             Input::Released => Effect::RetryAt(now + RETRY_INTERVAL),
             Input::RetryElapsed => self.open(now),
             Input::RequestSent { receive_cutoff } => {
                 self.mark_write_attempt();
                 self.receive_cutoff = receive_cutoff;
-                let timeout = now + REPLY_TIMEOUT;
-                let deadline = match &mut self.active {
-                    Some(ActiveWrite {
-                        stage: WriteStage::ReadBack { deadline, .. },
-                        ..
-                    }) => *deadline.get_or_insert(timeout),
-                    _ => timeout,
+                if let Some(write) = self.active.clone()
+                    && write.stage == WriteStage::Ack
+                {
+                    match write.target.confirmation(write.model) {
+                        Confirmation::Acknowledged => {}
+                        Confirmation::StateRead => {
+                            let effect = self.read_back(now, write, None, None);
+                            return self.limit_to_recovery(effect);
+                        }
+                        Confirmation::Targeted(command) => {
+                            self.active = Some(ActiveWrite {
+                                stage: WriteStage::TargetedRead { deadline: None },
+                                ..write
+                            });
+                            let effect = Effect::read(now, command);
+                            return self.limit_to_recovery(effect);
+                        }
+                    }
+                }
+                if let Some(write) = self.active.clone()
+                    && let WriteStage::TargetedRead { deadline } = write.stage
+                {
+                    let overall = deadline.unwrap_or(now + TARGETED_CONFIRMATION_TIMEOUT);
+                    self.active = Some(ActiveWrite {
+                        stage: WriteStage::TargetedRead {
+                            deadline: Some(overall),
+                        },
+                        ..write
+                    });
+                    self.reply_deadline = Some((now + REPLY_TIMEOUT).min(overall));
+                    let effect = self.next_effect(now);
+                    return self.limit_to_recovery(effect);
+                }
+                // A multi-page peer read waits the legacy per-packet window
+                // for its next page instead of the single-reply deadline; its
+                // overall deadline remains the bound on the whole sequence.
+                let timeout = match self.peer_sync.as_ref() {
+                    Some(sync) => (now + MULTI_RESPONSE_PACKET_TIMEOUT).min(sync.deadline),
+                    None => now + REPLY_TIMEOUT,
                 };
+                let deadline = self.reply_deadline_for(timeout);
                 self.reply_deadline = Some(deadline);
                 self.next_effect(now)
             }
@@ -337,7 +749,8 @@ impl SessionMachine {
             Input::Command(command) => {
                 if command.command.replaces_pending_equalizer()
                     && let ConnectionState::Ready(device) = self.view.connection
-                    && command.command.validate(device.model).is_ok()
+                    && command.command.validate(device).is_ok()
+                    && device.equalizer_write_available()
                     && now < command.expires_at()
                 {
                     self.last_eq_preset = command.id;
@@ -357,6 +770,7 @@ impl SessionMachine {
             } => {
                 if after_command >= self.last_eq_preset
                     && let ConnectionState::Ready(device) = self.view.connection
+                    && device.equalizer_write_available()
                     && device.model.equalizer_is_writable(setting)
                 {
                     // Rapid values coalesce: the latest curve keeps the interval
@@ -407,18 +821,224 @@ impl SessionMachine {
         }
 
         if self.active.is_none()
+            && self.peer_sync.is_none()
+            && self.peer_action.is_none()
+            && self.active_aux.is_none()
             && let ConnectionState::Ready(device) = self.view.connection
             && let Some(command) = self.queue.pop_front()
         {
-            if let Err(error) = command.command.validate(device.model) {
+            if let Err(error) = command.command.validate(device) {
                 return Effect::Complete(command.id, Err(error.into()));
+            }
+            // The TWS state can change between acceptance and transmission, so the
+            // admitted write is checked again against the current confirmed state.
+            if command.command.requested_equalizer().is_some()
+                && !device.equalizer_write_available()
+            {
+                return Effect::Complete(
+                    command.id,
+                    Err(CommandError::Model(ModelError::EqualizerUnavailable)),
+                );
+            }
+            if command.command.unavailable(device) {
+                return Effect::Complete(command.id, Err(CommandError::Unavailable));
+            }
+            if let SessionCommand::ForgetPeer { id } = command.command {
+                return self.begin_forget(now, command.id, id);
+            }
+            if matches!(
+                command.command,
+                SessionCommand::ConnectPeer { .. } | SessionCommand::DisconnectPeer { .. }
+            ) {
+                return Effect::Complete(
+                    command.id,
+                    Err(ModelError::UnconfirmedDualConnectionsPeer.into()),
+                );
+            }
+            if let Some(request) = AuxRequest::from_command(command.command) {
+                self.active_aux = Some(ActiveAux {
+                    id: command.id,
+                    request,
+                    stage: AuxStage::ReadCurrent,
+                    expected: None,
+                });
+                return Effect::read(now, request.read_command());
             }
             let (target, preset) = match command.command {
                 SessionCommand::SetSoundMode(setting) => (WriteTarget::SoundMode(setting), None),
                 SessionCommand::SetAmbientSoundMode(mode) => (WriteTarget::AmbientMode(mode), None),
                 SessionCommand::SetGamingMode(enabled) => (WriteTarget::GamingMode(enabled), None),
+                SessionCommand::SetButtonAction {
+                    button,
+                    gesture,
+                    action,
+                } => (
+                    WriteTarget::ButtonAction {
+                        button,
+                        gesture,
+                        action,
+                    },
+                    None,
+                ),
+                SessionCommand::ResetButtons => (WriteTarget::ResetButtons, None),
+                SessionCommand::SetButtonsEnabled(enabled) => {
+                    (WriteTarget::ButtonsEnabled(enabled), None)
+                }
+                SessionCommand::SetColorfulLights(setting) => {
+                    (WriteTarget::ColorfulLights(setting), None)
+                }
+                SessionCommand::SetVolumeBalance(balance) => {
+                    (WriteTarget::VolumeBalance(balance), None)
+                }
+                SessionCommand::SetDualButtonAction { button, action } => {
+                    (WriteTarget::DualButtonAction { button, action }, None)
+                }
+                SessionCommand::SetFamilyButtonAction { button, action } => {
+                    (WriteTarget::FamilyButtonAction { button, action }, None)
+                }
+                SessionCommand::SetTouchTone(enabled) => (WriteTarget::TouchTone(enabled), None),
+                SessionCommand::SetNoiseCancelingMode(_)
+                | SessionCommand::SetManualNoiseCanceling(_)
+                | SessionCommand::SetAdaptiveNoiseCancelingSensitivity(_)
+                | SessionCommand::SetWindNoiseSuppression(_)
+                | SessionCommand::SetMultiSceneNoiseCanceling(_) => (
+                    WriteTarget::A3959Submode(
+                        command
+                            .command
+                            .a3959_submode()
+                            .expect("the arm lists every sub-mode command"),
+                    ),
+                    None,
+                ),
                 SessionCommand::SetAutoPowerOff(setting) => {
                     (WriteTarget::AutoPowerOff(setting), None)
+                }
+                SessionCommand::SetImmersiveExperience(experience) => {
+                    (WriteTarget::ImmersiveExperience(experience), None)
+                }
+                SessionCommand::SetTransparencyMode(value) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::Transparency(value)),
+                    None,
+                ),
+                SessionCommand::SetExtendedNoiseCancelingMode(value) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::NoiseCanceling(value)),
+                    None,
+                ),
+                SessionCommand::SetExtendedManualNoiseCanceling(level) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::ManualNoiseCanceling(
+                        level,
+                    )),
+                    None,
+                ),
+                SessionCommand::SetTransportationMode(value) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::Transportation(value)),
+                    None,
+                ),
+                SessionCommand::SetExtendedMultiSceneNoiseCanceling(value) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::MultiScene(value)),
+                    None,
+                ),
+                SessionCommand::SetExtendedWindNoiseSuppression(enabled) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::WindNoiseSuppression(
+                        enabled,
+                    )),
+                    None,
+                ),
+                SessionCommand::SetEnvironmentDetection(enabled) => (
+                    WriteTarget::ExtendedSoundMode(ExtendedSoundModeSetting::EnvironmentDetection(
+                        enabled,
+                    )),
+                    None,
+                ),
+                SessionCommand::SetAncPersonalizedToEarCanal(enabled) => {
+                    (WriteTarget::AncPersonalized(enabled), None)
+                }
+                SessionCommand::SetCaseFeatures(setting) => {
+                    (WriteTarget::CaseFeatures(setting), None)
+                }
+                SessionCommand::SetSpatialAudio(write) => (WriteTarget::SpatialAudio(write), None),
+                SessionCommand::SetSpatialAudioContent(content) => {
+                    (WriteTarget::SpatialAudioContent(content), None)
+                }
+                SessionCommand::SetSpatialAudioTracking(tracking) => {
+                    (WriteTarget::SpatialAudioTracking(tracking), None)
+                }
+                SessionCommand::SetSoundLeakCompensation(enabled) => {
+                    (WriteTarget::SoundLeakCompensation(enabled), None)
+                }
+                SessionCommand::SetCaseLanguage(language) => {
+                    (WriteTarget::CaseLanguage(language), None)
+                }
+                SessionCommand::SetPressSensitivity(value) => {
+                    (WriteTarget::PressSensitivity(value), None)
+                }
+                SessionCommand::SetVolume(volume) => (WriteTarget::Volume(volume), None),
+                SessionCommand::SetButtonDoublePress(action) => {
+                    (WriteTarget::ButtonConfiguration(action), None)
+                }
+                SessionCommand::SetAmbientSoundModeCycle(cycle) => {
+                    (WriteTarget::AmbientSoundModeCycle(cycle), None)
+                }
+                SessionCommand::SetLimitHighVolume { enabled, db_limit } => {
+                    (WriteTarget::LimitHighVolume { enabled, db_limit }, None)
+                }
+                SessionCommand::SetLimitHighVolumeRefreshRate(refresh_rate) => {
+                    (WriteTarget::LimitHighVolumeRefreshRate(refresh_rate), None)
+                }
+                SessionCommand::SetWearingDetection(enabled) => {
+                    (WriteTarget::WearingDetection(enabled), None)
+                }
+                SessionCommand::SetDualConnections(enabled) => {
+                    (WriteTarget::DualConnections(enabled), None)
+                }
+                SessionCommand::SetLdac(enabled) => (WriteTarget::Ldac(enabled), None),
+                SessionCommand::SetAutoPlayPause(enabled) => {
+                    (WriteTarget::AutoPlayPause(enabled), None)
+                }
+                SessionCommand::SetBatteryAlert(enabled) => {
+                    (WriteTarget::BatteryAlert(enabled), None)
+                }
+                SessionCommand::SetVoicePrompt(enabled) => {
+                    (WriteTarget::VoicePrompt(enabled), None)
+                }
+                SessionCommand::SetLowBatteryPrompt(enabled) => {
+                    (WriteTarget::LowBatteryPrompt(enabled), None)
+                }
+                SessionCommand::SetDolbyAudio(enabled) => (WriteTarget::DolbyAudio(enabled), None),
+                SessionCommand::SetSideTone(enabled) => (WriteTarget::SideTone(enabled), None),
+                SessionCommand::PowerOff => (WriteTarget::PowerOff, None),
+                // Peer actions are handled before the write pipeline and never
+                // reach a state read-back.
+                SessionCommand::ForgetPeer { .. }
+                | SessionCommand::ConnectPeer { .. }
+                | SessionCommand::DisconnectPeer { .. } => {
+                    unreachable!("peer actions are handled before the write pipeline")
+                }
+                SessionCommand::SetListeningMode(mode) => {
+                    (WriteTarget::D1301(D1301Setting::ListeningMode(mode)), None)
+                }
+                SessionCommand::SetDefaultListeningMode(mode) => (
+                    WriteTarget::D1301(D1301Setting::DefaultListeningMode(mode)),
+                    None,
+                ),
+                SessionCommand::SetNoiseCanceling(enabled) => (
+                    WriteTarget::D1301(D1301Setting::NoiseCanceling(enabled)),
+                    None,
+                ),
+                SessionCommand::SetPostSleepAudio(action) => (
+                    WriteTarget::D1301(D1301Setting::PostSleepAudio(action)),
+                    None,
+                ),
+                SessionCommand::SetAutoSwitchOnceAsleep(enabled) => (
+                    WriteTarget::D1301(D1301Setting::AutoSwitchOnceAsleep(enabled)),
+                    None,
+                ),
+                SessionCommand::ReadAutoStopTimer
+                | SessionCommand::ReadAlarms
+                | SessionCommand::SetAutoStopTimer(_)
+                | SessionCommand::SetAlarm(_)
+                | SessionCommand::DeleteAlarm(_) => {
+                    unreachable!("targeted D1301 operations start their own sequence")
                 }
                 SessionCommand::ApplyQuickPreset(preset) => match preset.first_field() {
                     Some((target, rest)) => (target, Some(rest)),
@@ -436,7 +1056,23 @@ impl SessionMachine {
                 model: device.model,
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
+                expected_spatial_audio: None,
+                requests: Vec::new(),
+                next_request: 0,
+                expected_equalizer: None,
+                expected_button: None,
+                expected_paired_button: None,
+                expected_colorful_lights: None,
+                expected_volume_balance: None,
+                expected_family_button: None,
+                expected_dual_button: None,
+                expected_cycle: None,
+                expected_limit_high_volume: None,
+                expected_extended_sound_mode: None,
+                expected_anc_personalized: None,
+                targeted_observed: None,
             });
             return Effect::read(now, device.model.state_command());
         }
@@ -446,10 +1082,12 @@ impl SessionMachine {
             .into_iter()
             .chain(self.queue.front().map(QueuedCommand::expires_at))
             .chain(
-                self.active
-                    .is_none()
-                    .then(|| self.pending_eq.as_ref().map(|pending| pending.ready_at))
-                    .flatten(),
+                (self.active.is_none()
+                    && self.peer_sync.is_none()
+                    && self.peer_action.is_none()
+                    && self.active_aux.is_none())
+                .then(|| self.pending_eq.as_ref().map(|pending| pending.ready_at))
+                .flatten(),
             )
             .min();
         Effect::Receive(next_deadline)
@@ -458,6 +1096,9 @@ impl SessionMachine {
     fn on_timer(&mut self, now: Duration) -> Effect {
         if self.reply_deadline.is_none_or(|deadline| now < deadline) {
             if self.active.is_none()
+                && self.peer_sync.is_none()
+                && self.peer_action.is_none()
+                && self.active_aux.is_none()
                 && self.queue.is_empty()
                 && let ConnectionState::Ready(device) = self.view.connection
                 && let Some(pending) = self.pending_eq.take_if(|pending| now >= pending.ready_at)
@@ -470,16 +1111,80 @@ impl SessionMachine {
                     model: device.model,
                     stage: WriteStage::ReadCurrent,
                     may_have_written: false,
+                    ack_received: false,
                     expected_auto_power_off: None,
+                    expected_spatial_audio: None,
+                    requests: Vec::new(),
+                    next_request: 0,
+                    expected_equalizer: None,
+                    expected_button: None,
+                    expected_paired_button: None,
+                    expected_colorful_lights: None,
+                    expected_volume_balance: None,
+                    expected_family_button: None,
+                    expected_dual_button: None,
+                    expected_cycle: None,
+                    expected_limit_high_volume: None,
+                    expected_extended_sound_mode: None,
+                    expected_anc_personalized: None,
+                    targeted_observed: None,
                 });
                 return Effect::read(now, device.model.state_command());
             }
             return self.next_effect(now);
         }
 
-        if let Some(write) = self.active {
+        if let Some(write) = self.active.clone() {
             match write.stage {
+                // An action has no readable state to reconcile a missing
+                // acknowledgement with; the state read still proves the
+                // connection, so a lost acknowledgement surfaces as an
+                // unconfirmed action instead of a silent success.
+                WriteStage::Ack
+                    if write.target.is_ack_only() || write.target.confirms_with_ack() =>
+                {
+                    self.active = None;
+                    self.reply_deadline = None;
+                    // The runner publishes a completed command before it asks
+                    // for the next effect. Starting the next queued command
+                    // here would build its request only to have this completion
+                    // replace it, leaving that command off the queue with no
+                    // frame and no deadline to wake it.
+                    return match write.id {
+                        Some(id) => Effect::Complete(
+                            id,
+                            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                                IoStage::Receive,
+                            ))),
+                        ),
+                        // A coalesced live-equalizer write has no submitter to
+                        // publish.
+                        None => self.next_effect(now),
+                    };
+                }
                 WriteStage::Ack => return self.read_back(now, write, None, None),
+                WriteStage::TargetedRead {
+                    deadline: Some(deadline),
+                } => {
+                    if now >= deadline {
+                        return self.reject_targeted(write);
+                    }
+                    let Confirmation::Targeted(command) = write.target.confirmation(write.model)
+                    else {
+                        return self.next_effect(now);
+                    };
+                    self.reply_deadline = None;
+                    return self.limit_to_recovery(Effect::read(now, command));
+                }
+                WriteStage::TargetedSnapshot { deadline } => {
+                    if now >= deadline {
+                        return self.reject_targeted_snapshot(write);
+                    }
+                    // The snapshot contradicted the confirmed flag; keep reading
+                    // until the confirmation deadline.
+                    self.reply_deadline = Some((now + REPLY_TIMEOUT).min(deadline));
+                    return self.limit_to_recovery(Effect::read(now, write.model.state_command()));
+                }
                 WriteStage::WaitForReadBack { deadline, observed } if now < deadline => {
                     return self.read_back(now, write, Some(deadline), Some(observed));
                 }
@@ -493,12 +1198,64 @@ impl SessionMachine {
                 _ => {}
             }
         }
+        if let Some(action) = self.peer_action.take() {
+            // The device did not answer the forget command. The session checks
+            // the device state before concluding anything, so the list is
+            // re-read and the removal is confirmed from it instead.
+            self.reply_deadline = None;
+            if let ConnectionState::Ready(state) = self.view.connection {
+                return self.begin_peer_sync(
+                    now,
+                    state.model,
+                    state,
+                    PeerSyncCompletion::Forget {
+                        id: action.id,
+                        position: action.position,
+                        expected: action.expected,
+                    },
+                );
+            }
+            return Effect::Complete(
+                action.id,
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                ))),
+            );
+        }
+        if let Some(sync) = self.peer_sync.take() {
+            return self.finish_peer_sync_timeout(now, sync);
+        }
+        if let Some(aux) = self.active_aux.take() {
+            return self.handle_aux_timeout(now, aux);
+        }
         match self.view.connection {
             ConnectionState::ProbingIdentity => {
                 self.probe_state(now, SessionError::Timeout(IoStage::Receive))
             }
+            // A model without an identity response is probed by its state. If
+            // that fails in the first framing, the session retries the same
+            // connection with the other framing before giving up: the A3116
+            // frames carry no checksum and the other measured models do.
+            ConnectionState::ProbingState(reason) if !self.alternate_probe => {
+                self.start_alternate_probe(now, reason)
+            }
             ConnectionState::ProbingState(identity_error) => self.fail(now, identity_error),
             _ => self.fail(now, SessionError::Timeout(IoStage::Receive)),
+        }
+    }
+
+    /// Retries the probe in the other framing after the first one timed out.
+    fn start_alternate_probe(&mut self, now: Duration, reason: SessionError) -> Effect {
+        self.alternate_probe = true;
+        self.checksum_kind = match self.checksum_kind {
+            ChecksumKind::Suffix => ChecksumKind::None,
+            ChecksumKind::None => ChecksumKind::Suffix,
+        };
+        self.fallback_reason = Some(reason);
+        self.transition(ConnectionState::Connecting);
+        Effect::Release {
+            deadline: now + CLOSE_TIMEOUT,
+            interrupted_preset: None,
         }
     }
 
@@ -511,7 +1268,7 @@ impl SessionMachine {
             return self.next_effect(now);
         }
 
-        if let Some(write) = self.active {
+        if let Some(write) = self.active.clone() {
             if first_read <= self.receive_cutoff {
                 return self.next_effect(now);
             }
@@ -520,18 +1277,79 @@ impl SessionMachine {
                     self.send_write(now, write, &frame.body)
                 }
                 WriteStage::Ack
-                    if frame.command == write.target.command(write.model)
+                    if write
+                        .requests
+                        .get(write.next_request)
+                        .and_then(WriteStep::command)
+                        == Some(frame.command)
                         && frame.body.is_empty() =>
                 {
-                    self.read_back(now, write, None, None)
+                    self.ack_write(now, write)
+                }
+                WriteStage::TargetedRead { .. }
+                    if matches!(
+                        write.target.confirmation(write.model),
+                        Confirmation::Targeted(command) if command == frame.command
+                    ) =>
+                {
+                    self.observe_targeted(now, write, &frame.body)
+                }
+                WriteStage::TargetedSnapshot { deadline }
+                    if frame.command == write.model.state_command() =>
+                {
+                    self.finish_targeted(now, deadline, write, &frame.body)
+                }
+                WriteStage::ConfirmStep if frame.command == write.model.state_command() => {
+                    self.confirm_step(now, write, &frame.body)
                 }
                 WriteStage::ReadBack {
                     deadline: Some(deadline),
                     ..
-                } if frame.command == write.model.state_command() => {
+                } if frame.command == write.target.read_back_command(write.model) => {
                     self.observe_write(now, deadline, write, &frame.body)
                 }
                 _ => self.next_effect(now),
+            };
+        }
+
+        if self.peer_action.is_some() {
+            return self.on_peer_action_frame(now, frame, first_read);
+        }
+        if self.peer_sync.is_some() {
+            return self.on_peer_list_frame(now, frame, first_read);
+        }
+        if let Some(aux) = self.active_aux.take() {
+            if first_read <= self.receive_cutoff {
+                self.active_aux = Some(aux);
+                return self.next_effect(now);
+            }
+            // Only the reply to the outstanding request ends its receive
+            // window. An unrelated frame leaves the deadline in place so the
+            // expected reply is still matched and a missing one still times out.
+            return match aux.stage {
+                AuxStage::ReadCurrent if frame.command == aux.request.read_command() => {
+                    self.reply_deadline = None;
+                    self.aux_read_current(now, aux, &frame.body)
+                }
+                AuxStage::Ack
+                    if aux.request.write_command() == Some(frame.command)
+                        && frame.body.is_empty() =>
+                {
+                    self.reply_deadline = None;
+                    self.aux_read_back(now, aux, None, None)
+                }
+                AuxStage::ReadBack {
+                    deadline: Some(deadline),
+                    ..
+                } if frame.command == aux.request.read_command() => {
+                    self.reply_deadline = None;
+                    self.aux_observe(now, deadline, aux, &frame.body)
+                }
+                _ => {
+                    // Keep waiting for the expected reply under the same deadline.
+                    self.active_aux = Some(aux);
+                    self.next_effect(now)
+                }
             };
         }
 
@@ -539,11 +1357,18 @@ impl SessionMachine {
             ConnectionState::ProbingIdentity
                 if frame.command == IDENTITY_COMMAND && first_read > self.receive_cutoff =>
             {
-                match ModelDriver::identify(&frame.body) {
-                    Ok(model) => {
-                        self.transition(ConnectionState::SyncingState(model));
-                        Effect::read(now, model.state_command())
-                    }
+                match registry::identify_identity_hinted(&frame.body, self.model_hint) {
+                    Ok(model) => self.begin_sync(now, model, &frame.body),
+                    // The family reports one state serial for both public codes:
+                    // without recorded connection metadata the session stays
+                    // read-only instead of guessing the code.
+                    Err(ModelError::AmbiguousModel) => self.unidentified(
+                        now,
+                        UnidentifiedState {
+                            model: None,
+                            reason: UnidentifiedReason::AmbiguousModel,
+                        },
+                    ),
                     // A received identity naming no registered model is final:
                     // the state layout must not select a driver for it.
                     Err(ModelError::UnknownModel) => self.unidentified(
@@ -556,11 +1381,28 @@ impl SessionMachine {
                     Err(error) => self.probe_state(now, error.into()),
                 }
             }
+            ConnectionState::SyncingLdac(model)
+                if frame.command == LDAC_STATE_COMMAND && first_read > self.receive_cutoff =>
+            {
+                // A malformed LDAC response leaves the flag unconfirmed instead
+                // of discarding the model; the state read still follows.
+                self.ldac = decode_ldac_state(&frame.body).ok();
+                self.transition(ConnectionState::SyncingState(model));
+                Effect::read(now, model.state_command())
+            }
             ConnectionState::ProbingState(_)
                 if frame.command == STATE_COMMAND && first_read > self.receive_cutoff =>
             {
-                match registry::identify_state(&frame.body) {
+                match registry::identify_state_hinted(&frame.body, self.model_hint) {
                     Ok(model) => self.confirm_state(now, model, &frame.body),
+                    // The shared family layout alone is not a public code.
+                    Err(ModelError::AmbiguousModel) => self.unidentified(
+                        now,
+                        UnidentifiedState {
+                            model: None,
+                            reason: UnidentifiedReason::AmbiguousModel,
+                        },
+                    ),
                     // The requested safe read was answered but selects no pilot.
                     Err(_) => self.unidentified(
                         now,
@@ -571,12 +1413,37 @@ impl SessionMachine {
                     ),
                 }
             }
-            ConnectionState::SyncingState(model)
-                if frame.command == model.state_command() && first_read > self.receive_cutoff =>
-            {
-                self.confirm_state(now, model, &frame.body)
+            ConnectionState::SyncingState(model) if first_read > self.receive_cutoff => {
+                if let Some(extras) = &self.syncing_extras {
+                    if frame.command == extras.command {
+                        return self.apply_extra_state(now, &frame.body);
+                    }
+                } else if frame.command == model.state_command() {
+                    return self.confirm_state(now, model, &frame.body);
+                }
+                self.next_effect(now)
             }
             _ => self.next_effect(now),
+        }
+    }
+
+    /// Starts the model's startup reads after its identity was recognized.
+    ///
+    /// The separate-identity family reads its firmware from the identity body
+    /// and the models that report LDAC read that flag before the state. The
+    /// state is the only source of the confirmed snapshot.
+    fn begin_sync(&mut self, now: Duration, model: ModelDriver, identity: &[u8]) -> Effect {
+        self.identity_firmware = if model.has_separate_identity() {
+            decode_identity_firmware(identity).ok()
+        } else {
+            None
+        };
+        if model.reads_ldac_state() {
+            self.transition(ConnectionState::SyncingLdac(model));
+            Effect::read(now, LDAC_STATE_COMMAND)
+        } else {
+            self.transition(ConnectionState::SyncingState(model));
+            Effect::read(now, model.state_command())
         }
     }
 
@@ -588,9 +1455,33 @@ impl SessionMachine {
     fn confirm_state(&mut self, now: Duration, model: ModelDriver, body: &[u8]) -> Effect {
         match model.decode_confirmed_state(body) {
             Some(state) => {
+                let state = self.apply_evidence(state);
                 self.recovery = None;
-                self.transition(ConnectionState::Ready(state));
-                self.next_effect(now)
+                self.checksum_kind = model.framing();
+                if model.capabilities().dual_connections_peer_read
+                    && state.dual_connections_enabled() == Some(true)
+                {
+                    // The legacy driver reads the peer list once, right after a
+                    // state that enabled multipoint. Publication waits for the
+                    // complete page set.
+                    return self.begin_peer_sync(now, model, state, PeerSyncCompletion::Startup);
+                }
+                // A state that cannot have multipoint peers never keeps a list.
+                self.drop_peer_list();
+                self.transition(ConnectionState::SyncingState(model));
+                let mut pending = model.post_state_reads(&state);
+                if pending.is_empty() {
+                    self.transition(ConnectionState::Ready(state));
+                    return self.next_effect(now);
+                }
+                let command = pending.remove(0);
+                self.syncing_extras = Some(SyncExtras {
+                    model,
+                    state,
+                    command,
+                    pending,
+                });
+                Effect::read(now, command)
             }
             None => self.unidentified(
                 now,
@@ -602,6 +1493,252 @@ impl SessionMachine {
         }
     }
 
+    /// Merges one extra state read into the state being synchronized.
+    fn apply_extra_state(&mut self, now: Duration, body: &[u8]) -> Effect {
+        let Some(mut extras) = self.syncing_extras.take() else {
+            return self.next_effect(now);
+        };
+        if extras
+            .model
+            .apply_state_read(&mut extras.state, extras.command, body)
+            .is_err()
+        {
+            // Keep waiting for a usable reply until the receive deadline.
+            self.syncing_extras = Some(extras);
+            return self.next_effect(now);
+        }
+        if extras.pending.is_empty() {
+            self.transition(ConnectionState::Ready(extras.state));
+            return self.next_effect(now);
+        }
+        extras.command = extras.pending.remove(0);
+        let command = extras.command;
+        self.syncing_extras = Some(extras);
+        Effect::read(now, command)
+    }
+
+    /// Adds the separately read firmware and LDAC flag to a decoded state.
+    fn apply_evidence(&self, state: DeviceState) -> DeviceState {
+        let state = match self.identity_firmware {
+            Some(firmware) => state.with_identity_firmware(firmware),
+            None => state,
+        };
+        match self.ldac {
+            Some(ldac) => state.with_ldac(ldac),
+            None => state,
+        }
+    }
+
+    /// Starts a peer-list read for a confirmed state that enables multipoint.
+    ///
+    /// The previous list belongs to the multipoint session that just ended or
+    /// started, so it is dropped instead of being published with the new state.
+    /// A write that confirmed the enabling flag is completed by the read's
+    /// outcome: the fresh list once every page arrived, or the confirmed state
+    /// with no list when the shared deadline expires first.
+    fn begin_peer_sync(
+        &mut self,
+        now: Duration,
+        model: ModelDriver,
+        state: DeviceState,
+        completion: PeerSyncCompletion,
+    ) -> Effect {
+        self.drop_peer_list();
+        self.peer_sync = Some(PeerSync {
+            model,
+            state,
+            deadline: now + MULTI_RESPONSE_TIMEOUT,
+            total: None,
+            pages: Vec::new(),
+            completion,
+        });
+        Effect::read(now, DUAL_CONNECTIONS_PEERS_COMMAND)
+    }
+
+    /// Applies one inbound page of a peer-list read.
+    ///
+    /// Pages are accepted in any order at their reported position. A page whose
+    /// count disagrees with the first page, a repeated page and a malformed page
+    /// are ignored: they neither complete the list nor extend the single
+    /// deadline shared by the whole read.
+    fn on_peer_list_frame(&mut self, now: Duration, frame: Frame, first_read: u64) -> Effect {
+        if first_read <= self.receive_cutoff || frame.command != DUAL_CONNECTIONS_PEERS_COMMAND {
+            return self.next_effect(now);
+        }
+        let Some(sync) = self.peer_sync.as_mut() else {
+            return self.next_effect(now);
+        };
+        let Ok(page) = sync.model.decode_dual_connections_page(&frame.body) else {
+            // A malformed page never confirms a list. Keep the original
+            // deadline for the remaining pages of the same read.
+            return self.next_effect(now);
+        };
+        match sync.total {
+            Some(total) if total != page.total() => {
+                // The page count of a read is fixed by its first accepted page.
+                return self.next_effect(now);
+            }
+            Some(_) => {}
+            None => {
+                sync.total = Some(page.total());
+                sync.pages = vec![None; usize::from(page.total())];
+            }
+        }
+        let index = usize::from(page.index() - 1);
+        let Some(slot) = sync.pages.get_mut(index) else {
+            return self.next_effect(now);
+        };
+        if slot.is_some() {
+            return self.next_effect(now);
+        }
+        *slot = Some(page);
+        if sync.pages.iter().any(Option::is_none) {
+            // Each accepted page grants one more packet window for the next
+            // page; the overall deadline keeps the read bounded.
+            let extended = self
+                .reply_deadline
+                .unwrap_or(now)
+                .saturating_add(MULTI_RESPONSE_PACKET_TIMEOUT);
+            self.reply_deadline = Some(extended.min(sync.deadline));
+            return self.next_effect(now);
+        }
+        self.finish_peer_sync(now)
+    }
+
+    /// Applies the device's answer to a pending forget command.
+    ///
+    /// The legacy wait matches the command, not the body, so the response is
+    /// only an acknowledgement. The removal is confirmed by re-reading the
+    /// list, so an echoed response never completes the action.
+    fn on_peer_action_frame(&mut self, now: Duration, frame: Frame, first_read: u64) -> Effect {
+        if first_read <= self.receive_cutoff || frame.command != DUAL_CONNECTIONS_FORGET_COMMAND {
+            return self.next_effect(now);
+        }
+        let Some(action) = self.peer_action.take() else {
+            return self.next_effect(now);
+        };
+        self.reply_deadline = None;
+        let ConnectionState::Ready(state) = self.view.connection else {
+            return Effect::Complete(
+                action.id,
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                ))),
+            );
+        };
+        // The response is only an acknowledgement. The removal is confirmed by
+        // re-reading the list, so an echoed response never completes the action.
+        self.begin_peer_sync(
+            now,
+            state.model,
+            state,
+            PeerSyncCompletion::Forget {
+                id: action.id,
+                position: action.position,
+                expected: action.expected,
+            },
+        )
+    }
+
+    /// Publishes the confirmed state together with the complete masked list.
+    fn finish_peer_sync(&mut self, now: Duration) -> Effect {
+        let Some(sync) = self.peer_sync.take() else {
+            return self.next_effect(now);
+        };
+        let pages = sync.pages.iter().flatten().cloned().collect::<Vec<_>>();
+        let list = DualConnectionsPeers::from_pages(pages);
+        let observed = list.len();
+        // A forget is confirmed only by the same remaining peer identities:
+        // a neighbour that reconnected (changing its flag) or moved between
+        // the command and the control read does not make a correct removal
+        // wrong, while a different or still-listed peer never confirms it.
+        let verified = match &sync.completion {
+            PeerSyncCompletion::Forget { expected, .. } => list.has_same_ids(expected),
+            PeerSyncCompletion::Startup | PeerSyncCompletion::Toggle(_) => false,
+        };
+        self.publish_peer_list(list);
+        self.transition(ConnectionState::Ready(sync.state));
+        match sync.completion {
+            PeerSyncCompletion::Startup => self.next_effect(now),
+            PeerSyncCompletion::Toggle(id) => {
+                Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state)))
+            }
+            PeerSyncCompletion::Forget {
+                id,
+                position,
+                expected,
+            } => {
+                if verified {
+                    Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state)))
+                } else {
+                    Effect::Complete(
+                        id,
+                        Err(CommandError::PeerListMismatch {
+                            position,
+                            expected: expected.len(),
+                            observed,
+                        }),
+                    )
+                }
+            }
+        }
+    }
+
+    /// Abandons an incomplete peer-list read at its shared deadline.
+    fn finish_peer_sync_timeout(&mut self, now: Duration, sync: PeerSync) -> Effect {
+        // The confirmed state still admits writes; the list stays unavailable
+        // instead of publishing a partial one.
+        self.transition(ConnectionState::Ready(sync.state));
+        match sync.completion {
+            PeerSyncCompletion::Startup => self.next_effect(now),
+            PeerSyncCompletion::Toggle(id) => {
+                // The flag itself is confirmed; the list could not be read.
+                Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state)))
+            }
+            PeerSyncCompletion::Forget { id, .. } => Effect::Complete(
+                id,
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                ))),
+            ),
+        }
+    }
+
+    /// Starts the forget command for the peer submitted by its opaque identity.
+    ///
+    /// The identity is resolved against the current confirmed list: the peer
+    /// keeps being addressed after a shift that moved it, while an identity the
+    /// list no longer remembers is rejected before any frame is sent. The
+    /// position resolved here is only used to name the peer in the confirmation
+    /// outcome, never to select the address.
+    fn begin_forget(&mut self, now: Duration, id: CommandId, peer: PeerId) -> Effect {
+        let Some(list) = self.peer_list.as_ref() else {
+            return Effect::Complete(id, Err(CommandError::PeerListUnavailable));
+        };
+        let Some(position) = list.slot_of(peer) else {
+            // The identity was validated against the published snapshot at
+            // submission, so a missing peer means the list changed since then.
+            return Effect::Complete(id, Err(CommandError::PeerListChanged));
+        };
+        let Some(expected) = list.remaining_ids(position) else {
+            return Effect::Complete(id, Err(CommandError::PeerListChanged));
+        };
+        let Ok(body) = list.peer_command_body(peer) else {
+            return Effect::Complete(id, Err(CommandError::PeerListUnavailable));
+        };
+        self.peer_action = Some(PeerAction {
+            id,
+            position,
+            expected,
+            sent: false,
+        });
+        Effect::request(
+            now,
+            DUAL_CONNECTIONS_FORGET_COMMAND,
+            body.into_frame_body().to_vec(),
+        )
+    }
+
     /// Publishes a read-only view and keeps only safe reads available.
     fn unidentified(&mut self, now: Duration, state: UnidentifiedState) -> Effect {
         // A read-only connection cannot recover a confirmed snapshot by retrying.
@@ -611,28 +1748,136 @@ impl SessionMachine {
     }
 
     fn send_write(&mut self, now: Duration, write: ActiveWrite, body: &[u8]) -> Effect {
-        let Some(state) = write.model.decode_confirmed_state(body) else {
+        let Some(mut state) = write.model.decode_confirmed_state(body) else {
             // A matching command with an unusable payload keeps the confirmed
             // state and the original deadline; the command waits for a valid reply.
             return self.next_effect(now);
         };
+        // The bulk response does not carry the targeted fields, so their last
+        // confirmed values are preserved between state reads.
+        preserve_extra_state(&mut state, self.view.connection);
+        let state = self.apply_evidence(state);
         if self.view.connection == ConnectionState::Ready(state) {
             self.reply_deadline = None;
         } else {
             self.transition(ConnectionState::Ready(state));
         }
 
+        // The fresh response is the admission point for the write: a TWS change
+        // after acceptance rejects the write before any frame is transmitted. A
+        // button that became unavailable is rejected by `write_body` below.
+        if let Some(error) = write.target.write_admission(state) {
+            return self.reject_write(now, write, error);
+        }
+
         match write.target.write_body(state, body) {
             Ok(resolved) => {
+                let Some(first) = resolved.requests.first().cloned() else {
+                    // The requested value already matches the fresh state.
+                    return self.finish_write(now, write, state);
+                };
+                // A resolved write starts with the frame built from the accepted
+                // state response; the later composite step is the only kind of
+                // request that waits for a confirming response.
+                let WriteStep::Frame {
+                    command,
+                    body: request_body,
+                } = first
+                else {
+                    debug_assert!(false, "a resolved write must start with a frame");
+                    return self.reject_write(now, write, ModelError::InvalidSpatialAudioWrite);
+                };
                 self.active = Some(ActiveWrite {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
+                    expected_spatial_audio: resolved.expected_spatial_audio,
+                    expected_equalizer: resolved.expected_equalizer,
+                    expected_button: resolved.expected_button,
+                    expected_paired_button: resolved.expected_paired_button,
+                    expected_colorful_lights: resolved.expected_colorful_lights,
+                    expected_volume_balance: resolved.expected_volume_balance,
+                    expected_family_button: resolved.expected_family_button,
+                    expected_dual_button: resolved.expected_dual_button,
+                    expected_cycle: resolved.expected_cycle,
+                    expected_limit_high_volume: resolved.expected_limit_high_volume,
+                    expected_extended_sound_mode: resolved.expected_extended_sound_mode,
+                    expected_anc_personalized: resolved.expected_anc_personalized,
+                    requests: resolved.requests,
+                    next_request: 0,
                     ..write
                 });
-                Effect::request(now, write.target.command(write.model), resolved.body)
+                Effect::request(now, command, request_body)
             }
             Err(error) => self.reject_write(now, write, error),
         }
+    }
+
+    /// Handles the acknowledgement of the request currently awaiting one.
+    fn ack_write(&mut self, now: Duration, write: ActiveWrite) -> Effect {
+        if write.target.is_action() {
+            // The action has no readable state. A matching acknowledgement is
+            // the agreed confirmation of receipt. The device drops the link
+            // after powering off, so the session no longer accepts writes and
+            // waits for that expected end instead of the normal recovery.
+            self.active = None;
+            let state = match self.view.connection {
+                ConnectionState::Ready(state) => state,
+                _ => return self.next_effect(now),
+            };
+            self.transition(ConnectionState::PoweringOff);
+            // The expected link end is not a reply, so the powering-off state
+            // carries its own bounded wait. Without it a transport that never
+            // reports the remote disconnect would leave the session with no
+            // timer and no outcome; the deadline expires into the typed
+            // receive timeout instead.
+            self.reply_deadline = Some(now + POWER_OFF_LINK_END_TIMEOUT);
+            return match write.id {
+                Some(id) => Effect::Complete(id, Ok(CommandOutcome::Accepted(state))),
+                None => self.next_effect(now),
+            };
+        }
+
+        if write.target.is_ack_only() {
+            // The value is not reported by the state, so the matching
+            // acknowledgement is the confirmation. The last confirmed snapshot
+            // is published unchanged.
+            self.active = None;
+            self.reply_deadline = None;
+            let state = match self.view.connection {
+                ConnectionState::Ready(state) => state,
+                _ => return self.next_effect(now),
+            };
+            return match write.id {
+                Some(id) => Effect::Complete(id, Ok(CommandOutcome::Accepted(state))),
+                None => self.next_effect(now),
+            };
+        }
+
+        let mut write = write;
+        // The matching acknowledgement is recorded so an ack-only action is
+        // accepted even though its read-back carries no readable setting.
+        write.ack_received = true;
+        write.next_request += 1;
+        if write.next_request < write.requests.len() {
+            match write.requests[write.next_request].clone() {
+                WriteStep::Frame { command, body } => {
+                    self.active = Some(write);
+                    return Effect::request(now, command, body);
+                }
+                WriteStep::Resolve { .. } => {
+                    // The composite step resends the configuration of the state
+                    // the device reports after the previous frame, so read that
+                    // state before building the step from it.
+                    let command = write.model.state_command();
+                    self.active = Some(ActiveWrite {
+                        stage: WriteStage::ConfirmStep,
+                        ..write
+                    });
+                    return Effect::read(now, command);
+                }
+            }
+        }
+        self.read_back(now, write, None, None)
     }
 
     /// Completes a write that could not be encoded without touching the device.
@@ -657,13 +1902,14 @@ impl SessionMachine {
         observed: Option<DeviceState>,
     ) -> Effect {
         self.reply_deadline = None;
+        let command = write.target.read_back_command(write.model);
         self.active = Some(ActiveWrite {
             stage: WriteStage::ReadBack { deadline, observed },
             ..write
         });
         let send_deadline = now + SEND_TIMEOUT;
         Effect::Request {
-            command: write.model.state_command(),
+            command,
             body: Vec::new(),
             deadline: deadline.map_or(send_deadline, |deadline| deadline.min(send_deadline)),
         }
@@ -676,11 +1922,17 @@ impl SessionMachine {
         write: ActiveWrite,
         body: &[u8],
     ) -> Effect {
-        let Some(state) = write.model.decode_confirmed_state(body) else {
+        let Some(state) = self.read_back_state(&write, body) else {
             // Keep the confirmed state and the original deadline for a valid reply.
             return self.next_effect(now);
         };
-        if write.target.matches(state, write.expected_auto_power_off) {
+        let state = self.apply_evidence(state);
+        // An action without a readable setting is decided by the acknowledgement
+        // that arrived before this state read.
+        if write.target.confirms_with_ack() {
+            return self.finish_write(now, write, state);
+        }
+        if write.target.matches(state, write.expectations()) {
             return self.finish_write(now, write, state);
         }
 
@@ -696,10 +1948,64 @@ impl SessionMachine {
         self.next_effect(now)
     }
 
-    fn finish_write(&mut self, now: Duration, write: ActiveWrite, state: DeviceState) -> Effect {
+    /// Decodes a write's confirmation response into the confirmed state.
+    ///
+    /// Most writes are confirmed by the bulk state response. The targeted A3116
+    /// voice prompt write is confirmed by its own one-byte read, which is merged
+    /// into the last confirmed state.
+    fn read_back_state(&self, write: &ActiveWrite, body: &[u8]) -> Option<DeviceState> {
+        if !matches!(write.target, WriteTarget::VoicePrompt(_)) || write.model != ModelDriver::A3116
+        {
+            let mut state = write.model.decode_confirmed_state(body)?;
+            preserve_extra_state(&mut state, self.view.connection);
+            return Some(state);
+        }
+        let ConnectionState::Ready(mut state) = self.view.connection else {
+            return None;
+        };
+        write
+            .model
+            .apply_state_read(
+                &mut state,
+                write.target.read_back_command(write.model),
+                body,
+            )
+            .ok()?;
+        Some(state)
+    }
+
+    /// Confirms the preceding step of a composite write from a fresh state
+    /// response and starts the step resolved from it.
+    ///
+    /// The A3954 disables spatial audio by resending the equalizer and hear-id
+    /// configuration of the state the device reports, so the second frame is
+    /// built from this response, not from the state that predates the enable
+    /// step. A response that does not report the preceding frame's controls is a
+    /// stale or contradictory answer: the command completes with a typed
+    /// mismatch instead of disabling spatial audio from it.
+    fn confirm_step(&mut self, now: Duration, write: ActiveWrite, body: &[u8]) -> Effect {
+        let Some(mut state) = write.model.decode_confirmed_state(body) else {
+            // Keep the confirmed state and the original deadline for a valid reply.
+            return self.next_effect(now);
+        };
+        preserve_extra_state(&mut state, self.view.connection);
+        let state = self.apply_evidence(state);
+        let Some(WriteStep::Resolve { target, expected }) =
+            write.requests.get(write.next_request).cloned()
+        else {
+            debug_assert!(false, "a confirming step follows a resolved request");
+            return self.next_effect(now);
+        };
         self.transition(ConnectionState::Ready(state));
 
-        if !write.target.matches(state, write.expected_auto_power_off) {
+        // The confirming response has to report the controls the preceding frame
+        // requested; otherwise the device did not apply that step and the
+        // composite cannot be built from this answer.
+        let expected = ExpectedValues {
+            spatial_audio: Some(expected),
+            ..ExpectedValues::default()
+        };
+        if !write.target.matches(state, expected) {
             self.active = None;
             return match write.id {
                 Some(id) => Effect::Complete(id, Err(write_failure(write, state))),
@@ -707,6 +2013,83 @@ impl SessionMachine {
             };
         }
 
+        let resolved = match target.write_body(state, body) {
+            Ok(resolved) => resolved,
+            Err(error) => return self.reject_write(now, write, error),
+        };
+        let (command, request_body) = match resolved.requests.as_slice() {
+            [WriteStep::Frame { command, body }] => (*command, body.clone()),
+            // A step that is not exactly one frame means this answer did not
+            // report the controls the composite needs; report the request
+            // instead of writing from it.
+            _ => {
+                self.active = None;
+                return match write.id {
+                    Some(id) => Effect::Complete(id, Err(write_failure(write, state))),
+                    None => self.continue_live_eq(now),
+                };
+            }
+        };
+        let mut write = write;
+        write.requests[write.next_request] = WriteStep::Frame {
+            command,
+            body: request_body.clone(),
+        };
+        write.expected_spatial_audio = resolved.expected_spatial_audio;
+        self.active = Some(ActiveWrite {
+            stage: WriteStage::Ack,
+            ..write
+        });
+        Effect::request(now, command, request_body)
+    }
+
+    fn finish_write(&mut self, now: Duration, write: ActiveWrite, state: DeviceState) -> Effect {
+        self.transition(ConnectionState::Ready(state));
+
+        // A reset has no readable value: only the matching acknowledgement
+        // accepts it. A state read never turns a missed acknowledgement into a
+        // success, even when the state is unchanged.
+        if write.target.confirms_with_ack() {
+            self.active = None;
+            let result = if write.ack_received {
+                Ok(CommandOutcome::Accepted(state))
+            } else {
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                )))
+            };
+            return match write.id {
+                Some(id) => Effect::Complete(id, result),
+                None => self.continue_live_eq(now),
+            };
+        }
+
+        if !write.target.matches(state, write.expectations()) {
+            // A confirmed toggle that observed multipoint disabled cannot keep
+            // the list of an earlier enabled session, even when the write
+            // itself did not confirm.
+            if matches!(write.target, WriteTarget::DualConnections(_))
+                && state.dual_connections_enabled() != Some(true)
+            {
+                self.drop_peer_list();
+            }
+            self.active = None;
+            return match write.id {
+                Some(id) => Effect::Complete(id, Err(write_failure(write, state))),
+                None => self.continue_live_eq(now),
+            };
+        }
+
+        self.finish_confirmed(now, write, state)
+    }
+
+    /// Completes the write that a confirmation already accepted.
+    fn finish_confirmed(
+        &mut self,
+        now: Duration,
+        write: ActiveWrite,
+        state: DeviceState,
+    ) -> Effect {
         if let Some(rest) = write.preset
             && let Some((target, rest)) = rest.first_field()
         {
@@ -717,15 +2100,133 @@ impl SessionMachine {
                 confirmed_preset: Some(state),
                 stage: WriteStage::ReadCurrent,
                 may_have_written: false,
+                ack_received: false,
+                expected_auto_power_off: None,
+                expected_spatial_audio: None,
+                expected_equalizer: None,
+                expected_button: None,
+                expected_paired_button: None,
+                expected_colorful_lights: None,
+                expected_volume_balance: None,
+                expected_family_button: None,
+                expected_dual_button: None,
+                expected_cycle: None,
+                requests: Vec::new(),
+                next_request: 0,
                 ..write
             });
             return Effect::read(now, write.model.state_command());
         }
 
         self.active = None;
+
+        // A confirmed multipoint toggle starts or ends the multipoint session
+        // that the published list described, so the old list never survives it.
+        // The enabling write reports its value only after the refreshed list is
+        // read, so a caller never sees the new flag with a list of the previous
+        // session.
+        if write.target == WriteTarget::DualConnections(true)
+            && write.model.capabilities().dual_connections_peer_read
+            && let Some(id) = write.id
+        {
+            return self.begin_peer_sync(now, write.model, state, PeerSyncCompletion::Toggle(id));
+        }
+        if matches!(write.target, WriteTarget::DualConnections(_)) {
+            self.drop_peer_list();
+        }
+
         match write.id {
             Some(id) => Effect::Complete(id, Ok(CommandOutcome::Applied(state))),
             None => self.continue_live_eq(now),
+        }
+    }
+
+    /// Reads the dedicated flag request's reply and either retries or moves on
+    /// to the state snapshot that completes the write.
+    fn observe_targeted(&mut self, now: Duration, write: ActiveWrite, body: &[u8]) -> Effect {
+        let Some(observed) = parse_flag_body(body) else {
+            return self.next_effect(now);
+        };
+        if write.target.targeted_expected() == Some(observed) {
+            let deadline = match write.stage {
+                WriteStage::TargetedRead {
+                    deadline: Some(deadline),
+                } => deadline,
+                _ => now + TARGETED_CONFIRMATION_TIMEOUT,
+            };
+            self.reply_deadline = None;
+            self.active = Some(ActiveWrite {
+                stage: WriteStage::TargetedSnapshot { deadline },
+                ..write
+            });
+            return Effect::read(now, write.model.state_command());
+        }
+        self.active = Some(ActiveWrite {
+            targeted_observed: Some(observed),
+            ..write
+        });
+        self.reply_deadline = Some(now + READ_BACK_INTERVAL);
+        self.next_effect(now)
+    }
+
+    /// Completes a flag write once the dedicated request confirmed it and a
+    /// fresh state response supplies the snapshot.
+    ///
+    /// The fresh response is the source of truth for the published state. A
+    /// snapshot that contradicts the confirmed flag keeps the previous snapshot
+    /// and is retried until the confirmation deadline; after that the write is
+    /// reported as unconfirmed instead of applied with an opposite snapshot.
+    fn finish_targeted(
+        &mut self,
+        now: Duration,
+        deadline: Duration,
+        write: ActiveWrite,
+        body: &[u8],
+    ) -> Effect {
+        let Some(state) = write.model.decode_confirmed_state(body) else {
+            // A malformed reply keeps the confirmed flag; retry within the deadline.
+            self.reply_deadline = Some((now + READ_BACK_INTERVAL).min(deadline));
+            return self.next_effect(now);
+        };
+        if write.target.matches(state, write.expectations()) {
+            self.transition(ConnectionState::Ready(state));
+            return self.finish_confirmed(now, write, state);
+        }
+        if now >= deadline {
+            return self.reject_targeted_snapshot(write);
+        }
+        self.reply_deadline = Some((now + READ_BACK_INTERVAL).min(deadline));
+        self.next_effect(now)
+    }
+
+    /// Reports a flag write whose snapshot still contradicts the confirmed flag
+    /// at the deadline as unconfirmed without publishing a contradictory state.
+    fn reject_targeted_snapshot(&mut self, write: ActiveWrite) -> Effect {
+        self.active = None;
+        self.reply_deadline = None;
+        match write.id {
+            Some(id) => Effect::Complete(
+                id,
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                ))),
+            ),
+            None => self.next_effect(Duration::ZERO),
+        }
+    }
+
+    fn reject_targeted(&mut self, write: ActiveWrite) -> Effect {
+        self.active = None;
+        self.reply_deadline = None;
+        match write.id {
+            Some(id) => Effect::Complete(
+                id,
+                Err(CommandError::LdacMismatch {
+                    requested: write.target.targeted_expected().unwrap_or(false),
+                    observed: write.targeted_observed,
+                }),
+            ),
+            None => self.next_effect(Duration::ZERO),
         }
     }
 
@@ -742,7 +2243,286 @@ impl SessionMachine {
         self.next_effect(now)
     }
 
+    /// The reply deadline a sent request waits for.
+    ///
+    /// A confirming targeted read keeps the deadline captured on its first
+    /// request, so retries stay inside one bounded window.
+    fn reply_deadline_for(&mut self, timeout: Duration) -> Duration {
+        if let Some(aux) = &mut self.active_aux {
+            return match &mut aux.stage {
+                AuxStage::ReadBack { deadline, .. } => *deadline.get_or_insert(timeout),
+                AuxStage::WaitForReadBack { deadline, .. } => *deadline,
+                _ => timeout,
+            };
+        }
+        match &mut self.active {
+            Some(ActiveWrite {
+                stage: WriteStage::ReadBack { deadline, .. },
+                ..
+            }) => *deadline.get_or_insert(timeout),
+            Some(ActiveWrite {
+                stage: WriteStage::WaitForReadBack { deadline, .. },
+                ..
+            }) => *deadline,
+            Some(ActiveWrite {
+                stage: WriteStage::TargetedSnapshot { deadline },
+                ..
+            }) => timeout.min(*deadline),
+            _ => timeout,
+        }
+    }
+
+    /// Decodes a targeted reply for the kind of operation that reads it.
+    fn decode_aux_read(&self, request: AuxRequest, body: &[u8]) -> Result<AuxRead, ModelError> {
+        match request {
+            AuxRequest::ReadTimer | AuxRequest::SetTimer(_) => {
+                AutoStopTimer::decode(body).map(AuxRead::Timer)
+            }
+            AuxRequest::ReadAlarms | AuxRequest::SetAlarm(_) | AuxRequest::DeleteAlarm(_) => {
+                d1301::decode_alarms(body).map(AuxRead::Alarms)
+            }
+        }
+    }
+
+    /// Completes the first targeted read: a read result, or the write it resolves.
+    fn aux_read_current(&mut self, now: Duration, aux: ActiveAux, body: &[u8]) -> Effect {
+        let read = match self.decode_aux_read(aux.request, body) {
+            Ok(read) => read,
+            Err(error) => {
+                self.active_aux = None;
+                return Effect::Complete(aux.id, Err(error.into()));
+            }
+        };
+        match (aux.request, read) {
+            (AuxRequest::ReadTimer, AuxRead::Timer(timer)) => {
+                self.active_aux = None;
+                Effect::Complete(aux.id, Ok(CommandOutcome::AutoStopTimer(timer)))
+            }
+            (AuxRequest::ReadAlarms, AuxRead::Alarms(alarms)) => {
+                self.active_aux = None;
+                Effect::Complete(aux.id, Ok(CommandOutcome::Alarms(alarms)))
+            }
+            (AuxRequest::SetTimer(setting), AuxRead::Timer(timer)) => {
+                // The timer body repeats the unidentified byte of this report.
+                let body = d1301::SleepControlWrite::AutoStopTimer {
+                    setting,
+                    unknown: timer.unknown,
+                }
+                .encode()
+                .to_vec();
+                self.active_aux = Some(ActiveAux {
+                    stage: AuxStage::Ack,
+                    expected: Some(AuxExpected::Timer(setting)),
+                    ..aux
+                });
+                Effect::request(now, d1301::SLEEP_CONTROL_COMMAND, body)
+            }
+            (AuxRequest::SetAlarm(alarm), AuxRead::Alarms(alarms)) => {
+                let change = AlarmChange::Set(alarm);
+                match d1301::alarms_after_set(&alarms, alarm) {
+                    Ok(expected) => {
+                        self.active_aux = Some(ActiveAux {
+                            stage: AuxStage::Ack,
+                            expected: Some(AuxExpected::Alarms(expected)),
+                            ..aux
+                        });
+                        Effect::request(now, change.command(), change.write_body())
+                    }
+                    Err(_) => {
+                        self.active_aux = None;
+                        Effect::Complete(
+                            aux.id,
+                            Err(CommandError::AlarmUnavailable {
+                                requested: change,
+                                observed_len: alarms.len(),
+                            }),
+                        )
+                    }
+                }
+            }
+            (AuxRequest::DeleteAlarm(id), AuxRead::Alarms(alarms)) => {
+                let change = AlarmChange::Delete(id);
+                match d1301::alarms_after_delete(&alarms, id) {
+                    Ok(expected) => {
+                        self.active_aux = Some(ActiveAux {
+                            stage: AuxStage::Ack,
+                            expected: Some(AuxExpected::Alarms(expected)),
+                            ..aux
+                        });
+                        Effect::request(now, change.command(), change.write_body())
+                    }
+                    Err(_) => {
+                        self.active_aux = None;
+                        Effect::Complete(
+                            aux.id,
+                            Err(CommandError::AlarmUnavailable {
+                                requested: change,
+                                observed_len: alarms.len(),
+                            }),
+                        )
+                    }
+                }
+            }
+            // The decoder always returns the value the requested read carries.
+            _ => {
+                self.active_aux = None;
+                Effect::Complete(
+                    aux.id,
+                    Err(CommandError::Model(ModelError::InvalidSleepOperation)),
+                )
+            }
+        }
+    }
+
+    /// Sends or retries the confirming targeted read of a write.
+    fn aux_read_back(
+        &mut self,
+        now: Duration,
+        aux: ActiveAux,
+        deadline: Option<Duration>,
+        observed: Option<AuxRead>,
+    ) -> Effect {
+        self.reply_deadline = None;
+        self.active_aux = Some(ActiveAux {
+            stage: AuxStage::ReadBack { deadline, observed },
+            ..aux
+        });
+        let send_deadline = now + SEND_TIMEOUT;
+        Effect::Request {
+            command: aux.request.read_command(),
+            body: Vec::new(),
+            deadline: deadline.map_or(send_deadline, |deadline| deadline.min(send_deadline)),
+        }
+    }
+
+    /// Checks a confirming targeted reply against the requested value.
+    fn aux_observe(
+        &mut self,
+        now: Duration,
+        deadline: Duration,
+        aux: ActiveAux,
+        body: &[u8],
+    ) -> Effect {
+        let Ok(read) = self.decode_aux_read(aux.request, body) else {
+            // An unusable reply does not confirm; retry inside the deadline.
+            self.active_aux = Some(ActiveAux {
+                stage: AuxStage::ReadBack {
+                    deadline: Some(deadline),
+                    observed: None,
+                },
+                ..aux
+            });
+            self.reply_deadline = Some((now + READ_BACK_INTERVAL).min(deadline));
+            return self.next_effect(now);
+        };
+        let confirmed = match (&aux.expected, &read) {
+            (Some(AuxExpected::Timer(setting)), AuxRead::Timer(timer)) => setting.matches(*timer),
+            (Some(AuxExpected::Alarms(expected)), AuxRead::Alarms(alarms)) => expected == alarms,
+            _ => false,
+        };
+        if confirmed {
+            return self.finish_aux(aux, read);
+        }
+
+        self.active_aux = Some(ActiveAux {
+            stage: AuxStage::WaitForReadBack {
+                deadline,
+                observed: read,
+            },
+            ..aux
+        });
+        self.reply_deadline = Some((now + READ_BACK_INTERVAL).min(deadline));
+        self.next_effect(now)
+    }
+
+    /// Completes a targeted operation confirmed by the requested value.
+    fn finish_aux(&mut self, aux: ActiveAux, read: AuxRead) -> Effect {
+        self.active_aux = None;
+        let outcome = match read {
+            AuxRead::Timer(timer) => CommandOutcome::AutoStopTimer(timer),
+            AuxRead::Alarms(alarms) => CommandOutcome::Alarms(alarms),
+        };
+        Effect::Complete(aux.id, Ok(outcome))
+    }
+
+    /// Completes a targeted write whose read-back did not confirm the request.
+    fn aux_mismatch(&mut self, aux: ActiveAux, observed: Option<AuxRead>) -> Effect {
+        self.active_aux = None;
+        let error = match aux.request {
+            AuxRequest::SetTimer(requested) => CommandError::AutoStopTimerMismatch {
+                requested,
+                observed: match observed {
+                    Some(AuxRead::Timer(timer)) => Some(timer),
+                    _ => None,
+                },
+            },
+            request => CommandError::AlarmMismatch {
+                requested: request
+                    .change()
+                    .expect("only an alarm write reaches a mismatch"),
+                observed_len: match observed {
+                    Some(AuxRead::Alarms(alarms)) => Some(alarms.len()),
+                    _ => None,
+                },
+            },
+        };
+        Effect::Complete(aux.id, Err(error))
+    }
+
+    /// Handles an auxiliary operation whose reply deadline elapsed.
+    fn handle_aux_timeout(&mut self, now: Duration, aux: ActiveAux) -> Effect {
+        self.reply_deadline = None;
+        match aux.stage.clone() {
+            // A device can apply a write without acknowledging it.
+            AuxStage::Ack => self.aux_read_back(now, aux, None, None),
+            AuxStage::WaitForReadBack { deadline, observed } if now < deadline => {
+                self.aux_read_back(now, aux, Some(deadline), Some(observed))
+            }
+            AuxStage::WaitForReadBack { observed, .. } => self.aux_mismatch(aux, Some(observed)),
+            AuxStage::ReadBack {
+                deadline: Some(deadline),
+                observed,
+            } => {
+                if now < deadline {
+                    return self.aux_read_back(now, aux, Some(deadline), observed);
+                }
+                match observed {
+                    Some(observed) => self.aux_mismatch(aux, Some(observed)),
+                    None => self.aux_read_timeout(aux),
+                }
+            }
+            AuxStage::ReadBack {
+                deadline: None,
+                observed,
+            } => match observed {
+                Some(observed) => self.aux_mismatch(aux, Some(observed)),
+                None => self.aux_read_timeout(aux),
+            },
+            AuxStage::ReadCurrent => self.aux_read_timeout(aux),
+        }
+    }
+
+    /// Completes an auxiliary operation that never received a confirming reply.
+    fn aux_read_timeout(&mut self, aux: ActiveAux) -> Effect {
+        self.active_aux = None;
+        if aux.request.write_command().is_some() && !matches!(aux.stage, AuxStage::ReadCurrent) {
+            // The write may have reached the device; do not report success.
+            return self.aux_mismatch(aux, None);
+        }
+        Effect::Complete(
+            aux.id,
+            Err(CommandError::ReadTimeout(SessionError::Timeout(
+                IoStage::Receive,
+            ))),
+        )
+    }
+
     fn mark_write_attempt(&mut self) {
+        // A pending peer action is always the forget frame being sent: the
+        // session sends no other request while it waits for the reply.
+        if let Some(action) = &mut self.peer_action {
+            action.sent = true;
+        }
         if let Some(write) = &mut self.active
             && write.stage == WriteStage::Ack
         {
@@ -755,10 +2535,22 @@ impl SessionMachine {
             ConnectionState::Failed(error) => error,
             _ => SessionError::Closed,
         };
-        let write = self.active.filter(|write| write.id == Some(id));
+        let write = self.active.clone().filter(|write| write.id == Some(id));
+        let may_have_written = write.as_ref().is_some_and(|write| write.may_have_written);
+        let aux = self.active_aux.as_ref().filter(|aux| aux.id == id);
         if let Some(partial) = write.and_then(|write| write.interrupted_preset(failure)) {
             return partial;
         }
+        let pending_peer = self
+            .peer_action
+            .as_ref()
+            .is_some_and(|action| action.id == id && action.sent)
+            || self.peer_sync.as_ref().is_some_and(|sync| {
+                matches!(
+                    &sync.completion,
+                    PeerSyncCompletion::Forget { id: pending, .. } if *pending == id
+                )
+            });
         if matches!(
             failure,
             SessionError::Transport {
@@ -767,7 +2559,12 @@ impl SessionMachine {
             }
         ) {
             CommandError::Disconnected
-        } else if write.is_some_and(|write| write.may_have_written) {
+        } else if may_have_written
+            || pending_peer
+            || aux.is_some_and(|aux| {
+                aux.request.write_command().is_some() && !matches!(aux.stage, AuxStage::ReadCurrent)
+            })
+        {
             CommandError::Unconfirmed(failure)
         } else {
             failure.into()
@@ -775,6 +2572,13 @@ impl SessionMachine {
     }
 
     fn fail(&mut self, now: Duration, error: SessionError) -> Effect {
+        // A confirmed power-off predicts the device dropping the link. That
+        // expected end finishes the session and never starts recovery, while a
+        // link loss before the acknowledgement keeps the normal policy below.
+        if self.view.connection == ConnectionState::PoweringOff && is_link_end(error) {
+            return self.stop_powered_off();
+        }
+
         if self.reconnect_policy == ReconnectPolicy::Internal
             && self.recovery.is_none()
             && let ConnectionState::Ready(last_confirmed) = self.view.connection
@@ -800,6 +2604,7 @@ impl SessionMachine {
                 .active
                 .take()
                 .and_then(|write| Some((write.id?, write.interrupted_preset(error)?)));
+            self.active_aux = None;
             self.pending_eq = None;
             self.queue.clear();
             self.receive_cutoff = 0;
@@ -819,10 +2624,17 @@ impl SessionMachine {
         Effect::Stop
     }
 
+    /// Ends the session after the link ended as predicted by a confirmed power off.
+    fn stop_powered_off(&mut self) -> Effect {
+        self.recovery = None;
+        self.transition(ConnectionState::PoweredOff);
+        Effect::Stop
+    }
+
     fn limit_to_recovery(&self, mut effect: Effect) -> Effect {
         if let Some(recovery) = self.recovery {
             match &mut effect {
-                Effect::Open { deadline }
+                Effect::Open { deadline, .. }
                 | Effect::Release { deadline, .. }
                 | Effect::RetryAt(deadline)
                 | Effect::Request { deadline, .. } => {
@@ -842,10 +2654,40 @@ impl SessionMachine {
         self.reply_deadline = None;
         if let ConnectionState::Ready(state) = connection {
             self.view.last_confirmed = Some(state);
+            // A state that cannot have multipoint peers never keeps a list.
+            if state.dual_connections_enabled() != Some(true) {
+                self.drop_peer_list();
+            }
+        } else {
+            // The masked peer list belongs to one confirmed connection and is
+            // not carried across a reconnect or a read-only fallback.
+            self.drop_peer_list();
+            // A close or a terminal failure still has to answer a peer
+            // operation that may have reached the device: the runner computes
+            // the terminal result after the state machine stops, so the
+            // in-flight operation is kept until then and reported as
+            // unconfirmed instead of a clean result. Every other non-ready
+            // transition drops it, because a reconnect finishes the pending
+            // commands as disconnected before any new frame.
+            if !connection.is_terminal() {
+                self.peer_sync = None;
+                self.peer_action = None;
+            }
         }
         self.view.connection = connection;
         self.view.revision += 1;
     }
+}
+
+/// Whether the transport reported the end of the link rather than a local fault.
+fn is_link_end(error: SessionError) -> bool {
+    matches!(
+        error,
+        SessionError::Transport {
+            error: TransportError::Disconnected | TransportError::Closed,
+            ..
+        }
+    )
 }
 
 fn retryable(error: SessionError) -> bool {
@@ -881,7 +2723,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         requested,
                         observed,
                     },
-                    confirmed: state,
+                    confirmed: Box::new(state),
                 }
             } else {
                 CommandError::ModeMismatch {
@@ -900,7 +2742,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         requested,
                         observed,
                     },
-                    confirmed: state,
+                    confirmed: Box::new(state),
                 }
             } else {
                 CommandError::AmbientModeMismatch {
@@ -909,13 +2751,24 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 }
             }
         }
-        WriteTarget::Equalizer(requested) => CommandError::PresetMismatch {
-            field: PresetFieldMismatch::Equalizer {
-                requested,
-                observed: state.equalizer,
-            },
-            confirmed: state,
-        },
+        WriteTarget::Equalizer(requested) => {
+            let field = if state.model.equalizer_is_stereo() {
+                PresetFieldMismatch::StereoEqualizer {
+                    requested,
+                    observed_left: state.equalizer_left,
+                    observed_right: state.equalizer_right,
+                }
+            } else {
+                PresetFieldMismatch::Equalizer {
+                    requested,
+                    observed: state.equalizer,
+                }
+            };
+            CommandError::PresetMismatch {
+                field,
+                confirmed: Box::new(state),
+            }
+        }
         WriteTarget::GamingMode(requested) => CommandError::GamingModeMismatch {
             requested,
             observed: state.gaming_mode,
@@ -924,24 +2777,246 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested,
             observed: state.auto_power_off,
         },
+        WriteTarget::CaseFeatures(requested) => CommandError::CaseFeaturesMismatch {
+            requested,
+            observed: state.case_features,
+        },
+        WriteTarget::SpatialAudio(requested) => CommandError::SpatialAudioMismatch {
+            requested,
+            observed: state.spatial_audio,
+        },
+        WriteTarget::SpatialAudioContent(requested) => CommandError::SpatialAudioContentMismatch {
+            requested,
+            observed: state.spatial_audio,
+        },
+        WriteTarget::SpatialAudioTracking(requested) => {
+            CommandError::SpatialAudioTrackingMismatch {
+                requested,
+                observed: state.spatial_audio.and_then(|controls| controls.music_mode),
+            }
+        }
+        WriteTarget::SoundLeakCompensation(requested) => {
+            CommandError::SoundLeakCompensationMismatch {
+                requested,
+                observed: state.sound_leak_compensation,
+            }
+        }
+        WriteTarget::CaseLanguage(requested) => CommandError::CaseLanguageMismatch {
+            requested,
+            observed: state.case_language,
+        },
+        WriteTarget::PressSensitivity(requested) => CommandError::PressSensitivityMismatch {
+            requested,
+            observed: state.press_sensitivity,
+        },
+        WriteTarget::Volume(requested) => CommandError::VolumeMismatch {
+            requested,
+            observed: state.volume,
+        },
+        WriteTarget::DolbyAudio(requested) => CommandError::FlagMismatch {
+            flag: "Dolby Audio",
+            requested,
+            observed: state.settings.dolby_audio,
+        },
+        WriteTarget::SideTone(requested) => CommandError::FlagMismatch {
+            flag: "side tone",
+            requested,
+            observed: state.side_tone,
+        },
+        WriteTarget::VoicePrompt(requested) => {
+            if state.model == ModelDriver::A3116 {
+                CommandError::VoicePromptMismatch {
+                    requested,
+                    observed: state.voice_prompt,
+                }
+            } else {
+                CommandError::FlagMismatch {
+                    flag: "voice prompt",
+                    requested,
+                    observed: state.settings.voice_prompt,
+                }
+            }
+        }
+        WriteTarget::PowerOff => CommandError::PowerOffUnconfirmed,
+        WriteTarget::ImmersiveExperience(_) => {
+            CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))
+        }
+        WriteTarget::ExtendedSoundMode(requested) => CommandError::ExtendedSoundModeMismatch {
+            requested,
+            observed: state.extended_sound_modes,
+        },
+        WriteTarget::AncPersonalized(requested) => CommandError::AncPersonalizedMismatch {
+            requested,
+            observed: state.anc_personalized_to_ear_canal,
+        },
+        WriteTarget::ButtonAction {
+            button,
+            gesture,
+            action,
+        } => CommandError::ButtonActionMismatch {
+            button,
+            gesture,
+            requested: action,
+            observed: write
+                .expected_button
+                .and_then(|expected| expected.observed_action(state))
+                .or_else(|| {
+                    let tws_connected = state.tws_connected?;
+                    state
+                        .paired?
+                        .buttons?
+                        .status(button, gesture)?
+                        .action(tws_connected)
+                }),
+        },
+        WriteTarget::DualButtonAction { button, action } => CommandError::ButtonMismatch {
+            button,
+            requested: action,
+            observed: state.dual_button_action(button),
+        },
+        WriteTarget::TouchTone(requested) => CommandError::TouchToneMismatch {
+            requested,
+            observed: state.touch_tone,
+        },
+        WriteTarget::A3959Submode(requested) => CommandError::SoundModeSettingMismatch {
+            requested,
+            observed: state.a3959_submode_observed(requested),
+        },
+        WriteTarget::FamilyButtonAction { button, action } => CommandError::FamilyButtonMismatch {
+            button,
+            requested: action,
+            // Report the action half the write changed, not the half a reply
+            // with another TWS status would select. A disabled entry reports no
+            // effective action; a layout that ignores the legacy enabled flag is
+            // disabled by its action nibble.
+            observed: write.expected_family_button.and_then(|expected| {
+                let status = state.family_buttons?.status(expected.button)?;
+                if status.is_disabled(expected.tws_connected) {
+                    None
+                } else {
+                    Some(status.action(expected.tws_connected))
+                }
+            }),
+        },
+        // A reset is only completed through `finish_write` with the recorded
+        // acknowledgement, so a mismatching read-back never reaches this branch.
+        WriteTarget::ResetButtons => {
+            CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))
+        }
+        WriteTarget::ButtonConfiguration(requested) => CommandError::ButtonConfigurationMismatch {
+            requested,
+            observed: state.settings.button_double_press,
+        },
+        WriteTarget::AmbientSoundModeCycle(requested) => {
+            CommandError::AmbientSoundModeCycleMismatch {
+                requested,
+                observed: state.ambient_sound_mode_cycle.or(state
+                    .settings
+                    .ambient_sound_mode_cycle
+                    .map(AmbientSoundModeCycleState::Shared)),
+            }
+        }
+        WriteTarget::LimitHighVolume { .. } | WriteTarget::LimitHighVolumeRefreshRate(_) => {
+            CommandError::LimitHighVolumeMismatch {
+                requested: write.expected_limit_high_volume,
+                observed: state.settings.limit_high_volume,
+            }
+        }
+        WriteTarget::WearingDetection(requested) => CommandError::WearingDetectionMismatch {
+            requested,
+            observed: state.wearing_detection,
+        },
+        WriteTarget::DualConnections(requested) => CommandError::DualConnectionsMismatch {
+            requested,
+            observed: state.dual_connections_enabled(),
+        },
+        WriteTarget::Ldac(requested) => CommandError::LdacMismatch {
+            requested,
+            observed: state.ldac_enabled(),
+        },
+        WriteTarget::ButtonsEnabled(requested) => CommandError::ButtonsEnabledMismatch {
+            requested,
+            observed: state.paired.and_then(|paired| paired.buttons_enabled),
+        },
+        WriteTarget::ColorfulLights(requested) => CommandError::ColorfulLightsMismatch {
+            requested,
+            observed: write
+                .expected_colorful_lights
+                .and_then(|expected| expected.observed(state)),
+        },
+        WriteTarget::VolumeBalance(requested) => CommandError::VolumeBalanceMismatch {
+            requested,
+            observed: write
+                .expected_volume_balance
+                .and_then(|expected| expected.observed(state)),
+        },
+        WriteTarget::AutoPlayPause(requested) => CommandError::FlagMismatch {
+            flag: "auto play/pause",
+            requested,
+            observed: state.settings.auto_play_pause,
+        },
+        WriteTarget::BatteryAlert(requested) => CommandError::FlagMismatch {
+            flag: "battery notice",
+            requested,
+            observed: state.settings.battery_alert,
+        },
+        WriteTarget::LowBatteryPrompt(requested) => CommandError::FlagMismatch {
+            flag: "low battery prompt",
+            requested,
+            observed: state.settings.low_battery_prompt,
+        },
+        WriteTarget::D1301(requested) => CommandError::SleepSettingMismatch {
+            requested,
+            observed: requested.observed(state),
+        },
+    }
+}
+
+/// Keeps the last confirmed values of fields that are outside the bulk state.
+fn preserve_extra_state(state: &mut DeviceState, connection: ConnectionState) {
+    if let ConnectionState::Ready(previous) = connection
+        && state.voice_prompt.is_none()
+    {
+        state.voice_prompt = previous.voice_prompt;
+    }
+}
+
+/// Reads the one-byte flag body of the dedicated LDAC request.
+///
+/// Only the documented disabled (`0`) and enabled (`1`) values decode; any
+/// other body reports no flag at all. An unknown flag cannot confirm either
+/// direction, so the request is retried until its confirmation deadline.
+fn parse_flag_body(body: &[u8]) -> Option<bool> {
+    let [value] = body else {
+        return None;
+    };
+    match value {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use openscl4_models::{EQUALIZER_COMMAND, SOUND_MODE_COMMAND, SoundMode, SoundModeSetting};
+    use openscl4_models::{
+        A3062_LDAC, BUTTON_RESET_COMMAND, EQUALIZER_COMMAND, LDAC_COMMAND, SOUND_MODE_COMMAND,
+        SoundMode, SoundModeSetting,
+    };
     use openscl4_protocol::encode_frame;
 
     use super::*;
 
     const STATE: &[u8] = include_bytes!("../../../data/a3954-pilot-state.bin");
     const A3062_STATE: &[u8] = include_bytes!("../../../data/a3062-pilot-state.bin");
+    const A3062_PEERS: &[u8] = include_bytes!("../../../data/a3062-dual-connections.bin");
     const A3062_NORMAL: &[u8] = include_bytes!("../../../data/a3062-mode-normal.bin");
     const A3062_TRANSPARENCY: &[u8] = include_bytes!("../../../data/a3062-mode-transparency.bin");
     // The a3062-anc/transparency frame from conformance.json.
     const A3062_TRANSPARENCY_WRITE: &[u8] =
         b"\x08\xee\0\0\0\x06\x81\x10\0\x01\x51\x01\x01\0\x05\xe6";
     const A3949_STATE: &[u8] = include_bytes!("../../../data/a3949-pilot-state.bin");
+    const A3116_STATE: &[u8] = include_bytes!("../../../data/a3116-pilot-state.bin");
     /// The published A3028 body from `core/data/a3028-a3029-mode-reference.json`.
     const A3028_STATE: &[u8] = &[
         0x05, 0x00, 0xfe, 0xfe, 0x3c, 0xb4, 0x8f, 0xa0, 0x8e, 0xb4, 0x74, 0x88, 0x00, 0x00, 0x00,
@@ -955,7 +3030,7 @@ mod tests {
         let mut machine = SessionMachine::new(ReconnectPolicy::Internal);
         let now = Duration::ZERO;
         let identity = b"04.2904.29A3954DEMO0000000";
-        let state = state_body(STATE);
+        let state = state_without_peers();
         let sent = || Input::RequestSent { receive_cutoff: 0 };
 
         assert!(matches!(machine.open(now), Effect::Open { .. }));
@@ -1038,7 +3113,32 @@ mod tests {
             }
         ));
         machine.input(expected, Input::RequestSent { receive_cutoff: 0 });
-        let stopped = machine.input(expected + REPLY_TIMEOUT, Input::TimerElapsed);
+        // The alternate framing is probed before the session gives up.
+        let fallback = machine.input(expected + REPLY_TIMEOUT, Input::TimerElapsed);
+        assert!(matches!(fallback, Effect::Release { .. }));
+        let now = expected + REPLY_TIMEOUT;
+        assert!(matches!(
+            machine.input(now, Input::Released),
+            Effect::RetryAt(_)
+        ));
+        let now = now + RETRY_INTERVAL;
+        assert!(matches!(
+            machine.input(now, Input::RetryElapsed),
+            Effect::Open {
+                checksum_kind: ChecksumKind::None,
+                ..
+            }
+        ));
+        let probe = machine.input(now, Input::Opened);
+        assert!(matches!(
+            probe,
+            Effect::Request {
+                command: STATE_COMMAND,
+                ..
+            }
+        ));
+        machine.input(now, Input::RequestSent { receive_cutoff: 0 });
+        let stopped = machine.input(now + REPLY_TIMEOUT, Input::TimerElapsed);
         assert!(matches!(stopped, Effect::Stop));
         assert_eq!(
             machine.view().connection,
@@ -1050,7 +3150,7 @@ mod tests {
     fn ack_requests_read_back_and_never_completes_without_a_matching_mode() {
         let now = Duration::ZERO;
         let model = ModelDriver::A3954;
-        let state = state_body(STATE);
+        let state = state_without_peers();
         let original = model.decode_state(&state).expect("decode baseline fixture");
         assert_eq!(
             original
@@ -1133,7 +3233,23 @@ mod tests {
                 observed: None,
             },
             may_have_written: true,
+            ack_received: false,
             expected_auto_power_off: None,
+            expected_spatial_audio: None,
+            requests: Vec::new(),
+            next_request: 0,
+            expected_equalizer: None,
+            expected_button: None,
+            expected_paired_button: None,
+            expected_colorful_lights: None,
+            expected_volume_balance: None,
+            expected_family_button: None,
+            expected_dual_button: None,
+            expected_cycle: None,
+            expected_limit_high_volume: None,
+            expected_extended_sound_mode: None,
+            expected_anc_personalized: None,
+            targeted_observed: None,
         });
         machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
         let retry = machine.input(Duration::ZERO, inbound(model.state_command(), &original));
@@ -1161,6 +3277,28 @@ mod tests {
         ));
     }
 
+    /// The A3954 fixture with multipoint disabled, so a confirmed state does
+    /// not start the legacy peer-list read. Tests that do not exercise the peer
+    /// list use it.
+    fn state_without_peers() -> Vec<u8> {
+        let mut body = state_body(STATE).to_vec();
+        body[openscl4_models::A3954_DUAL_CONNECTIONS] = 0;
+        body
+    }
+
+    /// The captured A3062 peer page, as the session receives it after a state
+    /// that enables multipoint.
+    fn a3062_peers_body() -> bytes::Bytes {
+        let mut decoder = openscl4_protocol::FrameDecoder::default();
+        decoder.push(A3062_PEERS);
+        let frame = decoder
+            .next_frame()
+            .expect("valid A3062 peer frame")
+            .expect("complete A3062 peer frame");
+        assert_eq!(frame.command, DUAL_CONNECTIONS_PEERS_COMMAND);
+        frame.body
+    }
+
     fn state_body(fixture: &[u8]) -> bytes::Bytes {
         let mut decoder = openscl4_protocol::FrameDecoder::default();
         decoder.push(fixture);
@@ -1173,6 +3311,18 @@ mod tests {
         frame.body
     }
 
+    /// The A3116 state body from the checksum-less pilot fixture.
+    fn a3116_state_body() -> Vec<u8> {
+        let mut decoder = openscl4_protocol::FrameDecoder::new(ChecksumKind::None);
+        decoder.push(A3116_STATE);
+        let frame = decoder
+            .next_frame()
+            .expect("valid A3116 state frame")
+            .expect("complete A3116 state frame");
+        assert_eq!(frame.command, STATE_COMMAND);
+        frame.body.to_vec()
+    }
+
     #[test]
     fn a3062_write_preserves_fresh_controls_and_waits_for_observed_mode() {
         let now = Duration::ZERO;
@@ -1183,6 +3333,13 @@ mod tests {
         machine.input(now, inbound(IDENTITY_COMMAND, &[]));
         machine.input(now, sent());
         machine.input(now, inbound(STATE_COMMAND, &state_body(A3062_STATE)));
+        // The measured state enables multipoint, so the peer list is read
+        // before the connection is confirmed.
+        machine.input(now, sent());
+        machine.input(
+            now,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
+        );
 
         let id = CommandId(1);
         let refresh = machine.input(
@@ -1261,6 +3418,12 @@ mod tests {
                 first_read: 2,
             },
         );
+        // The state enables multipoint; the peer read follows it.
+        machine.input(now, Input::RequestSent { receive_cutoff: 2 });
+        machine.input(
+            now,
+            inbound_at(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body(), 3),
+        );
 
         let ConnectionState::Ready(snapshot) = machine.view().connection else {
             panic!("expected confirmed A3062 state");
@@ -1282,6 +3445,213 @@ mod tests {
                 if completed == id
         ));
         assert_eq!(machine.view().connection, ConnectionState::Ready(snapshot));
+    }
+
+    /// The captured A3062 peer list split into its two records: the page
+    /// container is rebuilt around each record of the measured capture.
+    fn a3062_peer_pages() -> (bytes::Bytes, bytes::Bytes) {
+        let body = a3062_peers_body();
+        assert_eq!(body.len(), 82);
+        let mut first = vec![2, 1];
+        first.extend_from_slice(&body[2..42]);
+        let mut second = vec![2, 2];
+        second.extend_from_slice(&body[42..82]);
+        (first.into(), second.into())
+    }
+
+    /// A machine that answered the measured A3062 identity and state with
+    /// multipoint enabled and is now waiting for the peer list pages.
+    fn machine_awaiting_a3062_peers() -> SessionMachine {
+        let now = Duration::ZERO;
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let mut machine = SessionMachine::new(ReconnectPolicy::External);
+        machine.input(now, Input::Opened);
+        machine.input(now, sent());
+        machine.input(now, inbound(IDENTITY_COMMAND, &[]));
+        machine.input(now, sent());
+        machine.input(now, inbound(STATE_COMMAND, &state_body(A3062_STATE)));
+        machine.input(now, sent());
+        machine
+    }
+
+    /// The published connection flags of the captured A3062 peers.
+    fn captured_a3062_flags() -> [bool; 2] {
+        [true, false]
+    }
+
+    /// The published connection flags of a view's peer list.
+    fn published_flags(view: &SessionView) -> Option<Vec<bool>> {
+        view.peers
+            .as_ref()
+            .map(|peers| peers.iter().map(|peer| peer.connected).collect())
+    }
+
+    #[test]
+    fn a3062_peer_list_is_confirmed_only_after_every_page_in_any_order() {
+        let (first, second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+
+        let waiting = machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &second),
+        );
+        assert!(
+            matches!(waiting, Effect::Receive(Some(_))),
+            "the last page must not confirm a list without the first page"
+        );
+        assert!(
+            !matches!(machine.view().connection, ConnectionState::Ready(_)),
+            "the connection is not confirmed before the complete list"
+        );
+
+        machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &first),
+        );
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+        assert_eq!(
+            published_flags(&machine.view()).as_deref(),
+            Some(&captured_a3062_flags()[..])
+        );
+        let debug = format!("{:?}", machine.view().peers);
+        assert_eq!(
+            debug,
+            "Some([DualConnectionsPeer { id: <redacted-peer-id>, connected: true }, DualConnectionsPeer { id: <redacted-peer-id>, connected: false }])"
+        );
+        assert!(!debug.contains("Desktop"));
+        assert!(!debug.contains("Phone model"));
+        // The opaque identities are distinct, so a command can address one
+        // captured peer and never the other.
+        let peers = machine.view().peers.expect("the confirmed list");
+        assert_ne!(peers[0].id, peers[1].id);
+    }
+
+    #[test]
+    fn a3062_peer_page_duplicate_does_not_extend_the_read_deadline() {
+        let (first, _second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+        let waiting = machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &first),
+        );
+        let Effect::Receive(Some(first_deadline)) = waiting else {
+            panic!("the first page must wait for the remaining page");
+        };
+
+        let duplicate = machine.input(
+            Duration::from_millis(500),
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &first),
+        );
+        assert!(
+            matches!(duplicate, Effect::Receive(Some(at)) if at == first_deadline),
+            "a duplicate page must not push the shared peer-list deadline"
+        );
+        // The startup read is part of the synchronization: an unreadable list
+        // leaves the connection confirmed without peers instead of blocking it.
+        let stopped = machine.input(first_deadline, Input::TimerElapsed);
+        assert!(!matches!(stopped, Effect::Stop));
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+        assert_eq!(machine.view().peers, None);
+    }
+
+    #[test]
+    fn an_incomplete_peer_list_times_out_at_the_shared_deadline() {
+        let (_first, second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+        let waiting = machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &second),
+        );
+        let Effect::Receive(Some(deadline)) = waiting else {
+            panic!("an incomplete list must wait for its remaining page");
+        };
+
+        let stopped = machine.input(deadline, Input::TimerElapsed);
+        assert!(!matches!(stopped, Effect::Stop));
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+        assert_eq!(machine.view().peers, None);
+    }
+
+    #[test]
+    fn a_peer_page_with_a_different_page_count_does_not_complete_the_list() {
+        let (first, second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+        machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &first),
+        );
+
+        // The second response advertises a different number of pages than the
+        // first one, so it cannot complete the captured two-page list.
+        let mut inconsistent = second.to_vec();
+        inconsistent[0] = 3;
+        inconsistent[1] = 3;
+        let waiting = machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &inconsistent),
+        );
+        assert!(
+            matches!(waiting, Effect::Receive(Some(_))),
+            "a page count mismatch must not confirm the list"
+        );
+        assert!(!matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+
+        // The consistent page still completes the list.
+        machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &second),
+        );
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+        assert_eq!(
+            published_flags(&machine.view()).as_deref(),
+            Some(&captured_a3062_flags()[..])
+        );
+    }
+
+    #[test]
+    fn an_invalid_peer_page_index_neither_completes_nor_blocks_the_list() {
+        let (first, second) = a3062_peer_pages();
+        let mut machine = machine_awaiting_a3062_peers();
+
+        let mut invalid = first.to_vec();
+        invalid[1] = 3;
+        let ignored = machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &invalid),
+        );
+        assert!(matches!(ignored, Effect::Receive(Some(_))));
+
+        machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &first),
+        );
+        machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &second),
+        );
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(_)
+        ));
+        assert_eq!(
+            published_flags(&machine.view()).as_deref(),
+            Some(&captured_a3062_flags()[..])
+        );
     }
 
     #[test]
@@ -1325,6 +3695,95 @@ mod tests {
             ));
         }
         assert_eq!(machine.view().connection, ConnectionState::Ready(state));
+    }
+
+    #[test]
+    fn reset_buttons_needs_the_device_acknowledgement_to_be_accepted() {
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let id = CommandId(1);
+        let reset = SessionCommand::ResetButtons;
+
+        // The acknowledgement deadline expires.
+        let mut machine = ready_a3949();
+        let refresh = machine.input(
+            Duration::ZERO,
+            Input::Command(QueuedCommand {
+                id,
+                command: reset,
+                submitted_at: Duration::ZERO,
+            }),
+        );
+        assert!(
+            matches!(refresh, Effect::Request { command, body, .. } if command == STATE_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        let write = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &state_body(A3949_STATE)),
+        );
+        assert!(
+            matches!(write, Effect::Request { command, body, .. } if command == BUTTON_RESET_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        // A reset without a readable value is decided only by the matching
+        // acknowledgement: a missed one completes as unconfirmed without a
+        // fallback read-back.
+        let unconfirmed = machine.input(REPLY_TIMEOUT, Input::TimerElapsed);
+        assert!(matches!(
+            unconfirmed,
+            Effect::Complete(completed, Err(CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))))
+                if completed == id
+        ));
+
+        // A matching acknowledgement confirms the action and the following
+        // state read publishes the fresh snapshot.
+        let mut machine = ready_a3949();
+        let refresh = machine.input(
+            Duration::ZERO,
+            Input::Command(QueuedCommand {
+                id,
+                command: reset,
+                submitted_at: Duration::ZERO,
+            }),
+        );
+        assert!(
+            matches!(refresh, Effect::Request { command, body, .. } if command == STATE_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        let write = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &state_body(A3949_STATE)),
+        );
+        assert!(
+            matches!(write, Effect::Request { command, body, .. } if command == BUTTON_RESET_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        let read_back = machine.input(Duration::ZERO, inbound(BUTTON_RESET_COMMAND, &[]));
+        assert!(
+            matches!(read_back, Effect::Request { command, body, .. } if command == STATE_COMMAND && body.is_empty())
+        );
+        machine.input(Duration::ZERO, sent());
+        let accepted = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &state_body(A3949_STATE)),
+        );
+        assert!(matches!(
+            accepted,
+            Effect::Complete(completed, Ok(CommandOutcome::Accepted(state)))
+                if completed == id && state.model == ModelDriver::A3949
+        ));
+    }
+
+    fn ready_a3949() -> SessionMachine {
+        let now = Duration::ZERO;
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let mut machine = SessionMachine::new(ReconnectPolicy::External);
+        machine.input(now, Input::Opened);
+        machine.input(now, sent());
+        machine.input(now, inbound(IDENTITY_COMMAND, &[]));
+        machine.input(now, sent());
+        machine.input(now, inbound(STATE_COMMAND, &state_body(A3949_STATE)));
+        machine
     }
 
     #[test]
@@ -1427,7 +3886,23 @@ mod tests {
                 model: ModelDriver::A3954,
                 stage: WriteStage::Ack,
                 may_have_written: false,
+                ack_received: false,
                 expected_auto_power_off: None,
+                expected_spatial_audio: None,
+                requests: Vec::new(),
+                next_request: 0,
+                expected_equalizer: None,
+                expected_button: None,
+                expected_paired_button: None,
+                expected_colorful_lights: None,
+                expected_volume_balance: None,
+                expected_family_button: None,
+                expected_dual_button: None,
+                expected_cycle: None,
+                expected_limit_high_volume: None,
+                expected_extended_sound_mode: None,
+                expected_anc_personalized: None,
+                targeted_observed: None,
             });
             let effect = machine.input(
                 Duration::ZERO,
@@ -1451,6 +3926,104 @@ mod tests {
         }
     }
 
+    #[test]
+    fn closing_reports_only_the_forget_that_reached_the_transport_as_unconfirmed() {
+        let id = CommandId(1);
+        for sent in [false, true] {
+            let mut machine = SessionMachine::new(ReconnectPolicy::External);
+            machine.peer_action = Some(PeerAction {
+                id,
+                position: 0,
+                expected: Vec::new(),
+                sent,
+            });
+            let effect = machine.input(Duration::ZERO, Input::Close);
+            assert!(matches!(effect, Effect::Stop));
+            let expected = if sent {
+                CommandError::Unconfirmed(SessionError::Closed)
+            } else {
+                CommandError::Session(SessionError::Closed)
+            };
+            assert_eq!(machine.terminal_command_error(id), expected);
+        }
+    }
+
+    #[test]
+    fn a_terminal_transport_failure_keeps_only_the_sent_forget_unconfirmed() {
+        let id = CommandId(1);
+        let failure = SessionError::Transport {
+            stage: IoStage::Receive,
+            error: TransportError::Io,
+        };
+        for sent in [false, true] {
+            let mut machine = SessionMachine::new(ReconnectPolicy::External);
+            machine.peer_action = Some(PeerAction {
+                id,
+                position: 0,
+                expected: Vec::new(),
+                sent,
+            });
+            let effect = machine.input(Duration::ZERO, Input::Failed(failure));
+            assert!(matches!(effect, Effect::Stop));
+            assert_eq!(machine.view().connection, ConnectionState::Failed(failure));
+            // The removal may have applied when the frame reached the
+            // transport, so the terminal failure must keep that uncertainty
+            // instead of replacing it with the session error. A forget that
+            // never left the session is an ordinary error.
+            let expected = if sent {
+                CommandError::Unconfirmed(failure)
+            } else {
+                CommandError::Session(failure)
+            };
+            assert_eq!(machine.terminal_command_error(id), expected);
+        }
+    }
+
+    #[test]
+    fn a_terminal_transport_failure_keeps_the_forget_verification_unconfirmed() {
+        let mut machine = ready_a3062(ReconnectPolicy::External);
+        let id = CommandId(1);
+        let peer = machine.view().peers.as_ref().expect("confirmed peer list")[1].id;
+        let request = machine.input(
+            Duration::ZERO,
+            Input::Command(QueuedCommand {
+                id,
+                command: SessionCommand::ForgetPeer { id: peer },
+                submitted_at: Duration::ZERO,
+            }),
+        );
+        assert!(matches!(
+            request,
+            Effect::Request { command, .. } if command == DUAL_CONNECTIONS_FORGET_COMMAND
+        ));
+        machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
+        // The acknowledgement starts the list read that confirms the removal.
+        let read = machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_FORGET_COMMAND, &[]),
+        );
+        assert!(matches!(
+            read,
+            Effect::Request { command, .. } if command == DUAL_CONNECTIONS_PEERS_COMMAND
+        ));
+        machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
+
+        // The removal may have applied and the confirming read never finished,
+        // so the terminal failure has to keep the verification's uncertainty.
+        let failure = SessionError::Transport {
+            stage: IoStage::Receive,
+            error: TransportError::Io,
+        };
+        assert!(matches!(
+            machine.input(Duration::ZERO, Input::Failed(failure)),
+            Effect::Stop
+        ));
+        assert_eq!(
+            machine.terminal_command_error(id),
+            CommandError::Unconfirmed(failure)
+        );
+    }
+
     fn ready_a3062(reconnect_policy: ReconnectPolicy) -> SessionMachine {
         let now = Duration::ZERO;
         let sent = || Input::RequestSent { receive_cutoff: 0 };
@@ -1460,7 +4033,133 @@ mod tests {
         machine.input(now, inbound(IDENTITY_COMMAND, &[]));
         machine.input(now, sent());
         machine.input(now, inbound(STATE_COMMAND, &state_body(A3062_STATE)));
+        // The measured state enables multipoint, so the peer list is read
+        // before the connection is confirmed.
+        machine.input(now, sent());
+        machine.input(
+            now,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
+        );
         machine
+    }
+
+    fn a3062_state_with_ldac(enabled: bool) -> Vec<u8> {
+        let mut body = state_body(A3062_STATE).to_vec();
+        body[A3062_LDAC] = u8::from(enabled);
+        body
+    }
+
+    /// Drives an accepted LDAC write to the dedicated `01 7F` confirmation and
+    /// leaves the machine waiting for the state snapshot after it.
+    fn ldac_write_awaiting_snapshot(machine: &mut SessionMachine, requested: bool) -> CommandId {
+        let now = Duration::ZERO;
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let id = CommandId(1);
+        let refresh = machine.input(
+            now,
+            Input::Command(QueuedCommand {
+                id,
+                command: SessionCommand::SetLdac(requested),
+                submitted_at: now,
+            }),
+        );
+        assert!(
+            matches!(refresh, Effect::Request { command: STATE_COMMAND, body, .. } if body.is_empty())
+        );
+        machine.input(now, sent());
+        let write = machine.input(now, inbound(STATE_COMMAND, &state_body(A3062_STATE)));
+        assert!(
+            matches!(write, Effect::Request { command: LDAC_COMMAND, ref body, .. }
+                if body.as_slice() == [u8::from(requested)]),
+            "the LDAC write body must carry the requested flag"
+        );
+        machine.input(now, sent());
+        // Sending the LDAC write immediately requests the dedicated flag read;
+        // sending that request arms its reply deadline.
+        machine.input(now, sent());
+        let targeted = machine.input(now, inbound(LDAC_STATE_COMMAND, &[u8::from(requested)]));
+        assert!(
+            matches!(targeted, Effect::Request { command: STATE_COMMAND, body, .. } if body.is_empty()),
+            "a matching dedicated flag request must be followed by a snapshot read"
+        );
+        machine.input(now, sent());
+        id
+    }
+
+    #[test]
+    fn a3062_ldac_snapshot_must_agree_with_the_confirmed_flag() {
+        let mut machine = ready_a3062(ReconnectPolicy::External);
+        // The captured state reports LDAC disabled and the request enables it,
+        // but the first snapshot contradicts the `01 7F` confirmation.
+        let id = ldac_write_awaiting_snapshot(&mut machine, true);
+        let waiting = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &a3062_state_with_ldac(false)),
+        );
+        assert!(
+            matches!(waiting, Effect::Receive(Some(at)) if at == READ_BACK_INTERVAL),
+            "a contradicting snapshot must not complete the LDAC write"
+        );
+
+        let retry = machine.input(READ_BACK_INTERVAL, Input::TimerElapsed);
+        assert!(
+            matches!(retry, Effect::Request { command: STATE_COMMAND, body, .. } if body.is_empty())
+        );
+        machine.input(READ_BACK_INTERVAL, Input::RequestSent { receive_cutoff: 0 });
+        let completed = machine.input(
+            READ_BACK_INTERVAL,
+            inbound(STATE_COMMAND, &a3062_state_with_ldac(true)),
+        );
+        assert!(matches!(
+            completed,
+            Effect::Complete(completed, Ok(CommandOutcome::Applied(state)))
+                if completed == id && state.settings.ldac == Some(true)
+        ));
+    }
+
+    #[test]
+    fn a3062_ldac_snapshot_that_never_agrees_is_unconfirmed() {
+        let mut machine = ready_a3062(ReconnectPolicy::External);
+        let id = ldac_write_awaiting_snapshot(&mut machine, true);
+        let waiting = machine.input(
+            Duration::ZERO,
+            inbound(STATE_COMMAND, &a3062_state_with_ldac(false)),
+        );
+        assert!(matches!(waiting, Effect::Receive(Some(at)) if at == READ_BACK_INTERVAL));
+
+        let contradictory = a3062_state_with_ldac(false);
+        let mut now = READ_BACK_INTERVAL;
+        loop {
+            match machine.input(now, Input::TimerElapsed) {
+                Effect::Request {
+                    command: STATE_COMMAND,
+                    body,
+                    ..
+                } if body.is_empty() => {
+                    machine.input(now, Input::RequestSent { receive_cutoff: 0 });
+                    match machine.input(now, inbound(STATE_COMMAND, &contradictory)) {
+                        Effect::Receive(Some(at)) => now = at,
+                        _ => panic!("unexpected effect after a snapshot"),
+                    }
+                }
+                Effect::Receive(Some(at)) => now = at,
+                Effect::Complete(completed, Err(error)) => {
+                    assert_eq!(completed, id);
+                    assert_eq!(
+                        error,
+                        CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))
+                    );
+                    break;
+                }
+                _ => panic!("unexpected effect while waiting for the LDAC deadline"),
+            }
+        }
+
+        // The published snapshot is the device's actual value, not the request.
+        assert!(matches!(
+            machine.view().connection,
+            ConnectionState::Ready(state) if state.settings.ldac == Some(false)
+        ));
     }
 
     /// One band byte in the measured A3062 wire scale.
@@ -1700,6 +4399,11 @@ mod tests {
             RETRY_INTERVAL,
             inbound(STATE_COMMAND, &state_body(A3062_STATE)),
         );
+        machine.input(RETRY_INTERVAL, sent());
+        machine.input(
+            RETRY_INTERVAL,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
+        );
 
         // The deferred curve was cleared with the connection.
         let idle = machine.input(RETRY_INTERVAL, Input::TimerElapsed);
@@ -1856,7 +4560,7 @@ mod tests {
     }
 
     #[test]
-    fn an_identity_and_state_timeout_still_fails() {
+    fn an_identity_and_both_framing_state_timeouts_still_fail() {
         let now = Duration::ZERO;
         let mut machine = SessionMachine::new(ReconnectPolicy::External);
         machine.input(now, Input::Opened);
@@ -1872,12 +4576,75 @@ mod tests {
         ));
         machine.input(REPLY_TIMEOUT, Input::RequestSent { receive_cutoff: 1 });
 
-        let stopped = machine.input(REPLY_TIMEOUT + REPLY_TIMEOUT, Input::TimerElapsed);
+        assert!(matches!(
+            machine.input(REPLY_TIMEOUT + REPLY_TIMEOUT, Input::TimerElapsed),
+            Effect::Release { .. }
+        ));
+        let now = REPLY_TIMEOUT + REPLY_TIMEOUT;
+        machine.input(now, Input::Released);
+        let now = now + RETRY_INTERVAL;
+        assert!(matches!(
+            machine.input(now, Input::RetryElapsed),
+            Effect::Open {
+                checksum_kind: ChecksumKind::None,
+                ..
+            }
+        ));
+        machine.input(now, Input::Opened);
+        machine.input(now, Input::RequestSent { receive_cutoff: 0 });
+
+        let stopped = machine.input(now + REPLY_TIMEOUT, Input::TimerElapsed);
         assert!(matches!(stopped, Effect::Stop));
         assert_eq!(
             machine.view().connection,
             ConnectionState::Failed(SessionError::Timeout(IoStage::Receive))
         );
+    }
+
+    #[test]
+    fn alternate_framing_state_probe_syncs_the_a3116_voice_prompt() {
+        let mut machine = SessionMachine::new(ReconnectPolicy::External);
+        machine.input(Duration::ZERO, Input::Opened);
+        machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
+        machine.input(REPLY_TIMEOUT, Input::TimerElapsed);
+        machine.input(REPLY_TIMEOUT, Input::RequestSent { receive_cutoff: 1 });
+        let now = REPLY_TIMEOUT + REPLY_TIMEOUT;
+        machine.input(now, Input::TimerElapsed);
+        machine.input(now, Input::Released);
+        let now = now + RETRY_INTERVAL;
+        machine.input(now, Input::RetryElapsed);
+        let probe = machine.input(now, Input::Opened);
+        assert!(matches!(
+            probe,
+            Effect::Request {
+                command: STATE_COMMAND,
+                ..
+            }
+        ));
+        machine.input(now, Input::RequestSent { receive_cutoff: 0 });
+
+        let state_body = a3116_state_body();
+        let state_read = machine.input(now, inbound(STATE_COMMAND, &state_body));
+        assert!(matches!(
+            state_read,
+            Effect::Request {
+                command: [0x01, 0x10],
+                ..
+            }
+        ));
+        assert_eq!(
+            machine.view().connection,
+            ConnectionState::SyncingState(ModelDriver::A3116)
+        );
+        machine.input(now, Input::RequestSent { receive_cutoff: 0 });
+        let synced = machine.input(now, inbound([0x01, 0x10], &[1]));
+        assert!(matches!(synced, Effect::Receive(None)));
+        let ConnectionState::Ready(state) = machine.view().connection else {
+            panic!("expected a confirmed A3116 state");
+        };
+        assert_eq!(state.model, ModelDriver::A3116);
+        assert_eq!(state.voice_prompt, Some(true));
+        assert_eq!(machine.checksum_kind, ChecksumKind::None);
     }
 
     #[test]
@@ -1981,7 +4748,7 @@ mod tests {
         machine.input(now, sent());
         machine.input(now, inbound(IDENTITY_COMMAND, identity));
         machine.input(now, sent());
-        machine.input(now, inbound(STATE_COMMAND, &state_body(STATE)));
+        machine.input(now, inbound(STATE_COMMAND, &state_without_peers()));
         let ConnectionState::Ready(confirmed) = machine.view().connection else {
             panic!("expected a confirmed state");
         };
@@ -2020,7 +4787,7 @@ mod tests {
     fn an_active_write_ignores_foreign_and_matching_unusable_state_frames() {
         let now = Duration::ZERO;
         let sent = || Input::RequestSent { receive_cutoff: 0 };
-        let state = state_body(STATE);
+        let state = state_without_peers();
         let mut machine = SessionMachine::new(ReconnectPolicy::External);
         machine.input(now, Input::Opened);
         machine.input(now, sent());

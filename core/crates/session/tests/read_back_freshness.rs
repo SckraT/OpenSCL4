@@ -17,6 +17,9 @@ mod tests {
     const IDENTITY: &[u8] = b"\x09\xff\0\0\x01\x01\x05\x24\x0004.2904.29A3954DEMO0000000\xb8";
     const STATE: &[u8] = include_bytes!("../../../data/a3954-pilot-state.bin");
     const ACK: &[u8] = b"\x09\xff\0\0\x01\x06\x81\x0a\0\x9a";
+    /// One empty dual-connections page for the conditional peer read that the
+    /// measured state's enabled multipoint starts.
+    const PEER_PAGE: &[u8] = b"\x09\xff\0\0\x01\x0b\x01\x0c\0\x01\x01\x23";
 
     #[tokio::test(start_paused = true)]
     async fn a_state_buffered_before_read_back_cannot_confirm_the_write() {
@@ -25,6 +28,7 @@ mod tests {
                 StaleSnapshotDevice { split_at },
                 ConnectTarget {
                     mac: RedactedMac::from_octets([0; 6]),
+                    service: None,
                 },
             );
             let original = handle.confirmed_view().await.expect("baseline state");
@@ -124,6 +128,7 @@ mod tests {
                     }
                     reply.extend_from_slice(STATE);
                 }
+                [0x0b, 0x01] => reply.extend_from_slice(PEER_PAGE),
                 _ => panic!("unexpected request"),
             }
             self.replies

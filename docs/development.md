@@ -32,8 +32,12 @@ cargo run --locked -p openscq30-cli -- pilot
 ```
 
 The command prints the confirmed model, firmware, battery levels and sound mode as JSON after closing the link.
+For the Liberty 4 Pro it also reports the case firmware, TWS status, equalizer, auto power off, case features, spatial audio, sound leak compensation, case language, dual-connections flag and the masked peer list decoded from the measured state.
 Pass `--cycle-mode` after `pilot` to switch between normal and noise canceling modes, then restore the original mode and position.
 The JSON includes the separately confirmed `changed` and `restored` results.
+
+Pass `--cycle-settings` after `pilot` to write and restore the transferred Liberty 4 Pro settings: the atmospheric case toggle, spatial audio, the spatial-audio tracking control, one button action, the dual-connections toggle, sound leak compensation, auto power off and case language.
+Each step is confirmed by a fresh state response and the JSON lists the `settingsCycle` results before the restored snapshot. The cycle is available for the A3954 only.
 
 To read the virtual Space One Pro, run:
 
@@ -45,6 +49,18 @@ The A3062 pilot reports one device battery and firmware. The session can identif
 it from the state response if the separate identity probe is unavailable. Add
 `--cycle-mode` to change the mode and restore the original. Each result comes
 from a fresh state response. The JSON reports the mode without a scale position.
+A state that reports multipoint enabled is followed by the captured `0B 01` peer
+read before the session becomes writable; the snapshot publishes only each
+peer's connection state in device order, where the list position is the opaque
+identifier. Names are dropped while decoding and the six address bytes stay
+internal for the `0B 83` forget command. Diagnostics keep only the frame
+metadata of that response, never its payload, and mask the address of an
+outbound `0B 81`/`0B 82`/`0B 83` body. A forget addresses a position of the
+confirmed list and is reported only after a fresh `0B 01` read confirms the
+remaining peers; an acknowledgement is not confirmation. Connect and disconnect
+are refused before a frame because the legacy driver sends them without a
+response and no acknowledgement contract exists. A confirmed `0B 84` toggle
+drops the peer list, and an enabling toggle re-reads it before reporting.
 
 The A3028 and A3029 pilots use the same driver and are discovered from their
 state response because no identity response is recorded for the family. Both
@@ -58,12 +74,269 @@ cargo run --locked -p openscq30-cli -- pilot --mock-model A3028
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3029
 ```
 
+The C30i, AeroClip, V20i and C50i pilots read the paired reference states in
+[`core/data`](../core/data/README.md#a3330-a3388-a3876-and-d1101-paired-state-references).
+They report both earbud batteries, the case battery where the model has one,
+the two firmware versions, the TWS side, the decoded equalizer and the
+model-specific flags: touch tone and low battery prompt for the C30i and
+AeroClip; lights, volume balance, voice prompt, auto power off and gaming mode
+for the V20i; LDAC, button controls and auto power off for the C50i. Add
+`--cycle-mode` on the V20i to switch gaming mode and restore it, each result
+confirmed by a fresh state response. The other three have no writable mode in
+the pilot and report the state only. The virtual C30i also reports
+`tws.connected` as `null` when the measured TWS byte is outside the values the
+state parser accepts, so an unmeasured byte is not shown as a confirmed
+disconnection.
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3330
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3388
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3876 --cycle-mode
+cargo run --locked -p openscq30-cli -- pilot --mock-model D1101
+cargo run --locked -p openscq30-cli -- pilot --mock-scenario unknown-tws
+```
+
+The separate-identity TWS family (A3909, A3926, A3930, A3951) reads its state
+with `01 01` and its two firmware versions and serial with a separate `01 05`
+identity response. The state body has no serial, so the session selects the model
+from the identity response and keeps the firmware versions from it. The A3930 and
+A3951 also read the LDAC flag with `01 7F` before the state read; the confirmed
+snapshot reports the flag and the pilot prints it. The fixtures and their masking
+are recorded in
+[`core/data`](../core/data/README.md#separate-identity-tws-reference).
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3909
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3926
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3930
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3951
+```
+
+Add `--cycle-mode` for the A3930 (normal ↔ transparency) and the A3951 (normal ↔
+noise canceling); each result comes from a fresh state response. The A3909 and
+A3926 drivers do not register sound modes, so their pilots are read-only. The family
+equalizer writes use the basic hear-id variant for the A3926 and the custom
+hear-id variant for the A3930 and A3951; both are gated on the TWS status, as in
+the legacy `*_tws` modules, and confirmed only when both state channels match.
+The A3909 equalizer is preset-only: the state exposes only the preset id and the
+legacy table supplies the curve, so a preset write is confirmed by a fresh state
+response while a custom curve stays unavailable until a capture shows its bands.
+
+The Space One and Space Q45 pilots are also discovered from their state
+response because no identity response is recorded for the single-peer family.
+The A3035 reports firmware 06.87 and one 100% device battery, the A3040 reports
+firmware 02.34 and one 60% device battery, both from the reference state in
+[`core/data`](../core/data/README.md#a3035-and-a3040-state-reference). Both
+report noise canceling as the current mode. The A3040 reference enables
+multipoint, so its pilot also reads the fixed `0B 01` pages and reports the
+published connection flags as `dualConnectionsPeers`. Add `--cycle-mode` to
+write Normal and restore NoiseCanceling, each confirmed by a fresh state
+response.
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3035
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3040
+```
+
+The Q20i (A3004), Q11i (A3005) and Life 2 Neo (A3033) pilots read the reference
+states in [`core/data`](../core/data/README.md#a3004-a3005-and-a3033-state-references).
+The Q20i reports firmware 00.26, one device battery at 80% and noise canceling;
+add `--cycle-mode` to switch it to normal and back. The Q11i reports firmware
+01.21, 80% and the dual-connections flag. The Life 2 Neo reports firmware 01.21,
+80% and the wearing-detection flag. Every write is confirmed by a fresh state
+response.
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3004
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3005
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3033
+```
+
+The A3936, A3952 and A3968 pilots read the recorded legacy layouts from
+[`core/data`](../core/data/README.md#a3936-a3952-and-a3968-state-references):
+both earbud batteries, the charging case, both firmware versions, the ambient
+sound mode, TWS status, the ambient sound mode cycle, both equalizer curves, the
+auto power off value and, for A3936, gaming mode. It is discovered from the
+state response because no identity response is recorded for the family. Add
+`--cycle-mode` to change and restore a mode confirmed by a fresh state response:
+A3936 toggles gaming mode, A3952 and A3968 cycle the ambient sound mode.
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3936
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3952
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3968
+```
+
+The A3931 and A3935 pilots use the shared Life Dot 2 NC driver and are selected
+by the separate `01 05` identity response, then read the shared `01 01` state.
+The identity response selects the public code by its serial and supplies the two
+firmware versions; the state itself carries neither. Both report the two earbud
+batteries and the ambient sound mode from the reference state in
+[`core/data`](../core/data/README.md#a3931-and-a3935-state-reference). Add
+`--cycle-mode` to write the reference Noise Canceling → Normal → Noise Canceling
+sequence, each confirmed by a new state response. The state's TWS flag gates the
+equalizer write, and both `02 83` channels must report the requested curve before
+the write is confirmed. The session also writes one button action (`04 81`, the
+changed TWS half confirmed by a read-back), the acknowledgement-only `04 82`
+reset and the `01 83` touch-tone flag. A button the state reports disabled is
+refused before the frame: enabling it needs the separate `04 83` frame, which the
+single-write contract does not express.
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3931
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3935
+```
+
+The A3933 and A3939 pilots use the shared Life Note 3 driver and are discovered
+from the serial in their `01 01` state. Both report the two earbud batteries, the
+case level, firmware and gaming mode from the reference state in
+[`core/data`](../core/data/README.md#a3933-and-a3939-state-reference). Add
+`--cycle-mode` to switch gaming mode and restore the original value; each result
+requires a fresh state response. The state's TWS flag gates the equalizer write,
+and both `02 81` channels must report the requested curve before the write is
+confirmed. The session also writes one button action (`04 81`), the
+acknowledgement-only `04 82` reset, the `01 83` touch-tone and `01 81`
+wearing-detection flags from the optional extra fields, and the `06 82` ambient
+sound mode cycle. The 122-byte state without the extra fields refuses the flag
+writes before the frame but keeps the cycle writable.
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3933
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3939
+```
+
+The A3027 (Life Q35) and A3030 (Life Tune Pro) pilots share one driver and are
+also discovered from their state response because no identity response is
+recorded for the pair. Both report firmware 01.20, one device battery, normal
+mode and the wearing-detection flag from the synthetic reference state in
+[`core/data`](../core/data/README.md#a3027-and-a3030-state-reference). Add
+`--cycle-mode` to write the Normal → Noise Canceling → Normal sequence, each
+confirmed by a new state response.
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3027
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3030
+```
+
+The A3031 (Vortex) pilot reads its firmware versions and serial with the separate
+`01 05` identity command and then reads `01 01` for the TWS status, both earbud
+batteries, equalizer, sound modes, the leading earbud, the touch tone and auto
+power off. The equalizer stays unavailable while TWS reports a disconnected
+earbud. Add `--cycle-mode` to write and restore the ambient mode; each result
+comes from a fresh state response. Add `--cycle-settings` to write and restore
+the touch tone; the legacy driver registers no button setting, so the pilot does
+not offer button actions or the reset. The identity comes from
+[`core/data`](../core/data/README.md#a3031-identity-and-state).
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3031
+```
+
+The Sleep A30 pilot reads a captured D1301 sleep state: both earbud batteries,
+both firmware versions, the listening mode, the noise canceling flag and the
+post-sleep audio action in
+[`core/data`](../core/data/README.md#d1301-sleep-states). Add `--cycle-mode` to
+switch the post-sleep audio action and restore it; each result comes from a fresh
+state response.
+
+The modular session also reads the auto-stop timer (`15 03`) and the alarm list
+(`14 01`) as separate typed operations, writes the timer with the timer body of
+`15 85`, and rewrites alarms with `14 81`/`14 82`, confirming each write with a
+fresh targeted read. An alarm list beyond the five-record limit or with ids that
+are not sequential is rejected with a typed error instead of being published or
+rewritten. See
+[`d1301_sleep.rs`](../core/crates/session/tests/d1301_sleep.rs).
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model D1301
+```
+
+The P31i and R60i NC pilots use the same legacy driver. Both devices report the
+same state serial: its four-digit model number is `1202` for the whole family.
+The session selects the public code from the recorded Soundcore RFCOMM service
+UUID, which the Windows and BlueZ transports read during discovery; the virtual
+pilot passes the recorded value for `--mock-model`. Without that connection
+metadata, or with a UUID outside the two recorded values, the family is reported
+as ambiguous and the session stays read-only instead of guessing a public code.
+Both fixtures report two earbud batteries, the charging case, both firmware
+versions, the noise-canceling mode, spatial audio and auto power off. The
+equalizer is available only while the state confirms that both earbuds are
+connected (`Some(true)`); a disconnected or unrecognized TWS status keeps it
+unavailable, and a write is confirmed only when a fresh state reports the
+requested curve on both channel blocks. Disabling spatial audio follows the
+legacy equalizer reset and preserves the reported HearID fields, while a disable
+that also changes the mode is rejected as a typed error because the legacy path
+needs two separate writes. Add `--cycle-mode` to write the Normal → ANC →
+Normal sequence, each confirmed by a fresh state response. The pilot JSON also
+reports the multipoint flag, the masked peer list, LDAC, touch tone, the low
+battery prompt and the high-volume limiter. The peer list carries only each
+peer's connection state in device order; a position is the opaque identifier,
+and addresses and names are never published. LDAC is confirmed by the dedicated
+`01 7f` read and the `01 01` snapshot must agree; the limiter is written as two
+separate session commands (`20 82` then `20 81`), each confirmed by a fresh state
+read.
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model D1202
+cargo run --locked -p openscq30-cli -- pilot --mock-model D1202C
+```
+
 The P20i pilot reports both earbud batteries, firmware versions and gaming mode
 from a captured A3949 state response. Add `--cycle-mode` to switch gaming mode
 and restore its original value. Each result requires a fresh state response.
+Add `--cycle-settings` to switch and restore the equalizer preset, the left
+single-press action and the touch tone, then send the reset-buttons action. The
+virtual transport applies each write to the captured state; the equalizer,
+touch-tone and button results require a matching read-back, and the reset action
+is reported as accepted after the device acknowledgement.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3949
+```
+
+The A3944, A3945, A3948 and A3959 pilots are discovered from their state
+responses because no identity response is recorded for the family. The A3944,
+A3945 and A3948 states report both earbud batteries, the two firmware versions
+and the equalizer curve; A3945 also reports its case battery and two separate
+equalizer channels, of which the pilot exposes the first while both confirm a
+write. The A3959 state reports the two batteries on a ten-step scale, the sound
+mode, auto power off, the equalizer curve and the gaming-mode flag. The flag
+exists only when both firmware versions are at least 01.60, so `--cycle-mode`
+switches gaming mode for A3959 above the boundary and falls back to the
+ambient-mode cycle below it. A3945 cycles its gaming mode, and A3944 and A3948
+reject `--cycle-mode` because their layouts carry no sound or gaming mode. The
+session keeps the button actions, the ACK-confirmed button reset and the touch
+tone of A3945, A3948 and A3959 available in its API; the A3945 button
+registration can need a second frame and stays pending, while its
+wearing-detection flag is written with `01 81` and confirmed by a state read.
+The A3944 and A3948 button registrations set `ignore_enabled_flag`, so their
+writes are admitted and confirmed by the action nibble alone; a button whose
+changed half reports the `0xF` disabled action is refused before the frame.
+The session also writes the five single-command sound-mode sub-fields of A3959
+and refuses a change that needs the ordered legacy migration with a typed error
+naming the missing step.
+The virtual states and the golden write frames are described in
+[`core/data`](../core/data/README.md#a3944-a3945-a3948-and-a3959-state-reference).
+
+The Liberty 4 (A3953) pilot reports both earbud batteries, the case battery,
+firmware versions, the ambient mode, spatial audio and press sensitivity from a
+masked capture of the legacy driver test. Add `--cycle-mode` to switch the
+ambient mode and restore it, each confirmed by a fresh state response. The
+session also confirms spatial-audio and press-sensitivity writes in both
+directions; an equalizer write is confirmed only when the stereo read-back
+reports both channels and is unavailable while the earbuds are not paired. The
+Liberty 5 (A3957) pilot reports the ten-level earbud and case batteries, firmware
+versions, sound mode and gaming mode; `--cycle-mode` toggles gaming mode. The
+session confirms ambient-mode and gaming-mode writes by a fresh state response
+and applies the same stereo-equalizer and pairing rules.
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3944
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3945
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3948
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3953
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3957
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3959
 ```
 
 An unrecognized identity or a registered model with an incompatible state
@@ -78,6 +351,17 @@ cargo run --locked -p openscq30-cli -- pilot --mock-scenario unknown-identity
 cargo run --locked -p openscq30-cli -- pilot --mock-scenario incompatible-state
 ```
 
+The Motion+ pilot reads the A3116 state from frames without a trailing checksum.
+The session first tries the checksummed framing and retries the same connection
+without a checksum when the measured state does not arrive. The JSON reports the
+charging flag, device battery, firmware 38.39, volume, nine-band equalizer,
+auto power off and the targeted voice prompt flag from the reference in
+[`core/data`](../core/data/README.md#a3116-state-and-voice-prompt-reference).
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3116
+```
+
 On Windows and Linux, select a connected Liberty 4 Pro by its name in Bluetooth settings to run the same pilot over RFCOMM. Linux uses BlueZ on the system D-Bus.
 
 ```sh
@@ -85,6 +369,7 @@ cargo run --locked -p openscq30-cli -- pilot --bluetooth "soundcore Liberty 4 Pr
 ```
 
 Start with the read-only run. Add `--cycle-mode` to test the writes once the read-only run succeeds.
+Add `--cycle-settings` to exercise the transferred Liberty 4 Pro settings and restore them; it writes each setting and confirms the result from a fresh state response.
 A hardware run uses a separate connection to the device. Close any other app that holds a Soundcore control connection before starting it.
 
 The Linux CI job also uploads `openscl4-a3954-pilot-linux-x86_64`, built on Ubuntu 24.04. Extract its archive and run `./openscq30 pilot --bluetooth "soundcore Liberty 4 Pro"`. Add `--cycle-mode` for the write check.
@@ -129,3 +414,17 @@ Screenshots in `docs/images/` are captures from the release packages, not genera
 ## Historical material
 
 [Origin and historical assets](history/upstream.md) distinguish inherited screenshots, store metadata, dependencies and release records from current OpenSCL4 deliverables. Preserve copyright and license notices when editing inherited code. Keep release keys and local data out of Git.
+
+The Liberty 4 NC pilot reports both earbud and case batteries, both firmware
+versions, the extended sound mode and gaming mode from the reference state in
+[core/data](../core/data/README.md#a3947-and-a3955-state-reference). Add
+--cycle-mode to switch gaming mode and restore its original value. The P40i
+pilot reports both earbud and case batteries, both firmware versions and the
+extended sound mode from its own reference state. Add --cycle-mode to switch
+the ambient mode and restore it. No identity response is recorded for either
+model, so both are discovered from the state response. Each result requires a
+fresh state response.
+`sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3947
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3955
+`

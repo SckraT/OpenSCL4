@@ -223,11 +223,12 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
                 .arg(arg!(--"bluetooth" <DEVICE_NAME> "Use a connected Bluetooth device by name (Windows or Linux)"))
                 .arg(
                     arg!(--"mock-scenario" <SCENARIO> "Select a read-only virtual scenario")
-                        .value_parser(["unknown-identity", "incompatible-state"])
+                        .value_parser(["unknown-identity", "incompatible-state", "unknown-tws"])
                         .conflicts_with("bluetooth")
                         .conflicts_with("mock-model"),
                 )
-                .arg(arg!(--"cycle-mode" "Switch and restore the model's sound or gaming mode with read-back confirmation")),
+                .arg(arg!(--"cycle-mode" "Switch and restore the model's mode or sleep setting with read-back confirmation"))
+                .arg(arg!(--"cycle-settings" "Switch and restore the model's settings with read-back confirmation")),
         )
         .subcommand(
             Command::new("completions")
@@ -255,7 +256,14 @@ pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
             let scenario = options
                 .get_one::<String>("mock-scenario")
                 .map(String::as_str);
-            pilot::handle(options.get_flag("cycle-mode"), device, mock_model, scenario).await?;
+            pilot::handle(
+                options.get_flag("cycle-mode"),
+                options.get_flag("cycle-settings"),
+                device,
+                mock_model,
+                scenario,
+            )
+            .await?;
         }
         _ => (),
     }

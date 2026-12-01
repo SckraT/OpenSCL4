@@ -1,6 +1,6 @@
 use crate::{
     AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver,
-    ModelError, RedactedSerial, SoundMode, SoundModeControls, battery_percent,
+    ModelError, RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, battery_percent,
 };
 
 /// Body length of the measured A3028/A3029 state without extra fields.
@@ -25,7 +25,7 @@ const SERIAL: std::ops::Range<usize> = 44..60;
 const BATTERY_SCALE: u8 = 5;
 /// Number of equalizer bands carried by the family's curve.
 pub const EQUALIZER_BAND_COUNT: usize = 8;
-/// Number of entries in the family's half-hour auto power off table.
+/// Number of entries in the shared half-hour auto power off table.
 pub const AUTO_POWER_OFF_DURATION_COUNT: u8 = 4;
 
 /// Reads the model-specific serial from the measured state layout.
@@ -57,15 +57,10 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         .ok_or(ModelError::IncompleteState)?;
     // Legacy `SoundModes::take` accepts the documented ANC and transparency
     // values and clamps the unexposed custom value.
-    if noise_canceling > 3 || transparency > 1 {
-        return Err(ModelError::UnknownSoundMode);
-    }
-    let custom = if custom == u8::MAX {
-        custom
-    } else {
-        custom.min(10)
-    };
+    let controls = crate::ambient_sound_mode_controls(noise_canceling, transparency, custom)?;
     Ok(DeviceState {
+        extended_sound_modes: None,
+        anc_personalized_to_ear_canal: None,
         model,
         battery: BatteryLevels {
             device: battery_percent(body[0], BATTERY_SCALE, 0)?,
@@ -73,25 +68,50 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             right: None,
             case: None,
         },
+        battery_charging: None,
+        volume: None,
         sound_mode: Some(sound_mode),
-        sound_mode_controls: Some(SoundModeControls::A3028([
-            noise_canceling,
-            transparency,
-            custom,
-        ])),
+        sound_mode_controls: Some(SoundModeControls::Ambient(controls)),
         equalizer: equalizer_setting(body),
+        equalizer_left: equalizer_setting(body),
+        equalizer_right: None,
+        tws_connected: None,
+        host_device: None,
+        buttons: None,
+        family_buttons: None,
+        touch_tone: None,
+        side_tone: None,
         auto_power_off: auto_power_off(body),
+        case_features: None,
         gaming_mode: None,
+        voice_prompt: None,
+        ldac: None,
+        wearing_detection: None,
+        dual_connections: None,
+        spatial_audio: None,
+        sound_leak_compensation: None,
+        case_language: None,
+        press_sensitivity: None,
+        listening_mode: None,
+        default_listening_mode: None,
+        noise_canceling: None,
+        sleep_audio: None,
         firmware_device: FirmwareVersion::parse(&body[FIRMWARE])?,
         firmware_left: None,
         firmware_right: None,
+        firmware_case: None,
+        tws_status: None,
+        dual_buttons: None,
+        ambient_sound_mode_cycle: None,
+        settings: SettingsSnapshot::default(),
+        paired: None,
     })
 }
 
 /// Reads the eight-band curve. A band block that starts with the absent marker
 /// reports no curve. The shared curve keeps the family's two fixed invisible
 /// bands at zero, as the legacy preset settings do.
-fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
+pub fn equalizer_setting(body: &[u8]) -> Option<EqualizerSetting> {
     let preset_id: [u8; 2] = body.get(A3028_EQUALIZER_PRESET)?.try_into().ok()?;
     let bands: [u8; EQUALIZER_BAND_COUNT] = body.get(A3028_EQUALIZER_BANDS)?.try_into().ok()?;
     if bands[0] == u8::MAX {
@@ -114,39 +134,18 @@ fn auto_power_off(body: &[u8]) -> Option<AutoPowerOff> {
     if body.len() != STATE_LENGTH_WITH_EXTRA_FIELDS {
         return None;
     }
-    let enabled = match body[A3028_AUTO_POWER_OFF.start] {
-        0 => false,
-        1 => true,
-        _ => return None,
-    };
-    let duration = body[A3028_AUTO_POWER_OFF.start + 1];
-    if duration >= AUTO_POWER_OFF_DURATION_COUNT {
-        return None;
-    }
-    Some(AutoPowerOff { enabled, duration })
+    crate::auto_power_off_fields(&body[A3028_AUTO_POWER_OFF])
 }
 
 pub fn sound_mode_write(mode: SoundMode, controls: [u8; 3]) -> Result<[u8; 4], ModelError> {
-    let [noise_canceling @ 0..=3, transparency @ 0..=1, custom] = controls else {
-        return Err(ModelError::InvalidSoundModeWrite);
-    };
-    if mode == SoundMode::AirplaneMode {
-        return Err(ModelError::InvalidSoundModeWrite);
-    }
-    // The legacy structure clamps this unexposed field; echo its effective value.
-    let custom = if custom == u8::MAX {
-        custom
-    } else {
-        custom.min(10)
-    };
-    Ok([mode.wire(), noise_canceling, transparency, custom])
+    crate::ambient_sound_mode_write_body(mode, controls)
 }
 
 /// Builds the eight-band equalizer write; the shared fixed bands must stay zero.
-pub fn equalizer_write_body(
+pub fn equalizer_write(
     setting: EqualizerSetting,
     _state: &[u8],
-) -> Result<Vec<u8>, ModelError> {
+) -> Result<crate::EqualizerWrite, ModelError> {
     if !setting.is_writable()
         || setting.volume_adjustments[EQUALIZER_BAND_COUNT..]
             .iter()
@@ -161,5 +160,5 @@ pub fn equalizer_write_body(
             .iter()
             .map(|gain| EqualizerSetting::band_byte(*gain)),
     );
-    Ok(body)
+    Ok(crate::EqualizerWrite::new(A3028_EQUALIZER_COMMAND, body))
 }
