@@ -18,6 +18,8 @@ pub const A3957_SOUND_MODE_FIELDS: std::ops::Range<usize> = 119..126;
 pub const A3957_WEARING_TONE: usize = 127;
 /// Body offset of the low-battery prompt flag.
 pub const A3957_LOW_BATTERY_PROMPT: usize = 128;
+/// Body offset of the LDAC flag.
+pub const A3957_LDAC: usize = 129;
 /// Body offsets of the auto power off flag and duration index.
 pub const A3957_AUTO_POWER_OFF: std::ops::Range<usize> = 131..133;
 /// Body offset of the wearing-detection flag.
@@ -94,10 +96,10 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         equalizer: equalizer_left,
         equalizer_left,
         equalizer_right,
-        tws_connected: Some(body[1] == 1),
+        tws_connected: decode_flag(body[1]),
         host_device: None,
         buttons: None,
-        family_buttons: None,
+        family_buttons: crate::a3957_buttons(body),
         touch_tone: None,
         side_tone: None,
         tws_status: None,
@@ -126,6 +128,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             ambient_sound_mode_cycle: Some(crate::AmbientSoundModeCycle::decode(
                 body[A3957_AMBIENT_SOUND_MODE_CYCLE],
             )),
+            ldac: decode_flag(body[A3957_LDAC]),
             wearing_tone: decode_flag(body[A3957_WEARING_TONE]),
             low_battery_prompt: decode_flag(body[A3957_LOW_BATTERY_PROMPT]),
             ..SettingsSnapshot::default()

@@ -24,6 +24,8 @@ pub const A3953_AUTO_POWER_OFF: std::ops::Range<usize> = 140..142;
 pub const A3953_WEARING_TONE: usize = 143;
 /// Body offset of the low-battery prompt flag.
 pub const A3953_LOW_BATTERY_PROMPT: usize = 144;
+/// Body offset of the LDAC flag.
+pub const A3953_LDAC: usize = 138;
 /// Body offsets of the spatial-audio controls in the measured layout.
 pub const A3953_SPATIAL_AUDIO: std::ops::Range<usize> = 146..149;
 /// Body offset of the press sensitivity value in the measured layout.
@@ -99,10 +101,10 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         equalizer: equalizer_left,
         equalizer_left,
         equalizer_right,
-        tws_connected: Some(body[1] == 1),
+        tws_connected: decode_flag(body[1]),
         host_device: None,
         buttons: None,
-        family_buttons: None,
+        family_buttons: crate::a3953_buttons(body),
         touch_tone: None,
         side_tone: None,
         tws_status: None,
@@ -131,6 +133,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             ambient_sound_mode_cycle: Some(crate::AmbientSoundModeCycle::decode(
                 body[A3953_AMBIENT_SOUND_MODE_CYCLE],
             )),
+            ldac: decode_flag(body[A3953_LDAC]),
             wearing_tone: decode_flag(body[A3953_WEARING_TONE]),
             low_battery_prompt: decode_flag(body[A3953_LOW_BATTERY_PROMPT]),
             ..SettingsSnapshot::default()

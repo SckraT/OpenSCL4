@@ -688,7 +688,9 @@ impl ModelDriver {
                     | Self::A3955
                     | Self::A3951
                     | Self::A3952
+                    | Self::A3953
                     | Self::A3954
+                    | Self::A3957
                     | Self::A3959
                     | Self::A3968
                     | Self::D1101
@@ -713,7 +715,9 @@ impl ModelDriver {
                     | Self::A3949
                     | Self::A3955
                     | Self::A3951
+                    | Self::A3953
                     | Self::A3954
+                    | Self::A3957
                     | Self::A3959
             ),
             // Only the A3035/A3040 family and the A3062 report the single
@@ -809,7 +813,9 @@ impl ModelDriver {
                 Self::A3035
                     | Self::A3040
                     | Self::A3062
+                    | Self::A3953
                     | Self::A3954
+                    | Self::A3957
                     | Self::D1101
                     | Self::D1202
                     | Self::D1202C
@@ -1541,6 +1547,11 @@ impl ModelDriver {
             // The A3954 reports the full measured layout, including the two
             // slide gestures of each earbud.
             Self::A3954 => true,
+            // Liberty 4 exposes single, double and triple press only. Its
+            // long-press bytes are present but are not configurable.
+            Self::A3953 => button.index() < 6,
+            // Liberty 5 reports all eight press gestures and no slide gestures.
+            Self::A3957 => button.index() < 8,
             Self::A3944 | Self::A3945 | Self::A3948 => matches!(
                 button,
                 FamilyButton::LeftSinglePress
@@ -1588,11 +1599,19 @@ impl ModelDriver {
                 }
                 _ => Some(A3954_BUTTON_ACTIONS),
             },
-            Self::A3947 | Self::A3955 => Some(&COMMON_BUTTON_ACTIONS[..]),
+            Self::A3947 | Self::A3953 | Self::A3955 | Self::A3957 => {
+                Some(&COMMON_BUTTON_ACTIONS[..])
+            }
             Self::A3959 => Some(&[0, 1, 2, 3, 4, 5, 6]),
             Self::A3944 | Self::A3948 => Some(&[0, 1, 2, 3, 5, 6]),
             _ => None,
         }
+    }
+
+    /// Whether the legacy registration derives availability from the action
+    /// nibble instead of trusting the reported enabled flag.
+    pub const fn family_button_ignores_enabled_flag(self) -> bool {
+        matches!(self, Self::A3953 | Self::A3954)
     }
 
     /// The legacy action ids the model's button registration offers.
@@ -3560,10 +3579,14 @@ impl DeviceState {
     pub fn button_action(self, button: FamilyButton) -> Option<u8> {
         let connected = self.tws_connected?;
         let status = self.family_buttons?.status(button)?;
-        if status.is_disabled(connected) {
+        let action = status.action(connected);
+        if self.model.family_button_ignores_enabled_flag() {
+            if action == DISABLED_ACTION {
+                return None;
+            }
+        } else if status.is_disabled(connected) {
             return None;
         }
-        let action = status.action(connected);
         self.model
             .family_button_actions(button)
             .is_some_and(|actions| actions.contains(&action))
@@ -3800,14 +3823,18 @@ impl DeviceState {
             .family_buttons
             .and_then(|buttons| buttons.status(button))
             .ok_or(ModelError::InvalidButtonWrite)?;
-        // Enabling a disabled button also changes its enabled state. A layout
-        // that reports the enabled flag receives the legacy second `04 83`
-        // frame after the action frame, and both are one operation confirmed by
-        // the fresh read-back. A layout that reports no flag at all cannot
-        // express the change, so it stays typed; the A3954 ignores the flag and
-        // replaces the measured disabled action in the same `04 81` write.
+        // A3953/A3954 ignore the reported enabled flag and use the action
+        // nibble `0xF` as the disabled value. A3957 has no enabled byte at all,
+        // so its action write likewise enables or disables the gesture without
+        // a second frame. Other layouts retain the legacy `04 83` enable write.
+        let ignores_enabled_flag = self.model.family_button_ignores_enabled_flag();
+        let disabled = if ignores_enabled_flag {
+            status.action(tws_connected) == DISABLED_ACTION
+        } else {
+            status.is_disabled(tws_connected)
+        };
         let mut enabled = None;
-        if status.is_disabled(tws_connected) {
+        if disabled && !ignores_enabled_flag {
             match status.enabled(tws_connected) {
                 Some(false) => {
                     let current = status.tws_enabled.map(|halves| {
@@ -3827,7 +3854,7 @@ impl DeviceState {
                     enabled = Some([button.side(), wire_id, byte]);
                 }
                 Some(true) => {}
-                None if self.model == ModelDriver::A3954 => {}
+                None if self.model == ModelDriver::A3957 => {}
                 None => return Err(ModelError::ButtonUnavailable),
             }
         }
@@ -3851,7 +3878,11 @@ impl DeviceState {
             expected: FamilyButtonExpectation {
                 button,
                 tws_connected,
-                enabled: enabled.map(|_| true).or(status.enabled),
+                enabled: if ignores_enabled_flag {
+                    None
+                } else {
+                    enabled.map(|_| true).or(status.enabled)
+                },
                 action: Some(requested),
             },
         })
@@ -3939,7 +3970,9 @@ impl DeviceState {
     pub fn ldac_write_available(self) -> bool {
         self.model.capabilities().ldac_write
             && match self.model {
-                ModelDriver::A3954 => self.tws_connected == Some(true),
+                ModelDriver::A3953 | ModelDriver::A3954 | ModelDriver::A3957 => {
+                    self.tws_connected == Some(true)
+                }
                 _ => self.tws_connected != Some(false),
             }
     }
@@ -6624,6 +6657,58 @@ fn a3954_spatial_audio_enable_command(controls: SpatialAudioState) -> SpatialAud
         ],
         controls,
     )
+}
+
+const LIBERTY_PRESS_BUTTONS: [FamilyButton; 8] = [
+    FamilyButton::LeftSinglePress,
+    FamilyButton::RightSinglePress,
+    FamilyButton::LeftDoublePress,
+    FamilyButton::RightDoublePress,
+    FamilyButton::LeftTriplePress,
+    FamilyButton::RightTriplePress,
+    FamilyButton::LeftLongPress,
+    FamilyButton::RightLongPress,
+];
+
+/// Reads Liberty 4's six configurable `[enabled, action]` entries.
+///
+/// Single and double press occupy body 104..112, four non-configurable
+/// long-press bytes follow, and triple press occupies body 116..120. The
+/// registration ignores the enabled flags for availability but preserves them
+/// in the decoded status. Unknown actions hide only their own gesture.
+fn a3953_buttons(body: &[u8]) -> Option<FamilyButtonConfiguration> {
+    let bytes = body.get(104..120)?;
+    let mut buttons = FamilyButtonConfiguration::new();
+    for (index, button) in LIBERTY_PRESS_BUTTONS[..6].iter().copied().enumerate() {
+        let offset = if index < 4 { index * 2 } else { index * 2 + 4 };
+        let status = FamilyButtonStatus::tws_low_bits_with_flags(bytes[offset], bytes[offset + 1]);
+        if [status.connected_action, status.disconnected_action]
+            .into_iter()
+            .all(|action| action == DISABLED_ACTION || COMMON_BUTTON_ACTIONS.contains(&action))
+        {
+            buttons.set(button, status);
+        }
+    }
+    Some(buttons)
+}
+
+/// Reads Liberty 5's eight one-byte action entries at body 110..118.
+///
+/// This layout has no enabled bytes. Each byte packs the connected action into
+/// the low nibble and preserves the separated action in the high nibble.
+fn a3957_buttons(body: &[u8]) -> Option<FamilyButtonConfiguration> {
+    let bytes = body.get(110..118)?;
+    let mut buttons = FamilyButtonConfiguration::new();
+    for (button, byte) in LIBERTY_PRESS_BUTTONS.into_iter().zip(bytes) {
+        let status = FamilyButtonStatus::tws_low_bits(None, *byte);
+        if [status.connected_action, status.disconnected_action]
+            .into_iter()
+            .all(|action| action == DISABLED_ACTION || COMMON_BUTTON_ACTIONS.contains(&action))
+        {
+            buttons.set(button, status);
+        }
+    }
+    Some(buttons)
 }
 
 /// The action ids the A3954 registration offers for one button.

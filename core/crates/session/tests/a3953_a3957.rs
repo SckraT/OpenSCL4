@@ -861,6 +861,345 @@ mod tests {
         confirm_common_setting_writes(A3957_IDENTITY, A3957_STATE, 118, 131, 144, 128, 127).await;
     }
 
+    async fn confirm_ldac_write(identity: &str, fixture: &[u8], ldac_offset: usize) {
+        let initial = body(fixture);
+        let mut applied = initial.clone();
+        applied[ldac_offset] = 1;
+        let write_command = [0x01, 0xff];
+        let read_command = [0x01, 0x7f];
+        let write = encode_frame(Direction::Outbound, write_command, &[1])
+            .expect("independent LDAC write frame");
+        let targeted = encode_frame(Direction::Inbound, read_command, &[1])
+            .expect("independent targeted LDAC read-back");
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), Some(hex(identity))),
+                (state_request(), Some(state_reply(&initial))),
+                (state_request(), Some(state_reply(&initial))),
+                (write, None),
+                (
+                    encode_frame(Direction::Outbound, read_command, &[])
+                        .expect("targeted LDAC request"),
+                    Some(targeted),
+                ),
+                (state_request(), Some(state_reply(&applied))),
+            ])),
+            target(),
+        );
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+
+        let CommandOutcome::Applied(state) = handle
+            .dispatch(SessionCommand::SetLdac(true))
+            .expect("queue LDAC while the initial TWS state is confirmed")
+            .wait()
+            .await
+            .expect("confirm LDAC from targeted and bulk read-backs")
+        else {
+            panic!("expected an applied LDAC write");
+        };
+        assert_eq!(state.settings.ldac, Some(true));
+        assert_eq!(state.ldac_enabled(), Some(true));
+        handle.close().await.expect("release the link");
+    }
+
+    async fn refuse_ldac_with_unknown_fresh_tws(identity: &str, fixture: &[u8]) {
+        let initial = body(fixture);
+        let mut unknown_tws = initial.clone();
+        unknown_tws[1] = 0xff;
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), Some(hex(identity))),
+                (state_request(), Some(state_reply(&initial))),
+                (state_request(), Some(state_reply(&unknown_tws))),
+            ])),
+            target(),
+        );
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetLdac(true))
+                .expect("queue LDAC while the initial TWS state is confirmed")
+                .wait()
+                .await,
+            Err(CommandError::Model(ModelError::LdacUnavailable))
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3953_ldac_from_targeted_and_bulk_read_backs() {
+        confirm_ldac_write(A3953_IDENTITY, A3953_STATE, 138).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3957_ldac_from_targeted_and_bulk_read_backs() {
+        confirm_ldac_write(A3957_IDENTITY, A3957_STATE, 129).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_a3953_ldac_when_fresh_tws_is_unknown() {
+        refuse_ldac_with_unknown_fresh_tws(A3953_IDENTITY, A3953_STATE).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_a3957_ldac_when_fresh_tws_is_unknown() {
+        refuse_ldac_with_unknown_fresh_tws(A3957_IDENTITY, A3957_STATE).await;
+    }
+
+    use openscl4_models::FamilyButton;
+
+    const BUTTON_COMMAND: [u8; 2] = [0x04, 0x81];
+    const RESET_BUTTONS_COMMAND: [u8; 2] = [0x04, 0x82];
+
+    fn outbound(command: [u8; 2], body: &[u8]) -> Bytes {
+        encode_frame(Direction::Outbound, command, body).expect("independent outbound frame")
+    }
+
+    async fn confirm_button_disable_enable(identity: &str, fixture: &[u8], button_offset: usize) {
+        let initial = body(fixture);
+        assert_eq!(initial[button_offset], 0x66);
+        let mut changed = initial.clone();
+        changed[button_offset] = 0x62;
+        let mut disabled = changed.clone();
+        disabled[button_offset] = 0x6f;
+        let steps = [
+            (Some(2), 0x62, changed.clone()),
+            (None, 0x6f, disabled.clone()),
+            (Some(2), 0x62, changed.clone()),
+        ];
+        let mut exchanges = VecDeque::from([
+            (identity_request(), Some(hex(identity))),
+            (state_request(), Some(state_reply(&initial))),
+        ]);
+        let mut current = initial;
+        for (_, wire_action, after) in &steps {
+            exchanges.push_back((state_request(), Some(state_reply(&current))));
+            exchanges.push_back((outbound(BUTTON_COMMAND, &[0, 2, *wire_action]), None));
+            exchanges.push_back((state_request(), Some(state_reply(after))));
+            current = after.clone();
+        }
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+
+        for (index, (action, _, _)) in steps.into_iter().enumerate() {
+            let CommandOutcome::Applied(state) = handle
+                .dispatch(SessionCommand::SetFamilyButtonActionForTws {
+                    button: FamilyButton::LeftSinglePress,
+                    action,
+                    tws_connected: true,
+                })
+                .expect("queue the button action")
+                .wait()
+                .await
+                .expect("confirm the button action from a fresh state")
+            else {
+                panic!("expected an applied button write");
+            };
+            assert_eq!(
+                state.button_action(FamilyButton::LeftSinglePress),
+                [Some(2), None, Some(2)][index]
+            );
+            let status = state
+                .family_buttons
+                .expect("decoded button configuration")
+                .status(FamilyButton::LeftSinglePress)
+                .expect("left single press remains readable");
+            assert_eq!(
+                status.disconnected_action, 6,
+                "the other TWS half is preserved"
+            );
+        }
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3953_button_changes_without_an_enabled_frame() {
+        confirm_button_disable_enable(A3953_IDENTITY, A3953_STATE, 105).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3957_button_changes_without_an_enabled_frame() {
+        confirm_button_disable_enable(A3957_IDENTITY, A3957_STATE, 110).await;
+    }
+
+    async fn refuse_button_after_tws_change(identity: &str, fixture: &[u8]) {
+        let initial = body(fixture);
+        let mut one_earbud = initial.clone();
+        one_earbud[1] = 0;
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), Some(hex(identity))),
+                (state_request(), Some(state_reply(&initial))),
+                (state_request(), Some(state_reply(&one_earbud))),
+            ])),
+            target(),
+        );
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetFamilyButtonActionForTws {
+                    button: FamilyButton::LeftSinglePress,
+                    action: Some(2),
+                    tws_connected: true,
+                })
+                .expect("queue while the original TWS half is current")
+                .wait()
+                .await,
+            Err(CommandError::Model(ModelError::ButtonTwsChanged {
+                expected: true,
+                observed: Some(false),
+            }))
+        );
+        handle.close().await.expect("no button frame was sent");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_a3953_button_write_after_tws_changes() {
+        refuse_button_after_tws_change(A3953_IDENTITY, A3953_STATE).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_a3957_button_write_after_tws_changes() {
+        refuse_button_after_tws_change(A3957_IDENTITY, A3957_STATE).await;
+    }
+
+    async fn refuse_unknown_button_action(identity: &str, fixture: &[u8], button_offset: usize) {
+        let mut initial = body(fixture);
+        initial[button_offset] = 0x69;
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), Some(hex(identity))),
+                (state_request(), Some(state_reply(&initial))),
+            ])),
+            target(),
+        );
+        let state = ready(&handle.confirmed_view().await.expect("pilot state"));
+        let buttons = state
+            .family_buttons
+            .expect("the remaining buttons stay readable");
+        assert_eq!(buttons.status(FamilyButton::LeftSinglePress), None);
+        assert!(buttons.status(FamilyButton::RightSinglePress).is_some());
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetFamilyButtonActionForTws {
+                    button: FamilyButton::LeftSinglePress,
+                    action: Some(2),
+                    tws_connected: true,
+                })
+                .expect("queue the typed refusal")
+                .wait()
+                .await,
+            Err(CommandError::Model(ModelError::InvalidButtonWrite))
+        );
+        handle.close().await.expect("no button frame was sent");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_an_unknown_a3953_button_action_before_writing() {
+        refuse_unknown_button_action(A3953_IDENTITY, A3953_STATE, 105).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_an_unknown_a3957_button_action_before_writing() {
+        refuse_unknown_button_action(A3957_IDENTITY, A3957_STATE, 110).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_the_non_configurable_a3953_long_press() {
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), Some(hex(A3953_IDENTITY))),
+                (state_request(), Some(Bytes::from_static(A3953_STATE))),
+            ])),
+            target(),
+        );
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetFamilyButtonAction {
+                    button: FamilyButton::LeftLongPress,
+                    action: Some(2),
+                })
+                .expect("queue the typed refusal")
+                .wait()
+                .await,
+            Err(CommandError::Model(ModelError::InvalidButtonWrite))
+        );
+        handle.close().await.expect("no button frame was sent");
+    }
+
+    async fn confirm_reset_acknowledgement(identity: &str, fixture: &[u8]) {
+        let initial = body(fixture);
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), Some(hex(identity))),
+                (state_request(), Some(state_reply(&initial))),
+                (state_request(), Some(state_reply(&initial))),
+                (
+                    outbound(RESET_BUTTONS_COMMAND, &[]),
+                    Some(acknowledgement(RESET_BUTTONS_COMMAND)),
+                ),
+                (state_request(), Some(state_reply(&initial))),
+            ])),
+            target(),
+        );
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        let CommandOutcome::Accepted(state) = handle
+            .dispatch(SessionCommand::ResetButtons)
+            .expect("queue button reset")
+            .wait()
+            .await
+            .expect("the device acknowledged reset")
+        else {
+            panic!("an acknowledgement must produce Accepted, not Applied");
+        };
+        assert!(state.family_buttons.is_some());
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3953_button_reset_only_by_acknowledgement() {
+        confirm_reset_acknowledgement(A3953_IDENTITY, A3953_STATE).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3957_button_reset_only_by_acknowledgement() {
+        confirm_reset_acknowledgement(A3957_IDENTITY, A3957_STATE).await;
+    }
+
+    async fn refuse_unacknowledged_reset(identity: &str, fixture: &[u8]) {
+        let initial = body(fixture);
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), Some(hex(identity))),
+                (state_request(), Some(state_reply(&initial))),
+                (state_request(), Some(state_reply(&initial))),
+                (outbound(RESET_BUTTONS_COMMAND, &[]), None),
+            ])),
+            target(),
+        );
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        assert!(matches!(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue button reset")
+                .wait()
+                .await,
+            Err(CommandError::Unconfirmed(_))
+        ));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn leaves_an_unacknowledged_a3953_reset_unconfirmed() {
+        refuse_unacknowledged_reset(A3953_IDENTITY, A3953_STATE).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn leaves_an_unacknowledged_a3957_reset_unconfirmed() {
+        refuse_unacknowledged_reset(A3957_IDENTITY, A3957_STATE).await;
+    }
+
     #[tokio::test(start_paused = true)]
     async fn reads_the_measured_a3957_state() {
         let handle = SessionRunner::start(
