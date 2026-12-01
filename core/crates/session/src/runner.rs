@@ -201,13 +201,6 @@ impl SessionHandle {
             }
             SessionCommand::ConnectPeer { id } => {
                 self.check_peer_submission(id)?;
-                if let Some(peers) = self.view.borrow().peers.as_deref()
-                    && let Some(peer) = peers.iter().find(|peer| peer.id == id)
-                    && !peer.connected
-                    && peers.iter().filter(|peer| peer.connected).count() >= 2
-                {
-                    return Err(DispatchError::TooManyConnectedPeers);
-                }
             }
             SessionCommand::DisconnectPeer { id } => {
                 self.check_peer_submission(id)?;

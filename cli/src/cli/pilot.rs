@@ -87,6 +87,7 @@ pub async fn handle(
     closed?;
 
     println!("{output}");
+    ensure_peer_cycle_completed(&output)?;
     Ok(())
 }
 
@@ -172,9 +173,14 @@ fn peer_flags(handle: &SessionHandle) -> anyhow::Result<Vec<bool>> {
 /// Connects and disconnects back the first disconnected remembered peer.
 ///
 /// The cycle is reversible by construction: the controlling source is never
-/// addressed and the chosen peer returns to its remembered state. The session
-/// confirms each action from a fresh peer list read; the pilot only reports
-/// connection flags, never peer identifiers.
+/// addressed, the chosen peer is named by its list position and returns to
+/// its remembered state. The session confirms each action from a fresh peer
+/// list read; the pilot only reports connection flags, never peer
+/// identifiers. The restore runs even after a failed connect: an unconfirmed
+/// connect may still have connected the source, so skipping the
+/// disconnect-back could leave it connected. The `restored` flag tells
+/// whether the remembered state was reached again; a false flag fails the
+/// run after the report is printed.
 async fn peer_cycle(handle: &SessionHandle, model: ModelDriver) -> anyhow::Result<Value> {
     if !model.capabilities().dual_connections_peer_connect {
         // The session dispatch would refuse with the same wording; the model
@@ -201,13 +207,47 @@ async fn peer_cycle(handle: &SessionHandle, model: ModelDriver) -> anyhow::Resul
     cycle.insert("peer".into(), json!(slot));
     cycle.insert("initial".into(), json!(initial));
 
-    apply(handle, SessionCommand::ConnectPeer { id: peer }).await?;
-    cycle.insert("afterConnect".into(), json!(peer_flags(handle)?));
-
-    apply(handle, SessionCommand::DisconnectPeer { id: peer }).await?;
-    cycle.insert("afterDisconnect".into(), json!(peer_flags(handle)?));
-
+    let connected = apply(handle, SessionCommand::ConnectPeer { id: peer }).await;
+    match &connected {
+        Ok(_) => {
+            cycle.insert("afterConnect".into(), json!(peer_flags(handle)?));
+        }
+        Err(error) => {
+            cycle.insert("connectError".into(), json!(error.to_string()));
+        }
+    }
+    // The restore always runs, even when the connect failed: an unconfirmed
+    // connect may still have connected the source.
+    let restored = apply(handle, SessionCommand::DisconnectPeer { id: peer }).await;
+    match &restored {
+        Ok(_) => {
+            cycle.insert("afterDisconnect".into(), json!(peer_flags(handle)?));
+        }
+        Err(error) => {
+            cycle.insert("restoreError".into(), json!(error.to_string()));
+        }
+    }
+    cycle.insert("restored".into(), json!(restored.is_ok()));
     Ok(Value::Object(cycle))
+}
+
+/// Fails the run when the peer cycle left the test source connected or could
+/// not confirm its connect step. The JSON report is already printed, so the
+/// caller can see exactly which step failed and whether the remembered state
+/// was reached again.
+fn ensure_peer_cycle_completed(output: &Value) -> anyhow::Result<()> {
+    let Some(cycle) = output.get("peerCycle") else {
+        return Ok(());
+    };
+    if cycle.get("restored") == Some(&Value::Bool(false)) {
+        anyhow::bail!(
+            "the peer cycle did not restore the test source: it may still be connected; disconnect it manually before rerunning"
+        );
+    }
+    if cycle.get("connectError").is_some() {
+        anyhow::bail!("the peer connect was not confirmed; the test source was restored");
+    }
+    Ok(())
 }
 
 /// Switches and restores every setting of the model the session can confirm.

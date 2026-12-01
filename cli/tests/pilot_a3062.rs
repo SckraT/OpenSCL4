@@ -82,6 +82,7 @@ mod tests {
                 "initial": [true, false],
                 "afterConnect": [true, true],
                 "afterDisconnect": [true, false],
+                "restored": true,
             })
         );
     }

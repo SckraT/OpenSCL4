@@ -142,9 +142,6 @@ const A3062_MODE_REPLIES: [&[u8]; 3] = [
 ];
 /// The masked `0B 01` capture from `core/data/a3062-dual-connections.bin`.
 const A3062_PEERS_REPLY: &[u8] = include_bytes!("../../../core/data/a3062-dual-connections.bin");
-/// The same capture after its second remembered peer was forgotten.
-const A3062_PEERS_AFTER_FORGET: &[u8] =
-    include_bytes!("../../../core/data/a3062-dual-connections-after-forget.bin");
 /// A3116 state responses derived from the legacy driver fixture. The frames
 /// carry no checksum, and the firmware variant decides whether the targeted
 /// voice prompt read is available.
@@ -1161,6 +1158,11 @@ struct DeviceResponder {
     /// `0B 01` read reports the new state. The captured list starts with its
     /// first peer connected and its second remembered only.
     a3062_peer_connected: [bool; 2],
+    /// The captured A3062 list position a forget removed, if any. The next
+    /// list reads keep only the remaining record and still report its live
+    /// connection flag, so a later disconnect of the remaining peer reads
+    /// back its own state instead of a fixed capture.
+    a3062_forgotten: Option<usize>,
     /// The D1301 targeted values that are not part of the `01 01` state.
     d1301_aux: Option<D1301Aux>,
 }
@@ -1216,6 +1218,7 @@ impl DeviceResponder {
             voice_prompt: true,
             peers_forgotten: false,
             a3062_peer_connected: [true, false],
+            a3062_forgotten: None,
             d1301_aux,
         }
     }
@@ -1311,10 +1314,14 @@ impl DeviceResponder {
                     // The measured state enables multipoint, so serve the masked
                     // capture; a confirmed disable leaves no readable list. The
                     // capture's flag bytes carry the connection state the
-                    // connect and disconnect actions changed.
+                    // connect and disconnect actions changed. After a forget
+                    // the list keeps only the remaining record, still with
+                    // its live flag.
                     if self.dual_connections_enabled() {
-                        if self.peers_forgotten {
-                            replies.extend_from_slice(A3062_PEERS_AFTER_FORGET);
+                        if let Some(forgotten) = self.a3062_forgotten {
+                            if let Ok(frame) = self.a3062_peers_after_forget_reply(forgotten) {
+                                replies.extend_from_slice(&frame);
+                            }
                         } else if let Ok(frame) = self.a3062_peers_reply() {
                             replies.extend_from_slice(&frame);
                         }
@@ -1328,10 +1335,16 @@ impl DeviceResponder {
                 && frame.command == DUAL_CONNECTIONS_FORGET_COMMAND
                 && frame.body.len() == 6
             {
-                // The captured list shrinks to the record the session did not
-                // address; the response is only the acknowledgement and the
-                // next list read is the confirmation.
-                self.peers_forgotten = true;
+                // The captured list loses the addressed record; the response
+                // is only the acknowledgement and the next list read is the
+                // confirmation. The remaining record keeps its live flag.
+                let body = fixture_frame_body(A3062_PEERS_REPLY, DUAL_CONNECTIONS_READ_COMMAND);
+                for slot in 0..2 {
+                    let start = 4 + 40 * slot;
+                    if frame.body.as_ref() == &body[start..start + 6] {
+                        self.a3062_forgotten = Some(slot);
+                    }
+                }
                 if let Ok(ack) =
                     encode_frame(Direction::Inbound, DUAL_CONNECTIONS_FORGET_COMMAND, &[])
                 {
@@ -2860,6 +2873,21 @@ impl DeviceResponder {
             // length: record one at three, record two forty bytes later.
             body[3 + 40 * slot] = u8::from(*connected);
         }
+        encode_frame(Direction::Inbound, DUAL_CONNECTIONS_READ_COMMAND, &body)
+    }
+
+    /// The one-record list after a forget: the remaining captured record with
+    /// its live connection flag, so a later action on that peer reads back
+    /// the state the action set.
+    fn a3062_peers_after_forget_reply(
+        &self,
+        forgotten: usize,
+    ) -> Result<Bytes, openscl4_protocol::EncodeError> {
+        let capture = fixture_frame_body(A3062_PEERS_REPLY, DUAL_CONNECTIONS_READ_COMMAND);
+        let remaining = 1 - forgotten;
+        let mut body = vec![1, 1];
+        body.extend_from_slice(&capture[2 + 40 * remaining..2 + 40 * remaining + 40]);
+        body[3] = u8::from(self.a3062_peer_connected[remaining]);
         encode_frame(Direction::Inbound, DUAL_CONNECTIONS_READ_COMMAND, &body)
     }
 

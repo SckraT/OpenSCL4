@@ -298,6 +298,12 @@ struct PeerSync {
     pages: Vec<Option<DualConnectionsPage>>,
     /// The command waiting for the read's outcome, if any.
     completion: PeerSyncCompletion,
+    /// The read restarted after losing a page. A restarted read can mix pages
+    /// of two responses: the device answers each request with the same page
+    /// sequence and a straggler of the abandoned read cannot be told from a
+    /// page of the new one, so a restarted multi-page assembly never confirms
+    /// an action.
+    restarted: bool,
 }
 
 /// Who waits for the outcome of a peer-list read.
@@ -326,6 +332,18 @@ enum PeerSyncCompletion {
         peer: PeerId,
         /// The connection flag the fresh list must report for the peer.
         expected_connected: bool,
+    },
+    /// A connect or disconnect action first refreshes the peer list: the
+    /// no-op decision and the two-connected limit must rest on a fresh list,
+    /// not on the snapshot that may predate a connection change. The whole
+    /// action, this read included, shares one confirmation deadline.
+    PeerActionPrep {
+        /// The accepted peer command.
+        id: CommandId,
+        /// The action the fresh list will decide.
+        action: PeerActionStart,
+        /// The identity the action addresses.
+        peer: PeerId,
     },
 }
 
@@ -367,6 +385,10 @@ struct PeerAction {
     peer: PeerId,
     /// Whether the action frame was handed to the transport.
     sent: bool,
+    /// The end of the action's confirmation budget, set when the fresh
+    /// pre-read starts. The frame send, the confirmation reads and every
+    /// poll pause between them share this one deadline.
+    deadline: Duration,
 }
 
 /// One in-flight device write: a discrete command, one field of a quick preset,
@@ -755,7 +777,7 @@ impl SessionMachine {
                         .peer_action
                         .take()
                         .expect("the action was inspected above");
-                    let peer = action.peer;
+                    let (peer, deadline) = (action.peer, action.deadline);
                     let ConnectionState::Ready(state) = self.view.connection else {
                         return self.limit_to_recovery(Effect::Complete(
                             action.id,
@@ -773,6 +795,7 @@ impl SessionMachine {
                             peer,
                             expected_connected,
                         },
+                        deadline,
                     );
                     return self.limit_to_recovery(effect);
                 }
@@ -1318,6 +1341,7 @@ impl SessionMachine {
                                 position,
                                 expected,
                             },
+                            now + MULTI_RESPONSE_TIMEOUT,
                         );
                     }
                     Effect::Complete(
@@ -1340,16 +1364,22 @@ impl SessionMachine {
                 ),
             };
         } else if let Some(sync) = self.peer_sync.take() {
-            // A peer action's confirmation read that timed out incomplete
-            // starts over while the action's confirmation deadline has not
-            // passed; the stale partial pages of the abandoned read are
-            // discarded so the next one describes one list state.
-            if matches!(sync.completion, PeerSyncCompletion::PeerAction { .. })
-                && now < sync.deadline
+            // A peer action's pre-read or confirmation read that timed out
+            // incomplete starts over while the action's confirmation deadline
+            // has not passed; the stale partial pages of the abandoned read
+            // are discarded so the next one describes one list state. The
+            // restart is recorded: a restarted read can no longer tell a
+            // straggler of the abandoned response from a page of the new one,
+            // so a restarted multi-page assembly never confirms an action.
+            if matches!(
+                sync.completion,
+                PeerSyncCompletion::PeerAction { .. } | PeerSyncCompletion::PeerActionPrep { .. }
+            ) && now < sync.deadline
             {
                 self.peer_sync = Some(PeerSync {
                     total: None,
                     pages: Vec::new(),
+                    restarted: true,
                     ..sync
                 });
                 return self.limit_to_recovery(Effect::read(now, DUAL_CONNECTIONS_PEERS_COMMAND));
@@ -1595,7 +1625,13 @@ impl SessionMachine {
                     // The legacy driver reads the peer list once, right after a
                     // state that enabled multipoint. Publication waits for the
                     // complete page set.
-                    return self.begin_peer_sync(now, model, state, PeerSyncCompletion::Startup);
+                    return self.begin_peer_sync(
+                        now,
+                        model,
+                        state,
+                        PeerSyncCompletion::Startup,
+                        now + MULTI_RESPONSE_TIMEOUT,
+                    );
                 }
                 // A state that cannot have multipoint peers never keeps a list.
                 self.drop_peer_list();
@@ -1675,12 +1711,9 @@ impl SessionMachine {
         model: ModelDriver,
         state: DeviceState,
         completion: PeerSyncCompletion,
+        deadline: Duration,
     ) -> Effect {
         self.drop_peer_list();
-        let deadline = match completion {
-            PeerSyncCompletion::PeerAction { .. } => now + PEER_ACTION_CONFIRM_TIMEOUT,
-            _ => now + MULTI_RESPONSE_TIMEOUT,
-        };
         self.peer_sync = Some(PeerSync {
             model,
             state,
@@ -1688,6 +1721,7 @@ impl SessionMachine {
             total: None,
             pages: Vec::new(),
             completion,
+            restarted: false,
         });
         Effect::read(now, DUAL_CONNECTIONS_PEERS_COMMAND)
     }
@@ -1782,6 +1816,7 @@ impl SessionMachine {
                 position,
                 expected,
             },
+            now + MULTI_RESPONSE_TIMEOUT,
         )
     }
 
@@ -1793,6 +1828,38 @@ impl SessionMachine {
         let pages = sync.pages.iter().flatten().cloned().collect::<Vec<_>>();
         let list = DualConnectionsPeers::from_pages(pages);
         let observed = list.len();
+        // A restarted read can mix pages of two responses: the device answers
+        // each request with the same page sequence, so a straggler of the
+        // abandoned read is indistinguishable from a page of the new one. A
+        // restarted single-page read is exact (its one page either belongs to
+        // the new response or it does not finish at all), but a restarted
+        // multi-page assembly can be a chimera of two lists: it neither
+        // publishes nor confirms an action.
+        let tainted = sync.restarted && sync.total.is_some_and(|total| total > 1);
+        if tainted
+            && matches!(
+                sync.completion,
+                PeerSyncCompletion::Forget { .. }
+                    | PeerSyncCompletion::PeerAction { .. }
+                    | PeerSyncCompletion::PeerActionPrep { .. }
+            )
+        {
+            let id = match sync.completion {
+                PeerSyncCompletion::Forget { id, .. }
+                | PeerSyncCompletion::PeerAction { id, .. }
+                | PeerSyncCompletion::PeerActionPrep { id, .. } => id,
+                PeerSyncCompletion::Startup | PeerSyncCompletion::Toggle(_) => {
+                    unreachable!("the guard above admits only action completions")
+                }
+            };
+            self.transition(ConnectionState::Ready(sync.state));
+            return Effect::Complete(
+                id,
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                ))),
+            );
+        }
         // A forget is confirmed only by the same remaining peer identities:
         // a neighbour that reconnected (changing its flag) or moved between
         // the command and the control read does not make a correct removal
@@ -1800,7 +1867,9 @@ impl SessionMachine {
         let verified = match &sync.completion {
             PeerSyncCompletion::Forget { expected, .. } => list.has_same_ids(expected),
             PeerSyncCompletion::Startup | PeerSyncCompletion::Toggle(_) => false,
-            PeerSyncCompletion::PeerAction { .. } => false,
+            PeerSyncCompletion::PeerAction { .. } | PeerSyncCompletion::PeerActionPrep { .. } => {
+                false
+            }
         };
         self.publish_peer_list(list.clone());
         self.transition(ConnectionState::Ready(sync.state));
@@ -1839,10 +1908,12 @@ impl SessionMachine {
                 Some(_) if now < sync.deadline => {
                     // The fresh list does not reflect the action yet and the
                     // confirmation deadline has not passed: wait one poll
-                    // interval and read the list again. Every complete list
-                    // stays published, so the caller watches the flags settle.
+                    // interval, clamped by the shared deadline, and read the
+                    // list again. Every complete list stays published, so the
+                    // caller watches the flags settle.
+                    let deadline = sync.deadline;
                     self.peer_sync = Some(sync);
-                    self.reply_deadline = Some(now + PEER_ACTION_POLL_INTERVAL);
+                    self.reply_deadline = Some((now + PEER_ACTION_POLL_INTERVAL).min(deadline));
                     self.next_effect(now)
                 }
                 Some(_) => Effect::Complete(
@@ -1852,7 +1923,76 @@ impl SessionMachine {
                     ))),
                 ),
             },
+            PeerSyncCompletion::PeerActionPrep { .. } => {
+                self.resolve_peer_action(now, sync.completion, &list, sync.deadline, sync.state)
+            }
         }
+    }
+
+    /// Resolves a connect or disconnect against the fresh peer list the
+    /// action's pre-read just confirmed.
+    ///
+    /// The no-op decision and the legacy two-connected limit rest on this
+    /// list, never on the published snapshot that may predate a connection
+    /// change. The action keeps the pre-read's confirmation deadline.
+    fn resolve_peer_action(
+        &mut self,
+        now: Duration,
+        completion: PeerSyncCompletion,
+        list: &DualConnectionsPeers,
+        deadline: Duration,
+        state: DeviceState,
+    ) -> Effect {
+        let PeerSyncCompletion::PeerActionPrep { id, action, peer } = completion else {
+            unreachable!("only the action pre-read resolves against the fresh list")
+        };
+        if list.slot_of(peer).is_none() {
+            // The identity was validated against the list at submission, so a
+            // missing peer means the list changed since then.
+            return Effect::Complete(id, Err(CommandError::PeerListChanged));
+        }
+        let Ok(body) = list.peer_command_body(peer) else {
+            return Effect::Complete(id, Err(CommandError::PeerListUnavailable));
+        };
+        let kind = match action {
+            PeerActionStart::Connect => {
+                if list.peer_connected(peer) == Some(true) {
+                    // The requested connection already holds: no frame, like
+                    // a write whose value already matches the confirmed state.
+                    return Effect::Complete(id, Ok(CommandOutcome::Applied(state)));
+                }
+                if list.peers().iter().filter(|peer| peer.connected).count() >= 2 {
+                    return Effect::Complete(id, Err(CommandError::TooManyConnectedPeers));
+                }
+                PeerActionKind::Connect
+            }
+            PeerActionStart::Disconnect => {
+                if list.peer_connected(peer) == Some(false) {
+                    return Effect::Complete(id, Ok(CommandOutcome::Applied(state)));
+                }
+                PeerActionKind::Disconnect
+            }
+            PeerActionStart::Forget => {
+                // Forget is resolved and sent from the confirmed list at
+                // submission; it never reaches the pre-read.
+                unreachable!("forget never reaches the action pre-read")
+            }
+        };
+        let command = match kind {
+            PeerActionKind::Connect => DUAL_CONNECTIONS_CONNECT_COMMAND,
+            PeerActionKind::Disconnect => DUAL_CONNECTIONS_DISCONNECT_COMMAND,
+            PeerActionKind::Forget { .. } => {
+                unreachable!("forget never reaches the action pre-read")
+            }
+        };
+        self.peer_action = Some(PeerAction {
+            id,
+            kind,
+            peer,
+            sent: false,
+            deadline,
+        });
+        Effect::request(now, command, body.into_frame_body().to_vec())
     }
 
     /// Abandons an incomplete peer-list read at its shared deadline.
@@ -1866,14 +2006,14 @@ impl SessionMachine {
                 // The flag itself is confirmed; the list could not be read.
                 Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state)))
             }
-            PeerSyncCompletion::Forget { id, .. } | PeerSyncCompletion::PeerAction { id, .. } => {
-                Effect::Complete(
-                    id,
-                    Err(CommandError::Unconfirmed(SessionError::Timeout(
-                        IoStage::Receive,
-                    ))),
-                )
-            }
+            PeerSyncCompletion::Forget { id, .. }
+            | PeerSyncCompletion::PeerAction { id, .. }
+            | PeerSyncCompletion::PeerActionPrep { id, .. } => Effect::Complete(
+                id,
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                ))),
+            ),
         }
     }
 
@@ -1882,12 +2022,14 @@ impl SessionMachine {
     /// The identity is resolved against the current confirmed list: the peer
     /// keeps being addressed after a shift that moved it, while an identity
     /// the list no longer remembers is rejected before any frame is sent. A
-    /// connect or disconnect action that requests the state the peer already
-    /// reports completes without a frame, like a write whose value already
-    /// matches. A connect action that would exceed the legacy two-connected
-    /// limit is rejected before any frame is sent as well. The position
-    /// resolved here names the peer in the confirmation outcome, never
-    /// selects the address.
+    /// connect or disconnect does not decide from that snapshot: the
+    /// published list may predate a connection change, so the action first
+    /// re-reads the list and only the fresh one settles the no-op decision
+    /// and the legacy two-connected limit. The pre-read, the frame and its
+    /// confirmation reads share one deadline. A forget is resolved and sent
+    /// from the confirmed list at submission; its acknowledgement and control
+    /// read confirm the removal. The position resolved here names the peer in
+    /// the confirmation outcome, never selects the address.
     fn begin_peer_action(
         &mut self,
         now: Duration,
@@ -1899,51 +2041,43 @@ impl SessionMachine {
         let Some(list) = self.peer_list.as_ref() else {
             return Effect::Complete(id, Err(CommandError::PeerListUnavailable));
         };
-        let Some(position) = list.slot_of(peer) else {
+        if list.slot_of(peer).is_none() {
             // The identity was validated against the published snapshot at
             // submission, so a missing peer means the list changed since then.
             return Effect::Complete(id, Err(CommandError::PeerListChanged));
-        };
-        let Ok(body) = list.peer_command_body(peer) else {
-            return Effect::Complete(id, Err(CommandError::PeerListUnavailable));
-        };
-        let kind = match action {
+        }
+        match action {
+            PeerActionStart::Connect | PeerActionStart::Disconnect => self.begin_peer_sync(
+                now,
+                device.model,
+                device,
+                PeerSyncCompletion::PeerActionPrep { id, action, peer },
+                now + PEER_ACTION_CONFIRM_TIMEOUT,
+            ),
             PeerActionStart::Forget => {
+                let Some(position) = list.slot_of(peer) else {
+                    return Effect::Complete(id, Err(CommandError::PeerListChanged));
+                };
+                let Ok(body) = list.peer_command_body(peer) else {
+                    return Effect::Complete(id, Err(CommandError::PeerListUnavailable));
+                };
                 let Some(expected) = list.remaining_ids(position) else {
                     return Effect::Complete(id, Err(CommandError::PeerListChanged));
                 };
-                PeerActionKind::Forget { position, expected }
+                self.peer_action = Some(PeerAction {
+                    id,
+                    kind: PeerActionKind::Forget { position, expected },
+                    peer,
+                    sent: false,
+                    deadline: now + PEER_ACTION_CONFIRM_TIMEOUT,
+                });
+                Effect::request(
+                    now,
+                    DUAL_CONNECTIONS_FORGET_COMMAND,
+                    body.into_frame_body().to_vec(),
+                )
             }
-            PeerActionStart::Connect => {
-                if list.peer_connected(peer) == Some(true) {
-                    // The requested connection already holds: no frame, like
-                    // a write whose value already matches the confirmed state.
-                    return Effect::Complete(id, Ok(CommandOutcome::Applied(device)));
-                }
-                if list.peers().iter().filter(|peer| peer.connected).count() >= 2 {
-                    return Effect::Complete(id, Err(CommandError::TooManyConnectedPeers));
-                }
-                PeerActionKind::Connect
-            }
-            PeerActionStart::Disconnect => {
-                if list.peer_connected(peer) == Some(false) {
-                    return Effect::Complete(id, Ok(CommandOutcome::Applied(device)));
-                }
-                PeerActionKind::Disconnect
-            }
-        };
-        let command = match kind {
-            PeerActionKind::Forget { .. } => DUAL_CONNECTIONS_FORGET_COMMAND,
-            PeerActionKind::Connect => DUAL_CONNECTIONS_CONNECT_COMMAND,
-            PeerActionKind::Disconnect => DUAL_CONNECTIONS_DISCONNECT_COMMAND,
-        };
-        self.peer_action = Some(PeerAction {
-            id,
-            kind,
-            peer,
-            sent: false,
-        });
-        Effect::request(now, command, body.into_frame_body().to_vec())
+        }
     }
 
     /// Publishes a read-only view and keeps only safe reads available.
@@ -2336,7 +2470,13 @@ impl SessionMachine {
             && write.model.capabilities().dual_connections_peer_read
             && let Some(id) = write.id
         {
-            return self.begin_peer_sync(now, write.model, state, PeerSyncCompletion::Toggle(id));
+            return self.begin_peer_sync(
+                now,
+                write.model,
+                state,
+                PeerSyncCompletion::Toggle(id),
+                now + MULTI_RESPONSE_TIMEOUT,
+            );
         }
         if matches!(write.target, WriteTarget::DualConnections(_)) {
             self.drop_peer_list();
@@ -2758,6 +2898,7 @@ impl SessionMachine {
                     &sync.completion,
                     PeerSyncCompletion::Forget { id: pending, .. }
                         | PeerSyncCompletion::PeerAction { id: pending, .. }
+                        | PeerSyncCompletion::PeerActionPrep { id: pending, .. }
                         if *pending == id
                 )
             });
@@ -4149,6 +4290,7 @@ mod tests {
                 },
                 peer: synthetic_peer_id(),
                 sent,
+                deadline: Duration::from_secs(4),
             });
             let effect = machine.input(Duration::ZERO, Input::Close);
             assert!(matches!(effect, Effect::Stop));
@@ -4178,6 +4320,7 @@ mod tests {
                 },
                 peer: synthetic_peer_id(),
                 sent,
+                deadline: Duration::from_secs(4),
             });
             let effect = machine.input(Duration::ZERO, Input::Failed(failure));
             assert!(matches!(effect, Effect::Stop));

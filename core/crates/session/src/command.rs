@@ -255,13 +255,17 @@ pub enum SessionCommand {
     /// [`crate::SessionView::peers`] or [`crate::SessionHandle::dual_connections_peers`],
     /// the same source as [`SessionCommand::ForgetPeer`]. The legacy driver
     /// sends the action without waiting for a response, so the session
-    /// confirms it by re-reading the peer list and checking the addressed
-    /// peer's connection flag within a bounded deadline. A model whose
-    /// firmware has not confirmed this contract rejects the command with
+    /// first re-reads the peer list and lets the fresh one settle the
+    /// no-op decision and the legacy two-connected limit: the published
+    /// snapshot may predate a connection change, and only the fresh list
+    /// can confirm the action. The addressed peer's connection flag is then
+    /// checked within a bounded deadline. A model whose firmware has not
+    /// confirmed this contract rejects the command with
     /// [`DispatchError::UnconfirmedPeerAction`] before any frame is sent, as
     /// does a submission whose identity is not in the current confirmed list
-    /// ([`DispatchError::PeerNotFound`]) or a connect request when two
-    /// devices are already connected ([`DispatchError::TooManyConnectedPeers`]).
+    /// ([`DispatchError::PeerNotFound`]). A connect request that the fresh
+    /// list still shows blocked by two connected devices fails with
+    /// [`CommandError::TooManyConnectedPeers`] before any frame is sent.
     ConnectPeer {
         /// The opaque identity of the peer in the confirmed list.
         id: PeerId,
@@ -269,9 +273,10 @@ pub enum SessionCommand {
     /// Disconnect the remembered peer with this opaque identity.
     ///
     /// The confirmation contract is the one of [`SessionCommand::ConnectPeer`]:
-    /// a fresh peer list read-back within a bounded deadline, checked by the
-    /// addressed peer's cleared connection flag. The same rejections apply,
-    /// except the two-connected limit, which gates only the connect action.
+    /// a fresh peer list pre-read settles the no-op decision, then the
+    /// addressed peer's cleared connection flag confirms the action within a
+    /// bounded deadline. The same rejections apply, except the two-connected
+    /// limit, which gates only the connect action.
     DisconnectPeer {
         /// The opaque identity of the peer in the confirmed list.
         id: PeerId,
@@ -1779,11 +1784,6 @@ pub enum DispatchError {
     /// sent.
     #[error("the requested peer is not in the confirmed peer list")]
     PeerNotFound,
-    /// A connect request found two already connected devices, the legacy
-    /// multipoint maximum. The rejection happens before any frame is sent, so
-    /// the remembered peers and their connection states are preserved.
-    #[error("two devices are already connected; disconnect one before connecting another")]
-    TooManyConnectedPeers,
 }
 
 /// One quick-preset field whose read-back did not match the request.
