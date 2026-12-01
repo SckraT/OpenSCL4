@@ -1172,6 +1172,9 @@ impl SessionMachine {
                 SessionCommand::SetWearingTone(enabled) => {
                     (WriteTarget::WearingTone(enabled), None)
                 }
+                SessionCommand::SetAmbientSoundPrompt(enabled) => {
+                    (WriteTarget::AmbientSoundPrompt(enabled), None)
+                }
                 SessionCommand::SetDolbyAudio(enabled) => (WriteTarget::DolbyAudio(enabled), None),
                 SessionCommand::SetSideTone(enabled) => (WriteTarget::SideTone(enabled), None),
                 SessionCommand::PowerOff => (WriteTarget::PowerOff, None),
@@ -3278,7 +3281,10 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 // disabled by its action nibble.
                 observed: write.expected_family_button.and_then(|expected| {
                     let status = state.family_buttons?.status(expected.button)?;
-                    if status.is_disabled(expected.tws_connected) {
+                    if state.model.family_button_ignores_enabled_flag() {
+                        (status.action(expected.tws_connected) != crate::DISABLED_ACTION)
+                            .then_some(status.action(expected.tws_connected))
+                    } else if status.is_disabled(expected.tws_connected) {
                         None
                     } else {
                         Some(status.action(expected.tws_connected))
@@ -3357,6 +3363,11 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             flag: "wearing tone",
             requested,
             observed: state.settings.wearing_tone,
+        },
+        WriteTarget::AmbientSoundPrompt(requested) => CommandError::FlagMismatch {
+            flag: "ambient sound prompt",
+            requested,
+            observed: state.settings.ambient_sound_prompt,
         },
         WriteTarget::D1301(requested) => CommandError::SleepSettingMismatch {
             requested,

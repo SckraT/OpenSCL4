@@ -422,6 +422,12 @@ pub const CASE_LANGUAGE_COMMAND: [u8; 2] = [0x07, 0x8A];
 /// Write the A3954-specific sound leak compensation flag.
 pub const SOUND_LEAK_COMPENSATION_COMMAND: [u8; 2] = [0x10, 0x9A];
 
+/// Write the A3957-specific sound leak compensation flag.
+pub const A3957_SOUND_LEAK_COMPENSATION_COMMAND: [u8; 2] = [0x10, 0x86];
+
+/// Write the A3953 ambient sound mode prompt flag.
+pub const AMBIENT_SOUND_PROMPT_COMMAND: [u8; 2] = [0x10, 0x83];
+
 /// One wire request: the command and the body to transmit.
 pub type WireRequest = ([u8; 2], Vec<u8>);
 
@@ -744,7 +750,13 @@ impl ModelDriver {
             ),
             limit_high_volume_write: matches!(
                 self,
-                Self::A3035 | Self::A3040 | Self::A3062 | Self::A3954 | Self::D1202 | Self::D1202C
+                Self::A3035
+                    | Self::A3040
+                    | Self::A3062
+                    | Self::A3954
+                    | Self::A3957
+                    | Self::D1202
+                    | Self::D1202C
             ),
             wearing_detection_write: matches!(
                 self,
@@ -770,6 +782,7 @@ impl ModelDriver {
                     | Self::A3945
                     | Self::A3948
                     | Self::A3949
+                    | Self::A3957
                     | Self::A3959
                     | Self::D1202
                     | Self::D1202C
@@ -833,6 +846,7 @@ impl ModelDriver {
                     | Self::D1202C
             ),
             wearing_tone_write: matches!(self, Self::A3953 | Self::A3957),
+            ambient_sound_prompt_write: matches!(self, Self::A3953),
             // The A3062 registers its own Dolby Audio and side tone flags.
             dolby_audio_write: matches!(self, Self::A3062),
             side_tone_write: matches!(self, Self::A3062),
@@ -845,8 +859,8 @@ impl ModelDriver {
             spatial_audio_content_write: matches!(self, Self::A3953 | Self::A3954),
             // The session can confirm writes of the A3954 case toggles.
             case_features_write: matches!(self, Self::A3954),
-            // The session can confirm writes of the A3954 sound leak compensation.
-            sound_leak_compensation_write: matches!(self, Self::A3954),
+            // A3954 and A3957 share the state flag but use model-specific opcodes.
+            sound_leak_compensation_write: matches!(self, Self::A3954 | Self::A3957),
             // The session can confirm writes of the A3954 case language.
             case_language_write: matches!(self, Self::A3954),
             // The session can confirm writes of the earbud press sensitivity.
@@ -2388,6 +2402,8 @@ pub struct Capabilities {
     pub low_battery_prompt_write: bool,
     /// The session can confirm writes of the wearing-tone flag.
     pub wearing_tone_write: bool,
+    /// The session can confirm writes of the A3953 ambient sound prompt flag.
+    pub ambient_sound_prompt_write: bool,
     /// The session can confirm writes of the Dolby Audio flag.
     pub dolby_audio_write: bool,
     /// The session can confirm writes of the side tone flag.
@@ -3462,6 +3478,16 @@ impl DeviceState {
     pub fn wearing_tone_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
         if !self.model.capabilities().wearing_tone_write || self.settings.wearing_tone.is_none() {
             return Err(ModelError::InvalidWearingToneWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Builds the A3953 ambient sound prompt write from a recognized state flag.
+    pub fn ambient_sound_prompt_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().ambient_sound_prompt_write
+            || self.settings.ambient_sound_prompt.is_none()
+        {
+            return Err(ModelError::InvalidAmbientSoundPromptWrite);
         }
         Ok([u8::from(enabled)])
     }
@@ -5977,6 +6003,8 @@ pub struct SettingsSnapshot {
     pub low_battery_prompt: Option<bool>,
     /// Whether the wearing tone is enabled.
     pub wearing_tone: Option<bool>,
+    /// Whether the A3953 ambient sound mode prompt is enabled.
+    pub ambient_sound_prompt: Option<bool>,
     /// Whether the Dolby Audio flag is enabled.
     pub dolby_audio: Option<bool>,
 }
@@ -6433,6 +6461,9 @@ pub enum ModelError {
     /// The device does not report a writable wearing-tone flag.
     #[error("unsupported device wearing tone write")]
     InvalidWearingToneWrite,
+    /// The device does not report a writable ambient sound mode prompt flag.
+    #[error("unsupported device ambient sound prompt write")]
+    InvalidAmbientSoundPromptWrite,
     /// The device does not report a writable Dolby Audio flag.
     #[error("unsupported device Dolby Audio write")]
     InvalidDolbyAudioWrite,

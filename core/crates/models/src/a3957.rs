@@ -22,8 +22,14 @@ pub const A3957_LOW_BATTERY_PROMPT: usize = 128;
 pub const A3957_LDAC: usize = 129;
 /// Body offsets of the auto power off flag and duration index.
 pub const A3957_AUTO_POWER_OFF: std::ops::Range<usize> = 131..133;
+/// Body offsets of the high-volume limiter enable, level and refresh rate.
+pub const A3957_LIMIT_HIGH_VOLUME: std::ops::Range<usize> = 133..136;
+/// Body offset of the sound leak compensation flag.
+pub const A3957_SOUND_LEAK_COMPENSATION: usize = 143;
 /// Body offset of the wearing-detection flag.
 pub const A3957_WEARING_DETECTION: usize = 144;
+/// Body offset of the touch-tone flag.
+pub const A3957_TOUCH_TONE: usize = 145;
 /// Body offset of the measured gaming-mode flag.
 pub const A3957_GAMING_MODE: usize = 146;
 /// Body offsets of the equalizer preset id in the measured layout.
@@ -100,7 +106,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         host_device: None,
         buttons: None,
         family_buttons: crate::a3957_buttons(body),
-        touch_tone: None,
+        touch_tone: decode_flag(body[A3957_TOUCH_TONE]),
         side_tone: None,
         tws_status: None,
         dual_buttons: None,
@@ -109,7 +115,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         auto_power_off: auto_power_off_fields(&body[A3957_AUTO_POWER_OFF]),
         case_features: None,
         spatial_audio: None,
-        sound_leak_compensation: None,
+        sound_leak_compensation: decode_flag(body[A3957_SOUND_LEAK_COMPENSATION]),
         case_language: None,
         press_sensitivity: None,
         listening_mode: None,
@@ -131,6 +137,14 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             ldac: decode_flag(body[A3957_LDAC]),
             wearing_tone: decode_flag(body[A3957_WEARING_TONE]),
             low_battery_prompt: decode_flag(body[A3957_LOW_BATTERY_PROMPT]),
+            limit_high_volume: body.get(A3957_LIMIT_HIGH_VOLUME).and_then(|bytes| {
+                let [enabled, db_limit, refresh_rate]: [u8; 3] = bytes.try_into().ok()?;
+                Some(crate::LimitHighVolume {
+                    enabled: decode_flag(enabled)?,
+                    db_limit,
+                    refresh_rate: crate::VolumeLimitRefreshRate::decode(refresh_rate)?,
+                })
+            }),
             ..SettingsSnapshot::default()
         },
         paired: None,
@@ -437,6 +451,32 @@ mod tests {
         assert_eq!(decode_state(&body).unwrap().gaming_mode, None);
         body[A3957_GAMING_MODE] = 1;
         assert_eq!(decode_state(&body).unwrap().gaming_mode, Some(true));
+    }
+
+    #[test]
+    fn unknown_additional_setting_bytes_stay_unavailable() {
+        let mut body = state_body(STATE).to_vec();
+        body[A3957_TOUCH_TONE] = 2;
+        body[A3957_SOUND_LEAK_COMPENSATION] = 2;
+        body[A3957_LIMIT_HIGH_VOLUME.start] = 2;
+        let state = decode_state(&body).expect("the remaining state stays readable");
+        assert_eq!(state.touch_tone, None);
+        assert_eq!(state.sound_leak_compensation, None);
+        assert_eq!(state.settings.limit_high_volume, None);
+        assert_eq!(
+            state.touch_tone_write(false),
+            Err(ModelError::InvalidTouchToneWrite)
+        );
+        assert_eq!(
+            state.sound_leak_compensation_write(true),
+            Err(ModelError::InvalidSoundLeakCompensationWrite)
+        );
+        body[A3957_LIMIT_HIGH_VOLUME.start] = 0;
+        body[A3957_LIMIT_HIGH_VOLUME.end - 1] = 3;
+        assert_eq!(
+            decode_state(&body).unwrap().settings.limit_high_volume,
+            None
+        );
     }
 
     #[test]

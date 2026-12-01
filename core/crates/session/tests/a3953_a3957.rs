@@ -1421,6 +1421,159 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a3953_button_mismatch_ignores_the_enabled_flag_for_disabled_action() {
+        let initial = body(A3953_STATE);
+        let mut disabled = initial.clone();
+        disabled[104] = 1;
+        disabled[105] = 0x6f;
+        let mut exchanges = VecDeque::from([
+            (identity_request(), Some(hex(A3953_IDENTITY))),
+            (state_request(), Some(state_reply(&initial))),
+            (state_request(), Some(state_reply(&initial))),
+            (outbound(BUTTON_COMMAND, &[0, 2, 0x62]), None),
+        ]);
+        exchanges.extend(retrying_state_replies(&disabled));
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        assert!(matches!(
+            handle
+                .dispatch(SessionCommand::SetFamilyButtonActionForTws {
+                    button: FamilyButton::LeftSinglePress,
+                    action: Some(2),
+                    tws_connected: true,
+                })
+                .expect("queue the button write")
+                .wait()
+                .await,
+            Err(CommandError::FamilyButtonMismatch {
+                requested: Some(2),
+                observed: None,
+                ..
+            })
+        ));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3953_ambient_sound_prompt_by_read_back() {
+        let mut initial = body(A3953_STATE);
+        initial[145] = 0;
+        let mut applied = initial.clone();
+        applied[145] = 1;
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), Some(hex(A3953_IDENTITY))),
+                (state_request(), Some(state_reply(&initial))),
+                (state_request(), Some(state_reply(&initial))),
+                (outbound([0x10, 0x83], &[1]), None),
+                (state_request(), Some(state_reply(&applied))),
+            ])),
+            target(),
+        );
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        let CommandOutcome::Applied(state) = handle
+            .dispatch(SessionCommand::SetAmbientSoundPrompt(true))
+            .expect("queue the measured ambient sound prompt write")
+            .wait()
+            .await
+            .expect("confirm the prompt from its independent state reply")
+        else {
+            panic!("expected an applied ambient sound prompt");
+        };
+        assert_eq!(state.settings.ambient_sound_prompt, Some(true));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_all_additional_a3957_setting_writes() {
+        let initial = body(A3957_STATE);
+        assert_eq!(initial[133..136], [0, 90, 0]);
+        let mut touch_disabled = initial.clone();
+        touch_disabled[145] = 0;
+        let mut leak_enabled = touch_disabled.clone();
+        leak_enabled[143] = 1;
+        let mut limited = leak_enabled.clone();
+        limited[133..136].copy_from_slice(&[1, 85, 0]);
+        let mut refreshed = limited.clone();
+        refreshed[135] = 2;
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), Some(hex(A3957_IDENTITY))),
+                (state_request(), Some(state_reply(&initial))),
+                (state_request(), Some(state_reply(&initial))),
+                (
+                    outbound([0x01, 0x83], &[0]),
+                    Some(acknowledgement([0x01, 0x83])),
+                ),
+                (state_request(), Some(state_reply(&touch_disabled))),
+                (state_request(), Some(state_reply(&touch_disabled))),
+                (
+                    outbound([0x10, 0x86], &[1]),
+                    Some(acknowledgement([0x10, 0x86])),
+                ),
+                (state_request(), Some(state_reply(&leak_enabled))),
+                (state_request(), Some(state_reply(&leak_enabled))),
+                (
+                    outbound([0x20, 0x82], &[1, 85]),
+                    Some(acknowledgement([0x20, 0x82])),
+                ),
+                (state_request(), Some(state_reply(&limited))),
+                (state_request(), Some(state_reply(&limited))),
+                (
+                    outbound([0x20, 0x81], &[2]),
+                    Some(acknowledgement([0x20, 0x81])),
+                ),
+                (state_request(), Some(state_reply(&refreshed))),
+            ])),
+            target(),
+        );
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        let commands = [
+            SessionCommand::SetTouchTone(false),
+            SessionCommand::SetSoundLeakCompensation(true),
+            SessionCommand::SetLimitHighVolume {
+                enabled: true,
+                db_limit: 85,
+            },
+            SessionCommand::SetLimitHighVolumeRefreshRate(
+                openscl4_session::VolumeLimitRefreshRate::OneMinute,
+            ),
+        ];
+        let mut confirmed = Vec::new();
+        for command in commands {
+            let CommandOutcome::Applied(state) = handle
+                .dispatch(command)
+                .expect("queue the additional A3957 write")
+                .wait()
+                .await
+                .expect("confirm the additional A3957 write")
+            else {
+                panic!("expected an applied additional setting");
+            };
+            confirmed.push(state);
+        }
+        assert_eq!(confirmed[0].touch_tone, Some(false));
+        assert_eq!(confirmed[1].sound_leak_compensation, Some(true));
+        assert_eq!(
+            confirmed[2].settings.limit_high_volume,
+            Some(openscl4_session::LimitHighVolume {
+                enabled: true,
+                db_limit: 85,
+                refresh_rate: openscl4_session::VolumeLimitRefreshRate::RealTime,
+            })
+        );
+        assert_eq!(
+            confirmed[3].settings.limit_high_volume,
+            Some(openscl4_session::LimitHighVolume {
+                enabled: true,
+                db_limit: 85,
+                refresh_rate: openscl4_session::VolumeLimitRefreshRate::OneMinute,
+            })
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn rejects_liberty_writes_the_model_does_not_report() {
         let handle = SessionRunner::start(
             Replay(VecDeque::from([

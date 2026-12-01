@@ -1,6 +1,7 @@
 use openscl4_models::{
-    A3062_LOW_BATTERY_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND, A3959MultiScene,
-    A3959NoiseCancelingMode, A3959SoundModeSetting, ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND,
+    A3062_LOW_BATTERY_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND,
+    A3957_SOUND_LEAK_COMPENSATION_COMMAND, A3959MultiScene, A3959NoiseCancelingMode,
+    A3959SoundModeSetting, AMBIENT_SOUND_PROMPT_COMMAND, ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND,
     AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle,
     AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, AutoStopTimer,
     AutoStopTimerSetting, BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND,
@@ -320,6 +321,8 @@ pub enum SessionCommand {
     SetLowBatteryPrompt(bool),
     /// Enable or disable the wearing tone.
     SetWearingTone(bool),
+    /// Enable or disable the A3953 ambient sound mode prompt.
+    SetAmbientSoundPrompt(bool),
     /// Enable or disable the Dolby Audio flag on a model that reports it.
     SetDolbyAudio(bool),
     /// Enable or disable the side tone flag on a model that reports it.
@@ -579,6 +582,9 @@ impl SessionCommand {
             Self::SetWearingTone(_) if !capabilities.wearing_tone_write => {
                 Err(ModelError::InvalidWearingToneWrite)
             }
+            Self::SetAmbientSoundPrompt(_) if !capabilities.ambient_sound_prompt_write => {
+                Err(ModelError::InvalidAmbientSoundPromptWrite)
+            }
             Self::SetDolbyAudio(_) if !capabilities.dolby_audio_write => {
                 Err(ModelError::InvalidDolbyAudioWrite)
             }
@@ -656,6 +662,7 @@ impl SessionCommand {
             | Self::SetVoicePrompt(_)
             | Self::SetLowBatteryPrompt(_)
             | Self::SetWearingTone(_)
+            | Self::SetAmbientSoundPrompt(_)
             | Self::SetDolbyAudio(_)
             | Self::SetSideTone(_)
             | Self::SetImmersiveExperience(_)
@@ -1098,6 +1105,8 @@ pub enum WriteTarget {
     LowBatteryPrompt(bool),
     /// A wearing-tone flag change.
     WearingTone(bool),
+    /// An ambient sound mode prompt flag change.
+    AmbientSoundPrompt(bool),
     /// A Dolby Audio flag change.
     DolbyAudio(bool),
     /// A side tone flag change.
@@ -1195,6 +1204,7 @@ impl WriteTarget {
             | Self::VoicePrompt(_)
             | Self::LowBatteryPrompt(_)
             | Self::WearingTone(_)
+            | Self::AmbientSoundPrompt(_)
             | Self::DolbyAudio(_)
             | Self::SideTone(_)
             | Self::ButtonsEnabled(_)
@@ -1229,6 +1239,7 @@ impl WriteTarget {
             | Self::VoicePrompt(_)
             | Self::LowBatteryPrompt(_)
             | Self::WearingTone(_)
+            | Self::AmbientSoundPrompt(_)
             | Self::DolbyAudio(_)
             | Self::SideTone(_) => Confirmation::StateRead,
             _ => Confirmation::Acknowledged,
@@ -1366,10 +1377,17 @@ impl WriteTarget {
                 resolved.expected_spatial_audio = Some(spatial_audio_expectation(&commands)?);
                 spatial_audio_steps(commands, write)
             }
-            Self::SoundLeakCompensation(enabled) => request(
-                SOUND_LEAK_COMPENSATION_COMMAND,
-                state.sound_leak_compensation_write(enabled)?.to_vec(),
-            ),
+            Self::SoundLeakCompensation(enabled) => {
+                let command = match state.model {
+                    ModelDriver::A3954 => SOUND_LEAK_COMPENSATION_COMMAND,
+                    ModelDriver::A3957 => A3957_SOUND_LEAK_COMPENSATION_COMMAND,
+                    _ => return Err(ModelError::InvalidSoundLeakCompensationWrite),
+                };
+                request(
+                    command,
+                    state.sound_leak_compensation_write(enabled)?.to_vec(),
+                )
+            }
             Self::CaseLanguage(language) => request(
                 CASE_LANGUAGE_COMMAND,
                 state.case_language_write(language)?.to_vec(),
@@ -1540,6 +1558,10 @@ impl WriteTarget {
                 let body = state.wearing_tone_write(enabled)?;
                 request(WEARING_TONE_COMMAND, body.to_vec())
             }
+            Self::AmbientSoundPrompt(enabled) => {
+                let body = state.ambient_sound_prompt_write(enabled)?;
+                request(AMBIENT_SOUND_PROMPT_COMMAND, body.to_vec())
+            }
             Self::DolbyAudio(enabled) => {
                 if state.settings.dolby_audio.is_none() {
                     return Err(ModelError::InvalidDolbyAudioWrite);
@@ -1688,6 +1710,9 @@ impl WriteTarget {
             Self::BatteryAlert(enabled) => state.settings.battery_alert == Some(enabled),
             Self::LowBatteryPrompt(enabled) => state.settings.low_battery_prompt == Some(enabled),
             Self::WearingTone(enabled) => state.settings.wearing_tone == Some(enabled),
+            Self::AmbientSoundPrompt(enabled) => {
+                state.settings.ambient_sound_prompt == Some(enabled)
+            }
             Self::DolbyAudio(enabled) => state.settings.dolby_audio == Some(enabled),
             Self::SideTone(enabled) => state.side_tone == Some(enabled),
             Self::ButtonsEnabled(enabled) => {

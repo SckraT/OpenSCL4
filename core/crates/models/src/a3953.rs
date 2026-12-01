@@ -24,6 +24,8 @@ pub const A3953_AUTO_POWER_OFF: std::ops::Range<usize> = 140..142;
 pub const A3953_WEARING_TONE: usize = 143;
 /// Body offset of the low-battery prompt flag.
 pub const A3953_LOW_BATTERY_PROMPT: usize = 144;
+/// Body offset of the ambient sound mode prompt flag.
+pub const A3953_AMBIENT_SOUND_PROMPT: usize = 145;
 /// Body offset of the LDAC flag.
 pub const A3953_LDAC: usize = 138;
 /// Body offsets of the spatial-audio controls in the measured layout.
@@ -136,6 +138,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             ldac: decode_flag(body[A3953_LDAC]),
             wearing_tone: decode_flag(body[A3953_WEARING_TONE]),
             low_battery_prompt: decode_flag(body[A3953_LOW_BATTERY_PROMPT]),
+            ambient_sound_prompt: decode_flag(body[A3953_AMBIENT_SOUND_PROMPT]),
             ..SettingsSnapshot::default()
         },
         paired: None,
@@ -423,6 +426,18 @@ mod tests {
         let mut body = state_body(STATE).to_vec();
         body[16..32].copy_from_slice(b"3957TEST00000000");
         assert_eq!(decode_state(&body), Err(ModelError::UnknownModel));
+    }
+
+    #[test]
+    fn an_unknown_ambient_sound_prompt_byte_cannot_admit_a_write() {
+        let mut body = state_body(STATE).to_vec();
+        body[A3953_AMBIENT_SOUND_PROMPT] = 2;
+        let state = decode_state(&body).expect("the remaining state stays readable");
+        assert_eq!(state.settings.ambient_sound_prompt, None);
+        assert_eq!(
+            state.ambient_sound_prompt_write(true),
+            Err(ModelError::InvalidAmbientSoundPromptWrite)
+        );
     }
 
     #[test]
