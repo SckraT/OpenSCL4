@@ -51,16 +51,27 @@ it from the state response if the separate identity probe is unavailable. Add
 from a fresh state response. The JSON reports the mode without a scale position.
 A state that reports multipoint enabled is followed by the captured `0B 01` peer
 read before the session becomes writable; the snapshot publishes only each
-peer's connection state in device order, where the list position is the opaque
-identifier. Names are dropped while decoding and the six address bytes stay
-internal for the `0B 83` forget command. Diagnostics keep only the frame
-metadata of that response, never its payload, and mask the address of an
-outbound `0B 81`/`0B 82`/`0B 83` body. A forget addresses a position of the
-confirmed list and is reported only after a fresh `0B 01` read confirms the
-remaining peers; an acknowledgement is not confirmation. Connect and disconnect
-are refused before a frame because the legacy driver sends them without a
-response and no acknowledgement contract exists. A confirmed `0B 84` toggle
-drops the peer list, and an enabling toggle re-reads it before reporting.
+peer's connection state in device order. Names are dropped while decoding and
+the six address bytes stay internal for the peer commands. Diagnostics keep only
+the frame metadata of that response, never its payload, and mask the address of
+an outbound `0B 81`/`0B 82`/`0B 83` body. A forget is reported only after a fresh
+`0B 01` read confirms the remaining peer identities; an acknowledgement is not
+confirmation. Connect and disconnect use an opaque peer identity, decide no-ops
+and the two-connected limit from a fresh list, and confirm the same identity from
+another complete list within one four-second budget. An ambiguous read retried
+after a timeout is discarded rather than accepted as proof.
+
+For the reversible peer cycle, first read the `dualConnectionsPeers` flags, then
+pass the zero-based position of a disconnected test source explicitly:
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3062 --cycle-peers --peer-index 1
+```
+
+The pilot connects and disconnects back only that source, always attempts the
+restore and prints the JSON report before returning a close or restore error. A
+confirmed `0B 84` toggle drops the peer list, and an enabling toggle re-reads it
+before reporting.
 
 The A3028 and A3029 pilots use the same driver and are discovered from their
 state response because no identity response is recorded for the family. Both

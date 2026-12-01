@@ -1108,7 +1108,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_incomplete_confirmation_read_is_restarted_within_the_deadline() {
+    async fn a_stale_single_page_after_a_restart_cannot_confirm_an_action() {
         let mut plan = ReplayPlan::new();
         plan.exchanges.push_back((
             request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
@@ -1118,21 +1118,66 @@ mod tests {
             request(DUAL_CONNECTIONS_CONNECT_COMMAND, &PEER_ADDRESSES[1]),
             None,
         ));
-        // The first confirmation read loses its page to a receive timeout; the
-        // restarted read reports the settled list. The list has one page, so
-        // the restarted read stays exact and still confirms the action.
+        // The first confirmation read gets no page. The restarted read receives
+        // a late page of that abandoned response: its flag looks settled, but
+        // the request it answers cannot be identified. A clean read follows,
+        // receives no page and reaches the shared deadline without confirmation.
         plan.exchanges
             .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
         plan.exchanges.push_back((
             request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
             Some(peers_reply(&[true, true])),
         ));
+        plan.exchanges
+            .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
         let handle = start(plan.exchanges);
         ready(&handle).await;
         let second = peer_id(&handle, 1);
 
-        apply(&handle, SessionCommand::ConnectPeer { id: second }).await;
-        assert_eq!(peer_flags(&handle), Some(vec![true, true]));
+        let result = handle
+            .dispatch(SessionCommand::ConnectPeer { id: second })
+            .expect("queue the connect")
+            .wait()
+            .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive
+            )))
+        );
+        assert_eq!(
+            peer_flags(&handle),
+            None,
+            "the ambiguous page is not published as a current list"
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pre_read_timeout_is_a_read_error_before_any_peer_write() {
+        let mut plan = ReplayPlan::new();
+        // The initial 0B 01 and each restart inside the four-second action
+        // budget remain unanswered. No connect frame may follow.
+        for _ in 0..2 {
+            plan.exchanges
+                .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
+        }
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        let result = handle
+            .dispatch(SessionCommand::ConnectPeer { id: second })
+            .expect("queue the connect")
+            .wait()
+            .await;
+        assert_eq!(
+            result,
+            Err(CommandError::ReadTimeout(SessionError::Timeout(
+                IoStage::Receive
+            ))),
+            "nothing was written, so this is a read failure, not an unconfirmed write"
+        );
         handle.close().await.expect("release the link");
     }
 
@@ -1286,13 +1331,16 @@ mod tests {
         // its first page, then the straggler of the abandoned read arrives:
         // a second page whose flag already reflects the disconnect. The mixed
         // assembly would confirm the action even though the restarted read's
-        // own second page never arrived, so the action must stay unconfirmed.
+        // own second page never arrived. It is discarded; the following clean
+        // read gets no page and reaches the deadline without confirmation.
         plan.exchanges
             .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
         plan.exchanges.push_back((
             request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
             Some(two_pages(first, peers_page(2, 2, &[(1, false)]))),
         ));
+        plan.exchanges
+            .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
         let handle = start(plan.exchanges);
         ready(&handle).await;
         let second = peer_id(&handle, 1);
@@ -1314,6 +1362,45 @@ mod tests {
             None,
             "the mixed assembly is not published: the list stays unavailable"
         );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_clean_multi_page_poll_after_a_restarted_read_can_confirm() {
+        let first = peers_page(2, 1, &[(0, true)]);
+        let stale = || two_pages(first.clone(), peers_page(2, 2, &[(1, true)]));
+        let mut plan = ReplayPlan::new();
+        plan.exchanges.pop_back();
+        plan.exchanges
+            .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), Some(stale())));
+        plan.exchanges
+            .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), Some(stale())));
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_DISCONNECT_COMMAND, &PEER_ADDRESSES[1]),
+            None,
+        ));
+        plan.exchanges
+            .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
+        // This complete response to a restarted read is potentially mixed and
+        // cannot confirm, even though its flag has not changed. It must not
+        // permanently poison the following ordinary poll either.
+        plan.exchanges
+            .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), Some(stale())));
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(two_pages(first, peers_page(2, 2, &[(1, false)]))),
+        ));
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        let result = handle
+            .dispatch(SessionCommand::DisconnectPeer { id: second })
+            .expect("queue the disconnect")
+            .wait()
+            .await;
+        assert!(matches!(result, Ok(CommandOutcome::Applied(_))));
+        assert_eq!(peer_flags(&handle), Some(vec![true, false]));
         handle.close().await.expect("release the link");
     }
 

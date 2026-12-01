@@ -23,6 +23,7 @@ pub async fn handle(
     cycle_mode: bool,
     cycle_settings: bool,
     cycle_peers: bool,
+    peer_index: Option<usize>,
     device: Option<&str>,
     mock_model: ModelDriver,
     scenario: Option<&str>,
@@ -81,13 +82,23 @@ pub async fn handle(
             },
         },
     };
-    let output = read_pilot(&handle, cycle_mode, cycle_settings, cycle_peers).await;
+    let output = read_pilot(&handle, cycle_mode, cycle_settings, cycle_peers, peer_index).await;
     let closed = handle.close().await;
-    let output = output?;
-    closed?;
+    write_pilot_report(std::io::stdout(), output, closed)
+}
 
-    println!("{output}");
+/// Prints a completed pilot report before returning a close or validation
+/// failure. In particular, a close timeout cannot hide whether a peer restore
+/// succeeded or failed.
+fn write_pilot_report(
+    mut writer: impl std::io::Write,
+    output: anyhow::Result<Value>,
+    closed: Result<(), SessionError>,
+) -> anyhow::Result<()> {
+    let output = output?;
+    writeln!(writer, "{output}")?;
     ensure_peer_cycle_completed(&output)?;
+    closed?;
     Ok(())
 }
 
@@ -128,6 +139,7 @@ async fn read_pilot(
     cycle_mode: bool,
     cycle_settings: bool,
     cycle_peers: bool,
+    peer_index: Option<usize>,
 ) -> anyhow::Result<Value> {
     let snapshot = handle.confirmed_view().await?;
     let ConnectionState::Ready(initial) = snapshot.connection else {
@@ -155,7 +167,7 @@ async fn read_pilot(
         output["settingsCycle"] = settings_cycle(handle).await?;
     }
     if cycle_peers {
-        output["peerCycle"] = peer_cycle(handle, initial.model).await?;
+        output["peerCycle"] = peer_cycle(handle, initial.model, peer_index).await?;
     }
     Ok(output)
 }
@@ -170,38 +182,47 @@ fn peer_flags(handle: &SessionHandle) -> anyhow::Result<Vec<bool>> {
         .collect())
 }
 
-/// Connects and disconnects back the first disconnected remembered peer.
+/// Connects and disconnects back the explicitly selected remembered peer.
 ///
-/// The cycle is reversible by construction: the controlling source is never
-/// addressed, the chosen peer is named by its list position and returns to
-/// its remembered state. The session confirms each action from a fresh peer
-/// list read; the pilot only reports connection flags, never peer
-/// identifiers. The restore runs even after a failed connect: an unconfirmed
-/// connect may still have connected the source, so skipping the
-/// disconnect-back could leave it connected. The `restored` flag tells
-/// whether the remembered state was reached again; a false flag fails the
-/// run after the report is printed.
-async fn peer_cycle(handle: &SessionHandle, model: ModelDriver) -> anyhow::Result<Value> {
+/// The zero-based position comes from `--peer-index`; the pilot never silently
+/// chooses whichever disconnected source happens to be first. The cycle is
+/// reversible only for a peer that starts disconnected: the controlling source
+/// is not implicitly addressed and the chosen source returns to its remembered
+/// state. The session confirms each action from a fresh peer-list read; the
+/// pilot only reports connection flags, never peer identifiers. The restore
+/// runs even after a failed connect: an unconfirmed connect may still have
+/// connected the source, so skipping the disconnect-back could leave it
+/// connected. The `restored` flag tells whether that state was reached again;
+/// a false flag fails the run after the report is printed, even if close fails.
+async fn peer_cycle(
+    handle: &SessionHandle,
+    model: ModelDriver,
+    peer_index: Option<usize>,
+) -> anyhow::Result<Value> {
     if !model.capabilities().dual_connections_peer_connect {
         // The session dispatch would refuse with the same wording; the model
         // publishes no contract that confirms a peer action.
         anyhow::bail!("peer action has no confirmation contract for this device");
     }
+    let slot = peer_index.ok_or_else(|| {
+        anyhow::anyhow!("--cycle-peers requires an explicit zero-based --peer-index")
+    })?;
     let peers = handle
         .dual_connections_peers()
         .ok_or_else(|| anyhow::anyhow!("the device publishes no confirmed peer list"))?;
     let initial = peers.iter().map(|peer| peer.connected).collect::<Vec<_>>();
-    let Some((slot, peer)) = peers
-        .iter()
-        .enumerate()
-        .find(|(_, peer)| !peer.connected)
-        .map(|(slot, peer)| (slot, peer.id))
-    else {
-        return Ok(json!({
-            "skipped": "every remembered peer is already connected",
-            "initial": initial,
-        }));
-    };
+    let selected = peers.get(slot).ok_or_else(|| {
+        anyhow::anyhow!(
+            "peer index {slot} is outside the confirmed list of {} peers",
+            peers.len()
+        )
+    })?;
+    if selected.connected {
+        anyhow::bail!(
+            "peer index {slot} is already connected; select a disconnected peer so the cycle can restore its state"
+        );
+    }
+    let peer = selected.id;
 
     let mut cycle = serde_json::Map::new();
     cycle.insert("peer".into(), json!(slot));
@@ -1243,4 +1264,54 @@ fn dual_firmware_json(device: DeviceState) -> Value {
         "left": device.firmware_left.map(|version| version.to_string()),
         "right": device.firmware_right.map(|version| version.to_string()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use openscl4_session::IoStage;
+
+    use super::*;
+
+    #[test]
+    fn a_close_failure_does_not_hide_the_peer_restore_report() {
+        let report = json!({
+            "peerCycle": {
+                "peer": 1,
+                "afterConnect": [true, true],
+                "afterDisconnect": [true, false],
+                "restored": true,
+            }
+        });
+        let mut printed = Vec::new();
+        let result = write_pilot_report(
+            &mut printed,
+            Ok(report.clone()),
+            Err(SessionError::Timeout(IoStage::Close)),
+        );
+
+        assert!(result.is_err());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&printed).expect("printed pilot JSON"),
+            report
+        );
+    }
+
+    #[test]
+    fn a_restore_failure_is_reported_before_the_command_fails() {
+        let report = json!({
+            "peerCycle": {
+                "peer": 1,
+                "restoreError": "read timed out",
+                "restored": false,
+            }
+        });
+        let mut printed = Vec::new();
+        let result = write_pilot_report(&mut printed, Ok(report.clone()), Ok(()));
+
+        assert!(result.is_err());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&printed).expect("printed failure JSON"),
+            report
+        );
+    }
 }

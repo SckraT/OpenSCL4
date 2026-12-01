@@ -919,7 +919,7 @@ impl SessionMachine {
             }
             Input::Failed(error) => self.fail(now, error),
         };
-        self.limit_to_recovery(effect)
+        self.limit_to_peer_deadline(self.limit_to_recovery(effect))
     }
 
     pub fn next_effect(&mut self, now: Duration) -> Effect {
@@ -1364,13 +1364,27 @@ impl SessionMachine {
                 ),
             };
         } else if let Some(sync) = self.peer_sync.take() {
-            // A peer action's pre-read or confirmation read that timed out
-            // incomplete starts over while the action's confirmation deadline
-            // has not passed; the stale partial pages of the abandoned read
-            // are discarded so the next one describes one list state. The
-            // restart is recorded: a restarted read can no longer tell a
-            // straggler of the abandoned response from a page of the new one,
-            // so a restarted multi-page assembly never confirms an action.
+            // A complete action read whose flag has not settled waits through a
+            // poll interval. Its timer starts a clean poll, not a timeout
+            // restart: there are no outstanding pages of that old response.
+            let complete = !sync.pages.is_empty() && sync.pages.iter().all(Option::is_some);
+            if complete
+                && matches!(sync.completion, PeerSyncCompletion::PeerAction { .. })
+                && now < sync.deadline
+            {
+                let PeerSync {
+                    model,
+                    state,
+                    deadline,
+                    completion,
+                    ..
+                } = sync;
+                return self.begin_peer_sync(now, model, state, completion, deadline);
+            }
+            // A pre-read or confirmation read that timed out incomplete starts
+            // over within the same deadline. The restarted read is marked as
+            // ambiguous: even a complete single-page assembly could be a late
+            // response to the abandoned request and cannot confirm an action.
             if matches!(
                 sync.completion,
                 PeerSyncCompletion::PeerAction { .. } | PeerSyncCompletion::PeerActionPrep { .. }
@@ -1828,15 +1842,13 @@ impl SessionMachine {
         let pages = sync.pages.iter().flatten().cloned().collect::<Vec<_>>();
         let list = DualConnectionsPeers::from_pages(pages);
         let observed = list.len();
-        // A restarted read can mix pages of two responses: the device answers
-        // each request with the same page sequence, so a straggler of the
-        // abandoned read is indistinguishable from a page of the new one. A
-        // restarted single-page read is exact (its one page either belongs to
-        // the new response or it does not finish at all), but a restarted
-        // multi-page assembly can be a chimera of two lists: it neither
-        // publishes nor confirms an action.
-        let tainted = sync.restarted && sync.total.is_some_and(|total| total > 1);
-        if tainted
+        // Every complete assembly of a restarted read is ambiguous, including
+        // a single-page one: a late page of the abandoned response can arrive
+        // after the retry and cannot be matched to either request. Discard it
+        // without publishing or confirming an action. The following request is
+        // an ordinary clean poll, not another timeout restart, so its complete
+        // response can settle the action. All of this retains the one deadline.
+        if sync.restarted
             && matches!(
                 sync.completion,
                 PeerSyncCompletion::Forget { .. }
@@ -1844,21 +1856,15 @@ impl SessionMachine {
                     | PeerSyncCompletion::PeerActionPrep { .. }
             )
         {
-            let id = match sync.completion {
-                PeerSyncCompletion::Forget { id, .. }
-                | PeerSyncCompletion::PeerAction { id, .. }
-                | PeerSyncCompletion::PeerActionPrep { id, .. } => id,
-                PeerSyncCompletion::Startup | PeerSyncCompletion::Toggle(_) => {
-                    unreachable!("the guard above admits only action completions")
-                }
-            };
-            self.transition(ConnectionState::Ready(sync.state));
-            return Effect::Complete(
-                id,
-                Err(CommandError::Unconfirmed(SessionError::Timeout(
-                    IoStage::Receive,
-                ))),
-            );
+            let PeerSync {
+                model,
+                state,
+                deadline,
+                completion,
+                ..
+            } = sync;
+            self.transition(ConnectionState::Ready(state));
+            return self.begin_peer_sync(now, model, state, completion, deadline);
         }
         // A forget is confirmed only by the same remaining peer identities:
         // a neighbour that reconnected (changing its flag) or moved between
@@ -2006,14 +2012,20 @@ impl SessionMachine {
                 // The flag itself is confirmed; the list could not be read.
                 Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state)))
             }
-            PeerSyncCompletion::Forget { id, .. }
-            | PeerSyncCompletion::PeerAction { id, .. }
-            | PeerSyncCompletion::PeerActionPrep { id, .. } => Effect::Complete(
+            PeerSyncCompletion::PeerActionPrep { id, .. } => Effect::Complete(
                 id,
-                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                Err(CommandError::ReadTimeout(SessionError::Timeout(
                     IoStage::Receive,
                 ))),
             ),
+            PeerSyncCompletion::Forget { id, .. } | PeerSyncCompletion::PeerAction { id, .. } => {
+                Effect::Complete(
+                    id,
+                    Err(CommandError::Unconfirmed(SessionError::Timeout(
+                        IoStage::Receive,
+                    ))),
+                )
+            }
         }
     }
 
@@ -2997,6 +3009,22 @@ impl SessionMachine {
                 }
                 _ => {}
             }
+        }
+        effect
+    }
+
+    /// Keeps transport sends inside a peer action's overall budget. This covers
+    /// the initial list request, timeout restarts, ordinary polls and the peer
+    /// frame itself; limiting only the receive timer would let a slow send run
+    /// past the confirmation deadline.
+    fn limit_to_peer_deadline(&self, mut effect: Effect) -> Effect {
+        let deadline = self
+            .peer_action
+            .as_ref()
+            .map(|action| action.deadline)
+            .or_else(|| self.peer_sync.as_ref().map(|sync| sync.deadline));
+        if let (Some(overall), Effect::Request { deadline, .. }) = (deadline, &mut effect) {
+            *deadline = (*deadline).min(overall);
         }
         effect
     }
@@ -4400,6 +4428,70 @@ mod tests {
             inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
         );
         machine
+    }
+
+    #[test]
+    fn a_peer_action_send_uses_the_remaining_overall_deadline() {
+        let mut machine = ready_a3062(ReconnectPolicy::External);
+        let peer = machine.view().peers.expect("captured peer list")[1].id;
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let now = Duration::ZERO;
+        let read = machine.input(
+            now,
+            Input::Command(QueuedCommand {
+                id: CommandId(1),
+                command: SessionCommand::ConnectPeer { id: peer },
+                submitted_at: now,
+            }),
+        );
+        // One lost pre-read reply restarts the read at two seconds. A fresh
+        // list arrives 100 ms into that read, leaving less than the standalone
+        // two-second send timeout in the action's overall budget.
+        assert!(matches!(
+            read,
+            Effect::Request {
+                command: DUAL_CONNECTIONS_PEERS_COMMAND,
+                ..
+            }
+        ));
+        machine.input(now, sent());
+        let now = MULTI_RESPONSE_PACKET_TIMEOUT;
+        let restarted = machine.input(now, Input::TimerElapsed);
+        assert!(matches!(
+            restarted,
+            Effect::Request {
+                command: DUAL_CONNECTIONS_PEERS_COMMAND,
+                ..
+            }
+        ));
+        let now = now + Duration::from_millis(100);
+        machine.input(now, sent());
+        let clean = machine.input(
+            now,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
+        );
+        // The ambiguous restarted response is discarded once; the clean read
+        // after it resolves the peer action without extending the deadline.
+        assert!(matches!(
+            clean,
+            Effect::Request {
+                command: DUAL_CONNECTIONS_PEERS_COMMAND,
+                ..
+            }
+        ));
+        machine.input(now, sent());
+        let connect = machine.input(
+            now,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
+        );
+        assert!(matches!(
+            connect,
+            Effect::Request {
+                command: DUAL_CONNECTIONS_CONNECT_COMMAND,
+                deadline,
+                ..
+            } if deadline == PEER_ACTION_CONFIRM_TIMEOUT
+        ));
     }
 
     /// An opaque identity outside every fixture list, for actions the test

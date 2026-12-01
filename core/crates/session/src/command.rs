@@ -2150,7 +2150,8 @@ pub enum CommandError {
         /// The same setting as the device reported it, if it reported one.
         observed: Option<D1301Setting>,
     },
-    /// The `15 03` read did not arrive before its deadline.
+    /// A read needed to decide an operation did not complete before its deadline.
+    /// No device write was attempted by that operation.
     #[error("device read timed out: {0}")]
     ReadTimeout(SessionError),
     /// The fresh `15 03` report did not match the requested timer value.
