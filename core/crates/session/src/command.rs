@@ -18,7 +18,7 @@ use openscl4_models::{
     SpatialAudioCommand, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
     SpatialAudioWrite, TOUCH_TONE_COMMAND, TransparencyMode, TransportationMode,
     VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND, VolumeBalanceWrite, VolumeLimitRefreshRate,
-    WEARING_DETECTION_COMMAND, WireRequest,
+    WEARING_DETECTION_COMMAND, WEARING_TONE_COMMAND, WireRequest,
     d1301::{self, Alarm, D1301Setting},
 };
 
@@ -318,6 +318,8 @@ pub enum SessionCommand {
     PowerOff,
     /// Enable or disable the low battery prompt.
     SetLowBatteryPrompt(bool),
+    /// Enable or disable the wearing tone.
+    SetWearingTone(bool),
     /// Enable or disable the Dolby Audio flag on a model that reports it.
     SetDolbyAudio(bool),
     /// Enable or disable the side tone flag on a model that reports it.
@@ -574,6 +576,9 @@ impl SessionCommand {
             Self::SetLowBatteryPrompt(_) if !capabilities.low_battery_prompt_write => {
                 Err(ModelError::InvalidLowBatteryPromptWrite)
             }
+            Self::SetWearingTone(_) if !capabilities.wearing_tone_write => {
+                Err(ModelError::InvalidWearingToneWrite)
+            }
             Self::SetDolbyAudio(_) if !capabilities.dolby_audio_write => {
                 Err(ModelError::InvalidDolbyAudioWrite)
             }
@@ -650,6 +655,7 @@ impl SessionCommand {
             | Self::SetVolume(_)
             | Self::SetVoicePrompt(_)
             | Self::SetLowBatteryPrompt(_)
+            | Self::SetWearingTone(_)
             | Self::SetDolbyAudio(_)
             | Self::SetSideTone(_)
             | Self::SetImmersiveExperience(_)
@@ -1090,6 +1096,8 @@ pub enum WriteTarget {
     VoicePrompt(bool),
     /// A low battery prompt flag change.
     LowBatteryPrompt(bool),
+    /// A wearing-tone flag change.
+    WearingTone(bool),
     /// A Dolby Audio flag change.
     DolbyAudio(bool),
     /// A side tone flag change.
@@ -1186,6 +1194,7 @@ impl WriteTarget {
             | Self::BatteryAlert(_)
             | Self::VoicePrompt(_)
             | Self::LowBatteryPrompt(_)
+            | Self::WearingTone(_)
             | Self::DolbyAudio(_)
             | Self::SideTone(_)
             | Self::ButtonsEnabled(_)
@@ -1219,6 +1228,7 @@ impl WriteTarget {
             | Self::BatteryAlert(_)
             | Self::VoicePrompt(_)
             | Self::LowBatteryPrompt(_)
+            | Self::WearingTone(_)
             | Self::DolbyAudio(_)
             | Self::SideTone(_) => Confirmation::StateRead,
             _ => Confirmation::Acknowledged,
@@ -1514,7 +1524,9 @@ impl WriteTarget {
                 let command = if matches!(
                     state.model,
                     ModelDriver::A3062
+                        | ModelDriver::A3953
                         | ModelDriver::A3954
+                        | ModelDriver::A3957
                         | ModelDriver::D1202
                         | ModelDriver::D1202C
                 ) {
@@ -1523,6 +1535,10 @@ impl WriteTarget {
                     LOW_BATTERY_PROMPT_COMMAND
                 };
                 request(command, body.to_vec())
+            }
+            Self::WearingTone(enabled) => {
+                let body = state.wearing_tone_write(enabled)?;
+                request(WEARING_TONE_COMMAND, body.to_vec())
             }
             Self::DolbyAudio(enabled) => {
                 if state.settings.dolby_audio.is_none() {
@@ -1671,6 +1687,7 @@ impl WriteTarget {
             Self::AutoPlayPause(enabled) => state.settings.auto_play_pause == Some(enabled),
             Self::BatteryAlert(enabled) => state.settings.battery_alert == Some(enabled),
             Self::LowBatteryPrompt(enabled) => state.settings.low_battery_prompt == Some(enabled),
+            Self::WearingTone(enabled) => state.settings.wearing_tone == Some(enabled),
             Self::DolbyAudio(enabled) => state.settings.dolby_audio == Some(enabled),
             Self::SideTone(enabled) => state.side_tone == Some(enabled),
             Self::ButtonsEnabled(enabled) => {

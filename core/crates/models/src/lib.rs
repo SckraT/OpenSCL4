@@ -223,6 +223,9 @@ pub const WEARING_DETECTION_COMMAND: [u8; 2] = [0x01, 0x81];
 /// Write the touch-tone flag of the family's shared layout.
 pub const TOUCH_TONE_COMMAND: [u8; 2] = [0x01, 0x83];
 
+/// Write the wearing-tone flag of the Liberty 4 and Liberty 5.
+pub const WEARING_TONE_COMMAND: [u8; 2] = [0x01, 0x8C];
+
 /// Write one button action of the family's shared layout.
 ///
 /// This is the same `04 81` request as [`BUTTON_CONFIGURATION_COMMAND`]; the
@@ -635,7 +638,9 @@ impl ModelDriver {
                     | Self::A3935
                     | Self::A3936
                     | Self::A3952
+                    | Self::A3953
                     | Self::A3954
+                    | Self::A3957
                     | Self::A3959
                     | Self::A3947
                     | Self::A3955
@@ -728,7 +733,9 @@ impl ModelDriver {
                     | Self::A3936
                     | Self::A3939
                     | Self::A3952
+                    | Self::A3953
                     | Self::A3954
+                    | Self::A3957
                     | Self::A3968
             ),
             limit_high_volume_write: matches!(
@@ -743,7 +750,9 @@ impl ModelDriver {
                     | Self::A3933
                     | Self::A3939
                     | Self::A3945
+                    | Self::A3953
                     | Self::A3954
+                    | Self::A3957
             ),
             // The family's shared layout reports and writes the touch-tone flag.
             touch_tone_write: matches!(
@@ -809,8 +818,15 @@ impl ModelDriver {
             battery_alert_write: matches!(self, Self::A3035),
             low_battery_prompt_write: matches!(
                 self,
-                Self::A3040 | Self::A3062 | Self::A3954 | Self::D1202 | Self::D1202C
+                Self::A3040
+                    | Self::A3062
+                    | Self::A3953
+                    | Self::A3954
+                    | Self::A3957
+                    | Self::D1202
+                    | Self::D1202C
             ),
+            wearing_tone_write: matches!(self, Self::A3953 | Self::A3957),
             // The A3062 registers its own Dolby Audio and side tone flags.
             dolby_audio_write: matches!(self, Self::A3062),
             side_tone_write: matches!(self, Self::A3062),
@@ -1260,8 +1276,6 @@ impl ModelDriver {
             | Self::A3948
             | Self::A3949
             | Self::A3951
-            | Self::A3953
-            | Self::A3957
             | Self::D1301 => 0,
             Self::A3005
             | Self::A3028
@@ -1273,7 +1287,9 @@ impl ModelDriver {
             | Self::A3876
             | Self::A3936
             | Self::A3952
+            | Self::A3953
             | Self::A3954
+            | Self::A3957
             | Self::A3947
             | Self::A3955
             | Self::A3968
@@ -2351,6 +2367,8 @@ pub struct Capabilities {
     pub battery_alert_write: bool,
     /// The session can confirm writes of the low battery prompt flag.
     pub low_battery_prompt_write: bool,
+    /// The session can confirm writes of the wearing-tone flag.
+    pub wearing_tone_write: bool,
     /// The session can confirm writes of the Dolby Audio flag.
     pub dolby_audio_write: bool,
     /// The session can confirm writes of the side tone flag.
@@ -3417,6 +3435,14 @@ impl DeviceState {
             || self.settings.low_battery_prompt.is_none()
         {
             return Err(ModelError::InvalidLowBatteryPromptWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Builds the wearing-tone write only when the fresh state reports its flag.
+    pub fn wearing_tone_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().wearing_tone_write || self.settings.wearing_tone.is_none() {
+            return Err(ModelError::InvalidWearingToneWrite);
         }
         Ok([u8::from(enabled)])
     }
@@ -5916,6 +5942,8 @@ pub struct SettingsSnapshot {
     pub voice_prompt: Option<bool>,
     /// Whether the low battery prompt is enabled.
     pub low_battery_prompt: Option<bool>,
+    /// Whether the wearing tone is enabled.
+    pub wearing_tone: Option<bool>,
     /// Whether the Dolby Audio flag is enabled.
     pub dolby_audio: Option<bool>,
 }
@@ -6369,6 +6397,9 @@ pub enum ModelError {
     /// The device does not report a writable low battery prompt flag.
     #[error("unsupported device low battery prompt write")]
     InvalidLowBatteryPromptWrite,
+    /// The device does not report a writable wearing-tone flag.
+    #[error("unsupported device wearing tone write")]
+    InvalidWearingToneWrite,
     /// The device does not report a writable Dolby Audio flag.
     #[error("unsupported device Dolby Audio write")]
     InvalidDolbyAudioWrite,

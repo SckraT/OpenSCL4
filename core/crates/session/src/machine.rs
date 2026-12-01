@@ -1169,6 +1169,9 @@ impl SessionMachine {
                 SessionCommand::SetLowBatteryPrompt(enabled) => {
                     (WriteTarget::LowBatteryPrompt(enabled), None)
                 }
+                SessionCommand::SetWearingTone(enabled) => {
+                    (WriteTarget::WearingTone(enabled), None)
+                }
                 SessionCommand::SetDolbyAudio(enabled) => (WriteTarget::DolbyAudio(enabled), None),
                 SessionCommand::SetSideTone(enabled) => (WriteTarget::SideTone(enabled), None),
                 SessionCommand::PowerOff => (WriteTarget::PowerOff, None),
@@ -3349,6 +3352,11 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             flag: "low battery prompt",
             requested,
             observed: state.settings.low_battery_prompt,
+        },
+        WriteTarget::WearingTone(requested) => CommandError::FlagMismatch {
+            flag: "wearing tone",
+            requested,
+            observed: state.settings.wearing_tone,
         },
         WriteTarget::D1301(requested) => CommandError::SleepSettingMismatch {
             requested,

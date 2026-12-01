@@ -4,14 +4,24 @@
 
 use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError,
-    RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, battery_percent,
-    canonical_band_bytes,
+    RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, auto_power_off_fields,
+    battery_percent, canonical_band_bytes, decode_flag,
 };
 
 /// Body length of the measured A3957 pilot state.
 pub const STATE_LENGTH: usize = 154;
+/// Body offset of the ambient sound mode cycle bit flags.
+pub const A3957_AMBIENT_SOUND_MODE_CYCLE: usize = 118;
 /// Body offsets of the sound-mode controls in the measured layout.
 pub const A3957_SOUND_MODE_FIELDS: std::ops::Range<usize> = 119..126;
+/// Body offset of the wearing-tone flag.
+pub const A3957_WEARING_TONE: usize = 127;
+/// Body offset of the low-battery prompt flag.
+pub const A3957_LOW_BATTERY_PROMPT: usize = 128;
+/// Body offsets of the auto power off flag and duration index.
+pub const A3957_AUTO_POWER_OFF: std::ops::Range<usize> = 131..133;
+/// Body offset of the wearing-detection flag.
+pub const A3957_WEARING_DETECTION: usize = 144;
 /// Body offset of the measured gaming-mode flag.
 pub const A3957_GAMING_MODE: usize = 146;
 /// Body offsets of the equalizer preset id in the measured layout.
@@ -94,7 +104,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         dual_buttons: None,
         ambient_sound_mode_cycle: None,
         gaming_mode: gaming_mode(body),
-        auto_power_off: None,
+        auto_power_off: auto_power_off_fields(&body[A3957_AUTO_POWER_OFF]),
         case_features: None,
         spatial_audio: None,
         sound_leak_compensation: None,
@@ -106,13 +116,20 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         sleep_audio: None,
         ldac: None,
         voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
+        wearing_detection: decode_flag(body[A3957_WEARING_DETECTION]),
+        dual_connections: decode_flag(body[130]),
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,
         firmware_case: None,
-        settings: SettingsSnapshot::default(),
+        settings: SettingsSnapshot {
+            ambient_sound_mode_cycle: Some(crate::AmbientSoundModeCycle::decode(
+                body[A3957_AMBIENT_SOUND_MODE_CYCLE],
+            )),
+            wearing_tone: decode_flag(body[A3957_WEARING_TONE]),
+            low_battery_prompt: decode_flag(body[A3957_LOW_BATTERY_PROMPT]),
+            ..SettingsSnapshot::default()
+        },
         paired: None,
     })
 }
@@ -310,6 +327,25 @@ mod tests {
         assert_eq!(state.sound_mode, Some(SoundMode::NoiseCanceling));
         assert_eq!(state.gaming_mode, Some(false));
         assert_eq!(state.tws_connected, Some(true));
+        assert_eq!(
+            state.settings.ambient_sound_mode_cycle,
+            Some(crate::AmbientSoundModeCycle {
+                noise_canceling: true,
+                transparency: true,
+                normal: false,
+            })
+        );
+        assert_eq!(
+            state.auto_power_off,
+            Some(crate::AutoPowerOff {
+                enabled: true,
+                duration: 2,
+            })
+        );
+        assert_eq!(state.wearing_detection, Some(true));
+        assert_eq!(state.dual_connections, Some(true));
+        assert_eq!(state.settings.low_battery_prompt, Some(true));
+        assert_eq!(state.settings.wearing_tone, Some(true));
         // The capture reports the first channel and leaves the second absent.
         let expected = Some(EqualizerSetting {
             preset_id: 0,

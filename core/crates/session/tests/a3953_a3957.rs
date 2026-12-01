@@ -760,6 +760,107 @@ mod tests {
         handle.close().await.expect("release the link");
     }
 
+    /// Exercises the shared writes with independent state replies for both models.
+    async fn confirm_common_setting_writes(
+        identity: &str,
+        fixture: &'static [u8],
+        cycle_offset: usize,
+        auto_power_off_offset: usize,
+        wearing_detection_offset: usize,
+        low_battery_prompt_offset: usize,
+        wearing_tone_offset: usize,
+    ) {
+        let pilot = body(fixture);
+        let mut cycle = pilot.clone();
+        cycle[cycle_offset] = 0x07;
+        let mut disabled_timer = cycle.clone();
+        disabled_timer[auto_power_off_offset] = 0;
+        let mut no_wearing_detection = disabled_timer.clone();
+        no_wearing_detection[wearing_detection_offset] = 0;
+        let mut no_low_battery_prompt = no_wearing_detection.clone();
+        no_low_battery_prompt[low_battery_prompt_offset] = 0;
+        let mut no_wearing_tone = no_low_battery_prompt.clone();
+        no_wearing_tone[wearing_tone_offset] = 0;
+        let request = |command, body: &[u8]| {
+            encode_frame(Direction::Outbound, command, body).expect("fixed outbound write")
+        };
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), Some(hex(identity))),
+                (state_request(), Some(Bytes::from_static(fixture))),
+                (state_request(), Some(state_reply(&pilot))),
+                (request([0x06, 0x82], &[0x07]), None),
+                (state_request(), Some(state_reply(&cycle))),
+                (state_request(), Some(state_reply(&cycle))),
+                (request([0x01, 0x86], &[0x00, 0x02]), None),
+                (state_request(), Some(state_reply(&disabled_timer))),
+                (state_request(), Some(state_reply(&disabled_timer))),
+                (request([0x01, 0x81], &[0x00]), None),
+                (state_request(), Some(state_reply(&no_wearing_detection))),
+                (state_request(), Some(state_reply(&no_wearing_detection))),
+                (request([0x10, 0x82], &[0x00]), None),
+                (state_request(), Some(state_reply(&no_low_battery_prompt))),
+                (state_request(), Some(state_reply(&no_low_battery_prompt))),
+                (request([0x01, 0x8c], &[0x00]), None),
+                (state_request(), Some(state_reply(&no_wearing_tone))),
+            ])),
+            target(),
+        );
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        let commands = [
+            SessionCommand::SetAmbientSoundModeCycle(openscl4_session::AmbientSoundModeCycle {
+                noise_canceling: true,
+                transparency: true,
+                normal: true,
+            }),
+            SessionCommand::SetAutoPowerOff(openscl4_session::AutoPowerOffSetting::Disabled),
+            SessionCommand::SetWearingDetection(false),
+            SessionCommand::SetLowBatteryPrompt(false),
+            SessionCommand::SetWearingTone(false),
+        ];
+        let mut confirmed = Vec::new();
+        for command in commands {
+            let CommandOutcome::Applied(state) = handle
+                .dispatch(command)
+                .expect("queue the common write")
+                .wait()
+                .await
+                .expect("confirm the common write from its state reply")
+            else {
+                panic!("expected an applied common write");
+            };
+            confirmed.push(state);
+        }
+        assert_eq!(
+            confirmed[0]
+                .settings
+                .ambient_sound_mode_cycle
+                .map(|value| value.encode()),
+            Some(7)
+        );
+        assert_eq!(
+            confirmed[1]
+                .auto_power_off
+                .map(|value| (value.enabled, value.duration)),
+            Some((false, 2)),
+            "disabling preserves the captured 30-minute duration index"
+        );
+        assert_eq!(confirmed[2].wearing_detection, Some(false));
+        assert_eq!(confirmed[3].settings.low_battery_prompt, Some(false));
+        assert_eq!(confirmed[4].settings.wearing_tone, Some(false));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3953_common_setting_writes() {
+        confirm_common_setting_writes(A3953_IDENTITY, A3953_STATE, 120, 140, 133, 144, 143).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3957_common_setting_writes() {
+        confirm_common_setting_writes(A3957_IDENTITY, A3957_STATE, 118, 131, 144, 128, 127).await;
+    }
+
     #[tokio::test(start_paused = true)]
     async fn reads_the_measured_a3957_state() {
         let handle = SessionRunner::start(
