@@ -1764,6 +1764,10 @@ mod tests {
         let path = directory.path().join("a3062-connect.zip");
         let mut plan = ReplayPlan::new();
         plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(peers_reply(&[true, false])),
+        ));
+        plan.exchanges.push_back((
             request(DUAL_CONNECTIONS_CONNECT_COMMAND, &PEER_ADDRESSES[1]),
             None,
         ));
