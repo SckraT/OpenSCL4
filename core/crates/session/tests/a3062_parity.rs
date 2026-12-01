@@ -1108,7 +1108,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_stale_single_page_after_a_restart_cannot_confirm_an_action() {
+    async fn an_unanswered_confirmation_stays_unconfirmed_and_blocks_reads_on_that_link() {
         let mut plan = ReplayPlan::new();
         plan.exchanges.push_back((
             request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
@@ -1118,18 +1118,11 @@ mod tests {
             request(DUAL_CONNECTIONS_CONNECT_COMMAND, &PEER_ADDRESSES[1]),
             None,
         ));
-        // The first confirmation read gets no page. The restarted read receives
-        // a late page of that abandoned response: its flag looks settled, but
-        // the request it answers cannot be identified. A clean read follows,
-        // receives no page and reaches the shared deadline without confirmation.
+        // No other list read may be sent while this response can still arrive.
         plan.exchanges
             .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
-        plan.exchanges.push_back((
-            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
-            Some(peers_reply(&[true, true])),
-        ));
-        plan.exchanges
-            .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
+        plan.acknowledged(DUAL_CONNECTIONS_COMMAND, &[0], |body| body[79] = 0);
+        plan.acknowledged(DUAL_CONNECTIONS_COMMAND, &[1], |body| body[79] = 1);
         let handle = start(plan.exchanges);
         ready(&handle).await;
         let second = peer_id(&handle, 1);
@@ -1145,23 +1138,20 @@ mod tests {
                 IoStage::Receive
             )))
         );
-        assert_eq!(
-            peer_flags(&handle),
-            None,
-            "the ambiguous page is not published as a current list"
-        );
+        assert_eq!(peer_flags(&handle), None);
+        apply(&handle, SessionCommand::SetDualConnections(false)).await;
+        let enabled = apply(&handle, SessionCommand::SetDualConnections(true)).await;
+        assert_eq!(enabled.dual_connections_enabled(), Some(true));
+        assert_eq!(peer_flags(&handle), None);
         handle.close().await.expect("release the link");
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_pre_read_timeout_is_a_read_error_before_any_peer_write() {
         let mut plan = ReplayPlan::new();
-        // The initial 0B 01 and each restart inside the four-second action
-        // budget remain unanswered. No connect frame may follow.
-        for _ in 0..2 {
-            plan.exchanges
-                .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
-        }
+        // The initial 0B 01 remains unanswered. No connect frame may follow.
+        plan.exchanges
+            .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
         let handle = start(plan.exchanges);
         ready(&handle).await;
         let second = peer_id(&handle, 1);
@@ -1308,7 +1298,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_restarted_multi_page_read_never_confirms_an_action() {
+    async fn an_incomplete_multi_page_read_never_confirms_an_action() {
         // The captured records split one per page. Both sources start
         // connected; the disconnect of the second source is not a no-op.
         let first = peers_page(2, 1, &[(0, true)]);
@@ -1326,21 +1316,11 @@ mod tests {
             request(DUAL_CONNECTIONS_DISCONNECT_COMMAND, &PEER_ADDRESSES[1]),
             None,
         ));
-        // The first confirmation read's pages arrive too late: its receive
-        // window expires and the read restarts. The restarted read answers
-        // its first page, then the straggler of the abandoned read arrives:
-        // a second page whose flag already reflects the disconnect. The mixed
-        // assembly would confirm the action even though the restarted read's
-        // own second page never arrived. It is discarded; the following clean
-        // read gets no page and reaches the deadline without confirmation.
-        plan.exchanges
-            .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
+        // The target flag is already correct but the other page never arrives.
         plan.exchanges.push_back((
             request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
-            Some(two_pages(first, peers_page(2, 2, &[(1, false)]))),
+            Some(peers_page(2, 2, &[(1, false)])),
         ));
-        plan.exchanges
-            .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
         let handle = start(plan.exchanges);
         ready(&handle).await;
         let second = peer_id(&handle, 1);
@@ -1355,18 +1335,18 @@ mod tests {
             Err(CommandError::Unconfirmed(SessionError::Timeout(
                 IoStage::Receive
             ))),
-            "pages of two responses never confirm an action"
+            "an incomplete list never confirms an action"
         );
         assert_eq!(
             peer_flags(&handle),
             None,
-            "the mixed assembly is not published: the list stays unavailable"
+            "the incomplete list stays unavailable"
         );
         handle.close().await.expect("release the link");
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_clean_multi_page_poll_after_a_restarted_read_can_confirm() {
+    async fn a_complete_multi_page_poll_can_confirm_after_another_complete_poll() {
         let first = peers_page(2, 1, &[(0, true)]);
         let stale = || two_pages(first.clone(), peers_page(2, 2, &[(1, true)]));
         let mut plan = ReplayPlan::new();
@@ -1379,11 +1359,8 @@ mod tests {
             request(DUAL_CONNECTIONS_DISCONNECT_COMMAND, &PEER_ADDRESSES[1]),
             None,
         ));
-        plan.exchanges
-            .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
-        // This complete response to a restarted read is potentially mixed and
-        // cannot confirm, even though its flag has not changed. It must not
-        // permanently poison the following ordinary poll either.
+        // This complete response still shows the old flag. It leaves no page
+        // outstanding, so the next poll can check the flag again.
         plan.exchanges
             .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), Some(stale())));
         plan.exchanges.push_back((
@@ -1448,8 +1425,12 @@ mod tests {
         ready(&handle).await;
         let first = peer_id(&handle, 0);
 
-        let applied = apply(&handle, SessionCommand::ConnectPeer { id: first }).await;
-        assert_eq!(applied.settings.dual_connections, Some(true));
+        let result = handle
+            .dispatch(SessionCommand::ConnectPeer { id: first })
+            .expect("queue connect")
+            .wait()
+            .await;
+        assert!(matches!(result, Ok(CommandOutcome::AlreadyInState(_))));
         assert_eq!(
             peer_flags(&handle),
             Some(vec![true, false]),
@@ -1469,8 +1450,12 @@ mod tests {
         ready(&handle).await;
         let second = peer_id(&handle, 1);
 
-        let applied = apply(&handle, SessionCommand::DisconnectPeer { id: second }).await;
-        assert_eq!(applied.settings.dual_connections, Some(true));
+        let result = handle
+            .dispatch(SessionCommand::DisconnectPeer { id: second })
+            .expect("queue disconnect")
+            .wait()
+            .await;
+        assert!(matches!(result, Ok(CommandOutcome::AlreadyInState(_))));
         assert_eq!(peer_flags(&handle), Some(vec![true, false]));
         handle.close().await.expect("release the link");
     }

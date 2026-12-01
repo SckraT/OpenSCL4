@@ -319,12 +319,13 @@ legacy driver sends `0B 81`/`0B 82` without waiting for a response and no agreed
 acknowledgement or measured reply contract exists. The session nevertheless
 confirms connect and disconnect by the addressed `PeerId` in a fresh complete
 `0B 01` list, within one four-second budget that also bounds the pre-read and
-transport sends. Any complete response assembled after a timeout restart is
-ambiguous, including a single-page one: it is discarded without confirmation,
-then a clean read is issued. No hardware after-write reply has been captured;
-the fixtures change only the documented connection flag and do not prove the
-physical action. A confirmed `0B 84` toggle drops the list of the ended
-multipoint session, and an enabling toggle re-reads it before reporting.
+transport sends. Every poll waits for a complete response before the next
+request. An incomplete response that times out leaves peer reads unavailable
+until the link is reopened because the pages carry no request ID. The
+after-write replies are derived from the documented connection flag.
+Hardware verification of the physical action is pending. A confirmed
+`0B 84` toggle drops the list of the ended multipoint session, and enabling
+refreshes it when list reads are available.
 
 ## A3062 parity settings
 

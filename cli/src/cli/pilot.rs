@@ -173,13 +173,22 @@ async fn read_pilot(
 }
 
 /// The connection flags of the published peer list.
-fn peer_flags(handle: &SessionHandle) -> anyhow::Result<Vec<bool>> {
-    Ok(handle
+fn peer_flags(handle: &SessionHandle) -> Option<Vec<bool>> {
+    handle
         .dual_connections_peers()
-        .ok_or_else(|| anyhow::anyhow!("the device publishes no confirmed peer list"))?
-        .iter()
-        .map(|peer| peer.connected)
-        .collect())
+        .map(|peers| peers.iter().map(|peer| peer.connected).collect())
+}
+
+/// Whether the session sent a peer action frame and confirmed its result.
+async fn apply_peer_action(
+    handle: &SessionHandle,
+    command: SessionCommand,
+) -> anyhow::Result<bool> {
+    match handle.dispatch(command)?.wait().await? {
+        CommandOutcome::Applied(_) => Ok(true),
+        CommandOutcome::AlreadyInState(_) => Ok(false),
+        other => anyhow::bail!("the peer action returned an unexpected outcome: {other:?}"),
+    }
 }
 
 /// Connects and disconnects back the explicitly selected remembered peer.
@@ -188,12 +197,10 @@ fn peer_flags(handle: &SessionHandle) -> anyhow::Result<Vec<bool>> {
 /// chooses whichever disconnected source happens to be first. The cycle is
 /// reversible only for a peer that starts disconnected: the controlling source
 /// is not implicitly addressed and the chosen source returns to its remembered
-/// state. The session confirms each action from a fresh peer-list read; the
-/// pilot only reports connection flags, never peer identifiers. The restore
-/// runs even after a failed connect: an unconfirmed connect may still have
-/// connected the source, so skipping the disconnect-back could leave it
-/// connected. The `restored` flag tells whether that state was reached again;
-/// a false flag fails the run after the report is printed, even if close fails.
+/// state. The report contains only connection flags. The restore runs even
+/// after a failed connect because an unconfirmed connect may have connected
+/// the source. If the source connected independently, the pilot skips the
+/// disconnect and reports an incomplete test.
 async fn peer_cycle(
     handle: &SessionHandle,
     model: ModelDriver,
@@ -228,27 +235,54 @@ async fn peer_cycle(
     cycle.insert("peer".into(), json!(slot));
     cycle.insert("initial".into(), json!(initial));
 
-    let connected = apply(handle, SessionCommand::ConnectPeer { id: peer }).await;
+    let connected = apply_peer_action(handle, SessionCommand::ConnectPeer { id: peer }).await;
+    let after_connect = peer_flags(handle);
+    cycle.insert("afterConnect".into(), json!(after_connect));
     match &connected {
-        Ok(_) => {
-            cycle.insert("afterConnect".into(), json!(peer_flags(handle)?));
+        Ok(false) => {
+            cycle.insert(
+                "connectError".into(),
+                json!("the source already connected before the pilot could send its connect frame"),
+            );
+            cycle.insert("restored".into(), Value::Null);
+            return Ok(Value::Object(cycle));
         }
+        Ok(true) if after_connect.is_none() => {
+            cycle.insert(
+                "connectError".into(),
+                json!("the confirmed peer list became unavailable after connect"),
+            );
+        }
+        Ok(true) => {}
         Err(error) => {
             cycle.insert("connectError".into(), json!(error.to_string()));
         }
     }
-    // The restore always runs, even when the connect failed: an unconfirmed
-    // connect may still have connected the source.
-    let restored = apply(handle, SessionCommand::DisconnectPeer { id: peer }).await;
-    match &restored {
-        Ok(_) => {
-            cycle.insert("afterDisconnect".into(), json!(peer_flags(handle)?));
+    let disconnect = apply_peer_action(handle, SessionCommand::DisconnectPeer { id: peer }).await;
+    let after_disconnect = peer_flags(handle);
+    cycle.insert("afterDisconnect".into(), json!(after_disconnect));
+    let restored = match disconnect {
+        Ok(true) if after_disconnect.is_some() => true,
+        Ok(true) => {
+            cycle.insert(
+                "restoreError".into(),
+                json!("the confirmed peer list became unavailable after disconnect"),
+            );
+            false
+        }
+        Ok(false) => {
+            cycle.insert(
+                "restoreError".into(),
+                json!("the source was already disconnected when the restore checked its state"),
+            );
+            matches!(connected, Ok(true)) && after_disconnect.is_some()
         }
         Err(error) => {
             cycle.insert("restoreError".into(), json!(error.to_string()));
+            false
         }
-    }
-    cycle.insert("restored".into(), json!(restored.is_ok()));
+    };
+    cycle.insert("restored".into(), json!(restored));
     Ok(Value::Object(cycle))
 }
 
@@ -262,11 +296,15 @@ fn ensure_peer_cycle_completed(output: &Value) -> anyhow::Result<()> {
     };
     if cycle.get("restored") == Some(&Value::Bool(false)) {
         anyhow::bail!(
-            "the peer cycle did not restore the test source: it may still be connected; disconnect it manually before rerunning"
+            "the peer cycle could not confirm the restore. Check the test source is disconnected before rerunning"
         );
     }
-    if cycle.get("connectError").is_some() {
-        anyhow::bail!("the peer connect was not confirmed; the test source was restored");
+    if let Some(error) = cycle
+        .get("connectError")
+        .or_else(|| cycle.get("restoreError"))
+        .and_then(Value::as_str)
+    {
+        anyhow::bail!("{error}");
     }
     Ok(())
 }
@@ -1271,6 +1309,62 @@ mod tests {
     use openscl4_session::IoStage;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_source_connected_outside_the_pilot_does_not_pass_the_cycle() {
+        let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
+        let handle = SessionRunner::start(VirtualA3062, target);
+        handle.confirmed_view().await.expect("confirmed startup");
+        let peers = handle.dual_connections_peers().expect("startup peer list");
+        assert!(!peers[1].connected);
+        // A separate command connects the source just before the pilot pre-read.
+        // On this single-thread runtime the pilot starts with the startup list.
+        let other_connect = handle
+            .dispatch(SessionCommand::ConnectPeer { id: peers[1].id })
+            .expect("queued external connect");
+        let output = read_pilot(&handle, false, false, true, Some(1)).await;
+        other_connect
+            .wait()
+            .await
+            .expect("external connect applied");
+        assert_eq!(peer_flags(&handle), Some(vec![true, true]));
+        let closed = handle.close().await;
+        let mut printed = Vec::new();
+        let error = write_pilot_report(&mut printed, output, closed)
+            .expect_err("the pilot skipped its connect frame");
+        assert!(error.to_string().contains("already connected"));
+        let report: Value = serde_json::from_slice(&printed).expect("printed failure JSON");
+        assert_eq!(report["peerCycle"]["restored"], Value::Null);
+        assert_eq!(report["peerCycle"]["afterConnect"], json!([true, true]));
+    }
+
+    #[tokio::test]
+    async fn a_lost_peer_list_after_connect_reports_the_failed_restore() {
+        let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
+        let handle = SessionRunner::start(VirtualA3062, target);
+        handle.confirmed_view().await.expect("confirmed startup");
+        let mut state = handle.subscribe();
+        let pilot = read_pilot(&handle, false, false, true, Some(1));
+        tokio::pin!(pilot);
+        // Pause the caller as soon as the session confirms the connect.
+        tokio::select! {
+            biased;
+            confirmed = state.wait_for(|view| {
+                view.peers.as_ref().is_some_and(|peers| peers[1].connected)
+            }) => {
+                let _ = confirmed.expect("published connected peer");
+            }
+            _ = &mut pilot => panic!("the pilot finished before its connect was observed"),
+        }
+        let closed = handle.close().await;
+        let mut printed = Vec::new();
+        let result = write_pilot_report(&mut printed, pilot.await, closed);
+
+        assert!(result.is_err());
+        let report: Value = serde_json::from_slice(&printed).expect("printed failure JSON");
+        assert_eq!(report["peerCycle"]["restored"], false);
+        assert_eq!(report["peerCycle"]["restoreError"], "session closed");
+    }
 
     #[test]
     fn a_close_failure_does_not_hide_the_peer_restore_report() {

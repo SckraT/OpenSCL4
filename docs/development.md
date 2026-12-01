@@ -58,8 +58,10 @@ an outbound `0B 81`/`0B 82`/`0B 83` body. A forget is reported only after a fres
 `0B 01` read confirms the remaining peer identities; an acknowledgement is not
 confirmation. Connect and disconnect use an opaque peer identity, decide no-ops
 and the two-connected limit from a fresh list, and confirm the same identity from
-another complete list within one four-second budget. An ambiguous read retried
-after a timeout is discarded rather than accepted as proof.
+another complete list within one four-second budget that includes transport
+sends. A new poll follows a complete response. An incomplete list that times
+out leaves peer reads unavailable until the link is reopened because list
+pages carry no request ID.
 
 For the reversible peer cycle, first read the `dualConnectionsPeers` flags, then
 pass the zero-based position of a disconnected test source explicitly:
@@ -68,10 +70,12 @@ pass the zero-based position of a disconnected test source explicitly:
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3062 --cycle-peers --peer-index 1
 ```
 
-The pilot connects and disconnects back only that source, always attempts the
-restore and prints the JSON report before returning a close or restore error. A
-confirmed `0B 84` toggle drops the peer list, and an enabling toggle re-reads it
-before reporting.
+The pilot attempts the restore even if connect cannot be confirmed and prints
+the JSON report before returning a close or restore error. Success requires
+both action frames and their read-backs. If the source connected independently
+before the first frame, the pilot leaves it connected and reports
+`restored: null`. A confirmed `0B 84` toggle drops the peer list, and enabling
+refreshes it when list reads are available.
 
 The A3028 and A3029 pilots use the same driver and are discovered from their
 state response because no identity response is recorded for the family. Both

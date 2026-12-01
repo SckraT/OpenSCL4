@@ -1704,6 +1704,9 @@ pub enum CommandOutcome {
     /// confirms the removal; the refreshed list is published separately through
     /// [`crate::SessionHandle::dual_connections_peers`].
     Applied(DeviceState),
+    /// The peer pre-read found the requested connection state already in effect.
+    /// The session did not send a connect or disconnect frame.
+    AlreadyInState(DeviceState),
     /// The device acknowledged an action that has no readable confirmation.
     ///
     /// Only a received acknowledgement produces this outcome: a state read

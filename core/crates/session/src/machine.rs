@@ -298,12 +298,6 @@ struct PeerSync {
     pages: Vec<Option<DualConnectionsPage>>,
     /// The command waiting for the read's outcome, if any.
     completion: PeerSyncCompletion,
-    /// The read restarted after losing a page. A restarted read can mix pages
-    /// of two responses: the device answers each request with the same page
-    /// sequence and a straggler of the abandoned read cannot be told from a
-    /// page of the new one, so a restarted multi-page assembly never confirms
-    /// an action.
-    restarted: bool,
 }
 
 /// Who waits for the outcome of a peer-list read.
@@ -630,6 +624,9 @@ pub struct SessionMachine {
     peer_list: Option<DualConnectionsPeers>,
     /// Peer-list synchronization in progress after a confirmed state.
     peer_sync: Option<PeerSync>,
+    /// An incomplete list can still arrive on this link. Its pages carry no
+    /// request ID, so a new read is safe only on a new link.
+    peer_read_abandoned: bool,
     /// A forget command whose device response is still awaited.
     peer_action: Option<PeerAction>,
 }
@@ -662,6 +659,7 @@ impl SessionMachine {
             ldac: None,
             peer_list: None,
             peer_sync: None,
+            peer_read_abandoned: false,
             peer_action: None,
         }
     }
@@ -742,6 +740,7 @@ impl SessionMachine {
 
         let effect = match input {
             Input::Opened => {
+                self.peer_read_abandoned = false;
                 // After an identity probe failed in the first framing, the
                 // retried connection starts from the measured state read in the
                 // alternate framing: the identity is already known unavailable.
@@ -832,10 +831,18 @@ impl SessionMachine {
                     let effect = self.next_effect(now);
                     return self.limit_to_recovery(effect);
                 }
-                // A multi-page peer read waits the legacy per-packet window
-                // for its next page instead of the single-reply deadline; its
-                // overall deadline remains the bound on the whole sequence.
+                // Peer actions give the outstanding read their full remaining
+                // budget. The protocol does not identify a response to a retry.
                 let timeout = match self.peer_sync.as_ref() {
+                    Some(sync)
+                        if matches!(
+                            sync.completion,
+                            PeerSyncCompletion::PeerAction { .. }
+                                | PeerSyncCompletion::PeerActionPrep { .. }
+                        ) =>
+                    {
+                        sync.deadline
+                    }
                     Some(sync) => (now + MULTI_RESPONSE_PACKET_TIMEOUT).min(sync.deadline),
                     None => now + REPLY_TIMEOUT,
                 };
@@ -1381,24 +1388,8 @@ impl SessionMachine {
                 } = sync;
                 return self.begin_peer_sync(now, model, state, completion, deadline);
             }
-            // A pre-read or confirmation read that timed out incomplete starts
-            // over within the same deadline. The restarted read is marked as
-            // ambiguous: even a complete single-page assembly could be a late
-            // response to the abandoned request and cannot confirm an action.
-            if matches!(
-                sync.completion,
-                PeerSyncCompletion::PeerAction { .. } | PeerSyncCompletion::PeerActionPrep { .. }
-            ) && now < sync.deadline
-            {
-                self.peer_sync = Some(PeerSync {
-                    total: None,
-                    pages: Vec::new(),
-                    restarted: true,
-                    ..sync
-                });
-                return self.limit_to_recovery(Effect::read(now, DUAL_CONNECTIONS_PEERS_COMMAND));
-            }
-            return self.finish_peer_sync_timeout(now, sync);
+            self.peer_read_abandoned |= !complete;
+            return self.finish_peer_sync_timeout(now, sync.state, sync.completion);
         }
         if let Some(aux) = self.active_aux.take() {
             return self.handle_aux_timeout(now, aux);
@@ -1728,6 +1719,9 @@ impl SessionMachine {
         deadline: Duration,
     ) -> Effect {
         self.drop_peer_list();
+        if self.peer_read_abandoned || now >= deadline {
+            return self.finish_peer_sync_timeout(now, state, completion);
+        }
         self.peer_sync = Some(PeerSync {
             model,
             state,
@@ -1735,9 +1729,8 @@ impl SessionMachine {
             total: None,
             pages: Vec::new(),
             completion,
-            restarted: false,
         });
-        Effect::read(now, DUAL_CONNECTIONS_PEERS_COMMAND)
+        self.limit_to_peer_deadline(Effect::read(now, DUAL_CONNECTIONS_PEERS_COMMAND))
     }
 
     /// Applies one inbound page of a peer-list read.
@@ -1842,30 +1835,6 @@ impl SessionMachine {
         let pages = sync.pages.iter().flatten().cloned().collect::<Vec<_>>();
         let list = DualConnectionsPeers::from_pages(pages);
         let observed = list.len();
-        // Every complete assembly of a restarted read is ambiguous, including
-        // a single-page one: a late page of the abandoned response can arrive
-        // after the retry and cannot be matched to either request. Discard it
-        // without publishing or confirming an action. The following request is
-        // an ordinary clean poll, not another timeout restart, so its complete
-        // response can settle the action. All of this retains the one deadline.
-        if sync.restarted
-            && matches!(
-                sync.completion,
-                PeerSyncCompletion::Forget { .. }
-                    | PeerSyncCompletion::PeerAction { .. }
-                    | PeerSyncCompletion::PeerActionPrep { .. }
-            )
-        {
-            let PeerSync {
-                model,
-                state,
-                deadline,
-                completion,
-                ..
-            } = sync;
-            self.transition(ConnectionState::Ready(state));
-            return self.begin_peer_sync(now, model, state, completion, deadline);
-        }
         // A forget is confirmed only by the same remaining peer identities:
         // a neighbour that reconnected (changing its flag) or moved between
         // the command and the control read does not make a correct removal
@@ -1963,9 +1932,7 @@ impl SessionMachine {
         let kind = match action {
             PeerActionStart::Connect => {
                 if list.peer_connected(peer) == Some(true) {
-                    // The requested connection already holds: no frame, like
-                    // a write whose value already matches the confirmed state.
-                    return Effect::Complete(id, Ok(CommandOutcome::Applied(state)));
+                    return Effect::Complete(id, Ok(CommandOutcome::AlreadyInState(state)));
                 }
                 if list.peers().iter().filter(|peer| peer.connected).count() >= 2 {
                     return Effect::Complete(id, Err(CommandError::TooManyConnectedPeers));
@@ -1974,7 +1941,7 @@ impl SessionMachine {
             }
             PeerActionStart::Disconnect => {
                 if list.peer_connected(peer) == Some(false) {
-                    return Effect::Complete(id, Ok(CommandOutcome::Applied(state)));
+                    return Effect::Complete(id, Ok(CommandOutcome::AlreadyInState(state)));
                 }
                 PeerActionKind::Disconnect
             }
@@ -2002,15 +1969,20 @@ impl SessionMachine {
     }
 
     /// Abandons an incomplete peer-list read at its shared deadline.
-    fn finish_peer_sync_timeout(&mut self, now: Duration, sync: PeerSync) -> Effect {
+    fn finish_peer_sync_timeout(
+        &mut self,
+        now: Duration,
+        state: DeviceState,
+        completion: PeerSyncCompletion,
+    ) -> Effect {
         // The confirmed state still admits writes; the list stays unavailable
         // instead of publishing a partial one.
-        self.transition(ConnectionState::Ready(sync.state));
-        match sync.completion {
+        self.transition(ConnectionState::Ready(state));
+        match completion {
             PeerSyncCompletion::Startup => self.next_effect(now),
             PeerSyncCompletion::Toggle(id) => {
                 // The flag itself is confirmed; the list could not be read.
-                Effect::Complete(id, Ok(CommandOutcome::Applied(sync.state)))
+                Effect::Complete(id, Ok(CommandOutcome::Applied(state)))
             }
             PeerSyncCompletion::PeerActionPrep { id, .. } => Effect::Complete(
                 id,
@@ -2910,7 +2882,6 @@ impl SessionMachine {
                     &sync.completion,
                     PeerSyncCompletion::Forget { id: pending, .. }
                         | PeerSyncCompletion::PeerAction { id: pending, .. }
-                        | PeerSyncCompletion::PeerActionPrep { id: pending, .. }
                         if *pending == id
                 )
             });
@@ -4431,6 +4402,100 @@ mod tests {
     }
 
     #[test]
+    fn a_peer_action_never_reissues_an_unfinished_read() {
+        let mut machine = ready_a3062(ReconnectPolicy::External);
+        let peer = machine.view().peers.expect("captured peer list")[1].id;
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let now = Duration::ZERO;
+        machine.input(
+            now,
+            Input::Command(QueuedCommand {
+                id: CommandId(1),
+                command: SessionCommand::ConnectPeer { id: peer },
+                submitted_at: now,
+            }),
+        );
+        let pre_read = machine.input(now, sent());
+        assert!(matches!(
+            pre_read,
+            Effect::Receive(Some(deadline)) if deadline == PEER_ACTION_CONFIRM_TIMEOUT
+        ));
+        machine.input(
+            now,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
+        );
+        machine.input(now, sent());
+        let confirmation = machine.input(now, sent());
+        assert!(matches!(
+            confirmation,
+            Effect::Receive(Some(deadline)) if deadline == PEER_ACTION_CONFIRM_TIMEOUT
+        ));
+    }
+
+    #[test]
+    fn closing_during_peer_pre_read_reports_a_session_error() {
+        let mut machine = ready_a3062(ReconnectPolicy::External);
+        let id = CommandId(1);
+        let peer = machine.view().peers.expect("captured peer list")[1].id;
+        let now = Duration::ZERO;
+        let read = machine.input(
+            now,
+            Input::Command(QueuedCommand {
+                id,
+                command: SessionCommand::ConnectPeer { id: peer },
+                submitted_at: now,
+            }),
+        );
+        assert!(matches!(
+            read,
+            Effect::Request {
+                command: DUAL_CONNECTIONS_PEERS_COMMAND,
+                ..
+            }
+        ));
+        machine.input(now, Input::RequestSent { receive_cutoff: 0 });
+        machine.input(now, Input::Close);
+        assert_eq!(
+            machine.terminal_command_error(id),
+            CommandError::Session(SessionError::Closed)
+        );
+    }
+
+    #[test]
+    fn the_first_confirmation_send_uses_the_remaining_overall_deadline() {
+        let mut machine = ready_a3062(ReconnectPolicy::External);
+        let peer = machine.view().peers.expect("captured peer list")[1].id;
+        let sent = || Input::RequestSent { receive_cutoff: 0 };
+        let now = Duration::ZERO;
+        machine.input(
+            now,
+            Input::Command(QueuedCommand {
+                id: CommandId(1),
+                command: SessionCommand::ConnectPeer { id: peer },
+                submitted_at: now,
+            }),
+        );
+        machine.input(now, sent());
+        let write = machine.input(
+            now,
+            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
+        );
+        assert!(matches!(
+            write,
+            Effect::Request {
+                command: DUAL_CONNECTIONS_CONNECT_COMMAND,
+                ..
+            }
+        ));
+        let verify = machine.input(Duration::from_millis(3900), sent());
+        assert!(matches!(
+            verify,
+            Effect::Request { command: DUAL_CONNECTIONS_PEERS_COMMAND, deadline, .. }
+                if deadline == PEER_ACTION_CONFIRM_TIMEOUT
+        ));
+    }
+
+    #[test]
     fn a_peer_action_send_uses_the_remaining_overall_deadline() {
         let mut machine = ready_a3062(ReconnectPolicy::External);
         let peer = machine.view().peers.expect("captured peer list")[1].id;
@@ -4444,9 +4509,8 @@ mod tests {
                 submitted_at: now,
             }),
         );
-        // One lost pre-read reply restarts the read at two seconds. A fresh
-        // list arrives 100 ms into that read, leaving less than the standalone
-        // two-second send timeout in the action's overall budget.
+        // The outstanding pre-read completes late, leaving less than the
+        // standalone two-second send timeout in the action's budget.
         assert!(matches!(
             read,
             Effect::Request {
@@ -4455,31 +4519,7 @@ mod tests {
             }
         ));
         machine.input(now, sent());
-        let now = MULTI_RESPONSE_PACKET_TIMEOUT;
-        let restarted = machine.input(now, Input::TimerElapsed);
-        assert!(matches!(
-            restarted,
-            Effect::Request {
-                command: DUAL_CONNECTIONS_PEERS_COMMAND,
-                ..
-            }
-        ));
-        let now = now + Duration::from_millis(100);
-        machine.input(now, sent());
-        let clean = machine.input(
-            now,
-            inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
-        );
-        // The ambiguous restarted response is discarded once; the clean read
-        // after it resolves the peer action without extending the deadline.
-        assert!(matches!(
-            clean,
-            Effect::Request {
-                command: DUAL_CONNECTIONS_PEERS_COMMAND,
-                ..
-            }
-        ));
-        machine.input(now, sent());
+        let now = Duration::from_millis(2100);
         let connect = machine.input(
             now,
             inbound(DUAL_CONNECTIONS_PEERS_COMMAND, &a3062_peers_body()),
