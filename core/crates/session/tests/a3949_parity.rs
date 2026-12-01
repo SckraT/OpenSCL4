@@ -218,6 +218,56 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn refuses_to_restore_a_gesture_into_the_other_tws_half() {
+        let baseline = pilot_body();
+        let mut changed = baseline.clone();
+        changed[BUTTON_LEFT_SINGLE + 1] = 0xf2;
+        let mut split = changed.clone();
+        split[1] = 0;
+        let request = state_request();
+        let handle = SessionRunner::start(
+            Replay(VecDeque::from([
+                (identity_request(), None),
+                (request.clone(), Some(inbound(&baseline))),
+                (request.clone(), Some(inbound(&baseline))),
+                (
+                    Bytes::from_static(BUTTON_WRITE),
+                    Some(Bytes::from_static(BUTTON_ACK)),
+                ),
+                (request.clone(), Some(inbound(&changed))),
+                (request, Some(inbound(&split))),
+            ])),
+            target(),
+        );
+        assert_eq!(ready(&handle).await.tws_connected, Some(true));
+        let button = |action| SessionCommand::SetButtonActionForTws {
+            button: LEFT_SINGLE.0,
+            gesture: LEFT_SINGLE.1,
+            action,
+            tws_connected: true,
+        };
+        let changed = handle
+            .dispatch(button(Some(2)))
+            .expect("queue change")
+            .wait()
+            .await;
+        assert!(matches!(changed, Ok(CommandOutcome::Applied(_))));
+        let restored = handle
+            .dispatch(button(None))
+            .expect("queue restore")
+            .wait()
+            .await;
+        assert_eq!(
+            restored,
+            Err(CommandError::Model(ModelError::ButtonTwsChanged {
+                expected: true,
+                observed: Some(false),
+            }))
+        );
+        handle.close().await.expect("no restore frame was sent");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn writes_the_connected_half_and_preserves_the_disconnected_half() {
         let request = state_request();
         let baseline = pilot_body();

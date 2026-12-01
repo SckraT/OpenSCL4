@@ -1380,6 +1380,39 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_planned_button_half_is_rechecked_before_writing() {
+        let both = reference_body();
+        let mut one = both.clone();
+        one[1] = 0;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&both))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&one))),
+        ]));
+        assert_eq!(ready(&handle).await.tws_connected, Some(true));
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetFamilyButtonActionForTws {
+                    button: FamilyButton::LeftDoublePress,
+                    action: Some(0),
+                    tws_connected: true,
+                })
+                .expect("queue while the selected half is current"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::ButtonTwsChanged {
+                    expected: true,
+                    observed: Some(false),
+                }
+            ))
+        );
+        handle.close().await.expect("no button frame was sent");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn confirms_a_button_action_from_a_fresh_state_reply() {
         // The measured left double press byte is `32` (connected 2, separated
         // 3). Both earbuds are connected, so the write changes the low nibble

@@ -6270,6 +6270,14 @@ pub enum ModelError {
     /// status would need the separate `04 83` frame to express the change.
     #[error("device button state is unavailable for a single-frame change")]
     ButtonUnavailable,
+    /// The fresh state selects a different button-action half from the caller.
+    #[error("TWS changed before the gesture write (expected {expected}, observed {observed:?})")]
+    ButtonTwsChanged {
+        /// TWS state from the snapshot that selected the action half.
+        expected: bool,
+        /// TWS state in the response immediately before the write.
+        observed: Option<bool>,
+    },
     /// The device does not register the reset-buttons action.
     #[error("unsupported device button reset")]
     InvalidButtonReset,
