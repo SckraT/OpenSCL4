@@ -1472,7 +1472,10 @@ impl WriteTarget {
                 let body = state.low_battery_prompt_write(enabled)?;
                 let command = if matches!(
                     state.model,
-                    ModelDriver::A3062 | ModelDriver::D1202 | ModelDriver::D1202C
+                    ModelDriver::A3062
+                        | ModelDriver::A3954
+                        | ModelDriver::D1202
+                        | ModelDriver::D1202C
                 ) {
                     A3062_LOW_BATTERY_PROMPT_COMMAND
                 } else {

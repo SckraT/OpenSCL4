@@ -379,18 +379,28 @@ pub const A3954_BUTTONS: [FamilyButton; A3954_BUTTON_COUNT] = [
     FamilyButton::LeftSlideDown,
     FamilyButton::RightSlideDown,
 ];
+/// Body offset of the ambient sound mode cycle bit flags.
+pub const A3954_AMBIENT_SOUND_MODE_CYCLE: usize = 124;
 /// Body offsets of the case-feature toggles.
 pub const A3954_CASE_FEATURES: std::ops::Range<usize> = 132..136;
+/// Body offset of the low-battery prompt enable flag.
+pub const A3954_LOW_BATTERY_PROMPT: usize = 140;
+/// Body offset of the LDAC enable flag.
+pub const A3954_LDAC: usize = 141;
 /// Body offset of the dual-connections enable flag.
 pub const A3954_DUAL_CONNECTIONS: usize = 142;
 /// Body offsets of the auto power off value.
 pub const A3954_AUTO_POWER_OFF: std::ops::Range<usize> = 143..145;
+/// Body offsets of the high-volume limiter enable, level and refresh rate.
+pub const A3954_LIMIT_HIGH_VOLUME: std::ops::Range<usize> = 145..148;
 /// Body offsets of the earbud spatial-audio controls.
 pub const A3954_SPATIAL_AUDIO: std::ops::Range<usize> = 148..151;
 /// Body offset of the sound leak compensation flag.
 pub const A3954_SOUND_LEAK_COMPENSATION: usize = 153;
 /// Body offset of the case language.
 pub const A3954_CASE_LANGUAGE: usize = 157;
+/// Body offset of the wearing-detection enable flag.
+pub const A3954_WEARING_DETECTION: usize = 159;
 /// Length of the measured A3954 equalizer write body.
 const A3954_EQUALIZER_WRITE_LENGTH: usize = 114;
 /// Offsets of the preset and the two channel curves inside the equalizer write.
@@ -718,15 +728,22 @@ impl ModelDriver {
                     | Self::A3936
                     | Self::A3939
                     | Self::A3952
+                    | Self::A3954
                     | Self::A3968
             ),
             limit_high_volume_write: matches!(
                 self,
-                Self::A3035 | Self::A3040 | Self::A3062 | Self::D1202 | Self::D1202C
+                Self::A3035 | Self::A3040 | Self::A3062 | Self::A3954 | Self::D1202 | Self::D1202C
             ),
             wearing_detection_write: matches!(
                 self,
-                Self::A3027 | Self::A3030 | Self::A3033 | Self::A3933 | Self::A3939 | Self::A3945
+                Self::A3027
+                    | Self::A3030
+                    | Self::A3033
+                    | Self::A3933
+                    | Self::A3939
+                    | Self::A3945
+                    | Self::A3954
             ),
             // The family's shared layout reports and writes the touch-tone flag.
             touch_tone_write: matches!(
@@ -774,20 +791,25 @@ impl ModelDriver {
                     | Self::D1202
                     | Self::D1202C
             ),
-            // The list-based confirmation contract of the connect/disconnect
-            // actions is admitted for the A3062 alone; the other peer-list
-            // models keep the typed rejection until their firmware confirms
-            // the same contract separately.
-            dual_connections_peer_connect: matches!(self, Self::A3062),
+            // Both models' legacy drivers send 0B 81/0B 82 without waiting for
+            // a response. The session confirms the addressed PeerId from a
+            // fresh complete list; other models keep the typed rejection.
+            dual_connections_peer_connect: matches!(self, Self::A3062 | Self::A3954),
             ldac_write: matches!(
                 self,
-                Self::A3035 | Self::A3040 | Self::A3062 | Self::D1101 | Self::D1202 | Self::D1202C
+                Self::A3035
+                    | Self::A3040
+                    | Self::A3062
+                    | Self::A3954
+                    | Self::D1101
+                    | Self::D1202
+                    | Self::D1202C
             ),
             auto_play_pause_write: matches!(self, Self::A3035),
             battery_alert_write: matches!(self, Self::A3035),
             low_battery_prompt_write: matches!(
                 self,
-                Self::A3040 | Self::A3062 | Self::D1202 | Self::D1202C
+                Self::A3040 | Self::A3062 | Self::A3954 | Self::D1202 | Self::D1202C
             ),
             // The A3062 registers its own Dolby Audio and side tone flags.
             dolby_audio_write: matches!(self, Self::A3062),
@@ -2108,7 +2130,7 @@ impl ModelDriver {
             press_sensitivity: None,
             ldac: None,
             voice_prompt: None,
-            wearing_detection: None,
+            wearing_detection: optional_bool(body[A3954_WEARING_DETECTION]),
             dual_connections: optional_bool(body[A3954_DUAL_CONNECTIONS]),
             listening_mode: None,
             default_listening_mode: None,
@@ -2118,7 +2140,15 @@ impl ModelDriver {
             firmware_left: FirmwareVersion::parse(&body[6..11])?,
             firmware_right: FirmwareVersion::parse(&body[11..16])?,
             firmware_case: FirmwareVersion::parse(&body[A3954_CASE_FIRMWARE])?,
-            settings: SettingsSnapshot::default(),
+            settings: SettingsSnapshot {
+                ambient_sound_mode_cycle: Some(AmbientSoundModeCycle::decode(
+                    body[A3954_AMBIENT_SOUND_MODE_CYCLE],
+                )),
+                limit_high_volume: a3954_limit_high_volume(body),
+                ldac: optional_bool(body[A3954_LDAC]),
+                low_battery_prompt: optional_bool(body[A3954_LOW_BATTERY_PROMPT]),
+                ..SettingsSnapshot::default()
+            },
             paired: None,
         })
     }
@@ -2307,9 +2337,9 @@ pub struct Capabilities {
     /// The session can connect and disconnect a peer and confirm the action
     /// from the peer's flag on a fresh list read.
     ///
-    /// Only the A3062 admits these actions: the legacy driver sends `0B 81`/
-    /// `0B 82` without waiting for a response, so the session confirms the
-    /// action by re-reading the list and checking the addressed peer's
+    /// The A3062 and A3954 admit these actions: their legacy drivers send
+    /// `0B 81`/`0B 82` without waiting for a response, so the session confirms
+    /// the action by re-reading the list and checking the addressed peer's
     /// connection flag. Every other peer-list model keeps rejecting the
     /// actions until the contract is confirmed on its own firmware.
     pub dual_connections_peer_connect: bool,
@@ -6487,6 +6517,16 @@ fn a3954_auto_power_off(body: &[u8]) -> Option<AutoPowerOff> {
     let [enabled, duration] = body.get(A3954_AUTO_POWER_OFF)?.try_into().ok()?;
     let enabled = optional_bool(enabled)?;
     (duration < a3028::AUTO_POWER_OFF_DURATION_COUNT).then_some(AutoPowerOff { enabled, duration })
+}
+
+/// Reads the A3954 high-volume limiter without treating unknown flags as false.
+fn a3954_limit_high_volume(body: &[u8]) -> Option<LimitHighVolume> {
+    let [enabled, db_limit, refresh_rate] = body.get(A3954_LIMIT_HIGH_VOLUME)?.try_into().ok()?;
+    Some(LimitHighVolume {
+        enabled: optional_bool(enabled)?,
+        db_limit,
+        refresh_rate: VolumeLimitRefreshRate::decode(refresh_rate)?,
+    })
 }
 
 /// The mode byte of the measured A3954 spatial-audio controls.

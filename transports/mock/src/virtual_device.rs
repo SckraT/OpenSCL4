@@ -37,12 +37,13 @@ use openscl4_models::{
     A3949_RESET_BUTTONS_COMMAND, A3949_TOUCH_TONE, A3949_TOUCH_TONE_COMMAND, A3952_AUTO_POWER_OFF,
     A3952_SOUND_MODE_FIELDS, A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET,
     A3953_EQUALIZER_RIGHT_BANDS, A3953_PRESS_SENSITIVITY, A3953_SOUND_MODE_FIELDS,
-    A3953_SPATIAL_AUDIO, A3954_AUTO_POWER_OFF, A3954_BUTTONS, A3954_BUTTONS_MAIN,
-    A3954_BUTTONS_SLIDE, A3954_CASE_FEATURES, A3954_CASE_LANGUAGE, A3954_DUAL_CONNECTIONS,
-    A3954_EQUALIZER_BANDS, A3954_EQUALIZER_BANDS_SECOND, A3954_EQUALIZER_PRESET,
-    A3954_EQUALIZER_WRITE_BANDS, A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED,
-    A3954_EQUALIZER_WRITE_PRESET, A3954_HEAR_ID_ENABLED, A3954_SOUND_LEAK_COMPENSATION,
-    A3954_SPATIAL_AUDIO, A3955_ANC_PERSONALIZED_TO_EAR_CANAL, A3955_EQUALIZER_BANDS,
+    A3953_SPATIAL_AUDIO, A3954_AMBIENT_SOUND_MODE_CYCLE, A3954_AUTO_POWER_OFF, A3954_BUTTONS,
+    A3954_BUTTONS_MAIN, A3954_BUTTONS_SLIDE, A3954_CASE_FEATURES, A3954_CASE_LANGUAGE,
+    A3954_DUAL_CONNECTIONS, A3954_EQUALIZER_BANDS, A3954_EQUALIZER_BANDS_SECOND,
+    A3954_EQUALIZER_PRESET, A3954_EQUALIZER_WRITE_BANDS, A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED,
+    A3954_EQUALIZER_WRITE_PRESET, A3954_HEAR_ID_ENABLED, A3954_LDAC, A3954_LIMIT_HIGH_VOLUME,
+    A3954_LOW_BATTERY_PROMPT, A3954_SOUND_LEAK_COMPENSATION, A3954_SPATIAL_AUDIO,
+    A3954_WEARING_DETECTION, A3955_ANC_PERSONALIZED_TO_EAR_CANAL, A3955_EQUALIZER_BANDS,
     A3955_EQUALIZER_PRESET, A3955_SOUND_MODE_FIELDS, A3957_EQUALIZER_BANDS, A3957_EQUALIZER_PRESET,
     A3957_EQUALIZER_RIGHT_BANDS, A3957_GAMING_MODE, A3957_SOUND_MODE_FIELDS, A3959_AUTO_POWER_OFF,
     A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET, A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS,
@@ -264,6 +265,28 @@ impl VirtualSoundcoreDevice {
         SharedVirtualSoundcoreDevice {
             state: initial_state(ModelDriver::A3954),
         }
+    }
+
+    /// Serves the same masked remembered list with only its first peer active.
+    pub fn with_one_connected_peer() -> impl TransportProvider {
+        OneConnectedPeer
+    }
+}
+
+struct OneConnectedPeer;
+
+#[async_trait]
+impl TransportProvider for OneConnectedPeer {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let mut responder = Responder::new(true);
+        let ResponderKind::Device(device) = &mut responder.inner else {
+            unreachable!("the virtual A3954 always has a device responder")
+        };
+        device.peers[1][1] = 0;
+        Ok(open_link(Some(responder)).0)
     }
 }
 
@@ -1367,6 +1390,20 @@ impl DeviceResponder {
                             frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND;
                     }
                 }
+            } else if self.model == ModelDriver::A3954
+                && (frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND
+                    || frame.command == DUAL_CONNECTIONS_DISCONNECT_COMMAND)
+                && frame.body.len() == 6
+            {
+                // The legacy write has no response of its own. Change only the
+                // addressed record; the next repaginated list is confirmation.
+                if let Some(record) = self
+                    .peers
+                    .iter_mut()
+                    .find(|record| record.get(2..8) == Some(frame.body.as_ref()))
+                {
+                    record[1] = u8::from(frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND);
+                }
             } else if matches!(
                 self.model,
                 ModelDriver::A3954 | ModelDriver::D1202 | ModelDriver::D1202C
@@ -1509,6 +1546,15 @@ impl DeviceResponder {
                     encode_frame(Direction::Inbound, self.model.gaming_mode_command(), &[])
             {
                 replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::A3954
+                && matches!(
+                    frame.command,
+                    LDAC_COMMAND | A3062_LOW_BATTERY_PROMPT_COMMAND
+                )
+                && self.a3954_write_applied(frame.command, &frame.body)
+            {
+                // Both measured writes are fire-and-forget. The next state read
+                // confirms the new flag; no command acknowledgement is sent.
             } else if self.model == ModelDriver::A3954
                 && self.a3954_write_applied(frame.command, &frame.body)
                 && self.options.acknowledge_writes
@@ -1889,6 +1935,34 @@ impl DeviceResponder {
             AUTO_POWER_OFF_COMMAND => self.apply_a3954_copy(A3954_AUTO_POWER_OFF, body, |body| {
                 body[0] <= 1 && body[1] <= 3
             }),
+            SOUND_MODE_CYCLE_COMMAND => self.apply_a3954_copy(
+                A3954_AMBIENT_SOUND_MODE_CYCLE..A3954_AMBIENT_SOUND_MODE_CYCLE + 1,
+                body,
+                |body| body[0] & !0x07 == 0,
+            ),
+            LIMIT_HIGH_VOLUME_COMMAND => self.apply_a3954_copy(
+                A3954_LIMIT_HIGH_VOLUME.start..A3954_LIMIT_HIGH_VOLUME.start + 2,
+                body,
+                |body| body[0] <= 1 && (75..=100).contains(&body[1]) && body[1].is_multiple_of(5),
+            ),
+            LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND => self.apply_a3954_copy(
+                A3954_LIMIT_HIGH_VOLUME.end - 1..A3954_LIMIT_HIGH_VOLUME.end,
+                body,
+                |body| body[0] <= 2,
+            ),
+            A3062_LOW_BATTERY_PROMPT_COMMAND => self.apply_a3954_copy(
+                A3954_LOW_BATTERY_PROMPT..A3954_LOW_BATTERY_PROMPT + 1,
+                body,
+                |body| body[0] <= 1,
+            ),
+            LDAC_COMMAND => {
+                self.apply_a3954_copy(A3954_LDAC..A3954_LDAC + 1, body, |body| body[0] <= 1)
+            }
+            WEARING_DETECTION_COMMAND => self.apply_a3954_copy(
+                A3954_WEARING_DETECTION..A3954_WEARING_DETECTION + 1,
+                body,
+                |body| body[0] <= 1,
+            ),
             _ => false,
         }
     }
@@ -3115,6 +3189,7 @@ const fn ldac_offset(model: ModelDriver) -> Option<usize> {
         ModelDriver::A3035 => Some(A3035_LDAC),
         ModelDriver::A3040 => Some(A3040_LDAC),
         ModelDriver::A3062 => Some(A3062_LDAC),
+        ModelDriver::A3954 => Some(A3954_LDAC),
         _ => None,
     }
 }

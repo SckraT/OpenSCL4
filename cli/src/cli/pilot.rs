@@ -4,7 +4,7 @@ use openscl4_session::{
     DISABLED_ACTION, DeviceState, EqualizerSetting, FamilyButton, Gesture, ModelDriver,
     PostSleepAudio, QuickPresetValues, SessionCommand, SessionError, SessionHandle, SessionRunner,
     SoundMode, SoundModeSetting, SpatialAudioMusicMode, SpatialAudioWrite, UnidentifiedReason,
-    UnidentifiedState, registry,
+    UnidentifiedState, VolumeLimitRefreshRate, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
@@ -38,6 +38,9 @@ pub async fn handle(
             Some("unknown-identity") => SessionRunner::start(VirtualUnknownIdentity, target),
             Some("incompatible-state") => SessionRunner::start(VirtualIncompatibleA3954, target),
             Some("unknown-tws") => SessionRunner::start(VirtualUnknownTws, target),
+            Some("one-connected-peer") => {
+                SessionRunner::start(VirtualSoundcoreDevice::with_one_connected_peer(), target)
+            }
             _ => match mock_model {
                 ModelDriver::A3004 => SessionRunner::start(VirtualA3004, target),
                 ModelDriver::A3005 => SessionRunner::start(VirtualA3005, target),
@@ -98,6 +101,7 @@ fn write_pilot_report(
     let output = output?;
     writeln!(writer, "{output}")?;
     ensure_peer_cycle_completed(&output)?;
+    ensure_settings_cycle_completed(&output)?;
     closed?;
     Ok(())
 }
@@ -309,6 +313,28 @@ fn ensure_peer_cycle_completed(output: &Value) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Fails after printing the JSON when an A3954 setting was not changed and
+/// restored successfully. A restore error takes precedence because it requires
+/// the owner to inspect the device before any further write cycle.
+fn ensure_settings_cycle_completed(output: &Value) -> anyhow::Result<()> {
+    let Some(Value::Object(cycle)) = output.get("settingsCycle") else {
+        return Ok(());
+    };
+    for (setting, result) in cycle {
+        if result.get("restoreError").is_some() {
+            anyhow::bail!(
+                "the settings cycle did not restore {setting}; check its value before rerunning"
+            );
+        }
+        if result.get("changeError").is_some() {
+            anyhow::bail!(
+                "the settings cycle did not confirm the {setting} change; its original value was restored"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Switches and restores every setting of the model the session can confirm.
 ///
 /// The A3954 has its own measured setting block: the case toggles, the spatial
@@ -326,16 +352,33 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     if state.model == ModelDriver::A3954 {
         let mut cycle = serde_json::Map::new();
         for (setting, change, restore) in a3954_settings_cycle_commands(state)? {
-            let changed = apply(handle, change).await?;
-            let restored = apply(handle, restore).await?;
-            // Each result is `Applied` only after a fresh read-back matched.
-            cycle.insert(
-                setting.into(),
-                json!({
-                    "changed": applied_json_named(setting, changed),
-                    "restored": applied_json_named(setting, restored),
-                }),
-            );
+            // Restore even after an unconfirmed change: the write may already
+            // have reached the device. Stop afterwards so later writes cannot
+            // obscure which setting needs attention.
+            let changed = apply(handle, change).await;
+            let restored = apply(handle, restore).await;
+            let mut result = serde_json::Map::new();
+            match changed {
+                Ok(state) => {
+                    result.insert("changed".into(), applied_json_named(setting, state));
+                }
+                Err(error) => {
+                    result.insert("changeError".into(), json!(error.to_string()));
+                }
+            }
+            match restored {
+                Ok(state) => {
+                    result.insert("restored".into(), applied_json_named(setting, state));
+                }
+                Err(error) => {
+                    result.insert("restoreError".into(), json!(error.to_string()));
+                }
+            }
+            let failed = result.contains_key("changeError") || result.contains_key("restoreError");
+            cycle.insert(setting.into(), Value::Object(result));
+            if failed {
+                break;
+            }
         }
         return Ok(Value::Object(cycle));
     }
@@ -699,6 +742,80 @@ fn a3954_settings_cycle_commands(
         SessionCommand::SetCaseLanguage(case_language),
     ));
 
+    let ambient_cycle = initial
+        .settings
+        .ambient_sound_mode_cycle
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its ambient sound mode cycle"))?;
+    commands.push((
+        "ambientSoundModeCycle",
+        SessionCommand::SetAmbientSoundModeCycle(AmbientSoundModeCycle {
+            normal: !ambient_cycle.normal,
+            ..ambient_cycle
+        }),
+        SessionCommand::SetAmbientSoundModeCycle(ambient_cycle),
+    ));
+
+    let limiter = initial
+        .settings
+        .limit_high_volume
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its high-volume limiter"))?;
+    let changed_db_limit = if limiter.db_limit == 90 { 85 } else { 90 };
+    commands.push((
+        "limitHighVolume",
+        SessionCommand::SetLimitHighVolume {
+            enabled: !limiter.enabled,
+            db_limit: changed_db_limit,
+        },
+        SessionCommand::SetLimitHighVolume {
+            enabled: limiter.enabled,
+            db_limit: limiter.db_limit,
+        },
+    ));
+
+    let refresh_rate = limiter.refresh_rate;
+    let changed_refresh_rate = match refresh_rate {
+        VolumeLimitRefreshRate::RealTime => VolumeLimitRefreshRate::TenSeconds,
+        VolumeLimitRefreshRate::TenSeconds | VolumeLimitRefreshRate::OneMinute => {
+            VolumeLimitRefreshRate::RealTime
+        }
+    };
+    commands.push((
+        "limitHighVolumeRefreshRate",
+        SessionCommand::SetLimitHighVolumeRefreshRate(changed_refresh_rate),
+        SessionCommand::SetLimitHighVolumeRefreshRate(refresh_rate),
+    ));
+
+    let low_battery_prompt = initial
+        .settings
+        .low_battery_prompt
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its low-battery prompt"))?;
+    commands.push((
+        "lowBatteryPrompt",
+        SessionCommand::SetLowBatteryPrompt(!low_battery_prompt),
+        SessionCommand::SetLowBatteryPrompt(low_battery_prompt),
+    ));
+
+    let wearing_detection = initial
+        .wearing_detection
+        .ok_or_else(|| anyhow::anyhow!("the device did not report wearing detection"))?;
+    commands.push((
+        "wearingDetection",
+        SessionCommand::SetWearingDetection(!wearing_detection),
+        SessionCommand::SetWearingDetection(wearing_detection),
+    ));
+
+    // The shared availability rule keeps LDAC read-only with one earbud.
+    if initial.tws_connected != Some(false) {
+        let ldac = initial
+            .ldac_enabled()
+            .ok_or_else(|| anyhow::anyhow!("the device did not report its LDAC flag"))?;
+        commands.push((
+            "ldac",
+            SessionCommand::SetLdac(!ldac),
+            SessionCommand::SetLdac(ldac),
+        ));
+    }
+
     Ok(commands)
 }
 
@@ -775,6 +892,40 @@ fn applied_json_named(setting: &str, state: DeviceState) -> Value {
         }
         "caseLanguage" => {
             applied["caseLanguage"] = json!(state.case_language.map(CaseLanguage::code));
+        }
+        "ambientSoundModeCycle" => {
+            applied["ambientSoundModeCycle"] = json!(
+                state
+                    .settings
+                    .ambient_sound_mode_cycle
+                    .map(|cycle| cycle.encode())
+            );
+        }
+        "limitHighVolume" => {
+            if let Some(limiter) = state.settings.limit_high_volume {
+                applied["limitHighVolume"] = json!({
+                    "enabled": limiter.enabled,
+                    "dbLimit": limiter.db_limit,
+                    "refreshRate": limiter.refresh_rate.code(),
+                });
+            }
+        }
+        "limitHighVolumeRefreshRate" => {
+            applied["limitHighVolumeRefreshRate"] = json!(
+                state
+                    .settings
+                    .limit_high_volume
+                    .map(|limiter| limiter.refresh_rate.code())
+            );
+        }
+        "lowBatteryPrompt" => {
+            applied["lowBatteryPrompt"] = json!(state.settings.low_battery_prompt);
+        }
+        "wearingDetection" => {
+            applied["wearingDetection"] = json!(state.wearing_detection);
+        }
+        "ldac" => {
+            applied["ldac"] = json!(state.ldac_enabled());
         }
         _ => {}
     }
@@ -1403,6 +1554,27 @@ mod tests {
         let result = write_pilot_report(&mut printed, Ok(report.clone()), Ok(()));
 
         assert!(result.is_err());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&printed).expect("printed failure JSON"),
+            report
+        );
+    }
+
+    #[test]
+    fn a_settings_restore_failure_is_reported_before_the_command_fails() {
+        let report = json!({
+            "settingsCycle": {
+                "ldac": {
+                    "changeError": "write timed out",
+                    "restoreError": "read timed out",
+                }
+            }
+        });
+        let mut printed = Vec::new();
+        let result = write_pilot_report(&mut printed, Ok(report.clone()), Ok(()));
+
+        let error = result.expect_err("an unrestored setting must fail the pilot");
+        assert!(error.to_string().contains("did not restore ldac"));
         assert_eq!(
             serde_json::from_slice::<Value>(&printed).expect("printed failure JSON"),
             report

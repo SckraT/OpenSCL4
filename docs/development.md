@@ -32,12 +32,12 @@ cargo run --locked -p openscq30-cli -- pilot
 ```
 
 The command prints the confirmed model, firmware, battery levels and sound mode as JSON after closing the link.
-For the Liberty 4 Pro it also reports the case firmware, TWS status, equalizer, auto power off, case features, spatial audio, sound leak compensation, case language, dual-connections flag and the masked peer list decoded from the measured state.
+For the Liberty 4 Pro it also reports the case firmware, TWS status, equalizer, auto power off, case features, spatial audio, sound leak compensation, case language, dual-connections flag, ambient sound mode cycle, high-volume limiter and refresh rate, low battery prompt, wearing detection, LDAC and the masked peer list decoded from the measured state.
 Pass `--cycle-mode` after `pilot` to switch between normal and noise canceling modes, then restore the original mode and position.
 The JSON includes the separately confirmed `changed` and `restored` results.
 
-Pass `--cycle-settings` after `pilot` to write and restore the transferred Liberty 4 Pro settings: the atmospheric case toggle, spatial audio, the spatial-audio tracking control, one button action, the dual-connections toggle, sound leak compensation, auto power off and case language.
-Each step is confirmed by a fresh state response and the JSON lists the `settingsCycle` results before the restored snapshot. The cycle is available for the A3954 only.
+Pass `--cycle-settings` after `pilot` to write and restore the transferred Liberty 4 Pro settings: the atmospheric case toggle, spatial audio, the spatial-audio tracking control, one button action, the dual-connections toggle, sound leak compensation, auto power off, case language, ambient sound mode cycle, high-volume limiter and refresh rate, low battery prompt, wearing detection and, when both earbuds are connected, LDAC.
+Each step is confirmed by a fresh state response and the JSON lists the `settingsCycle` results before the restored snapshot. The pilot attempts the restore even when its change is unconfirmed, then stops at that setting. It prints the JSON before returning a nonzero exit for a change or restore error; `restoreError` means the original value is not confirmed and the device must be inspected before another write cycle. The reserved upper bits of the legacy ambient-cycle byte are outside the transferred setting and are not restored by this cycle.
 
 To read the virtual Space One Pro, run:
 
@@ -76,6 +76,22 @@ both action frames and their read-backs. If the source connected independently
 before the first frame, the pilot leaves it connected and reports
 `restored: null`. A confirmed `0B 84` toggle drops the peer list, and enabling
 refreshes it when list reads are available.
+
+The Liberty 4 Pro accepts the same explicit peer cycle. On hardware, first read
+`dualConnectionsPeers`, choose a disconnected source while fewer than two sources
+are connected, and pass its current zero-based index. Do not connect that source
+manually during the cycle: the pilot itself must change and restore its flag. The
+virtual scenario starts with one connected peer and a disconnected peer at index 2:
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-scenario one-connected-peer --cycle-peers --peer-index 2
+```
+
+A successful A3954 cycle reports the selected peer as false → true → false and
+`restored: true`. As with the A3062, an unconfirmed change still triggers a
+disconnect-back attempt and the JSON is printed before a nonzero exit. Do not run
+another write cycle after a restore error until the original state is checked by
+a read-only pilot run or the Soundcore app.
 
 The A3028 and A3029 pilots use the same driver and are discovered from their
 state response because no identity response is recorded for the family. Both
