@@ -223,9 +223,8 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
                 .arg(arg!(--"bluetooth" <DEVICE_NAME> "Use a connected Bluetooth device by name (Windows or Linux)"))
                 .arg(
                     arg!(--"mock-scenario" <SCENARIO> "Select a virtual scenario")
-                        .value_parser(["unknown-identity", "incompatible-state", "unknown-tws", "one-connected-peer"])
-                        .conflicts_with("bluetooth")
-                        .conflicts_with("mock-model"),
+                        .value_parser(["unknown-identity", "incompatible-state", "unknown-tws", "one-connected-peer", "multipoint"])
+                        .conflicts_with("bluetooth"),
                 )
                 .arg(arg!(--"cycle-mode" "Switch and restore the model's mode or sleep setting with read-back confirmation"))
                 .arg(arg!(--"cycle-settings" "Switch and restore the model's settings with read-back confirmation"))

@@ -20,6 +20,8 @@ pub const A3957_WEARING_TONE: usize = 127;
 pub const A3957_LOW_BATTERY_PROMPT: usize = 128;
 /// Body offset of the LDAC flag.
 pub const A3957_LDAC: usize = 129;
+/// Body offset of the dual-connections flag.
+pub const A3957_DUAL_CONNECTIONS: usize = 130;
 /// Body offsets of the auto power off flag and duration index.
 pub const A3957_AUTO_POWER_OFF: std::ops::Range<usize> = 131..133;
 /// Body offsets of the high-volume limiter enable, level and refresh rate.
@@ -125,7 +127,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         ldac: None,
         voice_prompt: None,
         wearing_detection: decode_flag(body[A3957_WEARING_DETECTION]),
-        dual_connections: decode_flag(body[130]),
+        dual_connections: decode_flag(body[A3957_DUAL_CONNECTIONS]),
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,

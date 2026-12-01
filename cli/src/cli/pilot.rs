@@ -3,8 +3,8 @@ use openscl4_session::{
     AutoPowerOffSetting, Button, CaseFeatures, CaseLanguage, CommandOutcome, ConnectionState,
     DISABLED_ACTION, DeviceState, EqualizerSetting, FamilyButton, Gesture, ModelDriver,
     PostSleepAudio, QuickPresetValues, SessionCommand, SessionError, SessionHandle, SessionRunner,
-    SoundMode, SoundModeSetting, SpatialAudioMusicMode, SpatialAudioWrite, UnidentifiedReason,
-    UnidentifiedState, VolumeLimitRefreshRate, registry,
+    SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioWrite,
+    UnidentifiedReason, UnidentifiedState, VolumeLimitRefreshRate, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
@@ -46,6 +46,13 @@ pub(super) async fn handle(
             Some("one-connected-peer") => {
                 SessionRunner::start(VirtualSoundcoreDevice::with_one_connected_peer(), target)
             }
+            Some("multipoint") => match mock_model {
+                ModelDriver::A3953 => SessionRunner::start(VirtualA3953::with_multipoint(), target),
+                ModelDriver::A3957 => SessionRunner::start(VirtualA3957, target),
+                _ => anyhow::bail!(
+                    "the multipoint scenario is available only with --mock-model A3953 or A3957"
+                ),
+            },
             _ => match mock_model {
                 ModelDriver::A3004 => SessionRunner::start(VirtualA3004, target),
                 ModelDriver::A3005 => SessionRunner::start(VirtualA3005, target),
@@ -345,9 +352,9 @@ fn ensure_cycle_step_completed(setting: &str, result: &Value) -> anyhow::Result<
 /// audio controls and their tracking variant, one button action, the
 /// dual-connections flag, the sound leak compensation flag, the auto power off
 /// value and the case language are each written to a different value and
-/// restored. Every other model confirms only the touch tone and its button
-/// action, whose legacy driver registers the setting; each result comes from a
-/// fresh state response.
+/// restored. The A3953 and A3957 use their own reversible Liberty blocks; the
+/// remaining models confirm their registered touch tone and button action.
+/// Every result comes from a fresh state response or a targeted LDAC read.
 async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     let snapshot = handle.confirmed_view().await?;
     let ConnectionState::Ready(state) = snapshot.connection else {
@@ -355,6 +362,10 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     };
     if state.model == ModelDriver::A3954 {
         let commands = a3954_settings_cycle_commands(state)?;
+        return Ok(run_settings_cycle(handle, commands, applied_json_named).await);
+    }
+    if matches!(state.model, ModelDriver::A3953 | ModelDriver::A3957) {
+        let commands = liberty_settings_cycle_commands(state)?;
         return Ok(run_settings_cycle(handle, commands, applied_json_named).await);
     }
     if state.model == ModelDriver::A3949 {
@@ -867,6 +878,210 @@ fn a3954_settings_cycle_commands(initial: DeviceState) -> anyhow::Result<Vec<Set
     Ok(commands)
 }
 
+/// Every reversible Liberty setting, using only values reported by its own state.
+fn liberty_settings_cycle_commands(initial: DeviceState) -> anyhow::Result<Vec<SettingsCycleStep>> {
+    let mut commands = Vec::new();
+    let ambient_cycle = initial
+        .settings
+        .ambient_sound_mode_cycle
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its ambient sound mode cycle"))?;
+    commands.push((
+        "ambientSoundModeCycle",
+        SessionCommand::SetAmbientSoundModeCycle(AmbientSoundModeCycle {
+            normal: !ambient_cycle.normal,
+            ..ambient_cycle
+        }),
+        SessionCommand::SetAmbientSoundModeCycle(ambient_cycle),
+    ));
+    let auto_power_off = initial
+        .auto_power_off
+        .ok_or_else(|| anyhow::anyhow!("the device did not report auto power off"))?;
+    let test_duration = if auto_power_off.enabled {
+        (auto_power_off.duration + 1) % 4
+    } else {
+        auto_power_off.duration
+    };
+    commands.push((
+        "autoPowerOff",
+        SessionCommand::SetAutoPowerOff(AutoPowerOffSetting::Enabled(test_duration)),
+        SessionCommand::SetAutoPowerOff(restore_auto_power_off(auto_power_off)),
+    ));
+    push_liberty_flag(
+        &mut commands,
+        "wearingDetection",
+        initial.wearing_detection,
+        SessionCommand::SetWearingDetection,
+    )?;
+    push_liberty_flag(
+        &mut commands,
+        "wearingTone",
+        initial.settings.wearing_tone,
+        SessionCommand::SetWearingTone,
+    )?;
+    push_liberty_flag(
+        &mut commands,
+        "lowBatteryPrompt",
+        initial.settings.low_battery_prompt,
+        SessionCommand::SetLowBatteryPrompt,
+    )?;
+    push_liberty_flag(
+        &mut commands,
+        "dualConnections",
+        initial.dual_connections,
+        SessionCommand::SetDualConnections,
+    )?;
+    push_liberty_flag(
+        &mut commands,
+        "ldac",
+        initial.ldac_enabled(),
+        SessionCommand::SetLdac,
+    )?;
+
+    let button = FamilyButton::LeftDoublePress;
+    let original = initial
+        .family_buttons
+        .and_then(|buttons| buttons.status(button))
+        .map(|status| status.connected_action)
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its left double-press action"))?;
+    let changed = if original == 0 { 1 } else { 0 };
+    let restore = (original != DISABLED_ACTION).then_some(original);
+    match initial.model {
+        ModelDriver::A3953 => {
+            let tws_connected = initial
+                .tws_connected
+                .ok_or_else(|| anyhow::anyhow!("the device did not report its TWS state"))?;
+            commands.push((
+                "buttonAction",
+                SessionCommand::SetFamilyButtonActionForTws {
+                    button,
+                    action: Some(changed),
+                    tws_connected,
+                },
+                SessionCommand::SetFamilyButtonActionForTws {
+                    button,
+                    action: restore,
+                    tws_connected,
+                },
+            ));
+        }
+        ModelDriver::A3957 => commands.push((
+            "buttonAction",
+            SessionCommand::SetFamilyButtonAction {
+                button,
+                action: Some(changed),
+            },
+            SessionCommand::SetFamilyButtonAction {
+                button,
+                action: restore,
+            },
+        )),
+        _ => unreachable!("the Liberty cycle only handles A3953 and A3957"),
+    }
+
+    if initial.model == ModelDriver::A3953 {
+        let spatial_audio = initial
+            .spatial_audio
+            .ok_or_else(|| anyhow::anyhow!("the device did not report its spatial audio"))?;
+        commands.push((
+            "spatialAudio",
+            SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+                enabled: !spatial_audio.enabled,
+                mode: None,
+                music_mode: None,
+            }),
+            SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+                enabled: spatial_audio.enabled,
+                mode: None,
+                music_mode: None,
+            }),
+        ));
+        let content = match spatial_audio.mode {
+            SpatialAudioMode::Music => SpatialAudioMode::Movie,
+            _ => SpatialAudioMode::Music,
+        };
+        commands.push((
+            "spatialAudioContent",
+            SessionCommand::SetSpatialAudioContent(content),
+            SessionCommand::SetSpatialAudioContent(spatial_audio.mode),
+        ));
+        let sensitivity = initial
+            .press_sensitivity
+            .ok_or_else(|| anyhow::anyhow!("the device did not report its press sensitivity"))?;
+        commands.push((
+            "pressSensitivity",
+            SessionCommand::SetPressSensitivity(if sensitivity == 3 { 2 } else { 3 }),
+            SessionCommand::SetPressSensitivity(sensitivity),
+        ));
+        push_liberty_flag(
+            &mut commands,
+            "ambientSoundPrompt",
+            initial.settings.ambient_sound_prompt,
+            SessionCommand::SetAmbientSoundPrompt,
+        )?;
+    } else {
+        push_liberty_flag(
+            &mut commands,
+            "touchTone",
+            initial.touch_tone,
+            SessionCommand::SetTouchTone,
+        )?;
+        push_liberty_flag(
+            &mut commands,
+            "soundLeakCompensation",
+            initial.sound_leak_compensation,
+            SessionCommand::SetSoundLeakCompensation,
+        )?;
+        let limiter = initial
+            .settings
+            .limit_high_volume
+            .ok_or_else(|| anyhow::anyhow!("the device did not report its high-volume limiter"))?;
+        if !initial
+            .model
+            .high_volume_limit_is_writable(limiter.db_limit)
+        {
+            anyhow::bail!(
+                "the reported high-volume limit cannot be restored: {} dB",
+                limiter.db_limit
+            );
+        }
+        commands.push((
+            "limitHighVolume",
+            SessionCommand::SetLimitHighVolume {
+                enabled: !limiter.enabled,
+                db_limit: if limiter.db_limit == 90 { 85 } else { 90 },
+            },
+            SessionCommand::SetLimitHighVolume {
+                enabled: limiter.enabled,
+                db_limit: limiter.db_limit,
+            },
+        ));
+        let refresh_rate = limiter.refresh_rate;
+        let changed_refresh_rate = match refresh_rate {
+            VolumeLimitRefreshRate::RealTime => VolumeLimitRefreshRate::TenSeconds,
+            VolumeLimitRefreshRate::TenSeconds | VolumeLimitRefreshRate::OneMinute => {
+                VolumeLimitRefreshRate::RealTime
+            }
+        };
+        commands.push((
+            "limitHighVolumeRefreshRate",
+            SessionCommand::SetLimitHighVolumeRefreshRate(changed_refresh_rate),
+            SessionCommand::SetLimitHighVolumeRefreshRate(refresh_rate),
+        ));
+    }
+    Ok(commands)
+}
+
+fn push_liberty_flag(
+    commands: &mut Vec<SettingsCycleStep>,
+    name: &'static str,
+    original: Option<bool>,
+    command: fn(bool) -> SessionCommand,
+) -> anyhow::Result<()> {
+    let original = original.ok_or_else(|| anyhow::anyhow!("the device did not report {name}"))?;
+    commands.push((name, command(!original), command(original)));
+    Ok(())
+}
+
 fn restore_auto_power_off(value: AutoPowerOff) -> AutoPowerOffSetting {
     if value.enabled {
         AutoPowerOffSetting::Enabled(value.duration)
@@ -914,6 +1129,23 @@ fn applied_json_named(setting: &str, state: DeviceState) -> Value {
                 applied["spatialAudioTracking"] =
                     json!(spatial_audio.music_mode.map(|mode| mode.code()));
             }
+        }
+        "spatialAudioContent" => {
+            if let Some(spatial_audio) = state.spatial_audio {
+                applied["spatialAudioContent"] = json!(spatial_audio.mode.code());
+            }
+        }
+        "pressSensitivity" => {
+            applied["pressSensitivity"] = json!(state.press_sensitivity);
+        }
+        "touchTone" => {
+            applied["touchTone"] = json!(state.touch_tone);
+        }
+        "wearingTone" => {
+            applied["wearingTone"] = json!(state.settings.wearing_tone);
+        }
+        "ambientSoundPrompt" => {
+            applied["ambientSoundPrompt"] = json!(state.settings.ambient_sound_prompt);
         }
         "buttonAction" => {
             let button = FamilyButton::LeftDoublePress;
@@ -1336,6 +1568,8 @@ fn snapshot_json(device: DeviceState) -> Value {
     }
     if device.model == ModelDriver::A3954 {
         a3954_settings_json(&mut snapshot, device);
+    } else if matches!(device.model, ModelDriver::A3953 | ModelDriver::A3957) {
+        liberty_settings_json(&mut snapshot, device);
     } else if let Some(enabled) = device.dual_connections {
         snapshot["dualConnections"] = json!(enabled);
     }
@@ -1421,6 +1655,51 @@ fn snapshot_json(device: DeviceState) -> Value {
     snapshot
 }
 
+/// Reports the settings shared by the Liberty 4 and Liberty 5 state layouts.
+fn liberty_settings_json(snapshot: &mut Value, device: DeviceState) {
+    if let Some(cycle) = device.settings.ambient_sound_mode_cycle {
+        snapshot["ambientSoundModeCycle"] = json!(cycle.encode());
+    }
+    if let Some(limit) = device.settings.limit_high_volume {
+        snapshot["limitHighVolume"] = json!({
+            "enabled": limit.enabled,
+            "dbLimit": limit.db_limit,
+            "refreshRate": limit.refresh_rate.code(),
+        });
+    }
+    if let Some(enabled) = device.settings.wearing_tone {
+        snapshot["wearingTone"] = json!(enabled);
+    }
+    if let Some(enabled) = device.settings.ambient_sound_prompt {
+        snapshot["ambientSoundPrompt"] = json!(enabled);
+    }
+    if let Some(enabled) = device.settings.low_battery_prompt {
+        snapshot["lowBatteryPrompt"] = json!(enabled);
+    }
+    if let Some(ldac) = device.ldac_enabled() {
+        snapshot["ldac"] = json!(ldac);
+    }
+    if let Some(auto_power_off) = device.auto_power_off {
+        snapshot["autoPowerOff"] = json!({
+            "enabled": auto_power_off.enabled,
+            "duration": auto_power_off.duration,
+        });
+    }
+    if let Some(enabled) = device.sound_leak_compensation {
+        snapshot["soundLeakCompensation"] = json!(enabled);
+    }
+    if let Some(enabled) = device.touch_tone {
+        snapshot["touchTone"] = json!(enabled);
+    }
+    if let Some(enabled) = device.dual_connections {
+        snapshot["dualConnections"] = json!(enabled);
+    }
+    family_buttons_json(snapshot, device);
+    if let Some(connected) = device.tws_connected {
+        snapshot["twsConnected"] = json!(connected);
+    }
+}
+
 /// Reports the A3954 settings that the session reads from the measured state.
 fn a3954_settings_json(snapshot: &mut Value, device: DeviceState) {
     if let Some(cycle) = device.settings.ambient_sound_mode_cycle {
@@ -1468,9 +1747,19 @@ fn a3954_settings_json(snapshot: &mut Value, device: DeviceState) {
     if let Some(enabled) = device.dual_connections {
         snapshot["dualConnections"] = json!(enabled);
     }
+    family_buttons_json(snapshot, device);
+    if let Some(connected) = device.tws_connected {
+        snapshot["twsConnected"] = json!(connected);
+    }
+}
+
+fn family_buttons_json(snapshot: &mut Value, device: DeviceState) {
     if let Some(buttons) = device.family_buttons {
         let mut actions = serde_json::Map::new();
-        for button in A3954_BUTTONS {
+        for button in A3954_BUTTONS
+            .into_iter()
+            .filter(|button| device.model.button_supported(*button))
+        {
             // A button whose action byte carries an unrecognized id is
             // unavailable on its own; the rest of the configuration stays
             // reported.
@@ -1480,9 +1769,6 @@ fn a3954_settings_json(snapshot: &mut Value, device: DeviceState) {
             actions.insert(button.code().to_string(), value);
         }
         snapshot["buttons"] = json!(actions);
-    }
-    if let Some(connected) = device.tws_connected {
-        snapshot["twsConnected"] = json!(connected);
     }
 }
 

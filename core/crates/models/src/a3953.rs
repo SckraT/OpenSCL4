@@ -28,6 +28,8 @@ pub const A3953_LOW_BATTERY_PROMPT: usize = 144;
 pub const A3953_AMBIENT_SOUND_PROMPT: usize = 145;
 /// Body offset of the LDAC flag.
 pub const A3953_LDAC: usize = 138;
+/// Body offset of the dual-connections flag.
+pub const A3953_DUAL_CONNECTIONS: usize = 139;
 /// Body offsets of the spatial-audio controls in the measured layout.
 pub const A3953_SPATIAL_AUDIO: std::ops::Range<usize> = 146..149;
 /// Body offset of the press sensitivity value in the measured layout.
@@ -126,7 +128,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         ldac: None,
         voice_prompt: None,
         wearing_detection: decode_flag(body[A3953_WEARING_DETECTION]),
-        dual_connections: decode_flag(body[139]),
+        dual_connections: decode_flag(body[A3953_DUAL_CONNECTIONS]),
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,
