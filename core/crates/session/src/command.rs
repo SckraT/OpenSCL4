@@ -249,23 +249,37 @@ pub enum SessionCommand {
         /// The opaque identity of the peer in the confirmed list.
         id: PeerId,
     },
-    /// Connect the listed peer at a zero-based position of the confirmed list.
+    /// Connect the remembered peer with this opaque identity.
     ///
-    /// The legacy driver sends this command without waiting for a response and
-    /// no measured acknowledgement contract exists for the family, so the
-    /// session rejects it instead of reporting an unconfirmed result.
+    /// The identity comes from the confirmed list published in
+    /// [`crate::SessionView::peers`] or [`crate::SessionHandle::dual_connections_peers`],
+    /// the same source as [`SessionCommand::ForgetPeer`]. The legacy driver
+    /// sends the action without waiting for a response, so the session
+    /// first re-reads the peer list and lets the fresh one settle the
+    /// no-op decision and the legacy two-connected limit: the published
+    /// snapshot may predate a connection change, and only the fresh list
+    /// can confirm the action. The addressed peer's connection flag is then
+    /// checked within a bounded deadline. A model whose firmware has not
+    /// confirmed this contract rejects the command with
+    /// [`DispatchError::UnconfirmedPeerAction`] before any frame is sent, as
+    /// does a submission whose identity is not in the current confirmed list
+    /// ([`DispatchError::PeerNotFound`]). A connect request that the fresh
+    /// list still shows blocked by two connected devices fails with
+    /// [`CommandError::TooManyConnectedPeers`] before any frame is sent.
     ConnectPeer {
-        /// Zero-based position in the confirmed dual-connections peer list.
-        slot: u8,
+        /// The opaque identity of the peer in the confirmed list.
+        id: PeerId,
     },
-    /// Disconnect the listed peer at a zero-based position of the confirmed list.
+    /// Disconnect the remembered peer with this opaque identity.
     ///
-    /// The legacy driver sends this command without waiting for a response and
-    /// no measured acknowledgement contract exists for the family, so the
-    /// session rejects it instead of reporting an unconfirmed result.
+    /// The confirmation contract is the one of [`SessionCommand::ConnectPeer`]:
+    /// a fresh peer list pre-read settles the no-op decision, then the
+    /// addressed peer's cleared connection flag confirms the action within a
+    /// bounded deadline. The same rejections apply, except the two-connected
+    /// limit, which gates only the connect action.
     DisconnectPeer {
-        /// Zero-based position in the confirmed dual-connections peer list.
-        slot: u8,
+        /// The opaque identity of the peer in the confirmed list.
+        id: PeerId,
     },
     /// Enable or disable LDAC.
     SetLdac(bool),
@@ -513,16 +527,11 @@ impl SessionCommand {
                 Err(ModelError::InvalidDualConnectionsPeer)
             }
             Self::ConnectPeer { .. } | Self::DisconnectPeer { .. }
-                if !capabilities.dual_connections_peer_forget =>
+                if !capabilities.dual_connections_peer_connect =>
             {
                 Err(ModelError::InvalidDualConnectionsPeer)
             }
-            // The legacy driver sends these two actions without a response and
-            // no measured acknowledgement contract exists, so the session has
-            // no way to distinguish an applied action from a lost one.
-            Self::ConnectPeer { .. } | Self::DisconnectPeer { .. } => {
-                Err(ModelError::UnconfirmedDualConnectionsPeer)
-            }
+            Self::ConnectPeer { .. } | Self::DisconnectPeer { .. } => Ok(()),
             Self::SetLdac(_) if !capabilities.ldac_write => Err(ModelError::InvalidLdacWrite),
             Self::SetAutoPlayPause(_) if !capabilities.auto_play_pause_write => {
                 Err(ModelError::InvalidAutoPlayPauseWrite)
@@ -1463,7 +1472,10 @@ impl WriteTarget {
                 let body = state.low_battery_prompt_write(enabled)?;
                 let command = if matches!(
                     state.model,
-                    ModelDriver::A3062 | ModelDriver::D1202 | ModelDriver::D1202C
+                    ModelDriver::A3062
+                        | ModelDriver::A3954
+                        | ModelDriver::D1202
+                        | ModelDriver::D1202C
                 ) {
                     A3062_LOW_BATTERY_PROMPT_COMMAND
                 } else {
@@ -1695,6 +1707,9 @@ pub enum CommandOutcome {
     /// confirms the removal; the refreshed list is published separately through
     /// [`crate::SessionHandle::dual_connections_peers`].
     Applied(DeviceState),
+    /// The peer pre-read found the requested connection state already in effect.
+    /// The session did not send a connect or disconnect frame.
+    AlreadyInState(DeviceState),
     /// The device acknowledged an action that has no readable confirmation.
     ///
     /// Only a received acknowledgement produces this outcome: a state read
@@ -2034,6 +2049,11 @@ pub enum CommandError {
     /// rejected before any frame is sent.
     #[error("the submitted peer is no longer in the confirmed peer list")]
     PeerListChanged,
+    /// A connect request found two already connected devices, the legacy
+    /// multipoint maximum, when the queued command is transmitted. It is
+    /// rejected before any frame is sent, so the device state is preserved.
+    #[error("two devices are already connected; disconnect one before connecting another")]
+    TooManyConnectedPeers,
     /// The read-back did not match the requested flag.
     #[error(
         "{flag} did not match the device read-back (requested {requested}, observed {observed:?})"
@@ -2136,7 +2156,8 @@ pub enum CommandError {
         /// The same setting as the device reported it, if it reported one.
         observed: Option<D1301Setting>,
     },
-    /// The `15 03` read did not arrive before its deadline.
+    /// A read needed to decide an operation did not complete before its deadline.
+    /// No device write was attempted by that operation.
     #[error("device read timed out: {0}")]
     ReadTimeout(SessionError),
     /// The fresh `15 03` report did not match the requested timer value.

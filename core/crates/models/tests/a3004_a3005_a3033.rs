@@ -359,6 +359,30 @@ mod tests {
         ModelDriver::A3062
             .decode_dual_connections_page(peer_page_body(A3005_PEERS_PAGE_2))
             .expect("the A3062 decodes a shared peer page");
+
+        // The list-based confirmation of the connect and disconnect actions
+        // is admitted for the A3062 and A3954; the other peer-list models keep
+        // the typed rejection until their firmware confirms the contract.
+        for model in [ModelDriver::A3062, ModelDriver::A3954] {
+            assert!(
+                model.capabilities().dual_connections_peer_connect,
+                "{} confirms peer actions from a fresh list",
+                model.code()
+            );
+        }
+        for model in [
+            ModelDriver::A3005,
+            ModelDriver::A3035,
+            ModelDriver::A3040,
+            ModelDriver::D1202,
+            ModelDriver::D1202C,
+        ] {
+            assert!(
+                !model.capabilities().dual_connections_peer_connect,
+                "{} keeps rejecting the unconfirmed peer actions",
+                model.code()
+            );
+        }
     }
 
     #[test]

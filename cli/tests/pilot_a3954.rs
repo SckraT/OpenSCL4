@@ -40,6 +40,11 @@ mod tests {
             "caseLanguage": "English",
             "dualConnections": true,
             "dualConnectionsPeers": [true, true, false, false],
+            "ambientSoundModeCycle": 3,
+            "limitHighVolume": {"enabled": false, "dbLimit": 90, "refreshRate": "RealTime"},
+            "lowBatteryPrompt": true,
+            "ldac": true,
+            "wearingDetection": false,
             "buttons": {
                 "LeftSinglePress": [6, 6],
                 "RightSinglePress": [6, 6],
@@ -128,6 +133,12 @@ mod tests {
             "soundLeakCompensation",
             "autoPowerOff",
             "caseLanguage",
+            "ambientSoundModeCycle",
+            "limitHighVolume",
+            "limitHighVolumeRefreshRate",
+            "lowBatteryPrompt",
+            "wearingDetection",
+            "ldac",
         ] {
             assert_eq!(
                 cycle[setting]["changed"]["result"], "Applied",
@@ -138,11 +149,57 @@ mod tests {
                 "restored {setting}"
             );
         }
-        assert_eq!(cycle.len(), 8);
+        assert_eq!(cycle.len(), 14);
         // The restored snapshot keeps every measured value.
         for (key, value) in snapshot_state().as_object().expect("object").iter() {
             assert_eq!(&snapshot[key], value, "restored {key}");
         }
+    }
+
+    #[test]
+    fn pilot_requires_separate_invocations_for_peer_and_settings_cycles() {
+        let output = run(&[
+            "pilot",
+            "--cycle-settings",
+            "--cycle-peers",
+            "--peer-index",
+            "0",
+        ]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("cannot be used with"));
+    }
+
+    #[test]
+    fn pilot_connects_and_disconnects_back_the_explicitly_selected_a3954_peer() {
+        let output = run(&[
+            "pilot",
+            "--mock-scenario",
+            "one-connected-peer",
+            "--cycle-peers",
+            "--peer-index",
+            "2",
+        ]);
+
+        assert!(
+            output.status.success(),
+            "pilot peer cycle failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let snapshot: Value = serde_json::from_slice(&output.stdout).expect("pilot JSON");
+        assert_eq!(
+            snapshot["dualConnectionsPeers"],
+            json!([true, false, false, false])
+        );
+        assert_eq!(
+            snapshot["peerCycle"],
+            json!({
+                "peer": 2,
+                "initial": [true, false, false, false],
+                "afterConnect": [true, false, true, false],
+                "afterDisconnect": [true, false, false, false],
+                "restored": true,
+            })
+        );
     }
 
     #[test]

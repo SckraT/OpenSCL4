@@ -4,7 +4,7 @@ use openscl4_session::{
     DISABLED_ACTION, DeviceState, EqualizerSetting, FamilyButton, Gesture, ModelDriver,
     PostSleepAudio, QuickPresetValues, SessionCommand, SessionError, SessionHandle, SessionRunner,
     SoundMode, SoundModeSetting, SpatialAudioMusicMode, SpatialAudioWrite, UnidentifiedReason,
-    UnidentifiedState, registry,
+    UnidentifiedState, VolumeLimitRefreshRate, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
@@ -19,10 +19,17 @@ use openscl4_transport_mock::{
 };
 use serde_json::{Value, json};
 
-pub async fn handle(
-    cycle_mode: bool,
-    cycle_settings: bool,
-    reset_buttons: bool,
+#[derive(Clone, Copy)]
+pub(super) enum PilotAction {
+    Read,
+    CycleMode,
+    CycleSettings,
+    CyclePeers(usize),
+    ResetButtons,
+}
+
+pub(super) async fn handle(
+    action: PilotAction,
     device: Option<&str>,
     mock_model: ModelDriver,
     scenario: Option<&str>,
@@ -37,6 +44,9 @@ pub async fn handle(
             Some("unknown-identity") => SessionRunner::start(VirtualUnknownIdentity, target),
             Some("incompatible-state") => SessionRunner::start(VirtualIncompatibleA3954, target),
             Some("unknown-tws") => SessionRunner::start(VirtualUnknownTws, target),
+            Some("one-connected-peer") => {
+                SessionRunner::start(VirtualSoundcoreDevice::with_one_connected_peer(), target)
+            }
             _ => match mock_model {
                 ModelDriver::A3004 => SessionRunner::start(VirtualA3004, target),
                 ModelDriver::A3005 => SessionRunner::start(VirtualA3005, target),
@@ -81,12 +91,24 @@ pub async fn handle(
             },
         },
     };
-    let output = read_pilot(&handle, cycle_mode, cycle_settings, reset_buttons).await;
+    let output = read_pilot(&handle, action).await;
     let closed = handle.close().await;
-    let output = output?;
-    closed?;
+    write_pilot_report(std::io::stdout(), output, closed)
+}
 
-    println!("{output}");
+/// Prints a completed pilot report before returning a close or validation
+/// failure. In particular, a close timeout cannot hide whether a peer restore
+/// succeeded or failed.
+fn write_pilot_report(
+    mut writer: impl std::io::Write,
+    output: anyhow::Result<Value>,
+    closed: Result<(), SessionError>,
+) -> anyhow::Result<()> {
+    let output = output?;
+    writeln!(writer, "{output}")?;
+    ensure_peer_cycle_completed(&output)?;
+    ensure_settings_cycle_completed(&output)?;
+    closed?;
     Ok(())
 }
 
@@ -122,16 +144,11 @@ async fn start_bluetooth(_name: &str) -> anyhow::Result<SessionHandle> {
     anyhow::bail!("the Bluetooth pilot is available on Windows and Linux")
 }
 
-async fn read_pilot(
-    handle: &SessionHandle,
-    cycle_mode: bool,
-    cycle_settings: bool,
-    reset_buttons: bool,
-) -> anyhow::Result<Value> {
+async fn read_pilot(handle: &SessionHandle, action: PilotAction) -> anyhow::Result<Value> {
     let snapshot = handle.confirmed_view().await?;
     let ConnectionState::Ready(initial) = snapshot.connection else {
         return match snapshot.connection {
-            ConnectionState::Unidentified(_) if cycle_mode || cycle_settings || reset_buttons => {
+            ConnectionState::Unidentified(_) if !matches!(action, PilotAction::Read) => {
                 anyhow::bail!("device is read-only: the pilot cannot change settings")
             }
             ConnectionState::Unidentified(state) => Ok(unidentified_json(state)),
@@ -140,23 +157,189 @@ async fn read_pilot(
     };
 
     let mut output = pilot_snapshot(handle, initial);
-    if cycle_mode {
-        let (change, restore) = mode_cycle_commands(initial)?;
-        let changed = apply_mode(handle, change).await?;
-        let restored = apply_mode(handle, restore).await?;
-        output = pilot_snapshot(handle, restored);
-        output["modeCycle"] = json!({
-            "changed": applied_json(changed),
-            "restored": applied_json(restored),
-        });
-    }
-    if cycle_settings {
-        output["settingsCycle"] = settings_cycle(handle).await?;
-    }
-    if reset_buttons {
-        output["resetButtons"] = a3949_reset_buttons(handle, initial).await?;
+    match action {
+        PilotAction::Read => {}
+        PilotAction::CycleMode => {
+            let (change, restore) = mode_cycle_commands(initial)?;
+            let changed = apply_mode(handle, change).await?;
+            let restored = apply_mode(handle, restore).await?;
+            output = pilot_snapshot(handle, restored);
+            output["modeCycle"] = json!({
+                "changed": applied_json(changed),
+                "restored": applied_json(restored),
+            });
+        }
+        PilotAction::CycleSettings => {
+            let cycle = settings_cycle(handle).await?;
+            if let Some(after) = handle.subscribe().borrow().last_confirmed {
+                output = pilot_snapshot(handle, after);
+            }
+            output["settingsCycle"] = cycle;
+        }
+        PilotAction::CyclePeers(slot) => {
+            output["peerCycle"] = peer_cycle(handle, initial.model, slot).await?;
+        }
+        PilotAction::ResetButtons => {
+            output["resetButtons"] = a3949_reset_buttons(handle, initial).await?;
+        }
     }
     Ok(output)
+}
+
+/// The connection flags of the published peer list.
+fn peer_flags(handle: &SessionHandle) -> Option<Vec<bool>> {
+    handle
+        .dual_connections_peers()
+        .map(|peers| peers.iter().map(|peer| peer.connected).collect())
+}
+
+/// Whether the session sent a peer action frame and confirmed its result.
+async fn apply_peer_action(
+    handle: &SessionHandle,
+    command: SessionCommand,
+) -> anyhow::Result<bool> {
+    match handle.dispatch(command)?.wait().await? {
+        CommandOutcome::Applied(_) => Ok(true),
+        CommandOutcome::AlreadyInState(_) => Ok(false),
+        other => anyhow::bail!("the peer action returned an unexpected outcome: {other:?}"),
+    }
+}
+
+/// Connects and disconnects back the explicitly selected remembered peer.
+///
+/// The zero-based position comes from `--peer-index`; the pilot never silently
+/// chooses whichever disconnected source happens to be first. The cycle is
+/// reversible only for a peer that starts disconnected: the controlling source
+/// is not implicitly addressed and the chosen source returns to its remembered
+/// state. The report contains only connection flags. The restore runs even
+/// after a failed connect because an unconfirmed connect may have connected
+/// the source. If the source connected independently, the pilot skips the
+/// disconnect and reports an incomplete test.
+async fn peer_cycle(
+    handle: &SessionHandle,
+    model: ModelDriver,
+    slot: usize,
+) -> anyhow::Result<Value> {
+    if !model.capabilities().dual_connections_peer_connect {
+        // The session dispatch would refuse with the same wording; the model
+        // publishes no contract that confirms a peer action.
+        anyhow::bail!("peer action has no confirmation contract for this device");
+    }
+    let peers = handle
+        .dual_connections_peers()
+        .ok_or_else(|| anyhow::anyhow!("the device publishes no confirmed peer list"))?;
+    let initial = peers.iter().map(|peer| peer.connected).collect::<Vec<_>>();
+    let selected = peers.get(slot).ok_or_else(|| {
+        anyhow::anyhow!(
+            "peer index {slot} is outside the confirmed list of {} peers",
+            peers.len()
+        )
+    })?;
+    if selected.connected {
+        anyhow::bail!(
+            "peer index {slot} is already connected; select a disconnected peer so the cycle can restore its state"
+        );
+    }
+    let peer = selected.id;
+
+    let mut cycle = serde_json::Map::new();
+    cycle.insert("peer".into(), json!(slot));
+    cycle.insert("initial".into(), json!(initial));
+
+    let connected = apply_peer_action(handle, SessionCommand::ConnectPeer { id: peer }).await;
+    let after_connect = peer_flags(handle);
+    cycle.insert("afterConnect".into(), json!(after_connect));
+    match &connected {
+        Ok(false) => {
+            cycle.insert(
+                "connectError".into(),
+                json!("the source already connected before the pilot could send its connect frame"),
+            );
+            cycle.insert("restored".into(), Value::Null);
+            return Ok(Value::Object(cycle));
+        }
+        Ok(true) if after_connect.is_none() => {
+            cycle.insert(
+                "connectError".into(),
+                json!("the confirmed peer list became unavailable after connect"),
+            );
+        }
+        Ok(true) => {}
+        Err(error) => {
+            cycle.insert("connectError".into(), json!(error.to_string()));
+        }
+    }
+    let disconnect = apply_peer_action(handle, SessionCommand::DisconnectPeer { id: peer }).await;
+    let after_disconnect = peer_flags(handle);
+    cycle.insert("afterDisconnect".into(), json!(after_disconnect));
+    let restored = match disconnect {
+        Ok(true) if after_disconnect.is_some() => true,
+        Ok(true) => {
+            cycle.insert(
+                "restoreError".into(),
+                json!("the confirmed peer list became unavailable after disconnect"),
+            );
+            false
+        }
+        Ok(false) => {
+            cycle.insert(
+                "restoreError".into(),
+                json!("the source was already disconnected when the restore checked its state"),
+            );
+            matches!(connected, Ok(true)) && after_disconnect.is_some()
+        }
+        Err(error) => {
+            cycle.insert("restoreError".into(), json!(error.to_string()));
+            false
+        }
+    };
+    cycle.insert("restored".into(), json!(restored));
+    Ok(Value::Object(cycle))
+}
+
+/// Fails the run when the peer cycle left the test source connected or could
+/// not confirm its connect step. The JSON report is already printed, so the
+/// caller can see exactly which step failed and whether the remembered state
+/// was reached again.
+fn ensure_peer_cycle_completed(output: &Value) -> anyhow::Result<()> {
+    let Some(cycle) = output.get("peerCycle") else {
+        return Ok(());
+    };
+    if cycle.get("restored") == Some(&Value::Bool(false)) {
+        anyhow::bail!(
+            "the peer cycle could not confirm the restore. Check the test source is disconnected before rerunning"
+        );
+    }
+    if let Some(error) = cycle
+        .get("connectError")
+        .or_else(|| cycle.get("restoreError"))
+        .and_then(Value::as_str)
+    {
+        anyhow::bail!("{error}");
+    }
+    Ok(())
+}
+
+/// Fails after printing the JSON when an A3954 setting was not changed and
+/// restored successfully. A restore error takes precedence because it requires
+/// the owner to inspect the device before any further write cycle.
+fn ensure_settings_cycle_completed(output: &Value) -> anyhow::Result<()> {
+    let Some(Value::Object(cycle)) = output.get("settingsCycle") else {
+        return Ok(());
+    };
+    for (setting, result) in cycle {
+        if result.get("restoreError").is_some() {
+            anyhow::bail!(
+                "the settings cycle did not restore {setting}; check its value before rerunning"
+            );
+        }
+        if result.get("changeError").is_some() {
+            anyhow::bail!(
+                "the settings cycle did not confirm the {setting} change; its original value was restored"
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Switches and restores every setting of the model the session can confirm.
@@ -174,23 +357,12 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
         anyhow::bail!("device is not ready for the settings cycle");
     };
     if state.model == ModelDriver::A3954 {
-        let mut cycle = serde_json::Map::new();
-        for (setting, change, restore) in a3954_settings_cycle_commands(state)? {
-            let changed = apply(handle, change).await?;
-            let restored = apply(handle, restore).await?;
-            // Each result is `Applied` only after a fresh read-back matched.
-            cycle.insert(
-                setting.into(),
-                json!({
-                    "changed": applied_json_named(setting, changed),
-                    "restored": applied_json_named(setting, restored),
-                }),
-            );
-        }
-        return Ok(Value::Object(cycle));
+        let commands = a3954_settings_cycle_commands(state)?;
+        return Ok(run_settings_cycle(handle, commands, applied_json_named).await);
     }
     if state.model == ModelDriver::A3949 {
-        return a3949_settings_cycle(handle, state).await;
+        let commands = a3949_settings_cycle_commands(state)?;
+        return Ok(run_settings_cycle(handle, commands, a3949_settings_step_json).await);
     }
     if !state.model.capabilities().touch_tone_write
         && !state.model.capabilities().button_configuration_write
@@ -273,6 +445,52 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     Ok(Value::Object(cycle))
 }
 
+type SettingsCycleStep = (&'static str, SessionCommand, SessionCommand);
+
+/// Stops after the first failed step and saves both results for the operator.
+async fn run_settings_cycle(
+    handle: &SessionHandle,
+    commands: Vec<SettingsCycleStep>,
+    report: impl Fn(&str, DeviceState) -> Value,
+) -> Value {
+    let mut cycle = serde_json::Map::new();
+    for (setting, change, restore) in commands {
+        let changed = apply_setting(handle, change).await;
+        // A write can succeed on the device even if its read-back times out.
+        let restored = apply_setting(handle, restore).await;
+        let failed = changed.is_err() || restored.is_err();
+        let mut result = serde_json::Map::new();
+        for (outcome, success, failure) in [
+            (changed, "changed", "changeError"),
+            (restored, "restored", "restoreError"),
+        ] {
+            match outcome {
+                Ok(state) => {
+                    result.insert(success.into(), report(setting, state));
+                }
+                Err(error) => {
+                    result.insert(failure.into(), json!(error.to_string()));
+                }
+            }
+        }
+        cycle.insert(setting.into(), Value::Object(result));
+        if failed {
+            break;
+        }
+    }
+    Value::Object(cycle)
+}
+
+async fn apply_setting(
+    handle: &SessionHandle,
+    command: SessionCommand,
+) -> anyhow::Result<DeviceState> {
+    match handle.dispatch(command)?.wait().await? {
+        CommandOutcome::Applied(state) => Ok(state),
+        other => anyhow::bail!("the settings write returned an unexpected outcome: {other:?}"),
+    }
+}
+
 /// The measured SoundcoreSignature preset the A3949 pilot capture reports.
 const SIGNATURE_PRESET: EqualizerSetting = EqualizerSetting {
     preset_id: 0,
@@ -285,58 +503,44 @@ const PIANO_PRESET: EqualizerSetting = EqualizerSetting {
     volume_adjustments: [0, 30, 30, 20, 40, 50, 30, 40, 0, -120],
 };
 
-/// Switches and restores the reversible A3949 settings the session confirms.
-///
-/// The measured capture reports the Signature preset, the left single press
-/// disabled and the touch tone off; each value is changed and restored. The
-/// destructive reset is deliberately absent and requires `--reset-buttons`.
-async fn a3949_settings_cycle(handle: &SessionHandle, state: DeviceState) -> anyhow::Result<Value> {
-    let mut cycle = serde_json::Map::new();
+/// Plans the reversible A3949 writes before sending any of them.
+fn a3949_settings_cycle_commands(state: DeviceState) -> anyhow::Result<Vec<SettingsCycleStep>> {
+    let mut commands = Vec::new();
 
     if state.equalizer_write_available() {
         let original = state
             .equalizer
             .ok_or_else(|| anyhow::anyhow!("device reports no equalizer curve"))?;
+        if !state.model.equalizer_is_writable(original) {
+            anyhow::bail!(
+                "the reported A3949 preset {} and curve cannot be restored",
+                original.preset_id
+            );
+        }
         let target = if original == PIANO_PRESET {
             SIGNATURE_PRESET
         } else {
             PIANO_PRESET
         };
-        let changed = apply(
-            handle,
+        commands.push((
+            "equalizer",
             SessionCommand::ApplyQuickPreset(QuickPresetValues {
                 equalizer: Some(target),
                 ..QuickPresetValues::default()
             }),
-        )
-        .await?;
-        let restored = apply(
-            handle,
             SessionCommand::ApplyQuickPreset(QuickPresetValues {
                 equalizer: Some(original),
                 ..QuickPresetValues::default()
             }),
-        )
-        .await?;
-        cycle.insert(
-            "equalizer".into(),
-            json!({
-                "changed": a3949_equalizer_json(changed, target),
-                "restored": a3949_equalizer_json(restored, original),
-            }),
-        );
+        ));
     }
 
     if let Some(original) = state.touch_tone {
-        let changed = apply_mode(handle, SessionCommand::SetTouchTone(!original)).await?;
-        let restored = apply_mode(handle, SessionCommand::SetTouchTone(original)).await?;
-        cycle.insert(
-            "touchTone".into(),
-            json!({
-                "changed": bool_json("touchTone", changed.touch_tone, !original),
-                "restored": bool_json("touchTone", restored.touch_tone, original),
-            }),
-        );
+        commands.push((
+            "touchTone",
+            SessionCommand::SetTouchTone(!original),
+            SessionCommand::SetTouchTone(original),
+        ));
     }
 
     if state.model.capabilities().button_configuration_write
@@ -358,41 +562,29 @@ async fn a3949_settings_cycle(handle: &SessionHandle, state: DeviceState) -> any
             })?
             .action(tws_connected);
         let original = (original != DISABLED_ACTION).then_some(original);
+        if original.is_some_and(|action| !state.model.button_action_supported(action)) {
+            anyhow::bail!("the reported A3949 button action cannot be restored");
+        }
         let target = if original == Some(2) { None } else { Some(2) };
-        let changed = apply_mode(
-            handle,
+        commands.push((
+            "buttonAction",
             SessionCommand::SetButtonAction {
                 button,
                 gesture,
                 action: target,
             },
-        )
-        .await?;
-        let restored = apply_mode(
-            handle,
             SessionCommand::SetButtonAction {
                 button,
                 gesture,
                 action: original,
             },
-        )
-        .await?;
-        cycle.insert(
-            "buttonAction".into(),
-            json!({
-                "changed": a3949_button_json(changed, button, gesture, target),
-                "restored": a3949_button_json(restored, button, gesture, original),
-            }),
-        );
+        ));
     }
 
-    Ok(Value::Object(cycle))
+    Ok(commands)
 }
 
-/// Sends the destructive A3949 reset only after its dedicated CLI flag.
-///
-/// The post-reset button set is not measured, so only the device
-/// acknowledgement can accept the action; a state reply is not an ACK.
+/// Reset is available only as a separate A3949 pilot invocation.
 async fn a3949_reset_buttons(handle: &SessionHandle, state: DeviceState) -> anyhow::Result<Value> {
     if state.model != ModelDriver::A3949 || !state.model.capabilities().button_reset {
         anyhow::bail!("the explicit button-reset pilot is available only for A3949");
@@ -403,50 +595,47 @@ async fn a3949_reset_buttons(handle: &SessionHandle, state: DeviceState) -> anyh
         .await?
     {
         CommandOutcome::Accepted(_) => Ok(json!({"result": "Accepted"})),
-        CommandOutcome::Applied(_) => {
-            anyhow::bail!("the reset action must not be confirmed by a state read-back")
-        }
         other => anyhow::bail!("the reset action returned an unexpected outcome: {other:?}"),
     }
 }
 
-/// The applied result of one A3949 equalizer write, read from its fresh snapshot.
-fn a3949_equalizer_json(state: DeviceState, requested: EqualizerSetting) -> Value {
-    json!({
-        "result": if state.equalizer == Some(requested) { "Applied" } else { "Unconfirmed" },
-        "presetId": state.equalizer.map(|equalizer| equalizer.preset_id),
-        "bands": state.equalizer.map(|equalizer| equalizer.volume_adjustments.to_vec()),
-    })
-}
-
-/// The applied result of one A3949 button write, read from its fresh snapshot.
-///
-/// The measured disabled action is reported as no action, matching the
-/// requested `None` of a disable write.
-fn a3949_button_json(
-    state: DeviceState,
-    button: Button,
-    gesture: Gesture,
-    requested: Option<u8>,
-) -> Value {
-    let observed = state
-        .buttons
-        .zip(state.tws_connected)
-        .and_then(|(buttons, tws_connected)| buttons.action(button, gesture, tws_connected))
-        .and_then(|action| (action != DISABLED_ACTION).then_some(action));
-    json!({
-        "result": if observed == requested { "Applied" } else { "Unconfirmed" },
-        "button": button.code(),
-        "gesture": gesture.code(),
-        "action": observed,
-    })
+fn a3949_settings_step_json(setting: &str, state: DeviceState) -> Value {
+    match setting {
+        "equalizer" => json!({
+            "result": "Applied",
+            "presetId": state.equalizer.map(|equalizer| equalizer.preset_id),
+            "bands": state.equalizer.map(|equalizer| equalizer.volume_adjustments),
+        }),
+        "touchTone" => json!({"result": "Applied", "touchTone": state.touch_tone}),
+        "buttonAction" => {
+            let button = Button::Left;
+            let gesture = Gesture::Single;
+            let action = state
+                .buttons
+                .zip(state.tws_connected)
+                .and_then(|(buttons, tws)| buttons.action(button, gesture, tws))
+                .filter(|action| *action != DISABLED_ACTION);
+            json!({
+                "result": "Applied",
+                "button": button.code(),
+                "gesture": gesture.code(),
+                "action": action,
+            })
+        }
+        _ => unreachable!("only the planned A3949 setting names are reported"),
+    }
 }
 
 /// The A3954 settings cycle: each supported setting written to a different
 /// value and restored to the confirmed original, one read-back at a time.
-fn a3954_settings_cycle_commands(
-    initial: DeviceState,
-) -> anyhow::Result<Vec<(&'static str, SessionCommand, SessionCommand)>> {
+fn a3954_settings_cycle_commands(initial: DeviceState) -> anyhow::Result<Vec<SettingsCycleStep>> {
+    // Disabling spatial audio needs the reported EQ and both earbuds.
+    if initial.tws_connected != Some(true) || initial.equalizer.is_none() {
+        anyhow::bail!(
+            "the Liberty 4 Pro settings cycle requires both earbuds and a confirmed EQ curve"
+        );
+    }
+
     let mut commands = Vec::new();
 
     let features = initial
@@ -553,6 +742,86 @@ fn a3954_settings_cycle_commands(
         SessionCommand::SetCaseLanguage(case_language),
     ));
 
+    let ambient_cycle = initial
+        .settings
+        .ambient_sound_mode_cycle
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its ambient sound mode cycle"))?;
+    commands.push((
+        "ambientSoundModeCycle",
+        SessionCommand::SetAmbientSoundModeCycle(AmbientSoundModeCycle {
+            normal: !ambient_cycle.normal,
+            ..ambient_cycle
+        }),
+        SessionCommand::SetAmbientSoundModeCycle(ambient_cycle),
+    ));
+
+    let limiter = initial
+        .settings
+        .limit_high_volume
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its high-volume limiter"))?;
+    if !initial
+        .model
+        .high_volume_limit_is_writable(limiter.db_limit)
+    {
+        anyhow::bail!(
+            "the reported high-volume limit cannot be restored: {} dB",
+            limiter.db_limit
+        );
+    }
+    let changed_db_limit = if limiter.db_limit == 90 { 85 } else { 90 };
+    commands.push((
+        "limitHighVolume",
+        SessionCommand::SetLimitHighVolume {
+            enabled: !limiter.enabled,
+            db_limit: changed_db_limit,
+        },
+        SessionCommand::SetLimitHighVolume {
+            enabled: limiter.enabled,
+            db_limit: limiter.db_limit,
+        },
+    ));
+
+    let refresh_rate = limiter.refresh_rate;
+    let changed_refresh_rate = match refresh_rate {
+        VolumeLimitRefreshRate::RealTime => VolumeLimitRefreshRate::TenSeconds,
+        VolumeLimitRefreshRate::TenSeconds | VolumeLimitRefreshRate::OneMinute => {
+            VolumeLimitRefreshRate::RealTime
+        }
+    };
+    commands.push((
+        "limitHighVolumeRefreshRate",
+        SessionCommand::SetLimitHighVolumeRefreshRate(changed_refresh_rate),
+        SessionCommand::SetLimitHighVolumeRefreshRate(refresh_rate),
+    ));
+
+    let low_battery_prompt = initial
+        .settings
+        .low_battery_prompt
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its low-battery prompt"))?;
+    commands.push((
+        "lowBatteryPrompt",
+        SessionCommand::SetLowBatteryPrompt(!low_battery_prompt),
+        SessionCommand::SetLowBatteryPrompt(low_battery_prompt),
+    ));
+
+    let wearing_detection = initial
+        .wearing_detection
+        .ok_or_else(|| anyhow::anyhow!("the device did not report wearing detection"))?;
+    commands.push((
+        "wearingDetection",
+        SessionCommand::SetWearingDetection(!wearing_detection),
+        SessionCommand::SetWearingDetection(wearing_detection),
+    ));
+
+    let ldac = initial
+        .ldac_enabled()
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its LDAC flag"))?;
+    commands.push((
+        "ldac",
+        SessionCommand::SetLdac(!ldac),
+        SessionCommand::SetLdac(ldac),
+    ));
+
     Ok(commands)
 }
 
@@ -569,13 +838,6 @@ fn next_case_language(language: CaseLanguage) -> CaseLanguage {
         CaseLanguage::Japanese => CaseLanguage::English,
         CaseLanguage::English => CaseLanguage::Chinese,
         CaseLanguage::Chinese => CaseLanguage::Japanese,
-    }
-}
-
-async fn apply(handle: &SessionHandle, command: SessionCommand) -> anyhow::Result<DeviceState> {
-    match handle.dispatch(command)?.wait().await? {
-        CommandOutcome::Applied(state) | CommandOutcome::Accepted(state) => Ok(state),
-        other => anyhow::bail!("the command returned an unexpected outcome: {other:?}"),
     }
 }
 
@@ -629,6 +891,40 @@ fn applied_json_named(setting: &str, state: DeviceState) -> Value {
         }
         "caseLanguage" => {
             applied["caseLanguage"] = json!(state.case_language.map(CaseLanguage::code));
+        }
+        "ambientSoundModeCycle" => {
+            applied["ambientSoundModeCycle"] = json!(
+                state
+                    .settings
+                    .ambient_sound_mode_cycle
+                    .map(|cycle| cycle.encode())
+            );
+        }
+        "limitHighVolume" => {
+            if let Some(limiter) = state.settings.limit_high_volume {
+                applied["limitHighVolume"] = json!({
+                    "enabled": limiter.enabled,
+                    "dbLimit": limiter.db_limit,
+                    "refreshRate": limiter.refresh_rate.code(),
+                });
+            }
+        }
+        "limitHighVolumeRefreshRate" => {
+            applied["limitHighVolumeRefreshRate"] = json!(
+                state
+                    .settings
+                    .limit_high_volume
+                    .map(|limiter| limiter.refresh_rate.code())
+            );
+        }
+        "lowBatteryPrompt" => {
+            applied["lowBatteryPrompt"] = json!(state.settings.low_battery_prompt);
+        }
+        "wearingDetection" => {
+            applied["wearingDetection"] = json!(state.wearing_detection);
+        }
+        "ldac" => {
+            applied["ldac"] = json!(state.ldac_enabled());
         }
         _ => {}
     }
@@ -1079,6 +1375,22 @@ fn snapshot_json(device: DeviceState) -> Value {
 
 /// Reports the A3954 settings that the session reads from the measured state.
 fn a3954_settings_json(snapshot: &mut Value, device: DeviceState) {
+    if let Some(cycle) = device.settings.ambient_sound_mode_cycle {
+        snapshot["ambientSoundModeCycle"] = json!(cycle.encode());
+    }
+    if let Some(limit) = device.settings.limit_high_volume {
+        snapshot["limitHighVolume"] = json!({
+            "enabled": limit.enabled,
+            "dbLimit": limit.db_limit,
+            "refreshRate": limit.refresh_rate.code(),
+        });
+    }
+    if let Some(enabled) = device.settings.low_battery_prompt {
+        snapshot["lowBatteryPrompt"] = json!(enabled);
+    }
+    if let Some(ldac) = device.ldac_enabled() {
+        snapshot["ldac"] = json!(ldac);
+    }
     if let Some(equalizer) = device.equalizer {
         snapshot["equalizer"] = json!({
             "presetId": equalizer.preset_id,
@@ -1156,4 +1468,260 @@ fn dual_firmware_json(device: DeviceState) -> Value {
         "left": device.firmware_left.map(|version| version.to_string()),
         "right": device.firmware_right.map(|version| version.to_string()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use openscl4_protocol::{Direction, encode_frame};
+    use openscl4_session::IoStage;
+
+    use super::*;
+
+    mod capture_replay {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../core/crates/session/tests/support/capture_replay.rs"
+        ));
+    }
+
+    #[tokio::test]
+    async fn a3949_cycle_restores_after_a_failed_read_back_and_stops() {
+        let captured = include_bytes!("../../../core/data/a3949-pilot-state.bin");
+        let baseline = &captured[9..captured.len() - 1];
+        let mut changed = baseline.to_vec();
+        changed[72] = 1;
+        let request = |command, body: &[u8]| {
+            encode_frame(Direction::Outbound, command, body).expect("outbound frame")
+        };
+        let reply = |command, body: &[u8]| {
+            encode_frame(Direction::Inbound, command, body).expect("inbound frame")
+        };
+        let state = [0x01, 0x01];
+        let tone = [0x01, 0x83];
+        let replay = capture_replay::Replay(VecDeque::from([
+            (request([0x01, 0x05], &[]), None),
+            (request(state, &[]), Some(reply(state, baseline))),
+            (request(state, &[]), Some(reply(state, baseline))),
+            (request(tone, &[1]), Some(reply(tone, &[]))),
+            // The first read-back is stale and the next read gets no response.
+            (request(state, &[]), Some(reply(state, baseline))),
+            (request(state, &[]), None),
+            // The write reached the device. Restore from the now-fresh state.
+            (request(state, &[]), Some(reply(state, &changed))),
+            (request(tone, &[0]), Some(reply(tone, &[]))),
+            (request(state, &[]), Some(reply(state, baseline))),
+        ]));
+        let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
+        let handle = SessionRunner::start(replay, target);
+        handle.confirmed_view().await.expect("confirmed startup");
+        let report = run_settings_cycle(
+            &handle,
+            vec![
+                (
+                    "touchTone",
+                    SessionCommand::SetTouchTone(true),
+                    SessionCommand::SetTouchTone(false),
+                ),
+                (
+                    "buttonAction",
+                    SessionCommand::SetButtonAction {
+                        button: Button::Left,
+                        gesture: Gesture::Single,
+                        action: Some(2),
+                    },
+                    SessionCommand::SetButtonAction {
+                        button: Button::Left,
+                        gesture: Gesture::Single,
+                        action: None,
+                    },
+                ),
+            ],
+            a3949_settings_step_json,
+        )
+        .await;
+
+        assert!(report["touchTone"]["changeError"].is_string());
+        assert_eq!(
+            report["touchTone"]["restored"],
+            json!({"result": "Applied", "touchTone": false})
+        );
+        assert_eq!(report.get("buttonAction"), None);
+        handle.close().await.expect("consume the entire replay");
+    }
+
+    #[test]
+    fn a3949_cycle_refuses_a_curve_it_cannot_restore() {
+        let captured = include_bytes!("../../../core/data/a3949-pilot-state.bin");
+        let mut body = captured[9..captured.len() - 1].to_vec();
+        body[34] = 0x79;
+        let initial = ModelDriver::A3949.decode_state(&body).expect("A3949 state");
+        assert!(initial.equalizer_write_available());
+        let error = a3949_settings_cycle_commands(initial)
+            .expect_err("the initial curve cannot be written back");
+        assert!(
+            error
+                .to_string()
+                .contains("preset 0 and curve cannot be restored")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_close_error_preserves_the_acknowledged_button_reset() {
+        let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
+        let handle = SessionRunner::start(VirtualA3949, target);
+        let report = read_pilot(&handle, PilotAction::ResetButtons).await;
+        handle.close().await.expect("close virtual link");
+        let mut printed = Vec::new();
+        let failure = write_pilot_report(
+            &mut printed,
+            report,
+            Err(SessionError::Timeout(IoStage::Close)),
+        );
+        assert!(failure.is_err());
+        let json: Value = serde_json::from_slice(&printed).expect("reset report");
+        assert_eq!(json["resetButtons"]["result"], "Accepted");
+    }
+
+    #[test]
+    fn a3954_cycle_refuses_a_baseline_it_cannot_restore() {
+        let captured = include_bytes!("../../../core/data/a3954-pilot-state.bin");
+        let mut body = captured[9..captured.len() - 1].to_vec();
+        body[1] = 0;
+        let one_earbud = ModelDriver::A3954
+            .decode_state(&body)
+            .expect("one-earbud state");
+        let error = a3954_settings_cycle_commands(one_earbud).expect_err("confirmed EQ required");
+        assert!(error.to_string().contains("both earbuds"));
+
+        body[1] = 1;
+        body[146] = 93;
+        let unusual_limit = ModelDriver::A3954
+            .decode_state(&body)
+            .expect("limiter state");
+        let error =
+            a3954_settings_cycle_commands(unusual_limit).expect_err("writable limit required");
+        assert!(error.to_string().contains("93 dB"));
+    }
+
+    #[tokio::test]
+    async fn a_source_connected_outside_the_pilot_does_not_pass_the_cycle() {
+        let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
+        let handle = SessionRunner::start(VirtualA3062, target);
+        handle.confirmed_view().await.expect("confirmed startup");
+        let peers = handle.dual_connections_peers().expect("startup peer list");
+        assert!(!peers[1].connected);
+        // A separate command connects the source just before the pilot pre-read.
+        // On this single-thread runtime the pilot starts with the startup list.
+        let other_connect = handle
+            .dispatch(SessionCommand::ConnectPeer { id: peers[1].id })
+            .expect("queued external connect");
+        let output = read_pilot(&handle, PilotAction::CyclePeers(1)).await;
+        other_connect
+            .wait()
+            .await
+            .expect("external connect applied");
+        assert_eq!(peer_flags(&handle), Some(vec![true, true]));
+        let closed = handle.close().await;
+        let mut printed = Vec::new();
+        let error = write_pilot_report(&mut printed, output, closed)
+            .expect_err("the pilot skipped its connect frame");
+        assert!(error.to_string().contains("already connected"));
+        let report: Value = serde_json::from_slice(&printed).expect("printed failure JSON");
+        assert_eq!(report["peerCycle"]["restored"], Value::Null);
+        assert_eq!(report["peerCycle"]["afterConnect"], json!([true, true]));
+    }
+
+    #[tokio::test]
+    async fn a_lost_peer_list_after_connect_reports_the_failed_restore() {
+        let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
+        let handle = SessionRunner::start(VirtualA3062, target);
+        handle.confirmed_view().await.expect("confirmed startup");
+        let mut state = handle.subscribe();
+        let pilot = read_pilot(&handle, PilotAction::CyclePeers(1));
+        tokio::pin!(pilot);
+        // Pause the caller as soon as the session confirms the connect.
+        tokio::select! {
+            biased;
+            confirmed = state.wait_for(|view| {
+                view.peers.as_ref().is_some_and(|peers| peers[1].connected)
+            }) => {
+                let _ = confirmed.expect("published connected peer");
+            }
+            _ = &mut pilot => panic!("the pilot finished before its connect was observed"),
+        }
+        let closed = handle.close().await;
+        let mut printed = Vec::new();
+        let result = write_pilot_report(&mut printed, pilot.await, closed);
+
+        assert!(result.is_err());
+        let report: Value = serde_json::from_slice(&printed).expect("printed failure JSON");
+        assert_eq!(report["peerCycle"]["restored"], false);
+        assert_eq!(report["peerCycle"]["restoreError"], "session closed");
+    }
+
+    #[test]
+    fn a_close_failure_does_not_hide_the_peer_restore_report() {
+        let report = json!({
+            "peerCycle": {
+                "peer": 1,
+                "afterConnect": [true, true],
+                "afterDisconnect": [true, false],
+                "restored": true,
+            }
+        });
+        let mut printed = Vec::new();
+        let result = write_pilot_report(
+            &mut printed,
+            Ok(report.clone()),
+            Err(SessionError::Timeout(IoStage::Close)),
+        );
+
+        assert!(result.is_err());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&printed).expect("printed pilot JSON"),
+            report
+        );
+    }
+
+    #[test]
+    fn a_restore_failure_is_reported_before_the_command_fails() {
+        let report = json!({
+            "peerCycle": {
+                "peer": 1,
+                "restoreError": "read timed out",
+                "restored": false,
+            }
+        });
+        let mut printed = Vec::new();
+        let result = write_pilot_report(&mut printed, Ok(report.clone()), Ok(()));
+
+        assert!(result.is_err());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&printed).expect("printed failure JSON"),
+            report
+        );
+    }
+
+    #[test]
+    fn a_settings_restore_failure_is_reported_before_the_command_fails() {
+        let report = json!({
+            "settingsCycle": {
+                "ldac": {
+                    "changeError": "write timed out",
+                    "restoreError": "read timed out",
+                }
+            }
+        });
+        let mut printed = Vec::new();
+        let result = write_pilot_report(&mut printed, Ok(report.clone()), Ok(()));
+
+        let error = result.expect_err("an unrestored setting must fail the pilot");
+        assert!(error.to_string().contains("did not restore ldac"));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&printed).expect("printed failure JSON"),
+            report
+        );
+    }
 }

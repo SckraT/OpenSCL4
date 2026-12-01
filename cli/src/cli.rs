@@ -222,18 +222,24 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
                 )
                 .arg(arg!(--"bluetooth" <DEVICE_NAME> "Use a connected Bluetooth device by name (Windows or Linux)"))
                 .arg(
-                    arg!(--"mock-scenario" <SCENARIO> "Select a read-only virtual scenario")
-                        .value_parser(["unknown-identity", "incompatible-state", "unknown-tws"])
+                    arg!(--"mock-scenario" <SCENARIO> "Select a virtual scenario")
+                        .value_parser(["unknown-identity", "incompatible-state", "unknown-tws", "one-connected-peer"])
                         .conflicts_with("bluetooth")
                         .conflicts_with("mock-model"),
                 )
                 .arg(arg!(--"cycle-mode" "Switch and restore the model's mode or sleep setting with read-back confirmation"))
                 .arg(arg!(--"cycle-settings" "Switch and restore the model's settings with read-back confirmation"))
                 .arg(
-                    arg!(--"reset-buttons" "Explicitly reset A3949 button actions to device defaults (not reversible)")
-                        .conflicts_with("cycle-mode")
-                        .conflicts_with("cycle-settings"),
-                ),
+                    arg!(--"cycle-peers" "Connect and disconnect back one explicitly selected multipoint peer, confirming each step from a fresh peer list")
+                        .requires("peer-index"),
+                )
+                .arg(
+                    arg!(--"peer-index" <INDEX> "Zero-based position of a disconnected peer in the pilot's dualConnectionsPeers list")
+                        .value_parser(clap::value_parser!(usize))
+                        .requires("cycle-peers"),
+                )
+                .arg(arg!(--"reset-buttons" "Explicitly reset A3949 button actions to device defaults (not reversible)"))
+                .group(clap::ArgGroup::new("pilot-write").args(["cycle-mode", "cycle-settings", "cycle-peers", "reset-buttons"])),
         )
         .subcommand(
             Command::new("completions")
@@ -261,15 +267,18 @@ pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
             let scenario = options
                 .get_one::<String>("mock-scenario")
                 .map(String::as_str);
-            pilot::handle(
-                options.get_flag("cycle-mode"),
-                options.get_flag("cycle-settings"),
-                options.get_flag("reset-buttons"),
-                device,
-                mock_model,
-                scenario,
-            )
-            .await?;
+            let action = if let Some(&slot) = options.get_one::<usize>("peer-index") {
+                pilot::PilotAction::CyclePeers(slot)
+            } else if options.get_flag("cycle-mode") {
+                pilot::PilotAction::CycleMode
+            } else if options.get_flag("cycle-settings") {
+                pilot::PilotAction::CycleSettings
+            } else if options.get_flag("reset-buttons") {
+                pilot::PilotAction::ResetButtons
+            } else {
+                pilot::PilotAction::Read
+            };
+            pilot::handle(action, device, mock_model, scenario).await?;
         }
         _ => (),
     }

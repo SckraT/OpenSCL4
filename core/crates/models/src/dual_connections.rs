@@ -302,6 +302,17 @@ impl DualConnectionsPeers {
         true
     }
 
+    /// The connection state of the identified peer, if it is still listed.
+    ///
+    /// A connect or disconnect action confirms itself from this flag on a
+    /// fresh list read; `None` means the list no longer remembers the peer.
+    pub fn peer_connected(&self, id: PeerId) -> Option<bool> {
+        self.peers
+            .iter()
+            .find(|peer| peer.address == id.address)
+            .map(|peer| peer.connected)
+    }
+
     /// The opaque body of the per-peer command for the identified peer.
     ///
     /// The returned value carries the address but exposes no bytes. The session

@@ -37,12 +37,13 @@ use openscl4_models::{
     A3949_RESET_BUTTONS_COMMAND, A3949_TOUCH_TONE, A3949_TOUCH_TONE_COMMAND, A3952_AUTO_POWER_OFF,
     A3952_SOUND_MODE_FIELDS, A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET,
     A3953_EQUALIZER_RIGHT_BANDS, A3953_PRESS_SENSITIVITY, A3953_SOUND_MODE_FIELDS,
-    A3953_SPATIAL_AUDIO, A3954_AUTO_POWER_OFF, A3954_BUTTONS, A3954_BUTTONS_MAIN,
-    A3954_BUTTONS_SLIDE, A3954_CASE_FEATURES, A3954_CASE_LANGUAGE, A3954_DUAL_CONNECTIONS,
-    A3954_EQUALIZER_BANDS, A3954_EQUALIZER_BANDS_SECOND, A3954_EQUALIZER_PRESET,
-    A3954_EQUALIZER_WRITE_BANDS, A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED,
-    A3954_EQUALIZER_WRITE_PRESET, A3954_HEAR_ID_ENABLED, A3954_SOUND_LEAK_COMPENSATION,
-    A3954_SPATIAL_AUDIO, A3955_ANC_PERSONALIZED_TO_EAR_CANAL, A3955_EQUALIZER_BANDS,
+    A3953_SPATIAL_AUDIO, A3954_AMBIENT_SOUND_MODE_CYCLE, A3954_AUTO_POWER_OFF, A3954_BUTTONS,
+    A3954_BUTTONS_MAIN, A3954_BUTTONS_SLIDE, A3954_CASE_FEATURES, A3954_CASE_LANGUAGE,
+    A3954_DUAL_CONNECTIONS, A3954_EQUALIZER_BANDS, A3954_EQUALIZER_BANDS_SECOND,
+    A3954_EQUALIZER_PRESET, A3954_EQUALIZER_WRITE_BANDS, A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED,
+    A3954_EQUALIZER_WRITE_PRESET, A3954_HEAR_ID_ENABLED, A3954_LDAC, A3954_LIMIT_HIGH_VOLUME,
+    A3954_LOW_BATTERY_PROMPT, A3954_SOUND_LEAK_COMPENSATION, A3954_SPATIAL_AUDIO,
+    A3954_WEARING_DETECTION, A3955_ANC_PERSONALIZED_TO_EAR_CANAL, A3955_EQUALIZER_BANDS,
     A3955_EQUALIZER_PRESET, A3955_SOUND_MODE_FIELDS, A3957_EQUALIZER_BANDS, A3957_EQUALIZER_PRESET,
     A3957_EQUALIZER_RIGHT_BANDS, A3957_GAMING_MODE, A3957_SOUND_MODE_FIELDS, A3959_AUTO_POWER_OFF,
     A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET, A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS,
@@ -55,11 +56,12 @@ use openscl4_models::{
     D1202_DUAL_CONNECTIONS, D1202_EQUALIZER_BANDS, D1202_EQUALIZER_COMMAND, D1202_EQUALIZER_PRESET,
     D1202_EQUALIZER_RIGHT_BANDS, D1202_LDAC, D1202_LIMIT_HIGH_VOLUME, D1202_LOW_BATTERY_PROMPT,
     D1202_SOUND_MODE_FIELDS, D1202_SPATIAL_AUDIO, D1202_TOUCH_TONE, DISABLED_ACTION,
-    DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND,
-    EQUALIZER_COMMAND, EQUALIZER_PRESET, EQUALIZER_WITH_DRC_COMMAND, FamilyButton,
-    GAMING_MODE_COMMAND, IDENTITY_COMMAND, IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND,
-    LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND,
-    ModelDriver, PRESS_SENSITIVITY_COMMAND, SEPARATE_IDENTITY_EQUALIZER_BANDS, SIDE_TONE_COMMAND,
+    DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_CONNECT_COMMAND,
+    DUAL_CONNECTIONS_DISCONNECT_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND, EQUALIZER_COMMAND,
+    EQUALIZER_PRESET, EQUALIZER_WITH_DRC_COMMAND, FamilyButton, GAMING_MODE_COMMAND,
+    IDENTITY_COMMAND, IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND,
+    LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, ModelDriver,
+    PRESS_SENSITIVITY_COMMAND, SEPARATE_IDENTITY_EQUALIZER_BANDS, SIDE_TONE_COMMAND,
     SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SOUND_MODES,
     SPATIAL_AUDIO_COMMAND, STATE_COMMAND, SoundModeWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND,
     VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND, button_entries, d1301, paired_layout,
@@ -141,9 +143,6 @@ const A3062_MODE_REPLIES: [&[u8]; 3] = [
 ];
 /// The masked `0B 01` capture from `core/data/a3062-dual-connections.bin`.
 const A3062_PEERS_REPLY: &[u8] = include_bytes!("../../../core/data/a3062-dual-connections.bin");
-/// The same capture after its second remembered peer was forgotten.
-const A3062_PEERS_AFTER_FORGET: &[u8] =
-    include_bytes!("../../../core/data/a3062-dual-connections-after-forget.bin");
 /// A3116 state responses derived from the legacy driver fixture. The frames
 /// carry no checksum, and the firmware variant decides whether the targeted
 /// voice prompt read is available.
@@ -266,6 +265,28 @@ impl VirtualSoundcoreDevice {
         SharedVirtualSoundcoreDevice {
             state: initial_state(ModelDriver::A3954),
         }
+    }
+
+    /// Serves the same masked remembered list with only its first peer active.
+    pub fn with_one_connected_peer() -> impl TransportProvider {
+        OneConnectedPeer
+    }
+}
+
+struct OneConnectedPeer;
+
+#[async_trait]
+impl TransportProvider for OneConnectedPeer {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let mut responder = Responder::new(true);
+        let ResponderKind::Device(device) = &mut responder.inner else {
+            unreachable!("the virtual A3954 always has a device responder")
+        };
+        device.peers[1][1] = 0;
+        Ok(open_link(Some(responder)).0)
     }
 }
 
@@ -1155,6 +1176,16 @@ struct DeviceResponder {
     voice_prompt: bool,
     /// Whether the fixed multipoint list already lost its second peer.
     peers_forgotten: bool,
+    /// The connection flags the virtual A3062 reports for its two remembered
+    /// peers; the connect and disconnect actions change them and the next
+    /// `0B 01` read reports the new state. The captured list starts with its
+    /// first peer connected and its second remembered only.
+    a3062_peer_connected: [bool; 2],
+    /// The captured A3062 list position a forget removed, if any. The next
+    /// list reads keep only the remaining record and still report its live
+    /// connection flag, so a later disconnect of the remaining peer reads
+    /// back its own state instead of a fixed capture.
+    a3062_forgotten: Option<usize>,
     /// The D1301 targeted values that are not part of the `01 01` state.
     d1301_aux: Option<D1301Aux>,
 }
@@ -1209,6 +1240,8 @@ impl DeviceResponder {
             options,
             voice_prompt: true,
             peers_forgotten: false,
+            a3062_peer_connected: [true, false],
+            a3062_forgotten: None,
             d1301_aux,
         }
     }
@@ -1302,13 +1335,19 @@ impl DeviceResponder {
                     }
                 } else if self.model == ModelDriver::A3062 {
                     // The measured state enables multipoint, so serve the masked
-                    // capture; a confirmed disable leaves no readable list.
+                    // capture; a confirmed disable leaves no readable list. The
+                    // capture's flag bytes carry the connection state the
+                    // connect and disconnect actions changed. After a forget
+                    // the list keeps only the remaining record, still with
+                    // its live flag.
                     if self.dual_connections_enabled() {
-                        replies.extend_from_slice(if self.peers_forgotten {
-                            A3062_PEERS_AFTER_FORGET
-                        } else {
-                            A3062_PEERS_REPLY
-                        });
+                        if let Some(forgotten) = self.a3062_forgotten {
+                            if let Ok(frame) = self.a3062_peers_after_forget_reply(forgotten) {
+                                replies.extend_from_slice(&frame);
+                            }
+                        } else if let Ok(frame) = self.a3062_peers_reply() {
+                            replies.extend_from_slice(&frame);
+                        }
                     } else if let Ok(empty) =
                         encode_frame(Direction::Inbound, frame.command, &[1, 1])
                     {
@@ -1319,14 +1358,51 @@ impl DeviceResponder {
                 && frame.command == DUAL_CONNECTIONS_FORGET_COMMAND
                 && frame.body.len() == 6
             {
-                // The captured list shrinks to the record the session did not
-                // address; the response is only the acknowledgement and the
-                // next list read is the confirmation.
-                self.peers_forgotten = true;
+                // The captured list loses the addressed record; the response
+                // is only the acknowledgement and the next list read is the
+                // confirmation. The remaining record keeps its live flag.
+                let body = fixture_frame_body(A3062_PEERS_REPLY, DUAL_CONNECTIONS_READ_COMMAND);
+                for slot in 0..2 {
+                    let start = 4 + 40 * slot;
+                    if frame.body.as_ref() == &body[start..start + 6] {
+                        self.a3062_forgotten = Some(slot);
+                    }
+                }
                 if let Ok(ack) =
                     encode_frame(Direction::Inbound, DUAL_CONNECTIONS_FORGET_COMMAND, &[])
                 {
                     replies.extend_from_slice(&ack);
+                }
+            } else if self.model == ModelDriver::A3062
+                && (frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND
+                    || frame.command == DUAL_CONNECTIONS_DISCONNECT_COMMAND)
+                && frame.body.len() == 6
+            {
+                // The action has no response of its own; the addressed
+                // remembered peer reports the requested connection state on
+                // the next list read. The addresses sit in the masked capture
+                // at the documented record offsets.
+                let body = fixture_frame_body(A3062_PEERS_REPLY, DUAL_CONNECTIONS_READ_COMMAND);
+                for slot in 0..2 {
+                    let start = 4 + 40 * slot;
+                    if frame.body.as_ref() == &body[start..start + 6] {
+                        self.a3062_peer_connected[slot] =
+                            frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND;
+                    }
+                }
+            } else if self.model == ModelDriver::A3954
+                && (frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND
+                    || frame.command == DUAL_CONNECTIONS_DISCONNECT_COMMAND)
+                && frame.body.len() == 6
+            {
+                // The legacy write has no response of its own. Change only the
+                // addressed record; the next repaginated list is confirmation.
+                if let Some(record) = self
+                    .peers
+                    .iter_mut()
+                    .find(|record| record.get(2..8) == Some(frame.body.as_ref()))
+                {
+                    record[1] = u8::from(frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND);
                 }
             } else if matches!(
                 self.model,
@@ -1470,6 +1546,15 @@ impl DeviceResponder {
                     encode_frame(Direction::Inbound, self.model.gaming_mode_command(), &[])
             {
                 replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::A3954
+                && matches!(
+                    frame.command,
+                    LDAC_COMMAND | A3062_LOW_BATTERY_PROMPT_COMMAND
+                )
+                && self.a3954_write_applied(frame.command, &frame.body)
+            {
+                // Both measured writes are fire-and-forget. The next state read
+                // confirms the new flag; no command acknowledgement is sent.
             } else if self.model == ModelDriver::A3954
                 && self.a3954_write_applied(frame.command, &frame.body)
                 && self.options.acknowledge_writes
@@ -1850,6 +1935,34 @@ impl DeviceResponder {
             AUTO_POWER_OFF_COMMAND => self.apply_a3954_copy(A3954_AUTO_POWER_OFF, body, |body| {
                 body[0] <= 1 && body[1] <= 3
             }),
+            SOUND_MODE_CYCLE_COMMAND => self.apply_a3954_copy(
+                A3954_AMBIENT_SOUND_MODE_CYCLE..A3954_AMBIENT_SOUND_MODE_CYCLE + 1,
+                body,
+                |body| body[0] & !0x07 == 0,
+            ),
+            LIMIT_HIGH_VOLUME_COMMAND => self.apply_a3954_copy(
+                A3954_LIMIT_HIGH_VOLUME.start..A3954_LIMIT_HIGH_VOLUME.start + 2,
+                body,
+                |body| body[0] <= 1 && (75..=100).contains(&body[1]) && body[1].is_multiple_of(5),
+            ),
+            LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND => self.apply_a3954_copy(
+                A3954_LIMIT_HIGH_VOLUME.end - 1..A3954_LIMIT_HIGH_VOLUME.end,
+                body,
+                |body| body[0] <= 2,
+            ),
+            A3062_LOW_BATTERY_PROMPT_COMMAND => self.apply_a3954_copy(
+                A3954_LOW_BATTERY_PROMPT..A3954_LOW_BATTERY_PROMPT + 1,
+                body,
+                |body| body[0] <= 1,
+            ),
+            LDAC_COMMAND => {
+                self.apply_a3954_copy(A3954_LDAC..A3954_LDAC + 1, body, |body| body[0] <= 1)
+            }
+            WEARING_DETECTION_COMMAND => self.apply_a3954_copy(
+                A3954_WEARING_DETECTION..A3954_WEARING_DETECTION + 1,
+                body,
+                |body| body[0] <= 1,
+            ),
             _ => false,
         }
     }
@@ -2825,6 +2938,33 @@ impl DeviceResponder {
             == Some(&1)
     }
 
+    /// The masked `0B 01` capture with its two flag bytes replaced by the
+    /// connection state the connect and disconnect actions set.
+    fn a3062_peers_reply(&self) -> Result<Bytes, openscl4_protocol::EncodeError> {
+        let mut body = fixture_frame_body(A3062_PEERS_REPLY, DUAL_CONNECTIONS_READ_COMMAND);
+        for (slot, connected) in self.a3062_peer_connected.iter().enumerate() {
+            // Each `0x28`-length record holds its flag byte right after the
+            // length: record one at three, record two forty bytes later.
+            body[3 + 40 * slot] = u8::from(*connected);
+        }
+        encode_frame(Direction::Inbound, DUAL_CONNECTIONS_READ_COMMAND, &body)
+    }
+
+    /// The one-record list after a forget: the remaining captured record with
+    /// its live connection flag, so a later action on that peer reads back
+    /// the state the action set.
+    fn a3062_peers_after_forget_reply(
+        &self,
+        forgotten: usize,
+    ) -> Result<Bytes, openscl4_protocol::EncodeError> {
+        let capture = fixture_frame_body(A3062_PEERS_REPLY, DUAL_CONNECTIONS_READ_COMMAND);
+        let remaining = 1 - forgotten;
+        let mut body = vec![1, 1];
+        body.extend_from_slice(&capture[2 + 40 * remaining..2 + 40 * remaining + 40]);
+        body[3] = u8::from(self.a3062_peer_connected[remaining]);
+        encode_frame(Direction::Inbound, DUAL_CONNECTIONS_READ_COMMAND, &body)
+    }
+
     /// Applies a one-byte prompt flag at the offset its command targets.
     fn apply_prompt_flag(&self, command: [u8; 2], body: &[u8]) -> bool {
         let [enabled @ 0..=1] = body else {
@@ -3049,6 +3189,7 @@ const fn ldac_offset(model: ModelDriver) -> Option<usize> {
         ModelDriver::A3035 => Some(A3035_LDAC),
         ModelDriver::A3040 => Some(A3040_LDAC),
         ModelDriver::A3062 => Some(A3062_LDAC),
+        ModelDriver::A3954 => Some(A3954_LDAC),
         _ => None,
     }
 }

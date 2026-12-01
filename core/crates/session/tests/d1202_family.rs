@@ -1473,8 +1473,12 @@ mod tests {
         // Legacy sends connect and disconnect without a response and no
         // measured acknowledgement contract exists, so the session refuses.
         for command in [
-            SessionCommand::ConnectPeer { slot: 0 },
-            SessionCommand::DisconnectPeer { slot: 0 },
+            SessionCommand::ConnectPeer {
+                id: unlisted_peer_id(),
+            },
+            SessionCommand::DisconnectPeer {
+                id: unlisted_peer_id(),
+            },
         ] {
             assert_eq!(
                 handle.dispatch(command).err(),

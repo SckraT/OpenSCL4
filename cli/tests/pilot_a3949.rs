@@ -58,23 +58,23 @@ mod tests {
 
     #[test]
     fn pilot_requires_a_separate_invocation_for_the_button_reset() {
-        let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
-            .args([
-                "pilot",
-                "--mock-model",
-                "A3949",
-                "--cycle-settings",
-                "--reset-buttons",
-            ])
-            .output()
-            .expect("run the conflicting pilot options");
-
-        assert_eq!(output.status.code(), Some(2));
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains("cannot be used with"),
-            "unexpected clap error: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        for cycle in [
+            &["--cycle-settings"][..],
+            &["--cycle-mode"][..],
+            &["--cycle-peers", "--peer-index", "0"][..],
+        ] {
+            let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+                .args(["pilot", "--mock-model", "A3949", "--reset-buttons"])
+                .args(cycle)
+                .output()
+                .expect("run the conflicting pilot options");
+            assert_eq!(output.status.code(), Some(2));
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("cannot be used with"),
+                "unexpected clap error: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
     }
 
     fn pilot(args: &[&str]) -> Value {
