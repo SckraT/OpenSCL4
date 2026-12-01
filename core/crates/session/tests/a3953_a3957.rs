@@ -1367,6 +1367,310 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn confirms_an_a3957_manual_strength_write_with_independent_frames() {
+        let initial = body(A3957_STATE);
+        assert_eq!(initial[119..126], [0, 0x50, 0, 0, 0, 0, 0]);
+        let mut applied = initial.clone();
+        applied[120] = 0x30;
+        let handle = SessionRunner::start(
+            liberty_replay(VecDeque::from([
+                (identity_request(), Some(hex(A3957_IDENTITY))),
+                (state_request(), Some(state_reply(&initial))),
+                (state_request(), Some(state_reply(&initial))),
+                (
+                    outbound([0x06, 0x81], &[0, 0x30, 0, 0, 0, 0, 0]),
+                    Some(acknowledgement([0x06, 0x81])),
+                ),
+                (state_request(), Some(state_reply(&applied))),
+            ])),
+            target(),
+        );
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        let CommandOutcome::Applied(state) = handle
+            .dispatch(SessionCommand::SetExtendedManualNoiseCanceling(3))
+            .expect("queue the A3957 manual strength")
+            .wait()
+            .await
+            .expect("confirm the A3957 manual strength")
+        else {
+            panic!("expected an applied A3957 manual strength");
+        };
+        assert_eq!(
+            state.sound_mode,
+            Some(openscl4_session::SoundMode::NoiseCanceling)
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3957_transportation_migration_in_legacy_order() {
+        let mut initial = body(A3957_STATE);
+        initial[119..126].copy_from_slice(&[2, 0x52, 1, 0, 3, 2, 0]);
+        let mut applied = initial.clone();
+        applied[125] = 3;
+        let steps = [
+            [0, 0x52, 1, 0, 3, 2, 0],
+            [0, 0x52, 1, 2, 3, 2, 0],
+            [0, 0x52, 1, 2, 3, 2, 3],
+            [0, 0x52, 1, 0, 3, 2, 3],
+            [2, 0x52, 1, 0, 3, 2, 3],
+        ];
+        let mut exchanges = VecDeque::from([
+            (identity_request(), Some(hex(A3957_IDENTITY))),
+            (state_request(), Some(state_reply(&initial))),
+            (state_request(), Some(state_reply(&initial))),
+        ]);
+        exchanges.extend(steps.into_iter().map(|body| {
+            (
+                outbound([0x06, 0x81], &body),
+                Some(acknowledgement([0x06, 0x81])),
+            )
+        }));
+        exchanges.push_back((state_request(), Some(state_reply(&applied))));
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        let CommandOutcome::Applied(state) = handle
+            .dispatch(SessionCommand::SetTransportationMode(
+                openscl4_models::TransportationMode::Car,
+            ))
+            .expect("queue the A3957 transportation scenario")
+            .wait()
+            .await
+            .expect("confirm every ordered migration step")
+        else {
+            panic!("expected an applied A3957 transportation scenario");
+        };
+        assert_eq!(state.sound_mode, Some(openscl4_session::SoundMode::Normal));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn does_not_apply_an_a3957_migration_without_its_final_root_restore() {
+        let mut initial = body(A3957_STATE);
+        initial[119..126].copy_from_slice(&[2, 0x52, 1, 0, 3, 2, 0]);
+        let mut root_not_restored = initial.clone();
+        root_not_restored[119..126].copy_from_slice(&[0, 0x52, 1, 0, 3, 2, 3]);
+        let steps = [
+            [0, 0x52, 1, 0, 3, 2, 0],
+            [0, 0x52, 1, 2, 3, 2, 0],
+            [0, 0x52, 1, 2, 3, 2, 3],
+            [0, 0x52, 1, 0, 3, 2, 3],
+            [2, 0x52, 1, 0, 3, 2, 3],
+        ];
+        let mut exchanges = VecDeque::from([
+            (identity_request(), Some(hex(A3957_IDENTITY))),
+            (state_request(), Some(state_reply(&initial))),
+            (state_request(), Some(state_reply(&initial))),
+        ]);
+        exchanges.extend(steps.into_iter().map(|body| {
+            (
+                outbound([0x06, 0x81], &body),
+                Some(acknowledgement([0x06, 0x81])),
+            )
+        }));
+        exchanges.extend(retrying_state_replies(&root_not_restored));
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        let result = handle
+            .dispatch(SessionCommand::SetTransportationMode(
+                openscl4_models::TransportationMode::Car,
+            ))
+            .expect("queue the A3957 transportation scenario")
+            .wait()
+            .await;
+        assert!(matches!(
+            result,
+            Err(CommandError::ExtendedSoundModeMismatch { .. })
+        ));
+        handle.close().await.expect("release the link");
+    }
+
+    async fn confirm_a3957_submode(
+        initial_controls: [u8; 7],
+        command: SessionCommand,
+        steps: &[[u8; 7]],
+        final_controls: [u8; 7],
+    ) {
+        let mut initial = body(A3957_STATE);
+        initial[119..126].copy_from_slice(&initial_controls);
+        let mut applied = initial.clone();
+        applied[119..126].copy_from_slice(&final_controls);
+        let mut exchanges = VecDeque::from([
+            (identity_request(), Some(hex(A3957_IDENTITY))),
+            (state_request(), Some(state_reply(&initial))),
+            (state_request(), Some(state_reply(&initial))),
+        ]);
+        exchanges.extend(steps.iter().map(|body| {
+            (
+                outbound([0x06, 0x81], body),
+                Some(acknowledgement([0x06, 0x81])),
+            )
+        }));
+        exchanges.push_back((state_request(), Some(state_reply(&applied))));
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        assert!(matches!(
+            handle
+                .dispatch(command)
+                .expect("queue the A3957 sub-mode")
+                .wait()
+                .await,
+            Ok(CommandOutcome::Applied(_))
+        ));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3957_transparency_migration_and_root_restore() {
+        confirm_a3957_submode(
+            [0, 0x50, 0, 0, 0, 0, 0],
+            SessionCommand::SetTransparencyMode(openscl4_models::TransparencyMode::VocalMode),
+            &[
+                [1, 0x50, 0, 0, 0, 0, 0],
+                [1, 0x50, 1, 0, 0, 0, 0],
+                [0, 0x50, 1, 0, 0, 0, 0],
+            ],
+            [0, 0x50, 1, 0, 0, 0, 0],
+        )
+        .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3957_selectable_noise_canceling_modes() {
+        confirm_a3957_submode(
+            [0, 0x50, 0, 0, 0, 0, 0],
+            SessionCommand::SetExtendedNoiseCancelingMode(
+                openscl4_models::NoiseCancelingMode::Transportation,
+            ),
+            &[[0, 0x50, 0, 2, 0, 0, 0]],
+            [0, 0x50, 0, 2, 0, 0, 0],
+        )
+        .await;
+        confirm_a3957_submode(
+            [0, 0x50, 0, 2, 0, 0, 3],
+            SessionCommand::SetExtendedNoiseCancelingMode(
+                openscl4_models::NoiseCancelingMode::Manual,
+            ),
+            &[[0, 0x50, 0, 0, 0, 0, 3]],
+            [0, 0x50, 0, 0, 0, 0, 3],
+        )
+        .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3957_wind_suppression_and_preserves_detection() {
+        confirm_a3957_submode(
+            [2, 0x50, 0, 0, 2, 0, 0],
+            SessionCommand::SetExtendedWindNoiseSuppression(true),
+            &[
+                [1, 0x50, 0, 0, 2, 0, 0],
+                [1, 0x50, 0, 0, 3, 0, 0],
+                [2, 0x50, 0, 0, 3, 0, 0],
+            ],
+            [2, 0x50, 0, 0, 3, 0, 0],
+        )
+        .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stops_an_a3957_migration_when_an_intermediate_ack_is_missing() {
+        let mut initial = body(A3957_STATE);
+        initial[119..126].copy_from_slice(&[2, 0x52, 1, 0, 3, 2, 0]);
+        let mut intermediate = initial.clone();
+        intermediate[119..126].copy_from_slice(&[0, 0x52, 1, 2, 3, 2, 0]);
+        let confirmed_steps = [[0, 0x52, 1, 0, 3, 2, 0], [0, 0x52, 1, 2, 3, 2, 0]];
+        let mut exchanges = VecDeque::from([
+            (identity_request(), Some(hex(A3957_IDENTITY))),
+            (state_request(), Some(state_reply(&initial))),
+            (state_request(), Some(state_reply(&initial))),
+        ]);
+        exchanges.extend(confirmed_steps.into_iter().map(|body| {
+            (
+                outbound([0x06, 0x81], &body),
+                Some(acknowledgement([0x06, 0x81])),
+            )
+        }));
+        // The third step is not acknowledged. The replay has no fourth or fifth
+        // write, so either one would fail the test before the outcome assertion.
+        exchanges.push_back((outbound([0x06, 0x81], &[0, 0x52, 1, 2, 3, 2, 3]), None));
+        exchanges.extend(retrying_state_replies(&intermediate));
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        let result = handle
+            .dispatch(SessionCommand::SetTransportationMode(
+                openscl4_models::TransportationMode::Car,
+            ))
+            .expect("queue the A3957 transportation scenario")
+            .wait()
+            .await;
+        assert!(matches!(
+            result,
+            Err(CommandError::ExtendedSoundModeMismatch { .. })
+        ));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_unselectable_a3957_submode_values_before_writing() {
+        let initial = body(A3957_STATE);
+        let commands = [
+            SessionCommand::SetExtendedNoiseCancelingMode(
+                openscl4_models::NoiseCancelingMode::Adaptive,
+            ),
+            SessionCommand::SetTransportationMode(openscl4_models::TransportationMode::Train),
+            SessionCommand::SetTransportationMode(openscl4_models::TransportationMode::Bus),
+            SessionCommand::SetExtendedMultiSceneNoiseCanceling(
+                openscl4_models::MultiSceneNoiseCanceling::Indoor,
+            ),
+            SessionCommand::SetEnvironmentDetection(true),
+            SessionCommand::SetExtendedManualNoiseCanceling(0),
+            SessionCommand::SetExtendedManualNoiseCanceling(6),
+        ];
+        let exchanges = VecDeque::from([
+            (identity_request(), Some(hex(A3957_IDENTITY))),
+            (state_request(), Some(state_reply(&initial))),
+        ]);
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        for command in commands {
+            assert_eq!(
+                handle
+                    .dispatch(command)
+                    .expect("queue the unsupported A3957 value")
+                    .wait()
+                    .await,
+                Err(CommandError::Model(ModelError::InvalidSoundModeWrite))
+            );
+        }
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_a3957_submode_field_never_counts_as_applied() {
+        let mut initial = body(A3957_STATE);
+        initial[120] = 0;
+        let handle = SessionRunner::start(
+            liberty_replay(VecDeque::from([
+                (identity_request(), Some(hex(A3957_IDENTITY))),
+                (state_request(), Some(state_reply(&initial))),
+                (state_request(), Some(state_reply(&initial))),
+            ])),
+            target(),
+        );
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        let result = handle
+            .dispatch(SessionCommand::SetExtendedManualNoiseCanceling(1))
+            .expect("queue the A3957 manual strength")
+            .wait()
+            .await;
+        assert!(matches!(
+            result,
+            Err(CommandError::ExtendedSoundModeMismatch { .. })
+        ));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn confirms_the_a3957_custom_equalizer_curve() {
         let pilot = body(A3957_STATE);
         let setting = curve();

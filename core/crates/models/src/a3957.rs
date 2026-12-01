@@ -246,6 +246,210 @@ pub fn ambient_sound_mode_write(mode: SoundMode, controls: [u8; 7]) -> Result<[u
     ])
 }
 
+/// The legacy migration fields in declaration order.
+///
+/// The wire block packs manual and adaptive strength into one byte and stores
+/// transportation last. Keeping the legacy field order here also preserves the
+/// planner's successor order, which determines the frames of a tied shortest
+/// path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct MigrationState([u8; 8]);
+
+impl MigrationState {
+    fn from_controls(controls: [u8; 7]) -> Self {
+        let [
+            ambient,
+            strength,
+            transparency,
+            noise_canceling,
+            wind,
+            sensitivity,
+            transportation,
+        ] = controls;
+        Self([
+            ambient,
+            match transparency {
+                0 | 1 => transparency,
+                _ => 0,
+            },
+            match noise_canceling {
+                0..=2 => noise_canceling,
+                _ => 0,
+            },
+            match strength & 0x0f {
+                0..=2 => strength & 0x0f,
+                _ => 0,
+            },
+            (strength >> 4).clamp(1, 5),
+            match transportation {
+                0 | 3 => transportation,
+                _ => 0,
+            },
+            wind & 0b11,
+            sensitivity,
+        ])
+    }
+
+    fn controls(self) -> [u8; 7] {
+        [
+            self.0[0],
+            (self.0[4] << 4) | self.0[3],
+            self.0[1],
+            self.0[2],
+            self.0[6],
+            self.0[7],
+            self.0[5],
+        ]
+    }
+
+    fn with_change(self, setting: crate::ExtendedSoundModeSetting) -> Result<Self, ModelError> {
+        use crate::{ExtendedSoundModeSetting, NoiseCancelingMode, TransportationMode};
+
+        let mut target = self;
+        match setting {
+            ExtendedSoundModeSetting::Transparency(value) => {
+                target.0[1] = value.wire();
+            }
+            ExtendedSoundModeSetting::NoiseCanceling(
+                value @ (NoiseCancelingMode::Manual | NoiseCancelingMode::Transportation),
+            ) => {
+                target.0[2] = value.wire();
+            }
+            ExtendedSoundModeSetting::ManualNoiseCanceling(level) if (1..=5).contains(&level) => {
+                target.0[4] = level;
+            }
+            ExtendedSoundModeSetting::Transportation(
+                value @ (TransportationMode::Plane | TransportationMode::Car),
+            ) => {
+                target.0[5] = value.wire();
+            }
+            ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
+                target.0[6] = (target.0[6] & 0b10) | u8::from(enabled);
+            }
+            _ => return Err(ModelError::InvalidSoundModeWrite),
+        }
+        Ok(target)
+    }
+}
+
+// Parent indexes and accepted parent values mirror MigrationSteps on the legacy
+// SoundModes structure. Children retain declaration order.
+const MIGRATION_REQUIREMENTS: [Option<(usize, &[u8])>; 8] = [
+    None,
+    Some((0, &[1])),
+    Some((0, &[0])),
+    Some((2, &[1])),
+    Some((2, &[0])),
+    Some((2, &[2])),
+    Some((0, &[0, 1])),
+    Some((2, &[1])),
+];
+const MIGRATION_CHILDREN: [&[usize]; 8] = [&[1, 2, 6], &[], &[3, 4, 5, 7], &[], &[], &[], &[], &[]];
+
+/// Returns the same reachable states as the legacy migration tree.
+fn interesting_reachable_nodes(
+    current: &MigrationState,
+    target: &MigrationState,
+) -> Vec<(usize, u8)> {
+    fn inner(
+        parent: usize,
+        current: &MigrationState,
+        target: &MigrationState,
+        reachable: &mut Vec<(usize, u8)>,
+    ) {
+        for &child in MIGRATION_CHILDREN[parent] {
+            let Some((parent_index, required_values)) = MIGRATION_REQUIREMENTS[child] else {
+                continue;
+            };
+            if required_values.contains(&current.0[parent_index]) {
+                if current.0[child] != target.0[child] {
+                    reachable.push((child, target.0[child]));
+                }
+                inner(child, current, target, reachable);
+            } else {
+                for &required in required_values {
+                    if !reachable
+                        .iter()
+                        .any(|&(index, value)| index == parent_index && value == required)
+                    {
+                        reachable.push((parent_index, required));
+                    }
+                }
+            }
+        }
+    }
+
+    let mut reachable = Vec::new();
+    if current.0[0] != target.0[0] {
+        reachable.push((0, target.0[0]));
+    }
+    inner(0, current, target, &mut reachable);
+    reachable
+}
+
+fn migration_successors(current: &MigrationState, target: &MigrationState) -> Vec<MigrationState> {
+    interesting_reachable_nodes(current, target)
+        .into_iter()
+        .map(|(index, value)| {
+            let mut next = *current;
+            next.0[index] = value;
+            next
+        })
+        .collect()
+}
+
+/// Returns the complete control block the migration must finally report.
+pub fn submode_write_target(
+    setting: crate::ExtendedSoundModeSetting,
+    controls: [u8; 7],
+) -> Result<[u8; 7], ModelError> {
+    MigrationState::from_controls(controls)
+        .with_change(setting)
+        .map(MigrationState::controls)
+}
+
+/// Builds the ordered `06 81` steps for one Liberty 5 sub-mode change.
+pub fn submode_write_steps(
+    setting: crate::ExtendedSoundModeSetting,
+    controls: [u8; 7],
+) -> Result<Vec<[u8; 7]>, ModelError> {
+    let from = MigrationState::from_controls(controls);
+    let to = from.with_change(setting)?;
+    if from == to {
+        return Ok(Vec::new());
+    }
+    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
+        &from,
+        &to,
+        |current| migration_successors(current, &to),
+        |current| migration_successors(current, &from),
+    )
+    .ok_or(ModelError::InvalidSoundModeWrite)?;
+    path.remove(0);
+    Ok(path.into_iter().map(MigrationState::controls).collect())
+}
+
+/// Whether a fresh Liberty 5 control block reports the requested sub-mode.
+pub fn submode_matches(setting: crate::ExtendedSoundModeSetting, controls: [u8; 7]) -> bool {
+    use crate::{ExtendedSoundModeSetting, NoiseCancelingMode, TransportationMode};
+
+    match setting {
+        ExtendedSoundModeSetting::Transparency(value) => controls[2] == value.wire(),
+        ExtendedSoundModeSetting::NoiseCanceling(
+            value @ (NoiseCancelingMode::Manual | NoiseCancelingMode::Transportation),
+        ) => controls[3] == value.wire(),
+        ExtendedSoundModeSetting::ManualNoiseCanceling(level) => {
+            (1..=5).contains(&level) && controls[1] >> 4 == level
+        }
+        ExtendedSoundModeSetting::Transportation(TransportationMode::Plane) => controls[6] == 0,
+        ExtendedSoundModeSetting::Transportation(TransportationMode::Car) => controls[6] == 3,
+        ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
+            (controls[4] & 1 != 0) == enabled
+        }
+        _ => false,
+    }
+}
+
 /// Builds the documented `03 87` equalizer write from a fresh state response.
 ///
 /// The body carries the requested curve, the state's hear-id block with hear id

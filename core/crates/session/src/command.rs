@@ -605,25 +605,25 @@ impl SessionCommand {
                 Err(ModelError::InvalidImmersiveExperienceWrite)
             }
             Self::SetTransparencyMode(value) => device
-                .extended_submode_write(ExtendedSoundModeSetting::Transparency(value))
+                .extended_submode_writes(ExtendedSoundModeSetting::Transparency(value))
                 .map(|_| ()),
             Self::SetExtendedNoiseCancelingMode(value) => device
-                .extended_submode_write(ExtendedSoundModeSetting::NoiseCanceling(value))
+                .extended_submode_writes(ExtendedSoundModeSetting::NoiseCanceling(value))
                 .map(|_| ()),
             Self::SetExtendedManualNoiseCanceling(level) => device
-                .extended_submode_write(ExtendedSoundModeSetting::ManualNoiseCanceling(level))
+                .extended_submode_writes(ExtendedSoundModeSetting::ManualNoiseCanceling(level))
                 .map(|_| ()),
             Self::SetTransportationMode(value) => device
-                .extended_submode_write(ExtendedSoundModeSetting::Transportation(value))
+                .extended_submode_writes(ExtendedSoundModeSetting::Transportation(value))
                 .map(|_| ()),
             Self::SetExtendedMultiSceneNoiseCanceling(value) => device
-                .extended_submode_write(ExtendedSoundModeSetting::MultiScene(value))
+                .extended_submode_writes(ExtendedSoundModeSetting::MultiScene(value))
                 .map(|_| ()),
             Self::SetExtendedWindNoiseSuppression(enabled) => device
-                .extended_submode_write(ExtendedSoundModeSetting::WindNoiseSuppression(enabled))
+                .extended_submode_writes(ExtendedSoundModeSetting::WindNoiseSuppression(enabled))
                 .map(|_| ()),
             Self::SetEnvironmentDetection(enabled) => device
-                .extended_submode_write(ExtendedSoundModeSetting::EnvironmentDetection(enabled))
+                .extended_submode_writes(ExtendedSoundModeSetting::EnvironmentDetection(enabled))
                 .map(|_| ()),
             Self::SetAncPersonalizedToEarCanal(enabled) => device
                 .anc_personalized_to_ear_canal_write(enabled)
@@ -953,6 +953,15 @@ fn spatial_audio_steps(
     ]
 }
 
+/// The sub-mode and final model-specific controls a read-back must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExtendedSoundModeExpectation {
+    /// The requested sub-mode.
+    setting: ExtendedSoundModeSetting,
+    /// The complete final Liberty 5 block, including restored parent modes.
+    a3957_controls: Option<[u8; 7]>,
+}
+
 /// A requested write resolved against a fresh state response.
 pub struct ResolvedWrite {
     /// The wire steps to transmit, in order.
@@ -960,7 +969,7 @@ pub struct ResolvedWrite {
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
     /// The extended sub-mode a read-back must report.
-    pub expected_extended_sound_mode: Option<ExtendedSoundModeSetting>,
+    pub expected_extended_sound_mode: Option<ExtendedSoundModeExpectation>,
     /// The ear-canal ANC flag a read-back must report.
     pub expected_anc_personalized: Option<bool>,
     /// The spatial-audio controls a read-back must report.
@@ -996,7 +1005,7 @@ pub struct ExpectedValues {
     /// The auto power off value a read-back must report.
     pub auto_power_off: Option<AutoPowerOff>,
     /// The extended sub-mode a read-back must report.
-    pub extended_sound_mode: Option<ExtendedSoundModeSetting>,
+    pub extended_sound_mode: Option<ExtendedSoundModeExpectation>,
     /// The ear-canal ANC flag a read-back must report.
     pub anc_personalized: Option<bool>,
     /// The spatial-audio controls a read-back must report.
@@ -1621,11 +1630,15 @@ impl WriteTarget {
                 state.immersive_experience_write(experience)?.to_vec(),
             ),
             Self::ExtendedSoundMode(setting) => {
-                resolved.expected_extended_sound_mode = Some(setting);
-                request(
-                    SOUND_MODE_COMMAND,
-                    state.extended_submode_write(setting)?.to_vec(),
-                )
+                resolved.expected_extended_sound_mode = Some(ExtendedSoundModeExpectation {
+                    setting,
+                    a3957_controls: state.a3957_submode_write_target(setting)?,
+                });
+                state
+                    .extended_submode_writes(setting)?
+                    .into_iter()
+                    .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
+                    .collect()
             }
             Self::AncPersonalized(enabled) => {
                 resolved.expected_anc_personalized = Some(enabled);
@@ -1726,7 +1739,12 @@ impl WriteTarget {
                 .is_some_and(|expected| expected.matches(state)),
             // An acknowledgement-only write never reaches read-back confirmation.
             Self::ImmersiveExperience(_) => false,
-            Self::ExtendedSoundMode(setting) => state.extended_submode_matches(setting),
+            Self::ExtendedSoundMode(_) => expected.extended_sound_mode.is_some_and(|expected| {
+                expected
+                    .a3957_controls
+                    .is_none_or(|controls| state.a3957_submode_controls_match(controls))
+                    && state.extended_submode_matches(expected.setting)
+            }),
             Self::AncPersonalized(enabled) => state.anc_personalized_to_ear_canal_matches(enabled),
             Self::D1301(setting) => setting.matches(state),
         }

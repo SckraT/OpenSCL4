@@ -431,8 +431,8 @@ struct ActiveWrite {
     expected_cycle: Option<AmbientSoundModeCycleState>,
     /// The high-volume limiter value a read-back must report.
     expected_limit_high_volume: Option<LimitHighVolume>,
-    /// The extended sub-mode a read-back must report.
-    expected_extended_sound_mode: Option<ExtendedSoundModeSetting>,
+    /// The extended sub-mode and final controls a read-back must report.
+    expected_extended_sound_mode: Option<crate::command::ExtendedSoundModeExpectation>,
     /// The ear-canal ANC flag a read-back must report.
     expected_anc_personalized: Option<bool>,
     /// The last flag value a targeted request reported.

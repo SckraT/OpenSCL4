@@ -3552,8 +3552,46 @@ impl DeviceState {
         modes.with_change(self.model, setting, ambient)
     }
 
+    /// Builds every ordered extended sound-mode step from a fresh state.
+    pub fn extended_submode_writes(
+        self,
+        setting: ExtendedSoundModeSetting,
+    ) -> Result<Vec<[u8; 7]>, ModelError> {
+        if self.model == ModelDriver::A3957 {
+            let Some(SoundModeControls::A3957(controls)) = self.sound_mode_controls else {
+                return Err(ModelError::InvalidSoundModeWrite);
+            };
+            return a3957::submode_write_steps(setting, controls);
+        }
+        self.extended_submode_write(setting)
+            .map(|write| vec![write])
+    }
+
+    /// Returns the complete final control block of an A3957 sub-mode migration.
+    pub fn a3957_submode_write_target(
+        self,
+        setting: ExtendedSoundModeSetting,
+    ) -> Result<Option<[u8; 7]>, ModelError> {
+        if self.model != ModelDriver::A3957 {
+            return Ok(None);
+        }
+        let Some(SoundModeControls::A3957(controls)) = self.sound_mode_controls else {
+            return Err(ModelError::InvalidSoundModeWrite);
+        };
+        a3957::submode_write_target(setting, controls).map(Some)
+    }
+
+    /// Whether a fresh A3957 state reports the complete expected control block.
+    pub fn a3957_submode_controls_match(self, expected: [u8; 7]) -> bool {
+        self.model == ModelDriver::A3957
+            && matches!(self.sound_mode_controls, Some(SoundModeControls::A3957(controls)) if controls == expected)
+    }
+
     /// Whether a fresh state reports the requested extended sub-mode value.
     pub fn extended_submode_matches(self, setting: ExtendedSoundModeSetting) -> bool {
+        if self.model == ModelDriver::A3957 {
+            return matches!(self.sound_mode_controls, Some(SoundModeControls::A3957(controls)) if a3957::submode_matches(setting, controls));
+        }
         let Some(modes) = self.extended_sound_modes else {
             return false;
         };
