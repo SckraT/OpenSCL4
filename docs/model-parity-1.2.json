@@ -7808,6 +7808,16 @@
                     "test": "core/crates/session/tests/a3954_parity.rs::applies_a_spatial_audio_mode_change_and_disable_as_two_confirmed_writes"
                 },
                 {
+                    "operation": "writeSpatialAudioContent",
+                    "core": "legacyFixture",
+                    "firmware": "03.29",
+                    "outbound": "core/data/README.md#a3954-legacy-reference-state",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::applies_a_content_profile_change_while_spatial_audio_is_disabled",
+                    "missing": "A content-profile change while spatial audio is off is the same legacy enable-then-disable transition: the enable frame carries the requested profile and the disable frame resends the equalizer and hear-id configuration of the state the device reports after it. No hardware run exercises this profile change on its own."
+                },
+                {
                     "operation": "writeSoundLeakCompensation",
                     "core": "legacyFixture",
                     "firmware": "03.29",

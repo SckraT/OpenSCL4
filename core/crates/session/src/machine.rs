@@ -17,7 +17,7 @@ use openscl4_transport::TransportError;
 use crate::{
     AlarmChange, CommandError, CommandId, CommandOutcome, CommandResult, IoStage,
     PresetFieldMismatch, QuickPresetValues, SessionCommand, SessionError, WriteTarget,
-    command::Confirmation, command::ExpectedValues,
+    command::Confirmation, command::ExpectedValues, command::WriteStep,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -245,6 +245,9 @@ enum WriteStage {
     TargetedSnapshot {
         deadline: Duration,
     },
+    /// A composite step awaits the state response that confirms the previous
+    /// frame and supplies the values for the next one.
+    ConfirmStep,
     ReadBack {
         deadline: Option<Duration>,
         observed: Option<DeviceState>,
@@ -338,10 +341,10 @@ struct ActiveWrite {
     ack_received: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
-    /// The spatial-audio controls a read-back must report after a content write.
+    /// The spatial-audio controls a read-back must report.
     expected_spatial_audio: Option<SpatialAudioState>,
-    /// The wire requests of this write, in order.
-    requests: Vec<([u8; 2], Vec<u8>)>,
+    /// The wire steps of this write, in order.
+    requests: Vec<WriteStep>,
     /// Index of the request awaiting its acknowledgement.
     next_request: usize,
     /// The curve a read-back must report on each equalizer channel.
@@ -1277,7 +1280,8 @@ impl SessionMachine {
                     if write
                         .requests
                         .get(write.next_request)
-                        .is_some_and(|(command, _)| *command == frame.command)
+                        .and_then(WriteStep::command)
+                        == Some(frame.command)
                         && frame.body.is_empty() =>
                 {
                     self.ack_write(now, write)
@@ -1294,6 +1298,9 @@ impl SessionMachine {
                     if frame.command == write.model.state_command() =>
                 {
                     self.finish_targeted(now, deadline, write, &frame.body)
+                }
+                WriteStage::ConfirmStep if frame.command == write.model.state_command() => {
+                    self.confirm_step(now, write, &frame.body)
                 }
                 WriteStage::ReadBack {
                     deadline: Some(deadline),
@@ -1765,11 +1772,21 @@ impl SessionMachine {
 
         match write.target.write_body(state, body) {
             Ok(resolved) => {
-                if resolved.requests.is_empty() {
+                let Some(first) = resolved.requests.first().cloned() else {
                     // The requested value already matches the fresh state.
                     return self.finish_write(now, write, state);
-                }
-                let (command, request_body) = resolved.requests[0].clone();
+                };
+                // A resolved write starts with the frame built from the accepted
+                // state response; the later composite step is the only kind of
+                // request that waits for a confirming response.
+                let WriteStep::Frame {
+                    command,
+                    body: request_body,
+                } = first
+                else {
+                    debug_assert!(false, "a resolved write must start with a frame");
+                    return self.reject_write(now, write, ModelError::InvalidSpatialAudioWrite);
+                };
                 self.active = Some(ActiveWrite {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
@@ -1842,9 +1859,23 @@ impl SessionMachine {
         write.ack_received = true;
         write.next_request += 1;
         if write.next_request < write.requests.len() {
-            let (command, body) = write.requests[write.next_request].clone();
-            self.active = Some(write);
-            return Effect::request(now, command, body);
+            match write.requests[write.next_request].clone() {
+                WriteStep::Frame { command, body } => {
+                    self.active = Some(write);
+                    return Effect::request(now, command, body);
+                }
+                WriteStep::Resolve { .. } => {
+                    // The composite step resends the configuration of the state
+                    // the device reports after the previous frame, so read that
+                    // state before building the step from it.
+                    let command = write.model.state_command();
+                    self.active = Some(ActiveWrite {
+                        stage: WriteStage::ConfirmStep,
+                        ..write
+                    });
+                    return Effect::read(now, command);
+                }
+            }
         }
         self.read_back(now, write, None, None)
     }
@@ -1941,6 +1972,75 @@ impl SessionMachine {
             )
             .ok()?;
         Some(state)
+    }
+
+    /// Confirms the preceding step of a composite write from a fresh state
+    /// response and starts the step resolved from it.
+    ///
+    /// The A3954 disables spatial audio by resending the equalizer and hear-id
+    /// configuration of the state the device reports, so the second frame is
+    /// built from this response, not from the state that predates the enable
+    /// step. A response that does not report the preceding frame's controls is a
+    /// stale or contradictory answer: the command completes with a typed
+    /// mismatch instead of disabling spatial audio from it.
+    fn confirm_step(&mut self, now: Duration, write: ActiveWrite, body: &[u8]) -> Effect {
+        let Some(mut state) = write.model.decode_confirmed_state(body) else {
+            // Keep the confirmed state and the original deadline for a valid reply.
+            return self.next_effect(now);
+        };
+        preserve_extra_state(&mut state, self.view.connection);
+        let state = self.apply_evidence(state);
+        let Some(WriteStep::Resolve { target, expected }) =
+            write.requests.get(write.next_request).cloned()
+        else {
+            debug_assert!(false, "a confirming step follows a resolved request");
+            return self.next_effect(now);
+        };
+        self.transition(ConnectionState::Ready(state));
+
+        // The confirming response has to report the controls the preceding frame
+        // requested; otherwise the device did not apply that step and the
+        // composite cannot be built from this answer.
+        let expected = ExpectedValues {
+            spatial_audio: Some(expected),
+            ..ExpectedValues::default()
+        };
+        if !write.target.matches(state, expected) {
+            self.active = None;
+            return match write.id {
+                Some(id) => Effect::Complete(id, Err(write_failure(write, state))),
+                None => self.continue_live_eq(now),
+            };
+        }
+
+        let resolved = match target.write_body(state, body) {
+            Ok(resolved) => resolved,
+            Err(error) => return self.reject_write(now, write, error),
+        };
+        let (command, request_body) = match resolved.requests.as_slice() {
+            [WriteStep::Frame { command, body }] => (*command, body.clone()),
+            // A step that is not exactly one frame means this answer did not
+            // report the controls the composite needs; report the request
+            // instead of writing from it.
+            _ => {
+                self.active = None;
+                return match write.id {
+                    Some(id) => Effect::Complete(id, Err(write_failure(write, state))),
+                    None => self.continue_live_eq(now),
+                };
+            }
+        };
+        let mut write = write;
+        write.requests[write.next_request] = WriteStep::Frame {
+            command,
+            body: request_body.clone(),
+        };
+        write.expected_spatial_audio = resolved.expected_spatial_audio;
+        self.active = Some(ActiveWrite {
+            stage: WriteStage::Ack,
+            ..write
+        });
+        Effect::request(now, command, request_body)
     }
 
     fn finish_write(&mut self, now: Duration, write: ActiveWrite, state: DeviceState) -> Effect {

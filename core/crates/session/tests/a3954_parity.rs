@@ -104,6 +104,12 @@ mod tests {
     const HEAR_ID_LEFT_GAINS: [i16; 10] = [60, 0, 0, 0, 0, 0, 0, -60, 0, 0];
     /// The decoded gains of [`HEAR_ID_RIGHT_CURVE`].
     const HEAR_ID_RIGHT_GAINS: [i16; 10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 60];
+    /// A second measured channel that differs from every pre-written snapshot;
+    /// a composite disable frame built before the enable step cannot match it.
+    const REFRESHED_RIGHT_CURVE: [u8; 10] =
+        [0x3c, 0x78, 0x3c, 0x78, 0x3c, 0x78, 0x3c, 0x78, 0x3c, 0x78];
+    /// The decoded gains of [`REFRESHED_RIGHT_CURVE`].
+    const REFRESHED_RIGHT_GAINS: [i16; 10] = [-60, 0, -60, 0, -60, 0, -60, 0, -60, 0];
 
     /// Independent re-derivation of the legacy `set_equalizer_configuration`
     /// call in `handle_spatial_audio` for the hear-id-enabled replay state: the
@@ -566,12 +572,25 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn applies_a_spatial_audio_mode_change_and_disable_as_two_confirmed_writes() {
         // Legacy applies the requested mode with an enable write before it
-        // disables spatial audio by resending the equalizer configuration.
+        // disables spatial audio by resending the equalizer configuration. The
+        // second frame is built from the state the device reports after the
+        // enable step, not from the state that predates it.
         let initial = hear_id_enabled_state();
         let mut mode_applied = initial.clone();
         mode_applied[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x01, 0x01, 0x03]);
+        // The confirming state reports a different second channel and a disabled
+        // hear-id flag, so a resend built from the pre-write snapshot cannot
+        // match the frame asserted here.
+        mode_applied[A3954_EQUALIZER_BANDS_SECOND].copy_from_slice(&REFRESHED_RIGHT_CURVE);
+        mode_applied[A3954_HEAR_ID_ENABLED] = 0;
         let mut disabled = mode_applied.clone();
         disabled[A3954_SPATIAL_AUDIO.start] = 0;
+        let resend = spatial_audio_disable_resend(&mode_applied);
+        assert_eq!(
+            spatial_audio_disable_resend(&initial),
+            HEAR_ID_EQUALIZER_RESEND
+        );
+        assert_ne!(resend, HEAR_ID_EQUALIZER_RESEND);
         let handle = start_replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), Some(identity())),
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
@@ -582,11 +601,11 @@ mod tests {
                 request(SPATIAL_AUDIO_COMMAND, &[0x01, 0x01, 0x03]),
                 Some(acknowledgement(SPATIAL_AUDIO_COMMAND)),
             ),
-            // Both frames of the composite transition are acknowledged before
-            // the session reads the final state: the disable step resends the
-            // equalizer configuration resolved from the same fresh state.
+            // The enable step is confirmed by a fresh state read, which also
+            // supplies the equalizer configuration the disable frame resends.
+            (request(STATE_COMMAND, &[]), Some(inbound(&mode_applied))),
             (
-                request(EQUALIZER_COMMAND, &HEAR_ID_EQUALIZER_RESEND),
+                request(EQUALIZER_COMMAND, &resend),
                 Some(acknowledgement(EQUALIZER_COMMAND)),
             ),
             (request(STATE_COMMAND, &[]), Some(inbound(&disabled))),
@@ -621,11 +640,185 @@ mod tests {
                 volume_adjustments: HEAR_ID_LEFT_GAINS,
             })
         );
+        // The confirming state reported this channel, so the resend kept it.
         assert_eq!(
             state.equalizer_right,
             Some(EqualizerSetting {
                 preset_id: 0xfefe,
-                volume_adjustments: HEAR_ID_RIGHT_GAINS,
+                volume_adjustments: REFRESHED_RIGHT_GAINS,
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stale_composite_enable_confirmation_is_a_typed_mismatch() {
+        // The confirming state response still reports the pre-write controls.
+        // The session must report the request instead of building the disable
+        // frame from the stale answer and silently disabling spatial audio.
+        let mut initial = hear_id_enabled_state();
+        initial[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x00, 0x01, 0x00]);
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (
+                request(SPATIAL_AUDIO_COMMAND, &[0x01, 0x01, 0x03]),
+                Some(acknowledgement(SPATIAL_AUDIO_COMMAND)),
+            ),
+            // The enable step is not reflected: the device is still off in the
+            // previous profile, so the composite cannot be built from it.
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+        ]));
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+                        enabled: false,
+                        mode: Some(SpatialAudioMode::Gaming),
+                        music_mode: None,
+                    }))
+                    .expect("queue the composite spatial audio change"),
+            )
+            .await,
+            Err(CommandError::SpatialAudioMismatch {
+                requested: SpatialAudioWrite {
+                    enabled: false,
+                    mode: Some(SpatialAudioMode::Gaming),
+                    music_mode: None,
+                },
+                observed: Some(SpatialAudioState {
+                    enabled: false,
+                    mode: SpatialAudioMode::Music,
+                    music_mode: Some(SpatialAudioMusicMode::Fixed),
+                }),
+            })
+        );
+        // The replay's close checks that no equalizer resend was transmitted.
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_contradictory_composite_enable_confirmation_is_a_typed_mismatch() {
+        // The confirming state response reports the requested profile but not
+        // the enable flag of the enable step. The disable step could be rebuilt
+        // from that answer, which would silently disable spatial audio without
+        // the profile ever taking effect; the session reports the request
+        // instead and sends no second frame.
+        let mut initial = hear_id_enabled_state();
+        initial[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x00, 0x01, 0x00]);
+        let mut contradictory = initial.clone();
+        contradictory[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x00, 0x01, 0x03]);
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (
+                request(SPATIAL_AUDIO_COMMAND, &[0x01, 0x01, 0x03]),
+                Some(acknowledgement(SPATIAL_AUDIO_COMMAND)),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&contradictory))),
+        ]));
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+                        enabled: false,
+                        mode: Some(SpatialAudioMode::Gaming),
+                        music_mode: None,
+                    }))
+                    .expect("queue the composite spatial audio change"),
+            )
+            .await,
+            Err(CommandError::SpatialAudioMismatch {
+                requested: SpatialAudioWrite {
+                    enabled: false,
+                    mode: Some(SpatialAudioMode::Gaming),
+                    music_mode: None,
+                },
+                observed: Some(SpatialAudioState {
+                    enabled: false,
+                    mode: SpatialAudioMode::Gaming,
+                    music_mode: Some(SpatialAudioMusicMode::Fixed),
+                }),
+            })
+        );
+        // The replay's close checks that no equalizer resend was transmitted.
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn applies_a_content_profile_change_while_spatial_audio_is_disabled() {
+        // A content-profile change while spatial audio is off is the same
+        // two-step legacy transition as a control change: the enable frame
+        // carries the requested profile and the disable frame resends the
+        // equalizer configuration of the state the device reports after it.
+        let mut initial = hear_id_enabled_state();
+        initial[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x00, 0x01, 0x00]);
+        let mut mode_applied = initial.clone();
+        mode_applied[A3954_SPATIAL_AUDIO].copy_from_slice(&[0x01, 0x01, 0x02]);
+        // The fresh snapshot carries a different second channel and a disabled
+        // hear-id flag, so the disable frame must be built from it.
+        mode_applied[A3954_EQUALIZER_BANDS_SECOND].copy_from_slice(&REFRESHED_RIGHT_CURVE);
+        mode_applied[A3954_HEAR_ID_ENABLED] = 0;
+        let mut disabled = mode_applied.clone();
+        disabled[A3954_SPATIAL_AUDIO.start] = 0;
+        let resend = spatial_audio_disable_resend(&mode_applied);
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            // The write resolves against a fresh state.
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (
+                request(SPATIAL_AUDIO_COMMAND, &[0x01, 0x01, 0x02]),
+                Some(acknowledgement(SPATIAL_AUDIO_COMMAND)),
+            ),
+            // The enable step is confirmed by a fresh state read, which also
+            // supplies the equalizer and hear-id configuration to resend.
+            (request(STATE_COMMAND, &[]), Some(inbound(&mode_applied))),
+            (
+                request(EQUALIZER_COMMAND, &resend),
+                Some(acknowledgement(EQUALIZER_COMMAND)),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&disabled))),
+        ]));
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetSpatialAudioContent(
+                    SpatialAudioMode::Movie,
+                ))
+                .expect("queue the content profile change"),
+        )
+        .await
+        .expect("confirm the content profile change") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            state.spatial_audio,
+            Some(SpatialAudioState {
+                enabled: false,
+                mode: SpatialAudioMode::Movie,
+                music_mode: Some(SpatialAudioMusicMode::Fixed),
+            })
+        );
+        assert_eq!(
+            state.equalizer_left,
+            Some(EqualizerSetting {
+                preset_id: 0xfefe,
+                volume_adjustments: HEAR_ID_LEFT_GAINS,
+            })
+        );
+        assert_eq!(
+            state.equalizer_right,
+            Some(EqualizerSetting {
+                preset_id: 0xfefe,
+                volume_adjustments: REFRESHED_RIGHT_GAINS,
             })
         );
         handle.close().await.expect("close virtual link");
@@ -1070,9 +1263,9 @@ mod tests {
                 request(SPATIAL_AUDIO_COMMAND, &[0x01, 0x02, 0x00]),
                 Some(acknowledgement(SPATIAL_AUDIO_COMMAND)),
             ),
-            // Both frames of the composite transition are acknowledged before
-            // the session reads the final state: the disable step resends the
-            // equalizer configuration resolved from the same fresh state.
+            // The enable step is confirmed by a fresh state read, which also
+            // supplies the equalizer configuration the disable frame resends.
+            (request(STATE_COMMAND, &[]), Some(inbound(&mode_applied))),
             (
                 request(EQUALIZER_COMMAND, &REFERENCE_EQUALIZER_RESEND),
                 Some(acknowledgement(EQUALIZER_COMMAND)),
@@ -1938,6 +2131,52 @@ mod tests {
     fn multipoint_body() -> Vec<u8> {
         let mut body = reference_body();
         body[A3954_DUAL_CONNECTIONS] = 1;
+        body
+    }
+
+    /// Independent re-derivation of the `03 87` body the A3954 spatial-audio
+    /// disable produces from a measured state body.
+    ///
+    /// The legacy `handle_spatial_audio` resends the equalizer configuration
+    /// unchanged: the state's preset and genre, both measured channel curves, the
+    /// hear-id block with its enable flag, and the curve the enabled hear id
+    /// makes effective interleaved with zeroes. The offsets follow the measured
+    /// layout recorded in `core/data/README.md`: the preset and both channels at
+    /// 44–65, the hear-id block at 67–114.
+    fn spatial_audio_disable_resend(state: &[u8]) -> Vec<u8> {
+        const HEAR_ID_VOLUME: std::ops::Range<usize> = 68..88;
+        const HEAR_ID_TIME: std::ops::Range<usize> = 88..92;
+        const HEAR_ID_TYPE: usize = 92;
+        const HEAR_ID_CUSTOM: std::ops::Range<usize> = 93..113;
+        const HEAR_ID_GENRE: std::ops::Range<usize> = 113..115;
+        const HEAR_ID_TYPE_CUSTOM: u8 = 1;
+        let hear_id_enabled = state[A3954_HEAR_ID_ENABLED] == 1;
+        let hear_id_type = state[HEAR_ID_TYPE];
+        let active = if hear_id_enabled {
+            if hear_id_type == HEAR_ID_TYPE_CUSTOM {
+                &state[HEAR_ID_CUSTOM]
+            } else {
+                &state[HEAR_ID_VOLUME]
+            }
+        } else {
+            &state[A3954_EQUALIZER_BANDS.start..A3954_EQUALIZER_BANDS_SECOND.end]
+        };
+        let mut body = Vec::with_capacity(114);
+        body.extend_from_slice(&state[A3954_EQUALIZER_PRESET]);
+        body.extend_from_slice(&state[HEAR_ID_GENRE]);
+        body.extend_from_slice(&state[A3954_EQUALIZER_BANDS]);
+        body.extend_from_slice(&state[A3954_EQUALIZER_BANDS_SECOND]);
+        body.extend_from_slice(&[0, 0]);
+        body.push(u8::from(hear_id_enabled));
+        body.extend_from_slice(&state[HEAR_ID_VOLUME]);
+        body.extend_from_slice(&state[HEAR_ID_TIME]);
+        body.push(hear_id_type);
+        body.extend_from_slice(&state[HEAR_ID_CUSTOM]);
+        for byte in active {
+            body.push(*byte);
+            body.push(0);
+        }
+        body.extend_from_slice(&[0, 0]);
         body
     }
 

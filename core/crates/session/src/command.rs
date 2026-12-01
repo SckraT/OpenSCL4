@@ -15,9 +15,10 @@ use openscl4_models::{
     ListeningMode, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode,
     PRESS_SENSITIVITY_COMMAND, PairedButtonExpectation, PeerId, PostSleepAudio, SIDE_TONE_COMMAND,
     SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
-    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
-    TOUCH_TONE_COMMAND, TransparencyMode, TransportationMode, VOICE_PROMPT_COMMAND,
-    VOLUME_BALANCE_COMMAND, VolumeBalanceWrite, VolumeLimitRefreshRate, WEARING_DETECTION_COMMAND,
+    SpatialAudioCommand, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
+    SpatialAudioWrite, TOUCH_TONE_COMMAND, TransparencyMode, TransportationMode,
+    VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND, VolumeBalanceWrite, VolumeLimitRefreshRate,
+    WEARING_DETECTION_COMMAND, WireRequest,
     d1301::{self, Alarm, D1301Setting},
 };
 
@@ -797,17 +798,114 @@ impl SessionCommand {
     }
 }
 
+/// One step of a resolved write.
+///
+/// Most writes are one frame resolved from the accepted state response. The
+/// A3954 composite spatial transition is two steps: the enable frame is built
+/// from the accepted state, and the disable frame resends the equalizer and
+/// hear-id configuration, so it must be built from the state that confirms the
+/// enable step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WriteStep {
+    /// A frame resolved from the accepted state response.
+    Frame {
+        /// The wire command of the frame.
+        command: [u8; 2],
+        /// The frame body.
+        body: Vec<u8>,
+    },
+    /// A step resolved from the state response that confirms the preceding
+    /// frame; a response that does not report that frame's controls is a stale
+    /// or contradictory answer and completes the command with a typed mismatch.
+    Resolve {
+        /// The write resolved against the confirming state response.
+        target: WriteTarget,
+        /// The spatial-audio controls the confirming response must report for
+        /// the preceding frame.
+        expected: SpatialAudioState,
+    },
+}
+
+impl WriteStep {
+    /// A frame ready to transmit.
+    fn frame(command: [u8; 2], body: Vec<u8>) -> Self {
+        Self::Frame { command, body }
+    }
+
+    /// A frame from the model's wire representation.
+    fn from_wire((command, body): WireRequest) -> Self {
+        Self::frame(command, body)
+    }
+
+    /// The command of the frame this step transmits, if it is already resolved.
+    pub(crate) fn command(&self) -> Option<[u8; 2]> {
+        match self {
+            Self::Frame { command, .. } => Some(*command),
+            Self::Resolve { .. } => None,
+        }
+    }
+}
+
+/// The final controls a resolved spatial-audio sequence must confirm.
+fn spatial_audio_expectation(
+    commands: &[SpatialAudioCommand],
+) -> Result<SpatialAudioState, ModelError> {
+    commands
+        .last()
+        .map(SpatialAudioCommand::expected)
+        .ok_or(ModelError::InvalidSpatialAudioWrite)
+}
+
+/// Converts a resolved spatial-audio sequence into wire steps.
+///
+/// The A3953 rewrites the measured control block in one frame, so its sequence
+/// is one frame. The A3954 composite is the enable frame followed by the
+/// disable frame, which is resolved from the state response that confirms the
+/// enable step: it resends the equalizer and hear-id configuration, so it cannot
+/// be built from the state that predates the enable. `disable` is the requested
+/// write with its enabled flag off, which the resolver rebuilds against the
+/// confirming state.
+fn spatial_audio_steps(
+    commands: Vec<SpatialAudioCommand>,
+    disable: SpatialAudioWrite,
+) -> Vec<WriteStep> {
+    let mut commands = commands.into_iter();
+    let Some(enable) = commands.next() else {
+        return Vec::new();
+    };
+    let enable_expected = enable.expected();
+    let enable = WriteStep::frame(enable.command(), enable.body().to_vec());
+    if commands.next().is_none() {
+        return vec![enable];
+    }
+    // The A3954 composite is exactly the enable frame and the disable frame.
+    debug_assert!(
+        commands.next().is_none(),
+        "a spatial-audio sequence has at most two frames"
+    );
+    vec![
+        enable,
+        WriteStep::Resolve {
+            target: WriteTarget::SpatialAudio(SpatialAudioWrite {
+                enabled: false,
+                ..disable
+            }),
+            expected: enable_expected,
+        },
+    ]
+}
+
 /// A requested write resolved against a fresh state response.
 pub struct ResolvedWrite {
-    /// The wire requests to transmit, in order.
-    pub requests: Vec<([u8; 2], Vec<u8>)>,
+    /// The wire steps to transmit, in order.
+    pub requests: Vec<WriteStep>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
     /// The extended sub-mode a read-back must report.
     pub expected_extended_sound_mode: Option<ExtendedSoundModeSetting>,
     /// The ear-canal ANC flag a read-back must report.
     pub expected_anc_personalized: Option<bool>,
-    /// The spatial-audio controls a read-back must report for a content write.
+    /// The spatial-audio controls a read-back must report.
     pub expected_spatial_audio: Option<SpatialAudioState>,
     /// The curve a read-back must report on each equalizer channel.
     pub expected_equalizer: Option<[Option<EqualizerSetting>; 2]>,
@@ -1113,7 +1211,7 @@ impl WriteTarget {
             expected_extended_sound_mode: None,
             expected_anc_personalized: None,
         };
-        let request = |command: [u8; 2], body: Vec<u8>| vec![(command, body)];
+        let request = |command: [u8; 2], body: Vec<u8>| vec![WriteStep::frame(command, body)];
         resolved.requests = match self {
             Self::SoundMode(setting) => request(
                 SOUND_MODE_COMMAND,
@@ -1181,20 +1279,20 @@ impl WriteTarget {
             ),
             Self::SpatialAudio(write) => {
                 let commands = state.spatial_audio_commands(write, raw_state)?;
-                let expected = commands
-                    .last()
-                    .ok_or(ModelError::InvalidSpatialAudioWrite)?
-                    .expected();
-                resolved.expected_spatial_audio = Some(expected);
-                commands
-                    .into_iter()
-                    .map(|write| (write.command(), write.body().to_vec()))
-                    .collect()
+                resolved.expected_spatial_audio = Some(spatial_audio_expectation(&commands)?);
+                spatial_audio_steps(commands, write)
             }
             Self::SpatialAudioContent(content) => {
-                let write = state.spatial_audio_content_write(content)?;
-                resolved.expected_spatial_audio = Some(write.expected());
-                request(write.command(), write.body().to_vec())
+                let commands = state.spatial_audio_content_commands(content, raw_state)?;
+                resolved.expected_spatial_audio = Some(spatial_audio_expectation(&commands)?);
+                // The disable step keeps the requested profile and the
+                // confirmed stage variant, and forces the enabled flag off.
+                let disable = SpatialAudioWrite {
+                    enabled: false,
+                    mode: Some(content),
+                    music_mode: None,
+                };
+                spatial_audio_steps(commands, disable)
             }
             Self::SpatialAudioTracking(tracking) => {
                 let current = state
@@ -1206,15 +1304,8 @@ impl WriteTarget {
                     music_mode: Some(tracking),
                 };
                 let commands = state.spatial_audio_commands(write, raw_state)?;
-                let expected = commands
-                    .last()
-                    .ok_or(ModelError::InvalidSpatialAudioWrite)?
-                    .expected();
-                resolved.expected_spatial_audio = Some(expected);
-                commands
-                    .into_iter()
-                    .map(|write| (write.command(), write.body().to_vec()))
-                    .collect()
+                resolved.expected_spatial_audio = Some(spatial_audio_expectation(&commands)?);
+                spatial_audio_steps(commands, write)
             }
             Self::SoundLeakCompensation(enabled) => request(
                 SOUND_LEAK_COMPENSATION_COMMAND,
@@ -1251,7 +1342,12 @@ impl WriteTarget {
             Self::Equalizer(setting) => {
                 resolved.expected_equalizer =
                     Some(state.model.equalizer_expected_channels(setting));
-                state.model.equalizer_write_requests(setting, raw_state)?
+                state
+                    .model
+                    .equalizer_write_requests(setting, raw_state)?
+                    .into_iter()
+                    .map(WriteStep::from_wire)
+                    .collect()
             }
             Self::ButtonAction {
                 button,
@@ -1272,9 +1368,9 @@ impl WriteTarget {
             Self::DualButtonAction { button, action } => {
                 let write = state.dual_button_write(button, action)?;
                 resolved.expected_dual_button = Some(write.expected);
-                let mut requests = vec![(write.command, write.body.to_vec())];
+                let mut requests = vec![WriteStep::frame(write.command, write.body.to_vec())];
                 if let Some(follow_up) = write.follow_up {
-                    requests.push((follow_up.command, follow_up.body.to_vec()));
+                    requests.push(WriteStep::frame(follow_up.command, follow_up.body.to_vec()));
                 }
                 requests
             }
@@ -1403,12 +1499,15 @@ impl WriteTarget {
             Self::FamilyButtonAction { button, action } => {
                 let write = state.family_button_write(button, action)?;
                 resolved.expected_family_button = Some(write.expected());
-                let mut requests = vec![(BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())];
+                let mut requests = vec![WriteStep::frame(
+                    BUTTON_CONFIGURATION_COMMAND,
+                    write.body().to_vec(),
+                )];
                 // The legacy modifier sends the enabled flag as a second frame
                 // when enabling a disabled button; both frames are one operation
                 // and the fresh read-back confirms the result.
                 if let Some(enabled) = write.enabled() {
-                    requests.push((BUTTON_ENABLED_COMMAND, enabled.to_vec()));
+                    requests.push(WriteStep::frame(BUTTON_ENABLED_COMMAND, enabled.to_vec()));
                 }
                 requests
             }

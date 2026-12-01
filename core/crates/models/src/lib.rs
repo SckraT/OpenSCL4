@@ -3072,12 +3072,20 @@ impl DeviceState {
         Ok(vec![a3954_spatial_audio_enable_command(enable), disable])
     }
 
-    /// Builds a content-profile write for a device that reports a writable
-    /// profile while its enabled flag and stage variant stay confirmed.
-    pub fn spatial_audio_content_write(
+    /// Builds the spatial-audio requests for a content-profile write.
+    ///
+    /// The A3953 keeps the confirmed enabled flag and stage variant and rewrites
+    /// the whole control block in one frame. The A3954 turns spatial audio off by
+    /// resending its equalizer configuration, so a profile change while it is
+    /// off is the two-step transition of [`Self::spatial_audio_commands`]: the
+    /// enable frame carries the requested profile and the disable frame is
+    /// built from the state that confirms it. The last frame's expected controls
+    /// are the final read-back.
+    pub fn spatial_audio_content_commands(
         self,
         mode: SpatialAudioMode,
-    ) -> Result<SpatialAudioCommand, ModelError> {
+        raw_state: &[u8],
+    ) -> Result<Vec<SpatialAudioCommand>, ModelError> {
         if !self.model.capabilities().spatial_audio_content_write {
             return Err(ModelError::InvalidSpatialAudioContentWrite);
         }
@@ -3089,9 +3097,7 @@ impl DeviceState {
             mode: Some(mode),
             music_mode: None,
         };
-        self.spatial_audio_commands(write, &[])?
-            .pop()
-            .ok_or(ModelError::InvalidSpatialAudioContentWrite)
+        self.spatial_audio_commands(write, raw_state)
     }
 
     /// Builds a case-feature write for a device that reports the toggles.
