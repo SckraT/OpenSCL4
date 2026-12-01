@@ -237,7 +237,8 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
                     arg!(--"peer-index" <INDEX> "Zero-based position of a disconnected peer in the pilot's dualConnectionsPeers list")
                         .value_parser(clap::value_parser!(usize))
                         .requires("cycle-peers"),
-                ),
+                )
+                .group(clap::ArgGroup::new("pilot-write").args(["cycle-mode", "cycle-settings", "cycle-peers"])),
         )
         .subcommand(
             Command::new("completions")
@@ -265,16 +266,16 @@ pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
             let scenario = options
                 .get_one::<String>("mock-scenario")
                 .map(String::as_str);
-            pilot::handle(
-                options.get_flag("cycle-mode"),
-                options.get_flag("cycle-settings"),
-                options.get_flag("cycle-peers"),
-                options.get_one::<usize>("peer-index").copied(),
-                device,
-                mock_model,
-                scenario,
-            )
-            .await?;
+            let action = if let Some(&slot) = options.get_one::<usize>("peer-index") {
+                pilot::PilotAction::CyclePeers(slot)
+            } else if options.get_flag("cycle-mode") {
+                pilot::PilotAction::CycleMode
+            } else if options.get_flag("cycle-settings") {
+                pilot::PilotAction::CycleSettings
+            } else {
+                pilot::PilotAction::Read
+            };
+            pilot::handle(action, device, mock_model, scenario).await?;
         }
         _ => (),
     }

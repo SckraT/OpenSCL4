@@ -2012,6 +2012,8 @@ mod tests {
         unknown_wearing[159] = 0xff;
         let mut one_earbud = reference_body();
         one_earbud[1] = 0;
+        let mut unknown_tws = reference_body();
+        unknown_tws[1] = 0xff;
         for (body, command, expected) in [
             (
                 unknown_wearing,
@@ -2020,6 +2022,11 @@ mod tests {
             ),
             (
                 one_earbud,
+                SessionCommand::SetLdac(true),
+                DispatchError::LdacUnavailable,
+            ),
+            (
+                unknown_tws,
                 SessionCommand::SetLdac(true),
                 DispatchError::LdacUnavailable,
             ),
@@ -2032,6 +2039,31 @@ mod tests {
             assert_eq!(handle.dispatch(command).err(), Some(expected));
             handle.close().await.expect("close virtual link");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_ldac_when_the_fresh_state_no_longer_confirms_tws() {
+        let initial = reference_body();
+        let mut unknown_tws = initial.clone();
+        unknown_tws[1] = 0xff;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&unknown_tws))),
+        ]));
+        ready(&handle).await;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetLdac(true))
+                    .expect("queue while TWS is confirmed")
+            )
+            .await,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::LdacUnavailable
+            ))
+        );
+        handle.close().await.expect("close virtual link");
     }
 
     #[tokio::test(start_paused = true)]

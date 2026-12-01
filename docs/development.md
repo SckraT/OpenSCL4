@@ -36,8 +36,8 @@ For the Liberty 4 Pro it also reports the case firmware, TWS status, equalizer, 
 Pass `--cycle-mode` after `pilot` to switch between normal and noise canceling modes, then restore the original mode and position.
 The JSON includes the separately confirmed `changed` and `restored` results.
 
-Pass `--cycle-settings` after `pilot` to write and restore the transferred Liberty 4 Pro settings: the atmospheric case toggle, spatial audio, the spatial-audio tracking control, one button action, the dual-connections toggle, sound leak compensation, auto power off, case language, ambient sound mode cycle, high-volume limiter and refresh rate, low battery prompt, wearing detection and, when both earbuds are connected, LDAC.
-Each step is confirmed by a fresh state response and the JSON lists the `settingsCycle` results before the restored snapshot. The pilot attempts the restore even when its change is unconfirmed, then stops at that setting. It prints the JSON before returning a nonzero exit for a change or restore error; `restoreError` means the original value is not confirmed and the device must be inspected before another write cycle. The reserved upper bits of the legacy ambient-cycle byte are outside the transferred setting and are not restored by this cycle.
+Pass `--cycle-settings` after `pilot` with both Liberty 4 Pro earbuds connected and a confirmed EQ curve. Keep both earbuds connected throughout the cycle. It writes and restores 14 settings, including the case toggle, spatial audio and tracking, a button action, multipoint, sound leak compensation, auto power off, case language, ambient sound mode cycle, both parts of the high-volume limiter, low battery prompt, wearing detection and LDAC.
+Each step uses read-back. The JSON includes the last confirmed state and the `settingsCycle` results. After an unconfirmed change the pilot attempts restoration and stops at that setting. A nonzero exit and `restoreError` mean restoration needs manual inspection before another write. The reserved upper bits of the legacy ambient-cycle byte are outside the transferred setting and are not restored by this cycle. Run each write cycle in a separate invocation.
 
 To read the virtual Space One Pro, run:
 
@@ -77,9 +77,10 @@ before the first frame, the pilot leaves it connected and reports
 `restored: null`. A confirmed `0B 84` toggle drops the peer list, and enabling
 refreshes it when list reads are available.
 
-The Liberty 4 Pro accepts the same explicit peer cycle. On hardware, first read
-`dualConnectionsPeers`, choose a disconnected source while fewer than two sources
-are connected, and pass its current zero-based index. Do not connect that source
+The Liberty 4 Pro accepts the same explicit peer cycle. For hardware acceptance,
+prepare exactly two remembered sources: the connected controller and the
+disconnected test source. Run a read-only pilot and continue only if
+`dualConnectionsPeers` is `[true, false]`. Use `--peer-index 1`. Do not connect that source
 manually during the cycle: the pilot itself must change and restore its flag. The
 virtual scenario starts with one connected peer and a disconnected peer at index 2:
 

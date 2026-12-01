@@ -19,11 +19,16 @@ use openscl4_transport_mock::{
 };
 use serde_json::{Value, json};
 
-pub async fn handle(
-    cycle_mode: bool,
-    cycle_settings: bool,
-    cycle_peers: bool,
-    peer_index: Option<usize>,
+#[derive(Clone, Copy)]
+pub(super) enum PilotAction {
+    Read,
+    CycleMode,
+    CycleSettings,
+    CyclePeers(usize),
+}
+
+pub(super) async fn handle(
+    action: PilotAction,
     device: Option<&str>,
     mock_model: ModelDriver,
     scenario: Option<&str>,
@@ -85,7 +90,7 @@ pub async fn handle(
             },
         },
     };
-    let output = read_pilot(&handle, cycle_mode, cycle_settings, cycle_peers, peer_index).await;
+    let output = read_pilot(&handle, action).await;
     let closed = handle.close().await;
     write_pilot_report(std::io::stdout(), output, closed)
 }
@@ -138,17 +143,11 @@ async fn start_bluetooth(_name: &str) -> anyhow::Result<SessionHandle> {
     anyhow::bail!("the Bluetooth pilot is available on Windows and Linux")
 }
 
-async fn read_pilot(
-    handle: &SessionHandle,
-    cycle_mode: bool,
-    cycle_settings: bool,
-    cycle_peers: bool,
-    peer_index: Option<usize>,
-) -> anyhow::Result<Value> {
+async fn read_pilot(handle: &SessionHandle, action: PilotAction) -> anyhow::Result<Value> {
     let snapshot = handle.confirmed_view().await?;
     let ConnectionState::Ready(initial) = snapshot.connection else {
         return match snapshot.connection {
-            ConnectionState::Unidentified(_) if cycle_mode || cycle_settings || cycle_peers => {
+            ConnectionState::Unidentified(_) if !matches!(action, PilotAction::Read) => {
                 anyhow::bail!("device is read-only: the pilot cannot change settings")
             }
             ConnectionState::Unidentified(state) => Ok(unidentified_json(state)),
@@ -157,21 +156,28 @@ async fn read_pilot(
     };
 
     let mut output = pilot_snapshot(handle, initial);
-    if cycle_mode {
-        let (change, restore) = mode_cycle_commands(initial)?;
-        let changed = apply_mode(handle, change).await?;
-        let restored = apply_mode(handle, restore).await?;
-        output = pilot_snapshot(handle, restored);
-        output["modeCycle"] = json!({
-            "changed": applied_json(changed),
-            "restored": applied_json(restored),
-        });
-    }
-    if cycle_settings {
-        output["settingsCycle"] = settings_cycle(handle).await?;
-    }
-    if cycle_peers {
-        output["peerCycle"] = peer_cycle(handle, initial.model, peer_index).await?;
+    match action {
+        PilotAction::Read => {}
+        PilotAction::CycleMode => {
+            let (change, restore) = mode_cycle_commands(initial)?;
+            let changed = apply_mode(handle, change).await?;
+            let restored = apply_mode(handle, restore).await?;
+            output = pilot_snapshot(handle, restored);
+            output["modeCycle"] = json!({
+                "changed": applied_json(changed),
+                "restored": applied_json(restored),
+            });
+        }
+        PilotAction::CycleSettings => {
+            let cycle = settings_cycle(handle).await?;
+            if let Some(after) = handle.subscribe().borrow().last_confirmed {
+                output = pilot_snapshot(handle, after);
+            }
+            output["settingsCycle"] = cycle;
+        }
+        PilotAction::CyclePeers(slot) => {
+            output["peerCycle"] = peer_cycle(handle, initial.model, slot).await?;
+        }
     }
     Ok(output)
 }
@@ -208,16 +214,13 @@ async fn apply_peer_action(
 async fn peer_cycle(
     handle: &SessionHandle,
     model: ModelDriver,
-    peer_index: Option<usize>,
+    slot: usize,
 ) -> anyhow::Result<Value> {
     if !model.capabilities().dual_connections_peer_connect {
         // The session dispatch would refuse with the same wording; the model
         // publishes no contract that confirms a peer action.
         anyhow::bail!("peer action has no confirmation contract for this device");
     }
-    let slot = peer_index.ok_or_else(|| {
-        anyhow::anyhow!("--cycle-peers requires an explicit zero-based --peer-index")
-    })?;
     let peers = handle
         .dual_connections_peers()
         .ok_or_else(|| anyhow::anyhow!("the device publishes no confirmed peer list"))?;
@@ -350,37 +353,8 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
         anyhow::bail!("device is not ready for the settings cycle");
     };
     if state.model == ModelDriver::A3954 {
-        let mut cycle = serde_json::Map::new();
-        for (setting, change, restore) in a3954_settings_cycle_commands(state)? {
-            // Restore even after an unconfirmed change: the write may already
-            // have reached the device. Stop afterwards so later writes cannot
-            // obscure which setting needs attention.
-            let changed = apply(handle, change).await;
-            let restored = apply(handle, restore).await;
-            let mut result = serde_json::Map::new();
-            match changed {
-                Ok(state) => {
-                    result.insert("changed".into(), applied_json_named(setting, state));
-                }
-                Err(error) => {
-                    result.insert("changeError".into(), json!(error.to_string()));
-                }
-            }
-            match restored {
-                Ok(state) => {
-                    result.insert("restored".into(), applied_json_named(setting, state));
-                }
-                Err(error) => {
-                    result.insert("restoreError".into(), json!(error.to_string()));
-                }
-            }
-            let failed = result.contains_key("changeError") || result.contains_key("restoreError");
-            cycle.insert(setting.into(), Value::Object(result));
-            if failed {
-                break;
-            }
-        }
-        return Ok(Value::Object(cycle));
+        let commands = a3954_settings_cycle_commands(state)?;
+        return Ok(run_settings_cycle(handle, commands, applied_json_named).await);
     }
     if state.model == ModelDriver::A3949 {
         return a3949_settings_cycle(handle, state).await;
@@ -464,6 +438,52 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     }
 
     Ok(Value::Object(cycle))
+}
+
+type SettingsCycleStep = (&'static str, SessionCommand, SessionCommand);
+
+/// Stops after the first failed step and saves both results for the operator.
+async fn run_settings_cycle(
+    handle: &SessionHandle,
+    commands: Vec<SettingsCycleStep>,
+    report: impl Fn(&str, DeviceState) -> Value,
+) -> Value {
+    let mut cycle = serde_json::Map::new();
+    for (setting, change, restore) in commands {
+        let changed = apply_setting(handle, change).await;
+        // A write can succeed on the device even if its read-back times out.
+        let restored = apply_setting(handle, restore).await;
+        let failed = changed.is_err() || restored.is_err();
+        let mut result = serde_json::Map::new();
+        for (outcome, success, failure) in [
+            (changed, "changed", "changeError"),
+            (restored, "restored", "restoreError"),
+        ] {
+            match outcome {
+                Ok(state) => {
+                    result.insert(success.into(), report(setting, state));
+                }
+                Err(error) => {
+                    result.insert(failure.into(), json!(error.to_string()));
+                }
+            }
+        }
+        cycle.insert(setting.into(), Value::Object(result));
+        if failed {
+            break;
+        }
+    }
+    Value::Object(cycle)
+}
+
+async fn apply_setting(
+    handle: &SessionHandle,
+    command: SessionCommand,
+) -> anyhow::Result<DeviceState> {
+    match handle.dispatch(command)?.wait().await? {
+        CommandOutcome::Applied(state) => Ok(state),
+        other => anyhow::bail!("the settings write returned an unexpected outcome: {other:?}"),
+    }
 }
 
 /// The measured SoundcoreSignature preset the A3949 pilot capture reports.
@@ -633,9 +653,14 @@ fn a3949_button_json(
 
 /// The A3954 settings cycle: each supported setting written to a different
 /// value and restored to the confirmed original, one read-back at a time.
-fn a3954_settings_cycle_commands(
-    initial: DeviceState,
-) -> anyhow::Result<Vec<(&'static str, SessionCommand, SessionCommand)>> {
+fn a3954_settings_cycle_commands(initial: DeviceState) -> anyhow::Result<Vec<SettingsCycleStep>> {
+    // Disabling spatial audio needs the reported EQ and both earbuds.
+    if initial.tws_connected != Some(true) || initial.equalizer.is_none() {
+        anyhow::bail!(
+            "the Liberty 4 Pro settings cycle requires both earbuds and a confirmed EQ curve"
+        );
+    }
+
     let mut commands = Vec::new();
 
     let features = initial
@@ -759,6 +784,15 @@ fn a3954_settings_cycle_commands(
         .settings
         .limit_high_volume
         .ok_or_else(|| anyhow::anyhow!("the device did not report its high-volume limiter"))?;
+    if !initial
+        .model
+        .high_volume_limit_is_writable(limiter.db_limit)
+    {
+        anyhow::bail!(
+            "the reported high-volume limit cannot be restored: {} dB",
+            limiter.db_limit
+        );
+    }
     let changed_db_limit = if limiter.db_limit == 90 { 85 } else { 90 };
     commands.push((
         "limitHighVolume",
@@ -804,17 +838,14 @@ fn a3954_settings_cycle_commands(
         SessionCommand::SetWearingDetection(wearing_detection),
     ));
 
-    // The shared availability rule keeps LDAC read-only with one earbud.
-    if initial.tws_connected != Some(false) {
-        let ldac = initial
-            .ldac_enabled()
-            .ok_or_else(|| anyhow::anyhow!("the device did not report its LDAC flag"))?;
-        commands.push((
-            "ldac",
-            SessionCommand::SetLdac(!ldac),
-            SessionCommand::SetLdac(ldac),
-        ));
-    }
+    let ldac = initial
+        .ldac_enabled()
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its LDAC flag"))?;
+    commands.push((
+        "ldac",
+        SessionCommand::SetLdac(!ldac),
+        SessionCommand::SetLdac(ldac),
+    ));
 
     Ok(commands)
 }
@@ -1376,6 +1407,22 @@ fn snapshot_json(device: DeviceState) -> Value {
 
 /// Reports the A3954 settings that the session reads from the measured state.
 fn a3954_settings_json(snapshot: &mut Value, device: DeviceState) {
+    if let Some(cycle) = device.settings.ambient_sound_mode_cycle {
+        snapshot["ambientSoundModeCycle"] = json!(cycle.encode());
+    }
+    if let Some(limit) = device.settings.limit_high_volume {
+        snapshot["limitHighVolume"] = json!({
+            "enabled": limit.enabled,
+            "dbLimit": limit.db_limit,
+            "refreshRate": limit.refresh_rate.code(),
+        });
+    }
+    if let Some(enabled) = device.settings.low_battery_prompt {
+        snapshot["lowBatteryPrompt"] = json!(enabled);
+    }
+    if let Some(ldac) = device.ldac_enabled() {
+        snapshot["ldac"] = json!(ldac);
+    }
     if let Some(equalizer) = device.equalizer {
         snapshot["equalizer"] = json!({
             "presetId": equalizer.preset_id,
@@ -1461,6 +1508,27 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn a3954_cycle_refuses_a_baseline_it_cannot_restore() {
+        let captured = include_bytes!("../../../core/data/a3954-pilot-state.bin");
+        let mut body = captured[9..captured.len() - 1].to_vec();
+        body[1] = 0;
+        let one_earbud = ModelDriver::A3954
+            .decode_state(&body)
+            .expect("one-earbud state");
+        let error = a3954_settings_cycle_commands(one_earbud).expect_err("confirmed EQ required");
+        assert!(error.to_string().contains("both earbuds"));
+
+        body[1] = 1;
+        body[146] = 93;
+        let unusual_limit = ModelDriver::A3954
+            .decode_state(&body)
+            .expect("limiter state");
+        let error =
+            a3954_settings_cycle_commands(unusual_limit).expect_err("writable limit required");
+        assert!(error.to_string().contains("93 dB"));
+    }
+
     #[tokio::test]
     async fn a_source_connected_outside_the_pilot_does_not_pass_the_cycle() {
         let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
@@ -1473,7 +1541,7 @@ mod tests {
         let other_connect = handle
             .dispatch(SessionCommand::ConnectPeer { id: peers[1].id })
             .expect("queued external connect");
-        let output = read_pilot(&handle, false, false, true, Some(1)).await;
+        let output = read_pilot(&handle, PilotAction::CyclePeers(1)).await;
         other_connect
             .wait()
             .await
@@ -1495,7 +1563,7 @@ mod tests {
         let handle = SessionRunner::start(VirtualA3062, target);
         handle.confirmed_view().await.expect("confirmed startup");
         let mut state = handle.subscribe();
-        let pilot = read_pilot(&handle, false, false, true, Some(1));
+        let pilot = read_pilot(&handle, PilotAction::CyclePeers(1));
         tokio::pin!(pilot);
         // Pause the caller as soon as the session confirms the connect.
         tokio::select! {

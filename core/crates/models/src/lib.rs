@@ -3911,7 +3911,11 @@ impl DeviceState {
     /// not connected to each other. A model that does not report its TWS status is
     /// always available.
     pub fn ldac_write_available(self) -> bool {
-        self.model.capabilities().ldac_write && self.tws_connected != Some(false)
+        self.model.capabilities().ldac_write
+            && match self.model {
+                ModelDriver::A3954 => self.tws_connected == Some(true),
+                _ => self.tws_connected != Some(false),
+            }
     }
 
     /// Builds one paired-layout button gesture's action write and the half a

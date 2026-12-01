@@ -40,6 +40,10 @@ mod tests {
             "caseLanguage": "English",
             "dualConnections": true,
             "dualConnectionsPeers": [true, true, false, false],
+            "ambientSoundModeCycle": 3,
+            "limitHighVolume": {"enabled": false, "dbLimit": 90, "refreshRate": "RealTime"},
+            "lowBatteryPrompt": true,
+            "ldac": true,
             "wearingDetection": false,
             "buttons": {
                 "LeftSinglePress": [6, 6],
@@ -150,6 +154,19 @@ mod tests {
         for (key, value) in snapshot_state().as_object().expect("object").iter() {
             assert_eq!(&snapshot[key], value, "restored {key}");
         }
+    }
+
+    #[test]
+    fn pilot_requires_separate_invocations_for_peer_and_settings_cycles() {
+        let output = run(&[
+            "pilot",
+            "--cycle-settings",
+            "--cycle-peers",
+            "--peer-index",
+            "0",
+        ]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("cannot be used with"));
     }
 
     #[test]
