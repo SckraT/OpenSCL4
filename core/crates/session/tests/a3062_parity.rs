@@ -14,6 +14,7 @@ mod capture_replay;
 mod tests {
     use std::collections::VecDeque;
 
+    use async_trait::async_trait;
     use bytes::Bytes;
     use openscl4_models::{
         A3062_BUTTON_CONFIGURATION, A3062_LDAC, AmbientSoundModeCycle, AutoPowerOff,
@@ -23,10 +24,14 @@ mod tests {
     };
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, PeerId,
-        SessionCommand, SessionHandle, SessionRunner,
+        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, IoStage, PeerId,
+        SessionCommand, SessionError, SessionHandle, SessionRunner,
     };
-    use openscl4_transport::{ConnectTarget, RedactedMac};
+    use openscl4_transport::{
+        ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
+        TransportProvider,
+    };
+    use tokio::sync::mpsc;
 
     use super::capture_replay::{Exchange, Replay};
 
@@ -95,6 +100,18 @@ mod tests {
     fn start(exchanges: VecDeque<Exchange>) -> SessionHandle {
         SessionRunner::start(
             Replay(exchanges),
+            ConnectTarget {
+                service: None,
+                mac: RedactedMac::from_octets([0; 6]),
+            },
+        )
+    }
+
+    /// Starts a session whose fixed requests are replayed and whose link then
+    /// fails on the receive path with a terminal transport error.
+    fn start_failing(exchanges: VecDeque<Exchange>, failure: TransportError) -> SessionHandle {
+        SessionRunner::start(
+            FailingReplay { exchanges, failure },
             ConnectTarget {
                 service: None,
                 mac: RedactedMac::from_octets([0; 6]),
@@ -214,6 +231,79 @@ mod tests {
                 request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
                 Some(Bytes::from_static(PEERS_AFTER_FORGET)),
             ));
+        }
+    }
+
+    /// A replay whose receive path reports a terminal transport failure once
+    /// every fixed request was accepted.
+    ///
+    /// The failure arrives like a real transport losing the link under an
+    /// active operation: the last expected frame is handed over, then the next
+    /// receive ends the connection.
+    struct FailingReplay {
+        exchanges: VecDeque<Exchange>,
+        failure: TransportError,
+    }
+
+    struct FailingLink(FailingTx, FailingRx);
+
+    struct FailingTx {
+        exchanges: VecDeque<Exchange>,
+        failure: TransportError,
+        replies: mpsc::UnboundedSender<Result<Bytes, TransportError>>,
+    }
+
+    struct FailingRx(mpsc::UnboundedReceiver<Result<Bytes, TransportError>>);
+
+    #[async_trait]
+    impl TransportProvider for FailingReplay {
+        async fn connect(
+            &self,
+            _target: &ConnectTarget,
+        ) -> Result<Box<dyn TransportLink>, TransportError> {
+            let (replies, incoming) = mpsc::unbounded_channel();
+            Ok(Box::new(FailingLink(
+                FailingTx {
+                    exchanges: self.exchanges.clone(),
+                    failure: self.failure,
+                    replies,
+                },
+                FailingRx(incoming),
+            )))
+        }
+    }
+
+    impl TransportLink for FailingLink {
+        fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+            (Box::new(self.0), Box::new(self.1))
+        }
+    }
+
+    #[async_trait]
+    impl LinkTx for FailingTx {
+        async fn send(&mut self, request: Bytes) -> Result<(), TransportError> {
+            let (expected, reply) = self.exchanges.pop_front().expect("next request");
+            assert_eq!(request, expected);
+            if let Some(reply) = reply {
+                self.replies
+                    .send(Ok(reply))
+                    .map_err(|_| TransportError::Closed)?;
+            }
+            if self.exchanges.is_empty() {
+                self.replies
+                    .send(Err(self.failure))
+                    .map_err(|_| TransportError::Closed)?;
+            }
+            Ok(())
+        }
+
+        async fn close(&mut self) {}
+    }
+
+    #[async_trait]
+    impl LinkRx for FailingRx {
+        async fn recv(&mut self) -> Result<Bytes, TransportError> {
+            self.0.recv().await.unwrap_or(Err(TransportError::Closed))
         }
     }
 
@@ -675,6 +765,101 @@ mod tests {
         let view = handle.confirmed_view().await.expect("confirmed state");
         assert_eq!(view.peers, None, "no partial list is published");
         handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_sent_forget_stays_unconfirmed_when_the_transport_fails_terminally() {
+        let body = frame_body(STATE_FRAME).to_vec();
+        let transport = TransportError::Io;
+        let failure = SessionError::Transport {
+            stage: IoStage::Receive,
+            error: transport,
+        };
+        let handle = start_failing(
+            VecDeque::from([
+                (request(IDENTITY_COMMAND, &[]), None),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(reply(STATE_COMMAND, &body)),
+                ),
+                (
+                    request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                    Some(Bytes::from_static(PEERS_FRAME)),
+                ),
+                // The forget frame reaches the transport, then the link fails
+                // before the device acknowledges it.
+                (request(FORGET_COMMAND, &PEER_ADDRESSES[1]), None),
+            ]),
+            transport,
+        );
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        let result = handle
+            .dispatch(SessionCommand::ForgetPeer { id: second })
+            .expect("queue the forget")
+            .wait()
+            .await;
+        // The removal may have applied before the link died, so the terminal
+        // failure keeps that uncertainty instead of replacing it with the plain
+        // session error.
+        assert_eq!(result, Err(CommandError::Unconfirmed(failure)));
+        assert_eq!(handle.confirmed_view().await, Err(failure));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_forget_that_never_reached_the_transport_is_not_unconfirmed_on_terminal_failure() {
+        let body = frame_body(STATE_FRAME).to_vec();
+        let transport = TransportError::Io;
+        let failure = SessionError::Transport {
+            stage: IoStage::Receive,
+            error: transport,
+        };
+        let handle = start_failing(
+            VecDeque::from([
+                (request(IDENTITY_COMMAND, &[]), None),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(reply(STATE_COMMAND, &body)),
+                ),
+                (
+                    request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                    Some(Bytes::from_static(PEERS_FRAME)),
+                ),
+                // The write's fresh state read and the write itself; the link
+                // fails before the write is acknowledged, so the queued forget
+                // never runs.
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(reply(STATE_COMMAND, &body)),
+                ),
+                (request(AUTO_POWER_OFF_COMMAND, &[1, 2]), None),
+            ]),
+            transport,
+        );
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        // Both commands are accepted before the session runs them: the write
+        // starts and the forget stays queued behind it.
+        let write = handle
+            .dispatch(SessionCommand::SetAutoPowerOff(
+                AutoPowerOffSetting::Enabled(2),
+            ))
+            .expect("queue the auto power off write");
+        let forget = handle
+            .dispatch(SessionCommand::ForgetPeer { id: second })
+            .expect("queue the forget");
+
+        // The write reached the transport, so its result carries the same
+        // uncertainty.
+        assert_eq!(write.wait().await, Err(CommandError::Unconfirmed(failure)));
+        assert_eq!(
+            forget.wait().await,
+            Err(CommandError::Session(failure)),
+            "a forget that never reached the transport is an ordinary error"
+        );
+        assert_eq!(handle.confirmed_view().await, Err(failure));
     }
 
     #[tokio::test(start_paused = true)]

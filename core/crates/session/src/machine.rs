@@ -1142,13 +1142,21 @@ impl SessionMachine {
                 {
                     self.active = None;
                     self.reply_deadline = None;
-                    let result = Err(CommandError::Unconfirmed(SessionError::Timeout(
-                        IoStage::Receive,
-                    )));
-                    let continue_effect = self.next_effect(now);
+                    // The runner publishes a completed command before it asks
+                    // for the next effect. Starting the next queued command
+                    // here would build its request only to have this completion
+                    // replace it, leaving that command off the queue with no
+                    // frame and no deadline to wake it.
                     return match write.id {
-                        Some(id) => Effect::Complete(id, result),
-                        None => continue_effect,
+                        Some(id) => Effect::Complete(
+                            id,
+                            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                                IoStage::Receive,
+                            ))),
+                        ),
+                        // A coalesced live-equalizer write has no submitter to
+                        // publish.
+                        None => self.next_effect(now),
                     };
                 }
                 WriteStage::Ack => return self.read_back(now, write, None, None),
@@ -2554,13 +2562,14 @@ impl SessionMachine {
             // The masked peer list belongs to one confirmed connection and is
             // not carried across a reconnect or a read-only fallback.
             self.drop_peer_list();
-            // A close still has to answer a peer operation that may have
-            // reached the device: the runner computes the terminal result after
-            // the state machine stops, so the in-flight operation is kept until
-            // then and reported as unconfirmed instead of a clean close. Every
-            // other non-ready transition drops it, because a reconnect finishes
-            // the pending commands as disconnected before any new frame.
-            if !matches!(connection, ConnectionState::Closed) {
+            // A close or a terminal failure still has to answer a peer
+            // operation that may have reached the device: the runner computes
+            // the terminal result after the state machine stops, so the
+            // in-flight operation is kept until then and reported as
+            // unconfirmed instead of a clean result. Every other non-ready
+            // transition drops it, because a reconnect finishes the pending
+            // commands as disconnected before any new frame.
+            if !connection.is_terminal() {
                 self.peer_sync = None;
                 self.peer_action = None;
             }
@@ -3837,6 +3846,82 @@ mod tests {
             };
             assert_eq!(machine.terminal_command_error(id), expected);
         }
+    }
+
+    #[test]
+    fn a_terminal_transport_failure_keeps_only_the_sent_forget_unconfirmed() {
+        let id = CommandId(1);
+        let failure = SessionError::Transport {
+            stage: IoStage::Receive,
+            error: TransportError::Io,
+        };
+        for sent in [false, true] {
+            let mut machine = SessionMachine::new(ReconnectPolicy::External);
+            machine.peer_action = Some(PeerAction {
+                id,
+                position: 0,
+                expected: Vec::new(),
+                sent,
+            });
+            let effect = machine.input(Duration::ZERO, Input::Failed(failure));
+            assert!(matches!(effect, Effect::Stop));
+            assert_eq!(machine.view().connection, ConnectionState::Failed(failure));
+            // The removal may have applied when the frame reached the
+            // transport, so the terminal failure must keep that uncertainty
+            // instead of replacing it with the session error. A forget that
+            // never left the session is an ordinary error.
+            let expected = if sent {
+                CommandError::Unconfirmed(failure)
+            } else {
+                CommandError::Session(failure)
+            };
+            assert_eq!(machine.terminal_command_error(id), expected);
+        }
+    }
+
+    #[test]
+    fn a_terminal_transport_failure_keeps_the_forget_verification_unconfirmed() {
+        let mut machine = ready_a3062(ReconnectPolicy::External);
+        let id = CommandId(1);
+        let peer = machine.view().peers.as_ref().expect("confirmed peer list")[1].id;
+        let request = machine.input(
+            Duration::ZERO,
+            Input::Command(QueuedCommand {
+                id,
+                command: SessionCommand::ForgetPeer { id: peer },
+                submitted_at: Duration::ZERO,
+            }),
+        );
+        assert!(matches!(
+            request,
+            Effect::Request { command, .. } if command == DUAL_CONNECTIONS_FORGET_COMMAND
+        ));
+        machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
+        // The acknowledgement starts the list read that confirms the removal.
+        let read = machine.input(
+            Duration::ZERO,
+            inbound(DUAL_CONNECTIONS_FORGET_COMMAND, &[]),
+        );
+        assert!(matches!(
+            read,
+            Effect::Request { command, .. } if command == DUAL_CONNECTIONS_PEERS_COMMAND
+        ));
+        machine.input(Duration::ZERO, Input::RequestSent { receive_cutoff: 0 });
+
+        // The removal may have applied and the confirming read never finished,
+        // so the terminal failure has to keep the verification's uncertainty.
+        let failure = SessionError::Transport {
+            stage: IoStage::Receive,
+            error: TransportError::Io,
+        };
+        assert!(matches!(
+            machine.input(Duration::ZERO, Input::Failed(failure)),
+            Effect::Stop
+        ));
+        assert_eq!(
+            machine.terminal_command_error(id),
+            CommandError::Unconfirmed(failure)
+        );
     }
 
     fn ready_a3062(reconnect_policy: ReconnectPolicy) -> SessionMachine {

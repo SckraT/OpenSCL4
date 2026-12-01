@@ -14,7 +14,7 @@ mod capture_replay;
 
 #[cfg(test)]
 mod tests {
-    use std::collections::VecDeque;
+    use std::{collections::VecDeque, time::Duration};
 
     use bytes::Bytes;
     use openscl4_models::{
@@ -27,6 +27,7 @@ mod tests {
         SessionCommand, SessionError, SessionRunner,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
+    use tokio::time::timeout;
 
     use super::capture_replay::Replay;
 
@@ -438,6 +439,70 @@ mod tests {
         // stays the unchanged measured state.
         let view = handle.confirmed_view().await.expect("confirmed view");
         assert_eq!(view.connection, ConnectionState::Ready(initial));
+        handle.close().await.expect("release the link");
+    }
+
+    /// The missed reset acknowledgement completes first and the queued command
+    /// then runs on its own state read, write and read-back.
+    ///
+    /// The next command must start only after the previous result is published:
+    /// starting it from inside the acknowledgement timeout built its request
+    /// and then dropped it, leaving the command off the queue with no frame and
+    /// no deadline. The replay pins every frame of the sequence, so the queued
+    /// touch-tone write is proven to reach the wire.
+    #[tokio::test(start_paused = true)]
+    async fn starts_the_queued_command_after_the_missed_acknowledgement_result() {
+        let request = state_request();
+        let mut baseline = pilot_body();
+        baseline[A3949_TOUCH_TONE] = 0;
+        let mut changed = baseline.clone();
+        changed[A3949_TOUCH_TONE] = 1;
+        let exchanges = VecDeque::from([
+            (identity_request(), None),
+            (request.clone(), Some(inbound(&baseline))),
+            // The reset reads the current state and sends its action.
+            (request.clone(), Some(inbound(&baseline))),
+            (Bytes::from_static(RESET_BUTTONS_WRITE), None),
+            // The queued touch-tone write starts after the reset result: its
+            // current-state read, the write, its acknowledgement and the
+            // read-back that confirms it.
+            (request.clone(), Some(inbound(&baseline))),
+            (
+                Bytes::from_static(TOUCH_TONE_WRITE),
+                Some(Bytes::from_static(TOUCH_TONE_ACK)),
+            ),
+            (request.clone(), Some(inbound(&changed))),
+        ]);
+
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        ready(&handle).await;
+        let reset = handle
+            .dispatch(SessionCommand::ResetButtons)
+            .expect("accept the reset command");
+        let touch_tone = handle
+            .dispatch(SessionCommand::SetTouchTone(true))
+            .expect("accept the touch-tone command");
+
+        let reset_result = timeout(Duration::from_secs(5), reset.wait())
+            .await
+            .expect("the reset acknowledgement deadline must complete");
+        assert_eq!(
+            reset_result,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive
+            )))
+        );
+
+        let touch_tone_result = timeout(Duration::from_secs(5), touch_tone.wait())
+            .await
+            .expect("the queued command must not hang without a frame or deadline")
+            .expect("confirm the queued touch-tone write");
+        let CommandOutcome::Applied(state) = touch_tone_result else {
+            panic!("expected an applied touch-tone outcome");
+        };
+        assert_eq!(state.touch_tone, Some(true));
+        // The replay's close checks that every fixed exchange ran and nothing
+        // else was transmitted.
         handle.close().await.expect("release the link");
     }
 
