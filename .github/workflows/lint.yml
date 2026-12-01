@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Check README template, release scripts and workflow concurrency
+      - name: Check documentation, protocol fixtures and release tooling
         run: python3 -m unittest discover -s scripts/tests -v
 
   format-check:
@@ -55,7 +55,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Install just
-        run: sudo snap install just --classic
+        uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26
+        with:
+          tool: just@1.58.0
       - name: Install rust
         run: rustup show active-toolchain
       - name: Install ktlint
@@ -83,6 +85,8 @@ jobs:
       - name: Install shellcheck
         run: sudo apt-get install -y shellcheck fd-find
       - name: Install just
-        run: sudo snap install just --classic
+        uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26
+        with:
+          tool: just@1.58.0
       - name: Run shellcheck
         run: just shellcheck
