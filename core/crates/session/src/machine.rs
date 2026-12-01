@@ -1010,6 +1010,21 @@ impl SessionMachine {
                         button,
                         gesture,
                         action,
+                        expected_tws: None,
+                    },
+                    None,
+                ),
+                SessionCommand::SetButtonActionForTws {
+                    button,
+                    gesture,
+                    action,
+                    tws_connected,
+                } => (
+                    WriteTarget::ButtonAction {
+                        button,
+                        gesture,
+                        action,
+                        expected_tws: Some(tws_connected),
                     },
                     None,
                 ),
@@ -1026,9 +1041,26 @@ impl SessionMachine {
                 SessionCommand::SetDualButtonAction { button, action } => {
                     (WriteTarget::DualButtonAction { button, action }, None)
                 }
-                SessionCommand::SetFamilyButtonAction { button, action } => {
-                    (WriteTarget::FamilyButtonAction { button, action }, None)
-                }
+                SessionCommand::SetFamilyButtonAction { button, action } => (
+                    WriteTarget::FamilyButtonAction {
+                        button,
+                        action,
+                        expected_tws: None,
+                    },
+                    None,
+                ),
+                SessionCommand::SetFamilyButtonActionForTws {
+                    button,
+                    action,
+                    tws_connected,
+                } => (
+                    WriteTarget::FamilyButtonAction {
+                        button,
+                        action,
+                        expected_tws: Some(tws_connected),
+                    },
+                    None,
+                ),
                 SessionCommand::SetTouchTone(enabled) => (WriteTarget::TouchTone(enabled), None),
                 SessionCommand::SetNoiseCancelingMode(_)
                 | SessionCommand::SetManualNoiseCanceling(_)
@@ -3203,6 +3235,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             button,
             gesture,
             action,
+            ..
         } => CommandError::ButtonActionMismatch {
             button,
             gesture,
@@ -3232,22 +3265,24 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested,
             observed: state.a3959_submode_observed(requested),
         },
-        WriteTarget::FamilyButtonAction { button, action } => CommandError::FamilyButtonMismatch {
-            button,
-            requested: action,
-            // Report the action half the write changed, not the half a reply
-            // with another TWS status would select. A disabled entry reports no
-            // effective action; a layout that ignores the legacy enabled flag is
-            // disabled by its action nibble.
-            observed: write.expected_family_button.and_then(|expected| {
-                let status = state.family_buttons?.status(expected.button)?;
-                if status.is_disabled(expected.tws_connected) {
-                    None
-                } else {
-                    Some(status.action(expected.tws_connected))
-                }
-            }),
-        },
+        WriteTarget::FamilyButtonAction { button, action, .. } => {
+            CommandError::FamilyButtonMismatch {
+                button,
+                requested: action,
+                // Report the action half the write changed, not the half a reply
+                // with another TWS status would select. A disabled entry reports no
+                // effective action; a layout that ignores the legacy enabled flag is
+                // disabled by its action nibble.
+                observed: write.expected_family_button.and_then(|expected| {
+                    let status = state.family_buttons?.status(expected.button)?;
+                    if status.is_disabled(expected.tws_connected) {
+                        None
+                    } else {
+                        Some(status.action(expected.tws_connected))
+                    }
+                }),
+            }
+        }
         // A reset is only completed through `finish_write` with the recorded
         // acknowledgement, so a mismatching read-back never reaches this branch.
         WriteTarget::ResetButtons => {

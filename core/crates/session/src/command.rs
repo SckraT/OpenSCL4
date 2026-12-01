@@ -135,6 +135,17 @@ pub enum SessionCommand {
         /// The action id from the model's legacy table, or none to disable it.
         action: Option<u8>,
     },
+    /// Change a button action only while the fresh state selects the requested TWS half.
+    SetButtonActionForTws {
+        /// The earbud whose button changes.
+        button: Button,
+        /// The press gesture of that button.
+        gesture: Gesture,
+        /// The action id from the model's legacy table, or none to disable it.
+        action: Option<u8>,
+        /// The TWS state that selects the intended action half.
+        tws_connected: bool,
+    },
     /// Reset every button action to the device defaults.
     ///
     /// The action has no readable setting: only a device acknowledgement that
@@ -198,6 +209,15 @@ pub enum SessionCommand {
         button: FamilyButton,
         /// The action id to apply, or none to disable the button.
         action: Option<u8>,
+    },
+    /// Change a family button only while the fresh state selects the requested TWS half.
+    SetFamilyButtonActionForTws {
+        /// The button whose action changes.
+        button: FamilyButton,
+        /// The action id to apply, or none to disable the button.
+        action: Option<u8>,
+        /// The TWS state that selects the intended action half.
+        tws_connected: bool,
     },
     /// Enable or disable touch tones on a supported device.
     SetTouchTone(bool),
@@ -366,6 +386,12 @@ impl SessionCommand {
                 button,
                 gesture,
                 action,
+            }
+            | Self::SetButtonActionForTws {
+                button,
+                gesture,
+                action,
+                ..
             } if !capabilities.button_configuration_write
                 || (model.has_paired_layout()
                     && action.is_none_or(|action| {
@@ -387,6 +413,7 @@ impl SessionCommand {
                 Err(ModelError::InvalidButtonWrite)
             }
             Self::SetFamilyButtonAction { button, action }
+            | Self::SetFamilyButtonActionForTws { button, action, .. }
                 if !capabilities.button_configuration_write
                     || model
                         .family_button_actions(button)
@@ -397,7 +424,8 @@ impl SessionCommand {
             // The action write is resolved against the confirmed state before
             // any frame, so an unrecognized TWS status or button block is a
             // typed refusal instead of a read the device cannot confirm.
-            Self::SetFamilyButtonAction { button, action } => {
+            Self::SetFamilyButtonAction { button, action }
+            | Self::SetFamilyButtonActionForTws { button, action, .. } => {
                 device.family_button_write(button, action).map(|_| ())
             }
             Self::SetTouchTone(_) if !capabilities.touch_tone_write => {
@@ -594,6 +622,7 @@ impl SessionCommand {
             | Self::SetAmbientSoundMode(_)
             | Self::SetGamingMode(_)
             | Self::SetButtonAction { .. }
+            | Self::SetButtonActionForTws { .. }
             | Self::SetDualButtonAction { .. }
             | Self::SetTouchTone(_)
             | Self::ResetButtons
@@ -714,6 +743,12 @@ impl SessionCommand {
                 button,
                 gesture,
                 action,
+            }
+            | Self::SetButtonActionForTws {
+                button,
+                gesture,
+                action,
+                ..
             } => {
                 if state.model.has_paired_layout() {
                     // A paired action outside the model's legacy table cannot be
@@ -737,7 +772,8 @@ impl SessionCommand {
                     }
                 }
             }
-            Self::SetFamilyButtonAction { button, action } => {
+            Self::SetFamilyButtonAction { button, action }
+            | Self::SetFamilyButtonActionForTws { button, action, .. } => {
                 match state.family_button_write(button, action) {
                     Ok(_) => Ok(()),
                     Err(ModelError::ButtonUnavailable) => Err(DispatchError::ButtonsUnavailable),
@@ -1039,6 +1075,8 @@ pub enum WriteTarget {
         button: FamilyButton,
         /// The requested action id, or none to disable the button.
         action: Option<u8>,
+        /// When present, the fresh state must select this TWS half.
+        expected_tws: Option<bool>,
     },
     /// A dual-connections flag change.
     DualConnections(bool),
@@ -1070,6 +1108,8 @@ pub enum WriteTarget {
         gesture: Gesture,
         /// The requested action id, or none to disable the button.
         action: Option<u8>,
+        /// When present, the fresh state must select this TWS half.
+        expected_tws: Option<bool>,
     },
     /// One dual-battery button's action change.
     DualButtonAction {
@@ -1362,6 +1402,7 @@ impl WriteTarget {
                 button,
                 gesture,
                 action,
+                ..
             } => {
                 if state.model.has_paired_layout() {
                     let action = action.ok_or(ModelError::InvalidButtonWrite)?;
@@ -1508,7 +1549,7 @@ impl WriteTarget {
                 let body = state.a3959_submode_write(setting)?;
                 request(SOUND_MODE_COMMAND, body.to_vec())
             }
-            Self::FamilyButtonAction { button, action } => {
+            Self::FamilyButtonAction { button, action, .. } => {
                 let write = state.family_button_write(button, action)?;
                 resolved.expected_family_button = Some(write.expected());
                 let mut requests = vec![WriteStep::frame(
@@ -1667,6 +1708,17 @@ impl WriteTarget {
                 None
             }
             Self::Ldac(_) if !state.ldac_write_available() => Some(ModelError::LdacUnavailable),
+            Self::ButtonAction {
+                expected_tws: Some(expected),
+                ..
+            }
+            | Self::FamilyButtonAction {
+                expected_tws: Some(expected),
+                ..
+            } if state.tws_connected != Some(expected) => Some(ModelError::ButtonTwsChanged {
+                expected,
+                observed: state.tws_connected,
+            }),
             _ => None,
         }
     }

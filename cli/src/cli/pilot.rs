@@ -106,7 +106,7 @@ fn write_pilot_report(
     let output = output?;
     writeln!(writer, "{output}")?;
     ensure_peer_cycle_completed(&output)?;
-    ensure_settings_cycle_completed(&output)?;
+    ensure_write_cycles_completed(&output)?;
     closed?;
     Ok(())
 }
@@ -160,13 +160,11 @@ async fn read_pilot(handle: &SessionHandle, action: PilotAction) -> anyhow::Resu
         PilotAction::Read => {}
         PilotAction::CycleMode => {
             let (change, restore) = mode_cycle_commands(initial)?;
-            let changed = apply_mode(handle, change).await?;
-            let restored = apply_mode(handle, restore).await?;
-            output = pilot_snapshot(handle, restored);
-            output["modeCycle"] = json!({
-                "changed": applied_json(changed),
-                "restored": applied_json(restored),
-            });
+            let (cycle, _) = run_cycle_step(handle, change, restore, applied_json).await;
+            if let Some(after) = handle.subscribe().borrow().last_confirmed {
+                output = pilot_snapshot(handle, after);
+            }
+            output["modeCycle"] = cycle;
         }
         PilotAction::CycleSettings => {
             let cycle = settings_cycle(handle).await?;
@@ -316,24 +314,27 @@ fn ensure_peer_cycle_completed(output: &Value) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Fails after printing the JSON when an A3954 setting was not changed and
-/// restored successfully. A restore error takes precedence because it requires
-/// the owner to inspect the device before any further write cycle.
-fn ensure_settings_cycle_completed(output: &Value) -> anyhow::Result<()> {
-    let Some(Value::Object(cycle)) = output.get("settingsCycle") else {
-        return Ok(());
-    };
-    for (setting, result) in cycle {
-        if result.get("restoreError").is_some() {
-            anyhow::bail!(
-                "the settings cycle did not restore {setting}; check its value before rerunning"
-            );
+/// Reports an unsuccessful cycle after the caller has printed its JSON.
+fn ensure_write_cycles_completed(output: &Value) -> anyhow::Result<()> {
+    if let Some(result) = output.get("modeCycle") {
+        ensure_cycle_step_completed("mode", result)?;
+    }
+    if let Some(Value::Object(cycle)) = output.get("settingsCycle") {
+        for (setting, result) in cycle {
+            ensure_cycle_step_completed(setting, result)?;
         }
-        if result.get("changeError").is_some() {
-            anyhow::bail!(
-                "the settings cycle did not confirm the {setting} change; its original value was restored"
-            );
-        }
+    }
+    Ok(())
+}
+
+fn ensure_cycle_step_completed(setting: &str, result: &Value) -> anyhow::Result<()> {
+    if result.get("restoreError").is_some() {
+        anyhow::bail!("the cycle did not restore {setting}. Check its value before rerunning");
+    }
+    if result.get("changeError").is_some() {
+        anyhow::bail!(
+            "the cycle could not confirm the {setting} change. Its original value was restored"
+        );
     }
     Ok(())
 }
@@ -450,30 +451,41 @@ async fn run_settings_cycle(
 ) -> Value {
     let mut cycle = serde_json::Map::new();
     for (setting, change, restore) in commands {
-        let changed = apply_setting(handle, change).await;
-        // A write can succeed on the device even if its read-back times out.
-        let restored = apply_setting(handle, restore).await;
-        let failed = changed.is_err() || restored.is_err();
-        let mut result = serde_json::Map::new();
-        for (outcome, success, failure) in [
-            (changed, "changed", "changeError"),
-            (restored, "restored", "restoreError"),
-        ] {
-            match outcome {
-                Ok(state) => {
-                    result.insert(success.into(), report(setting, state));
-                }
-                Err(error) => {
-                    result.insert(failure.into(), json!(error.to_string()));
-                }
-            }
-        }
-        cycle.insert(setting.into(), Value::Object(result));
+        let (result, failed) =
+            run_cycle_step(handle, change, restore, |state| report(setting, state)).await;
+        cycle.insert(setting.into(), result);
         if failed {
             break;
         }
     }
     Value::Object(cycle)
+}
+
+async fn run_cycle_step(
+    handle: &SessionHandle,
+    change: SessionCommand,
+    restore: SessionCommand,
+    report: impl Fn(DeviceState) -> Value,
+) -> (Value, bool) {
+    let changed = apply_setting(handle, change).await;
+    // A write may have reached the device even if its read-back times out.
+    let restored = apply_setting(handle, restore).await;
+    let failed = changed.is_err() || restored.is_err();
+    let mut result = serde_json::Map::new();
+    for (outcome, success, failure) in [
+        (changed, "changed", "changeError"),
+        (restored, "restored", "restoreError"),
+    ] {
+        match outcome {
+            Ok(state) => {
+                result.insert(success.into(), report(state));
+            }
+            Err(error) => {
+                result.insert(failure.into(), json!(error.to_string()));
+            }
+        }
+    }
+    (Value::Object(result), failed)
 }
 
 async fn apply_setting(
@@ -719,13 +731,15 @@ fn a3954_settings_cycle_commands(initial: DeviceState) -> anyhow::Result<Vec<Set
     let toggled_action = if original_action == 0 { 1 } else { 0 };
     commands.push((
         "buttonAction",
-        SessionCommand::SetFamilyButtonAction {
+        SessionCommand::SetFamilyButtonActionForTws {
             button,
             action: Some(toggled_action),
+            tws_connected: true,
         },
-        SessionCommand::SetFamilyButtonAction {
+        SessionCommand::SetFamilyButtonActionForTws {
             button,
             action: (original_action != DISABLED_ACTION).then_some(original_action),
+            tws_connected: true,
         },
     ));
 
@@ -750,11 +764,14 @@ fn a3954_settings_cycle_commands(initial: DeviceState) -> anyhow::Result<Vec<Set
     let auto_power_off = initial
         .auto_power_off
         .ok_or_else(|| anyhow::anyhow!("the device did not report auto power off"))?;
+    let test_duration = if auto_power_off.enabled {
+        (auto_power_off.duration + 1) % 4
+    } else {
+        auto_power_off.duration
+    };
     commands.push((
         "autoPowerOff",
-        SessionCommand::SetAutoPowerOff(AutoPowerOffSetting::Enabled(
-            (auto_power_off.duration + 1) % 4,
-        )),
+        SessionCommand::SetAutoPowerOff(AutoPowerOffSetting::Enabled(test_duration)),
         SessionCommand::SetAutoPowerOff(restore_auto_power_off(auto_power_off)),
     ));
 
@@ -903,8 +920,7 @@ fn applied_json_named(setting: &str, state: DeviceState) -> Value {
             let observed = state
                 .family_buttons
                 .and_then(|buttons| buttons.status(button))
-                .zip(state.tws_connected)
-                .map(|(status, tws_connected)| status.action(tws_connected));
+                .map(|status| status.action(true));
             applied["buttonAction"] = json!(observed);
         }
         "dualConnections" => {
@@ -1507,6 +1523,34 @@ mod tests {
     use openscl4_session::IoStage;
 
     use super::*;
+
+    #[test]
+    fn a3954_cycle_preserves_the_saved_duration_when_auto_power_off_is_inactive() {
+        let captured = include_bytes!("../../../core/data/a3954-pilot-state.bin");
+        let mut body = captured[9..captured.len() - 1].to_vec();
+        body[143] = 0;
+        let baseline = ModelDriver::A3954.decode_state(&body).expect("A3954 state");
+        assert_eq!(
+            baseline.auto_power_off,
+            Some(AutoPowerOff {
+                enabled: false,
+                duration: 2
+            })
+        );
+        let commands = a3954_settings_cycle_commands(baseline).expect("reversible settings");
+        let (_, change, restore) = commands
+            .into_iter()
+            .find(|(setting, _, _)| *setting == "autoPowerOff")
+            .expect("auto power-off step");
+        assert!(matches!(
+            change,
+            SessionCommand::SetAutoPowerOff(AutoPowerOffSetting::Enabled(2))
+        ));
+        assert!(matches!(
+            restore,
+            SessionCommand::SetAutoPowerOff(AutoPowerOffSetting::Disabled)
+        ));
+    }
 
     #[test]
     fn a3954_cycle_refuses_a_baseline_it_cannot_restore() {
