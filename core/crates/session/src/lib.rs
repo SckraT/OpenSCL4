@@ -25,7 +25,7 @@ pub use openscl4_models::{
     CaseLanguage, ColorfulLights, ColorfulLightsMode, ColorfulLightsSetting, DISABLED_ACTION,
     DeviceState, DoublePressConfiguration, DualButton, DualButtonConfiguration, DualButtonStatus,
     DualConnectionsPeer, EqualizerSetting, FamilyButton, Gesture, HostDevice, LimitHighVolume,
-    ListeningMode, ModelDriver, PairedState, PostSleepAudio, RgbColor, SettingsSnapshot,
+    ListeningMode, ModelDriver, PairedState, PeerId, PostSleepAudio, RgbColor, SettingsSnapshot,
     SleepAudio, SleepControlWrite, SoundMode, SoundModeSetting, SpatialAudioCommand,
     SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite, TwsStatus,
     VolumeLimitRefreshRate, d1301::D1301Setting, registry,

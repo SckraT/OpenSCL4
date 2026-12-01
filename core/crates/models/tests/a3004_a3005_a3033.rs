@@ -8,9 +8,8 @@ mod tests {
         A3033_EQUALIZER_BANDS, A3033_EQUALIZER_PRESET, A3033_WEARING_DETECTION, AutoPowerOff,
         DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_CONNECT_COMMAND,
         DUAL_CONNECTIONS_DISCONNECT_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND,
-        DUAL_CONNECTIONS_PEERS_COMMAND, DualConnectionsPeer, DualConnectionsPeers,
-        EQUALIZER_WITH_DRC_COMMAND, EqualizerSetting, ModelDriver, ModelError, SoundMode,
-        WEARING_DETECTION_COMMAND, registry,
+        DUAL_CONNECTIONS_PEERS_COMMAND, DualConnectionsPeers, EQUALIZER_WITH_DRC_COMMAND,
+        EqualizerSetting, ModelDriver, ModelError, SoundMode, WEARING_DETECTION_COMMAND, registry,
     };
 
     /// Complete inbound `01 01` frames from `core/data`.
@@ -157,11 +156,12 @@ mod tests {
             .expect("first fixed peer page");
         assert_eq!((first.total(), first.index()), (2, 1));
         assert_eq!(
-            first.peers(),
-            vec![
-                DualConnectionsPeer { connected: true },
-                DualConnectionsPeer { connected: false },
-            ]
+            first
+                .peers()
+                .iter()
+                .map(|peer| peer.connected)
+                .collect::<Vec<_>>(),
+            vec![true, false]
         );
         assert_eq!(first.len(), 2);
         assert!(!first.is_empty());
@@ -170,23 +170,26 @@ mod tests {
             .expect("second fixed peer page");
         assert_eq!((second.total(), second.index()), (2, 2));
         assert_eq!(
-            second.peers(),
-            vec![DualConnectionsPeer { connected: false }]
+            second
+                .peers()
+                .iter()
+                .map(|peer| peer.connected)
+                .collect::<Vec<_>>(),
+            vec![false]
         );
 
-        // The published list keeps only the connection state. The address stays
-        // inside the opaque value because the `0B 83` body needs it, and the
-        // name is dropped while parsing.
+        // The published list keeps the connection state and an opaque identity
+        // per peer. The address stays inside the opaque value because the
+        // `0B 83` body needs it, and the name is dropped while parsing.
         let list = DualConnectionsPeers::from_pages(vec![first.clone(), second.clone()]);
         assert_eq!(list.len(), 3);
         assert!(!list.is_empty());
         assert_eq!(
-            list.peers(),
-            vec![
-                DualConnectionsPeer { connected: true },
-                DualConnectionsPeer { connected: false },
-                DualConnectionsPeer { connected: false },
-            ]
+            list.peers()
+                .iter()
+                .map(|peer| peer.connected)
+                .collect::<Vec<_>>(),
+            vec![true, false, false]
         );
         // The command body is opaque: its `Debug` form prints no field, and the
         // public API exposes no bytes. The raw frame hook is compiled only with
@@ -196,22 +199,30 @@ mod tests {
         // covers a build whose feature set leaves the hook out; it is not a
         // barrier against a crate that also depends on the session, because
         // Cargo feature unification compiles the hook for the whole graph.
+        let second_id = list.peer_id(1).expect("position one has an identity");
         let body = list
-            .peer_command_body(1)
+            .peer_command_body(second_id)
             .expect("position one has a command body");
         assert_eq!(format!("{body:?}"), "<redacted-peer-command-body>");
+        // An identity the list does not remember is not addressable.
+        let absent = ModelDriver::A3005
+            .decode_dual_connections_page(&[1, 1, 0x28, 1, 2, 0x11, 0x22, 0x33, 0x44, 0x88])
+            .expect("a one-peer page with an unlisted address");
+        let absent_id = absent.peers()[0].id;
         assert_eq!(
-            list.peer_command_body(3).err(),
+            list.peer_command_body(absent_id).err(),
             Some(ModelError::InvalidDualConnectionsPeer)
         );
+        assert_eq!(list.slot_of(absent_id), None);
         let remaining = list.without(1).expect("position one is in the list");
         assert_eq!(remaining.len(), 2);
         assert_eq!(
-            remaining.peers(),
-            vec![
-                DualConnectionsPeer { connected: true },
-                DualConnectionsPeer { connected: false },
-            ]
+            remaining
+                .peers()
+                .iter()
+                .map(|peer| peer.connected)
+                .collect::<Vec<_>>(),
+            vec![true, false]
         );
         assert_eq!(list.without(3), None);
 
@@ -256,25 +267,28 @@ mod tests {
             .decode_dual_connections_page(peer_page_body(A3005_PEERS_PAGE_2))
             .expect("second fixed peer page");
         let list = DualConnectionsPeers::from_pages(vec![first, second]);
+        let second_id = list.peer_id(1).expect("position one has an identity");
         assert_eq!(
-            list.peer_command_body(1)
+            list.peer_command_body(second_id)
                 .expect("position one has a command body")
                 .into_frame_body(),
             [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
             "only the internal frame hook yields the address"
         );
         let remaining = list.without(1).expect("position one is in the list");
+        let first_id = remaining.peer_id(0).expect("position zero has an identity");
         assert_eq!(
             remaining
-                .peer_command_body(0)
+                .peer_command_body(first_id)
                 .expect("position zero has a command body")
                 .into_frame_body(),
             [0x02, 0x11, 0x22, 0x33, 0x44, 0x55]
         );
+        let third_id = remaining.peer_id(1).expect("position one has an identity");
         assert_eq!(
             remaining
-                .peer_command_body(1)
-                .expect("position one has a command body")
+                .peer_command_body(third_id)
+                .expect("the third peer has a command body")
                 .into_frame_body(),
             [0x02, 0x11, 0x22, 0x33, 0x44, 0x77]
         );

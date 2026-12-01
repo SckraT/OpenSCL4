@@ -176,8 +176,9 @@ these exact bytes. The reference JSON records the hex, derivation and masking:
 | [a3954-peers-page-2.bin](a3954-peers-page-2.bin)             | `af9092408ce8104b4d60964829515d59ebad1815ba6dc45583fb0c9e6e8f5cee` |
 | [a3954-peers-after-forget.bin](a3954-peers-after-forget.bin) | `55b770c839c66dcc999faa8fd5c04c94a30ad70620124714cd78794df853ca79` |
 
-The model parser publishes only each peer's connection flag; its position in the
-list is the opaque identifier used by a peer command. Names are dropped while
+The model parser publishes each peer's connection flag together with an opaque
+`PeerId`; the id, not the position, addresses a peer command and stays valid for
+the same device when the list shifts. Names are dropped while
 parsing. The six address bytes stay inside the opaque page value because the
 `0B 83` forget command needs them; no accessor or `Debug` form returns them, and
 the diagnostic export keeps inbound pages as metadata only and masks the address
@@ -288,9 +289,9 @@ the six address bytes and a 32-byte zero-padded name. The session reads this lis
 after the `01 01` state when the reported multipoint flag is enabled. The names
 are dropped while decoding. The six address bytes stay inside the opaque page and
 list values because the `0B 83` forget command needs them; the published entry
-carries only the connection flag, an address is only read as an outbound command
-body, and neither an address nor a name reaches the session snapshot or its
-`Debug` form. A peer's position in the list is its opaque identifier. A
+carries the connection flag and an opaque `PeerId`, an address is only read as an
+outbound command body, and neither an address nor a name reaches the session
+snapshot or its `Debug` form. A
 multi-page response is published only after every advertised page arrived with a
 consistent page count and within one deadline. That path follows the legacy page
 layout and is not measured: this capture advertises a single page, and the
@@ -913,8 +914,9 @@ reference JSON records the hex, derivation and masking:
 | [a3035-a3040-peers-page-2.bin](a3035-a3040-peers-page-2.bin)             | `5caffab0c47d68fa527e4818a8a27a1576e01be0deb8e733e4d63426abf61b33` |
 | [a3035-a3040-peers-after-forget.bin](a3035-a3040-peers-after-forget.bin) | `cf8fdff699e4c6c0ee8747f072cc85a658a5b2f8f311390bacb80bea20d684aa` |
 
-The model parser publishes only each peer's connection flag; its position in the
-list is the opaque identifier used by a peer command. Names are dropped while
+The model parser publishes each peer's connection flag together with an opaque
+`PeerId`; the id, not the position, addresses a peer command and stays valid for
+the same device when the list shifts. Names are dropped while
 parsing. The six address bytes stay inside the opaque page and list values
 because the `0B 83` forget command needs them. They are returned only as the
 opaque `PeerCommandBody` that `DualConnectionsPeers::peer_command_body` produces,
@@ -988,8 +990,9 @@ two-point enable/disable flag is written with `0B 84` and confirmed by the state
 flag. The `0B 01` peer-list read and the `0B 83` forget action are ported from
 the common legacy module; the
 [A3005 dual-connections peer list](#a3005-dual-connections-peer-list) fixtures
-document that no A3005 peer capture exists, that the published list keeps no
-peer identifier and that the forget action is confirmed by a fresh list read.
+document that no A3005 peer capture exists, that the published list carries no
+address or name (only the connection flag and an opaque `PeerId`) and that the
+forget action is confirmed by a fresh list read.
 
 No A3033 capture exists. Its 34-byte body is derived from the legacy serializer:
 a single battery at 0 on the five-step scale, the eight-band equalizer preset at
@@ -1054,8 +1057,9 @@ hex, derivation and masking:
 | [a3005-peers-page-2.bin](a3005-peers-page-2.bin)             | `311976a8e6acf4eb5e02a2e090cd13cb5a87b0536eb131add346654a5ba3a49c` |
 | [a3005-peers-after-forget.bin](a3005-peers-after-forget.bin) | `83f1eaad0b43b37fb38273dd252c12a6d35e3187884e78df684c314d4343a4a9` |
 
-The model parser publishes only each peer's connection flag; its position in the
-list is the opaque identifier used by a per-peer command. Names are dropped while
+The model parser publishes each peer's connection flag together with an opaque
+`PeerId`; the id, not the position, addresses a per-peer command and stays valid
+for the same device when the list shifts. Names are dropped while
 parsing. The six address bytes stay inside the opaque list value because the
 `0B 83` forget command needs them. The opaque command body exposes no bytes
 without the internal feature: the raw bytes are reachable only through the
@@ -1084,7 +1088,7 @@ address or name survives the published values. The feature-gated test
 `the_peer_frame_internals_feature_unwraps_the_a3005_peer_address`, which runs
 when the build enables the internal feature, checks the six bytes the hidden
 frame hook returns. The session tests
-`forgets_the_a3005_peer_at_a_confirmed_position_and_confirms_it_from_a_fresh_list`,
+`forgets_the_a3005_peer_by_its_identity_and_confirms_it_from_a_fresh_list`,
 `forget_is_confirmed_when_the_device_acknowledgement_is_missing`,
 `forget_reports_a_mismatch_when_a_different_peer_is_listed`,
 `connect_and_disconnect_are_rejected_before_transmission_with_a_confirmed_list` and
@@ -2138,9 +2142,10 @@ The frame SHA-256 values are
 `cf8fdff699e4c6c0ee8747f072cc85a658a5b2f8f311390bacb80bea20d684aa`.
 The session tests use the fixed frames to prove the conditional read, page
 reassembly in any order, the shared deadline, the masking and the forget
-re-read; they are not a captured P31i or R60i NC response. Only the connection
-flag is published; the address stays inside the session for the `0B 83` body and
-is never formatted, and the name is dropped while parsing.
+re-read; they are not a captured P31i or R60i NC response. Each entry publishes
+the connection flag and an opaque `PeerId`; the address stays inside the session
+for the `0B 83` body and is never formatted, and the name is dropped while
+parsing.
 
 ## D1202 and D1202C flag writes
 

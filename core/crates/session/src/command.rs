@@ -13,7 +13,7 @@ use openscl4_models::{
     LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
     LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
     ListeningMode, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode,
-    PRESS_SENSITIVITY_COMMAND, PairedButtonExpectation, PostSleepAudio, SIDE_TONE_COMMAND,
+    PRESS_SENSITIVITY_COMMAND, PairedButtonExpectation, PeerId, PostSleepAudio, SIDE_TONE_COMMAND,
     SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
     SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
     TOUCH_TONE_COMMAND, TransparencyMode, TransportationMode, VOICE_PROMPT_COMMAND,
@@ -233,15 +233,20 @@ pub enum SessionCommand {
     SetSoundLeakCompensation(bool),
     /// Set the charging-case language on a model that reports it.
     SetCaseLanguage(CaseLanguage),
-    /// Forget the remembered peer at a zero-based position of the confirmed list.
+    /// Forget the remembered peer with this opaque identity.
     ///
-    /// The submission pins the identity of the peer at that position. If the
-    /// list is refreshed before the command is transmitted and another peer
-    /// occupies the position, the command fails with
-    /// [`CommandError::PeerListChanged`] before any frame is sent.
+    /// The identity comes from the confirmed list published in
+    /// [`crate::SessionView::peers`] or [`crate::SessionHandle::dual_connections_peers`].
+    /// It names the remembered device, not its position, so it keeps addressing
+    /// the peer after other peers are forgotten and the list shifts. A
+    /// submission whose identity is not in the current confirmed list is
+    /// rejected with [`DispatchError::PeerNotFound`] before any frame is sent.
+    /// If the list is refreshed before the command is transmitted and the peer
+    /// is gone, the command fails with [`CommandError::PeerListChanged`] before
+    /// any frame is sent.
     ForgetPeer {
-        /// Zero-based position in the confirmed dual-connections peer list.
-        slot: u8,
+        /// The opaque identity of the peer in the confirmed list.
+        id: PeerId,
     },
     /// Connect the listed peer at a zero-based position of the confirmed list.
     ///
@@ -1663,14 +1668,14 @@ pub enum DispatchError {
     /// No complete peer list is confirmed for the current connection.
     #[error("the confirmed peer list is unavailable")]
     PeerListUnavailable,
-    /// The requested position is outside the confirmed peer list.
-    #[error("peer position {slot} is outside the confirmed list of {peers} peers")]
-    PeerSlotOutOfRange {
-        /// The requested zero-based position.
-        slot: usize,
-        /// Number of peers in the confirmed list.
-        peers: usize,
-    },
+    /// The submitted peer identity is not in the current confirmed list.
+    ///
+    /// A command is rejected here when its identity is not listed: the peer was
+    /// already forgotten, the list was refreshed, or the identity never came
+    /// from this session's peer list. The rejection happens before any frame is
+    /// sent.
+    #[error("the requested peer is not in the confirmed peer list")]
+    PeerNotFound,
 }
 
 /// One quick-preset field whose read-back did not match the request.
@@ -1914,20 +1919,21 @@ pub enum CommandError {
     /// The peer list re-read after the forget command did not confirm the
     /// expected removal.
     #[error(
-        "the peer list re-read did not confirm forgetting position {slot} (expected {expected} peers, observed {observed})"
+        "the peer list re-read did not confirm forgetting the peer at position {position} (expected {expected} peers, observed {observed})"
     )]
     PeerListMismatch {
-        /// The requested zero-based position.
-        slot: usize,
+        /// Position the submitted peer occupied when the command was
+        /// transmitted.
+        position: usize,
         /// Number of peers the confirmed removal would leave.
         expected: usize,
         /// Number of peers the device reported in the re-read list.
         observed: usize,
     },
-    /// The peer list changed between the submission and the transmission of a
-    /// forget command, so the position no longer addresses the submitted peer.
-    /// The command is rejected before any frame is sent.
-    #[error("the confirmed peer at the submitted position changed before transmission")]
+    /// The submitted peer is no longer in the confirmed list when the queued
+    /// forget command is transmitted, so the command cannot address it. It is
+    /// rejected before any frame is sent.
+    #[error("the submitted peer is no longer in the confirmed peer list")]
     PeerListChanged,
     /// The read-back did not match the requested flag.
     #[error(

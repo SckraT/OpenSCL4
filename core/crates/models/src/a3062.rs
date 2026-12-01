@@ -289,7 +289,7 @@ fn equalizer_write_body(setting: EqualizerSetting, state: &[u8]) -> Result<Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DualConnectionsPeer, DualConnectionsPeers, decode_dual_connections_page};
+    use crate::{DualConnectionsPeers, decode_dual_connections_page};
 
     const STATE: &[u8] = include_bytes!("../../../data/a3062-pilot-state.bin");
     const PEERS: &[u8] = include_bytes!("../../../data/a3062-dual-connections.bin");
@@ -514,13 +514,12 @@ mod tests {
     fn peers_capture_is_masked_and_decoded() {
         let page = decode_dual_connections_page(peers_body(PEERS)).expect("captured peer list");
         assert_eq!((page.total(), page.index()), (1, 1));
+        let peers = page.peers();
         assert_eq!(
-            page.peers(),
-            vec![
-                DualConnectionsPeer { connected: true },
-                DualConnectionsPeer { connected: false },
-            ]
+            peers.iter().map(|peer| peer.connected).collect::<Vec<_>>(),
+            vec![true, false]
         );
+        assert_ne!(peers[0].id, peers[1].id, "each peer has its own identity");
         // The parsed page publishes no address or name, so no formatted
         // representation can contain the captured identifiers.
         let debug = format!("{page:?}");
@@ -536,44 +535,57 @@ mod tests {
         let list = DualConnectionsPeers::from_pages(vec![page]);
         assert_eq!(list.len(), 2);
         assert_eq!(
-            list.peers(),
-            vec![
-                DualConnectionsPeer { connected: true },
-                DualConnectionsPeer { connected: false },
-            ]
+            list.peers()
+                .iter()
+                .map(|peer| peer.connected)
+                .collect::<Vec<_>>(),
+            vec![true, false]
         );
         // The captured fixture masks both addresses with neutral bytes, so the
         // two opaque identities are distinguishable without either being
         // published. The six address bytes are needed by the outbound command
         // and never become part of the published entries.
-        assert_eq!(list.identities().len(), 2);
-        assert_ne!(list.peer_identity(0), list.peer_identity(1));
-        list.peer_command_body(0).expect("first peer");
-        list.peer_command_body(1).expect("second peer");
-        assert_eq!(
-            list.peer_command_body(2).err(),
-            Some(ModelError::InvalidDualConnectionsPeer)
-        );
-
-        // A confirmed forget compares the remaining peers and their retained
-        // identities, not just the published connection flags.
+        assert_ne!(list.peer_id(0), list.peer_id(1));
+        for id in [list.peer_id(0), list.peer_id(1)].into_iter().flatten() {
+            list.peer_command_body(id)
+                .expect("a listed peer is addressable");
+        }
         let without_first = list.without(0).expect("first position");
-        assert_eq!(
-            without_first.peers(),
-            vec![DualConnectionsPeer { connected: false }]
-        );
-        without_first.peer_command_body(0).expect("first peer");
         let without_second = list.without(1).expect("second position");
         assert_eq!(
-            without_second.peers(),
-            vec![DualConnectionsPeer { connected: true }]
+            without_first
+                .peers()
+                .iter()
+                .map(|peer| peer.connected)
+                .collect::<Vec<_>>(),
+            vec![false]
         );
-        without_second.peer_command_body(0).expect("second peer");
+        assert_eq!(
+            without_second
+                .peers()
+                .iter()
+                .map(|peer| peer.connected)
+                .collect::<Vec<_>>(),
+            vec![true]
+        );
+        for remaining in [&without_first, &without_second] {
+            let id = remaining.peer_id(0).expect("a remaining identity");
+            remaining
+                .peer_command_body(id)
+                .expect("the kept peer is addressable");
+        }
         assert_ne!(
             without_first, without_second,
             "the remaining lists must keep the identity of the kept peer"
         );
         assert!(list.without(2).is_none());
+        // A peer that the list no longer remembers is not addressable, so a
+        // command built from an older snapshot cannot reach another device.
+        let removed = list.peer_id(0).expect("first identity");
+        assert_eq!(
+            without_first.peer_command_body(removed).err(),
+            Some(ModelError::InvalidDualConnectionsPeer)
+        );
 
         // Neither the page nor the reassembled list formats an address.
         for debug in [format!("{list:?}"), format!("{without_second:?}")] {

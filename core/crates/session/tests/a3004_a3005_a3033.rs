@@ -19,8 +19,8 @@ mod tests {
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError,
-        DualConnectionsPeer, EqualizerSetting, IoStage, ModelDriver, PendingCommand,
-        QuickPresetValues, SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode,
+        EqualizerSetting, IoStage, ModelDriver, PeerId, PendingCommand, QuickPresetValues,
+        SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -393,14 +393,14 @@ mod tests {
             .dual_connections_peers()
             .expect("the enabled flag starts the conditional peer read");
         assert_eq!(
-            &*peers,
-            [
-                DualConnectionsPeer { connected: true },
-                DualConnectionsPeer { connected: false },
-                DualConnectionsPeer { connected: false },
-            ],
+            peers.iter().map(|peer| peer.connected).collect::<Vec<_>>(),
+            [true, false, false],
             "both fixed pages assemble into one ordered, masked list"
         );
+        // Every published peer has its own opaque identity, so a command can
+        // address one entry without referring to its position.
+        assert_ne!(peers[0].id, peers[1].id);
+        assert_ne!(peers[1].id, peers[2].id);
         assert_eq!(
             commands(&frames),
             vec![[0x01, 0x05], [0x01, 0x01], DUAL_CONNECTIONS_PEERS_COMMAND],
@@ -463,14 +463,8 @@ mod tests {
         let state = ready(&handle).await;
         assert_eq!(state.dual_connections, Some(true));
         assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(
-                &[
-                    DualConnectionsPeer { connected: true },
-                    DualConnectionsPeer { connected: false },
-                    DualConnectionsPeer { connected: false },
-                ][..]
-            ),
+            peer_flags(&handle),
+            Some(vec![true, false, false]),
             "a page that arrives before an earlier page is kept and the list \
              is published in device order"
         );
@@ -561,14 +555,8 @@ mod tests {
         .expect("confirm dual connections on");
         assert_eq!(applied.dual_connections, Some(true));
         assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(
-                &[
-                    DualConnectionsPeer { connected: true },
-                    DualConnectionsPeer { connected: false },
-                    DualConnectionsPeer { connected: false },
-                ][..]
-            ),
+            peer_flags(&handle),
+            Some(vec![true, false, false]),
             "a confirmed enable reads the list of the new multipoint session \
              before the write completes"
         );
@@ -681,8 +669,27 @@ mod tests {
             .map(|peers| peers.iter().map(|peer| peer.connected).collect())
     }
 
+    /// The opaque identity of the peer at `slot` of the confirmed list.
+    fn peer_id(handle: &SessionHandle, slot: usize) -> PeerId {
+        handle
+            .dual_connections_peers()
+            .expect("the confirmed peer list")
+            .get(slot)
+            .expect("the requested position")
+            .id
+    }
+
+    /// An opaque identity of a peer this session never confirmed.
+    fn unlisted_peer_id() -> PeerId {
+        let page = openscl4_models::decode_dual_connections_page(&[
+            1, 1, 0x28, 1, 0x02, 0x11, 0x22, 0x33, 0x44, 0x99,
+        ])
+        .expect("a synthetic page with an unlisted peer");
+        page.peers()[0].id
+    }
+
     #[tokio::test(start_paused = true)]
-    async fn forgets_the_a3005_peer_at_a_confirmed_position_and_confirms_it_from_a_fresh_list() {
+    async fn forgets_the_a3005_peer_by_its_identity_and_confirms_it_from_a_fresh_list() {
         let initial = state_body(A3005_STATE).to_vec();
         let replay = Replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), None),
@@ -701,23 +708,19 @@ mod tests {
         let state = ready(&handle).await;
         assert_eq!(state.dual_connections, Some(true));
         assert_eq!(peer_flags(&handle), Some(vec![true, false, false]));
+        let second = peer_id(&handle, 1);
 
         let applied = wait(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .dispatch(SessionCommand::ForgetPeer { id: second })
                 .expect("queue the forget"),
         )
         .await
         .expect("the re-read list confirms the removal");
         assert_eq!(applied.dual_connections, Some(true));
         assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(
-                &[
-                    DualConnectionsPeer { connected: true },
-                    DualConnectionsPeer { connected: false },
-                ][..]
-            ),
+            peer_flags(&handle),
+            Some(vec![true, false]),
             "the fresh list publishes the remaining peers in device order"
         );
         assert_eq!(
@@ -774,10 +777,11 @@ mod tests {
         ]));
         let (handle, frames) = start(replay);
         ready(&handle).await;
+        let second = peer_id(&handle, 1);
 
         let applied = wait(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .dispatch(SessionCommand::ForgetPeer { id: second })
                 .expect("queue the forget"),
         )
         .await
@@ -807,16 +811,17 @@ mod tests {
         ]));
         let (handle, _) = start(replay);
         ready(&handle).await;
+        let second = peer_id(&handle, 1);
 
         assert_eq!(
             wait(
                 handle
-                    .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                    .dispatch(SessionCommand::ForgetPeer { id: second })
                     .expect("queue the forget"),
             )
             .await,
             Err(CommandError::PeerListMismatch {
-                slot: 1,
+                position: 1,
                 expected: 2,
                 observed: 3,
             }),
@@ -853,16 +858,17 @@ mod tests {
         ]));
         let (handle, _) = start(replay);
         ready(&handle).await;
+        let second = peer_id(&handle, 1);
 
         assert_eq!(
             wait(
                 handle
-                    .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                    .dispatch(SessionCommand::ForgetPeer { id: second })
                     .expect("queue the forget"),
             )
             .await,
             Err(CommandError::PeerListMismatch {
-                slot: 1,
+                position: 1,
                 expected: 2,
                 observed: 2,
             }),
@@ -895,11 +901,12 @@ mod tests {
         ]));
         let (handle, _) = start(replay);
         ready(&handle).await;
+        let second = peer_id(&handle, 1);
 
         assert_eq!(
             wait(
                 handle
-                    .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                    .dispatch(SessionCommand::ForgetPeer { id: second })
                     .expect("queue the forget"),
             )
             .await,
@@ -929,7 +936,9 @@ mod tests {
 
         assert_eq!(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 0 })
+                .dispatch(SessionCommand::ForgetPeer {
+                    id: unlisted_peer_id(),
+                })
                 .err(),
             Some(DispatchError::PeerListUnavailable),
             "a forget needs a confirmed list"
@@ -989,7 +998,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_forget_position_outside_the_confirmed_list_is_rejected() {
+    async fn a_forget_with_an_unlisted_peer_id_is_rejected() {
         let initial = state_body(A3005_STATE).to_vec();
         let replay = Replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), None),
@@ -1001,18 +1010,18 @@ mod tests {
         ]));
         let (handle, frames) = start(replay);
         ready(&handle).await;
-
+        let unlisted = unlisted_peer_id();
         assert_eq!(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 3 })
+                .dispatch(SessionCommand::ForgetPeer { id: unlisted })
                 .err(),
-            Some(DispatchError::PeerSlotOutOfRange { slot: 3, peers: 3 }),
-            "the position must address an entry of the confirmed list"
+            Some(DispatchError::PeerNotFound),
+            "the identity must name an entry of the confirmed list"
         );
         assert_eq!(
             count(&frames, &forget_frame()),
             0,
-            "a rejected position sends no forget frame"
+            "a rejected identity sends no forget frame"
         );
         handle.close().await.expect("close virtual link");
     }
@@ -1038,9 +1047,10 @@ mod tests {
         let (handle, _) = start(replay);
         handle.set_frame_capture_enabled(true);
         ready(&handle).await;
+        let second = peer_id(&handle, 1);
         wait(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .dispatch(SessionCommand::ForgetPeer { id: second })
                 .expect("queue the forget"),
         )
         .await

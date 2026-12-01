@@ -97,14 +97,18 @@ impl SessionHandle {
     /// The list is read during synchronization when the model supports the
     /// legacy read and its state enables multipoint, dropped when a confirmed
     /// state cannot have peers, and re-read after a confirmed toggle enables
-    /// multipoint. Entries keep only their connection state, in device order;
-    /// peer names are dropped while parsing and this accessor never publishes
-    /// peer addresses or names. The value is read from the same session
-    /// snapshot as [`Self::subscribe`]: it is exactly the `peers` field of the
-    /// current revision, so the list and the confirmed connection never come
-    /// from different snapshots. The session keeps each address only inside the
-    /// opaque list value and builds the `0B 83` forget frame through the
-    /// internal, doc-hidden `peer-frame-internals` hook that this crate
+    /// multipoint. Entries carry their connection state and the opaque
+    /// [`crate::PeerId`] of the same snapshot, in device order; peer names are
+    /// dropped while parsing and this accessor never publishes peer addresses
+    /// or names. The id, not the position, is what
+    /// [`SessionCommand::ForgetPeer`] accepts: it keeps addressing the same
+    /// remembered device when the list shifts, and an id the confirmed list no
+    /// longer holds is rejected before a frame. The value is read from the same
+    /// session snapshot as [`Self::subscribe`]: it is exactly the `peers` field
+    /// of the current revision, so the list and the confirmed connection never
+    /// come from different snapshots. The session keeps each address only
+    /// inside the opaque list value and builds the `0B 83` forget frame through
+    /// the internal, doc-hidden `peer-frame-internals` hook that this crate
     /// enables. That hook is an integration seam, not a barrier: Cargo unifies
     /// features, so a crate that depends on both `openscl4-models` and this
     /// crate compiles it too. The guarantee is that no published value, `Debug`
@@ -168,7 +172,6 @@ impl SessionHandle {
         let mut last_command = self.last_command.lock().expect("session submission order");
         let (generation, device) = self.ready_device()?;
         command.check_state(device)?;
-        let mut pinned_peer = None;
         match command {
             // The legacy driver sends these actions without waiting for a
             // response and no measured acknowledgement contract exists, so the
@@ -176,24 +179,18 @@ impl SessionHandle {
             SessionCommand::ConnectPeer { .. } | SessionCommand::DisconnectPeer { .. } => {
                 return Err(DispatchError::UnconfirmedPeerAction);
             }
-            SessionCommand::ForgetPeer { slot } => {
-                // Pin the peer of the same published snapshot that the
-                // position is validated against, so a refresh between
-                // submission and transmission is detected before any frame.
-                // The opaque identities travel inside the snapshot, next to
-                // the masked entries the caller selected the position from.
+            SessionCommand::ForgetPeer { id } => {
+                // The opaque identity is validated against the same published
+                // snapshot the caller selected it from. An identity the current
+                // confirmed list does not hold — an already forgotten peer, or
+                // one from a stale list — is rejected before any frame is sent.
                 let view = self.view.borrow();
-                let Some(identities) = view.peer_identities.as_ref() else {
+                let Some(peers) = view.peers.as_ref() else {
                     return Err(DispatchError::PeerListUnavailable);
                 };
-                let slot = usize::from(slot);
-                let Some(identity) = identities.get(slot).copied() else {
-                    return Err(DispatchError::PeerSlotOutOfRange {
-                        slot,
-                        peers: identities.len(),
-                    });
-                };
-                pinned_peer = Some(identity);
+                if !peers.iter().any(|peer| peer.id == id) {
+                    return Err(DispatchError::PeerNotFound);
+                }
             }
             _ => {}
         }
@@ -208,7 +205,6 @@ impl SessionHandle {
                 command: QueuedCommand {
                     id,
                     command,
-                    pinned_peer,
                     submitted_at: self.started.elapsed(),
                 },
                 reply: PendingReply {

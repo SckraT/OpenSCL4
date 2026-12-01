@@ -19,14 +19,14 @@ mod tests {
         A3954_DUAL_CONNECTIONS, A3954_EQUALIZER_BANDS, A3954_EQUALIZER_BANDS_SECOND,
         A3954_EQUALIZER_PRESET, A3954_EQUALIZER_WRITE_BANDS, A3954_HEAR_ID_ENABLED,
         A3954_SOUND_LEAK_COMPENSATION, A3954_SPATIAL_AUDIO, AutoPowerOff, AutoPowerOffSetting,
-        CaseFeatures, CaseLanguage, DualConnectionsPeer, EqualizerSetting, FamilyButton,
-        FamilyButtonStatus, ModelDriver, SoundMode, SoundModeSetting, SpatialAudioMode,
-        SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
+        CaseFeatures, CaseLanguage, EqualizerSetting, FamilyButton, FamilyButtonStatus,
+        ModelDriver, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
+        SpatialAudioState, SpatialAudioWrite,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, PendingCommand,
-        SessionCommand, SessionError, SessionHandle, SessionRunner,
+        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, PeerId,
+        PendingCommand, SessionCommand, SessionError, SessionHandle, SessionRunner,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
     use openscl4_transport_mock::VirtualSoundcoreDevice;
@@ -71,12 +71,7 @@ mod tests {
         "Synthetic Peer Three",
         "Synthetic Peer Four",
     ];
-    const PEER_LIST: [DualConnectionsPeer; 4] = [
-        DualConnectionsPeer { connected: true },
-        DualConnectionsPeer { connected: true },
-        DualConnectionsPeer { connected: false },
-        DualConnectionsPeer { connected: false },
-    ];
+    const PEER_FLAGS: [bool; 4] = [true, true, false, false];
 
     /// The curve from the legacy driver's `set_eq_packet` example: eight visible
     /// bands plus the two fixed bands the shared curve keeps at zero.
@@ -1492,7 +1487,10 @@ mod tests {
         let peers = handle
             .dual_connections_peers()
             .expect("the enabled flag starts the conditional peer read");
-        assert_eq!(&*peers, &PEER_LIST);
+        assert_eq!(
+            peers.iter().map(|peer| peer.connected).collect::<Vec<_>>(),
+            PEER_FLAGS
+        );
         assert_peer_identifiers_absent(&format!("{peers:?}"));
         assert_peer_identifiers_absent(&format!("{state:?}"));
         handle.close().await.expect("close virtual link");
@@ -1531,8 +1529,8 @@ mod tests {
             ]));
             ready(&handle).await;
             assert_eq!(
-                handle.dual_connections_peers().as_deref(),
-                Some(PEER_LIST.as_slice()),
+                peer_flags(&handle),
+                Some(PEER_FLAGS.to_vec()),
                 "pages {pages:?}"
             );
             handle.close().await.expect("close virtual link");
@@ -1569,8 +1567,8 @@ mod tests {
         let state = ready(&handle).await;
         assert_eq!(state.dual_connections, Some(true));
         assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(PEER_LIST.as_slice()),
+            peer_flags(&handle),
+            Some(PEER_FLAGS.to_vec()),
             "the delayed second page must complete the list, not hide it"
         );
         handle.close().await.expect("close virtual link");
@@ -1597,10 +1595,7 @@ mod tests {
             (request(STATE_COMMAND, &[]), Some(inbound(&disabled))),
         ]));
         ready(&handle).await;
-        assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(PEER_LIST.as_slice())
-        );
+        assert_eq!(peer_flags(&handle), Some(PEER_FLAGS.to_vec()));
 
         let CommandOutcome::Applied(state) = wait(
             handle
@@ -1647,10 +1642,7 @@ mod tests {
             panic!("expected an applied outcome");
         };
         assert_eq!(state.dual_connections, Some(true));
-        assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(PEER_LIST.as_slice())
-        );
+        assert_eq!(peer_flags(&handle), Some(PEER_FLAGS.to_vec()));
         handle.close().await.expect("close virtual link");
     }
 
@@ -1676,27 +1668,18 @@ mod tests {
             ),
         ]));
         ready(&handle).await;
+        let second = peer_id(&handle, 1);
 
         let CommandOutcome::Applied(_) = wait(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .dispatch(SessionCommand::ForgetPeer { id: second })
                 .expect("queue the peer forget"),
         )
         .await
         .expect("confirm the peer forget") else {
             panic!("expected an applied outcome");
         };
-        assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(
-                [
-                    DualConnectionsPeer { connected: true },
-                    DualConnectionsPeer { connected: false },
-                    DualConnectionsPeer { connected: false },
-                ]
-                .as_slice()
-            )
-        );
+        assert_eq!(peer_flags(&handle), Some(vec![true, false, false]));
         handle.close().await.expect("close virtual link");
     }
 
@@ -1720,9 +1703,10 @@ mod tests {
             ),
         ]));
         ready(&handle).await;
+        let second = peer_id(&handle, 1);
         let CommandOutcome::Applied(_) = wait(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .dispatch(SessionCommand::ForgetPeer { id: second })
                 .expect("queue the peer forget"),
         )
         .await
@@ -1757,15 +1741,16 @@ mod tests {
             ),
         ]));
         ready(&handle).await;
+        let second = peer_id(&handle, 1);
         assert_eq!(
             wait(
                 handle
-                    .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                    .dispatch(SessionCommand::ForgetPeer { id: second })
                     .expect("queue the peer forget"),
             )
             .await,
             Err(CommandError::PeerListMismatch {
-                slot: 1,
+                position: 1,
                 expected: 3,
                 observed: 4,
             })
@@ -1798,7 +1783,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn rejects_peer_positions_outside_the_confirmed_list() {
+    async fn rejects_peer_ids_outside_the_confirmed_list() {
         let disabled = reference_body();
         let no_list = start_replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), Some(identity())),
@@ -1807,7 +1792,9 @@ mod tests {
         ready(&no_list).await;
         assert_eq!(
             no_list
-                .dispatch(SessionCommand::ForgetPeer { slot: 0 })
+                .dispatch(SessionCommand::ForgetPeer {
+                    id: unlisted_peer_id(),
+                })
                 .err(),
             Some(DispatchError::PeerListUnavailable)
         );
@@ -1825,9 +1812,11 @@ mod tests {
         ready(&handle).await;
         assert_eq!(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 9 })
+                .dispatch(SessionCommand::ForgetPeer {
+                    id: unlisted_peer_id(),
+                })
                 .err(),
-            Some(DispatchError::PeerSlotOutOfRange { slot: 9, peers: 4 })
+            Some(DispatchError::PeerNotFound)
         );
         handle.close().await.expect("close virtual link");
     }
@@ -1882,11 +1871,13 @@ mod tests {
                 openscl4_models::ModelError::InvalidDualConnectionsWrite
             ))
         );
-        // A forget position is pinned only against a published peer list; a
+        // A forget identity is pinned only against a published peer list; a
         // model without the conditional read has none to address.
         assert_eq!(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 0 })
+                .dispatch(SessionCommand::ForgetPeer {
+                    id: unlisted_peer_id(),
+                })
                 .err(),
             Some(DispatchError::PeerListUnavailable)
         );
@@ -2117,6 +2108,32 @@ mod tests {
             panic!("expected a confirmed state");
         };
         state
+    }
+
+    /// The published connection flags of the current peer list.
+    fn peer_flags(handle: &SessionHandle) -> Option<Vec<bool>> {
+        handle
+            .dual_connections_peers()
+            .map(|peers| peers.iter().map(|peer| peer.connected).collect())
+    }
+
+    /// The opaque identity of the peer at `slot` of the confirmed list.
+    fn peer_id(handle: &SessionHandle, slot: usize) -> PeerId {
+        handle
+            .dual_connections_peers()
+            .expect("the confirmed peer list")
+            .get(slot)
+            .expect("the requested position")
+            .id
+    }
+
+    /// An opaque identity of a peer this session never confirmed.
+    fn unlisted_peer_id() -> PeerId {
+        let page = openscl4_models::decode_dual_connections_page(&[
+            1, 1, 0x28, 1, 0x02, 0x11, 0x22, 0x33, 0x44, 0x99,
+        ])
+        .expect("a synthetic page with an unlisted peer");
+        page.peers()[0].id
     }
 
     async fn wait(pending: PendingCommand) -> openscl4_session::CommandResult {

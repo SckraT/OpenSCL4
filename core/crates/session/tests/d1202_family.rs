@@ -13,12 +13,12 @@ mod tests {
     use async_trait::async_trait;
     use bytes::Bytes;
     use openscl4_models::{
-        D1202_SERVICE_ID, D1202C_SERVICE_ID, DualConnectionsPeer, EqualizerSetting, ModelDriver,
-        ModelError, SpatialAudioMode, SpatialAudioState, SpatialAudioWrite,
+        D1202_SERVICE_ID, D1202C_SERVICE_ID, EqualizerSetting, ModelDriver, ModelError,
+        SpatialAudioMode, SpatialAudioState, SpatialAudioWrite,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError,
+        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, PeerId,
         PresetFieldMismatch, SessionCommand, SessionHandle, SessionRunner, SoundMode,
         UnidentifiedReason, UnidentifiedState,
     };
@@ -1192,22 +1192,17 @@ mod tests {
             .dual_connections_peers()
             .expect("the enabled multipoint flag starts the conditional read");
         assert_eq!(
-            &*peers,
-            &[
-                DualConnectionsPeer { connected: true },
-                DualConnectionsPeer { connected: false },
-            ]
+            peers.iter().map(|peer| peer.connected).collect::<Vec<_>>(),
+            [true, false]
         );
-        assert_eq!(
-            std::mem::size_of::<DualConnectionsPeer>(),
-            1,
-            "the public entry has no room for an address or a name"
-        );
+        // The public entry carries an opaque identity instead of an address or
+        // a name, and each listed peer has its own.
+        assert_ne!(peers[0].id, peers[1].id);
         let debug = format!("{peers:?}");
         assert_eq!(
             debug,
-            "[DualConnectionsPeer { connected: true }, DualConnectionsPeer { connected: false }]",
-            "the published form carries only connection states"
+            "[DualConnectionsPeer { id: <redacted-peer-id>, connected: true }, DualConnectionsPeer { id: <redacted-peer-id>, connected: false }]",
+            "the published form carries connection states and opaque identities only"
         );
         assert_eq!(
             script
@@ -1219,6 +1214,32 @@ mod tests {
             "the list is read once for the connection"
         );
         handle.close().await.expect("close the session");
+    }
+
+    /// The opaque identity of the peer at `slot` of the confirmed list.
+    fn peer_id(handle: &SessionHandle, slot: usize) -> PeerId {
+        handle
+            .dual_connections_peers()
+            .expect("the confirmed peer list")
+            .get(slot)
+            .expect("the requested position")
+            .id
+    }
+
+    /// The published connection flags of the current peer list.
+    fn peer_flags(handle: &SessionHandle) -> Option<Vec<bool>> {
+        handle
+            .dual_connections_peers()
+            .map(|peers| peers.iter().map(|peer| peer.connected).collect())
+    }
+
+    /// An opaque identity of a peer this session never confirmed.
+    fn unlisted_peer_id() -> PeerId {
+        let page = openscl4_models::decode_dual_connections_page(&[
+            1, 1, 0x28, 1, 0x02, 0x17, 0x22, 0x33, 0x44, 0x99,
+        ])
+        .expect("a synthetic page with an unlisted peer");
+        page.peers()[0].id
     }
 
     #[tokio::test(start_paused = true)]
@@ -1248,14 +1269,8 @@ mod tests {
             let (handle, _) = start(script, Some(D1202_SERVICE_ID)).await;
             ready(&handle).await;
             assert_eq!(
-                handle.dual_connections_peers().as_deref(),
-                Some(
-                    [
-                        DualConnectionsPeer { connected: true },
-                        DualConnectionsPeer { connected: false },
-                    ]
-                    .as_slice()
-                ),
+                peer_flags(&handle),
+                Some(vec![true, false]),
                 "pages {pages:?}"
             );
             handle.close().await.expect("close the session");
@@ -1298,14 +1313,8 @@ mod tests {
         };
         assert_eq!(state.dual_connections_enabled(), Some(true));
         assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(
-                [
-                    DualConnectionsPeer { connected: true },
-                    DualConnectionsPeer { connected: false },
-                ]
-                .as_slice()
-            ),
+            peer_flags(&handle),
+            Some(vec![true, false]),
             "the confirmed enable reports after the refreshed list is read"
         );
         assert_eq!(
@@ -1369,10 +1378,11 @@ mod tests {
             handle.dual_connections_peers().map(|peers| peers.len()),
             Some(2)
         );
+        let second = peer_id(&handle, 1);
 
         let CommandOutcome::Applied(_) = wait(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .dispatch(SessionCommand::ForgetPeer { id: second })
                 .expect("queue the forget"),
         )
         .await
@@ -1380,9 +1390,9 @@ mod tests {
             panic!("expected an applied outcome");
         };
         assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some([DualConnectionsPeer { connected: true }].as_slice()),
-            "the re-read list confirms the removed position"
+            peer_flags(&handle),
+            Some(vec![true]),
+            "the re-read list confirms the removed peer"
         );
         assert_eq!(
             script.outbound_bodies(&FORGET_COMMAND),
@@ -1399,20 +1409,18 @@ mod tests {
             .with_peer_pages(&[&PEER_PAGE_AFTER_FORGET]);
         let (handle, _) = start(script, Some(D1202_SERVICE_ID)).await;
         ready(&handle).await;
+        let second = peer_id(&handle, 1);
 
         let CommandOutcome::Applied(_) = wait(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .dispatch(SessionCommand::ForgetPeer { id: second })
                 .expect("queue the forget"),
         )
         .await
         .expect("a missing acknowledgement is replaced by the independent list read") else {
             panic!("expected an applied outcome");
         };
-        assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some([DualConnectionsPeer { connected: true }].as_slice())
-        );
+        assert_eq!(peer_flags(&handle), Some(vec![true]));
         handle.close().await.expect("close the session");
     }
 
@@ -1423,17 +1431,18 @@ mod tests {
             .with_peer_pages(&[&PEER_PAGE_ONE, &PEER_PAGE_TWO]);
         let (handle, _) = start(script, Some(D1202_SERVICE_ID)).await;
         ready(&handle).await;
+        let second = peer_id(&handle, 1);
 
         let result = wait(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .dispatch(SessionCommand::ForgetPeer { id: second })
                 .expect("queue the forget"),
         )
         .await;
         assert_eq!(
             result,
             Err(CommandError::PeerListMismatch {
-                slot: 1,
+                position: 1,
                 expected: 1,
                 observed: 2,
             })
@@ -1455,7 +1464,9 @@ mod tests {
         ready(&handle).await;
         assert_eq!(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 0 })
+                .dispatch(SessionCommand::ForgetPeer {
+                    id: unlisted_peer_id(),
+                })
                 .err(),
             Some(DispatchError::PeerListUnavailable)
         );
@@ -1481,15 +1492,17 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_forget_position_outside_the_confirmed_list_is_rejected() {
+    async fn a_forget_with_an_unlisted_peer_id_is_rejected() {
         let script = Script::new(None, vec![frame_body(D1202_STATE).to_vec()], false);
         let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
         ready(&handle).await;
         assert_eq!(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 2 })
+                .dispatch(SessionCommand::ForgetPeer {
+                    id: unlisted_peer_id(),
+                })
                 .err(),
-            Some(DispatchError::PeerSlotOutOfRange { slot: 2, peers: 2 })
+            Some(DispatchError::PeerNotFound)
         );
         assert!(!script.commands().contains(&FORGET_COMMAND));
         handle.close().await.expect("close the session");

@@ -6,13 +6,14 @@
 //! length byte, the connection flag, six Bluetooth address bytes and a
 //! zero-padded name; the length byte counts the whole record.
 //!
-//! Only a peer's connection state is published. Its position in the list is the
-//! opaque identifier a per-peer command addresses. The six address bytes stay
-//! inside the opaque page and list values because the outbound `0B 83` forget
-//! command needs them; they are released only as the opaque
-//! [`PeerCommandBody`] returned by [`DualConnectionsPeers::peer_command_body`].
-//! The published interface, `Debug`, the logs and the diagnostic export keep
-//! addresses out: entries carry only the connection state, [`PeerIdentity`]
+//! A published entry carries the peer's connection state and its opaque
+//! [`PeerId`]. The id is stable for a remembered peer within the list, so a
+//! command built from one snapshot still addresses the same device after the
+//! list shifts; the six address bytes stay inside the opaque page and list
+//! values because the outbound `0B 83` forget command needs them, and they are
+//! released only as the opaque [`PeerCommandBody`] returned by
+//! [`DualConnectionsPeers::peer_command_body`]. The published interface,
+//! `Debug`, the logs and the diagnostic export keep addresses out: [`PeerId`]
 //! exposes no bytes, the command body prints no field, and the name is dropped
 //! while parsing. The raw bytes are reachable only through the internal,
 //! doc-hidden `PeerCommandBody::into_frame_body` hook compiled with the
@@ -38,25 +39,28 @@ const PEER_ADDRESS_LEN: usize = 6;
 
 /// The opaque identity of one remembered peer.
 ///
-/// The value wraps the six address bytes with no accessor: it exists so the
-/// session can pin the peer a queued command addresses and compare that pin
-/// with the peer at the same position of the current list before transmitting.
-/// Equality compares the whole identity; [`fmt::Debug`] prints no field, so
-/// the token never reveals an address.
+/// The value wraps the six address bytes with no accessor: it exists so a
+/// caller can address one peer of the confirmed list and have the session
+/// reject a command whose peer is no longer listed. The identity is stable for
+/// a remembered device, so it keeps addressing that peer when other peers are
+/// forgotten and the list shifts. Equality compares the whole identity; a value
+/// can only be obtained from a confirmed list or page, never constructed by a
+/// caller. [`fmt::Debug`] prints no field, so the token never reveals an
+/// address.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct PeerIdentity {
+pub struct PeerId {
     address: [u8; PEER_ADDRESS_LEN],
 }
 
-impl PeerIdentity {
+impl PeerId {
     const fn new(address: [u8; PEER_ADDRESS_LEN]) -> Self {
         Self { address }
     }
 }
 
-impl fmt::Debug for PeerIdentity {
+impl fmt::Debug for PeerId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("<redacted-peer-identity>")
+        f.write_str("<redacted-peer-id>")
     }
 }
 
@@ -78,11 +82,16 @@ A build of this crate that does not enable the internal feature compiles no
 method that converts the body to raw bytes, so this does not compile:
 
 ```compile_fail
-use openscl4_models::{DualConnectionsPage, DualConnectionsPeers};
+use openscl4_models::{DualConnectionsPeers, decode_dual_connections_page};
 
-let peers = DualConnectionsPeers::from_pages(Vec::<DualConnectionsPage>::new());
+let page = decode_dual_connections_page(&[
+    1, 1, 0x28, 1, 0x02, 0x00, 0x00, 0x00, 0x00, 0x01,
+])
+.expect("one-page peer list");
+let peers = DualConnectionsPeers::from_pages(vec![page]);
+let id = peers.peers()[0].id;
 let _body: [u8; 6] = peers
-    .peer_command_body(0)
+    .peer_command_body(id)
     .expect("missing peer")
     .into_frame_body();
 ```
@@ -145,12 +154,25 @@ struct PeerRecord {
 
 /// One entry of the published dual-connections peer list.
 ///
-/// The entry carries only the connection state; its position in the list is the
-/// opaque identifier used by [`crate::DUAL_CONNECTIONS_FORGET_COMMAND`].
+/// The entry carries the peer's opaque [`PeerId`] and its connection state. A
+/// per-peer command addresses the entry by [`Self::id`], which stays valid for
+/// the same remembered device even when the list order changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DualConnectionsPeer {
+    /// The opaque identity of the peer. Stable for the same remembered device
+    /// within the list; address-free in every published form.
+    pub id: PeerId,
     /// Whether the device reports this peer as connected.
     pub connected: bool,
+}
+
+impl DualConnectionsPeer {
+    fn new(record: &PeerRecord) -> Self {
+        Self {
+            id: PeerId::new(record.address),
+            connected: record.connected,
+        }
+    }
 }
 
 impl DualConnectionsPage {
@@ -164,14 +186,9 @@ impl DualConnectionsPage {
         self.index
     }
 
-    /// The page's peers in device order, without their identifiers.
+    /// The page's peers in device order, each with its opaque identity.
     pub fn peers(&self) -> Vec<DualConnectionsPeer> {
-        self.peers
-            .iter()
-            .map(|peer| DualConnectionsPeer {
-                connected: peer.connected,
-            })
-            .collect()
+        self.peers.iter().map(DualConnectionsPeer::new).collect()
     }
 
     /// Number of peers on this page.
@@ -199,10 +216,10 @@ impl fmt::Debug for DualConnectionsPage {
 ///
 /// Pages are concatenated in device order. Each peer's address stays inside
 /// this value so the outbound `0B 83` forget command can address it. The
-/// published entries keep only the connection state, [`Self::peer_identity`]
-/// returns an equality-only [`PeerIdentity`], and the internal frame hook is
-/// the only place where the bytes leave the value. The `Debug` form and the
-/// diagnostic export never format an address.
+/// published entries keep the connection state and an equality-only
+/// [`PeerId`]; [`Self::peer_id`] and [`Self::slot_of`] map between the two, and
+/// the internal frame hook is the only place where the bytes leave the value.
+/// The `Debug` form and the diagnostic export never format an address.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DualConnectionsPeers {
     peers: Vec<PeerRecord>,
@@ -216,14 +233,9 @@ impl DualConnectionsPeers {
         }
     }
 
-    /// The peers in device order, without their identifiers.
+    /// The peers in device order, each with its opaque identity.
     pub fn peers(&self) -> Vec<DualConnectionsPeer> {
-        self.peers
-            .iter()
-            .map(|peer| DualConnectionsPeer {
-                connected: peer.connected,
-            })
-            .collect()
+        self.peers.iter().map(DualConnectionsPeer::new).collect()
     }
 
     /// Number of remembered peers.
@@ -238,37 +250,33 @@ impl DualConnectionsPeers {
 
     /// The opaque identity of the peer at `slot`.
     ///
-    /// The identity is an equality token for a confirmed position: the session
-    /// pins it when a command is submitted and compares the pin with the peer
-    /// at the same position of the current list before transmitting. It
-    /// exposes no bytes.
-    pub fn peer_identity(&self, slot: usize) -> Option<PeerIdentity> {
-        self.peers
-            .get(slot)
-            .map(|peer| PeerIdentity::new(peer.address))
+    /// The identity is a stable equality token for the remembered device, so a
+    /// caller can submit it later and still address the same peer after the
+    /// list shifted. It exposes no bytes.
+    pub fn peer_id(&self, slot: usize) -> Option<PeerId> {
+        self.peers.get(slot).map(|peer| PeerId::new(peer.address))
     }
 
-    /// The opaque identities of every remembered peer, in device order.
-    pub fn identities(&self) -> Vec<PeerIdentity> {
+    /// The zero-based position of the identified peer, if it is still listed.
+    pub fn slot_of(&self, id: PeerId) -> Option<usize> {
         self.peers
             .iter()
-            .map(|peer| PeerIdentity::new(peer.address))
-            .collect()
+            .position(|peer| peer.address == id.address)
     }
 
     /// The identities remaining after removing the peer at `slot`.
     ///
     /// The value keeps the device order of the remaining peers; comparing it
-    /// with a fresh list through [`Self::has_same_identities`] confirms a
-    /// forget action without publishing any address. `None` means the position
-    /// is outside the list.
-    pub fn remaining_identities(&self, slot: usize) -> Option<Vec<PeerIdentity>> {
+    /// with a fresh list through [`Self::has_same_ids`] confirms a forget action
+    /// without publishing any address. `None` means the position is outside the
+    /// list.
+    pub fn remaining_ids(&self, slot: usize) -> Option<Vec<PeerId>> {
         (slot < self.peers.len()).then(|| {
             self.peers
                 .iter()
                 .enumerate()
                 .filter(|(index, _)| *index != slot)
-                .map(|(_, peer)| PeerIdentity::new(peer.address))
+                .map(|(_, peer)| PeerId::new(peer.address))
                 .collect()
         })
     }
@@ -279,13 +287,13 @@ impl DualConnectionsPeers {
     /// their connection flags do not matter, so a neighbour that reconnected or
     /// moved between the forget command and the control read never turns a
     /// correct removal into a mismatch.
-    pub fn has_same_identities(&self, expected: &[PeerIdentity]) -> bool {
+    pub fn has_same_ids(&self, expected: &[PeerId]) -> bool {
         if self.peers.len() != expected.len() {
             return false;
         }
         let mut unmatched = expected.to_vec();
         for peer in &self.peers {
-            let identity = PeerIdentity::new(peer.address);
+            let identity = PeerId::new(peer.address);
             let Some(index) = unmatched.iter().position(|expected| *expected == identity) else {
                 return false;
             };
@@ -294,15 +302,19 @@ impl DualConnectionsPeers {
         true
     }
 
-    /// The opaque body of the per-peer command for the peer at `slot`.
+    /// The opaque body of the per-peer command for the identified peer.
     ///
     /// The returned value carries the address but exposes no bytes. The session
     /// prepares the command frame from it with the internal, doc-hidden
     /// `PeerCommandBody::into_frame_body` hook, which is compiled only with the
     /// `peer-frame-internals` feature that `openscl4-session` enables. The hook
     /// is an integration seam rather than a barrier against a crate that
-    /// already compiles the session.
-    pub fn peer_command_body(&self, slot: usize) -> Result<PeerCommandBody, ModelError> {
+    /// already compiles the session. A peer that is no longer listed is an
+    /// [`ModelError::InvalidDualConnectionsPeer`].
+    pub fn peer_command_body(&self, id: PeerId) -> Result<PeerCommandBody, ModelError> {
+        let Some(slot) = self.slot_of(id) else {
+            return Err(ModelError::InvalidDualConnectionsPeer);
+        };
         self.peers
             .get(slot)
             .map(|peer| PeerCommandBody::new(peer.address))
@@ -315,8 +327,7 @@ impl DualConnectionsPeers {
     /// not compare this value with a fresh list to confirm a forget: a
     /// neighbour can reconnect or move between the command and the control
     /// read, so the confirmation compares identity sets through
-    /// [`Self::remaining_identities`] and [`Self::has_same_identities`]
-    /// instead.
+    /// [`Self::remaining_ids`] and [`Self::has_same_ids`] instead.
     pub fn without(&self, slot: usize) -> Option<Self> {
         if slot >= self.peers.len() {
             return None;
@@ -394,24 +405,28 @@ mod tests {
         &fixture[9..fixture.len() - 1]
     }
 
+    /// The published connection flags of a peer sequence, in device order.
+    fn flags(peers: &[DualConnectionsPeer]) -> Vec<bool> {
+        peers.iter().map(|peer| peer.connected).collect()
+    }
+
     #[test]
     fn decodes_the_measured_page_layout_without_publishing_identifiers() {
         let page = decode_dual_connections_page(body(PAGE_1)).expect("measured page");
         assert_eq!(page.total(), 2);
         assert_eq!(page.index(), 1);
-        assert_eq!(
-            page.peers(),
-            vec![
-                DualConnectionsPeer { connected: true },
-                DualConnectionsPeer { connected: true },
-            ]
-        );
+        assert_eq!(flags(&page.peers()), vec![true, true]);
         // Neither the address nor the name survives the published form.
         let debug = format!("{page:?}");
         for needle in ["02:11:22:33:44:55", "2,17,34", "Synthetic Peer One"] {
             assert!(!debug.contains(needle), "identifier leaked: {debug}");
         }
         assert!(!format!("{:?}", page.peers()).contains("Synthetic"));
+        assert_eq!(
+            format!("{:?}", page.peers()[0].id),
+            "<redacted-peer-id>",
+            "the opaque identity prints no address bytes"
+        );
     }
 
     #[test]
@@ -419,24 +434,17 @@ mod tests {
         let first = decode_dual_connections_page(body(PAGE_1)).expect("page one");
         let second = decode_dual_connections_page(body(PAGE_2)).expect("page two");
         let peers = DualConnectionsPeers::from_pages(vec![first, second]);
-        assert_eq!(
-            peers.peers(),
-            vec![
-                DualConnectionsPeer { connected: true },
-                DualConnectionsPeer { connected: true },
-                DualConnectionsPeer { connected: false },
-                DualConnectionsPeer { connected: false },
-            ]
-        );
+        assert_eq!(flags(&peers.peers()), vec![true, true, false, false]);
         assert_eq!(peers.len(), 4);
         // The address stays inside the opaque body: the published interface
         // exposes the identity only as an equality token and the command body
         // only as an opaque value.
+        let remaining = peers.without(1).expect("second position");
+        let removed = peers.peer_id(1).expect("second identity");
         assert_eq!(
-            peers.peer_command_body(4).err(),
+            remaining.peer_command_body(removed).err(),
             Some(ModelError::InvalidDualConnectionsPeer)
         );
-        let remaining = peers.without(1).expect("second position");
         assert_eq!(remaining.len(), 3);
         assert_eq!(
             remaining,
@@ -512,30 +520,91 @@ mod tests {
             (1, [0x02, 0x00, 0x00, 0x00, 0x00, 0x02]),
         ];
         let page = decode_dual_connections_page(&page_with(&records)).expect("synthetic page");
-        assert_eq!(
-            page.peers(),
-            [
-                DualConnectionsPeer { connected: true },
-                DualConnectionsPeer { connected: true },
-            ]
-        );
+        assert_eq!(flags(&page.peers()), [true, true]);
 
         let list = DualConnectionsPeers::from_pages(vec![page]);
         let without_first = list.without(0).expect("first position");
         let without_second = list.without(1).expect("second position");
-        assert_eq!(without_first.peers(), without_second.peers());
+        assert_eq!(
+            flags(&without_first.peers()),
+            flags(&without_second.peers())
+        );
         assert_ne!(
             without_first, without_second,
             "the remaining lists must keep the identities of the kept peer"
         );
         assert_ne!(
-            without_first.identities(),
-            without_second.identities(),
+            ids(&without_first),
+            ids(&without_second),
             "the opaque identities tell the two remaining lists apart"
         );
-        without_first.peer_command_body(0).expect("first peer");
-        without_second.peer_command_body(0).expect("second peer");
-        assert!(!without_first.has_same_identities(&without_second.identities()));
+        for peer in [&without_first, &without_second] {
+            let id = peer.peer_id(0).expect("remaining identity");
+            peer.peer_command_body(id)
+                .expect("the kept peer is addressable");
+        }
+        assert!(!without_first.has_same_ids(&ids(&without_second)));
+    }
+
+    /// The opaque identities of every peer, in device order.
+    fn ids(peers: &DualConnectionsPeers) -> Vec<PeerId> {
+        peers.peers().iter().map(|peer| peer.id).collect()
+    }
+
+    #[test]
+    fn a_peer_id_keeps_addressing_the_same_device_after_the_list_shifts() {
+        // Forgetting the first peer shifts the others. The id obtained from the
+        // old list must still name the same device in the new one; a removed
+        // peer is no longer addressable, which is what lets the session reject a
+        // stale command before it forgets the peer that moved into the position.
+        let records = [
+            (1, [0x02, 0x00, 0x00, 0x00, 0x00, 0x01]),
+            (0, [0x02, 0x00, 0x00, 0x00, 0x00, 0x02]),
+            (1, [0x02, 0x00, 0x00, 0x00, 0x00, 0x03]),
+        ];
+        let page = decode_dual_connections_page(&page_with(&records)).expect("synthetic page");
+        let list = DualConnectionsPeers::from_pages(vec![page]);
+        let a = list.peer_id(0).expect("first identity");
+        let b = list.peer_id(1).expect("second identity");
+        let c = list.peer_id(2).expect("third identity");
+
+        let shifted = list.without(0).expect("a supported removal");
+        assert_eq!(shifted.slot_of(a), None, "a forgotten peer is not listed");
+        assert_eq!(shifted.slot_of(b), Some(0), "the shifted peer keeps its id");
+        assert_eq!(shifted.slot_of(c), Some(1));
+        assert_eq!(shifted.len(), 2);
+        assert_eq!(
+            shifted.remaining_ids(0),
+            Some(vec![c]),
+            "the submission removes the peer that shifted into the position"
+        );
+        assert!(shifted.has_same_ids(&[b, c]));
+        assert!(!shifted.has_same_ids(&[a, c]));
+        assert_eq!(shifted.peer_id(0), Some(b));
+        assert_eq!(list.peer_id(3), None);
+    }
+
+    #[cfg(feature = "peer-frame-internals")]
+    #[test]
+    fn a_peer_id_selects_the_address_of_the_addressed_peer() {
+        let records = [
+            (1, [0x02, 0x00, 0x00, 0x00, 0x00, 0x01]),
+            (1, [0x02, 0x00, 0x00, 0x00, 0x00, 0x02]),
+        ];
+        let page = decode_dual_connections_page(&page_with(&records)).expect("synthetic page");
+        let list = DualConnectionsPeers::from_pages(vec![page]);
+        let first = list.peer_id(0).expect("first identity");
+        let second = list.peer_id(1).expect("second identity");
+        assert_eq!(
+            list.peer_command_body(second)
+                .map(PeerCommandBody::into_frame_body),
+            Ok([0x02, 0x00, 0x00, 0x00, 0x00, 0x02])
+        );
+        assert_eq!(
+            list.peer_command_body(first)
+                .map(PeerCommandBody::into_frame_body),
+            Ok([0x02, 0x00, 0x00, 0x00, 0x00, 0x01])
+        );
     }
 
     #[test]
@@ -544,13 +613,7 @@ mod tests {
         assert_eq!((page.total(), page.index()), (1, 1));
         assert_eq!(page.len(), 2);
         assert!(!page.is_empty());
-        assert_eq!(
-            page.peers(),
-            [
-                DualConnectionsPeer { connected: true },
-                DualConnectionsPeer { connected: false },
-            ]
-        );
+        assert_eq!(flags(&page.peers()), [true, false]);
         let debug = format!("{page:?}");
         assert!(!debug.contains("Desktop"));
         assert!(!debug.contains("Phone model"));
@@ -567,7 +630,7 @@ mod tests {
         body[42] = 0x30;
         let page = decode_dual_connections_page(&body).expect("short padding");
         assert_eq!(page.len(), 2);
-        assert_eq!(page.peers()[1], DualConnectionsPeer { connected: false });
+        assert!(!page.peers()[1].connected);
 
         // A record is rejected when its length byte leaves no room for the
         // header even though the remaining bytes would fit it.

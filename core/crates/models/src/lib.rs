@@ -170,7 +170,7 @@ pub use d1301::{
     PostSleepAudio, SleepAudio, SleepControlWrite,
 };
 pub use dual_connections::{
-    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, PeerCommandBody, PeerIdentity,
+    DualConnectionsPage, DualConnectionsPeer, DualConnectionsPeers, PeerCommandBody, PeerId,
     decode_dual_connections_page,
 };
 pub use dual_with_peers::{

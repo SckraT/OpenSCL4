@@ -4,10 +4,10 @@
 mod tests {
     use openscl4_models::{
         AutoPowerOff, AutoPowerOffSetting, D1202_EQUALIZER_COMMAND, D1202_SERVICE_ID,
-        D1202C_SERVICE_ID, DeviceState, DualConnectionsPeer, DualConnectionsPeers,
-        EqualizerSetting, HostDevice, LimitHighVolume, ModelDriver, ModelError,
-        SpatialAudioCommand, SpatialAudioMode, SpatialAudioState, SpatialAudioWrite,
-        VolumeLimitRefreshRate, decode_dual_connections_page, registry,
+        D1202C_SERVICE_ID, DeviceState, DualConnectionsPeers, EqualizerSetting, HostDevice,
+        LimitHighVolume, ModelDriver, ModelError, SpatialAudioCommand, SpatialAudioMode,
+        SpatialAudioState, SpatialAudioWrite, VolumeLimitRefreshRate, decode_dual_connections_page,
+        registry,
     };
 
     /// The last frame of a resolved spatial-audio request.
@@ -827,7 +827,13 @@ mod tests {
         let page = decode_dual_connections_page(&PEERS_PAGE_ONE).expect("legacy peer page");
         assert_eq!(page.total(), 2);
         assert_eq!(page.index(), 1);
-        assert_eq!(page.peers(), vec![DualConnectionsPeer { connected: true }]);
+        assert_eq!(
+            page.peers()
+                .iter()
+                .map(|peer| peer.connected)
+                .collect::<Vec<_>>(),
+            vec![true]
+        );
         assert_eq!(page.len(), 1);
         assert!(!page.is_empty());
         let debug = format!("{page:?}");
@@ -841,7 +847,13 @@ mod tests {
         );
 
         let page = decode_dual_connections_page(&PEERS_PAGE_TWO).expect("legacy peer page");
-        assert_eq!(page.peers(), vec![DualConnectionsPeer { connected: false }]);
+        assert_eq!(
+            page.peers()
+                .iter()
+                .map(|peer| peer.connected)
+                .collect::<Vec<_>>(),
+            vec![false]
+        );
 
         // The measured states of both public codes report the same layout; a
         // model without the conditional read rejects the body.
@@ -884,7 +896,13 @@ mod tests {
         let mut short = vec![1, 1, 40, 1, 2, 17, 34, 51, 68, 85];
         short.extend_from_slice(b"Peer");
         let page = decode_dual_connections_page(&short).expect("short name padding");
-        assert_eq!(page.peers(), vec![DualConnectionsPeer { connected: true }]);
+        assert_eq!(
+            page.peers()
+                .iter()
+                .map(|peer| peer.connected)
+                .collect::<Vec<_>>(),
+            vec![true]
+        );
     }
 
     #[test]
@@ -894,31 +912,37 @@ mod tests {
         let list = DualConnectionsPeers::from_pages(vec![first, second]);
         assert_eq!(list.len(), 2);
         assert_eq!(
-            list.peers(),
-            vec![
-                DualConnectionsPeer { connected: true },
-                DualConnectionsPeer { connected: false },
-            ]
+            list.peers()
+                .iter()
+                .map(|peer| peer.connected)
+                .collect::<Vec<_>>(),
+            vec![true, false]
         );
-        // The position of a peer in the list is its opaque identifier. The
-        // outbound body keeps the synthetic address inside the opaque value,
+        // The opaque identity of a peer, not its position, addresses the
+        // outbound body. The value keeps the synthetic address inside itself,
         // and the published interface never returns it.
-        list.peer_command_body(1).expect("second peer");
-        assert_eq!(
-            list.peer_command_body(2).err(),
-            Some(ModelError::InvalidDualConnectionsPeer)
-        );
+        let second = list.peer_id(1).expect("the second identity");
+        list.peer_command_body(second).expect("second peer");
         assert_ne!(
-            list.peer_identity(0),
-            list.peer_identity(1),
-            "the opaque identities tell the positions apart"
+            list.peer_id(0),
+            list.peer_id(1),
+            "the opaque identities tell the peers apart"
         );
         let remaining = list.without(1).expect("the second position exists");
         assert_eq!(remaining.len(), 1);
         assert_eq!(
-            remaining.peers(),
-            vec![DualConnectionsPeer { connected: true }],
+            remaining
+                .peers()
+                .iter()
+                .map(|peer| peer.connected)
+                .collect::<Vec<_>>(),
+            vec![true],
             "the remaining peers keep their order and identifiers"
+        );
+        // A peer the remaining list no longer remembers is not addressable.
+        assert_eq!(
+            remaining.peer_command_body(second).err(),
+            Some(ModelError::InvalidDualConnectionsPeer)
         );
         let debug = format!("{list:?}");
         assert!(

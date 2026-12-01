@@ -29,7 +29,7 @@ mod tests {
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, DispatchError,
-        DualConnectionsPeer, ModelDriver, PendingCommand, PresetFieldMismatch, QuickPresetValues,
+        ModelDriver, PeerId, PendingCommand, PresetFieldMismatch, QuickPresetValues,
         SessionCommand, SessionHandle, SessionRunner, SoundMode,
     };
     use openscl4_transport::{
@@ -116,10 +116,7 @@ mod tests {
         [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
     ];
     const PEER_NAMES: [&str; 2] = ["Synthetic Peer One", "Synthetic Peer Two"];
-    const PEER_LIST: [DualConnectionsPeer; 2] = [
-        DualConnectionsPeer { connected: true },
-        DualConnectionsPeer { connected: true },
-    ];
+    const PEER_FLAGS: [bool; 2] = [true, true];
 
     #[tokio::test(start_paused = true)]
     async fn reads_the_reference_states() {
@@ -1468,7 +1465,10 @@ mod tests {
         let peers = handle
             .dual_connections_peers()
             .expect("the enabled flag starts the conditional peer read");
-        assert_eq!(&*peers, &PEER_LIST);
+        assert_eq!(
+            peers.iter().map(|peer| peer.connected).collect::<Vec<_>>(),
+            PEER_FLAGS
+        );
         assert_peer_identifiers_absent(&format!("{peers:?}"));
         assert_peer_identifiers_absent(&format!("{state:?}"));
         handle.close().await.expect("close replay link");
@@ -1520,8 +1520,8 @@ mod tests {
             ])));
             ready(&handle).await;
             assert_eq!(
-                handle.dual_connections_peers().as_deref(),
-                Some(PEER_LIST.as_slice()),
+                peer_flags(&handle),
+                Some(PEER_FLAGS.to_vec()),
                 "pages {pages:?}"
             );
             handle.close().await.expect("close replay link");
@@ -1552,8 +1552,8 @@ mod tests {
         ])));
         ready(&handle).await;
         assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(PEER_LIST.as_slice()),
+            peer_flags(&handle),
+            Some(PEER_FLAGS.to_vec()),
             "a conflicting page is ignored, not merged"
         );
         handle.close().await.expect("close replay link");
@@ -1626,8 +1626,8 @@ mod tests {
         assert_eq!(applied.settings.dual_connections, Some(true));
         assert_sent(&frames, DUAL_CONNECTIONS_COMMAND, &[1]);
         assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(PEER_LIST.as_slice()),
+            peer_flags(&handle),
+            Some(PEER_FLAGS.to_vec()),
             "the confirmed enable reports after the refreshed list is read"
         );
         handle.close().await.expect("close replay link");
@@ -1662,10 +1662,7 @@ mod tests {
             ),
         ])));
         ready(&handle).await;
-        assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(PEER_LIST.as_slice())
-        );
+        assert_eq!(peer_flags(&handle), Some(PEER_FLAGS.to_vec()));
 
         let applied = dispatch(&handle, SessionCommand::SetDualConnections(false)).await;
         assert_eq!(applied.settings.dual_connections, Some(false));
@@ -1707,16 +1704,19 @@ mod tests {
             ),
         ])));
         ready(&handle).await;
-        assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(PEER_LIST.as_slice())
-        );
+        assert_eq!(peer_flags(&handle), Some(PEER_FLAGS.to_vec()));
 
-        let applied = dispatch(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        let applied = dispatch(
+            &handle,
+            SessionCommand::ForgetPeer {
+                id: peer_id(&handle, 1),
+            },
+        )
+        .await;
         assert_eq!(applied.settings.dual_connections, Some(true));
         assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some([DualConnectionsPeer { connected: true }].as_slice()),
+            peer_flags(&handle),
+            Some(vec![true]),
             "the re-read list confirms the removed position"
         );
         handle.close().await.expect("close replay link");
@@ -1743,11 +1743,17 @@ mod tests {
         ])));
         ready(&handle).await;
 
-        let applied = dispatch(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        let applied = dispatch(
+            &handle,
+            SessionCommand::ForgetPeer {
+                id: peer_id(&handle, 1),
+            },
+        )
+        .await;
         assert_eq!(applied.settings.dual_connections, Some(true));
         assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some([DualConnectionsPeer { connected: true }].as_slice()),
+            peer_flags(&handle),
+            Some(vec![true]),
             "a missing acknowledgement is replaced by the independent list read"
         );
         handle.close().await.expect("close replay link");
@@ -1784,21 +1790,23 @@ mod tests {
 
         let result = wait(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .dispatch(SessionCommand::ForgetPeer {
+                    id: peer_id(&handle, 1),
+                })
                 .expect("queue the forget"),
         )
         .await;
         assert_eq!(
             result,
             Err(CommandError::PeerListMismatch {
-                slot: 1,
+                position: 1,
                 expected: 1,
                 observed: 1,
             })
         );
         assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some([DualConnectionsPeer { connected: true }].as_slice()),
+            peer_flags(&handle),
+            Some(vec![true]),
             "the device's re-read list is published, but it is not the expected one"
         );
         handle.close().await.expect("close replay link");
@@ -1829,21 +1837,23 @@ mod tests {
 
         let result = wait(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .dispatch(SessionCommand::ForgetPeer {
+                    id: peer_id(&handle, 1),
+                })
                 .expect("queue the forget"),
         )
         .await;
         assert_eq!(
             result,
             Err(CommandError::PeerListMismatch {
-                slot: 1,
+                position: 1,
                 expected: 1,
                 observed: 2,
             })
         );
         assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(PEER_LIST.as_slice()),
+            peer_flags(&handle),
+            Some(PEER_FLAGS.to_vec()),
             "the device's re-read list stays the source of truth"
         );
         handle.close().await.expect("close replay link");
@@ -1874,7 +1884,9 @@ mod tests {
 
         let result = wait(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+                .dispatch(SessionCommand::ForgetPeer {
+                    id: peer_id(&handle, 1),
+                })
                 .expect("queue the forget"),
         )
         .await;
@@ -1900,7 +1912,9 @@ mod tests {
         ready(&handle).await;
         assert_eq!(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 0 })
+                .dispatch(SessionCommand::ForgetPeer {
+                    id: unlisted_peer_id(),
+                })
                 .err(),
             Some(DispatchError::PeerListUnavailable)
         );
@@ -1924,7 +1938,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_forget_position_outside_the_confirmed_list_is_rejected() {
+    async fn a_forget_with_an_unlisted_peer_id_is_rejected() {
         let (handle, frames) = start(Replay(VecDeque::from([
             (request(IDENTITY, &[]), None),
             (
@@ -1939,19 +1953,88 @@ mod tests {
         ready(&handle).await;
         assert_eq!(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 2 })
+                .dispatch(SessionCommand::ForgetPeer {
+                    id: unlisted_peer_id(),
+                })
                 .err(),
-            Some(DispatchError::PeerSlotOutOfRange { slot: 2, peers: 2 })
+            Some(DispatchError::PeerNotFound)
         );
         handle.close().await.expect("close replay link");
         assert!(!commands(&frames).contains(&FORGET_COMMAND));
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_queued_forget_never_removes_the_peer_that_shifted_into_its_position() {
-        // The lists shift between queued commands: forgetting A moves B out of
-        // position one, so a command that pinned B at submission must not
-        // forget the C that now occupies that position.
+    async fn a_forget_built_from_an_older_list_removes_its_own_peer_after_a_shift() {
+        // The reviewer scenario: the displayed list was [A, B, C] and the
+        // caller built the command for B from it. Forgetting A first shifts B
+        // into position zero; the queued B command must still remove B, not the
+        // C that inherited its old position.
+        let a = [0x02, 0x00, 0x00, 0x00, 0x00, 0x01];
+        let b = [0x02, 0x00, 0x00, 0x00, 0x00, 0x02];
+        let c = [0x02, 0x00, 0x00, 0x00, 0x00, 0x03];
+        let connected = |address: [u8; 6]| (address, true);
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_page(&[connected(a), connected(b), connected(c)])),
+            ),
+            (
+                request(FORGET_COMMAND, &a),
+                Some(inbound(FORGET_COMMAND, &[])),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_page(&[connected(b), connected(c)])),
+            ),
+            (
+                request(FORGET_COMMAND, &b),
+                Some(inbound(FORGET_COMMAND, &[])),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_page(&[connected(c)])),
+            ),
+        ])));
+        ready(&handle).await;
+        let displayed_a = peer_id(&handle, 0);
+        let displayed_b = peer_id(&handle, 1);
+
+        let first = handle
+            .dispatch(SessionCommand::ForgetPeer { id: displayed_a })
+            .expect("queue the first forget");
+        // Built from the same displayed list, before the first command ran.
+        let second = handle
+            .dispatch(SessionCommand::ForgetPeer { id: displayed_b })
+            .expect("queue the second forget");
+
+        assert!(matches!(wait(first).await, Ok(CommandOutcome::Applied(_))));
+        assert!(
+            matches!(wait(second).await, Ok(CommandOutcome::Applied(_))),
+            "the shifted peer is still addressable by its identity"
+        );
+        assert_eq!(
+            peer_flags(&handle),
+            Some(vec![true]),
+            "the list keeps only C; B was the removed peer"
+        );
+        assert_eq!(
+            forget_bodies(&frames),
+            vec![a.to_vec(), b.to_vec()],
+            "both commands addressed the peer they were built for"
+        );
+        handle.close().await.expect("close replay link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stale_peer_id_is_refused_without_a_frame() {
+        // The identity of a peer that was already forgotten is no longer in the
+        // confirmed list, so a command built from the older list is rejected
+        // before it can address whichever peer now occupies its position.
         let a = [0x02, 0x00, 0x00, 0x00, 0x00, 0x01];
         let b = [0x02, 0x00, 0x00, 0x00, 0x00, 0x02];
         let c = [0x02, 0x00, 0x00, 0x00, 0x00, 0x03];
@@ -1976,39 +2059,152 @@ mod tests {
             ),
         ])));
         ready(&handle).await;
+        let stale = peer_id(&handle, 0);
 
-        let first = handle
-            .dispatch(SessionCommand::ForgetPeer { slot: 0 })
-            .expect("queue the first forget");
-        let second = handle
-            .dispatch(SessionCommand::ForgetPeer { slot: 1 })
-            .expect("queue the second forget");
+        let applied = dispatch(&handle, SessionCommand::ForgetPeer { id: stale }).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        assert_eq!(peer_flags(&handle), Some(vec![true, true]));
 
-        assert!(matches!(wait(first).await, Ok(CommandOutcome::Applied(_))));
         assert_eq!(
-            wait(second).await,
-            Err(CommandError::PeerListChanged),
-            "the peer pinned at submission no longer occupies the position"
+            handle
+                .dispatch(SessionCommand::ForgetPeer { id: stale })
+                .err(),
+            Some(DispatchError::PeerNotFound),
+            "the removed peer id is no longer in the confirmed list"
         );
         assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(
-                [
-                    DualConnectionsPeer { connected: true },
-                    DualConnectionsPeer { connected: true },
-                ]
-                .as_slice()
+            forget_bodies(&frames),
+            vec![a.to_vec()],
+            "the refused stale command sends no forget frame"
+        );
+        assert_eq!(
+            peer_flags(&handle),
+            Some(vec![true, true]),
+            "B and C are untouched"
+        );
+        handle.close().await.expect("close replay link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_list_shift_between_the_snapshot_and_dispatch_never_forgets_another_peer() {
+        // The caller captured C while the list was [A, B, C]. A refresh before
+        // the command reaches dispatch leaves [B, C]; C now sits in B's old
+        // position, and the identity must still remove C rather than B.
+        let a = [0x02, 0x00, 0x00, 0x00, 0x00, 0x01];
+        let b = [0x02, 0x00, 0x00, 0x00, 0x00, 0x02];
+        let c = [0x02, 0x00, 0x00, 0x00, 0x00, 0x03];
+        let connected = |address: [u8; 6]| (address, true);
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state_body(A3040_STATE))),
             ),
-            "the list keeps B and C; the shifted peer is never forgotten"
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_page(&[connected(a), connected(b), connected(c)])),
+            ),
+            (
+                request(FORGET_COMMAND, &a),
+                Some(inbound(FORGET_COMMAND, &[])),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_page(&[connected(b), connected(c)])),
+            ),
+            (
+                request(FORGET_COMMAND, &c),
+                Some(inbound(FORGET_COMMAND, &[])),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_page(&[connected(b)])),
+            ),
+        ])));
+        ready(&handle).await;
+        let captured_a = peer_id(&handle, 0);
+        let captured_c = peer_id(&handle, 2);
+
+        // The first forget refreshes the published list before the command for
+        // the captured identity is dispatched.
+        let applied = dispatch(&handle, SessionCommand::ForgetPeer { id: captured_a }).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        assert_eq!(peer_flags(&handle), Some(vec![true, true]));
+
+        let applied = dispatch(&handle, SessionCommand::ForgetPeer { id: captured_c }).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        assert_eq!(
+            peer_flags(&handle),
+            Some(vec![true]),
+            "B survives in the shifted list; the removed peer is C"
         );
         assert_eq!(
-            frames
-                .lock()
-                .expect("request trace")
-                .iter()
-                .filter(|frame| frame.get(5..7) == Some(FORGET_COMMAND.as_slice()))
-                .count(),
-            1,
+            forget_bodies(&frames),
+            vec![a.to_vec(), c.to_vec()],
+            "the shifted list never redirects the command to B"
+        );
+        handle.close().await.expect("close replay link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_queued_forget_of_a_peer_gone_after_a_refresh_is_rejected() {
+        // The forget was admitted while the list still held B. A confirmed
+        // toggle refresh before the queued command runs, and the refreshed list
+        // no longer holds B: the execution-time check must reject the command
+        // instead of following the position a different peer might own now.
+        let a = [0x02, 0x00, 0x00, 0x00, 0x00, 0x01];
+        let b = [0x02, 0x00, 0x00, 0x00, 0x00, 0x02];
+        let c = [0x02, 0x00, 0x00, 0x00, 0x00, 0x03];
+        let state = state_body(A3040_STATE);
+        let connected = |address: [u8; 6]| (address, true);
+        let (handle, frames) = start(Replay(VecDeque::from([
+            (request(IDENTITY, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state)),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_page(&[connected(a), connected(b), connected(c)])),
+            ),
+            // The confirmed toggle writes the flag again and re-reads the list
+            // without B.
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state)),
+            ),
+            (
+                request(DUAL_CONNECTIONS_COMMAND, &[1]),
+                Some(inbound(DUAL_CONNECTIONS_COMMAND, &[])),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &state)),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_page(&[connected(a), connected(c)])),
+            ),
+        ])));
+        ready(&handle).await;
+        let captured_b = peer_id(&handle, 1);
+
+        let toggle = handle
+            .dispatch(SessionCommand::SetDualConnections(true))
+            .expect("queue the confirmed toggle");
+        let forget = handle
+            .dispatch(SessionCommand::ForgetPeer { id: captured_b })
+            .expect("the current list still admits the forget");
+
+        wait(toggle).await.expect("confirm the multipoint toggle");
+        assert_eq!(peer_flags(&handle), Some(vec![true, true]));
+        assert_eq!(
+            wait(forget).await,
+            Err(CommandError::PeerListChanged),
+            "the submitted peer is gone from the refreshed list"
+        );
+        assert!(
+            forget_bodies(&frames).is_empty(),
             "the rejected command sends no forget frame"
         );
         handle.close().await.expect("close replay link");
@@ -2043,17 +2239,17 @@ mod tests {
         ])));
         ready(&handle).await;
 
-        let applied = dispatch(&handle, SessionCommand::ForgetPeer { slot: 0 }).await;
+        let applied = dispatch(
+            &handle,
+            SessionCommand::ForgetPeer {
+                id: peer_id(&handle, 0),
+            },
+        )
+        .await;
         assert_eq!(applied.settings.dual_connections, Some(true));
         assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(
-                [
-                    DualConnectionsPeer { connected: false },
-                    DualConnectionsPeer { connected: true },
-                ]
-                .as_slice()
-            ),
+            peer_flags(&handle),
+            Some(vec![false, true]),
             "the fresh list is published in its own order and flags"
         );
         assert_sent(&frames, FORGET_COMMAND, &a);
@@ -2077,7 +2273,9 @@ mod tests {
         ])));
         ready(&handle).await;
         let pending = handle
-            .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+            .dispatch(SessionCommand::ForgetPeer {
+                id: peer_id(&handle, 1),
+            })
             .expect("queue the forget");
         wait_for_sent(&frames, FORGET_COMMAND).await;
 
@@ -2095,17 +2293,17 @@ mod tests {
     async fn the_virtual_a3040_forgets_the_fixture_peer_and_publishes_the_fixed_list() {
         let (handle, frames) = start(VirtualA3040);
         ready(&handle).await;
-        assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some(PEER_LIST.as_slice())
-        );
+        assert_eq!(peer_flags(&handle), Some(PEER_FLAGS.to_vec()));
 
-        dispatch(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        dispatch(
+            &handle,
+            SessionCommand::ForgetPeer {
+                id: peer_id(&handle, 1),
+            },
+        )
+        .await;
         assert_sent(&frames, FORGET_COMMAND, &PEER_ADDRESSES[1]);
-        assert_eq!(
-            handle.dual_connections_peers().as_deref(),
-            Some([DualConnectionsPeer { connected: true }].as_slice())
-        );
+        assert_eq!(peer_flags(&handle), Some(vec![true]));
         handle.close().await.expect("close virtual link");
     }
 
@@ -2137,7 +2335,13 @@ mod tests {
         );
         handle.set_frame_capture_enabled(true);
         ready(&handle).await;
-        dispatch(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        dispatch(
+            &handle,
+            SessionCommand::ForgetPeer {
+                id: peer_id(&handle, 1),
+            },
+        )
+        .await;
         handle.set_frame_capture_enabled(false);
         handle.close().await.expect("close replay link");
         handle
@@ -2202,7 +2406,13 @@ mod tests {
             ),
         ])));
         ready(&handle).await;
-        dispatch(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        dispatch(
+            &handle,
+            SessionCommand::ForgetPeer {
+                id: peer_id(&handle, 1),
+            },
+        )
+        .await;
         let sent = sent_frame(&frames, FORGET_COMMAND).expect("forget frame");
         assert_eq!(
             sent, PEER_ADDRESSES[1],
@@ -2321,6 +2531,32 @@ mod tests {
         state
     }
 
+    /// The published connection flags of the current peer list.
+    fn peer_flags(handle: &SessionHandle) -> Option<Vec<bool>> {
+        handle
+            .dual_connections_peers()
+            .map(|peers| peers.iter().map(|peer| peer.connected).collect())
+    }
+
+    /// The opaque identity of the peer at `slot` of the confirmed list.
+    fn peer_id(handle: &SessionHandle, slot: usize) -> PeerId {
+        handle
+            .dual_connections_peers()
+            .expect("the confirmed peer list")
+            .get(slot)
+            .expect("the requested position")
+            .id
+    }
+
+    /// An opaque identity of a peer this session never confirmed.
+    fn unlisted_peer_id() -> PeerId {
+        let page = openscl4_models::decode_dual_connections_page(&[
+            1, 1, 0x28, 1, 0x02, 0x00, 0x00, 0x00, 0x00, 0x09,
+        ])
+        .expect("a synthetic page with an unlisted peer");
+        page.peers()[0].id
+    }
+
     async fn wait(pending: PendingCommand) -> CommandResult {
         tokio::time::timeout(Duration::from_secs(20), pending.wait())
             .await
@@ -2403,6 +2639,17 @@ mod tests {
             .expect("request trace")
             .iter()
             .filter_map(|frame| frame.get(5..7)?.try_into().ok())
+            .collect()
+    }
+
+    /// The bodies of the `0B 83` frames handed to the transport, in order.
+    fn forget_bodies(frames: &Arc<Mutex<Vec<Vec<u8>>>>) -> Vec<Vec<u8>> {
+        frames
+            .lock()
+            .expect("request trace")
+            .iter()
+            .filter(|frame| frame.get(5..7) == Some(FORGET_COMMAND.as_slice()))
+            .map(|frame| frame[9..frame.len() - 1].to_vec())
             .collect()
     }
 

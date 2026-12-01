@@ -2,15 +2,17 @@
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "peer-frame-internals")]
+    use openscl4_models::PeerCommandBody;
     use openscl4_models::{
         A3035_AUTO_PLAY_PAUSE, A3035_AUTO_POWER_OFF, A3035_BATTERY_ALERT,
         A3035_BUTTON_CONFIGURATION, A3035_DUAL_CONNECTIONS, A3035_LDAC, A3035_LIMIT_HIGH_VOLUME,
         A3035_VOICE_PROMPT, A3040_AUTO_POWER_OFF, A3040_BUTTON_CONFIGURATION,
         A3040_DUAL_CONNECTIONS, A3040_LDAC, A3040_LIMIT_HIGH_VOLUME, A3040_LOW_BATTERY_PROMPT,
         A3040_VOICE_PROMPT, AmbientSoundModeCycle, AutoPowerOff, AutoPowerOffSetting, ButtonAction,
-        DoublePressConfiguration, DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting,
-        LimitHighVolume, ModelDriver, ModelError, PeerCommandBody, SettingsSnapshot, SoundMode,
-        VolumeLimitRefreshRate, decode_dual_connections_page, registry,
+        DoublePressConfiguration, DualConnectionsPeers, EqualizerSetting, LimitHighVolume,
+        ModelDriver, ModelError, SettingsSnapshot, SoundMode, VolumeLimitRefreshRate,
+        decode_dual_connections_page, registry,
     };
 
     const A3035_STATE: &[u8] = include_bytes!("../../../data/a3035-state-reference.bin");
@@ -678,30 +680,15 @@ mod tests {
                 .expect("second reference peer page");
             assert_eq!((page_1.total(), page_1.index()), (2, 1));
             assert_eq!((page_2.total(), page_2.index()), (2, 2));
-            assert_eq!(
-                page_1.peers(),
-                vec![DualConnectionsPeer { connected: true }]
-            );
-            assert_eq!(
-                page_2.peers(),
-                vec![DualConnectionsPeer { connected: true }]
-            );
+            assert_eq!(flags(&page_1), vec![true]);
+            assert_eq!(flags(&page_2), vec![true]);
 
             let list = DualConnectionsPeers::from_pages(vec![page_1.clone(), page_2.clone()]);
             assert_eq!(list.len(), 2);
-            assert_eq!(
-                list.peers(),
-                vec![
-                    DualConnectionsPeer { connected: true },
-                    DualConnectionsPeer { connected: true }
-                ]
-            );
+            assert_eq!(flags_of_list(&list), vec![true, true]);
             let without = list.without(1).expect("a supported removal");
             assert_eq!(without.len(), 1);
-            assert_eq!(
-                without.peers(),
-                vec![DualConnectionsPeer { connected: true }]
-            );
+            assert_eq!(flags_of_list(&without), vec![true]);
             assert_eq!(list.without(2), None);
             // Both peers report the same connection flag, so only the retained
             // identifiers distinguish the lists: removing peer two leaves a
@@ -712,20 +699,22 @@ mod tests {
             // only with the feature the session crate enables.
             #[cfg(feature = "peer-frame-internals")]
             {
+                let first = list.peer_id(0).expect("first identity");
+                let second = list.peer_id(1).expect("second identity");
                 assert_eq!(
-                    list.peer_command_body(0)
+                    list.peer_command_body(first)
                         .map(PeerCommandBody::into_frame_body),
                     Ok(PEER_ADDRESSES[0])
                 );
                 assert_eq!(
-                    list.peer_command_body(1)
+                    list.peer_command_body(second)
                         .map(PeerCommandBody::into_frame_body),
                     Ok(PEER_ADDRESSES[1])
                 );
-                assert_eq!(
-                    list.peer_command_body(2).err(),
-                    Some(ModelError::InvalidDualConnectionsPeer)
-                );
+                // An identity the list does not remember is not addressable.
+                let kept = without.peer_id(0).expect("the kept identity");
+                assert_eq!(without.slot_of(kept), Some(0));
+                assert_eq!(without.slot_of(second), None);
             }
 
             // The parser keeps addresses only inside the opaque values: neither
@@ -744,16 +733,23 @@ mod tests {
         let after_forget = decode_dual_connections_page(frame_body(PEERS_AFTER_FORGET))
             .expect("reference page after the forgotten peer");
         assert_eq!((after_forget.total(), after_forget.index()), (1, 1));
-        assert_eq!(
-            after_forget.peers(),
-            vec![DualConnectionsPeer { connected: true }]
-        );
+        assert_eq!(flags(&after_forget), vec![true]);
 
         assert_eq!(
             ModelDriver::A3949.decode_dual_connections_page(frame_body(PEERS_PAGE_1)),
             Err(ModelError::InvalidDualConnectionsPage),
             "a model without the legacy dual-connections module reads no peer list"
         );
+    }
+
+    /// The published connection flags of one page.
+    fn flags(page: &openscl4_models::DualConnectionsPage) -> Vec<bool> {
+        page.peers().iter().map(|peer| peer.connected).collect()
+    }
+
+    /// The published connection flags of one reassembled list.
+    fn flags_of_list(list: &DualConnectionsPeers) -> Vec<bool> {
+        list.peers().iter().map(|peer| peer.connected).collect()
     }
 
     /// The six address bytes are released only as the outbound `0B 83` command
@@ -777,39 +773,43 @@ mod tests {
         ]);
 
         // The documented frame-body accessor is the only release path.
+        let first = list.peer_id(0).expect("first identity");
+        let second = list.peer_id(1).expect("second identity");
         assert_eq!(
-            list.peer_command_body(0)
+            list.peer_command_body(first)
                 .map(PeerCommandBody::into_frame_body),
             Ok(PEER_ADDRESSES[0])
         );
         assert_eq!(
-            list.peer_command_body(1)
+            list.peer_command_body(second)
                 .map(PeerCommandBody::into_frame_body),
             Ok(PEER_ADDRESSES[1])
         );
+        let forgotten = list.without(0).expect("a supported removal");
         assert_eq!(
-            list.peer_command_body(2).err(),
+            forgotten.peer_command_body(first).err(),
             Some(ModelError::InvalidDualConnectionsPeer)
         );
 
         // Every other public form is exact, so adding an address field to a
-        // published value or a Debug implementation fails the comparison.
+        // published value or a Debug implementation fails the comparison. The
+        // identity itself prints no address bytes.
         assert_eq!(
             format!("{page:?}"),
-            "DualConnectionsPage { total: 2, index: 1, peers: [DualConnectionsPeer { connected: true }] }"
+            "DualConnectionsPage { total: 2, index: 1, peers: [DualConnectionsPeer { id: <redacted-peer-id>, connected: true }] }"
         );
         assert_eq!(
             format!("{list:?}"),
-            "DualConnectionsPeers { peers: [DualConnectionsPeer { connected: true }, DualConnectionsPeer { connected: true }] }"
+            "DualConnectionsPeers { peers: [DualConnectionsPeer { id: <redacted-peer-id>, connected: true }, DualConnectionsPeer { id: <redacted-peer-id>, connected: true }] }"
         );
         assert_eq!(
             format!("{:?}", list.peers()),
-            "[DualConnectionsPeer { connected: true }, DualConnectionsPeer { connected: true }]"
+            "[DualConnectionsPeer { id: <redacted-peer-id>, connected: true }, DualConnectionsPeer { id: <redacted-peer-id>, connected: true }]"
         );
         let without = list.without(1).expect("a supported removal");
         assert_eq!(
             format!("{without:?}"),
-            "DualConnectionsPeers { peers: [DualConnectionsPeer { connected: true }] }"
+            "DualConnectionsPeers { peers: [DualConnectionsPeer { id: <redacted-peer-id>, connected: true }] }"
         );
         for rendered in [
             format!("{page:?}"),
@@ -845,8 +845,12 @@ mod tests {
         page.extend_from_slice(b"Disconnected");
         let decoded = decode_dual_connections_page(&page).expect("disconnected peer page");
         assert_eq!(
-            decoded.peers(),
-            vec![DualConnectionsPeer { connected: false }]
+            decoded
+                .peers()
+                .iter()
+                .map(|peer| peer.connected)
+                .collect::<Vec<_>>(),
+            vec![false]
         );
         let empty = decode_dual_connections_page(&[1, 1]).expect("empty peer list page");
         assert!(empty.is_empty());
@@ -902,7 +906,7 @@ mod tests {
         let mut body = vec![1, 1, 0x28, 0x01, 0x02, 0x11, 0x22, 0x33, 0x44, 0x55];
         body.extend_from_slice(b"Short");
         let page = decode_dual_connections_page(&body).expect("clamped final record");
-        assert_eq!(page.peers(), vec![DualConnectionsPeer { connected: true }]);
+        assert_eq!(flags(&page), vec![true]);
     }
 
     fn frame_body(fixture: &[u8]) -> &[u8] {

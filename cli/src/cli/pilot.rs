@@ -663,8 +663,9 @@ fn spatial_audio_json(controls: openscl4_session::SpatialAudioState) -> Value {
 
 /// The device snapshot plus the masked peer list when the model publishes one.
 ///
-/// Every peer entry keeps only its connection state, in device order; the
-/// published list carries no address or name.
+/// Every peer entry keeps its connection state and the opaque `PeerId` that
+/// addresses it; the pilot publishes the connection flags in device order and
+/// never an address or a name.
 fn pilot_snapshot(handle: &SessionHandle, device: DeviceState) -> Value {
     let mut snapshot = snapshot_json(device);
     if let Some(peers) = handle.dual_connections_peers() {

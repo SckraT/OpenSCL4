@@ -18,13 +18,13 @@ mod tests {
     use openscl4_models::{
         A3062_BUTTON_CONFIGURATION, A3062_LDAC, AmbientSoundModeCycle, AutoPowerOff,
         AutoPowerOffSetting, ButtonAction, DUAL_CONNECTIONS_PEERS_COMMAND,
-        DoublePressConfiguration, DualConnectionsPeer, IDENTITY_COMMAND, LimitHighVolume,
-        ModelDriver, STATE_COMMAND, VolumeLimitRefreshRate,
+        DoublePressConfiguration, IDENTITY_COMMAND, LimitHighVolume, ModelDriver, STATE_COMMAND,
+        VolumeLimitRefreshRate,
     };
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, SessionCommand,
-        SessionHandle, SessionRunner,
+        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, PeerId,
+        SessionCommand, SessionHandle, SessionRunner,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
@@ -111,6 +111,23 @@ mod tests {
             panic!("expected a confirmed A3062 state");
         };
         state
+    }
+
+    /// The published connection flags of the current peer list.
+    fn peer_flags(handle: &SessionHandle) -> Option<Vec<bool>> {
+        handle
+            .dual_connections_peers()
+            .map(|peers| peers.iter().map(|peer| peer.connected).collect())
+    }
+
+    /// The opaque identity of the peer at `slot` of the confirmed list.
+    fn peer_id(handle: &SessionHandle, slot: usize) -> PeerId {
+        handle
+            .dual_connections_peers()
+            .expect("the confirmed peer list")
+            .get(slot)
+            .expect("the requested position")
+            .id
     }
 
     /// Builds the replay of the measured operations in one session.
@@ -210,14 +227,10 @@ mod tests {
         };
         assert_eq!(state.model, ModelDriver::A3062);
         assert_eq!(
-            view.peers.as_deref(),
-            Some(
-                [
-                    DualConnectionsPeer { connected: true },
-                    DualConnectionsPeer { connected: false },
-                ]
-                .as_slice()
-            )
+            view.peers
+                .as_ref()
+                .map(|peers| peers.iter().map(|peer| peer.connected).collect::<Vec<_>>()),
+            Some(vec![true, false])
         );
         handle.close().await.expect("release the link");
     }
@@ -229,35 +242,30 @@ mod tests {
         let view = handle.confirmed_view().await.expect("confirmed state");
 
         // The capture lists the connected desktop first and the remembered
-        // phone second. Both struct literals are also a compile-time check:
-        // the published entry has exactly the `connected` field, so an added
-        // address or name cannot be published without breaking this test.
+        // phone second. The published entry carries the connection flag and an
+        // opaque identity, not the captured address or name.
         assert_eq!(
-            view.peers.as_deref(),
-            Some(
-                [
-                    DualConnectionsPeer { connected: true },
-                    DualConnectionsPeer { connected: false },
-                ]
-                .as_slice()
-            )
+            view.peers
+                .as_ref()
+                .map(|peers| peers.iter().map(|peer| peer.connected).collect::<Vec<_>>()),
+            Some(vec![true, false])
         );
         let peers = view.peers.as_deref().expect("peer list");
         assert!(peers[0].connected);
         assert!(!peers[1].connected);
+        assert_ne!(peers[0].id, peers[1].id);
 
-        // The published entry stores exactly the connection flag: there is no
-        // room for a six-byte address or a name inside the public type.
-        assert_eq!(std::mem::size_of::<DualConnectionsPeer>(), 1);
+        // The identity prints no address bytes and cannot be read as one.
+        assert_eq!(format!("{:?}", peers[0].id), "<redacted-peer-id>");
 
         // The Debug form is the only representation of the snapshot outside
-        // the typed accessors. It carries the connection flags and the order
-        // and nothing else: the captured names and the six address bytes never
-        // reach it.
+        // the typed accessors. It carries the connection flags and the redacted
+        // identities and nothing else: the captured names and the six address
+        // bytes never reach it.
         let debug = format!("{:?}", view.peers);
         assert_eq!(
             debug,
-            "Some([DualConnectionsPeer { connected: true }, DualConnectionsPeer { connected: false }])"
+            "Some([DualConnectionsPeer { id: <redacted-peer-id>, connected: true }, DualConnectionsPeer { id: <redacted-peer-id>, connected: false }])"
         );
         assert!(!debug.contains("Desktop"));
         assert!(!debug.contains("Phone model"));
@@ -554,21 +562,31 @@ mod tests {
         handle.close().await.expect("release the link");
     }
 
+    /// An opaque identity of a peer this session never confirmed.
+    fn unlisted_peer_id() -> PeerId {
+        let page = openscl4_models::decode_dual_connections_page(&[
+            1, 1, 0x28, 1, 0x02, 0x00, 0x00, 0x00, 0x00, 0x09,
+        ])
+        .expect("a synthetic page with an unlisted peer");
+        page.peers()[0].id
+    }
+
     #[tokio::test(start_paused = true)]
-    async fn forgets_the_peer_at_the_confirmed_position_after_rereading_the_list() {
+    async fn forgets_the_peer_with_the_confirmed_identity_after_rereading_the_list() {
         let mut plan = ReplayPlan::new();
         plan.forget(1);
         let handle = start(plan.exchanges);
         ready(&handle).await;
+        let second = peer_id(&handle, 1);
 
-        let applied = apply(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        let applied = apply(&handle, SessionCommand::ForgetPeer { id: second }).await;
         assert_eq!(applied.settings.dual_connections, Some(true));
-        let view = handle.confirmed_view().await.expect("confirmed state");
         assert_eq!(
-            view.peers.as_deref(),
-            Some([DualConnectionsPeer { connected: true }].as_slice()),
+            peer_flags(&handle),
+            Some(vec![true]),
             "the fresh list, not the acknowledgement, confirms the removal"
         );
+        let view = handle.confirmed_view().await.expect("confirmed state");
         assert_peer_identifiers_absent(&format!("{view:?}"));
         handle.close().await.expect("release the link");
     }
@@ -586,19 +604,16 @@ mod tests {
         ));
         let handle = start(plan.exchanges);
         ready(&handle).await;
+        let second = peer_id(&handle, 1);
 
-        let applied = apply(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        let applied = apply(&handle, SessionCommand::ForgetPeer { id: second }).await;
         assert_eq!(applied.settings.dual_connections, Some(true));
-        let view = handle.confirmed_view().await.expect("confirmed state");
-        assert_eq!(
-            view.peers.as_deref(),
-            Some([DualConnectionsPeer { connected: true }].as_slice())
-        );
+        assert_eq!(peer_flags(&handle), Some(vec![true]));
         handle.close().await.expect("release the link");
     }
 
     #[tokio::test(start_paused = true)]
-    async fn forget_reports_a_mismatch_when_the_position_is_still_listed() {
+    async fn forget_reports_a_mismatch_when_the_peer_is_still_listed() {
         let mut plan = ReplayPlan::new();
         plan.exchanges.push_back((
             request(FORGET_COMMAND, &PEER_ADDRESSES[1]),
@@ -611,30 +626,24 @@ mod tests {
         ));
         let handle = start(plan.exchanges);
         ready(&handle).await;
+        let second = peer_id(&handle, 1);
 
         let result = handle
-            .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+            .dispatch(SessionCommand::ForgetPeer { id: second })
             .expect("queue the forget")
             .wait()
             .await;
         assert_eq!(
             result,
             Err(CommandError::PeerListMismatch {
-                slot: 1,
+                position: 1,
                 expected: 1,
                 observed: 2,
             })
         );
-        let view = handle.confirmed_view().await.expect("confirmed state");
         assert_eq!(
-            view.peers.as_deref(),
-            Some(
-                [
-                    DualConnectionsPeer { connected: true },
-                    DualConnectionsPeer { connected: false },
-                ]
-                .as_slice()
-            ),
+            peer_flags(&handle),
+            Some(vec![true, false]),
             "the device's own re-read list stays the source of truth"
         );
         handle.close().await.expect("release the link");
@@ -650,9 +659,10 @@ mod tests {
             .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
         let handle = start(plan.exchanges);
         ready(&handle).await;
+        let second = peer_id(&handle, 1);
 
         let result = handle
-            .dispatch(SessionCommand::ForgetPeer { slot: 1 })
+            .dispatch(SessionCommand::ForgetPeer { id: second })
             .expect("queue the forget")
             .wait()
             .await;
@@ -668,18 +678,17 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn forget_outside_the_confirmed_list_is_rejected_before_a_frame() {
+    async fn forget_with_an_unlisted_peer_id_is_rejected_before_a_frame() {
         let plan = ReplayPlan::new();
         let handle = start(plan.exchanges);
         ready(&handle).await;
 
         let rejected = handle
-            .dispatch(SessionCommand::ForgetPeer { slot: 2 })
+            .dispatch(SessionCommand::ForgetPeer {
+                id: unlisted_peer_id(),
+            })
             .err();
-        assert_eq!(
-            rejected,
-            Some(DispatchError::PeerSlotOutOfRange { slot: 2, peers: 2 })
-        );
+        assert_eq!(rejected, Some(DispatchError::PeerNotFound));
         handle.close().await.expect("release the link");
     }
 
@@ -717,7 +726,9 @@ mod tests {
 
         assert_eq!(
             handle
-                .dispatch(SessionCommand::ForgetPeer { slot: 0 })
+                .dispatch(SessionCommand::ForgetPeer {
+                    id: unlisted_peer_id(),
+                })
                 .err(),
             Some(DispatchError::PeerListUnavailable)
         );
@@ -770,14 +781,10 @@ mod tests {
         assert_eq!(applied.settings.dual_connections, Some(true));
         let view = handle.confirmed_view().await.expect("confirmed state");
         assert_eq!(
-            view.peers.as_deref(),
-            Some(
-                [
-                    DualConnectionsPeer { connected: true },
-                    DualConnectionsPeer { connected: false },
-                ]
-                .as_slice()
-            ),
+            view.peers
+                .as_ref()
+                .map(|peers| peers.iter().map(|peer| peer.connected).collect::<Vec<_>>()),
+            Some(vec![true, false]),
             "the refreshed list is published with the enabled snapshot"
         );
         handle.close().await.expect("release the link");
@@ -794,7 +801,8 @@ mod tests {
         let handle = start(plan.exchanges);
         handle.set_frame_capture_enabled(true);
         ready(&handle).await;
-        apply(&handle, SessionCommand::ForgetPeer { slot: 1 }).await;
+        let second = peer_id(&handle, 1);
+        apply(&handle, SessionCommand::ForgetPeer { id: second }).await;
         handle.set_frame_capture_enabled(false);
         handle.close().await.expect("release the link");
         handle
