@@ -722,7 +722,7 @@
                 "lib/src/devices/soundcore/a3955/modules/immersive_experience/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "acceptedAcknowledgement",
+            "result": "acceptedAck",
             "test": "core/crates/session/tests/a3947_a3955.rs::accepts_the_p40i_immersive_experience_from_an_acknowledgement",
             "missing": "The state update does not report the current immersive experience, so the session confirms only the device acknowledgement."
         },
@@ -2687,7 +2687,7 @@
             "command": "0482",
             "evidence": "legacy",
             "reference": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
-            "result": "confirmedAcknowledgement",
+            "result": "acceptedAck",
             "missing": "The action has no measured post-reset state, so only the matching empty `04 82` acknowledgement confirms it; a state read after the acknowledgement deadline is a typed `Unconfirmed`. The A3944 driver does not register the reset module.",
             "test": "core/crates/session/tests/a3944_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
         },
@@ -2701,7 +2701,7 @@
             "command": "0482",
             "evidence": "legacy",
             "reference": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
-            "result": "confirmedAcknowledgement",
+            "result": "acceptedAck",
             "missing": "The action has no measured post-reset state, so only the matching empty `04 82` acknowledgement confirms it; a state read after the acknowledgement deadline is a typed `Unconfirmed`. The A3944 driver does not register the reset module.",
             "test": "core/crates/session/tests/a3944_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
         },
@@ -2715,7 +2715,7 @@
             "command": "0482",
             "evidence": "legacy",
             "reference": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
-            "result": "confirmedAcknowledgement",
+            "result": "acceptedAck",
             "missing": "The action has no measured post-reset state, so only the matching empty `04 82` acknowledgement confirms it; a state read after the acknowledgement deadline is a typed `Unconfirmed`. The A3944 driver does not register the reset module.",
             "test": "core/crates/session/tests/a3944_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
         },
@@ -3001,7 +3001,7 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
             "command": "0482",
             "evidence": "legacyFixture",
-            "result": "confirmedAck",
+            "result": "acceptedAck",
             "reference": "core/crates/session/tests/dual_with_peers.rs",
             "test": "core/crates/session/tests/dual_with_peers.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement",
             "readBack": "Only the matching device ACK accepts the action. A state read after a missed ACK reports Unconfirmed(Timeout(Receive)) and never turns the reset into a success."
@@ -5529,7 +5529,7 @@
                     "core": "protocolFixture",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
-                    "result": "confirmedAck",
+                    "result": "acceptedAck",
                     "test": "core/crates/session/tests/dual_with_peers.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement",
                     "note": "Only the matching device acknowledgement accepts the action; a state read after a missed acknowledgement reports Unconfirmed(Timeout(Receive)). The command is 04 82 with an empty body."
                 },
@@ -5663,7 +5663,7 @@
                     "core": "protocolFixture",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
-                    "result": "confirmedAck",
+                    "result": "acceptedAck",
                     "test": "core/crates/session/tests/dual_with_peers.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement",
                     "note": "Only the matching device acknowledgement accepts the action; a state read after a missed acknowledgement reports Unconfirmed(Timeout(Receive)). The command is 04 82 with an empty body."
                 }
@@ -5814,7 +5814,7 @@
                     "core": "protocolFixture",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
                     "inbound": "core/crates/session/tests/dual_with_peers.rs",
-                    "result": "confirmedAck",
+                    "result": "acceptedAck",
                     "test": "core/crates/session/tests/dual_with_peers.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement",
                     "note": "Only the matching device acknowledgement accepts the action; a state read after a missed acknowledgement reports Unconfirmed(Timeout(Receive)). The command is 04 82 with an empty body."
                 },
@@ -6787,7 +6787,7 @@
                     "core": "legacy",
                     "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
                     "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
-                    "result": "confirmedAcknowledgement",
+                    "result": "acceptedAck",
                     "test": "core/crates/session/tests/a3944_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
                 }
             ]
@@ -7015,7 +7015,7 @@
                     "core": "legacy",
                     "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
                     "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
-                    "result": "confirmedAcknowledgement",
+                    "result": "acceptedAck",
                     "test": "core/crates/session/tests/a3944_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
                 }
             ]
@@ -8057,7 +8057,7 @@
                     "firmware": "01.61",
                     "outbound": "lib/src/devices/soundcore/a3955/packets/outbound.rs::set_immersive_experience",
                     "inbound": "core/crates/session/tests/a3947_a3955.rs",
-                    "result": "acceptedAcknowledgement",
+                    "result": "acceptedAck",
                     "test": "core/crates/session/tests/a3947_a3955.rs::accepts_the_p40i_immersive_experience_from_an_acknowledgement"
                 }
             ]
@@ -8354,7 +8354,7 @@
                     "core": "legacy",
                     "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
                     "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
-                    "result": "confirmedAcknowledgement",
+                    "result": "acceptedAck",
                     "test": "core/crates/session/tests/a3944_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
                 },
                 {
@@ -8832,7 +8832,7 @@
                     "core": "protocolFixture",
                     "outbound": "lib/src/devices/soundcore/common/modules/equalizer/setting_handler.rs",
                     "inbound": "core/data/README.md",
-                    "result": "typedRefusalBeforeFrame",
+                    "result": "confirmedUnavailable",
                     "test": "core/crates/session/tests/d1202_family.rs::refuses_an_equalizer_write_while_the_earbuds_are_disconnected"
                 },
                 {
@@ -9058,7 +9058,7 @@
                     "core": "protocolFixture",
                     "outbound": "lib/src/devices/soundcore/common/modules/equalizer/setting_handler.rs",
                     "inbound": "core/data/README.md",
-                    "result": "typedRefusalBeforeFrame",
+                    "result": "confirmedUnavailable",
                     "test": "core/crates/session/tests/d1202_family.rs::refuses_an_equalizer_write_while_the_earbuds_are_disconnected"
                 },
                 {
