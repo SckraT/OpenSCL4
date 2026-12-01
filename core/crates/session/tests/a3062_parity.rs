@@ -18,7 +18,8 @@ mod tests {
     use bytes::Bytes;
     use openscl4_models::{
         A3062_BUTTON_CONFIGURATION, A3062_LDAC, AmbientSoundModeCycle, AutoPowerOff,
-        AutoPowerOffSetting, ButtonAction, DUAL_CONNECTIONS_PEERS_COMMAND,
+        AutoPowerOffSetting, ButtonAction, DUAL_CONNECTIONS_CONNECT_COMMAND,
+        DUAL_CONNECTIONS_DISCONNECT_COMMAND, DUAL_CONNECTIONS_PEERS_COMMAND,
         DoublePressConfiguration, IDENTITY_COMMAND, LimitHighVolume, ModelDriver, STATE_COMMAND,
         VolumeLimitRefreshRate,
     };
@@ -661,6 +662,34 @@ mod tests {
         page.peers()[0].id
     }
 
+    /// Builds an inbound `0B 01` page reporting the given connection flags.
+    ///
+    /// The record layout and the synthetic addresses come from the masked
+    /// `a3062-dual-connections` capture: one `0x28`-length record per peer,
+    /// a flag byte, the six recorded address bytes of that position and a
+    /// 32-byte name field. The first two entries keep the captured names and
+    /// addresses; a third entry, which the capture does not hold, uses the
+    /// same documented placeholder pattern. The value is a fixed literal of
+    /// the test, built independently of any frame the session sends.
+    fn peers_reply(connected: &[bool]) -> Bytes {
+        const NAMES: [&str; 3] = ["Desktop", "Phone model", "Tablet"];
+        const ADDRESSES: [[u8; 6]; 3] = [
+            PEER_ADDRESSES[0],
+            PEER_ADDRESSES[1],
+            [0x02, 0x00, 0x00, 0x00, 0x00, 0x03],
+        ];
+        let mut body = vec![1, 1];
+        for (slot, flag) in connected.iter().enumerate() {
+            body.push(0x28);
+            body.push(u8::from(*flag));
+            body.extend_from_slice(&ADDRESSES[slot]);
+            let name = NAMES[slot];
+            body.extend(name.as_bytes());
+            body.resize(2 + 40 * slot + 40, 0);
+        }
+        reply(DUAL_CONNECTIONS_PEERS_COMMAND, &body)
+    }
+
     #[tokio::test(start_paused = true)]
     async fn forgets_the_peer_with_the_confirmed_identity_after_rereading_the_list() {
         let mut plan = ReplayPlan::new();
@@ -878,23 +907,356 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn connect_and_disconnect_are_rejected_before_a_frame() {
+    async fn connect_sends_the_legacy_frame_and_confirms_from_a_fresh_list() {
+        let mut plan = ReplayPlan::new();
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_CONNECT_COMMAND, &PEER_ADDRESSES[1]),
+            None,
+        ));
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(peers_reply(&[true, true])),
+        ));
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+        assert_eq!(peer_flags(&handle), Some(vec![true, false]));
+
+        let applied = apply(&handle, SessionCommand::ConnectPeer { id: second }).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        assert_eq!(
+            peer_flags(&handle),
+            Some(vec![true, true]),
+            "the fresh list confirms the connection by the same peer identity"
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn disconnect_sends_the_legacy_frame_and_confirms_from_a_fresh_list() {
+        let mut plan = ReplayPlan::new();
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_DISCONNECT_COMMAND, &PEER_ADDRESSES[0]),
+            None,
+        ));
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(peers_reply(&[false, false])),
+        ));
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let first = peer_id(&handle, 0);
+        assert_eq!(peer_flags(&handle), Some(vec![true, false]));
+
+        let applied = apply(&handle, SessionCommand::DisconnectPeer { id: first }).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        assert_eq!(
+            peer_flags(&handle),
+            Some(vec![false, false]),
+            "the fresh list confirms the disconnection by the same peer identity"
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn connect_polls_the_list_until_the_flag_settles() {
+        let mut plan = ReplayPlan::new();
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_CONNECT_COMMAND, &PEER_ADDRESSES[1]),
+            None,
+        ));
+        // The first read reflects the list before the connection settles; the
+        // second read reports the connected peer. Both answers are fixed
+        // literals built from the documented record layout, independent of
+        // the sent frame.
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(peers_reply(&[true, false])),
+        ));
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(peers_reply(&[true, true])),
+        ));
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        let applied = apply(&handle, SessionCommand::ConnectPeer { id: second }).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        assert_eq!(peer_flags(&handle), Some(vec![true, true]));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_neighbour_flag_change_does_not_block_the_connect_confirmation() {
+        let mut plan = ReplayPlan::new();
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_CONNECT_COMMAND, &PEER_ADDRESSES[1]),
+            None,
+        ));
+        // Between the reads the addressed peer connects while the other
+        // source drops: the confirmation checks only the addressed identity.
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(peers_reply(&[true, false])),
+        ));
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(peers_reply(&[false, true])),
+        ));
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        let applied = apply(&handle, SessionCommand::ConnectPeer { id: second }).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        assert_eq!(peer_flags(&handle), Some(vec![false, true]));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_incomplete_confirmation_read_is_restarted_within_the_deadline() {
+        let mut plan = ReplayPlan::new();
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_CONNECT_COMMAND, &PEER_ADDRESSES[1]),
+            None,
+        ));
+        // The first read loses its page to a receive timeout; the restarted
+        // read reports the settled list.
+        plan.exchanges
+            .push_back((request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]), None));
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(peers_reply(&[true, true])),
+        ));
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        apply(&handle, SessionCommand::ConnectPeer { id: second }).await;
+        assert_eq!(peer_flags(&handle), Some(vec![true, true]));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_connect_the_list_never_reflects_is_unconfirmed_at_the_deadline() {
+        let mut plan = ReplayPlan::new();
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_CONNECT_COMMAND, &PEER_ADDRESSES[1]),
+            None,
+        ));
+        // The confirmation polls the list every `PEER_ACTION_POLL_INTERVAL`
+        // until `PEER_ACTION_CONFIRM_TIMEOUT`; with the fixed session
+        // constants that is eight stale reads before the deadline expires.
+        for _ in 0..8 {
+            plan.exchanges.push_back((
+                request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+                Some(peers_reply(&[true, false])),
+            ));
+        }
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        let result = handle
+            .dispatch(SessionCommand::ConnectPeer { id: second })
+            .expect("queue the connect")
+            .wait()
+            .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive
+            ))),
+            "a flag that never settles stays unconfirmed instead of applied"
+        );
+        assert_eq!(
+            peer_flags(&handle),
+            Some(vec![true, false]),
+            "the last observed list stays published"
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_peer_vanishing_during_the_connect_confirmation_reports_the_change() {
+        let mut plan = ReplayPlan::new();
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_CONNECT_COMMAND, &PEER_ADDRESSES[1]),
+            None,
+        ));
+        // A foreign controller forgets the addressed peer while the action
+        // confirms: the vanished identity is a typed change, not a success.
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(Bytes::from_static(PEERS_AFTER_FORGET)),
+        ));
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        let result = handle
+            .dispatch(SessionCommand::ConnectPeer { id: second })
+            .expect("queue the connect")
+            .wait()
+            .await;
+        assert_eq!(result, Err(CommandError::PeerListChanged));
+        assert_eq!(peer_flags(&handle), Some(vec![true]));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn connect_on_an_already_connected_peer_sends_no_frame() {
+        let plan = ReplayPlan::new();
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let first = peer_id(&handle, 0);
+
+        let applied = apply(&handle, SessionCommand::ConnectPeer { id: first }).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        assert_eq!(
+            peer_flags(&handle),
+            Some(vec![true, false]),
+            "an already held connection changes nothing"
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn disconnect_on_an_already_disconnected_peer_sends_no_frame() {
+        let plan = ReplayPlan::new();
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        let applied = apply(&handle, SessionCommand::DisconnectPeer { id: second }).await;
+        assert_eq!(applied.settings.dual_connections, Some(true));
+        assert_eq!(peer_flags(&handle), Some(vec![true, false]));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn connect_is_rejected_before_a_frame_when_two_devices_are_connected() {
+        let mut plan = ReplayPlan::new();
+        // Replace the startup list with three remembered peers, two of them
+        // connected; the record layout and the synthetic addresses come from
+        // the masked capture.
+        plan.exchanges.pop_back();
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(peers_reply(&[true, true, false])),
+        ));
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let third = peer_id(&handle, 2);
+
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ConnectPeer { id: third })
+                .err(),
+            Some(DispatchError::TooManyConnectedPeers)
+        );
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::DisconnectPeer { id: third })
+                .err(),
+            None,
+            "the two-device limit gates only the connect action"
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn connect_with_an_unlisted_peer_id_is_rejected_before_a_frame() {
         let plan = ReplayPlan::new();
         let handle = start(plan.exchanges);
         ready(&handle).await;
 
-        // Legacy sends `0B 81`/`0B 82` without waiting for a response and no
-        // measured acknowledgement contract exists, so the session refuses them
-        // instead of reporting an unconfirmed action as applied.
-        for command in [
-            SessionCommand::ConnectPeer { slot: 0 },
-            SessionCommand::DisconnectPeer { slot: 0 },
-        ] {
-            assert_eq!(
-                handle.dispatch(command).err(),
-                Some(DispatchError::UnconfirmedPeerAction)
-            );
-        }
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ConnectPeer {
+                    id: unlisted_peer_id(),
+                })
+                .err(),
+            Some(DispatchError::PeerNotFound)
+        );
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::DisconnectPeer {
+                    id: unlisted_peer_id(),
+                })
+                .err(),
+            Some(DispatchError::PeerNotFound)
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_command_queued_behind_a_polling_peer_action_keeps_its_deadline() {
+        let mut plan = ReplayPlan::new();
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_CONNECT_COMMAND, &PEER_ADDRESSES[1]),
+            None,
+        ));
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(peers_reply(&[true, false])),
+        ));
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(peers_reply(&[true, true])),
+        ));
+        // The queued multipoint disable runs after the confirmed connect and
+        // drops the list of the ended multipoint session.
+        plan.acknowledged(DUAL_CONNECTIONS_COMMAND, &[0], |body| body[79] = 0);
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        let connect = handle
+            .dispatch(SessionCommand::ConnectPeer { id: second })
+            .expect("queue the connect");
+        let disable = handle
+            .dispatch(SessionCommand::SetDualConnections(false))
+            .expect("queue the disable behind the polling action");
+        let connected = match connect.wait().await {
+            Ok(CommandOutcome::Applied(state)) => state,
+            other => panic!("expected an applied connect, got {other:?}"),
+        };
+        assert_eq!(connected.settings.dual_connections, Some(true));
+        // The strict replay plan already orders the frames: both confirmation
+        // reads of the connect precede the queued disable. By the time the
+        // connect reports, the machine may already have applied the disable,
+        // so the intermediate list flags are not observable here.
+        let disabled = match disable.wait().await {
+            Ok(CommandOutcome::Applied(state)) => state,
+            other => panic!("expected an applied disable, got {other:?}"),
+        };
+        assert_eq!(disabled.settings.dual_connections, Some(false));
+        let view = handle.confirmed_view().await.expect("confirmed state");
+        assert_eq!(
+            view.peers, None,
+            "the ended multipoint session drops the list"
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_connect_after_a_confirmed_disable_finds_no_list() {
+        let mut plan = ReplayPlan::new();
+        plan.acknowledged(DUAL_CONNECTIONS_COMMAND, &[0], |body| body[79] = 0);
+        let handle = start(plan.exchanges);
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        apply(&handle, SessionCommand::SetDualConnections(false)).await;
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ConnectPeer { id: second })
+                .err(),
+            Some(DispatchError::PeerListUnavailable),
+            "the ended multipoint session drops the list the identity came from"
+        );
         handle.close().await.expect("release the link");
     }
 
@@ -1030,6 +1392,52 @@ mod tests {
         assert!(forget.contains("\"sanitized\""));
         let frame = decode_hex_frame(forget);
         assert_eq!(frame[5..7], FORGET_COMMAND);
+        assert_eq!(
+            &frame[9..15],
+            &[0; 6],
+            "the diagnostic frame keeps no peer address"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn exports_the_connect_frame_with_the_peer_address_masked() {
+        use std::fs;
+
+        let directory = tempfile::tempdir().expect("local export directory");
+        let path = directory.path().join("a3062-connect.zip");
+        let mut plan = ReplayPlan::new();
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_CONNECT_COMMAND, &PEER_ADDRESSES[1]),
+            None,
+        ));
+        plan.exchanges.push_back((
+            request(DUAL_CONNECTIONS_PEERS_COMMAND, &[]),
+            Some(peers_reply(&[true, true])),
+        ));
+        let handle = start(plan.exchanges);
+        handle.set_frame_capture_enabled(true);
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+        apply(&handle, SessionCommand::ConnectPeer { id: second }).await;
+        handle.set_frame_capture_enabled(false);
+        handle.close().await.expect("release the link");
+        handle
+            .export_diagnostics(&path)
+            .await
+            .expect("export the captured session");
+
+        let archive = fs::read(&path).expect("read generated archive");
+        let text = String::from_utf8_lossy(&archive);
+        assert_peer_identifiers_absent(&text);
+
+        let records = capture_records(&archive);
+        let connect = records
+            .iter()
+            .find(|record| record.contains("\"command\":[11,130]"))
+            .expect("the connect request was captured");
+        assert!(connect.contains("\"sanitized\""));
+        let frame = decode_hex_frame(connect);
+        assert_eq!(frame[5..7], DUAL_CONNECTIONS_CONNECT_COMMAND);
         assert_eq!(
             &frame[9..15],
             &[0; 6],

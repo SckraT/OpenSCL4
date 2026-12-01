@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 pub async fn handle(
     cycle_mode: bool,
     cycle_settings: bool,
+    cycle_peers: bool,
     device: Option<&str>,
     mock_model: ModelDriver,
     scenario: Option<&str>,
@@ -80,7 +81,7 @@ pub async fn handle(
             },
         },
     };
-    let output = read_pilot(&handle, cycle_mode, cycle_settings).await;
+    let output = read_pilot(&handle, cycle_mode, cycle_settings, cycle_peers).await;
     let closed = handle.close().await;
     let output = output?;
     closed?;
@@ -125,11 +126,12 @@ async fn read_pilot(
     handle: &SessionHandle,
     cycle_mode: bool,
     cycle_settings: bool,
+    cycle_peers: bool,
 ) -> anyhow::Result<Value> {
     let snapshot = handle.confirmed_view().await?;
     let ConnectionState::Ready(initial) = snapshot.connection else {
         return match snapshot.connection {
-            ConnectionState::Unidentified(_) if cycle_mode || cycle_settings => {
+            ConnectionState::Unidentified(_) if cycle_mode || cycle_settings || cycle_peers => {
                 anyhow::bail!("device is read-only: the pilot cannot change settings")
             }
             ConnectionState::Unidentified(state) => Ok(unidentified_json(state)),
@@ -151,7 +153,61 @@ async fn read_pilot(
     if cycle_settings {
         output["settingsCycle"] = settings_cycle(handle).await?;
     }
+    if cycle_peers {
+        output["peerCycle"] = peer_cycle(handle, initial.model).await?;
+    }
     Ok(output)
+}
+
+/// The connection flags of the published peer list.
+fn peer_flags(handle: &SessionHandle) -> anyhow::Result<Vec<bool>> {
+    Ok(handle
+        .dual_connections_peers()
+        .ok_or_else(|| anyhow::anyhow!("the device publishes no confirmed peer list"))?
+        .iter()
+        .map(|peer| peer.connected)
+        .collect())
+}
+
+/// Connects and disconnects back the first disconnected remembered peer.
+///
+/// The cycle is reversible by construction: the controlling source is never
+/// addressed and the chosen peer returns to its remembered state. The session
+/// confirms each action from a fresh peer list read; the pilot only reports
+/// connection flags, never peer identifiers.
+async fn peer_cycle(handle: &SessionHandle, model: ModelDriver) -> anyhow::Result<Value> {
+    if !model.capabilities().dual_connections_peer_connect {
+        // The session dispatch would refuse with the same wording; the model
+        // publishes no contract that confirms a peer action.
+        anyhow::bail!("peer action has no confirmation contract for this device");
+    }
+    let peers = handle
+        .dual_connections_peers()
+        .ok_or_else(|| anyhow::anyhow!("the device publishes no confirmed peer list"))?;
+    let initial = peers.iter().map(|peer| peer.connected).collect::<Vec<_>>();
+    let Some((slot, peer)) = peers
+        .iter()
+        .enumerate()
+        .find(|(_, peer)| !peer.connected)
+        .map(|(slot, peer)| (slot, peer.id))
+    else {
+        return Ok(json!({
+            "skipped": "every remembered peer is already connected",
+            "initial": initial,
+        }));
+    };
+
+    let mut cycle = serde_json::Map::new();
+    cycle.insert("peer".into(), json!(slot));
+    cycle.insert("initial".into(), json!(initial));
+
+    apply(handle, SessionCommand::ConnectPeer { id: peer }).await?;
+    cycle.insert("afterConnect".into(), json!(peer_flags(handle)?));
+
+    apply(handle, SessionCommand::DisconnectPeer { id: peer }).await?;
+    cycle.insert("afterDisconnect".into(), json!(peer_flags(handle)?));
+
+    Ok(Value::Object(cycle))
 }
 
 /// Switches and restores every setting of the model the session can confirm.

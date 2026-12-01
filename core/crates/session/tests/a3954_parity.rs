@@ -1964,8 +1964,12 @@ mod tests {
         // The legacy driver sends both without a response and no measured
         // acknowledgement contract exists, so they are refused before queueing.
         for command in [
-            SessionCommand::ConnectPeer { slot: 0 },
-            SessionCommand::DisconnectPeer { slot: 0 },
+            SessionCommand::ConnectPeer {
+                id: unlisted_peer_id(),
+            },
+            SessionCommand::DisconnectPeer {
+                id: unlisted_peer_id(),
+            },
         ] {
             assert_eq!(
                 handle.dispatch(command).err(),
@@ -2078,7 +2082,9 @@ mod tests {
         // no measured acknowledgement contract exists.
         assert_eq!(
             handle
-                .dispatch(SessionCommand::ConnectPeer { slot: 0 })
+                .dispatch(SessionCommand::ConnectPeer {
+                    id: unlisted_peer_id()
+                })
                 .err(),
             Some(DispatchError::UnconfirmedPeerAction)
         );

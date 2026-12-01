@@ -5172,7 +5172,29 @@
                     "command": "0B83",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::forgets_the_peer_with_the_confirmed_identity_after_rereading_the_list",
-                    "missing": "No captured 0B 83 response body exists. The fixture reply is an empty-body acknowledgement and is not treated as confirmation; only re-reading 0B 01 and comparing the remaining peers confirms the removal. The submitted peer is addressed by its opaque identity: the command survives a list shift and is rejected before the frame when the confirmed list no longer holds that identity. The after-forget page is derived from the first captured record, not from a measured post-forget reply. ConnectPeer and DisconnectPeer (0B 81/0B 82) are rejected before a frame because no agreed acknowledgement or measured reply contract exists, not because the device is known to lack support; the legacy driver sends them without waiting for a response."
+                    "missing": "No captured 0B 83 response body exists. The fixture reply is an empty-body acknowledgement and is not treated as confirmation; only re-reading 0B 01 and comparing the remaining peers confirms the removal. The submitted peer is addressed by its opaque identity: the command survives a list shift and is rejected before the frame when the confirmed list no longer holds that identity. The after-forget page is derived from the first captured record, not from a measured post-forget reply."
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "04.39",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/data/a3062-dual-connections.bin",
+                    "command": "0B82",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3062_parity.rs::connect_sends_the_legacy_frame_and_confirms_from_a_fresh_list",
+                    "missing": "No 0B 82 acknowledgement or measured reply is captured; the legacy driver sends the frame without waiting for a response. Confirmation re-reads the full 0B 01 list with a bounded polling budget (PEER_ACTION_CONFIRM_TIMEOUT 4 s, PEER_ACTION_POLL_INTERVAL 500 ms, both below the 5 s queue deadline) and publishes Applied only when the fresh list shows the target peer connected; a foreign flag change does not confirm, a peer that vanishes reports PeerListChanged, and a list that never reflects the action reports a typed Unconfirmed instead of Applied. The legacy two-connected-device rule is kept: connect is rejected before the frame with TooManyConnectedPeers while two peers are connected. The capability is limited to A3062 (dual_connections_peer_connect); other list-publishing models still reject peer actions before a frame. The inbound fixture is the masked peers capture with the flag byte of the target record patched, not a measured connect reply. Hardware confirmation is pending: openscq30 pilot --cycle-peers."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "04.39",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/data/a3062-dual-connections.bin",
+                    "command": "0B81",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3062_parity.rs::disconnect_sends_the_legacy_frame_and_confirms_from_a_fresh_list",
+                    "missing": "Same contract as connectDualConnectionsPeer: no captured acknowledgement, confirmation by a fresh 0B 01 list with bounded polling, a no-op without a frame when the peer is already disconnected, and a typed Unconfirmed when the list never settles. The cycle is reversible by construction and restores the remembered flag. Hardware confirmation is pending: openscq30 pilot --cycle-peers."
                 },
                 {
                     "operation": "writeButtonConfiguration",

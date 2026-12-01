@@ -55,11 +55,12 @@ use openscl4_models::{
     D1202_DUAL_CONNECTIONS, D1202_EQUALIZER_BANDS, D1202_EQUALIZER_COMMAND, D1202_EQUALIZER_PRESET,
     D1202_EQUALIZER_RIGHT_BANDS, D1202_LDAC, D1202_LIMIT_HIGH_VOLUME, D1202_LOW_BATTERY_PROMPT,
     D1202_SOUND_MODE_FIELDS, D1202_SPATIAL_AUDIO, D1202_TOUCH_TONE, DISABLED_ACTION,
-    DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND,
-    EQUALIZER_COMMAND, EQUALIZER_PRESET, EQUALIZER_WITH_DRC_COMMAND, FamilyButton,
-    GAMING_MODE_COMMAND, IDENTITY_COMMAND, IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND,
-    LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND,
-    ModelDriver, PRESS_SENSITIVITY_COMMAND, SEPARATE_IDENTITY_EQUALIZER_BANDS, SIDE_TONE_COMMAND,
+    DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_CONNECT_COMMAND,
+    DUAL_CONNECTIONS_DISCONNECT_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND, EQUALIZER_COMMAND,
+    EQUALIZER_PRESET, EQUALIZER_WITH_DRC_COMMAND, FamilyButton, GAMING_MODE_COMMAND,
+    IDENTITY_COMMAND, IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND,
+    LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, ModelDriver,
+    PRESS_SENSITIVITY_COMMAND, SEPARATE_IDENTITY_EQUALIZER_BANDS, SIDE_TONE_COMMAND,
     SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SOUND_MODES,
     SPATIAL_AUDIO_COMMAND, STATE_COMMAND, SoundModeWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND,
     VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND, button_entries, d1301, paired_layout,
@@ -1155,6 +1156,11 @@ struct DeviceResponder {
     voice_prompt: bool,
     /// Whether the fixed multipoint list already lost its second peer.
     peers_forgotten: bool,
+    /// The connection flags the virtual A3062 reports for its two remembered
+    /// peers; the connect and disconnect actions change them and the next
+    /// `0B 01` read reports the new state. The captured list starts with its
+    /// first peer connected and its second remembered only.
+    a3062_peer_connected: [bool; 2],
     /// The D1301 targeted values that are not part of the `01 01` state.
     d1301_aux: Option<D1301Aux>,
 }
@@ -1209,6 +1215,7 @@ impl DeviceResponder {
             options,
             voice_prompt: true,
             peers_forgotten: false,
+            a3062_peer_connected: [true, false],
             d1301_aux,
         }
     }
@@ -1302,13 +1309,15 @@ impl DeviceResponder {
                     }
                 } else if self.model == ModelDriver::A3062 {
                     // The measured state enables multipoint, so serve the masked
-                    // capture; a confirmed disable leaves no readable list.
+                    // capture; a confirmed disable leaves no readable list. The
+                    // capture's flag bytes carry the connection state the
+                    // connect and disconnect actions changed.
                     if self.dual_connections_enabled() {
-                        replies.extend_from_slice(if self.peers_forgotten {
-                            A3062_PEERS_AFTER_FORGET
-                        } else {
-                            A3062_PEERS_REPLY
-                        });
+                        if self.peers_forgotten {
+                            replies.extend_from_slice(A3062_PEERS_AFTER_FORGET);
+                        } else if let Ok(frame) = self.a3062_peers_reply() {
+                            replies.extend_from_slice(&frame);
+                        }
                     } else if let Ok(empty) =
                         encode_frame(Direction::Inbound, frame.command, &[1, 1])
                     {
@@ -1327,6 +1336,23 @@ impl DeviceResponder {
                     encode_frame(Direction::Inbound, DUAL_CONNECTIONS_FORGET_COMMAND, &[])
                 {
                     replies.extend_from_slice(&ack);
+                }
+            } else if self.model == ModelDriver::A3062
+                && (frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND
+                    || frame.command == DUAL_CONNECTIONS_DISCONNECT_COMMAND)
+                && frame.body.len() == 6
+            {
+                // The action has no response of its own; the addressed
+                // remembered peer reports the requested connection state on
+                // the next list read. The addresses sit in the masked capture
+                // at the documented record offsets.
+                let body = fixture_frame_body(A3062_PEERS_REPLY, DUAL_CONNECTIONS_READ_COMMAND);
+                for slot in 0..2 {
+                    let start = 4 + 40 * slot;
+                    if frame.body.as_ref() == &body[start..start + 6] {
+                        self.a3062_peer_connected[slot] =
+                            frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND;
+                    }
                 }
             } else if matches!(
                 self.model,
@@ -2823,6 +2849,18 @@ impl DeviceResponder {
             .expect("virtual state lock")
             .get(A3062_DUAL_CONNECTIONS)
             == Some(&1)
+    }
+
+    /// The masked `0B 01` capture with its two flag bytes replaced by the
+    /// connection state the connect and disconnect actions set.
+    fn a3062_peers_reply(&self) -> Result<Bytes, openscl4_protocol::EncodeError> {
+        let mut body = fixture_frame_body(A3062_PEERS_REPLY, DUAL_CONNECTIONS_READ_COMMAND);
+        for (slot, connected) in self.a3062_peer_connected.iter().enumerate() {
+            // Each `0x28`-length record holds its flag byte right after the
+            // length: record one at three, record two forty bytes later.
+            body[3 + 40 * slot] = u8::from(*connected);
+        }
+        encode_frame(Direction::Inbound, DUAL_CONNECTIONS_READ_COMMAND, &body)
     }
 
     /// Applies a one-byte prompt flag at the offset its command targets.

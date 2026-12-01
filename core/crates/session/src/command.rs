@@ -249,23 +249,32 @@ pub enum SessionCommand {
         /// The opaque identity of the peer in the confirmed list.
         id: PeerId,
     },
-    /// Connect the listed peer at a zero-based position of the confirmed list.
+    /// Connect the remembered peer with this opaque identity.
     ///
-    /// The legacy driver sends this command without waiting for a response and
-    /// no measured acknowledgement contract exists for the family, so the
-    /// session rejects it instead of reporting an unconfirmed result.
+    /// The identity comes from the confirmed list published in
+    /// [`crate::SessionView::peers`] or [`crate::SessionHandle::dual_connections_peers`],
+    /// the same source as [`SessionCommand::ForgetPeer`]. The legacy driver
+    /// sends the action without waiting for a response, so the session
+    /// confirms it by re-reading the peer list and checking the addressed
+    /// peer's connection flag within a bounded deadline. A model whose
+    /// firmware has not confirmed this contract rejects the command with
+    /// [`DispatchError::UnconfirmedPeerAction`] before any frame is sent, as
+    /// does a submission whose identity is not in the current confirmed list
+    /// ([`DispatchError::PeerNotFound`]) or a connect request when two
+    /// devices are already connected ([`DispatchError::TooManyConnectedPeers`]).
     ConnectPeer {
-        /// Zero-based position in the confirmed dual-connections peer list.
-        slot: u8,
+        /// The opaque identity of the peer in the confirmed list.
+        id: PeerId,
     },
-    /// Disconnect the listed peer at a zero-based position of the confirmed list.
+    /// Disconnect the remembered peer with this opaque identity.
     ///
-    /// The legacy driver sends this command without waiting for a response and
-    /// no measured acknowledgement contract exists for the family, so the
-    /// session rejects it instead of reporting an unconfirmed result.
+    /// The confirmation contract is the one of [`SessionCommand::ConnectPeer`]:
+    /// a fresh peer list read-back within a bounded deadline, checked by the
+    /// addressed peer's cleared connection flag. The same rejections apply,
+    /// except the two-connected limit, which gates only the connect action.
     DisconnectPeer {
-        /// Zero-based position in the confirmed dual-connections peer list.
-        slot: u8,
+        /// The opaque identity of the peer in the confirmed list.
+        id: PeerId,
     },
     /// Enable or disable LDAC.
     SetLdac(bool),
@@ -513,16 +522,11 @@ impl SessionCommand {
                 Err(ModelError::InvalidDualConnectionsPeer)
             }
             Self::ConnectPeer { .. } | Self::DisconnectPeer { .. }
-                if !capabilities.dual_connections_peer_forget =>
+                if !capabilities.dual_connections_peer_connect =>
             {
                 Err(ModelError::InvalidDualConnectionsPeer)
             }
-            // The legacy driver sends these two actions without a response and
-            // no measured acknowledgement contract exists, so the session has
-            // no way to distinguish an applied action from a lost one.
-            Self::ConnectPeer { .. } | Self::DisconnectPeer { .. } => {
-                Err(ModelError::UnconfirmedDualConnectionsPeer)
-            }
+            Self::ConnectPeer { .. } | Self::DisconnectPeer { .. } => Ok(()),
             Self::SetLdac(_) if !capabilities.ldac_write => Err(ModelError::InvalidLdacWrite),
             Self::SetAutoPlayPause(_) if !capabilities.auto_play_pause_write => {
                 Err(ModelError::InvalidAutoPlayPauseWrite)
@@ -1775,6 +1779,11 @@ pub enum DispatchError {
     /// sent.
     #[error("the requested peer is not in the confirmed peer list")]
     PeerNotFound,
+    /// A connect request found two already connected devices, the legacy
+    /// multipoint maximum. The rejection happens before any frame is sent, so
+    /// the remembered peers and their connection states are preserved.
+    #[error("two devices are already connected; disconnect one before connecting another")]
+    TooManyConnectedPeers,
 }
 
 /// One quick-preset field whose read-back did not match the request.
@@ -2034,6 +2043,11 @@ pub enum CommandError {
     /// rejected before any frame is sent.
     #[error("the submitted peer is no longer in the confirmed peer list")]
     PeerListChanged,
+    /// A connect request found two already connected devices, the legacy
+    /// multipoint maximum, when the queued command is transmitted. It is
+    /// rejected before any frame is sent, so the device state is preserved.
+    #[error("two devices are already connected; disconnect one before connecting another")]
+    TooManyConnectedPeers,
     /// The read-back did not match the requested flag.
     #[error(
         "{flag} did not match the device read-back (requested {requested}, observed {observed:?})"

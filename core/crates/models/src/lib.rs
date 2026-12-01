@@ -774,6 +774,11 @@ impl ModelDriver {
                     | Self::D1202
                     | Self::D1202C
             ),
+            // The list-based confirmation contract of the connect/disconnect
+            // actions is admitted for the A3062 alone; the other peer-list
+            // models keep the typed rejection until their firmware confirms
+            // the same contract separately.
+            dual_connections_peer_connect: matches!(self, Self::A3062),
             ldac_write: matches!(
                 self,
                 Self::A3035 | Self::A3040 | Self::A3062 | Self::D1101 | Self::D1202 | Self::D1202C
@@ -2299,6 +2304,15 @@ pub struct Capabilities {
     pub dual_connections_peer_read: bool,
     /// The session can forget a peer and confirm it from a fresh list read.
     pub dual_connections_peer_forget: bool,
+    /// The session can connect and disconnect a peer and confirm the action
+    /// from the peer's flag on a fresh list read.
+    ///
+    /// Only the A3062 admits these actions: the legacy driver sends `0B 81`/
+    /// `0B 82` without waiting for a response, so the session confirms the
+    /// action by re-reading the list and checking the addressed peer's
+    /// connection flag. Every other peer-list model keeps rejecting the
+    /// actions until the contract is confirmed on its own firmware.
+    pub dual_connections_peer_connect: bool,
     /// The session can confirm writes of the LDAC flag.
     pub ldac_write: bool,
     /// The session can confirm writes of the auto play/pause flag.
@@ -6301,9 +6315,6 @@ pub enum ModelError {
     /// The device cannot address the requested peer position.
     #[error("invalid device dual connections peer")]
     InvalidDualConnectionsPeer,
-    /// The operation has no measured acknowledgement or list read-back.
-    #[error("unconfirmed device dual connections peer action")]
-    UnconfirmedDualConnectionsPeer,
     /// The device does not report a writable LDAC flag.
     #[error("unsupported device LDAC write")]
     InvalidLdacWrite,

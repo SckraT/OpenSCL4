@@ -944,8 +944,12 @@ mod tests {
             "a forget needs a confirmed list"
         );
         for command in [
-            SessionCommand::ConnectPeer { slot: 0 },
-            SessionCommand::DisconnectPeer { slot: 0 },
+            SessionCommand::ConnectPeer {
+                id: unlisted_peer_id(),
+            },
+            SessionCommand::DisconnectPeer {
+                id: unlisted_peer_id(),
+            },
         ] {
             assert_eq!(
                 handle.dispatch(command).err(),
@@ -979,8 +983,12 @@ mod tests {
         ready(&handle).await;
 
         for command in [
-            SessionCommand::ConnectPeer { slot: 0 },
-            SessionCommand::DisconnectPeer { slot: 1 },
+            SessionCommand::ConnectPeer {
+                id: unlisted_peer_id(),
+            },
+            SessionCommand::DisconnectPeer {
+                id: unlisted_peer_id(),
+            },
         ] {
             assert_eq!(
                 handle.dispatch(command).err(),

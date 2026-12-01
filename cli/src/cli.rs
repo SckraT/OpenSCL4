@@ -228,7 +228,8 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
                         .conflicts_with("mock-model"),
                 )
                 .arg(arg!(--"cycle-mode" "Switch and restore the model's mode or sleep setting with read-back confirmation"))
-                .arg(arg!(--"cycle-settings" "Switch and restore the model's settings with read-back confirmation")),
+                .arg(arg!(--"cycle-settings" "Switch and restore the model's settings with read-back confirmation"))
+                .arg(arg!(--"cycle-peers" "Connect and disconnect back a remembered multipoint peer, confirming each step from a fresh peer list")),
         )
         .subcommand(
             Command::new("completions")
@@ -259,6 +260,7 @@ pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
             pilot::handle(
                 options.get_flag("cycle-mode"),
                 options.get_flag("cycle-settings"),
+                options.get_flag("cycle-peers"),
                 device,
                 mock_model,
                 scenario,
