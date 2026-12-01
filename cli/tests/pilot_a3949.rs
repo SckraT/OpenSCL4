@@ -33,7 +33,7 @@ mod tests {
     }
 
     #[test]
-    fn pilot_confirms_and_restores_the_a3949_settings_cycle() {
+    fn pilot_confirms_and_restores_the_a3949_settings_without_resetting_buttons() {
         let snapshot = pilot(&["--cycle-settings"]);
         assert_eq!(snapshot["gamingMode"], false);
         let cycle = &snapshot["settingsCycle"];
@@ -45,7 +45,36 @@ mod tests {
         assert_eq!(cycle["touchTone"]["restored"]["touchTone"], false);
         assert_eq!(cycle["buttonAction"]["changed"]["action"], 2);
         assert_eq!(cycle["buttonAction"]["restored"]["action"], Value::Null);
-        assert_eq!(cycle["resetButtons"]["result"], "Accepted");
+        assert_eq!(cycle.get("resetButtons"), None);
+        assert_eq!(snapshot.get("resetButtons"), None);
+    }
+
+    #[test]
+    fn pilot_runs_the_button_reset_only_by_explicit_request() {
+        let snapshot = pilot(&["--reset-buttons"]);
+        assert_eq!(snapshot["resetButtons"]["result"], "Accepted");
+        assert_eq!(snapshot.get("settingsCycle"), None);
+    }
+
+    #[test]
+    fn pilot_requires_a_separate_invocation_for_the_button_reset() {
+        let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+            .args([
+                "pilot",
+                "--mock-model",
+                "A3949",
+                "--cycle-settings",
+                "--reset-buttons",
+            ])
+            .output()
+            .expect("run the conflicting pilot options");
+
+        assert_eq!(output.status.code(), Some(2));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("cannot be used with"),
+            "unexpected clap error: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     fn pilot(args: &[&str]) -> Value {

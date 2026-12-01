@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 pub async fn handle(
     cycle_mode: bool,
     cycle_settings: bool,
+    reset_buttons: bool,
     device: Option<&str>,
     mock_model: ModelDriver,
     scenario: Option<&str>,
@@ -80,7 +81,7 @@ pub async fn handle(
             },
         },
     };
-    let output = read_pilot(&handle, cycle_mode, cycle_settings).await;
+    let output = read_pilot(&handle, cycle_mode, cycle_settings, reset_buttons).await;
     let closed = handle.close().await;
     let output = output?;
     closed?;
@@ -125,11 +126,12 @@ async fn read_pilot(
     handle: &SessionHandle,
     cycle_mode: bool,
     cycle_settings: bool,
+    reset_buttons: bool,
 ) -> anyhow::Result<Value> {
     let snapshot = handle.confirmed_view().await?;
     let ConnectionState::Ready(initial) = snapshot.connection else {
         return match snapshot.connection {
-            ConnectionState::Unidentified(_) if cycle_mode || cycle_settings => {
+            ConnectionState::Unidentified(_) if cycle_mode || cycle_settings || reset_buttons => {
                 anyhow::bail!("device is read-only: the pilot cannot change settings")
             }
             ConnectionState::Unidentified(state) => Ok(unidentified_json(state)),
@@ -150,6 +152,9 @@ async fn read_pilot(
     }
     if cycle_settings {
         output["settingsCycle"] = settings_cycle(handle).await?;
+    }
+    if reset_buttons {
+        output["resetButtons"] = a3949_reset_buttons(handle, initial).await?;
     }
     Ok(output)
 }
@@ -280,12 +285,11 @@ const PIANO_PRESET: EqualizerSetting = EqualizerSetting {
     volume_adjustments: [0, 30, 30, 20, 40, 50, 30, 40, 0, -120],
 };
 
-/// Switches and restores every A3949 setting the session can confirm.
+/// Switches and restores the reversible A3949 settings the session confirms.
 ///
 /// The measured capture reports the Signature preset, the left single press
 /// disabled and the touch tone off; each value is changed and restored. The
-/// reset-buttons action has no readable post-action state, so it is accepted
-/// only through the device acknowledgement.
+/// destructive reset is deliberately absent and requires `--reset-buttons`.
 async fn a3949_settings_cycle(handle: &SessionHandle, state: DeviceState) -> anyhow::Result<Value> {
     let mut cycle = serde_json::Map::new();
 
@@ -382,23 +386,28 @@ async fn a3949_settings_cycle(handle: &SessionHandle, state: DeviceState) -> any
         );
     }
 
-    if state.model.capabilities().button_reset {
-        match handle
-            .dispatch(SessionCommand::ResetButtons)?
-            .wait()
-            .await?
-        {
-            CommandOutcome::Accepted(_) => {
-                cycle.insert("resetButtons".into(), json!({"result": "Accepted"}));
-            }
-            CommandOutcome::Applied(_) => {
-                anyhow::bail!("the reset action must not be confirmed by a state read-back");
-            }
-            other => anyhow::bail!("the reset action returned an unexpected outcome: {other:?}"),
-        }
-    }
-
     Ok(Value::Object(cycle))
+}
+
+/// Sends the destructive A3949 reset only after its dedicated CLI flag.
+///
+/// The post-reset button set is not measured, so only the device
+/// acknowledgement can accept the action; a state reply is not an ACK.
+async fn a3949_reset_buttons(handle: &SessionHandle, state: DeviceState) -> anyhow::Result<Value> {
+    if state.model != ModelDriver::A3949 || !state.model.capabilities().button_reset {
+        anyhow::bail!("the explicit button-reset pilot is available only for A3949");
+    }
+    match handle
+        .dispatch(SessionCommand::ResetButtons)?
+        .wait()
+        .await?
+    {
+        CommandOutcome::Accepted(_) => Ok(json!({"result": "Accepted"})),
+        CommandOutcome::Applied(_) => {
+            anyhow::bail!("the reset action must not be confirmed by a state read-back")
+        }
+        other => anyhow::bail!("the reset action returned an unexpected outcome: {other:?}"),
+    }
 }
 
 /// The applied result of one A3949 equalizer write, read from its fresh snapshot.
