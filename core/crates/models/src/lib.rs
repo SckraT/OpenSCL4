@@ -793,7 +793,9 @@ impl ModelDriver {
                     | Self::A3035
                     | Self::A3040
                     | Self::A3062
+                    | Self::A3953
                     | Self::A3954
+                    | Self::A3957
                     | Self::D1202
                     | Self::D1202C
             ),
@@ -803,7 +805,9 @@ impl ModelDriver {
                     | Self::A3035
                     | Self::A3040
                     | Self::A3062
+                    | Self::A3953
                     | Self::A3954
+                    | Self::A3957
                     | Self::D1202
                     | Self::D1202C
             ),
@@ -813,14 +817,19 @@ impl ModelDriver {
                     | Self::A3035
                     | Self::A3040
                     | Self::A3062
+                    | Self::A3953
                     | Self::A3954
+                    | Self::A3957
                     | Self::D1202
                     | Self::D1202C
             ),
-            // Both models' legacy drivers send 0B 81/0B 82 without waiting for
+            // These models' legacy drivers send 0B 81/0B 82 without waiting for
             // a response. The session confirms the addressed PeerId from a
             // fresh complete list; other models keep the typed rejection.
-            dual_connections_peer_connect: matches!(self, Self::A3062 | Self::A3954),
+            dual_connections_peer_connect: matches!(
+                self,
+                Self::A3062 | Self::A3953 | Self::A3954 | Self::A3957
+            ),
             ldac_write: matches!(
                 self,
                 Self::A3035
@@ -2386,11 +2395,11 @@ pub struct Capabilities {
     /// The session can connect and disconnect a peer and confirm the action
     /// from the peer's flag on a fresh list read.
     ///
-    /// The A3062 and A3954 admit these actions: their legacy drivers send
-    /// `0B 81`/`0B 82` without waiting for a response, so the session confirms
-    /// the action by re-reading the list and checking the addressed peer's
-    /// connection flag. Every other peer-list model keeps rejecting the
-    /// actions until the contract is confirmed on its own firmware.
+    /// The A3062, A3953, A3954 and A3957 admit these actions: their legacy
+    /// drivers send `0B 81`/`0B 82` without waiting for a response, so the
+    /// session confirms the action by re-reading the list and checking the
+    /// addressed peer's connection flag. Every other peer-list model keeps
+    /// rejecting the actions until the contract is confirmed on its own firmware.
     pub dual_connections_peer_connect: bool,
     /// The session can confirm writes of the LDAC flag.
     pub ldac_write: bool,

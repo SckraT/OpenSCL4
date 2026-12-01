@@ -15,6 +15,10 @@
 mod capture_replay;
 
 #[cfg(test)]
+#[path = "support/delayed_replay.rs"]
+mod delayed_replay;
+
+#[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
 
@@ -131,7 +135,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn reads_the_measured_a3953_state() {
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
             ])),
@@ -189,7 +193,7 @@ mod tests {
         normal[121..127].copy_from_slice(&[2, 0x30, 0, 0, 1, 1]);
 
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
                 (state_request(), Some(state_reply(&pilot))),
@@ -246,7 +250,7 @@ mod tests {
         let mut enabled = pilot.clone();
         enabled[146..149].copy_from_slice(&[1, 1, 0]);
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
                 (state_request(), Some(state_reply(&pilot))),
@@ -315,7 +319,7 @@ mod tests {
         ]);
         // Every confirmation read still reports the disabled pilot controls.
         exchanges.extend(retrying_state_replies(&pilot));
-        let handle = SessionRunner::start(Replay(exchanges), target());
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
         handle.confirmed_view().await.expect("pilot state");
 
         let result = handle
@@ -352,7 +356,7 @@ mod tests {
         let mut movie = pilot.clone();
         movie[148] = 1;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
                 (state_request(), Some(state_reply(&pilot))),
@@ -398,7 +402,7 @@ mod tests {
         let mut after = fresh.clone();
         after[148] = 1;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
                 (state_request(), Some(state_reply(&fresh))),
@@ -448,7 +452,7 @@ mod tests {
         ]);
         // Every confirmation read still reports the captured music profile.
         exchanges.extend(retrying_state_replies(&pilot));
-        let handle = SessionRunner::start(Replay(exchanges), target());
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
         handle.confirmed_view().await.expect("pilot state");
 
         let result = handle
@@ -477,7 +481,7 @@ mod tests {
         let mut unknown = body(A3953_STATE);
         unknown[148] = 2;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(state_reply(&unknown))),
             ])),
@@ -511,7 +515,7 @@ mod tests {
         let mut unknown = pilot.clone();
         unknown[148] = 2;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
                 (state_request(), Some(state_reply(&unknown))),
@@ -542,7 +546,7 @@ mod tests {
         let mut pressed = pilot.clone();
         pressed[155] = 3;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
                 (state_request(), Some(state_reply(&pilot))),
@@ -575,7 +579,7 @@ mod tests {
             (hex(A3953_PRESS_3), Some(acknowledgement([0x04, 0x85]))),
         ]);
         exchanges.extend(retrying_state_replies(&pilot));
-        let handle = SessionRunner::start(Replay(exchanges), target());
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
         handle.confirmed_view().await.expect("pilot state");
 
         let result = handle
@@ -596,7 +600,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn rejects_the_out_of_range_a3953_press_sensitivity() {
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
             ])),
@@ -626,7 +630,7 @@ mod tests {
         after[34..54].copy_from_slice(&hex(A3953_EQUALIZER)[13..33]);
         after[55] = 0;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
                 (state_request(), Some(state_reply(&pilot))),
@@ -671,7 +675,7 @@ mod tests {
             (hex(A3953_EQUALIZER), Some(acknowledgement([0x03, 0x87]))),
         ]);
         exchanges.extend(retrying_state_replies(&partial));
-        let handle = SessionRunner::start(Replay(exchanges), target());
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
         handle.confirmed_view().await.expect("pilot state");
 
         let result = handle
@@ -709,7 +713,7 @@ mod tests {
         let mut disconnected = body(A3953_STATE);
         disconnected[1] = 0;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(state_reply(&disconnected))),
             ])),
@@ -736,7 +740,7 @@ mod tests {
         let mut disconnected = pilot.clone();
         disconnected[1] = 0;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
                 // The fresh state read before the write reports one earbud.
@@ -785,7 +789,7 @@ mod tests {
             encode_frame(Direction::Outbound, command, body).expect("fixed outbound write")
         };
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(identity))),
                 (state_request(), Some(Bytes::from_static(fixture))),
                 (state_request(), Some(state_reply(&pilot))),
@@ -872,7 +876,7 @@ mod tests {
         let targeted = encode_frame(Direction::Inbound, read_command, &[1])
             .expect("independent targeted LDAC read-back");
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(identity))),
                 (state_request(), Some(state_reply(&initial))),
                 (state_request(), Some(state_reply(&initial))),
@@ -907,7 +911,7 @@ mod tests {
         let mut unknown_tws = initial.clone();
         unknown_tws[1] = 0xff;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(identity))),
                 (state_request(), Some(state_reply(&initial))),
                 (state_request(), Some(state_reply(&unknown_tws))),
@@ -978,7 +982,7 @@ mod tests {
             exchanges.push_back((state_request(), Some(state_reply(after))));
             current = after.clone();
         }
-        let handle = SessionRunner::start(Replay(exchanges), target());
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
         ready(&handle.confirmed_view().await.expect("pilot state"));
 
         for (index, (action, _, _)) in steps.into_iter().enumerate() {
@@ -1027,7 +1031,7 @@ mod tests {
         let mut one_earbud = initial.clone();
         one_earbud[1] = 0;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(identity))),
                 (state_request(), Some(state_reply(&initial))),
                 (state_request(), Some(state_reply(&one_earbud))),
@@ -1067,7 +1071,7 @@ mod tests {
         let mut initial = body(fixture);
         initial[button_offset] = 0x69;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(identity))),
                 (state_request(), Some(state_reply(&initial))),
             ])),
@@ -1107,7 +1111,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn refuses_the_non_configurable_a3953_long_press() {
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3953_STATE))),
             ])),
@@ -1131,7 +1135,7 @@ mod tests {
     async fn confirm_reset_acknowledgement(identity: &str, fixture: &[u8]) {
         let initial = body(fixture);
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(identity))),
                 (state_request(), Some(state_reply(&initial))),
                 (state_request(), Some(state_reply(&initial))),
@@ -1170,7 +1174,7 @@ mod tests {
     async fn refuse_unacknowledged_reset(identity: &str, fixture: &[u8]) {
         let initial = body(fixture);
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(identity))),
                 (state_request(), Some(state_reply(&initial))),
                 (state_request(), Some(state_reply(&initial))),
@@ -1203,7 +1207,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn reads_the_measured_a3957_state() {
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3957_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3957_STATE))),
             ])),
@@ -1236,7 +1240,7 @@ mod tests {
         let mut enabled = pilot.clone();
         enabled[146] = 1;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3957_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3957_STATE))),
                 (state_request(), Some(state_reply(&pilot))),
@@ -1284,7 +1288,7 @@ mod tests {
             (hex(A3957_GAMING_ON), Some(acknowledgement([0x10, 0x85]))),
         ]);
         exchanges.extend(retrying_state_replies(&pilot));
-        let handle = SessionRunner::start(Replay(exchanges), target());
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
         handle.confirmed_view().await.expect("pilot state");
 
         let result = handle
@@ -1308,7 +1312,7 @@ mod tests {
         let mut transparency = pilot.clone();
         transparency[119] = 1;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3957_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3957_STATE))),
                 (state_request(), Some(state_reply(&pilot))),
@@ -1371,7 +1375,7 @@ mod tests {
         after[40..60].copy_from_slice(&hex(A3957_EQUALIZER)[13..33]);
         after[61] = 0;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3957_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3957_STATE))),
                 (state_request(), Some(state_reply(&pilot))),
@@ -1403,7 +1407,7 @@ mod tests {
         let mut disconnected = body(A3957_STATE);
         disconnected[1] = 0;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3957_IDENTITY))),
                 (state_request(), Some(state_reply(&disconnected))),
             ])),
@@ -1433,7 +1437,7 @@ mod tests {
             (outbound(BUTTON_COMMAND, &[0, 2, 0x62]), None),
         ]);
         exchanges.extend(retrying_state_replies(&disabled));
-        let handle = SessionRunner::start(Replay(exchanges), target());
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
         ready(&handle.confirmed_view().await.expect("pilot state"));
         assert!(matches!(
             handle
@@ -1461,7 +1465,7 @@ mod tests {
         let mut applied = initial.clone();
         applied[145] = 1;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3953_IDENTITY))),
                 (state_request(), Some(state_reply(&initial))),
                 (state_request(), Some(state_reply(&initial))),
@@ -1497,7 +1501,7 @@ mod tests {
         let mut refreshed = limited.clone();
         refreshed[135] = 2;
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3957_IDENTITY))),
                 (state_request(), Some(state_reply(&initial))),
                 (state_request(), Some(state_reply(&initial))),
@@ -1576,7 +1580,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn rejects_liberty_writes_the_model_does_not_report() {
         let handle = SessionRunner::start(
-            Replay(VecDeque::from([
+            liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3957_IDENTITY))),
                 (state_request(), Some(Bytes::from_static(A3957_STATE))),
             ])),
@@ -1611,5 +1615,412 @@ mod tests {
             .await;
         assert!(press.is_err(), "A3957 reports no press sensitivity");
         handle.close().await.expect("release the link");
+    }
+
+    /// Adds only the mandatory empty startup list to unrelated A3957 replays.
+    /// Dedicated multipoint scenarios already carry their own explicit pages.
+    fn liberty_replay(mut exchanges: VecDeque<(Bytes, Option<Bytes>)>) -> Replay {
+        assert_eq!(
+            exchanges.front().map(|(request, _)| request),
+            Some(&identity_request())
+        );
+        let measured_a3957 =
+            exchanges.front().and_then(|(_, reply)| reply.as_ref()) == Some(&hex(A3957_IDENTITY));
+        let has_explicit_startup_read = exchanges
+            .get(2)
+            .is_some_and(|(request, _)| request == &outbound(PEERS_COMMAND, &[]));
+        if measured_a3957 && !has_explicit_startup_read {
+            exchanges.insert(
+                2,
+                (
+                    outbound(PEERS_COMMAND, &[]),
+                    Some(
+                        encode_frame(Direction::Inbound, PEERS_COMMAND, &[1, 1])
+                            .expect("empty one-page A3957 startup list"),
+                    ),
+                ),
+            );
+        }
+        Replay(exchanges)
+    }
+
+    const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0b, 0x84];
+    const PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
+    const DISCONNECT_PEER_COMMAND: [u8; 2] = [0x0b, 0x81];
+    const CONNECT_PEER_COMMAND: [u8; 2] = [0x0b, 0x82];
+    const FORGET_PEER_COMMAND: [u8; 2] = [0x0b, 0x83];
+    const PEERS_PAGE_1: &[u8] = include_bytes!("../../../data/a3954-peers-page-1.bin");
+    const PEERS_PAGE_2: &[u8] = include_bytes!("../../../data/a3954-peers-page-2.bin");
+    const PEERS_AFTER_FORGET: &[u8] = include_bytes!("../../../data/a3954-peers-after-forget.bin");
+    const PEER_ADDRESSES: [[u8; 6]; 4] = [
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x77],
+        [0x02, 0x11, 0x22, 0x33, 0x44, 0x88],
+    ];
+
+    fn peer_chunks(frames: &[Bytes]) -> Bytes {
+        Bytes::from(
+            frames
+                .iter()
+                .flat_map(|frame| frame.to_vec())
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    fn captured_peer_chunk() -> Bytes {
+        peer_chunks(&[
+            Bytes::from_static(PEERS_PAGE_1),
+            Bytes::from_static(PEERS_PAGE_2),
+        ])
+    }
+
+    /// Rebuilds an inbound page from the masked fixed records, changing only
+    /// the page envelope, record order and connection flags.
+    fn peer_page(total: u8, index: u8, entries: &[(usize, bool)]) -> Bytes {
+        let mut records = Vec::new();
+        for fixture in [PEERS_PAGE_1, PEERS_PAGE_2] {
+            let mut decoder = FrameDecoder::default();
+            decoder.push(fixture);
+            let body = decoder
+                .next_frame()
+                .expect("valid peer fixture")
+                .expect("complete peer fixture")
+                .body;
+            let mut offset = 2;
+            while offset < body.len() {
+                let length = usize::from(body[offset]);
+                assert!(length >= 8 && offset + length <= body.len());
+                records.push(body[offset..offset + length].to_vec());
+                offset += length;
+            }
+        }
+        assert_eq!(records.len(), 4);
+        let mut body = vec![total, index];
+        for &(slot, connected) in entries {
+            let mut record = records[slot].clone();
+            record[1] = u8::from(connected);
+            body.extend_from_slice(&record);
+        }
+        encode_frame(Direction::Inbound, PEERS_COMMAND, &body).expect("independent peer page")
+    }
+
+    fn peer_page_with_flags(flags: [bool; 4]) -> Bytes {
+        peer_chunks(&[
+            peer_page(2, 1, &[(0, flags[0]), (1, flags[1])]),
+            peer_page(2, 2, &[(2, flags[2]), (3, flags[3])]),
+        ])
+    }
+
+    fn enabled_multipoint_body(fixture: &[u8], dual_offset: usize) -> Vec<u8> {
+        let mut initial = body(fixture);
+        initial[dual_offset] = 1;
+        initial
+    }
+
+    fn multipoint_startup(
+        identity: &str,
+        fixture: &[u8],
+        dual_offset: usize,
+    ) -> VecDeque<(Bytes, Option<Bytes>)> {
+        VecDeque::from([
+            (identity_request(), Some(hex(identity))),
+            (
+                state_request(),
+                Some(state_reply(&enabled_multipoint_body(fixture, dual_offset))),
+            ),
+            (outbound(PEERS_COMMAND, &[]), Some(captured_peer_chunk())),
+        ])
+    }
+
+    fn peer_id(handle: &openscl4_session::SessionHandle, slot: usize) -> openscl4_models::PeerId {
+        handle
+            .dual_connections_peers()
+            .expect("a complete confirmed peer list")
+            .get(slot)
+            .expect("captured peer position")
+            .id
+    }
+
+    fn peer_flags(handle: &openscl4_session::SessionHandle) -> Option<Vec<bool>> {
+        handle
+            .dual_connections_peers()
+            .map(|peers| peers.iter().map(|peer| peer.connected).collect())
+    }
+
+    async fn confirm_liberty_multipoint_toggles(
+        identity: &str,
+        fixture: &[u8],
+        dual_offset: usize,
+        initially_enabled: bool,
+    ) {
+        let mut initial = body(fixture);
+        initial[dual_offset] = u8::from(initially_enabled);
+        let mut exchanges = VecDeque::from([
+            (identity_request(), Some(hex(identity))),
+            (state_request(), Some(state_reply(&initial))),
+        ]);
+        if initially_enabled {
+            exchanges.push_back((outbound(PEERS_COMMAND, &[]), Some(captured_peer_chunk())));
+        }
+        let mut current = initial;
+        for requested in [!initially_enabled, initially_enabled] {
+            exchanges.push_back((state_request(), Some(state_reply(&current))));
+            exchanges.push_back((
+                outbound(DUAL_CONNECTIONS_COMMAND, &[u8::from(requested)]),
+                Some(acknowledgement(DUAL_CONNECTIONS_COMMAND)),
+            ));
+            current[dual_offset] = u8::from(requested);
+            exchanges.push_back((state_request(), Some(state_reply(&current))));
+            if requested {
+                exchanges.push_back((outbound(PEERS_COMMAND, &[]), Some(captured_peer_chunk())));
+            }
+        }
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        for requested in [!initially_enabled, initially_enabled] {
+            let CommandOutcome::Applied(state) = handle
+                .dispatch(SessionCommand::SetDualConnections(requested))
+                .expect("queue the Liberty multipoint toggle")
+                .wait()
+                .await
+                .expect("confirm the toggle and any required complete list")
+            else {
+                panic!("expected an applied multipoint toggle");
+            };
+            assert_eq!(state.dual_connections, Some(requested));
+            assert_eq!(
+                peer_flags(&handle),
+                requested.then(|| vec![true, true, false, false])
+            );
+        }
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3953_multipoint_enable_and_disable_with_fixed_frames() {
+        confirm_liberty_multipoint_toggles(A3953_IDENTITY, A3953_STATE, 139, false).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3957_multipoint_disable_and_enable_with_fixed_frames() {
+        confirm_liberty_multipoint_toggles(A3957_IDENTITY, A3957_STATE, 130, true).await;
+    }
+
+    async fn confirm_liberty_peer_operations(identity: &str, fixture: &[u8], dual_offset: usize) {
+        let mut exchanges = multipoint_startup(identity, fixture, dual_offset);
+        // A cached disconnected flag does not admit a connect while the fresh
+        // list still has two active sources.
+        exchanges.push_back((
+            outbound(PEERS_COMMAND, &[]),
+            Some(peer_page_with_flags([true, true, false, false])),
+        ));
+        // Forget is acknowledged, but only the independent fresh list confirms it.
+        exchanges.push_back((
+            outbound(FORGET_PEER_COMMAND, &PEER_ADDRESSES[1]),
+            Some(acknowledgement(FORGET_PEER_COMMAND)),
+        ));
+        exchanges.push_back((
+            outbound(PEERS_COMMAND, &[]),
+            Some(Bytes::from_static(PEERS_AFTER_FORGET)),
+        ));
+        // The target moves before both decisions and both confirmations. Every
+        // command must still address the original opaque PeerId, not its old slot.
+        exchanges.push_back((
+            outbound(PEERS_COMMAND, &[]),
+            Some(peer_page(1, 1, &[(2, false), (0, true), (3, false)])),
+        ));
+        exchanges.push_back((outbound(CONNECT_PEER_COMMAND, &PEER_ADDRESSES[2]), None));
+        exchanges.push_back((
+            outbound(PEERS_COMMAND, &[]),
+            Some(peer_page(1, 1, &[(0, true), (2, true), (3, false)])),
+        ));
+        exchanges.push_back((
+            outbound(PEERS_COMMAND, &[]),
+            Some(peer_page(1, 1, &[(2, true), (3, false), (0, true)])),
+        ));
+        exchanges.push_back((outbound(DISCONNECT_PEER_COMMAND, &PEER_ADDRESSES[2]), None));
+        exchanges.push_back((
+            outbound(PEERS_COMMAND, &[]),
+            Some(peer_page(1, 1, &[(3, false), (0, true), (2, false)])),
+        ));
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        let forgotten = peer_id(&handle, 1);
+        let target_peer = peer_id(&handle, 2);
+
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ConnectPeer { id: target_peer })
+                .expect("queue the limited peer connect")
+                .wait()
+                .await,
+            Err(CommandError::TooManyConnectedPeers)
+        );
+        let CommandOutcome::Applied(_) = handle
+            .dispatch(SessionCommand::ForgetPeer { id: forgotten })
+            .expect("queue the peer forget")
+            .wait()
+            .await
+            .expect("confirm forget from the fresh identities")
+        else {
+            panic!("expected an applied peer forget");
+        };
+        assert_eq!(peer_flags(&handle), Some(vec![true, false, false]));
+
+        let CommandOutcome::Applied(_) = handle
+            .dispatch(SessionCommand::ConnectPeer { id: target_peer })
+            .expect("queue the moved peer connect")
+            .wait()
+            .await
+            .expect("confirm the same moved PeerId")
+        else {
+            panic!("expected an applied peer connect");
+        };
+        assert_eq!(peer_flags(&handle), Some(vec![true, true, false]));
+
+        let CommandOutcome::Applied(_) = handle
+            .dispatch(SessionCommand::DisconnectPeer { id: target_peer })
+            .expect("queue the moved peer disconnect")
+            .wait()
+            .await
+            .expect("confirm the same moved PeerId")
+        else {
+            panic!("expected an applied peer disconnect");
+        };
+        assert_eq!(peer_flags(&handle), Some(vec![false, true, false]));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3953_peer_operations_by_identity_on_fresh_lists() {
+        confirm_liberty_peer_operations(A3953_IDENTITY, A3953_STATE, 139).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3957_peer_operations_by_identity_on_fresh_lists() {
+        confirm_liberty_peer_operations(A3957_IDENTITY, A3957_STATE, 130).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_incomplete_a3957_read_back_never_confirms_disconnect() {
+        let mut exchanges = multipoint_startup(A3957_IDENTITY, A3957_STATE, 130);
+        exchanges.push_back((outbound(PEERS_COMMAND, &[]), Some(captured_peer_chunk())));
+        exchanges.push_back((outbound(DISCONNECT_PEER_COMMAND, &PEER_ADDRESSES[0]), None));
+        // The target's flag already looks correct, but page two is absent. This
+        // partial page must not be combined with a later response.
+        exchanges.push_back((
+            outbound(PEERS_COMMAND, &[]),
+            Some(peer_page(2, 1, &[(0, false), (1, true)])),
+        ));
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        let first = peer_id(&handle, 0);
+        assert!(matches!(
+            handle
+                .dispatch(SessionCommand::DisconnectPeer { id: first })
+                .expect("queue the disconnect")
+                .wait()
+                .await,
+            Err(CommandError::Unconfirmed(_))
+        ));
+        assert_eq!(peer_flags(&handle), None);
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ConnectPeer { id: first })
+                .err(),
+            Some(DispatchError::PeerListUnavailable),
+            "an abandoned request cannot be followed by a mixable list read"
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_vanished_a3953_connect_target_is_not_applied() {
+        let mut exchanges = multipoint_startup(A3953_IDENTITY, A3953_STATE, 139);
+        exchanges.push_back((
+            outbound(PEERS_COMMAND, &[]),
+            Some(peer_page_with_flags([true, false, false, false])),
+        ));
+        exchanges.push_back((outbound(CONNECT_PEER_COMMAND, &PEER_ADDRESSES[2]), None));
+        exchanges.push_back((
+            outbound(PEERS_COMMAND, &[]),
+            Some(peer_page(1, 1, &[(0, true), (1, true), (3, false)])),
+        ));
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        let target_peer = peer_id(&handle, 2);
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ConnectPeer { id: target_peer })
+                .expect("queue the connect")
+                .wait()
+                .await,
+            Err(CommandError::PeerListChanged)
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a3953_peer_confirmation_ends_at_its_shared_deadline() {
+        use std::time::Duration;
+
+        let mut exchanges = VecDeque::from([
+            (
+                identity_request(),
+                Some(vec![(Duration::ZERO, hex(A3953_IDENTITY))]),
+            ),
+            (
+                state_request(),
+                Some(vec![(
+                    Duration::ZERO,
+                    state_reply(&enabled_multipoint_body(A3953_STATE, 139)),
+                )]),
+            ),
+            (
+                outbound(PEERS_COMMAND, &[]),
+                Some(vec![(Duration::ZERO, captured_peer_chunk())]),
+            ),
+            (
+                outbound(PEERS_COMMAND, &[]),
+                Some(vec![(
+                    Duration::ZERO,
+                    peer_page_with_flags([true, false, false, false]),
+                )]),
+            ),
+            (outbound(CONNECT_PEER_COMMAND, &PEER_ADDRESSES[2]), None),
+        ]);
+        for index in 0..8 {
+            exchanges.push_back((
+                outbound(PEERS_COMMAND, &[]),
+                Some(vec![(
+                    if index == 7 {
+                        Duration::from_millis(400)
+                    } else {
+                        Duration::ZERO
+                    },
+                    peer_page_with_flags([true, false, false, false]),
+                )]),
+            ));
+        }
+        let handle =
+            SessionRunner::start(super::delayed_replay::DelayedReplay(exchanges), target());
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        let target_peer = peer_id(&handle, 2);
+        let submitted = tokio::time::Instant::now();
+        assert!(matches!(
+            handle
+                .dispatch(SessionCommand::ConnectPeer { id: target_peer })
+                .expect("queue the stale connect")
+                .wait()
+                .await,
+            Err(CommandError::Unconfirmed(_))
+        ));
+        let elapsed = submitted.elapsed();
+        assert!(
+            elapsed >= Duration::from_secs(4) && elapsed < Duration::from_millis(4100),
+            "the 3.9 s stale reply must not extend the 4 s deadline: {elapsed:?}"
+        );
+        handle.close().await.expect("no ninth poll was sent");
     }
 }
