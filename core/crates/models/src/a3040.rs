@@ -151,6 +151,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             battery_alert: None,
             voice_prompt: decode_flag(body[A3040_VOICE_PROMPT]),
             low_battery_prompt: decode_flag(body[A3040_LOW_BATTERY_PROMPT]),
+            wearing_tone: None,
+            ambient_sound_prompt: None,
             dolby_audio: None,
         },
         paired: None,

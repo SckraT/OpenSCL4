@@ -1,6 +1,7 @@
 use openscl4_models::{
-    A3062_LOW_BATTERY_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND, A3959MultiScene,
-    A3959NoiseCancelingMode, A3959SoundModeSetting, ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND,
+    A3062_LOW_BATTERY_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND,
+    A3957_SOUND_LEAK_COMPENSATION_COMMAND, A3959MultiScene, A3959NoiseCancelingMode,
+    A3959SoundModeSetting, AMBIENT_SOUND_PROMPT_COMMAND, ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND,
     AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle,
     AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, AutoStopTimer,
     AutoStopTimerSetting, BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND,
@@ -18,7 +19,7 @@ use openscl4_models::{
     SpatialAudioCommand, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
     SpatialAudioWrite, TOUCH_TONE_COMMAND, TransparencyMode, TransportationMode,
     VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND, VolumeBalanceWrite, VolumeLimitRefreshRate,
-    WEARING_DETECTION_COMMAND, WireRequest,
+    WEARING_DETECTION_COMMAND, WEARING_TONE_COMMAND, WireRequest,
     d1301::{self, Alarm, D1301Setting},
 };
 
@@ -318,6 +319,10 @@ pub enum SessionCommand {
     PowerOff,
     /// Enable or disable the low battery prompt.
     SetLowBatteryPrompt(bool),
+    /// Enable or disable the wearing tone.
+    SetWearingTone(bool),
+    /// Enable or disable the A3953 ambient sound mode prompt.
+    SetAmbientSoundPrompt(bool),
     /// Enable or disable the Dolby Audio flag on a model that reports it.
     SetDolbyAudio(bool),
     /// Enable or disable the side tone flag on a model that reports it.
@@ -574,6 +579,12 @@ impl SessionCommand {
             Self::SetLowBatteryPrompt(_) if !capabilities.low_battery_prompt_write => {
                 Err(ModelError::InvalidLowBatteryPromptWrite)
             }
+            Self::SetWearingTone(_) if !capabilities.wearing_tone_write => {
+                Err(ModelError::InvalidWearingToneWrite)
+            }
+            Self::SetAmbientSoundPrompt(_) if !capabilities.ambient_sound_prompt_write => {
+                Err(ModelError::InvalidAmbientSoundPromptWrite)
+            }
             Self::SetDolbyAudio(_) if !capabilities.dolby_audio_write => {
                 Err(ModelError::InvalidDolbyAudioWrite)
             }
@@ -594,25 +605,25 @@ impl SessionCommand {
                 Err(ModelError::InvalidImmersiveExperienceWrite)
             }
             Self::SetTransparencyMode(value) => device
-                .extended_submode_write(ExtendedSoundModeSetting::Transparency(value))
+                .extended_submode_writes(ExtendedSoundModeSetting::Transparency(value))
                 .map(|_| ()),
             Self::SetExtendedNoiseCancelingMode(value) => device
-                .extended_submode_write(ExtendedSoundModeSetting::NoiseCanceling(value))
+                .extended_submode_writes(ExtendedSoundModeSetting::NoiseCanceling(value))
                 .map(|_| ()),
             Self::SetExtendedManualNoiseCanceling(level) => device
-                .extended_submode_write(ExtendedSoundModeSetting::ManualNoiseCanceling(level))
+                .extended_submode_writes(ExtendedSoundModeSetting::ManualNoiseCanceling(level))
                 .map(|_| ()),
             Self::SetTransportationMode(value) => device
-                .extended_submode_write(ExtendedSoundModeSetting::Transportation(value))
+                .extended_submode_writes(ExtendedSoundModeSetting::Transportation(value))
                 .map(|_| ()),
             Self::SetExtendedMultiSceneNoiseCanceling(value) => device
-                .extended_submode_write(ExtendedSoundModeSetting::MultiScene(value))
+                .extended_submode_writes(ExtendedSoundModeSetting::MultiScene(value))
                 .map(|_| ()),
             Self::SetExtendedWindNoiseSuppression(enabled) => device
-                .extended_submode_write(ExtendedSoundModeSetting::WindNoiseSuppression(enabled))
+                .extended_submode_writes(ExtendedSoundModeSetting::WindNoiseSuppression(enabled))
                 .map(|_| ()),
             Self::SetEnvironmentDetection(enabled) => device
-                .extended_submode_write(ExtendedSoundModeSetting::EnvironmentDetection(enabled))
+                .extended_submode_writes(ExtendedSoundModeSetting::EnvironmentDetection(enabled))
                 .map(|_| ()),
             Self::SetAncPersonalizedToEarCanal(enabled) => device
                 .anc_personalized_to_ear_canal_write(enabled)
@@ -650,6 +661,8 @@ impl SessionCommand {
             | Self::SetVolume(_)
             | Self::SetVoicePrompt(_)
             | Self::SetLowBatteryPrompt(_)
+            | Self::SetWearingTone(_)
+            | Self::SetAmbientSoundPrompt(_)
             | Self::SetDolbyAudio(_)
             | Self::SetSideTone(_)
             | Self::SetImmersiveExperience(_)
@@ -940,6 +953,15 @@ fn spatial_audio_steps(
     ]
 }
 
+/// The sub-mode and final model-specific controls a read-back must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExtendedSoundModeExpectation {
+    /// The requested sub-mode.
+    setting: ExtendedSoundModeSetting,
+    /// The complete final Liberty 5 block, including restored parent modes.
+    a3957_controls: Option<[u8; 7]>,
+}
+
 /// A requested write resolved against a fresh state response.
 pub struct ResolvedWrite {
     /// The wire steps to transmit, in order.
@@ -947,7 +969,7 @@ pub struct ResolvedWrite {
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
     /// The extended sub-mode a read-back must report.
-    pub expected_extended_sound_mode: Option<ExtendedSoundModeSetting>,
+    pub expected_extended_sound_mode: Option<ExtendedSoundModeExpectation>,
     /// The ear-canal ANC flag a read-back must report.
     pub expected_anc_personalized: Option<bool>,
     /// The spatial-audio controls a read-back must report.
@@ -983,7 +1005,7 @@ pub struct ExpectedValues {
     /// The auto power off value a read-back must report.
     pub auto_power_off: Option<AutoPowerOff>,
     /// The extended sub-mode a read-back must report.
-    pub extended_sound_mode: Option<ExtendedSoundModeSetting>,
+    pub extended_sound_mode: Option<ExtendedSoundModeExpectation>,
     /// The ear-canal ANC flag a read-back must report.
     pub anc_personalized: Option<bool>,
     /// The spatial-audio controls a read-back must report.
@@ -1090,6 +1112,10 @@ pub enum WriteTarget {
     VoicePrompt(bool),
     /// A low battery prompt flag change.
     LowBatteryPrompt(bool),
+    /// A wearing-tone flag change.
+    WearingTone(bool),
+    /// An ambient sound mode prompt flag change.
+    AmbientSoundPrompt(bool),
     /// A Dolby Audio flag change.
     DolbyAudio(bool),
     /// A side tone flag change.
@@ -1186,6 +1212,8 @@ impl WriteTarget {
             | Self::BatteryAlert(_)
             | Self::VoicePrompt(_)
             | Self::LowBatteryPrompt(_)
+            | Self::WearingTone(_)
+            | Self::AmbientSoundPrompt(_)
             | Self::DolbyAudio(_)
             | Self::SideTone(_)
             | Self::ButtonsEnabled(_)
@@ -1219,6 +1247,8 @@ impl WriteTarget {
             | Self::BatteryAlert(_)
             | Self::VoicePrompt(_)
             | Self::LowBatteryPrompt(_)
+            | Self::WearingTone(_)
+            | Self::AmbientSoundPrompt(_)
             | Self::DolbyAudio(_)
             | Self::SideTone(_) => Confirmation::StateRead,
             _ => Confirmation::Acknowledged,
@@ -1356,10 +1386,17 @@ impl WriteTarget {
                 resolved.expected_spatial_audio = Some(spatial_audio_expectation(&commands)?);
                 spatial_audio_steps(commands, write)
             }
-            Self::SoundLeakCompensation(enabled) => request(
-                SOUND_LEAK_COMPENSATION_COMMAND,
-                state.sound_leak_compensation_write(enabled)?.to_vec(),
-            ),
+            Self::SoundLeakCompensation(enabled) => {
+                let command = match state.model {
+                    ModelDriver::A3954 => SOUND_LEAK_COMPENSATION_COMMAND,
+                    ModelDriver::A3957 => A3957_SOUND_LEAK_COMPENSATION_COMMAND,
+                    _ => return Err(ModelError::InvalidSoundLeakCompensationWrite),
+                };
+                request(
+                    command,
+                    state.sound_leak_compensation_write(enabled)?.to_vec(),
+                )
+            }
             Self::CaseLanguage(language) => request(
                 CASE_LANGUAGE_COMMAND,
                 state.case_language_write(language)?.to_vec(),
@@ -1514,7 +1551,9 @@ impl WriteTarget {
                 let command = if matches!(
                     state.model,
                     ModelDriver::A3062
+                        | ModelDriver::A3953
                         | ModelDriver::A3954
+                        | ModelDriver::A3957
                         | ModelDriver::D1202
                         | ModelDriver::D1202C
                 ) {
@@ -1523,6 +1562,14 @@ impl WriteTarget {
                     LOW_BATTERY_PROMPT_COMMAND
                 };
                 request(command, body.to_vec())
+            }
+            Self::WearingTone(enabled) => {
+                let body = state.wearing_tone_write(enabled)?;
+                request(WEARING_TONE_COMMAND, body.to_vec())
+            }
+            Self::AmbientSoundPrompt(enabled) => {
+                let body = state.ambient_sound_prompt_write(enabled)?;
+                request(AMBIENT_SOUND_PROMPT_COMMAND, body.to_vec())
             }
             Self::DolbyAudio(enabled) => {
                 if state.settings.dolby_audio.is_none() {
@@ -1583,11 +1630,15 @@ impl WriteTarget {
                 state.immersive_experience_write(experience)?.to_vec(),
             ),
             Self::ExtendedSoundMode(setting) => {
-                resolved.expected_extended_sound_mode = Some(setting);
-                request(
-                    SOUND_MODE_COMMAND,
-                    state.extended_submode_write(setting)?.to_vec(),
-                )
+                resolved.expected_extended_sound_mode = Some(ExtendedSoundModeExpectation {
+                    setting,
+                    a3957_controls: state.a3957_submode_write_target(setting)?,
+                });
+                state
+                    .extended_submode_writes(setting)?
+                    .into_iter()
+                    .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
+                    .collect()
             }
             Self::AncPersonalized(enabled) => {
                 resolved.expected_anc_personalized = Some(enabled);
@@ -1671,6 +1722,10 @@ impl WriteTarget {
             Self::AutoPlayPause(enabled) => state.settings.auto_play_pause == Some(enabled),
             Self::BatteryAlert(enabled) => state.settings.battery_alert == Some(enabled),
             Self::LowBatteryPrompt(enabled) => state.settings.low_battery_prompt == Some(enabled),
+            Self::WearingTone(enabled) => state.settings.wearing_tone == Some(enabled),
+            Self::AmbientSoundPrompt(enabled) => {
+                state.settings.ambient_sound_prompt == Some(enabled)
+            }
             Self::DolbyAudio(enabled) => state.settings.dolby_audio == Some(enabled),
             Self::SideTone(enabled) => state.side_tone == Some(enabled),
             Self::ButtonsEnabled(enabled) => {
@@ -1684,7 +1739,12 @@ impl WriteTarget {
                 .is_some_and(|expected| expected.matches(state)),
             // An acknowledgement-only write never reaches read-back confirmation.
             Self::ImmersiveExperience(_) => false,
-            Self::ExtendedSoundMode(setting) => state.extended_submode_matches(setting),
+            Self::ExtendedSoundMode(_) => expected.extended_sound_mode.is_some_and(|expected| {
+                expected
+                    .a3957_controls
+                    .is_none_or(|controls| state.a3957_submode_controls_match(controls))
+                    && state.extended_submode_matches(expected.setting)
+            }),
             Self::AncPersonalized(enabled) => state.anc_personalized_to_ear_canal_matches(enabled),
             Self::D1301(setting) => setting.matches(state),
         }

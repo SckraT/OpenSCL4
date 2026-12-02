@@ -5529,6 +5529,7 @@ name = "openscl4-models"
 version = "2.14.0"
 dependencies = [
  "openscl4-protocol",
+ "pathfinding",
  "thiserror 2.0.21",
 ]
 

@@ -431,8 +431,8 @@ struct ActiveWrite {
     expected_cycle: Option<AmbientSoundModeCycleState>,
     /// The high-volume limiter value a read-back must report.
     expected_limit_high_volume: Option<LimitHighVolume>,
-    /// The extended sub-mode a read-back must report.
-    expected_extended_sound_mode: Option<ExtendedSoundModeSetting>,
+    /// The extended sub-mode and final controls a read-back must report.
+    expected_extended_sound_mode: Option<crate::command::ExtendedSoundModeExpectation>,
     /// The ear-canal ANC flag a read-back must report.
     expected_anc_personalized: Option<bool>,
     /// The last flag value a targeted request reported.
@@ -1168,6 +1168,12 @@ impl SessionMachine {
                 }
                 SessionCommand::SetLowBatteryPrompt(enabled) => {
                     (WriteTarget::LowBatteryPrompt(enabled), None)
+                }
+                SessionCommand::SetWearingTone(enabled) => {
+                    (WriteTarget::WearingTone(enabled), None)
+                }
+                SessionCommand::SetAmbientSoundPrompt(enabled) => {
+                    (WriteTarget::AmbientSoundPrompt(enabled), None)
                 }
                 SessionCommand::SetDolbyAudio(enabled) => (WriteTarget::DolbyAudio(enabled), None),
                 SessionCommand::SetSideTone(enabled) => (WriteTarget::SideTone(enabled), None),
@@ -2129,22 +2135,7 @@ impl SessionMachine {
 
         match write.target.write_body(state, body) {
             Ok(resolved) => {
-                let Some(first) = resolved.requests.first().cloned() else {
-                    // The requested value already matches the fresh state.
-                    return self.finish_write(now, write, state);
-                };
-                // A resolved write starts with the frame built from the accepted
-                // state response; the later composite step is the only kind of
-                // request that waits for a confirming response.
-                let WriteStep::Frame {
-                    command,
-                    body: request_body,
-                } = first
-                else {
-                    debug_assert!(false, "a resolved write must start with a frame");
-                    return self.reject_write(now, write, ModelError::InvalidSpatialAudioWrite);
-                };
-                self.active = Some(ActiveWrite {
+                let write = ActiveWrite {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
                     expected_spatial_audio: resolved.expected_spatial_audio,
@@ -2162,7 +2153,23 @@ impl SessionMachine {
                     requests: resolved.requests,
                     next_request: 0,
                     ..write
-                });
+                };
+                let Some(first) = write.requests.first().cloned() else {
+                    // The requested value already matches the fresh state.
+                    return self.finish_write(now, write, state);
+                };
+                // A resolved write starts with the frame built from the accepted
+                // state response; the later composite step is the only kind of
+                // request that waits for a confirming response.
+                let WriteStep::Frame {
+                    command,
+                    body: request_body,
+                } = first
+                else {
+                    debug_assert!(false, "a resolved write must start with a frame");
+                    return self.reject_write(now, write, ModelError::InvalidSpatialAudioWrite);
+                };
+                self.active = Some(write);
                 Effect::request(now, command, request_body)
             }
             Err(error) => self.reject_write(now, write, error),
@@ -3275,7 +3282,10 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 // disabled by its action nibble.
                 observed: write.expected_family_button.and_then(|expected| {
                     let status = state.family_buttons?.status(expected.button)?;
-                    if status.is_disabled(expected.tws_connected) {
+                    if state.model.family_button_ignores_enabled_flag() {
+                        (status.action(expected.tws_connected) != crate::DISABLED_ACTION)
+                            .then_some(status.action(expected.tws_connected))
+                    } else if status.is_disabled(expected.tws_connected) {
                         None
                     } else {
                         Some(status.action(expected.tws_connected))
@@ -3349,6 +3359,16 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             flag: "low battery prompt",
             requested,
             observed: state.settings.low_battery_prompt,
+        },
+        WriteTarget::WearingTone(requested) => CommandError::FlagMismatch {
+            flag: "wearing tone",
+            requested,
+            observed: state.settings.wearing_tone,
+        },
+        WriteTarget::AmbientSoundPrompt(requested) => CommandError::FlagMismatch {
+            flag: "ambient sound prompt",
+            requested,
+            observed: state.settings.ambient_sound_prompt,
         },
         WriteTarget::D1301(requested) => CommandError::SleepSettingMismatch {
             requested,

@@ -1764,9 +1764,24 @@ writes are also unavailable while the earbuds are not paired
 registration). The check runs when the command is accepted and again on the
 fresh state before the write; an unavailable state sends no `03 87` frame.
 
-The ambient sound prompt flag and the remaining shared flag modules are not
-exposed by the session yet, so their single-byte `10 83` write is not part of
-this reference.
+The shared Liberty settings now use the same masked state as their read-back
+base: cycle `06 82` at offset 120, auto power off `01 86` at 140–141, wearing
+detection `01 81` at 133, wearing tone `01 8C` at 143, low-battery prompt `10 82`
+at 144, ambient sound prompt `10 83` at 145, LDAC `01 FF`/targeted `01 7F` at 138,
+and multipoint `0B 84` at 139. Disabling auto power off preserves its duration
+index. Six configurable gestures use `04 81` and `TwsLowBits`; the long-press
+bytes are not configurable, and reset `04 82` is `Accepted` only after an actual
+ACK rather than being promoted to `Applied` by a state read.
+
+The multipoint transfer also covers paged `0B 01`, forget `0B 83` and addressed
+connect/disconnect `0B 82`/`0B 81`. Both decisions and confirmation use fresh
+complete lists and the same `PeerId`, including the two-active-source limit. The
+published peer identifiers are synthetic pages shared with the A3954 scenario,
+not an A3953 hardware capture. Every new outbound frame is pinned independently
+in `core/crates/session/tests/a3953_a3957.rs`; after-states patch only the
+documented fields of the masked capture. No new binary fixture was created and
+**no physical A3953 write or peer-list acceptance has been performed**. A
+separate wind-noise write remains `parityPending` and is outside #197.
 
 ## A3957 pilot state
 
@@ -1824,13 +1839,14 @@ treats an ambient change as a root transition, so it plans exactly one step
 The session confirms the step by a fresh state reply that reports the requested
 ambient mode.
 
-Every other A3957 sound sub-setting needs an ordered migration sequence, so the
-single-frame session write cannot express it and the session exposes no command
-for it. The legacy driver registers the migration modifier for this model
-([module](../../lib/src/devices/soundcore/a3957/modules/sound_modes.rs)); each
-planner step is one full seven-byte `06 81` body sent after the previous step's
-reply. From the measured state (noise canceling, manual mode, strength 5) the
-derived plans below would be (body bytes are offsets 119–125):
+The session now carries the legacy ordered migration planner
+([module](../../lib/src/devices/soundcore/a3957/modules/sound_modes.rs)). Each
+step is one full seven-byte `06 81` body sent only after the previous step's
+acknowledgement. `Applied` requires the final writable controls in a fresh
+`01 01` read-back. The read-only wind detector bit can change independently.
+An unacknowledged intermediate step stops the sequence. From the
+measured state (noise canceling, manual mode, strength 5), the derived plans are
+(body bytes are offsets 119–125):
 
 | Sub-setting            | Required plan                                                                                                                                                                                                        |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1841,18 +1857,26 @@ derived plans below would be (body bytes are offsets 119–125):
 | Transportation mode    | Two steps from the measured state (byte 3 to transportation, then byte 6); three from transparency or normal (byte 0, byte 3, byte 6).                                                                               |
 | Wind-noise suppression | One step changing byte 4's low bit while ambient is noise canceling or transparency (the measured state); two steps from normal (ambient to noise canceling first).                                                  |
 
-The blocker: those plans are what the legacy planner would emit, not recorded
-frames. The legacy tests for this model cover only the state read and the
-gaming-mode write; the planner is property-tested on a different seven-slot
-test-local structure, and no capture or fixture contains the ordered seven-byte
-`06 81` bodies of a sub-setting transition or the replies that follow each step.
-The shared `06 81` acknowledgement (`09 FF 00 00 01 06 81 0A 00 9A`) is only a
-controller-test fixture, not a measured per-step reply. A session operation would
-also need a multi-step write contract — one accepted command, several ordered
-frames, an acknowledgement between them, and a final read-back — which the
-single-frame `Applied` path does not express. These sub-settings therefore stay
-`parityPending` (`a3957_sound_modes` in the matrix) with the plans above as the
-blocker; the session emits no sequence for them.
+Independent replay pins the ordered bodies for manual strength,
+Manual/Transportation NC modes, transparency, transportation and wind
+suppression, plus root restoration and an interrupted migration. The shared
+`06 81` acknowledgement (`09 FF 00 00 01 06 81 0A 00 9A`) remains a
+controller-test fixture, not a measured per-step reply. Adaptive writes,
+Train/Bus, MultiScene, EnvironmentDetection and manual values outside `1..=5`
+remain `parityPending` and are refused before a frame until a verified selectable
+encoding exists. **No physical A3957 migration has been run.**
+
+The same masked capture backs the common flags and read-backs: cycle `06 82` at
+118, auto power off `01 86` at 131–132, wearing detection `01 81` at 144, wearing
+tone `01 8C` at 127, low-battery prompt `10 82` at 128, LDAC `01 FF`/`01 7F` at
+129, multipoint `0B 84` at 130, touch tone `01 83` at 145, sound-leak compensation
+`10 86` at 143, and volume limit `20 82`/`20 81` at 133–135. Eight gestures use
+`04 81`; reset `04 82` returns `Accepted` only after its ACK. Multipoint forget
+and connect/disconnect use fresh complete lists and the same `PeerId`, but their
+identifiers are synthetic rather than an A3957 capture. All new frames and
+after-states are independent legacy-derived protocol fixtures in
+`core/crates/session/tests/a3953_a3957.rs`; no new binary fixture was created and
+no physical A3957 acceptance has been performed.
 
 The equalizer state also carries two channels, at body offsets 40–59, and the
 capture reports only the first one. As for A3953, a confirmed `03 87` write
