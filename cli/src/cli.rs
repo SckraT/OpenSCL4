@@ -222,13 +222,23 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
                 )
                 .arg(arg!(--"bluetooth" <DEVICE_NAME> "Use a connected Bluetooth device by name (Windows or Linux)"))
                 .arg(
-                    arg!(--"mock-scenario" <SCENARIO> "Select a read-only virtual scenario")
-                        .value_parser(["unknown-identity", "incompatible-state", "unknown-tws"])
-                        .conflicts_with("bluetooth")
-                        .conflicts_with("mock-model"),
+                    arg!(--"mock-scenario" <SCENARIO> "Select a virtual scenario")
+                        .value_parser(["unknown-identity", "incompatible-state", "unknown-tws", "one-connected-peer", "multipoint"])
+                        .conflicts_with("bluetooth"),
                 )
                 .arg(arg!(--"cycle-mode" "Switch and restore the model's mode or sleep setting with read-back confirmation"))
-                .arg(arg!(--"cycle-settings" "Switch and restore the model's settings with read-back confirmation")),
+                .arg(arg!(--"cycle-settings" "Switch and restore the model's settings with read-back confirmation"))
+                .arg(
+                    arg!(--"cycle-peers" "Connect and disconnect back one explicitly selected multipoint peer, confirming each step from a fresh peer list")
+                        .requires("peer-index"),
+                )
+                .arg(
+                    arg!(--"peer-index" <INDEX> "Zero-based position of a disconnected peer in the pilot's dualConnectionsPeers list")
+                        .value_parser(clap::value_parser!(usize))
+                        .requires("cycle-peers"),
+                )
+                .arg(arg!(--"reset-buttons" "Explicitly reset the model's button actions to device defaults (irreversible; confirmed only by the device acknowledgement)"))
+                .group(clap::ArgGroup::new("pilot-write").args(["cycle-mode", "cycle-settings", "cycle-peers", "reset-buttons"])),
         )
         .subcommand(
             Command::new("completions")
@@ -251,19 +261,30 @@ pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
             let device = options.get_one::<String>("bluetooth").map(String::as_str);
             let mock_model = options
                 .get_one::<String>("mock-model")
-                .and_then(|code| registry::by_code(code))
-                .unwrap_or(ModelDriver::A3954);
+                .and_then(|code| registry::by_code(code));
             let scenario = options
                 .get_one::<String>("mock-scenario")
                 .map(String::as_str);
-            pilot::handle(
-                options.get_flag("cycle-mode"),
-                options.get_flag("cycle-settings"),
-                device,
-                mock_model,
-                scenario,
-            )
-            .await?;
+            if let Some(fixed_scenario) = scenario.filter(|scenario| *scenario != "multipoint")
+                && mock_model.is_some()
+            {
+                anyhow::bail!(
+                    "--mock-model cannot be combined with --mock-scenario {fixed_scenario}"
+                );
+            }
+            let action = if let Some(&slot) = options.get_one::<usize>("peer-index") {
+                pilot::PilotAction::CyclePeers(slot)
+            } else if options.get_flag("cycle-mode") {
+                pilot::PilotAction::CycleMode
+            } else if options.get_flag("cycle-settings") {
+                pilot::PilotAction::CycleSettings
+            } else if options.get_flag("reset-buttons") {
+                pilot::PilotAction::ResetButtons
+            } else {
+                pilot::PilotAction::Read
+            };
+            let mock_model = mock_model.unwrap_or(ModelDriver::A3954);
+            pilot::handle(action, device, mock_model, scenario).await?;
         }
         _ => (),
     }

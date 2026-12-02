@@ -96,11 +96,17 @@ a second measured layout next to the pilot capture:
 | Case firmware                               | 32–36        |
 | Equalizer preset and two channel curves     | 44–65        |
 | Hear-id block echoed by the equalizer write | 67–114       |
+| Ambient sound mode cycle                    | 124          |
 | Case features                               | 132–135      |
+| Low battery prompt                          | 140          |
+| LDAC                                        | 141          |
+| Dual connections                            | 142          |
 | Auto power off                              | 143–144      |
+| High-volume limiter, level and refresh rate | 145–147      |
 | Spatial audio                               | 148–150      |
 | Sound leak compensation                     | 153          |
 | Case language                               | 157          |
+| Wearing detection                           | 159          |
 
 The transferred A3954 writes take their wire bodies from the legacy driver and
 its tests, and the session replays an independent reply for each operation:
@@ -121,6 +127,12 @@ its tests, and the session replays an independent reply for each operation:
 | Case language                            | `07 8A`               | One language byte from the legacy outbound builder                                                                                                                                                                                                                                                                                                                                   | Language at 157                                                                                                                                                                                                                      |
 | Auto power off                           | `01 86`               | Enable flag and duration index from the common outbound builder; the duration table is 10, 20, 30 and 60 minutes                                                                                                                                                                                                                                                                     | Value at 143–144                                                                                                                                                                                                                     |
 | Dual connections                         | `0B 84`               | `[enabled]` from the legacy `set_dual_connections_enabled` builder                                                                                                                                                                                                                                                                                                                   | Flag at 142; a confirmed disable drops the published peer list and a confirmed enable re-reads it                                                                                                                                    |
+| Ambient sound mode cycle                 | `06 82`               | One byte from the legacy `SetAmbientSoundModeCycle` builder: ANC, transparency and normal occupy bits 0, 1 and 2                                                                                                                                                                                                                                                                     | The three low bits at 124; the reserved upper bits are outside this transferred setting and are not restored by the pilot                                                                                                            |
+| High-volume limiter                      | `20 82`               | `[enabled, db_limit]` from the legacy `set_limit_high_volume` builder                                                                                                                                                                                                                                                                                                                | Enabled, dB limit and unchanged refresh rate at 145–147                                                                                                                                                                              |
+| High-volume refresh rate                 | `20 81`               | One-byte rate from the legacy `set_limit_high_volume_refresh_rate` builder                                                                                                                                                                                                                                                                                                           | Refresh rate and unchanged enabled/dB fields at 145–147; an unknown rate is rejected before transmission                                                                                                                             |
+| Low battery prompt                       | `10 82`               | `[enabled]` from the shared legacy `LowBatteryPrompt` flag builder                                                                                                                                                                                                                                                                                                                   | Flag at 140 from a fresh `01 01`; no acknowledgement is required                                                                                                                                                                     |
+| Wearing detection                        | `01 81`               | `[enabled]` from the shared legacy `WearingDetection` flag builder                                                                                                                                                                                                                                                                                                                   | Flag at 159 from a fresh `01 01`; an acknowledgement alone is not confirmation                                                                                                                                                       |
+| LDAC                                     | `01 FF`               | `[enabled]` from the shared legacy `Ldac` flag builder; the write has no acknowledgement                                                                                                                                                                                                                                                                                             | Targeted `01 7F` reply, then a fresh `01 01` whose flag at 141 agrees; unavailable while TWS reports one earbud                                                                                                                      |
 
 The A3954 duration table has four entries, the same count as the A3028 family,
 so the shared auto power off command body is used unchanged. The legacy driver
@@ -188,27 +200,39 @@ second position is the fixed `08 ee 00 00 00 0b 83 10 00 02 11 22 33 44 66 a6`
 from `dual_connections_forget`. No captured `0B 83` response body exists; the
 fixture reply is the same command with an empty body, and the session does not
 treat it as confirmation. It re-reads `0B 01` and confirms the expected removal
-from the after-forget page. The legacy driver sends `0B 81` and `0B 82` without
-a response and no measured acknowledgement contract exists for this family, so
-the session rejects those two actions instead of reporting an unconfirmed
-result.
+from the after-forget page.
 
-The `0B 01` read is a multi-page response, so the session uses the legacy
-`send_with_multi_response` deadlines instead of the single-reply deadline: five
-seconds overall (`MULTI_RESPONSE_TIMEOUT`) and a two-second packet window
-(`MULTI_RESPONSE_PACKET_TIMEOUT`). Every accepted page extends the shared reply
-deadline by one packet window, and the extension never passes the overall
-deadline.
+The legacy driver sends `0B 81` and `0B 82` without waiting for a response, and
+no measured acknowledgement contract exists for this family. Connect and
+disconnect therefore use a fresh complete `0B 01` list before the write: the
+session resolves the same `PeerId`, decides whether the operation is already a
+no-op and checks the two-connected limit from that list rather than a cached
+snapshot. After the write, another complete list must report the requested flag
+for that identity. The pre-read, write and read-back share one four-second
+budget; pages left by a timed-out ambiguous read cannot complete a retry. No
+physical A3954 peer-list or after-write capture exists, so these actions remain
+`protocolFixture` results pending hardware acceptance.
+
+The ordinary `0B 01` synchronization read is a multi-page response, so the
+session uses the legacy `send_with_multi_response` deadlines instead of the
+single-reply deadline: five seconds overall (`MULTI_RESPONSE_TIMEOUT`) and a
+two-second packet window (`MULTI_RESPONSE_PACKET_TIMEOUT`). Every accepted page
+extends the shared reply deadline by one packet window, and the extension never
+passes the overall deadline.
 
 The models tests in
 `core/crates/models/src/dual_connections.rs::tests` parse both pages and check
 that no address or name survives the published peers. The session tests
 `core/crates/session/tests/a3954_parity.rs::reads_the_multipoint_peer_list_when_the_state_enables_it`,
-`collects_the_peer_list_when_the_second_page_arrives_two_seconds_late`,
-`forgets_a_peer_and_confirms_it_from_a_fresh_list` and
-`rejects_connect_and_disconnect_before_any_frame` cover the conditional read,
-page reassembly under the legacy deadlines, the forget confirmation and the
-typed refusals.
+`collects_the_peer_list_when_the_second_page_arrives_two_seconds_late` and
+`forgets_a_peer_and_confirms_it_from_a_fresh_list` cover the conditional read,
+page reassembly under the legacy deadlines and the forget confirmation.
+`confirms_a3954_connect_from_an_independent_fresh_peer_list`,
+`confirms_a3954_disconnect_from_an_independent_fresh_peer_list` and
+`rejects_a3954_connect_when_the_fresh_list_has_two_connected_peers` cover the
+fresh pre-read, exact addressed write, independent read-back and fresh-list
+limit. Their helper re-encodes the captured records with new connection flags
+while preserving their identities, names, lengths and two-page split.
 
 ## A3062 pilot state
 
@@ -316,11 +340,16 @@ itself, so the session confirms a forget only by re-reading `0B 01` and
 comparing the remaining recorded peers. The after-forget page is derived from
 the captured first record rather than measured after a physical forget. The
 legacy driver sends `0B 81`/`0B 82` without waiting for a response and no agreed
-acknowledgement or measured reply contract exists, so the session rejects
-connect and disconnect before sending a frame; that records a missing
-measurement rather than an observed lack of device support. A confirmed `0B 84`
-toggle drops the list of the ended multipoint session, and an enabling toggle
-re-reads it before reporting.
+acknowledgement or measured reply contract exists. The session nevertheless
+confirms connect and disconnect by the addressed `PeerId` in a fresh complete
+`0B 01` list, within one four-second budget that also bounds the pre-read and
+transport sends. Every poll waits for a complete response before the next
+request. An incomplete response that times out leaves peer reads unavailable
+until the link is reopened because the pages carry no request ID. The
+after-write replies are derived from the documented connection flag.
+Hardware verification of the physical action is pending. A confirmed
+`0B 84` toggle drops the list of the ended multipoint session, and enabling
+refreshes it when list reads are available.
 
 ## A3062 parity settings
 
@@ -1735,9 +1764,24 @@ writes are also unavailable while the earbuds are not paired
 registration). The check runs when the command is accepted and again on the
 fresh state before the write; an unavailable state sends no `03 87` frame.
 
-The ambient sound prompt flag and the remaining shared flag modules are not
-exposed by the session yet, so their single-byte `10 83` write is not part of
-this reference.
+The shared Liberty settings now use the same masked state as their read-back
+base: cycle `06 82` at offset 120, auto power off `01 86` at 140–141, wearing
+detection `01 81` at 133, wearing tone `01 8C` at 143, low-battery prompt `10 82`
+at 144, ambient sound prompt `10 83` at 145, LDAC `01 FF`/targeted `01 7F` at 138,
+and multipoint `0B 84` at 139. Disabling auto power off preserves its duration
+index. Six configurable gestures use `04 81` and `TwsLowBits`; the long-press
+bytes are not configurable, and reset `04 82` is `Accepted` only after an actual
+ACK rather than being promoted to `Applied` by a state read.
+
+The multipoint transfer also covers paged `0B 01`, forget `0B 83` and addressed
+connect/disconnect `0B 82`/`0B 81`. Both decisions and confirmation use fresh
+complete lists and the same `PeerId`, including the two-active-source limit. The
+published peer identifiers are synthetic pages shared with the A3954 scenario,
+not an A3953 hardware capture. Every new outbound frame is pinned independently
+in `core/crates/session/tests/a3953_a3957.rs`; after-states patch only the
+documented fields of the masked capture. No new binary fixture was created and
+**no physical A3953 write or peer-list acceptance has been performed**. A
+separate wind-noise write remains `parityPending` and is outside #197.
 
 ## A3957 pilot state
 
@@ -1795,13 +1839,14 @@ treats an ambient change as a root transition, so it plans exactly one step
 The session confirms the step by a fresh state reply that reports the requested
 ambient mode.
 
-Every other A3957 sound sub-setting needs an ordered migration sequence, so the
-single-frame session write cannot express it and the session exposes no command
-for it. The legacy driver registers the migration modifier for this model
-([module](../../lib/src/devices/soundcore/a3957/modules/sound_modes.rs)); each
-planner step is one full seven-byte `06 81` body sent after the previous step's
-reply. From the measured state (noise canceling, manual mode, strength 5) the
-derived plans below would be (body bytes are offsets 119–125):
+The session now carries the legacy ordered migration planner
+([module](../../lib/src/devices/soundcore/a3957/modules/sound_modes.rs)). Each
+step is one full seven-byte `06 81` body sent only after the previous step's
+acknowledgement. `Applied` requires the final writable controls in a fresh
+`01 01` read-back. The read-only wind detector bit can change independently.
+An unacknowledged intermediate step stops the sequence. From the
+measured state (noise canceling, manual mode, strength 5), the derived plans are
+(body bytes are offsets 119–125):
 
 | Sub-setting            | Required plan                                                                                                                                                                                                        |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1812,18 +1857,26 @@ derived plans below would be (body bytes are offsets 119–125):
 | Transportation mode    | Two steps from the measured state (byte 3 to transportation, then byte 6); three from transparency or normal (byte 0, byte 3, byte 6).                                                                               |
 | Wind-noise suppression | One step changing byte 4's low bit while ambient is noise canceling or transparency (the measured state); two steps from normal (ambient to noise canceling first).                                                  |
 
-The blocker: those plans are what the legacy planner would emit, not recorded
-frames. The legacy tests for this model cover only the state read and the
-gaming-mode write; the planner is property-tested on a different seven-slot
-test-local structure, and no capture or fixture contains the ordered seven-byte
-`06 81` bodies of a sub-setting transition or the replies that follow each step.
-The shared `06 81` acknowledgement (`09 FF 00 00 01 06 81 0A 00 9A`) is only a
-controller-test fixture, not a measured per-step reply. A session operation would
-also need a multi-step write contract — one accepted command, several ordered
-frames, an acknowledgement between them, and a final read-back — which the
-single-frame `Applied` path does not express. These sub-settings therefore stay
-`parityPending` (`a3957_sound_modes` in the matrix) with the plans above as the
-blocker; the session emits no sequence for them.
+Independent replay pins the ordered bodies for manual strength,
+Manual/Transportation NC modes, transparency, transportation and wind
+suppression, plus root restoration and an interrupted migration. The shared
+`06 81` acknowledgement (`09 FF 00 00 01 06 81 0A 00 9A`) remains a
+controller-test fixture, not a measured per-step reply. Adaptive writes,
+Train/Bus, MultiScene, EnvironmentDetection and manual values outside `1..=5`
+remain `parityPending` and are refused before a frame until a verified selectable
+encoding exists. **No physical A3957 migration has been run.**
+
+The same masked capture backs the common flags and read-backs: cycle `06 82` at
+118, auto power off `01 86` at 131–132, wearing detection `01 81` at 144, wearing
+tone `01 8C` at 127, low-battery prompt `10 82` at 128, LDAC `01 FF`/`01 7F` at
+129, multipoint `0B 84` at 130, touch tone `01 83` at 145, sound-leak compensation
+`10 86` at 143, and volume limit `20 82`/`20 81` at 133–135. Eight gestures use
+`04 81`; reset `04 82` returns `Accepted` only after its ACK. Multipoint forget
+and connect/disconnect use fresh complete lists and the same `PeerId`, but their
+identifiers are synthetic rather than an A3957 capture. All new frames and
+after-states are independent legacy-derived protocol fixtures in
+`core/crates/session/tests/a3953_a3957.rs`; no new binary fixture was created and
+no physical A3957 acceptance has been performed.
 
 The equalizer state also carries two channels, at body offsets 40–59, and the
 capture reports only the first one. As for A3953, a confirmed `03 87` write

@@ -4,14 +4,34 @@
 
 use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError,
-    RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, battery_percent,
-    canonical_band_bytes,
+    RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, auto_power_off_fields,
+    battery_percent, canonical_band_bytes, decode_flag,
 };
 
 /// Body length of the measured A3957 pilot state.
 pub const STATE_LENGTH: usize = 154;
+/// Body offset of the ambient sound mode cycle bit flags.
+pub const A3957_AMBIENT_SOUND_MODE_CYCLE: usize = 118;
 /// Body offsets of the sound-mode controls in the measured layout.
 pub const A3957_SOUND_MODE_FIELDS: std::ops::Range<usize> = 119..126;
+/// Body offset of the wearing-tone flag.
+pub const A3957_WEARING_TONE: usize = 127;
+/// Body offset of the low-battery prompt flag.
+pub const A3957_LOW_BATTERY_PROMPT: usize = 128;
+/// Body offset of the LDAC flag.
+pub const A3957_LDAC: usize = 129;
+/// Body offset of the dual-connections flag.
+pub const A3957_DUAL_CONNECTIONS: usize = 130;
+/// Body offsets of the auto power off flag and duration index.
+pub const A3957_AUTO_POWER_OFF: std::ops::Range<usize> = 131..133;
+/// Body offsets of the high-volume limiter enable, level and refresh rate.
+pub const A3957_LIMIT_HIGH_VOLUME: std::ops::Range<usize> = 133..136;
+/// Body offset of the sound leak compensation flag.
+pub const A3957_SOUND_LEAK_COMPENSATION: usize = 143;
+/// Body offset of the wearing-detection flag.
+pub const A3957_WEARING_DETECTION: usize = 144;
+/// Body offset of the touch-tone flag.
+pub const A3957_TOUCH_TONE: usize = 145;
 /// Body offset of the measured gaming-mode flag.
 pub const A3957_GAMING_MODE: usize = 146;
 /// Body offsets of the equalizer preset id in the measured layout.
@@ -84,20 +104,20 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         equalizer: equalizer_left,
         equalizer_left,
         equalizer_right,
-        tws_connected: Some(body[1] == 1),
+        tws_connected: decode_flag(body[1]),
         host_device: None,
         buttons: None,
-        family_buttons: None,
-        touch_tone: None,
+        family_buttons: crate::a3957_buttons(body),
+        touch_tone: decode_flag(body[A3957_TOUCH_TONE]),
         side_tone: None,
         tws_status: None,
         dual_buttons: None,
         ambient_sound_mode_cycle: None,
         gaming_mode: gaming_mode(body),
-        auto_power_off: None,
+        auto_power_off: auto_power_off_fields(&body[A3957_AUTO_POWER_OFF]),
         case_features: None,
         spatial_audio: None,
-        sound_leak_compensation: None,
+        sound_leak_compensation: decode_flag(body[A3957_SOUND_LEAK_COMPENSATION]),
         case_language: None,
         press_sensitivity: None,
         listening_mode: None,
@@ -106,13 +126,29 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         sleep_audio: None,
         ldac: None,
         voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
+        wearing_detection: decode_flag(body[A3957_WEARING_DETECTION]),
+        dual_connections: decode_flag(body[A3957_DUAL_CONNECTIONS]),
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,
         firmware_case: None,
-        settings: SettingsSnapshot::default(),
+        settings: SettingsSnapshot {
+            ambient_sound_mode_cycle: Some(crate::AmbientSoundModeCycle::decode(
+                body[A3957_AMBIENT_SOUND_MODE_CYCLE],
+            )),
+            ldac: decode_flag(body[A3957_LDAC]),
+            wearing_tone: decode_flag(body[A3957_WEARING_TONE]),
+            low_battery_prompt: decode_flag(body[A3957_LOW_BATTERY_PROMPT]),
+            limit_high_volume: body.get(A3957_LIMIT_HIGH_VOLUME).and_then(|bytes| {
+                let [enabled, db_limit, refresh_rate]: [u8; 3] = bytes.try_into().ok()?;
+                Some(crate::LimitHighVolume {
+                    enabled: decode_flag(enabled)?,
+                    db_limit,
+                    refresh_rate: crate::VolumeLimitRefreshRate::decode(refresh_rate)?,
+                })
+            }),
+            ..SettingsSnapshot::default()
+        },
         paired: None,
     })
 }
@@ -167,49 +203,275 @@ fn equalizer_channel(
 
 /// Builds the legacy `06 81` step for an ambient-mode transition.
 ///
-/// The seven-byte body is re-encoded from the confirmed state the way the
-/// legacy `SoundModes` structure serializes: the acoustic controls keep their
-/// measured values (with the model's documented clamps) and only the ambient
-/// byte changes. The legacy migration planner treats this as a root transition,
-/// so one step reaches the target.
+/// The seven-byte body echoes the confirmed measured controls and only the
+/// ambient byte changes. The legacy migration planner treats this as a root
+/// transition, so one step reaches the target.
+///
+/// A control byte the legacy structures cannot re-encode unchanged is refused
+/// instead of being replaced by its documented default: writing the default
+/// would silently change a setting the caller did not ask to change.
 pub fn ambient_sound_mode_write(mode: SoundMode, controls: [u8; 7]) -> Result<[u8; 7], ModelError> {
     if mode == SoundMode::AirplaneMode {
         return Err(ModelError::InvalidSoundModeWrite);
     }
+    let mut body = validated_controls(controls)?;
+    body[0] = mode.wire();
+    Ok(body)
+}
+
+/// Validates the measured seven-byte sound-mode control block of a write.
+///
+/// The legacy structures decode each field into its documented set before
+/// serializing it again. An out-of-range byte would therefore be written back
+/// as a different, known value; the write is refused instead so neighbouring
+/// settings keep their measured bytes.
+fn validated_controls(controls: [u8; 7]) -> Result<[u8; 7], ModelError> {
     let [
-        _,
+        ambient,
         manual_adaptive,
         transparency,
         noise_canceling,
         wind,
-        sensitivity,
+        // The adaptive sensitivity byte is raw: the legacy structures carry it
+        // without interpreting it, so every value is echoed unchanged.
+        _sensitivity,
         transportation,
     ] = controls;
-    // The legacy structures clamp every decoded control back to a documented
-    // value when they serialize, so an unknown byte is written as its default.
-    let manual = ((manual_adaptive >> 4).clamp(1, 5)) << 4;
-    let adaptive = match manual_adaptive & 0x0f {
-        0..=2 => manual_adaptive & 0x0f,
-        _ => 0,
-    };
-    Ok([
-        mode.wire(),
-        manual | adaptive,
-        match transparency {
-            0 | 1 => transparency,
-            _ => 0,
-        },
-        match noise_canceling {
-            0..=2 => noise_canceling,
-            _ => 0,
-        },
-        wind & 0b11,
-        sensitivity,
-        match transportation {
-            0 | 3 => transportation,
-            _ => 0,
-        },
-    ])
+    if ambient > 2 {
+        return Err(ModelError::UnknownSoundModeField("ambient sound mode"));
+    }
+    if !(1..=5).contains(&(manual_adaptive >> 4)) {
+        return Err(ModelError::UnknownSoundModeField(
+            "manual noise canceling strength",
+        ));
+    }
+    if manual_adaptive & 0x0f > 2 {
+        return Err(ModelError::UnknownSoundModeField(
+            "adaptive noise canceling strength",
+        ));
+    }
+    if transparency > 1 {
+        return Err(ModelError::UnknownSoundModeField("transparency mode"));
+    }
+    if noise_canceling > 2 {
+        return Err(ModelError::UnknownSoundModeField("noise canceling mode"));
+    }
+    if wind > 0b11 {
+        return Err(ModelError::UnknownSoundModeField("wind noise"));
+    }
+    if !matches!(transportation, 0 | 3) {
+        return Err(ModelError::UnknownSoundModeField("transportation mode"));
+    }
+    Ok(controls)
+}
+
+/// The legacy migration fields in declaration order.
+///
+/// The wire block packs manual and adaptive strength into one byte and stores
+/// transportation last. Keeping the legacy field order here also preserves the
+/// planner's successor order, which determines the frames of a tied shortest
+/// path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct MigrationState([u8; 8]);
+
+impl MigrationState {
+    /// Reads the measured control block the migration starts from.
+    ///
+    /// The migration echoes every field it does not change, so a block with an
+    /// unknown byte is refused before any step is planned.
+    fn from_controls(controls: [u8; 7]) -> Result<Self, ModelError> {
+        let [
+            ambient,
+            strength,
+            transparency,
+            noise_canceling,
+            wind,
+            sensitivity,
+            transportation,
+        ] = validated_controls(controls)?;
+        Ok(Self([
+            ambient,
+            transparency,
+            noise_canceling,
+            strength & 0x0f,
+            strength >> 4,
+            transportation,
+            wind,
+            sensitivity,
+        ]))
+    }
+
+    fn controls(self) -> [u8; 7] {
+        [
+            self.0[0],
+            (self.0[4] << 4) | self.0[3],
+            self.0[1],
+            self.0[2],
+            self.0[6],
+            self.0[7],
+            self.0[5],
+        ]
+    }
+
+    fn with_change(self, setting: crate::ExtendedSoundModeSetting) -> Result<Self, ModelError> {
+        let (index, value) =
+            submode_change(setting, self.0[6]).ok_or(ModelError::InvalidSoundModeWrite)?;
+        let mut target = self;
+        target.0[index] = value;
+        Ok(target)
+    }
+}
+
+const WIND_DETECTED: u8 = 0b10;
+
+/// Describes the updated migration field for each selectable Liberty 5 sub-mode.
+const fn submode_change(setting: crate::ExtendedSoundModeSetting, wind: u8) -> Option<(usize, u8)> {
+    use crate::{ExtendedSoundModeSetting, NoiseCancelingMode, TransportationMode};
+
+    Some(match setting {
+        ExtendedSoundModeSetting::Transparency(value) => (1, value.wire()),
+        ExtendedSoundModeSetting::NoiseCanceling(
+            value @ (NoiseCancelingMode::Manual | NoiseCancelingMode::Transportation),
+        ) => (2, value.wire()),
+        ExtendedSoundModeSetting::ManualNoiseCanceling(level @ 1..=5) => (4, level),
+        ExtendedSoundModeSetting::Transportation(
+            value @ (TransportationMode::Plane | TransportationMode::Car),
+        ) => (5, value.wire()),
+        ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
+            (6, (wind & WIND_DETECTED) | enabled as u8)
+        }
+        _ => return None,
+    })
+}
+
+/// Whether the legacy driver allows selecting this Liberty 5 sub-mode.
+pub const fn supports_submode(setting: crate::ExtendedSoundModeSetting) -> bool {
+    submode_change(setting, 0).is_some()
+}
+
+/// The detector bit is read-only and can change between the pre-read and read-back.
+pub fn writable_controls_match(mut observed: [u8; 7], mut expected: [u8; 7]) -> bool {
+    observed[4] &= !WIND_DETECTED;
+    expected[4] &= !WIND_DETECTED;
+    observed == expected
+}
+
+// Parent indexes and accepted parent values mirror MigrationSteps on the legacy
+// SoundModes structure. Children retain declaration order.
+const MIGRATION_REQUIREMENTS: [Option<(usize, &[u8])>; 8] = [
+    None,
+    Some((0, &[1])),
+    Some((0, &[0])),
+    Some((2, &[1])),
+    Some((2, &[0])),
+    Some((2, &[2])),
+    Some((0, &[0, 1])),
+    Some((2, &[1])),
+];
+const MIGRATION_CHILDREN: [&[usize]; 8] = [&[1, 2, 6], &[], &[3, 4, 5, 7], &[], &[], &[], &[], &[]];
+
+/// Returns the same reachable states as the legacy migration tree.
+fn interesting_reachable_nodes(
+    current: &MigrationState,
+    target: &MigrationState,
+) -> Vec<(usize, u8)> {
+    fn inner(
+        parent: usize,
+        current: &MigrationState,
+        target: &MigrationState,
+        reachable: &mut Vec<(usize, u8)>,
+    ) {
+        for &child in MIGRATION_CHILDREN[parent] {
+            let Some((parent_index, required_values)) = MIGRATION_REQUIREMENTS[child] else {
+                continue;
+            };
+            if required_values.contains(&current.0[parent_index]) {
+                if current.0[child] != target.0[child] {
+                    reachable.push((child, target.0[child]));
+                }
+                inner(child, current, target, reachable);
+            } else {
+                for &required in required_values {
+                    if !reachable
+                        .iter()
+                        .any(|&(index, value)| index == parent_index && value == required)
+                    {
+                        reachable.push((parent_index, required));
+                    }
+                }
+            }
+        }
+    }
+
+    let mut reachable = Vec::new();
+    if current.0[0] != target.0[0] {
+        reachable.push((0, target.0[0]));
+    }
+    inner(0, current, target, &mut reachable);
+    reachable
+}
+
+fn migration_successors(current: &MigrationState, target: &MigrationState) -> Vec<MigrationState> {
+    interesting_reachable_nodes(current, target)
+        .into_iter()
+        .map(|(index, value)| {
+            let mut next = *current;
+            next.0[index] = value;
+            next
+        })
+        .collect()
+}
+
+/// Returns the complete control block the migration must finally report.
+pub fn submode_write_target(
+    setting: crate::ExtendedSoundModeSetting,
+    controls: [u8; 7],
+) -> Result<[u8; 7], ModelError> {
+    MigrationState::from_controls(controls)?
+        .with_change(setting)
+        .map(MigrationState::controls)
+}
+
+/// Builds the ordered `06 81` steps for one Liberty 5 sub-mode change.
+pub fn submode_write_steps(
+    setting: crate::ExtendedSoundModeSetting,
+    controls: [u8; 7],
+) -> Result<Vec<[u8; 7]>, ModelError> {
+    let from = MigrationState::from_controls(controls)?;
+    let to = from.with_change(setting)?;
+    if from == to {
+        return Ok(Vec::new());
+    }
+    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
+        &from,
+        &to,
+        |current| migration_successors(current, &to),
+        |current| migration_successors(current, &from),
+    )
+    .ok_or(ModelError::InvalidSoundModeWrite)?;
+    path.remove(0);
+    Ok(path.into_iter().map(MigrationState::controls).collect())
+}
+
+/// Whether a fresh Liberty 5 control block reports the requested sub-mode.
+pub fn submode_matches(setting: crate::ExtendedSoundModeSetting, controls: [u8; 7]) -> bool {
+    use crate::{ExtendedSoundModeSetting, NoiseCancelingMode, TransportationMode};
+
+    match setting {
+        ExtendedSoundModeSetting::Transparency(value) => controls[2] == value.wire(),
+        ExtendedSoundModeSetting::NoiseCanceling(
+            value @ (NoiseCancelingMode::Manual | NoiseCancelingMode::Transportation),
+        ) => controls[3] == value.wire(),
+        ExtendedSoundModeSetting::ManualNoiseCanceling(level) => {
+            (1..=5).contains(&level) && controls[1] >> 4 == level
+        }
+        ExtendedSoundModeSetting::Transportation(TransportationMode::Plane) => controls[6] == 0,
+        ExtendedSoundModeSetting::Transportation(TransportationMode::Car) => controls[6] == 3,
+        ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
+            (controls[4] & 1 != 0) == enabled
+        }
+        _ => false,
+    }
 }
 
 /// Builds the documented `03 87` equalizer write from a fresh state response.
@@ -310,6 +572,25 @@ mod tests {
         assert_eq!(state.sound_mode, Some(SoundMode::NoiseCanceling));
         assert_eq!(state.gaming_mode, Some(false));
         assert_eq!(state.tws_connected, Some(true));
+        assert_eq!(
+            state.settings.ambient_sound_mode_cycle,
+            Some(crate::AmbientSoundModeCycle {
+                noise_canceling: true,
+                transparency: true,
+                normal: false,
+            })
+        );
+        assert_eq!(
+            state.auto_power_off,
+            Some(crate::AutoPowerOff {
+                enabled: true,
+                duration: 2,
+            })
+        );
+        assert_eq!(state.wearing_detection, Some(true));
+        assert_eq!(state.dual_connections, Some(true));
+        assert_eq!(state.settings.low_battery_prompt, Some(true));
+        assert_eq!(state.settings.wearing_tone, Some(true));
         // The capture reports the first channel and leaves the second absent.
         let expected = Some(EqualizerSetting {
             preset_id: 0,
@@ -356,15 +637,87 @@ mod tests {
             ambient_sound_mode_write(SoundMode::AirplaneMode, controls),
             Err(ModelError::InvalidSoundModeWrite)
         );
-        // The legacy serializer clamps every control it decoded back to a
-        // documented value; only the ambient byte is the requested one.
+        // Every other measured control is echoed exactly as it was read.
         assert_eq!(
-            ambient_sound_mode_write(SoundMode::Transparency, [0, 0x07, 5, 4, u8::MAX, 3, 7]),
-            Ok([1, 0x10, 0, 0, 0b11, 3, 0])
+            ambient_sound_mode_write(SoundMode::Transparency, [0, 0x52, 1, 2, 1, 3, 3]),
+            Ok([1, 0x52, 1, 2, 1, 3, 3])
+        );
+        // An unknown control byte is not rewritten as its documented default:
+        // the write is refused before any frame can change a setting.
+        for (controls, field) in [
+            ([3, 0x50, 0, 0, 0, 0, 0], "ambient sound mode"),
+            ([0, 0x07, 0, 0, 0, 0, 0], "manual noise canceling strength"),
+            (
+                [0, 0x53, 0, 0, 0, 0, 0],
+                "adaptive noise canceling strength",
+            ),
+            ([0, 0x50, 2, 0, 0, 0, 0], "transparency mode"),
+            ([0, 0x50, 0, 3, 0, 0, 0], "noise canceling mode"),
+            ([0, 0x50, 0, 0, 4, 0, 0], "wind noise"),
+            ([0, 0x50, 0, 0, 0, 0, 1], "transportation mode"),
+        ] {
+            assert_eq!(
+                ambient_sound_mode_write(SoundMode::Transparency, controls),
+                Err(ModelError::UnknownSoundModeField(field)),
+                "{controls:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn submode_migration_echoes_measured_controls_and_refuses_unknown_ones() {
+        use crate::{ExtendedSoundModeSetting, NoiseCancelingMode, TransportationMode};
+
+        let manual_controls = [0, 0x50, 1, 0, 2, 4, 0];
+        // The current noise-canceling mode already admits a manual strength, so
+        // one step reaches it and every other measured byte stays untouched.
+        assert_eq!(
+            submode_write_steps(
+                ExtendedSoundModeSetting::ManualNoiseCanceling(3),
+                manual_controls
+            ),
+            Ok(vec![[0, 0x30, 1, 0, 2, 4, 0]])
+        );
+        let transportation_controls = [0, 0x50, 1, 2, 2, 4, 0];
+        assert_eq!(
+            submode_write_steps(
+                ExtendedSoundModeSetting::Transportation(TransportationMode::Car),
+                transportation_controls
+            ),
+            Ok(vec![[0, 0x50, 1, 2, 2, 4, 3]])
         );
         assert_eq!(
-            ambient_sound_mode_write(SoundMode::Transparency, [0, 0x53, 1, 2, 1, 3, 3]),
-            Ok([1, 0x50, 1, 2, 1, 3, 3])
+            submode_write_target(
+                ExtendedSoundModeSetting::Transportation(TransportationMode::Car),
+                transportation_controls
+            ),
+            Ok([0, 0x50, 1, 2, 2, 4, 3])
+        );
+        // An unknown neighbour byte refuses the whole transition before any
+        // step is planned, so the migration cannot rewrite it as a known value.
+        assert_eq!(
+            submode_write_steps(
+                ExtendedSoundModeSetting::ManualNoiseCanceling(3),
+                [0, 0x50, 1, 3, 2, 4, 0]
+            ),
+            Err(ModelError::UnknownSoundModeField("noise canceling mode"))
+        );
+        assert_eq!(
+            submode_write_target(
+                ExtendedSoundModeSetting::NoiseCanceling(NoiseCancelingMode::Manual),
+                [0, 0x00, 1, 0, 2, 4, 0]
+            ),
+            Err(ModelError::UnknownSoundModeField(
+                "manual noise canceling strength"
+            ))
+        );
+        // The wind detector bit is read-only but documented and stays allowed.
+        assert_eq!(
+            submode_write_steps(
+                ExtendedSoundModeSetting::ManualNoiseCanceling(3),
+                [0, 0x50, 1, 0, 3, 4, 0]
+            ),
+            Ok(vec![[0, 0x30, 1, 0, 3, 4, 0]])
         );
     }
 
@@ -398,6 +751,32 @@ mod tests {
         assert_eq!(decode_state(&body).unwrap().gaming_mode, None);
         body[A3957_GAMING_MODE] = 1;
         assert_eq!(decode_state(&body).unwrap().gaming_mode, Some(true));
+    }
+
+    #[test]
+    fn unknown_additional_setting_bytes_stay_unavailable() {
+        let mut body = state_body(STATE).to_vec();
+        body[A3957_TOUCH_TONE] = 2;
+        body[A3957_SOUND_LEAK_COMPENSATION] = 2;
+        body[A3957_LIMIT_HIGH_VOLUME.start] = 2;
+        let state = decode_state(&body).expect("the remaining state stays readable");
+        assert_eq!(state.touch_tone, None);
+        assert_eq!(state.sound_leak_compensation, None);
+        assert_eq!(state.settings.limit_high_volume, None);
+        assert_eq!(
+            state.touch_tone_write(false),
+            Err(ModelError::InvalidTouchToneWrite)
+        );
+        assert_eq!(
+            state.sound_leak_compensation_write(true),
+            Err(ModelError::InvalidSoundLeakCompensationWrite)
+        );
+        body[A3957_LIMIT_HIGH_VOLUME.start] = 0;
+        body[A3957_LIMIT_HIGH_VOLUME.end - 1] = 3;
+        assert_eq!(
+            decode_state(&body).unwrap().settings.limit_high_volume,
+            None
+        );
     }
 
     #[test]

@@ -7,13 +7,29 @@
 use crate::{
     BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError,
     RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, SpatialAudioCommand,
-    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, battery_percent,
-    canonical_band_bytes, drc_band_bytes,
+    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, auto_power_off_fields,
+    battery_percent, canonical_band_bytes, decode_flag, drc_band_bytes,
 };
 /// Body length of the measured A3953 pilot state.
 pub const STATE_LENGTH: usize = 158;
+/// Body offset of the ambient sound mode cycle bit flags.
+pub const A3953_AMBIENT_SOUND_MODE_CYCLE: usize = 120;
 /// Body offsets of the sound mode and its controls in the measured layout.
 pub const A3953_SOUND_MODE_FIELDS: std::ops::Range<usize> = 121..127;
+/// Body offset of the wearing-detection flag.
+pub const A3953_WEARING_DETECTION: usize = 133;
+/// Body offsets of the auto power off flag and duration index.
+pub const A3953_AUTO_POWER_OFF: std::ops::Range<usize> = 140..142;
+/// Body offset of the wearing-tone flag.
+pub const A3953_WEARING_TONE: usize = 143;
+/// Body offset of the low-battery prompt flag.
+pub const A3953_LOW_BATTERY_PROMPT: usize = 144;
+/// Body offset of the ambient sound mode prompt flag.
+pub const A3953_AMBIENT_SOUND_PROMPT: usize = 145;
+/// Body offset of the LDAC flag.
+pub const A3953_LDAC: usize = 138;
+/// Body offset of the dual-connections flag.
+pub const A3953_DUAL_CONNECTIONS: usize = 139;
 /// Body offsets of the spatial-audio controls in the measured layout.
 pub const A3953_SPATIAL_AUDIO: std::ops::Range<usize> = 146..149;
 /// Body offset of the press sensitivity value in the measured layout.
@@ -89,17 +105,17 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         equalizer: equalizer_left,
         equalizer_left,
         equalizer_right,
-        tws_connected: Some(body[1] == 1),
+        tws_connected: decode_flag(body[1]),
         host_device: None,
         buttons: None,
-        family_buttons: None,
+        family_buttons: crate::a3953_buttons(body),
         touch_tone: None,
         side_tone: None,
         tws_status: None,
         dual_buttons: None,
         ambient_sound_mode_cycle: None,
         gaming_mode: None,
-        auto_power_off: None,
+        auto_power_off: auto_power_off_fields(&body[A3953_AUTO_POWER_OFF]),
         case_features: None,
         spatial_audio: spatial_audio(body),
         sound_leak_compensation: None,
@@ -111,13 +127,22 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         sleep_audio: None,
         ldac: None,
         voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
+        wearing_detection: decode_flag(body[A3953_WEARING_DETECTION]),
+        dual_connections: decode_flag(body[A3953_DUAL_CONNECTIONS]),
         firmware_device: None,
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,
         firmware_case: None,
-        settings: SettingsSnapshot::default(),
+        settings: SettingsSnapshot {
+            ambient_sound_mode_cycle: Some(crate::AmbientSoundModeCycle::decode(
+                body[A3953_AMBIENT_SOUND_MODE_CYCLE],
+            )),
+            ldac: decode_flag(body[A3953_LDAC]),
+            wearing_tone: decode_flag(body[A3953_WEARING_TONE]),
+            low_battery_prompt: decode_flag(body[A3953_LOW_BATTERY_PROMPT]),
+            ambient_sound_prompt: decode_flag(body[A3953_AMBIENT_SOUND_PROMPT]),
+            ..SettingsSnapshot::default()
+        },
         paired: None,
     })
 }
@@ -369,6 +394,25 @@ mod tests {
         );
         assert_eq!(state.press_sensitivity, Some(0));
         assert_eq!(state.tws_connected, Some(true));
+        assert_eq!(
+            state.settings.ambient_sound_mode_cycle,
+            Some(crate::AmbientSoundModeCycle {
+                noise_canceling: true,
+                transparency: true,
+                normal: false,
+            })
+        );
+        assert_eq!(
+            state.auto_power_off,
+            Some(crate::AutoPowerOff {
+                enabled: true,
+                duration: 2,
+            })
+        );
+        assert_eq!(state.wearing_detection, Some(true));
+        assert_eq!(state.dual_connections, Some(false));
+        assert_eq!(state.settings.low_battery_prompt, Some(true));
+        assert_eq!(state.settings.wearing_tone, Some(true));
         // The capture reports the first channel and leaves the second absent.
         let expected = Some(EqualizerSetting {
             preset_id: 0,
@@ -384,6 +428,18 @@ mod tests {
         let mut body = state_body(STATE).to_vec();
         body[16..32].copy_from_slice(b"3957TEST00000000");
         assert_eq!(decode_state(&body), Err(ModelError::UnknownModel));
+    }
+
+    #[test]
+    fn an_unknown_ambient_sound_prompt_byte_cannot_admit_a_write() {
+        let mut body = state_body(STATE).to_vec();
+        body[A3953_AMBIENT_SOUND_PROMPT] = 2;
+        let state = decode_state(&body).expect("the remaining state stays readable");
+        assert_eq!(state.settings.ambient_sound_prompt, None);
+        assert_eq!(
+            state.ambient_sound_prompt_write(true),
+            Err(ModelError::InvalidAmbientSoundPromptWrite)
+        );
     }
 
     #[test]

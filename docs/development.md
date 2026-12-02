@@ -32,12 +32,12 @@ cargo run --locked -p openscq30-cli -- pilot
 ```
 
 The command prints the confirmed model, firmware, battery levels and sound mode as JSON after closing the link.
-For the Liberty 4 Pro it also reports the case firmware, TWS status, equalizer, auto power off, case features, spatial audio, sound leak compensation, case language, dual-connections flag and the masked peer list decoded from the measured state.
+For the Liberty 4 Pro it also reports the case firmware, TWS status, equalizer, auto power off, case features, spatial audio, sound leak compensation, case language, dual-connections flag, ambient sound mode cycle, high-volume limiter and refresh rate, low battery prompt, wearing detection, LDAC and the masked peer list decoded from the measured state.
 Pass `--cycle-mode` after `pilot` to switch between normal and noise canceling modes, then restore the original mode and position.
-The JSON includes the separately confirmed `changed` and `restored` results.
+The JSON includes the separately confirmed `changed` and `restored` results. A failed change still triggers an attempt to restore the initial mode and the report records both outcomes.
 
-Pass `--cycle-settings` after `pilot` to write and restore the transferred Liberty 4 Pro settings: the atmospheric case toggle, spatial audio, the spatial-audio tracking control, one button action, the dual-connections toggle, sound leak compensation, auto power off and case language.
-Each step is confirmed by a fresh state response and the JSON lists the `settingsCycle` results before the restored snapshot. The cycle is available for the A3954 only.
+Pass `--cycle-settings` after `pilot` with both Liberty 4 Pro earbuds connected and a confirmed EQ curve. Keep both earbuds connected throughout the cycle. It writes and restores 14 settings, including the case toggle, spatial audio and tracking, a button action, multipoint, sound leak compensation, auto power off, case language, ambient sound mode cycle, both parts of the high-volume limiter, low battery prompt, wearing detection and LDAC.
+Each step uses read-back. The JSON includes the last confirmed state and the `settingsCycle` results. The gesture step targets the original TWS half. If a fresh read finds a different or unknown TWS state, the session refuses that gesture write. After an unconfirmed change the pilot attempts restoration and stops at that setting. A nonzero exit and `restoreError` mean restoration needs manual inspection before another write. The reserved upper bits of the legacy ambient-cycle byte are outside the transferred setting and are not restored by this cycle. Run each write cycle in a separate invocation.
 
 To read the virtual Space One Pro, run:
 
@@ -51,16 +51,52 @@ it from the state response if the separate identity probe is unavailable. Add
 from a fresh state response. The JSON reports the mode without a scale position.
 A state that reports multipoint enabled is followed by the captured `0B 01` peer
 read before the session becomes writable; the snapshot publishes only each
-peer's connection state in device order, where the list position is the opaque
-identifier. Names are dropped while decoding and the six address bytes stay
-internal for the `0B 83` forget command. Diagnostics keep only the frame
-metadata of that response, never its payload, and mask the address of an
-outbound `0B 81`/`0B 82`/`0B 83` body. A forget addresses a position of the
-confirmed list and is reported only after a fresh `0B 01` read confirms the
-remaining peers; an acknowledgement is not confirmation. Connect and disconnect
-are refused before a frame because the legacy driver sends them without a
-response and no acknowledgement contract exists. A confirmed `0B 84` toggle
-drops the peer list, and an enabling toggle re-reads it before reporting.
+peer's connection state in device order. Names are dropped while decoding and
+the six address bytes stay internal for the peer commands. Diagnostics keep only
+the frame metadata of that response, never its payload, and mask the address of
+an outbound `0B 81`/`0B 82`/`0B 83` body. A forget is reported only after a fresh
+`0B 01` read confirms the remaining peer identities; an acknowledgement is not
+confirmation. Connect and disconnect use an opaque peer identity, decide no-ops
+and the two-connected limit from a fresh list, and confirm the same identity from
+another complete list within one four-second budget that includes transport
+sends. A new poll follows a complete response. An incomplete list that times
+out leaves peer reads unavailable until the link is reopened because list
+pages carry no request ID.
+
+For the reversible peer cycle, first read the `dualConnectionsPeers` flags, then
+pass the zero-based position of a disconnected test source explicitly:
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-model A3062 --cycle-peers --peer-index 1
+```
+
+The pilot attempts the restore even if connect cannot be confirmed and prints
+the JSON report before returning a close or restore error. Success requires
+both action frames and their read-backs. `restored: true` needs a confirmed
+restore disconnect frame: if the restore pre-read already finds the source
+disconnected, no frame is sent, so the JSON reports `restored: false` with a
+`restoreError` and the command exits nonzero. If the source connected
+independently before the first frame, the pilot leaves it connected and reports
+`restored: null`. A failed pre-read keeps the last confirmed peer list, so its
+flags and identities stay published. A confirmed `0B 84` toggle drops the peer
+list, and enabling refreshes it when list reads are available.
+
+The Liberty 4 Pro accepts the same explicit peer cycle. For hardware acceptance,
+prepare exactly two remembered sources: the connected controller and the
+disconnected test source. Run a read-only pilot and continue only if
+`dualConnectionsPeers` is `[true, false]`. Use `--peer-index 1`. Do not connect that source
+manually during the cycle: the pilot itself must change and restore its flag. The
+virtual scenario starts with one connected peer and a disconnected peer at index 2:
+
+```sh
+cargo run --locked -p openscq30-cli -- pilot --mock-scenario one-connected-peer --cycle-peers --peer-index 2
+```
+
+A successful A3954 cycle reports the selected peer as false → true → false and
+`restored: true`. As with the A3062, an unconfirmed change still triggers a
+disconnect-back attempt and the JSON is printed before a nonzero exit. Do not run
+another write cycle after a restore error until the original state is checked by
+a read-only pilot run or the Soundcore app.
 
 The A3028 and A3029 pilots use the same driver and are discovered from their
 state response because no identity response is recorded for the family. Both
@@ -284,11 +320,18 @@ cargo run --locked -p openscq30-cli -- pilot --mock-model D1202C
 The P20i pilot reports both earbud batteries, firmware versions and gaming mode
 from a captured A3949 state response. Add `--cycle-mode` to switch gaming mode
 and restore its original value. Each result requires a fresh state response.
-Add `--cycle-settings` to switch and restore the equalizer preset, the left
-single-press action and the touch tone, then send the reset-buttons action. The
-virtual transport applies each write to the captured state; the equalizer,
-touch-tone and button results require a matching read-back, and the reset action
-is reported as accepted after the device acknowledgement.
+Add `--cycle-settings` to switch and restore only the reversible settings: the
+equalizer preset when TWS permits it, the left single-press action and the touch
+tone. The pilot checks that it can write back the reported preset and curve
+before changing settings. With one earbud it skips the EQ step.
+The gesture change and restore both require the original TWS state in the
+fresh read. If a change fails, the pilot attempts restoration, prints both
+outcomes and stops before the next setting.
+Use `--reset-buttons` in a separate invocation after explicitly agreeing to reset
+gestures to device defaults. The flag is available for every model that registers
+the reset action; `--cycle-settings` never performs the irreversible reset. The
+JSON reports `Accepted` after the device ACK and is printed even if closing the
+link fails.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3949
@@ -318,17 +361,33 @@ naming the missing step.
 The virtual states and the golden write frames are described in
 [`core/data`](../core/data/README.md#a3944-a3945-a3948-and-a3959-state-reference).
 
-The Liberty 4 (A3953) pilot reports both earbud batteries, the case battery,
-firmware versions, the ambient mode, spatial audio and press sensitivity from a
-masked capture of the legacy driver test. Add `--cycle-mode` to switch the
-ambient mode and restore it, each confirmed by a fresh state response. The
-session also confirms spatial-audio and press-sensitivity writes in both
-directions; an equalizer write is confirmed only when the stereo read-back
-reports both channels and is unavailable while the earbuds are not paired. The
-Liberty 5 (A3957) pilot reports the ten-level earbud and case batteries, firmware
-versions, sound mode and gaming mode; `--cycle-mode` toggles gaming mode. The
-session confirms ambient-mode and gaming-mode writes by a fresh state response
-and applies the same stereo-equalizer and pairing rules.
+The Liberty 4 (A3953) and Liberty 5 (A3957) pilots use masked legacy captures.
+`--cycle-settings` changes and restores twelve model-specific settings per model,
+including the common flags, LDAC, gestures and multipoint; A3953 also cycles
+spatial audio and press sensitivity, while A3957 cycles touch tone, sound-leak
+compensation and both volume-limit fields. `--mock-scenario multipoint
+--cycle-peers --peer-index 2` connects and disconnects one explicitly selected
+synthetic peer and verifies its restoration from fresh complete lists. The reset
+operation is `Accepted` only after its acknowledgement, not `Applied`, and is
+performed only by the explicit `--reset-buttons` invocation, never by
+`--cycle-settings`. The A3957 session also supports ordered seven-byte `06 81`
+submode writes. Each write step requires an ACK, and the final writable controls
+must match a fresh read-back. If the requested controls already match, the
+pre-read confirms them without a write. The wind detector can change
+independently, while a control byte outside its documented range refuses the
+migration before any frame instead of being replaced by a default.
+
+The gesture cycle uses the TWS half selected by the initial state for both
+writes. If TWS changes before restoration, the pilot reports `restoreError`
+and leaves the other half untouched. Only the `multipoint` mock scenario
+accepts an explicit `--mock-model`.
+
+`--cycle-mode` switches and restores the A3953 ambient mode or A3957 gaming mode.
+Both models preserve the existing EQ/HearID behavior: an equalizer write requires
+both stereo channels in the read-back and is unavailable while the earbuds are
+not paired. A3953 spatial-audio and press-sensitivity writes retain their fresh
+state confirmation. These are virtual-transport and independent replay checks;
+neither model has passed physical hardware acceptance.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3944
@@ -386,6 +445,8 @@ python3 -m unittest discover -s scripts/tests -v
 ```
 
 For modular core, transport, protocol fixture and CLI pilot changes, follow the core checks on Windows and Linux. For device writes and vendored skills, use the repository review rules. [Core and pilot checks](../.agents/skills/openscl4-checks/SKILL.md#2-full-core-and-pilot-gate) · [Review standards](agents/review-standards.md)
+
+The lint workflow runs the Python checks for documentation, protocol fixtures, workflow rules and release tooling. The release workflow also runs them before packaging. The Linux test workflow runs the Rust and CLI pilot suites.
 
 Install the pre-commit hook once per clone with `bash scripts/git-hooks/install.sh` (or `just install-hooks`); it serves every worktree of the clone and leaves other hooks in place. Before each commit it checks only the staged files: rustfmt for Rust, ktlint for Kotlin, Prettier for the Markdown that `just format-check` covers, shellcheck for shell scripts, and the Python suite when its inputs change. A tool that is not installed is reported and skipped, and CI still runs the full gate. Skip the hook once with `git commit --no-verify`.
 

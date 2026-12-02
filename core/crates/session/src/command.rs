@@ -1,6 +1,7 @@
 use openscl4_models::{
-    A3062_LOW_BATTERY_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND, A3959MultiScene,
-    A3959NoiseCancelingMode, A3959SoundModeSetting, ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND,
+    A3062_LOW_BATTERY_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND,
+    A3957_SOUND_LEAK_COMPENSATION_COMMAND, A3959MultiScene, A3959NoiseCancelingMode,
+    A3959SoundModeSetting, AMBIENT_SOUND_PROMPT_COMMAND, ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND,
     AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle,
     AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, AutoStopTimer,
     AutoStopTimerSetting, BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND,
@@ -18,7 +19,7 @@ use openscl4_models::{
     SpatialAudioCommand, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
     SpatialAudioWrite, TOUCH_TONE_COMMAND, TransparencyMode, TransportationMode,
     VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND, VolumeBalanceWrite, VolumeLimitRefreshRate,
-    WEARING_DETECTION_COMMAND, WireRequest,
+    WEARING_DETECTION_COMMAND, WEARING_TONE_COMMAND, WireRequest,
     d1301::{self, Alarm, D1301Setting},
 };
 
@@ -135,6 +136,17 @@ pub enum SessionCommand {
         /// The action id from the model's legacy table, or none to disable it.
         action: Option<u8>,
     },
+    /// Change a button action only while the fresh state selects the requested TWS half.
+    SetButtonActionForTws {
+        /// The earbud whose button changes.
+        button: Button,
+        /// The press gesture of that button.
+        gesture: Gesture,
+        /// The action id from the model's legacy table, or none to disable it.
+        action: Option<u8>,
+        /// The TWS state that selects the intended action half.
+        tws_connected: bool,
+    },
     /// Reset every button action to the device defaults.
     ///
     /// The action has no readable setting: only a device acknowledgement that
@@ -199,6 +211,15 @@ pub enum SessionCommand {
         /// The action id to apply, or none to disable the button.
         action: Option<u8>,
     },
+    /// Change a family button only while the fresh state selects the requested TWS half.
+    SetFamilyButtonActionForTws {
+        /// The button whose action changes.
+        button: FamilyButton,
+        /// The action id to apply, or none to disable the button.
+        action: Option<u8>,
+        /// The TWS state that selects the intended action half.
+        tws_connected: bool,
+    },
     /// Enable or disable touch tones on a supported device.
     SetTouchTone(bool),
     /// Set the A3959 noise-canceling sub-mode.
@@ -249,23 +270,37 @@ pub enum SessionCommand {
         /// The opaque identity of the peer in the confirmed list.
         id: PeerId,
     },
-    /// Connect the listed peer at a zero-based position of the confirmed list.
+    /// Connect the remembered peer with this opaque identity.
     ///
-    /// The legacy driver sends this command without waiting for a response and
-    /// no measured acknowledgement contract exists for the family, so the
-    /// session rejects it instead of reporting an unconfirmed result.
+    /// The identity comes from the confirmed list published in
+    /// [`crate::SessionView::peers`] or [`crate::SessionHandle::dual_connections_peers`],
+    /// the same source as [`SessionCommand::ForgetPeer`]. The legacy driver
+    /// sends the action without waiting for a response, so the session
+    /// first re-reads the peer list and lets the fresh one settle the
+    /// no-op decision and the legacy two-connected limit: the published
+    /// snapshot may predate a connection change, and only the fresh list
+    /// can confirm the action. The addressed peer's connection flag is then
+    /// checked within a bounded deadline. A model whose firmware has not
+    /// confirmed this contract rejects the command with
+    /// [`DispatchError::UnconfirmedPeerAction`] before any frame is sent, as
+    /// does a submission whose identity is not in the current confirmed list
+    /// ([`DispatchError::PeerNotFound`]). A connect request that the fresh
+    /// list still shows blocked by two connected devices fails with
+    /// [`CommandError::TooManyConnectedPeers`] before any frame is sent.
     ConnectPeer {
-        /// Zero-based position in the confirmed dual-connections peer list.
-        slot: u8,
+        /// The opaque identity of the peer in the confirmed list.
+        id: PeerId,
     },
-    /// Disconnect the listed peer at a zero-based position of the confirmed list.
+    /// Disconnect the remembered peer with this opaque identity.
     ///
-    /// The legacy driver sends this command without waiting for a response and
-    /// no measured acknowledgement contract exists for the family, so the
-    /// session rejects it instead of reporting an unconfirmed result.
+    /// The confirmation contract is the one of [`SessionCommand::ConnectPeer`]:
+    /// a fresh peer list pre-read settles the no-op decision, then the
+    /// addressed peer's cleared connection flag confirms the action within a
+    /// bounded deadline. The same rejections apply, except the two-connected
+    /// limit, which gates only the connect action.
     DisconnectPeer {
-        /// Zero-based position in the confirmed dual-connections peer list.
-        slot: u8,
+        /// The opaque identity of the peer in the confirmed list.
+        id: PeerId,
     },
     /// Enable or disable LDAC.
     SetLdac(bool),
@@ -284,6 +319,10 @@ pub enum SessionCommand {
     PowerOff,
     /// Enable or disable the low battery prompt.
     SetLowBatteryPrompt(bool),
+    /// Enable or disable the wearing tone.
+    SetWearingTone(bool),
+    /// Enable or disable the A3953 ambient sound mode prompt.
+    SetAmbientSoundPrompt(bool),
     /// Enable or disable the Dolby Audio flag on a model that reports it.
     SetDolbyAudio(bool),
     /// Enable or disable the side tone flag on a model that reports it.
@@ -352,6 +391,12 @@ impl SessionCommand {
                 button,
                 gesture,
                 action,
+            }
+            | Self::SetButtonActionForTws {
+                button,
+                gesture,
+                action,
+                ..
             } if !capabilities.button_configuration_write
                 || (model.has_paired_layout()
                     && action.is_none_or(|action| {
@@ -373,6 +418,7 @@ impl SessionCommand {
                 Err(ModelError::InvalidButtonWrite)
             }
             Self::SetFamilyButtonAction { button, action }
+            | Self::SetFamilyButtonActionForTws { button, action, .. }
                 if !capabilities.button_configuration_write
                     || model
                         .family_button_actions(button)
@@ -383,7 +429,8 @@ impl SessionCommand {
             // The action write is resolved against the confirmed state before
             // any frame, so an unrecognized TWS status or button block is a
             // typed refusal instead of a read the device cannot confirm.
-            Self::SetFamilyButtonAction { button, action } => {
+            Self::SetFamilyButtonAction { button, action }
+            | Self::SetFamilyButtonActionForTws { button, action, .. } => {
                 device.family_button_write(button, action).map(|_| ())
             }
             Self::SetTouchTone(_) if !capabilities.touch_tone_write => {
@@ -513,16 +560,11 @@ impl SessionCommand {
                 Err(ModelError::InvalidDualConnectionsPeer)
             }
             Self::ConnectPeer { .. } | Self::DisconnectPeer { .. }
-                if !capabilities.dual_connections_peer_forget =>
+                if !capabilities.dual_connections_peer_connect =>
             {
                 Err(ModelError::InvalidDualConnectionsPeer)
             }
-            // The legacy driver sends these two actions without a response and
-            // no measured acknowledgement contract exists, so the session has
-            // no way to distinguish an applied action from a lost one.
-            Self::ConnectPeer { .. } | Self::DisconnectPeer { .. } => {
-                Err(ModelError::UnconfirmedDualConnectionsPeer)
-            }
+            Self::ConnectPeer { .. } | Self::DisconnectPeer { .. } => Ok(()),
             Self::SetLdac(_) if !capabilities.ldac_write => Err(ModelError::InvalidLdacWrite),
             Self::SetAutoPlayPause(_) if !capabilities.auto_play_pause_write => {
                 Err(ModelError::InvalidAutoPlayPauseWrite)
@@ -536,6 +578,12 @@ impl SessionCommand {
             Self::PowerOff if !capabilities.power_off => Err(ModelError::InvalidPowerOffAction),
             Self::SetLowBatteryPrompt(_) if !capabilities.low_battery_prompt_write => {
                 Err(ModelError::InvalidLowBatteryPromptWrite)
+            }
+            Self::SetWearingTone(_) if !capabilities.wearing_tone_write => {
+                Err(ModelError::InvalidWearingToneWrite)
+            }
+            Self::SetAmbientSoundPrompt(_) if !capabilities.ambient_sound_prompt_write => {
+                Err(ModelError::InvalidAmbientSoundPromptWrite)
             }
             Self::SetDolbyAudio(_) if !capabilities.dolby_audio_write => {
                 Err(ModelError::InvalidDolbyAudioWrite)
@@ -557,25 +605,25 @@ impl SessionCommand {
                 Err(ModelError::InvalidImmersiveExperienceWrite)
             }
             Self::SetTransparencyMode(value) => device
-                .extended_submode_write(ExtendedSoundModeSetting::Transparency(value))
+                .extended_submode_writes(ExtendedSoundModeSetting::Transparency(value))
                 .map(|_| ()),
             Self::SetExtendedNoiseCancelingMode(value) => device
-                .extended_submode_write(ExtendedSoundModeSetting::NoiseCanceling(value))
+                .extended_submode_writes(ExtendedSoundModeSetting::NoiseCanceling(value))
                 .map(|_| ()),
             Self::SetExtendedManualNoiseCanceling(level) => device
-                .extended_submode_write(ExtendedSoundModeSetting::ManualNoiseCanceling(level))
+                .extended_submode_writes(ExtendedSoundModeSetting::ManualNoiseCanceling(level))
                 .map(|_| ()),
             Self::SetTransportationMode(value) => device
-                .extended_submode_write(ExtendedSoundModeSetting::Transportation(value))
+                .extended_submode_writes(ExtendedSoundModeSetting::Transportation(value))
                 .map(|_| ()),
             Self::SetExtendedMultiSceneNoiseCanceling(value) => device
-                .extended_submode_write(ExtendedSoundModeSetting::MultiScene(value))
+                .extended_submode_writes(ExtendedSoundModeSetting::MultiScene(value))
                 .map(|_| ()),
             Self::SetExtendedWindNoiseSuppression(enabled) => device
-                .extended_submode_write(ExtendedSoundModeSetting::WindNoiseSuppression(enabled))
+                .extended_submode_writes(ExtendedSoundModeSetting::WindNoiseSuppression(enabled))
                 .map(|_| ()),
             Self::SetEnvironmentDetection(enabled) => device
-                .extended_submode_write(ExtendedSoundModeSetting::EnvironmentDetection(enabled))
+                .extended_submode_writes(ExtendedSoundModeSetting::EnvironmentDetection(enabled))
                 .map(|_| ()),
             Self::SetAncPersonalizedToEarCanal(enabled) => device
                 .anc_personalized_to_ear_canal_write(enabled)
@@ -585,6 +633,7 @@ impl SessionCommand {
             | Self::SetAmbientSoundMode(_)
             | Self::SetGamingMode(_)
             | Self::SetButtonAction { .. }
+            | Self::SetButtonActionForTws { .. }
             | Self::SetDualButtonAction { .. }
             | Self::SetTouchTone(_)
             | Self::ResetButtons
@@ -612,6 +661,8 @@ impl SessionCommand {
             | Self::SetVolume(_)
             | Self::SetVoicePrompt(_)
             | Self::SetLowBatteryPrompt(_)
+            | Self::SetWearingTone(_)
+            | Self::SetAmbientSoundPrompt(_)
             | Self::SetDolbyAudio(_)
             | Self::SetSideTone(_)
             | Self::SetImmersiveExperience(_)
@@ -705,6 +756,12 @@ impl SessionCommand {
                 button,
                 gesture,
                 action,
+            }
+            | Self::SetButtonActionForTws {
+                button,
+                gesture,
+                action,
+                ..
             } => {
                 if state.model.has_paired_layout() {
                     // A paired action outside the model's legacy table cannot be
@@ -728,7 +785,8 @@ impl SessionCommand {
                     }
                 }
             }
-            Self::SetFamilyButtonAction { button, action } => {
+            Self::SetFamilyButtonAction { button, action }
+            | Self::SetFamilyButtonActionForTws { button, action, .. } => {
                 match state.family_button_write(button, action) {
                     Ok(_) => Ok(()),
                     Err(ModelError::ButtonUnavailable) => Err(DispatchError::ButtonsUnavailable),
@@ -895,6 +953,15 @@ fn spatial_audio_steps(
     ]
 }
 
+/// The sub-mode and final model-specific controls a read-back must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExtendedSoundModeExpectation {
+    /// The requested sub-mode.
+    setting: ExtendedSoundModeSetting,
+    /// The complete final Liberty 5 block, including restored parent modes.
+    a3957_controls: Option<[u8; 7]>,
+}
+
 /// A requested write resolved against a fresh state response.
 pub struct ResolvedWrite {
     /// The wire steps to transmit, in order.
@@ -902,7 +969,7 @@ pub struct ResolvedWrite {
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
     /// The extended sub-mode a read-back must report.
-    pub expected_extended_sound_mode: Option<ExtendedSoundModeSetting>,
+    pub expected_extended_sound_mode: Option<ExtendedSoundModeExpectation>,
     /// The ear-canal ANC flag a read-back must report.
     pub expected_anc_personalized: Option<bool>,
     /// The spatial-audio controls a read-back must report.
@@ -938,7 +1005,7 @@ pub struct ExpectedValues {
     /// The auto power off value a read-back must report.
     pub auto_power_off: Option<AutoPowerOff>,
     /// The extended sub-mode a read-back must report.
-    pub extended_sound_mode: Option<ExtendedSoundModeSetting>,
+    pub extended_sound_mode: Option<ExtendedSoundModeExpectation>,
     /// The ear-canal ANC flag a read-back must report.
     pub anc_personalized: Option<bool>,
     /// The spatial-audio controls a read-back must report.
@@ -1030,6 +1097,8 @@ pub enum WriteTarget {
         button: FamilyButton,
         /// The requested action id, or none to disable the button.
         action: Option<u8>,
+        /// When present, the fresh state must select this TWS half.
+        expected_tws: Option<bool>,
     },
     /// A dual-connections flag change.
     DualConnections(bool),
@@ -1043,6 +1112,10 @@ pub enum WriteTarget {
     VoicePrompt(bool),
     /// A low battery prompt flag change.
     LowBatteryPrompt(bool),
+    /// A wearing-tone flag change.
+    WearingTone(bool),
+    /// An ambient sound mode prompt flag change.
+    AmbientSoundPrompt(bool),
     /// A Dolby Audio flag change.
     DolbyAudio(bool),
     /// A side tone flag change.
@@ -1061,6 +1134,8 @@ pub enum WriteTarget {
         gesture: Gesture,
         /// The requested action id, or none to disable the button.
         action: Option<u8>,
+        /// When present, the fresh state must select this TWS half.
+        expected_tws: Option<bool>,
     },
     /// One dual-battery button's action change.
     DualButtonAction {
@@ -1137,6 +1212,8 @@ impl WriteTarget {
             | Self::BatteryAlert(_)
             | Self::VoicePrompt(_)
             | Self::LowBatteryPrompt(_)
+            | Self::WearingTone(_)
+            | Self::AmbientSoundPrompt(_)
             | Self::DolbyAudio(_)
             | Self::SideTone(_)
             | Self::ButtonsEnabled(_)
@@ -1170,6 +1247,8 @@ impl WriteTarget {
             | Self::BatteryAlert(_)
             | Self::VoicePrompt(_)
             | Self::LowBatteryPrompt(_)
+            | Self::WearingTone(_)
+            | Self::AmbientSoundPrompt(_)
             | Self::DolbyAudio(_)
             | Self::SideTone(_) => Confirmation::StateRead,
             _ => Confirmation::Acknowledged,
@@ -1307,10 +1386,17 @@ impl WriteTarget {
                 resolved.expected_spatial_audio = Some(spatial_audio_expectation(&commands)?);
                 spatial_audio_steps(commands, write)
             }
-            Self::SoundLeakCompensation(enabled) => request(
-                SOUND_LEAK_COMPENSATION_COMMAND,
-                state.sound_leak_compensation_write(enabled)?.to_vec(),
-            ),
+            Self::SoundLeakCompensation(enabled) => {
+                let command = match state.model {
+                    ModelDriver::A3954 => SOUND_LEAK_COMPENSATION_COMMAND,
+                    ModelDriver::A3957 => A3957_SOUND_LEAK_COMPENSATION_COMMAND,
+                    _ => return Err(ModelError::InvalidSoundLeakCompensationWrite),
+                };
+                request(
+                    command,
+                    state.sound_leak_compensation_write(enabled)?.to_vec(),
+                )
+            }
             Self::CaseLanguage(language) => request(
                 CASE_LANGUAGE_COMMAND,
                 state.case_language_write(language)?.to_vec(),
@@ -1353,6 +1439,7 @@ impl WriteTarget {
                 button,
                 gesture,
                 action,
+                ..
             } => {
                 if state.model.has_paired_layout() {
                     let action = action.ok_or(ModelError::InvalidButtonWrite)?;
@@ -1463,13 +1550,26 @@ impl WriteTarget {
                 let body = state.low_battery_prompt_write(enabled)?;
                 let command = if matches!(
                     state.model,
-                    ModelDriver::A3062 | ModelDriver::D1202 | ModelDriver::D1202C
+                    ModelDriver::A3062
+                        | ModelDriver::A3953
+                        | ModelDriver::A3954
+                        | ModelDriver::A3957
+                        | ModelDriver::D1202
+                        | ModelDriver::D1202C
                 ) {
                     A3062_LOW_BATTERY_PROMPT_COMMAND
                 } else {
                     LOW_BATTERY_PROMPT_COMMAND
                 };
                 request(command, body.to_vec())
+            }
+            Self::WearingTone(enabled) => {
+                let body = state.wearing_tone_write(enabled)?;
+                request(WEARING_TONE_COMMAND, body.to_vec())
+            }
+            Self::AmbientSoundPrompt(enabled) => {
+                let body = state.ambient_sound_prompt_write(enabled)?;
+                request(AMBIENT_SOUND_PROMPT_COMMAND, body.to_vec())
             }
             Self::DolbyAudio(enabled) => {
                 if state.settings.dolby_audio.is_none() {
@@ -1496,7 +1596,7 @@ impl WriteTarget {
                 let body = state.a3959_submode_write(setting)?;
                 request(SOUND_MODE_COMMAND, body.to_vec())
             }
-            Self::FamilyButtonAction { button, action } => {
+            Self::FamilyButtonAction { button, action, .. } => {
                 let write = state.family_button_write(button, action)?;
                 resolved.expected_family_button = Some(write.expected());
                 let mut requests = vec![WriteStep::frame(
@@ -1530,11 +1630,15 @@ impl WriteTarget {
                 state.immersive_experience_write(experience)?.to_vec(),
             ),
             Self::ExtendedSoundMode(setting) => {
-                resolved.expected_extended_sound_mode = Some(setting);
-                request(
-                    SOUND_MODE_COMMAND,
-                    state.extended_submode_write(setting)?.to_vec(),
-                )
+                resolved.expected_extended_sound_mode = Some(ExtendedSoundModeExpectation {
+                    setting,
+                    a3957_controls: state.a3957_submode_write_target(setting)?,
+                });
+                state
+                    .extended_submode_writes(setting)?
+                    .into_iter()
+                    .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
+                    .collect()
             }
             Self::AncPersonalized(enabled) => {
                 resolved.expected_anc_personalized = Some(enabled);
@@ -1618,6 +1722,10 @@ impl WriteTarget {
             Self::AutoPlayPause(enabled) => state.settings.auto_play_pause == Some(enabled),
             Self::BatteryAlert(enabled) => state.settings.battery_alert == Some(enabled),
             Self::LowBatteryPrompt(enabled) => state.settings.low_battery_prompt == Some(enabled),
+            Self::WearingTone(enabled) => state.settings.wearing_tone == Some(enabled),
+            Self::AmbientSoundPrompt(enabled) => {
+                state.settings.ambient_sound_prompt == Some(enabled)
+            }
             Self::DolbyAudio(enabled) => state.settings.dolby_audio == Some(enabled),
             Self::SideTone(enabled) => state.side_tone == Some(enabled),
             Self::ButtonsEnabled(enabled) => {
@@ -1631,7 +1739,12 @@ impl WriteTarget {
                 .is_some_and(|expected| expected.matches(state)),
             // An acknowledgement-only write never reaches read-back confirmation.
             Self::ImmersiveExperience(_) => false,
-            Self::ExtendedSoundMode(setting) => state.extended_submode_matches(setting),
+            Self::ExtendedSoundMode(_) => expected.extended_sound_mode.is_some_and(|expected| {
+                expected
+                    .a3957_controls
+                    .is_none_or(|controls| state.a3957_submode_controls_match(controls))
+                    && state.extended_submode_matches(expected.setting)
+            }),
             Self::AncPersonalized(enabled) => state.anc_personalized_to_ear_canal_matches(enabled),
             Self::D1301(setting) => setting.matches(state),
         }
@@ -1655,6 +1768,17 @@ impl WriteTarget {
                 None
             }
             Self::Ldac(_) if !state.ldac_write_available() => Some(ModelError::LdacUnavailable),
+            Self::ButtonAction {
+                expected_tws: Some(expected),
+                ..
+            }
+            | Self::FamilyButtonAction {
+                expected_tws: Some(expected),
+                ..
+            } if state.tws_connected != Some(expected) => Some(ModelError::ButtonTwsChanged {
+                expected,
+                observed: state.tws_connected,
+            }),
             _ => None,
         }
     }
@@ -1695,6 +1819,9 @@ pub enum CommandOutcome {
     /// confirms the removal; the refreshed list is published separately through
     /// [`crate::SessionHandle::dual_connections_peers`].
     Applied(DeviceState),
+    /// The peer pre-read found the requested connection state already in effect.
+    /// The session did not send a connect or disconnect frame.
+    AlreadyInState(DeviceState),
     /// The device acknowledged an action that has no readable confirmation.
     ///
     /// Only a received acknowledgement produces this outcome: a state read
@@ -2034,6 +2161,11 @@ pub enum CommandError {
     /// rejected before any frame is sent.
     #[error("the submitted peer is no longer in the confirmed peer list")]
     PeerListChanged,
+    /// A connect request found two already connected devices, the legacy
+    /// multipoint maximum, when the queued command is transmitted. It is
+    /// rejected before any frame is sent, so the device state is preserved.
+    #[error("two devices are already connected; disconnect one before connecting another")]
+    TooManyConnectedPeers,
     /// The read-back did not match the requested flag.
     #[error(
         "{flag} did not match the device read-back (requested {requested}, observed {observed:?})"
@@ -2136,7 +2268,8 @@ pub enum CommandError {
         /// The same setting as the device reported it, if it reported one.
         observed: Option<D1301Setting>,
     },
-    /// The `15 03` read did not arrive before its deadline.
+    /// A read needed to decide an operation did not complete before its deadline.
+    /// No device write was attempted by that operation.
     #[error("device read timed out: {0}")]
     ReadTimeout(SessionError),
     /// The fresh `15 03` report did not match the requested timer value.

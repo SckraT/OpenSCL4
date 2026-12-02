@@ -100,6 +100,34 @@ class ModelParityTest(unittest.TestCase):
                                 test,
                             )
 
+    def test_a3949_custom_equalizer_is_rejected_before_transmission(self):
+        matrix = json.loads(MATRIX_PATH.read_text(encoding="utf-8"))
+        model = next(entry for entry in matrix["models"] if entry["code"] == "A3949")
+        coverage = next(
+            entry
+            for entry in model["coreCoverage"]
+            if entry["operation"] == "rejectCustomEqualizer"
+        )
+        variant = next(
+            entry
+            for entry in matrix["operationVariants"]
+            if entry["models"] == ["A3949"]
+            and entry["operation"] == "equalizer_with_drc_tws"
+            and entry.get("availabilitySource")
+            == "core/crates/models/src/lib.rs::equalizer_is_writable"
+        )
+        for entry in (coverage, variant):
+            self.assertEqual(entry["result"], "rejectedBeforeTransmission")
+            self.assertEqual(
+                entry["test"],
+                "core/crates/session/tests/a3949_parity.rs::"
+                "rejects_a_custom_equalizer_curve_before_sending_a_frame",
+            )
+            explanation = entry.get("note", entry.get("missing", ""))
+            self.assertIn("InvalidEqualizerWrite", explanation)
+        self.assertTrue(coverage["outbound"].startswith("none:"))
+        self.assertTrue(coverage["inbound"].startswith("none:"))
+
     def test_a3947_a3955_anc_and_gesture_gaps_are_recorded(self):
         matrix = json.loads(MATRIX_PATH.read_text(encoding="utf-8"))
         variants = {

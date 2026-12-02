@@ -16,4 +16,5 @@ peer-frame-internals = []
 
 [dependencies]
 openscl4-protocol.workspace = true
+pathfinding.workspace = true
 thiserror.workspace = true

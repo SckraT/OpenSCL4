@@ -3350,9 +3350,9 @@
             "inbound": "lib/src/devices/soundcore/a3957/packets/inbound/state_update.rs::A3957StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs",
             "availabilitySource": "lib/src/devices/soundcore/a3957/modules/sound_modes.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "An ambient-mode change is a root transition in the legacy migration planner and is confirmed as one 06 81 step. Every other sub-setting needs the ordered migration sequence: one full seven-byte 06 81 body per step sent after the previous step's reply. From the measured noise-canceling/manual state, noise-canceling mode, manual strength and wind suppression would change one body byte each, while adaptive sensitivity (byte 3 then 5), transparency mode (byte 0 then 2) and transportation mode (byte 3 then 6) need two steps. From transparency or normal the NC-mode, manual, adaptive and transportation plans additionally start with an ambient byte 0 step, so the latter three take three steps. No recorded reference for those ordered bodies or their per-step replies exists: the legacy tests cover only the state read and the gaming-mode write, the planner is property-tested on a different test-local structure, and the shared 06 81 acknowledgement is only a controller-test fixture. The single-frame session write cannot express the sequence, so none is emitted.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The ordered 06 81 planner now covers ambient root transitions, Manual/Transportation NC modes, manual strengths 1..=5, transparency modes, transportation scenarios and wind suppression. Every step requires its ACK and Applied requires the final writable controls in a fresh read-back regardless of changes to the read-only wind detector bit; replay stops after an unacknowledged intermediate step. A measured control byte outside its documented range refuses the transition before any frame instead of being replaced by the documented default, so a setting the caller did not change is never rewritten. These bodies and replies are legacy-derived protocol fixtures, not a physical capture. Adaptive writes, Train/Bus, MultiScene, EnvironmentDetection and manual values outside 1..=5 remain parityPending as typed pre-write refusals until a verified selectable encoding exists. Physical A3957 acceptance remains pending.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3363,9 +3363,9 @@
             "inbound": "lib/src/devices/soundcore/a3953/packets/state_update.rs::A3953StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/a3953/modules/misc_toggles.rs",
             "availabilitySource": "lib/src/devices/soundcore/a3953/structures.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The ambient sound prompt flag is a single-byte 10 83 write. The session does not expose shared flag writes yet, so no reply pair is recorded.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The ambient sound prompt is a one-byte 10 83 write at state offset 145, confirmed by fresh state. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3376,9 +3376,9 @@
             "inbound": "lib/src/devices/soundcore/a3953/packets/state_update.rs::A3953StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/a3953/structures.rs",
             "availabilitySource": "lib/src/devices/soundcore/a3953/modules/sound_modes/setting_handler.rs",
-            "evidence": "legacy",
+            "evidence": "protocolFixture",
             "result": "confirmedReadBack",
-            "missing": "The wind-noise suppression field is preserved on write but the session does not change it separately from the ambient mode.",
+            "missing": "The six-byte 06 81 ambient write preserves neighboring controls and is confirmed by fresh state. A separate wind-noise write remains parityPending and outside #197; no physical after-write capture exists.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3390,9 +3390,9 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs",
             "command": "0481",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The legacy registration writes one button at a time with a three-byte 04 81 body (side, button_id, TwsLowBits-packed action); the six configured buttons are the measured state bytes at body offsets 104-111 and 116-119, while the long-press bytes 112-115 are not configurable. The session has no button command and its decoder does not expose those bytes, and the real-hardware presses recorded in the driver comment have no checked-in outbound frame or after-write state reply. The transfer needs the reference frame and a 01 01 reply whose addressed half changed.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "Six configurable gestures use 04 81 with TwsLowBits packing and read-back of the changed half; the long-press bytes are refused. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3404,9 +3404,9 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/reset_button_configuration/setting_handler.rs",
             "command": "0482",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "Reset is the empty-body 04 82 command and no state field reports it, so the legacy modifier can only re-read 01 01 after the acknowledgement. The session has no reset command and no recorded 04 82 acknowledgement for the model. The transfer needs an acknowledgement fixture and an acknowledgement-only confirmation contract.",
+            "evidence": "protocolFixture",
+            "result": "acceptedAck",
+            "missing": "The empty 04 82 action is Accepted only after its actual acknowledgement, never promoted to Applied from a state read. The acknowledgement and post-reset state are protocol fixtures, not a physical capture.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3418,9 +3418,9 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/ambient_sound_mode_cycle/setting_handler.rs",
             "command": "0682",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The cycle is a one-byte 06 82 mask (bit 0 noise canceling, bit 1 transparency, bit 2 normal); the measured state reports it at body offset 120. The session has no cycle command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the requested mask.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The one-byte 06 82 mask at state offset 120 is confirmed by a fresh read-back. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3432,9 +3432,9 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/dual_connections/setting_handler.rs",
             "command": "0b01",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The legacy module reads the peer list with the multi-page 0B 01 request (masked MAC addresses and UTF-8 names), writes the enable flag with one byte on 0B 84, forgets a peer with 0B 83, and connects or disconnects with a six-byte MAC body on 0B 82/0B 81 without waiting for a response. The state carries only the enabled flag at body offset 139, the session has neither the conditional peers read nor any dual-connection command, no masked peer-list capture is recorded for this model, and 0B 81/0B 82 have no acknowledgement contract. The transfer needs the peers reply, the enable write with a confirming 01 01 reply, and a confirmation contract for connect and disconnect.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The 0B 84 flag, paged 0B 01 list, 0B 83 forget and 0B 82/0B 81 peer actions use fresh complete lists and PeerId identity for confirmation. Peer identifiers are synthetic, not a model-specific hardware capture; physical A3953 acceptance remains pending.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3446,9 +3446,9 @@
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
             "command": "01ff",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "LDAC writes the shared one-byte flag on 01 FF and the shared verification then reads the value with a targeted 01 7F request; the state also reports the flag at body offset 138. The session has no LDAC command and no 01 7F read, its decoder does not expose the state byte, and no 01 7F reply is recorded for this model (the driver performs no separate LDAC read at connect). The transfer needs the targeted reply reference and the write frame.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The 01 FF write is gated by fresh TWS state: the dedicated 01 7F reply must confirm the flag and a following fresh 01 01 snapshot must agree at offset 138 before Applied. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3460,9 +3460,9 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/auto_power_off/setting_handler.rs",
             "command": "0186",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The legacy module writes 01 86 with a two-byte body (is_enabled, duration index) over the ten/twenty/thirty/sixty-minute table at indexes 0-3; the measured state carries 01 02 (30 minutes) at body offsets 140-141. The session's decoder leaves auto power off absent for this model and no command is exposed for it, and no reference frame or after-write 01 01 reply is recorded. The transfer needs the decoded offsets, the write frame and a confirming reply.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The two-byte 01 86 value at offsets 140-141 preserves the duration index when disabled and uses the 10/20/30/60-minute table. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3474,9 +3474,9 @@
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
             "command": "0181",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The flag is a one-byte 01 81 write and the measured state reports it at body offset 133. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The one-byte 01 81 flag at offset 133 is confirmed by fresh state. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3488,9 +3488,9 @@
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
             "command": "018c",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The flag is a one-byte 01 8C write and the measured state reports it at body offset 143. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The one-byte 01 8C flag at offset 143 is confirmed by fresh state. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3502,9 +3502,9 @@
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
             "command": "1082",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The flag is a one-byte 10 82 write and the measured state reports it at body offset 144. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The one-byte 10 82 flag at offset 144 is confirmed by fresh state. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3516,9 +3516,9 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/button_configuration/setting_handler.rs",
             "command": "0481",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The legacy registration writes one button at a time with a three-byte 04 81 body (side, button_id, packed action); the eight buttons (single, double, triple and long press on both earbuds) are the measured state bytes at body offsets 110-117. The session has no button command and its decoder does not expose those bytes, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply whose addressed half changed.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "Eight configurable gestures use 04 81 with TwsLowBits packing and read-back of the changed half; a TWS change before writing is refused. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3530,9 +3530,9 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/reset_button_configuration/setting_handler.rs",
             "command": "0482",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "Reset is the empty-body 04 82 command and no state field reports it, so the legacy modifier can only re-read 01 01 after the acknowledgement. The session has no reset command and no recorded 04 82 acknowledgement for the model. The transfer needs an acknowledgement fixture and an acknowledgement-only confirmation contract.",
+            "evidence": "protocolFixture",
+            "result": "acceptedAck",
+            "missing": "The empty 04 82 action is Accepted only after its actual acknowledgement, never promoted to Applied from a state read. The acknowledgement and post-reset state are protocol fixtures, not a physical capture.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3544,9 +3544,9 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/ambient_sound_mode_cycle/setting_handler.rs",
             "command": "0682",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The cycle is a one-byte 06 82 mask (bit 0 noise canceling, bit 1 transparency, bit 2 normal); the measured state reports it at body offset 118. The session has no cycle command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the requested mask.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The one-byte 06 82 mask at state offset 118 is confirmed by a fresh read-back. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3558,9 +3558,9 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/dual_connections/setting_handler.rs",
             "command": "0b01",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The legacy module reads the peer list with the multi-page 0B 01 request (masked MAC addresses and UTF-8 names), writes the enable flag with one byte on 0B 84, forgets a peer with 0B 83, and connects or disconnects with a six-byte MAC body on 0B 82/0B 81 without waiting for a response. The state carries only the enabled flag at body offset 130, the session has neither the conditional peers read nor any dual-connection command, no masked peer-list capture is recorded for this model, and 0B 81/0B 82 have no acknowledgement contract. The transfer needs the peers reply, the enable write with a confirming 01 01 reply, and a confirmation contract for connect and disconnect.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The 0B 84 flag, paged 0B 01 list, 0B 83 forget and 0B 82/0B 81 peer actions use fresh complete lists and PeerId identity for confirmation. Peer identifiers are synthetic, not a model-specific hardware capture; physical A3957 acceptance remains pending.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3572,9 +3572,9 @@
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
             "command": "01ff",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "LDAC writes the shared one-byte flag on 01 FF and the shared verification then reads the value with a targeted 01 7F request; the state also reports the flag at body offset 129. The session has no LDAC command and no 01 7F read, its decoder does not expose the state byte, and no 01 7F reply is recorded for this model (the driver performs no separate LDAC read at connect). The transfer needs the targeted reply reference and the write frame.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The 01 FF write is gated by fresh TWS state: the dedicated 01 7F reply must confirm the flag and a following fresh 01 01 snapshot must agree at offset 129 before Applied. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3586,9 +3586,9 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/auto_power_off/setting_handler.rs",
             "command": "0186",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The legacy module writes 01 86 with a two-byte body (is_enabled, duration index) over the ten/twenty/thirty/sixty-minute table at indexes 0-3; the measured state carries 01 02 (30 minutes) at body offsets 131-132. The session's decoder leaves auto power off absent for this model and no command is exposed for it, and no reference frame or after-write 01 01 reply is recorded. The transfer needs the decoded offsets, the write frame and a confirming reply.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The two-byte 01 86 value at offsets 131-132 preserves the duration index when disabled and uses the 10/20/30/60-minute table. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3600,9 +3600,9 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/limit_high_volume/setting_handler.rs",
             "command": "2082",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The block needs two writes: 20 82 with a two-byte body (is_enabled, dB limit, a multiple of five between 75 and 100) and 20 81 with a one-byte refresh rate (real time, 10 seconds, 1 minute). The measured state carries three bytes at body offsets 133-135 (disabled, 90 dB, real time). The session has no command for either write and its decoder does not expose the block, and no outbound frame or after-write 01 01 reply is recorded. The transfer needs both reference frames and a confirming reply.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The 20 82 enabled/dB block and 20 81 refresh-rate byte at offsets 133-135 are separate writes confirmed by fresh state. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3614,9 +3614,9 @@
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
             "command": "0183",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The flag is a one-byte 01 83 write and the measured state reports it at body offset 145. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The one-byte 01 83 flag at offset 145 is confirmed by fresh state. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3628,9 +3628,9 @@
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
             "command": "1082",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The flag is a one-byte 10 82 write and the measured state reports it at body offset 128. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The one-byte 10 82 flag at offset 128 is confirmed by fresh state. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3642,9 +3642,9 @@
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
             "command": "018c",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The flag is a one-byte 01 8C write and the measured state reports it at body offset 127. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The one-byte 01 8C flag at offset 127 is confirmed by fresh state. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3656,9 +3656,9 @@
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
             "command": "0181",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The flag is a one-byte 01 81 write and the measured state reports it at body offset 144. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The one-byte 01 81 flag at offset 144 is confirmed by fresh state. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3670,9 +3670,9 @@
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "availabilitySource": "lib/src/devices/soundcore/common/modules/flag/setting_handler.rs",
             "command": "1086",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The flag is a one-byte 10 86 write and the measured state reports it at body offset 143. The session has no flag command and its decoder does not expose the byte, and no outbound frame or after-write 01 01 reply is recorded for the model. The transfer needs the reference frame and a reply with the changed flag.",
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The one-byte 10 86 flag at offset 143 is confirmed by fresh state. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3683,9 +3683,10 @@
             "inbound": "lib/src/devices/soundcore/common/packet/inbound/dual_connections_device.rs",
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
             "command": "0b01",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The peers read is a multi-page 0B 01 response carrying masked MAC addresses and UTF-8 names, and the enable write is 0B 84. No A3954 peers capture is recorded, so the transfer needs a masked measured reply and a read-back case."
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/a3954_parity.rs",
+            "result": "confirmedReadBack",
+            "missing": "The enable write 0B 84 and peer actions are confirmed from fresh state or complete 0B 01 read-backs. No physical A3954 peer-list or after-write capture exists: the published pages use synthetic identifiers, so hardware acceptance remains required."
         },
         {
             "models": [
@@ -3694,9 +3695,10 @@
             "operation": "button_configuration",
             "inbound": "lib/src/devices/soundcore/a3954/packets/inbound/state_update.rs::A3954StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/modules/button_configuration/state_modifier.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The twelve per-button bytes at state offsets 116-123 and 161-164 use the TwsLowBits encoding, but no outbound button frame or acknowledgement is recorded for the A3954. The transfer needs a reference frame and a read-back case together with the ambient cycle, reset and high-volume limit commands."
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/a3954_parity.rs",
+            "result": "confirmedReadBack",
+            "missing": "The twelve per-button bytes at state offsets 116-123 and 161-164 use the TwsLowBits encoding. The legacy frame layout and independent state replies cover button writes and reset acknowledgement; no physical A3954 outbound button capture exists."
         },
         {
             "models": [
@@ -3705,9 +3707,11 @@
             "operation": "ldac",
             "inbound": "lib/src/devices/soundcore/a3954/packets/inbound/state_update.rs::A3954StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "LDAC also needs its separate 01 7F state read; no saved A3954 capture records that reply."
+            "command": "01FF",
+            "evidence": "protocolFixture",
+            "reference": "core/crates/session/tests/a3954_parity.rs",
+            "result": "confirmedReadBack",
+            "missing": "The 01 FF write is confirmed by the dedicated 01 7F reply and then a fresh 01 01 state. Both replies are protocol fixtures; no saved A3954 hardware capture records this sequence."
         },
         {
             "models": [
@@ -3716,9 +3720,11 @@
             "operation": "low_battery_prompt",
             "inbound": "lib/src/devices/soundcore/a3954/packets/inbound/state_update.rs::A3954StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The flag body is defined by the shared module, but no saved A3954 outbound frame or acknowledgement is recorded. The transfer needs a reference frame and a read-back case."
+            "command": "1082",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/a3954_parity.rs",
+            "result": "confirmedReadBack",
+            "missing": "The one-byte 10 82 write follows the shared legacy flag builder and is confirmed at state offset 140 by an independent reply. No after-write hardware capture exists."
         },
         {
             "models": [
@@ -3727,9 +3733,11 @@
             "operation": "wearing_detection",
             "inbound": "lib/src/devices/soundcore/a3954/packets/inbound/state_update.rs::A3954StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The flag body is defined by the shared module, but no saved A3954 outbound frame or acknowledgement is recorded. The transfer needs a reference frame and a read-back case."
+            "command": "0181",
+            "evidence": "legacyFixture",
+            "reference": "core/crates/session/tests/a3954_parity.rs",
+            "result": "confirmedReadBack",
+            "missing": "The one-byte 01 81 write follows the shared legacy flag builder and is confirmed at state offset 159 by an independent reply. No after-write hardware capture exists."
         },
         {
             "models": [
@@ -3828,7 +3836,7 @@
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/a3062_parity.rs",
             "result": "confirmedReadBack",
-            "missing": "A confirmed toggle drops the peer list of the ended multipoint session; an enabling toggle re-reads the conditional 0B 01 list before reporting Applied. The measured list is a single captured page, so multi-page assembly is not measured. The 0B 83 forget action addresses the submitted peer by its opaque identity, so the command never follows a position that a shift reassigned; an identity the confirmed list no longer holds is rejected before the frame. The removal is confirmed from a fresh list read rather than from its acknowledgement: no response body was captured and an empty-body ack is not confirmation. The 0B 81/0B 82 connect and disconnect actions stay pending because no agreed acknowledgement or measured reply contract exists, not because the device is known to lack support; the legacy driver sends them without waiting for a response, so the session rejects them before a frame."
+            "missing": "A confirmed toggle drops the peer list of the ended multipoint session; an enabling toggle re-reads the conditional 0B 01 list before reporting Applied. The measured list is a single captured page, so multi-page assembly is not measured. The 0B 83 forget action addresses the submitted peer by its opaque identity, so the command never follows a position that a shift reassigned; an identity the confirmed list no longer holds is rejected before the frame. The removal is confirmed from a fresh list read rather than from its acknowledgement: no response body was captured and an empty-body ack is not confirmation. The 0B 81/0B 82 connect and disconnect actions are implemented for A3062, A3953, A3954 and A3957 (capability dual_connections_peer_connect): a fresh complete 0B 01 pre-read decides the no-op (AlreadyInState, no frame) and the two-connected limit, the frame is sent without an ACK, and another complete list confirms the addressed PeerId within one four-second budget. No physical connect/disconnect capture exists; models without the capability still reject both actions before a frame. An incomplete list read is never published and leaves list reads unavailable until the link is reopened; a complete but unsettled list starts a new poll within the same budget, and a failed pre-read keeps the last confirmed list published."
         },
         {
             "models": [
@@ -3841,7 +3849,7 @@
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/a3062_parity.rs",
             "result": "confirmedReadBack",
-            "missing": "The write has no acknowledgement; the dedicated 01 7F request confirms the flag."
+            "missing": "The write has no acknowledgement: the dedicated 01 7F reply must confirm the flag and a following fresh 01 01 snapshot must agree before Applied."
         },
         {
             "models": [
@@ -3911,12 +3919,13 @@
             "operation": "equalizer_with_drc_tws",
             "availabilitySource": "core/crates/models/src/lib.rs::equalizer_is_writable",
             "inbound": "core/crates/models/src/a3949.rs::PRESETS",
-            "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs::set_equalizer_with_drc",
+            "outbound": "lib/src/devices/soundcore/a3949.rs",
             "command": "0283",
-            "evidence": "legacy",
-            "result": "parityPending",
+            "evidence": "protocolFixture",
+            "result": "rejectedBeforeTransmission",
             "reference": "core/crates/session/tests/a3949_parity.rs",
-            "missing": "Custom equalizer writes stay pending: the legacy A3949 registration has custom_preset_id None (the device doesn't support custom presets) and exposes VolumeAdjustments as read-only, so the legacy app can only send one of the 22 preset-table curves. The modular core rejects a custom-profile marker (FEFE), an unknown preset id or a preset id paired with another preset's curve before the 02 83 frame, and refuses the write when the state carries the FF absent marker; no hardware capture of a custom write exists."
+            "test": "core/crates/session/tests/a3949_parity.rs::rejects_a_custom_equalizer_curve_before_sending_a_frame",
+            "missing": "No custom-write capture is required for this refusal: the legacy A3949 registration has custom_preset_id None and read-only VolumeAdjustments. The session returns typed InvalidEqualizerWrite for FEFE, an unknown id or a preset id paired with another preset's curve before any 02 83 frame; the replay's fixed exchanges prove that nothing is sent. The separate FF absent-band state is confirmedUnavailable. Hardware acceptance is still needed for the supported preset writes."
         },
         {
             "models": [
@@ -5172,7 +5181,29 @@
                     "command": "0B83",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::forgets_the_peer_with_the_confirmed_identity_after_rereading_the_list",
-                    "missing": "No captured 0B 83 response body exists. The fixture reply is an empty-body acknowledgement and is not treated as confirmation; only re-reading 0B 01 and comparing the remaining peers confirms the removal. The submitted peer is addressed by its opaque identity: the command survives a list shift and is rejected before the frame when the confirmed list no longer holds that identity. The after-forget page is derived from the first captured record, not from a measured post-forget reply. ConnectPeer and DisconnectPeer (0B 81/0B 82) are rejected before a frame because no agreed acknowledgement or measured reply contract exists, not because the device is known to lack support; the legacy driver sends them without waiting for a response."
+                    "missing": "No captured 0B 83 response body exists. The fixture reply is an empty-body acknowledgement and is not treated as confirmation; only re-reading 0B 01 and comparing the remaining peers confirms the removal. The submitted peer is addressed by its opaque identity: the command survives a list shift and is rejected before the frame when the confirmed list no longer holds that identity. The after-forget page is derived from the first captured record, not from a measured post-forget reply."
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "04.39",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/data/a3062-dual-connections.bin",
+                    "command": "0B82",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3062_parity.rs::connect_sends_the_legacy_frame_and_confirms_from_a_fresh_list",
+                    "missing": "No 0B 82 acknowledgement or measured after-write reply is captured; the legacy driver sends the frame without waiting for a response. The action shares one 4 s budget (PEER_ACTION_CONFIRM_TIMEOUT, below the 5 s queue deadline) across the fresh 0B 01 pre-read, peer frame and bounded polling. The pre-read settles no-op and the two-connected limit from fresh state, never the cached snapshot: a flag that already matches returns AlreadyInState without a frame, and only a confirmed flag change is Applied. Every transport send, including list requests, is clamped by the overall deadline. Each complete list is published; an incomplete list read is never published and leaves peer reads unavailable until the link is reopened, while a complete but unsettled list starts a new poll within the same budget. A failed pre-read keeps the last confirmed list published. Exhausting the pre-read returns ReadTimeout because no peer frame was sent; exhausting confirmation returns Unconfirmed. A foreign flag change does not confirm, a vanished peer reports PeerListChanged, and two fresh connected peers reject connect with TooManyConnectedPeers before the frame. The capability is enabled for A3062, A3953, A3954 and A3957; other peer-list models reject both actions before a frame. The inbound fixture changes only the documented target flag in the masked capture and is not a measured connect reply. Hardware confirmation is pending: openscq30 pilot --cycle-peers --peer-index N explicitly selects a disconnected source by its zero-based position, always attempts restore and prints the JSON report even if close fails; restored is true only after a confirmed disconnect frame, so a restore pre-read that already finds the source disconnected reports restored false with restoreError and the command exits nonzero."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "04.39",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/data/a3062-dual-connections.bin",
+                    "command": "0B81",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3062_parity.rs::disconnect_sends_the_legacy_frame_and_confirms_from_a_fresh_list",
+                    "missing": "Same contract as connectDualConnectionsPeer: no captured acknowledgement or measured after-write reply exists, a fresh 0B 01 pre-read settles the no-op (AlreadyInState, no frame) and the two-connected limit from fresh state, and bounded polling confirms the cleared flag for the same PeerId. Sends and receive waits share one deadline. Each complete list is published; an incomplete list read is never published and leaves peer reads unavailable until the link is reopened, while a complete but unsettled list starts a new poll within the same budget; a failed pre-read keeps the last confirmed list published. Pre-read exhaustion is ReadTimeout before any write; post-write exhaustion is Unconfirmed. The explicit --peer-index cycle restores the selected source even after an unconfirmed connect: restored is true only after a confirmed disconnect frame, an already-disconnected restore pre-read reports restored false with restoreError, and the command exits nonzero when the restore fails; its JSON is printed before a close error. Hardware confirmation remains pending."
                 },
                 {
                     "operation": "writeButtonConfiguration",
@@ -7105,30 +7136,43 @@
                 {
                     "operation": "writeEqualizerWithDrc",
                     "core": "protocolFixture",
-                    "outbound": "core/crates/session/tests/a3949_parity.rs",
-                    "inbound": "core/crates/session/tests/a3949_parity.rs",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs",
+                    "inbound": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
                     "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3949_parity.rs::confirms_the_legacy_equalizer_with_drc_write_by_read_back",
                     "note": "Body and DRC transform from the legacy driver; read-back replayed from the measured state. Only the 22 legacy preset-table curves are writable: the model has no custom preset, and a custom or unknown preset id is rejected before the frame."
+                },
+                {
+                    "operation": "rejectCustomEqualizer",
+                    "core": "protocolFixture",
+                    "outbound": "none: custom, unknown and mismatched preset writes are rejected before 02 83",
+                    "inbound": "none: no operation response exists because no write is sent",
+                    "result": "rejectedBeforeTransmission",
+                    "test": "core/crates/session/tests/a3949_parity.rs::rejects_a_custom_equalizer_curve_before_sending_a_frame",
+                    "note": "The typed InvalidEqualizerWrite is checked for FEFE, an unknown id and a preset id with another preset's curve. The replay's fixed exchanges prove that no custom frame is sent; the confirmed device state remains unchanged."
                 },
                 {
                     "operation": "writeTouchTone",
                     "core": "protocolFixture",
-                    "outbound": "core/crates/session/tests/a3949_parity.rs",
-                    "inbound": "core/crates/session/tests/a3949_parity.rs",
-                    "result": "confirmedReadBack"
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3949_parity.rs::confirms_the_legacy_touch_tone_write_by_read_back"
                 },
                 {
                     "operation": "writeButtonAction",
                     "core": "protocolFixture",
-                    "outbound": "core/crates/session/tests/a3949_parity.rs",
-                    "inbound": "core/crates/session/tests/a3949_parity.rs",
-                    "result": "confirmedReadBack"
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3949_parity.rs::writes_the_connected_half_and_preserves_the_disconnected_half"
                 },
                 {
                     "operation": "resetButtons",
                     "core": "acknowledgement",
-                    "outbound": "core/crates/session/tests/a3949_parity.rs",
-                    "result": "acceptedAck"
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration.rs",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/a3949_parity.rs::accepts_the_reset_buttons_action_after_the_device_acknowledgement"
                 }
             ],
             "stateParserSource": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
@@ -7845,6 +7889,66 @@
                     "test": "core/crates/session/tests/a3954_parity.rs::confirms_auto_power_off_writes_from_reference_replies"
                 },
                 {
+                    "operation": "writeAmbientSoundModeCycle",
+                    "core": "legacyFixture",
+                    "firmware": "03.29",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_the_ambient_sound_mode_cycle_from_a_fresh_state_reply",
+                    "missing": "The 06 82 body and offset 124 come from the legacy driver and measured state. The independent reply confirms only the three transferred low bits; reserved upper bits are not restored. No after-write hardware capture exists."
+                },
+                {
+                    "operation": "writeLimitHighVolume",
+                    "core": "legacyFixture",
+                    "firmware": "03.29",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs::set_limit_high_volume",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_both_high_volume_limiter_writes_from_fresh_state_replies",
+                    "missing": "The 20 82 body is [enabled, dB limit], confirmed with the unchanged refresh rate at offsets 145-147. The replies are independent legacy-state fixtures, not after-write hardware captures."
+                },
+                {
+                    "operation": "writeLimitHighVolumeRefreshRate",
+                    "core": "legacyFixture",
+                    "firmware": "03.29",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs::set_limit_high_volume_refresh_rate",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_both_high_volume_limiter_writes_from_fresh_state_replies",
+                    "missing": "The one-byte 20 81 refresh-rate write is confirmed with the unchanged enable and dB fields at offsets 145-147. Unknown values are rejected before transmission; no after-write hardware capture exists."
+                },
+                {
+                    "operation": "writeLdac",
+                    "core": "protocolFixture",
+                    "firmware": "03.29",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_ldac_from_targeted_and_bulk_read_backs",
+                    "missing": "The 01 FF write has no acknowledgement. A dedicated 01 7F reply and a following fresh 01 01 response both confirm offset 141; these are protocol fixtures, not a physical A3954 capture. The write remains unavailable with one earbud."
+                },
+                {
+                    "operation": "writeLowBatteryPrompt",
+                    "core": "legacyFixture",
+                    "firmware": "03.29",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_the_low_battery_prompt_from_a_fresh_state_reply",
+                    "missing": "The shared legacy 10 82 flag body is confirmed at offset 140 by an independent state reply. No after-write hardware capture exists."
+                },
+                {
+                    "operation": "writeWearingDetection",
+                    "core": "legacyFixture",
+                    "firmware": "03.29",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_wearing_detection_from_a_fresh_state_reply",
+                    "missing": "The shared legacy 01 81 flag body is confirmed at offset 159 by an independent state reply. Unknown flag bytes do not become false and cannot be overwritten as a confirmed value; no after-write hardware capture exists."
+                },
+                {
                     "operation": "writeSpatialAudioTracking",
                     "core": "legacyFixture",
                     "firmware": "03.29",
@@ -7916,19 +8020,23 @@
                 },
                 {
                     "operation": "connectDualConnectionsPeer",
-                    "core": "legacyFixture",
+                    "core": "protocolFixture",
                     "firmware": "03.29",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
-                    "result": "parityPending",
-                    "missing": "The legacy driver sends `0B 82` without waiting for a response and no measured acknowledgement contract exists, so the session rejects the action before transmission and records it as a blocker."
+                    "inbound": "core/data/a3954-peers-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_a3954_connect_from_an_independent_fresh_peer_list",
+                    "missing": "A fresh complete 0B 01 list admits the opaque PeerId and checks the two-connected limit before 0B 82; another complete list confirms that same identity connected within one four-second budget. The test independently re-encodes the fixture records with new flags. No physical A3954 peer-list or after-write capture exists."
                 },
                 {
                     "operation": "disconnectDualConnectionsPeer",
-                    "core": "legacyFixture",
+                    "core": "protocolFixture",
                     "firmware": "03.29",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
-                    "result": "parityPending",
-                    "missing": "The legacy driver sends `0B 81` without waiting for a response and no measured acknowledgement contract exists, so the session rejects the action before transmission and records it as a blocker."
+                    "inbound": "core/data/a3954-peers-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_a3954_disconnect_from_an_independent_fresh_peer_list",
+                    "missing": "A fresh complete 0B 01 list precedes 0B 81 and another complete list confirms the same opaque PeerId disconnected. No acknowledgement is treated as proof. The fixture independently re-encodes connection flags; no physical A3954 peer-list or after-write capture exists."
                 }
             ],
             "stateParserSource": "lib/src/devices/soundcore/a3954/packets/inbound/state_update.rs::A3954StateUpdatePacket"

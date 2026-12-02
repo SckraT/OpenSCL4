@@ -18,10 +18,11 @@ mod tests {
         A3954_AUTO_POWER_OFF, A3954_BUTTONS_MAIN, A3954_CASE_FEATURES, A3954_CASE_LANGUAGE,
         A3954_DUAL_CONNECTIONS, A3954_EQUALIZER_BANDS, A3954_EQUALIZER_BANDS_SECOND,
         A3954_EQUALIZER_PRESET, A3954_EQUALIZER_WRITE_BANDS, A3954_HEAR_ID_ENABLED,
-        A3954_SOUND_LEAK_COMPENSATION, A3954_SPATIAL_AUDIO, AutoPowerOff, AutoPowerOffSetting,
-        CaseFeatures, CaseLanguage, EqualizerSetting, FamilyButton, FamilyButtonStatus,
-        ModelDriver, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
-        SpatialAudioState, SpatialAudioWrite,
+        A3954_SOUND_LEAK_COMPENSATION, A3954_SPATIAL_AUDIO, AmbientSoundModeCycle, AutoPowerOff,
+        AutoPowerOffSetting, CaseFeatures, CaseLanguage, EqualizerSetting, FamilyButton,
+        FamilyButtonStatus, LimitHighVolume, ModelDriver, SoundMode, SoundModeSetting,
+        SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
+        VolumeLimitRefreshRate,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
@@ -203,6 +204,25 @@ mod tests {
         );
         assert_eq!(state.sound_leak_compensation, Some(false));
         assert_eq!(state.case_language, Some(CaseLanguage::English));
+        assert_eq!(
+            state.settings.ambient_sound_mode_cycle,
+            Some(AmbientSoundModeCycle {
+                noise_canceling: true,
+                transparency: true,
+                normal: false,
+            })
+        );
+        assert_eq!(
+            state.settings.limit_high_volume,
+            Some(LimitHighVolume {
+                enabled: true,
+                db_limit: 95,
+                refresh_rate: VolumeLimitRefreshRate::RealTime,
+            })
+        );
+        assert_eq!(state.settings.low_battery_prompt, Some(false));
+        assert_eq!(state.settings.ldac, Some(false));
+        assert_eq!(state.wearing_detection, Some(false));
         handle.close().await.expect("close virtual link");
     }
 
@@ -1360,6 +1380,39 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_planned_button_half_is_rechecked_before_writing() {
+        let both = reference_body();
+        let mut one = both.clone();
+        one[1] = 0;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&both))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&one))),
+        ]));
+        assert_eq!(ready(&handle).await.tws_connected, Some(true));
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetFamilyButtonActionForTws {
+                    button: FamilyButton::LeftDoublePress,
+                    action: Some(0),
+                    tws_connected: true,
+                })
+                .expect("queue while the selected half is current"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::ButtonTwsChanged {
+                    expected: true,
+                    observed: Some(false),
+                }
+            ))
+        );
+        handle.close().await.expect("no button frame was sent");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn confirms_a_button_action_from_a_fresh_state_reply() {
         // The measured left double press byte is `32` (connected 2, separated
         // 3). Both earbuds are connected, so the write changes the low nibble
@@ -1952,27 +2005,438 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn rejects_connect_and_disconnect_before_any_frame() {
+    async fn rejects_unknown_a3954_setting_values_before_the_write() {
+        for (offset, command, expected) in [
+            (
+                140,
+                SessionCommand::SetLowBatteryPrompt(true),
+                openscl4_models::ModelError::InvalidLowBatteryPromptWrite,
+            ),
+            (
+                141,
+                SessionCommand::SetLdac(true),
+                openscl4_models::ModelError::InvalidLdacWrite,
+            ),
+            (
+                147,
+                SessionCommand::SetLimitHighVolumeRefreshRate(VolumeLimitRefreshRate::TenSeconds),
+                openscl4_models::ModelError::InvalidLimitHighVolumeWrite,
+            ),
+        ] {
+            let mut unknown = reference_body();
+            unknown[offset] = 0xff;
+            let handle = start_replay(VecDeque::from([
+                (request(IDENTITY_COMMAND, &[]), Some(identity())),
+                (request(STATE_COMMAND, &[]), Some(inbound(&unknown))),
+                (request(STATE_COMMAND, &[]), Some(inbound(&unknown))),
+            ]));
+            ready(&handle).await;
+            assert_eq!(
+                wait(handle.dispatch(command).expect("queue the checked write")).await,
+                Err(CommandError::Model(expected))
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_unknown_wearing_detection_and_unavailable_ldac_before_transmission() {
+        let mut unknown_wearing = reference_body();
+        unknown_wearing[159] = 0xff;
+        let mut one_earbud = reference_body();
+        one_earbud[1] = 0;
+        let mut unknown_tws = reference_body();
+        unknown_tws[1] = 0xff;
+        for (body, command, expected) in [
+            (
+                unknown_wearing,
+                SessionCommand::SetWearingDetection(true),
+                DispatchError::WearingDetectionUnavailable,
+            ),
+            (
+                one_earbud,
+                SessionCommand::SetLdac(true),
+                DispatchError::LdacUnavailable,
+            ),
+            (
+                unknown_tws,
+                SessionCommand::SetLdac(true),
+                DispatchError::LdacUnavailable,
+            ),
+        ] {
+            let handle = start_replay(VecDeque::from([
+                (request(IDENTITY_COMMAND, &[]), Some(identity())),
+                (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            ]));
+            ready(&handle).await;
+            assert_eq!(handle.dispatch(command).err(), Some(expected));
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_ldac_when_the_fresh_state_no_longer_confirms_tws() {
+        let initial = reference_body();
+        let mut unknown_tws = initial.clone();
+        unknown_tws[1] = 0xff;
         let handle = start_replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&unknown_tws))),
+        ]));
+        ready(&handle).await;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetLdac(true))
+                    .expect("queue while TWS is confirmed")
+            )
+            .await,
+            Err(CommandError::Model(
+                openscl4_models::ModelError::LdacUnavailable
+            ))
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_ldac_from_targeted_and_bulk_read_backs() {
+        let initial = reference_body();
+        let mut applied = initial.clone();
+        applied[141] = 1;
+        let write_command = [0x01, 0xff];
+        let read_command = [0x01, 0x7f];
+        let targeted =
+            encode_frame(Direction::Inbound, read_command, &[1]).expect("targeted LDAC read-back");
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(write_command, &[1]), None),
+            (request(read_command, &[]), Some(targeted)),
+            (request(STATE_COMMAND, &[]), Some(inbound(&applied))),
+        ]));
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetLdac(true))
+                .expect("queue LDAC"),
+        )
+        .await
+        .expect("confirm LDAC") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(state.settings.ldac, Some(true));
+        assert_eq!(state.ldac_enabled(), Some(true));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_wearing_detection_from_a_fresh_state_reply() {
+        let initial = reference_body();
+        let mut applied = initial.clone();
+        applied[159] = 1;
+        let command = [0x01, 0x81];
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(command, &[1]), Some(acknowledgement(command))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&applied))),
+        ]));
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetWearingDetection(true))
+                .expect("queue wearing detection"),
+        )
+        .await
+        .expect("confirm wearing detection") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(state.wearing_detection, Some(true));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_low_battery_prompt_from_a_fresh_state_reply() {
+        let initial = reference_body();
+        let mut applied = initial.clone();
+        applied[140] = 1;
+        let command = [0x10, 0x82];
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(command, &[1]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&applied))),
+        ]));
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetLowBatteryPrompt(true))
+                .expect("queue the low battery prompt"),
+        )
+        .await
+        .expect("confirm the low battery prompt") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(state.settings.low_battery_prompt, Some(true));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_both_high_volume_limiter_writes_from_fresh_state_replies() {
+        let initial = reference_body();
+        let mut limited = initial.clone();
+        // The legacy LimitHighVolume block is enabled, dB, refresh at 145..148.
+        limited[145..148].copy_from_slice(&[0, 85, 0]);
+        let mut refreshed = limited.clone();
+        refreshed[147] = 1;
+        let level_command = [0x20, 0x82];
+        let refresh_command = [0x20, 0x81];
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
             (
-                request(STATE_COMMAND, &[]),
-                Some(inbound(&reference_body())),
+                request(level_command, &[0, 85]),
+                Some(acknowledgement(level_command)),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&limited))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&limited))),
+            (
+                request(refresh_command, &[1]),
+                Some(acknowledgement(refresh_command)),
+            ),
+            (request(STATE_COMMAND, &[]), Some(inbound(&refreshed))),
+        ]));
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetLimitHighVolume {
+                    enabled: false,
+                    db_limit: 85,
+                })
+                .expect("queue the volume limit"),
+        )
+        .await
+        .expect("confirm the volume limit") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            state.settings.limit_high_volume,
+            Some(LimitHighVolume {
+                enabled: false,
+                db_limit: 85,
+                refresh_rate: VolumeLimitRefreshRate::RealTime,
+            })
+        );
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetLimitHighVolumeRefreshRate(
+                    VolumeLimitRefreshRate::TenSeconds,
+                ))
+                .expect("queue the refresh rate"),
+        )
+        .await
+        .expect("confirm the refresh rate") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            state.settings.limit_high_volume,
+            Some(LimitHighVolume {
+                enabled: false,
+                db_limit: 85,
+                refresh_rate: VolumeLimitRefreshRate::TenSeconds,
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_ambient_sound_mode_cycle_from_a_fresh_state_reply() {
+        let initial = reference_body();
+        let mut applied = initial.clone();
+        // The legacy AmbientSoundModeCycle occupies body byte 124: ANC,
+        // transparency and normal are bits 0, 1 and 2 respectively.
+        applied[124] = 0x07;
+        let command = [0x06, 0x82];
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(command, &[0x07]), Some(acknowledgement(command))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&applied))),
+        ]));
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetAmbientSoundModeCycle(
+                    AmbientSoundModeCycle {
+                        noise_canceling: true,
+                        transparency: true,
+                        normal: true,
+                    },
+                ))
+                .expect("queue the ambient sound mode cycle"),
+        )
+        .await
+        .expect("confirm the ambient sound mode cycle") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            state
+                .settings
+                .ambient_sound_mode_cycle
+                .map(|cycle| cycle.encode()),
+            Some(7)
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3954_connect_from_an_independent_fresh_peer_list() {
+        const CONNECT_COMMAND: [u8; 2] = [0x0b, 0x82];
+        let body = multipoint_body();
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            // The second source disconnected after startup. This fresh list,
+            // not the cached two-active-peer snapshot, admits the connect.
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages_with_flags([true, false, false, false])),
+            ),
+            (request(CONNECT_COMMAND, &PEER_ADDRESSES[2]), None),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages_with_flags([true, false, true, false])),
             ),
         ]));
         ready(&handle).await;
-        // The legacy driver sends both without a response and no measured
-        // acknowledgement contract exists, so they are refused before queueing.
-        for command in [
-            SessionCommand::ConnectPeer { slot: 0 },
-            SessionCommand::DisconnectPeer { slot: 0 },
-        ] {
-            assert_eq!(
-                handle.dispatch(command).err(),
-                Some(DispatchError::UnconfirmedPeerAction)
+        let third = peer_id(&handle, 2);
+
+        let CommandOutcome::Applied(_) = wait(
+            handle
+                .dispatch(SessionCommand::ConnectPeer { id: third })
+                .expect("queue the A3954 peer connect"),
+        )
+        .await
+        .expect("confirm the connect from the same PeerId on a fresh list") else {
+            panic!("expected an applied peer connect");
+        };
+        assert_eq!(peer_flags(&handle), Some(vec![true, false, true, false]));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3954_disconnect_from_an_independent_fresh_peer_list() {
+        const DISCONNECT_COMMAND: [u8; 2] = [0x0b, 0x81];
+        let body = multipoint_body();
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages_with_flags(PEER_FLAGS)),
+            ),
+            // No ACK is required: only the addressed flag on the next complete
+            // list can confirm the action.
+            (request(DISCONNECT_COMMAND, &PEER_ADDRESSES[0]), None),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages_with_flags([false, true, false, false])),
+            ),
+        ]));
+        ready(&handle).await;
+        let first = peer_id(&handle, 0);
+
+        let CommandOutcome::Applied(_) = wait(
+            handle
+                .dispatch(SessionCommand::DisconnectPeer { id: first })
+                .expect("queue the A3954 peer disconnect"),
+        )
+        .await
+        .expect("confirm the disconnect from the same PeerId on a fresh list") else {
+            panic!("expected an applied peer disconnect");
+        };
+        assert_eq!(peer_flags(&handle), Some(vec![false, true, false, false]));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a3954_connect_when_the_fresh_list_has_two_connected_peers() {
+        let body = multipoint_body();
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages(&[PEERS_PAGE_1, PEERS_PAGE_2])),
+            ),
+            (
+                request(PEERS_COMMAND, &[]),
+                Some(peer_pages_with_flags(PEER_FLAGS)),
+            ),
+        ]));
+        ready(&handle).await;
+        let third = peer_id(&handle, 2);
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::ConnectPeer { id: third })
+                    .expect("queue the limited A3954 peer connect"),
+            )
+            .await,
+            Err(CommandError::TooManyConnectedPeers)
+        );
+        // The strict replay admits no 0B 82 after the fresh-list rejection.
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// Re-encodes the captured records with new connection flags, leaving their
+    /// opaque identities, names, record lengths and two-page split unchanged.
+    fn peer_pages_with_flags(flags: [bool; 4]) -> Bytes {
+        let mut replies = Vec::new();
+        for (page_index, page) in [PEERS_PAGE_1, PEERS_PAGE_2].into_iter().enumerate() {
+            let mut decoder = FrameDecoder::default();
+            decoder.push(page);
+            let mut body = decoder
+                .next_frame()
+                .expect("decode peer page")
+                .expect("complete peer page")
+                .body
+                .to_vec();
+            let mut record = 2;
+            let mut peer_index = page_index * 2;
+            while record < body.len() {
+                body[record + 1] = u8::from(flags[peer_index]);
+                record += usize::from(body[record]);
+                peer_index += 1;
+            }
+            assert_eq!(peer_index, page_index * 2 + 2);
+            replies.extend_from_slice(
+                &encode_frame(Direction::Inbound, PEERS_COMMAND, &body)
+                    .expect("encode the modified peer page"),
             );
         }
-        handle.close().await.expect("close virtual link");
+        Bytes::from(replies)
     }
 
     #[tokio::test(start_paused = true)]
@@ -2078,7 +2542,9 @@ mod tests {
         // no measured acknowledgement contract exists.
         assert_eq!(
             handle
-                .dispatch(SessionCommand::ConnectPeer { slot: 0 })
+                .dispatch(SessionCommand::ConnectPeer {
+                    id: unlisted_peer_id()
+                })
                 .err(),
             Some(DispatchError::UnconfirmedPeerAction)
         );

@@ -8,6 +8,7 @@ use std::{
     },
 };
 
+use openscl4_models::PeerId;
 use openscl4_protocol::{ChecksumKind, Direction, Frame, encode_frame_with};
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
@@ -166,31 +167,46 @@ impl SessionHandle {
         }
     }
 
+    /// Validates a peer command against the same published snapshot the caller
+    /// selected the identity from. An identity the current confirmed list does
+    /// not hold — an already forgotten peer, or one from a stale list — is
+    /// rejected before any frame is sent.
+    fn check_peer_submission(&self, id: PeerId) -> Result<(), DispatchError> {
+        let view = self.view.borrow();
+        let Some(peers) = view.peers.as_ref() else {
+            return Err(DispatchError::PeerListUnavailable);
+        };
+        if !peers.iter().any(|peer| peer.id == id) {
+            return Err(DispatchError::PeerNotFound);
+        }
+        Ok(())
+    }
+
     /// Enqueues a discrete command and returns its independent completion handle.
     pub fn dispatch(&self, command: SessionCommand) -> Result<PendingCommand, DispatchError> {
         // Discrete admission and live publication share an order across cloned handles.
         let mut last_command = self.last_command.lock().expect("session submission order");
         let (generation, device) = self.ready_device()?;
         command.check_state(device)?;
+        // The legacy driver sends the peer connect/disconnect actions without
+        // waiting for a response. Only a model whose firmware confirmed the
+        // list-based contract admits them; every other model keeps the typed
+        // rejection instead of reporting an unconfirmed result.
+        let peer_connect = device.model.capabilities().dual_connections_peer_connect;
         match command {
-            // The legacy driver sends these actions without waiting for a
-            // response and no measured acknowledgement contract exists, so the
-            // session refuses them instead of guessing an outcome.
-            SessionCommand::ConnectPeer { .. } | SessionCommand::DisconnectPeer { .. } => {
+            SessionCommand::ConnectPeer { .. } | SessionCommand::DisconnectPeer { .. }
+                if !peer_connect =>
+            {
                 return Err(DispatchError::UnconfirmedPeerAction);
             }
+            SessionCommand::ConnectPeer { id } => {
+                self.check_peer_submission(id)?;
+            }
+            SessionCommand::DisconnectPeer { id } => {
+                self.check_peer_submission(id)?;
+            }
             SessionCommand::ForgetPeer { id } => {
-                // The opaque identity is validated against the same published
-                // snapshot the caller selected it from. An identity the current
-                // confirmed list does not hold — an already forgotten peer, or
-                // one from a stale list — is rejected before any frame is sent.
-                let view = self.view.borrow();
-                let Some(peers) = view.peers.as_ref() else {
-                    return Err(DispatchError::PeerListUnavailable);
-                };
-                if !peers.iter().any(|peer| peer.id == id) {
-                    return Err(DispatchError::PeerNotFound);
-                }
+                self.check_peer_submission(id)?;
             }
             _ => {}
         }
