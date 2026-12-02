@@ -1748,8 +1748,13 @@ The `03 87` equalizer write carries the preset id, the favourite music genre, th
 for both channels, the gender and age-range bytes the legacy state keeps, the state's hear-id block
 with hear-id disabled, and the DRC-adjusted curve the legacy encoder appends. The body is 92 bytes.
 The session builds it from the fresh state, writes both channels with the requested curve, and
-confirms the read-back only when both channel blocks report that curve; a state that reports no
-hear-id support would select the untransferred `03 86` variant and is refused before a frame. The
+confirms the read-back only when both channel blocks report that curve. The legacy builder selects
+the 90-byte `03 86` variant instead when the state's age-range byte (body 54) is the absent marker
+`FF` and the registration does not force hear-id support: A3952 uses that non-force registration,
+so a fresh `FF` at body 54 selects the `03 86` body and confirms it from a fresh `01 01`
+(`core/crates/models/tests/dual_battery_family.rs::selects_the_a3952_equalizer_command_from_the_state_age_range`,
+`core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3952_no_hear_id_equalizer_write`).
+A3936 forces hear-id support and A3968 does not parse an age range, so both always send `03 87`. The
 golden bodies are the legacy `SetEqualizerAndCustomHearId` encoder's output for the recorded states
 and a fixed curve; they are not a physical capture. They are pinned as literals in
 `core/crates/models/tests/dual_battery_family.rs` and
@@ -1768,8 +1773,8 @@ An unrecognized TWS status byte is reported as no TWS status: the state stays re
 TWS-dependent button, cycle and equalizer writes are refused instead of choosing a half by
 guesswork. The equalizer write is also refused while the earbuds report a disconnected pair,
 matching the legacy setting handler. The bypass acknowledgement shape for `04 81`, `04 83`,
-`06 82` and `03 87` is the same borrowed empty reply; the outcome is always confirmed by the fresh
-`01 01` read-back.
+`06 82`, `03 86` and `03 87` is the same borrowed empty reply; the outcome is always confirmed by
+the fresh `01 01` read-back.
 
 ## A3953 pilot state
 
