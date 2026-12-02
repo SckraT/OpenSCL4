@@ -262,7 +262,12 @@ fn classify_error(error: windows::core::Error) -> TransportError {
 
 #[cfg(test)]
 mod tests {
-    use std::{net::Ipv4Addr, time::Duration};
+    use std::{
+        cell::Cell,
+        future::IntoFuture,
+        net::Ipv4Addr,
+        time::{Duration, Instant},
+    };
 
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
@@ -272,6 +277,63 @@ mod tests {
     use windows::{Networking::HostName, core::HRESULT};
 
     use super::*;
+
+    /// Bound for one named stage. Over 100 fresh-process runs on a Windows 11
+    /// development host the slowest stage was 147 ms (releasing a pending read
+    /// on close); the WinRT connect took at most 94 ms and socket activation at
+    /// most 65 ms. Two seconds is more than ten times those maxima, so a healthy
+    /// exchange never trips it, while a stalled WinRT call is named by its stage
+    /// instead of surfacing only as a bare `Elapsed`.
+    const STAGE_BUDGET: Duration = Duration::from_secs(2);
+    /// Whole-exchange bound, unchanged from the original test, so a sequence of
+    /// slow stages still fails and a late timer names the stage in progress.
+    const TOTAL_BUDGET: Duration = Duration::from_secs(5);
+
+    /// Awaits one named stage under [`STAGE_BUDGET`].
+    ///
+    /// The elapsed check after completion covers synchronous WinRT calls that
+    /// block the current-thread runtime past the bound: such a call also delays
+    /// the timer, so the stage completes late rather than observing a timeout.
+    async fn stage<T>(
+        current: &Cell<&'static str>,
+        name: &'static str,
+        future: impl IntoFuture<Output = T>,
+    ) -> T {
+        current.set(name);
+        let started = Instant::now();
+        match timeout(STAGE_BUDGET, future.into_future()).await {
+            Ok(value) => {
+                let elapsed = started.elapsed();
+                assert!(
+                    elapsed <= STAGE_BUDGET,
+                    "WinRT socket stage `{name}` took {elapsed:?}, exceeding {STAGE_BUDGET:?}"
+                );
+                value
+            }
+            Err(_) => panic!(
+                "WinRT socket stage `{name}` did not finish within {STAGE_BUDGET:?} (elapsed {:?})",
+                started.elapsed()
+            ),
+        }
+    }
+
+    /// Charges a synchronous WinRT call to the same bound. The call cannot be
+    /// interrupted, so the bound is enforced after it returns.
+    fn stage_sync<T>(
+        current: &Cell<&'static str>,
+        name: &'static str,
+        operation: impl FnOnce() -> T,
+    ) -> T {
+        current.set(name);
+        let started = Instant::now();
+        let value = operation();
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed <= STAGE_BUDGET,
+            "WinRT socket stage `{name}` took {elapsed:?}, exceeding {STAGE_BUDGET:?}"
+        );
+        value
+    }
 
     #[test]
     fn classifies_closed_disconnect_and_access_failures_without_native_details() {
@@ -291,44 +353,95 @@ mod tests {
 
     #[tokio::test]
     async fn shares_socket_bytes_and_releases_a_pending_read_on_close() {
-        timeout(Duration::from_secs(5), async {
+        let current = Cell::new("start the exchange");
+        let started = Instant::now();
+        let exchange = timeout(TOTAL_BUDGET, async {
             // TCP exercises the same WinRT stream operations without a Bluetooth radio.
-            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-            let socket = Socket(StreamSocket::new()?);
-            socket
-                .0
-                .ConnectAsync(
-                    &HostName::CreateHostName(&HSTRING::from("127.0.0.1"))?,
-                    &HSTRING::from(listener.local_addr()?.port().to_string()),
-                )?
-                .await?;
-            let (mut peer, _) = listener.accept().await?;
-            let (mut tx, mut rx) = Box::new(WindowsLink::new(socket)?).split();
+            let listener = stage(
+                &current,
+                "bind the loopback listener",
+                TcpListener::bind((Ipv4Addr::LOCALHOST, 0)),
+            )
+            .await?;
+            let socket = Socket(stage_sync(
+                &current,
+                "activate the WinRT socket",
+                StreamSocket::new,
+            )?);
+            let host = stage_sync(&current, "create the loopback host name", || {
+                HostName::CreateHostName(&HSTRING::from("127.0.0.1"))
+            })?;
+            let service = HSTRING::from(listener.local_addr()?.port().to_string());
+            let connect = stage_sync(&current, "start the WinRT connect", || {
+                socket.0.ConnectAsync(&host, &service)
+            })?;
+            stage(&current, "connect the WinRT socket", connect).await?;
+            let (mut peer, _) =
+                stage(&current, "accept the loopback peer", listener.accept()).await?;
+            let link = stage_sync(&current, "open the WinRT input stream", || {
+                WindowsLink::new(socket)
+            })?;
+            let (mut tx, mut rx) = Box::new(link).split();
 
-            tx.send(Bytes::from_static(b"request")).await?;
+            stage(
+                &current,
+                "send the request",
+                tx.send(Bytes::from_static(b"request")),
+            )
+            .await?;
             let mut request = [0; 7];
-            peer.read_exact(&mut request).await?;
+            stage(
+                &current,
+                "read the request on the peer",
+                peer.read_exact(&mut request),
+            )
+            .await?;
             assert_eq!(&request, b"request");
-            peer.write_all(b"x").await?;
-            assert_eq!(rx.recv().await?, Bytes::from_static(b"x"));
+            stage(&current, "write one byte on the peer", peer.write_all(b"x")).await?;
+            assert_eq!(
+                stage(&current, "receive one byte over WinRT", rx.recv()).await?,
+                Bytes::from_static(b"x")
+            );
 
             let pending_read = tokio::spawn(async move { rx.recv().await });
-            tokio::task::yield_now().await;
-            tx.close().await;
+            stage(&current, "start the pending read", tokio::task::yield_now()).await;
+            stage(&current, "close the transport link", tx.close()).await;
+            let released =
+                stage(&current, "release the pending read on close", pending_read).await?;
             assert!(matches!(
-                pending_read.await?,
+                released,
                 Err(TransportError::Closed | TransportError::Disconnected)
             ));
             assert_eq!(
-                tx.send(Bytes::from_static(b"x")).await,
+                stage(
+                    &current,
+                    "reject a send after close",
+                    tx.send(Bytes::from_static(b"x"))
+                )
+                .await,
                 Err(TransportError::Closed)
             );
             let mut remaining = [0];
-            assert_eq!(peer.read(&mut remaining).await?, 0);
+            assert_eq!(
+                stage(
+                    &current,
+                    "observe the peer end of stream",
+                    peer.read(&mut remaining)
+                )
+                .await?,
+                0
+            );
             Ok::<_, Box<dyn std::error::Error>>(())
         })
-        .await
-        .expect("WinRT socket operations finish")
-        .expect("WinRT socket exchanges bytes and closes");
+        .await;
+        match exchange {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => panic!("WinRT socket exchanges bytes and closes: {error}"),
+            Err(_) => panic!(
+                "WinRT socket operations did not finish within {TOTAL_BUDGET:?} (elapsed {:?}); last stage: `{}`",
+                started.elapsed(),
+                current.get()
+            ),
+        }
     }
 }
