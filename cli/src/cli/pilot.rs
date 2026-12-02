@@ -1777,7 +1777,15 @@ fn snapshot_json(device: DeviceState) -> Value {
     if let Some(mode) = device.sound_mode {
         snapshot["soundMode"] = json!(mode.code());
     }
-    if let Some(mode) = device.ambient_noise_canceling_mode() {
+    // Only the families that register the shared ambient sub-mode expose it as
+    // a setting; the other ambient-block models report a fixed byte the legacy
+    // registration does not offer.
+    if device
+        .model
+        .capabilities()
+        .ambient_noise_canceling_mode_write
+        && let Some(mode) = device.ambient_noise_canceling_mode()
+    {
         snapshot["noiseCancelingSubmode"] = json!(mode.code());
     }
     if let Some(enabled) = device.gaming_mode {
