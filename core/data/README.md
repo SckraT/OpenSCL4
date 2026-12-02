@@ -460,6 +460,14 @@ The body SHA-256 values, in the same order, are:
 [a3388-paired-state.bin](a3388-paired-state.bin) body SHA-256 `4b00317e76da8b4359b2b5a3e074d23a4095d965a4bad6244eb66b02707ec291`;
 [a3876-paired-state.bin](a3876-paired-state.bin) body SHA-256 `299e315a18223696bbef3a2778ac71190980cf3e175a9714a7963fbab747d868`;
 [d1101-paired-state.bin](d1101-paired-state.bin) body SHA-256 `648077dd9e48406bf6261cdde22b112d62635e0be620c634bfc42c5f0e5df202`.
+The derived multipoint pages are not captures either. Their full-frame SHA-256
+values are, in page-1, page-2 and after-forget order:
+[a3330-a3388-a3876-d1101-peers-page-1.bin](a3330-a3388-a3876-d1101-peers-page-1.bin)
+`cf6d6453bf41afa28a1795c501571f9ee8dcbafb75e2f66e131554cf8b9c22e7`;
+[-page-2.bin](a3330-a3388-a3876-d1101-peers-page-2.bin)
+`d3753bab3dca42b5763f4f4a730fe0fefdb42dfb29be1e2a6bb7f8fe2e3e2014`;
+[-after-forget.bin](a3330-a3388-a3876-d1101-peers-after-forget.bin)
+`cf8fdff699e4c6c0ee8747f072cc85a658a5b2f8f311390bacb80bea20d684aa`.
 The traced layout starts with the TWS status at 0–1, the left and right battery
 levels at 2 and 3, the two firmware strings at 4–13 and the serial at 14–29:
 
@@ -497,12 +505,37 @@ presses with `LONG_PRESS_ACTIONS` for long presses. The per-gesture write is
 the TWS half the fresh state reports, keeping the other half; its read-back
 compares only that half. The reset `04 82` is registered by the A3330, A3388 and
 A3876 legacy drivers and is accepted only by the matching device ACK, never by a
-state read. The A3330 also registers a second action table for the call buttons
-(body 63–66, `DURING_CALL_BUTTON_ACTIONS`) with its own `04 87` command; the
-shared single-table `SetButtonAction { button, gesture, action }` shape cannot
-express a second table, so that table is not ported and is listed as a blocker
-in the matrix. The D1101 legacy driver does not register the reset module, so
-its `04 82` action is not claimed.
+state read. The A3330 also registers a second action table for the buttons
+pressed during a call (state body 63-66, `DURING_CALL_BUTTON_ACTIONS`): the
+double and long press of each side, action ids `0` (`DeclineCall`) and `1`
+(`AnswerCall`), written with the legacy `04 87` command and the same
+`[side, button_id, packed action byte]` body. The neighbouring TWS half is kept,
+the changed half is confirmed by a fresh state response, and the disabled `0xF`
+marker is the known value for a disable request. An action or gesture outside
+the table is refused before any frame. The D1101 legacy driver does not register
+the reset module, so its `04 82` action is not claimed.
+
+The conditional multipoint read uses the same common page container as the
+donor models: the state's own dual-connections byte is at body 47 (A3330 and
+A3388), 81 (A3876) or 53 (D1101), and when it is `1` the session reads `0B 01`
+pages right after the measured state. **No physical peer-list capture exists for
+these four models.** The fixed pages
+[a3330-a3388-a3876-d1101-peers-page-1.bin](a3330-a3388-a3876-d1101-peers-page-1.bin)
+and [-page-2.bin](a3330-a3388-a3876-d1101-peers-page-2.bin) are a derived
+protocol fixture: the 42-byte two-page container and the 40-byte
+`DualConnectionsDevice` record layout (`0x28` length, connection flag, six
+address bytes, zero-padded 32-byte name) come from the shared legacy
+`request_dual_connections_devices` parser measured for A3954, and the two
+sources are the same synthetic placeholders the A3954 container uses
+(`02 11 22 33 44 55` and `02 11 22 33 44 66`, names `Synthetic Peer One` and
+`Synthetic Peer Two`). The first source is connected and the second remembered
+only, so the published list is `[true, false]`. The
+[after-forget page](a3330-a3388-a3876-d1101-peers-after-forget.bin) keeps the
+remaining first record in a one-page container. The fixtures were checked in by
+copying the equivalent D1202-family derived pages; their SHA-256 values are
+listed below. The four virtual transports replay the derived two-source list
+from `03 01` records the same way and do not publish addresses or names.
+
 The models also differ in their auto power off duration tables: A3876 uses 10,
 20, 30 and 60 minutes, while D1101 uses 30, 60, 90 and 120 minutes; both write the
 same `[enabled, duration index]` body. An index outside the model's four-entry
@@ -517,8 +550,16 @@ A3388 and D1101 send the same curve for both channels. For the reference curve
 `set_equalizer_with_drc` and A3876 `set_custom_eq` examples. The commands are
 `02 83` for A3330, A3388 and A3876, and `02 81` for D1101. The remaining flag
 writes are `01 87` for gaming, `01 86` for auto power off, `01 FF` for LDAC,
-the inverted `10 94` for the button controls, `04 81` for one button gesture and
-`04 82` for the reset. The A3876 colorful-light fields are written with the
+the inverted `10 94` for the button controls, `04 81` for one button gesture,
+`04 87` for one call-button gesture and `04 82` for the reset. The measured
+touch-tone flag is written with `01 83` (A3330 and A3388), the low-battery
+prompt with `10 82` (A3330, A3388 and D1101), and the V20i voice prompt with
+`01 90`; all three are one-byte flag writes whose result a fresh state response
+reports at the model's own offset. Multipoint is toggled with `0B 84` and the
+peer actions are `0B 83` (forget, acknowledged), `0B 82` (connect) and `0B 81`
+(disconnect); the last two are sent without a response, so a fresh complete
+`0B 01` list confirms the addressed peer's connection flag. The A3876
+colorful-light fields are written with the
 legacy builders: `0E 87` enabled, `0E 82` brightness, `0E 84` auto-off minutes,
 `0E 85` color and `0E 86` mode, plus `10 8C` for the balance byte (`balance +
 100`). A brightness outside 1–10, an auto-off duration outside 1–120 or a

@@ -31,6 +31,10 @@ const A3876_ACTIONS: &[u8] = &[0, 1, 2, 3, 5, 6, 14];
 const D1101_MULTI_PRESS_ACTIONS: &[u8] = &[2, 3, 5, 6];
 /// Action ids of the legacy D1101 `LONG_PRESS_ACTIONS` table.
 const D1101_LONG_PRESS_ACTIONS: &[u8] = &[0, 1, 5];
+/// Action ids of the legacy A3330 `DURING_CALL_BUTTON_ACTIONS` table.
+pub const A3330_CALL_BUTTON_ACTIONS: &[u8] = &[0, 1];
+/// Write command of the legacy A3330 call-button action table.
+pub const CALL_BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x87];
 
 /// One button entry of a model's legacy action table and its state offset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,6 +136,9 @@ pub struct PairedLayout {
     pub buttons_disabled: Option<usize>,
     /// Button action block, when the model reports configurable gestures.
     pub buttons: Option<ButtonLayout>,
+    /// Second action block the model writes with its own command, when the
+    /// legacy registration carries one (the A3330 call buttons).
+    pub call_buttons: Option<ButtonLayout>,
     /// Colorful-light block, when the model reports the light settings.
     pub colorful_lights: Option<ColorfulLightsOffsets>,
     /// Volume-balance byte, when the model reports the value.
@@ -142,6 +149,14 @@ pub struct PairedLayout {
     pub auto_power_off: Option<Range<usize>>,
     /// LDAC flag, when the model reports it.
     pub ldac: Option<usize>,
+    /// Touch-tone flag, when the model reports it.
+    pub touch_tone: Option<usize>,
+    /// Low-battery-prompt flag, when the model reports it.
+    pub low_battery_prompt: Option<usize>,
+    /// Voice-prompt flag, when the model reports it.
+    pub voice_prompt: Option<usize>,
+    /// Dual-connections enabled flag. Every layout of this family carries it.
+    pub dual_connections_enabled: usize,
 }
 
 const A3330_BUTTONS: ButtonLayout = ButtonLayout {
@@ -187,6 +202,40 @@ const A3330_BUTTONS: ButtonLayout = ButtonLayout {
             state_offset: 42,
             button_id: 1,
             actions: COMMON_ACTIONS_WITHOUT_SOUND_MODES,
+        },
+    ],
+};
+/// The A3330 call-button action block: the second legacy registration, parsed
+/// from state body 63-66 and written with `04 87`.
+const A3330_CALL_BUTTONS: ButtonLayout = ButtonLayout {
+    entries: &[
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Double,
+            state_offset: 63,
+            button_id: 0,
+            actions: A3330_CALL_BUTTON_ACTIONS,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Double,
+            state_offset: 64,
+            button_id: 0,
+            actions: A3330_CALL_BUTTON_ACTIONS,
+        },
+        ButtonEntry {
+            button: Button::Left,
+            gesture: Gesture::Long,
+            state_offset: 65,
+            button_id: 1,
+            actions: A3330_CALL_BUTTON_ACTIONS,
+        },
+        ButtonEntry {
+            button: Button::Right,
+            gesture: Gesture::Long,
+            state_offset: 66,
+            button_id: 1,
+            actions: A3330_CALL_BUTTON_ACTIONS,
         },
     ],
 };
@@ -352,11 +401,16 @@ const A3330_LAYOUT: PairedLayout = PairedLayout {
     equalizer_channels: 1,
     buttons_disabled: Some(48),
     buttons: Some(A3330_BUTTONS),
+    call_buttons: Some(A3330_CALL_BUTTONS),
     colorful_lights: None,
     volume_balance: None,
     gaming_mode: None,
     auto_power_off: None,
     ldac: None,
+    touch_tone: Some(45),
+    low_battery_prompt: Some(46),
+    voice_prompt: None,
+    dual_connections_enabled: 47,
 };
 const A3388_LAYOUT: PairedLayout = PairedLayout {
     state_length: 66,
@@ -367,11 +421,16 @@ const A3388_LAYOUT: PairedLayout = PairedLayout {
     equalizer_channels: 2,
     buttons_disabled: Some(48),
     buttons: Some(A3388_BUTTONS),
+    call_buttons: None,
     colorful_lights: None,
     volume_balance: None,
     gaming_mode: None,
     auto_power_off: None,
     ldac: None,
+    touch_tone: Some(45),
+    low_battery_prompt: Some(46),
+    voice_prompt: None,
+    dual_connections_enabled: 47,
 };
 const A3876_LAYOUT: PairedLayout = PairedLayout {
     state_length: 94,
@@ -382,6 +441,7 @@ const A3876_LAYOUT: PairedLayout = PairedLayout {
     equalizer_channels: 2,
     buttons_disabled: None,
     buttons: Some(A3876_BUTTONS),
+    call_buttons: None,
     colorful_lights: Some(ColorfulLightsOffsets {
         enabled: 67,
         brightness: 68,
@@ -393,6 +453,10 @@ const A3876_LAYOUT: PairedLayout = PairedLayout {
     gaming_mode: Some(79),
     auto_power_off: Some(76..78),
     ldac: None,
+    touch_tone: None,
+    low_battery_prompt: None,
+    voice_prompt: Some(75),
+    dual_connections_enabled: 81,
 };
 const D1101_LAYOUT: PairedLayout = PairedLayout {
     state_length: 69,
@@ -403,11 +467,16 @@ const D1101_LAYOUT: PairedLayout = PairedLayout {
     equalizer_channels: 2,
     buttons_disabled: Some(54),
     buttons: Some(D1101_BUTTONS),
+    call_buttons: None,
     colorful_lights: None,
     volume_balance: None,
     gaming_mode: None,
     auto_power_off: Some(55..57),
     ldac: Some(57),
+    touch_tone: None,
+    low_battery_prompt: Some(52),
+    voice_prompt: None,
+    dual_connections_enabled: 53,
 };
 
 /// Returns the measured layout of a dualWithPeers model.
@@ -426,6 +495,41 @@ pub fn button_entries(model: ModelDriver) -> Option<&'static [ButtonEntry]> {
     layout(model)
         .and_then(|layout| layout.buttons)
         .map(|buttons| buttons.entries)
+}
+
+/// Returns the second (call-button) action table of a dualWithPeers model.
+///
+/// The A3330 is the only model of the family whose legacy driver registers a
+/// second table; every other model returns `None`.
+pub fn call_button_entries(model: ModelDriver) -> Option<&'static [ButtonEntry]> {
+    layout(model)
+        .and_then(|layout| layout.call_buttons)
+        .map(|buttons| buttons.entries)
+}
+
+/// Whether the model's call-button table offers the action for one entry.
+pub fn call_button_table_action_supported(
+    model: ModelDriver,
+    button: Button,
+    gesture: Gesture,
+    action: u8,
+) -> bool {
+    layout(model)
+        .and_then(|layout| layout.call_buttons)
+        .and_then(|buttons| buttons.entry(button, gesture))
+        .is_some_and(|entry| entry.actions.contains(&action))
+}
+
+/// Whether the model's call-button table registers one side and gesture.
+pub fn call_button_table_entry_supported(
+    model: ModelDriver,
+    button: Button,
+    gesture: Gesture,
+) -> bool {
+    layout(model)
+        .and_then(|layout| layout.call_buttons)
+        .and_then(|buttons| buttons.entry(button, gesture))
+        .is_some()
 }
 
 /// Whether the model's legacy table offers the action for one button gesture.
@@ -500,20 +604,19 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         .clone()
         .and_then(|range| auto_power_off(body, range));
     let ldac = layout.ldac.and_then(|offset| measured_flag(body[offset]));
-    let (touch_tone, low_battery_prompt, voice_prompt) = match model {
-        ModelDriver::A3330 => (Some(body[45] == 1), Some(body[46] == 1), None),
-        ModelDriver::A3388 => (Some(body[45] == 1), Some(body[46] == 1), None),
-        ModelDriver::D1101 => (None, Some(body[52] == 1), None),
-        ModelDriver::A3876 => (None, None, Some(body[75] == 1)),
-        _ => unreachable!("only dualWithPeers models reach this decoder"),
-    };
-    let dual_connections_enabled = match model {
-        ModelDriver::A3330 => Some(body[47] == 1),
-        ModelDriver::A3388 => Some(body[47] == 1),
-        ModelDriver::A3876 => Some(body[81] == 1),
-        ModelDriver::D1101 => Some(body[53] == 1),
-        _ => unreachable!("only dualWithPeers models reach this decoder"),
-    };
+    // The model-specific flags come from the measured layout offsets. A byte
+    // outside the accepted values stays unknown instead of being reported as a
+    // confirmed off value.
+    let touch_tone = layout
+        .touch_tone
+        .and_then(|offset| measured_flag(body[offset]));
+    let low_battery_prompt = layout
+        .low_battery_prompt
+        .and_then(|offset| measured_flag(body[offset]));
+    let voice_prompt = layout
+        .voice_prompt
+        .and_then(|offset| measured_flag(body[offset]));
+    let dual_connections_enabled = measured_flag(body[layout.dual_connections_enabled]);
     // The legacy `TwsStatus` parser accepts only 0 and 1 for the connection
     // flag, so any other byte leaves the connection status unknown instead of
     // reporting a confirmed disconnection.
@@ -537,6 +640,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         None => None,
     };
     let buttons = layout.buttons.and_then(|buttons| buttons.decode(body));
+    let call_buttons = layout.call_buttons.and_then(|buttons| buttons.decode(body));
     let colorful_lights = layout
         .colorful_lights
         .and_then(|offsets| decode_colorful_lights(body, offsets));
@@ -595,6 +699,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
             tws,
             buttons_enabled,
             buttons,
+            call_buttons,
             ldac,
             colorful_lights,
             volume_balance,
