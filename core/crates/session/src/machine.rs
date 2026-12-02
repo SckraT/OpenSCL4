@@ -407,6 +407,8 @@ struct ActiveWrite {
     expected_auto_power_off: Option<AutoPowerOff>,
     /// The ambient mode and sub-mode a read-back must report.
     expected_ambient_noise_canceling: Option<crate::command::AmbientNoiseCancelingExpectation>,
+    /// The ambient block a transparency sub-mode read-back must report.
+    expected_ambient_transparency: Option<crate::command::AmbientTransparencyExpectation>,
     /// The spatial-audio controls a read-back must report.
     expected_spatial_audio: Option<SpatialAudioState>,
     /// The wire steps of this write, in order.
@@ -449,6 +451,7 @@ impl ActiveWrite {
         ExpectedValues {
             auto_power_off: self.expected_auto_power_off,
             ambient_noise_canceling: self.expected_ambient_noise_canceling,
+            ambient_transparency: self.expected_ambient_transparency,
             spatial_audio: self.expected_spatial_audio,
             equalizer: self.expected_equalizer,
             button: self.expected_button,
@@ -1271,6 +1274,7 @@ impl SessionMachine {
                 ack_received: false,
                 expected_auto_power_off: None,
                 expected_ambient_noise_canceling: None,
+                expected_ambient_transparency: None,
                 expected_spatial_audio: None,
                 requests: Vec::new(),
                 next_request: 0,
@@ -1328,6 +1332,7 @@ impl SessionMachine {
                     ack_received: false,
                     expected_auto_power_off: None,
                     expected_ambient_noise_canceling: None,
+                    expected_ambient_transparency: None,
                     expected_spatial_audio: None,
                     requests: Vec::new(),
                     next_request: 0,
@@ -2191,6 +2196,7 @@ impl SessionMachine {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
                     expected_ambient_noise_canceling: resolved.expected_ambient_noise_canceling,
+                    expected_ambient_transparency: resolved.expected_ambient_transparency,
                     expected_spatial_audio: resolved.expected_spatial_audio,
                     expected_equalizer: resolved.expected_equalizer,
                     expected_button: resolved.expected_button,
@@ -3310,10 +3316,22 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::ImmersiveExperience(_) => {
             CommandError::Unconfirmed(SessionError::Timeout(IoStage::Receive))
         }
-        WriteTarget::ExtendedSoundMode(requested) => CommandError::ExtendedSoundModeMismatch {
-            requested,
-            observed: state.extended_sound_modes,
-        },
+        WriteTarget::ExtendedSoundMode(requested) => {
+            if write.expected_ambient_transparency.is_some() {
+                let ExtendedSoundModeSetting::Transparency(requested) = requested else {
+                    return CommandError::Model(ModelError::InvalidTransparencyModeWrite);
+                };
+                CommandError::TransparencyModeMismatch {
+                    requested,
+                    observed: state.ambient_transparency_mode(),
+                }
+            } else {
+                CommandError::ExtendedSoundModeMismatch {
+                    requested,
+                    observed: state.extended_sound_modes,
+                }
+            }
+        }
         WriteTarget::AncPersonalized(requested) => CommandError::AncPersonalizedMismatch {
             requested,
             observed: state.anc_personalized_to_ear_canal,
@@ -3750,6 +3768,7 @@ mod tests {
             ack_received: false,
             expected_auto_power_off: None,
             expected_ambient_noise_canceling: None,
+            expected_ambient_transparency: None,
             expected_spatial_audio: None,
             requests: Vec::new(),
             next_request: 0,
@@ -4405,6 +4424,7 @@ mod tests {
                 ack_received: false,
                 expected_auto_power_off: None,
                 expected_ambient_noise_canceling: None,
+                expected_ambient_transparency: None,
                 expected_spatial_audio: None,
                 requests: Vec::new(),
                 next_request: 0,

@@ -14,10 +14,10 @@ mod tests {
 
     use bytes::Bytes;
     use openscl4_models::{
-        A3933_EQUALIZER_COMMAND, AmbientSoundModeCycle, AmbientSoundModeCycleState,
-        BUTTON_CONFIGURATION_COMMAND, BUTTON_ENABLED_COMMAND, BUTTON_RESET_COMMAND, Button,
-        Gesture, ModelError, SOUND_MODE_CYCLE_COMMAND, TOUCH_TONE_COMMAND,
-        WEARING_DETECTION_COMMAND,
+        A3933_EQUALIZER_COMMAND, AmbientNoiseCancelingMode, AmbientSoundModeCycle,
+        AmbientSoundModeCycleState, BUTTON_CONFIGURATION_COMMAND, BUTTON_ENABLED_COMMAND,
+        BUTTON_RESET_COMMAND, Button, Gesture, ModelError, SOUND_MODE_CYCLE_COMMAND,
+        TOUCH_TONE_COMMAND, TransparencyMode, WEARING_DETECTION_COMMAND,
     };
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
@@ -31,6 +31,7 @@ mod tests {
     use super::fixed_device::{FixedDevice, Recording, count_command};
 
     const STATE_COMMAND: [u8; 2] = [0x01, 0x01];
+    const SOUND_MODE_COMMAND: [u8; 2] = [0x06, 0x81];
 
     /// The A3933 and A3939 state bodies from `core/data/a3933-a3939-state-reference.json`.
     const A3933_BODY: &[u8] = &[
@@ -944,6 +945,290 @@ mod tests {
         handle.close().await.expect("close virtual link");
     }
 
+    // Legacy `06 81` frames with the body `[ambient, noise canceling,
+    // transparency, custom]` built from the reference state: noise canceling,
+    // Transport, Vocal, 0.
+    /// The requested Indoor sub-mode while the state reports noise canceling.
+    const WRITE_NOISE_CANCELING_INDOOR: &str = "08 EE 00 00 00 06 81 0E 00 00 02 01 00 8E";
+    /// The temporary-ANC sequence from a Normal state to the Outdoor sub-mode.
+    const WRITE_TEMPORARY_NOISE_CANCELING_TRANSPORT: &str =
+        "08 EE 00 00 00 06 81 0E 00 00 00 01 00 8C";
+    const WRITE_TEMPORARY_NOISE_CANCELING_OUTDOOR: &str =
+        "08 EE 00 00 00 06 81 0E 00 00 01 01 00 8D";
+    const RESTORE_NORMAL_OUTDOOR: &str = "08 EE 00 00 00 06 81 0E 00 02 01 01 00 8F";
+    /// The single transparency body that keeps the reported ambient mode.
+    const WRITE_TRANSPARENCY_FULLY_TRANSPARENT: &str = "08 EE 00 00 00 06 81 0E 00 00 00 00 00 8B";
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_noise_canceling_submode_from_the_fixed_state_read() {
+        for (body, model) in [
+            (A3933_BODY, ModelDriver::A3933),
+            (A3939_BODY, ModelDriver::A3939),
+        ] {
+            let applied_body = body_with_sound_modes(body, [0x00, 0x02, 0x01, 0x00]);
+            let device = FixedDevice::new(None, vec![body.to_vec(), body.to_vec(), applied_body])
+                .acknowledge(SOUND_MODE_COMMAND);
+            let recording = Recording::new(device);
+            let frames = recording.frames();
+            let handle = SessionRunner::start(recording, target());
+            let initial = ready(&handle).await;
+            assert_eq!(initial.model, model);
+            assert_eq!(initial.sound_mode, Some(SoundMode::NoiseCanceling));
+            assert_eq!(
+                initial.ambient_noise_canceling_mode(),
+                Some(AmbientNoiseCancelingMode::Transport)
+            );
+
+            let CommandOutcome::Applied(applied) = wait(
+                handle
+                    .dispatch(SessionCommand::SetAmbientNoiseCancelingMode(
+                        AmbientNoiseCancelingMode::Indoor,
+                    ))
+                    .expect("queue the sub-mode change"),
+            )
+            .await
+            .expect("confirm the sub-mode change") else {
+                panic!("expected an applied outcome");
+            };
+            assert_eq!(
+                applied.ambient_noise_canceling_mode(),
+                Some(AmbientNoiseCancelingMode::Indoor)
+            );
+            assert_eq!(applied.sound_mode, Some(SoundMode::NoiseCanceling));
+            assert_eq!(applied.equalizer, initial.equalizer);
+            assert_eq!(applied.touch_tone, initial.touch_tone);
+            assert_eq!(ready(&handle).await, applied);
+            assert_eq!(
+                frames.lock().expect("request trace").clone(),
+                vec![
+                    golden(READ_IDENTITY).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(WRITE_NOISE_CANCELING_INDOOR).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                ]
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_legacy_temporary_anc_sequence_from_normal() {
+        for body in [A3933_BODY, A3939_BODY] {
+            let normal = body_with_sound_modes(body, [0x02, 0x00, 0x01, 0x00]);
+            let applied_body = body_with_sound_modes(body, [0x02, 0x01, 0x01, 0x00]);
+            let device = FixedDevice::new(None, vec![normal.clone(), normal.clone(), applied_body])
+                .acknowledge(SOUND_MODE_COMMAND);
+            let recording = Recording::new(device);
+            let frames = recording.frames();
+            let handle = SessionRunner::start(recording, target());
+            let initial = ready(&handle).await;
+            assert_eq!(initial.sound_mode, Some(SoundMode::Normal));
+
+            let CommandOutcome::Applied(applied) = wait(
+                handle
+                    .dispatch(SessionCommand::SetAmbientNoiseCancelingMode(
+                        AmbientNoiseCancelingMode::Outdoor,
+                    ))
+                    .expect("queue the sub-mode change"),
+            )
+            .await
+            .expect("confirm the sub-mode change") else {
+                panic!("expected an applied outcome");
+            };
+            assert_eq!(applied.sound_mode, Some(SoundMode::Normal));
+            assert_eq!(
+                applied.ambient_noise_canceling_mode(),
+                Some(AmbientNoiseCancelingMode::Outdoor)
+            );
+            assert_eq!(ready(&handle).await, applied);
+            assert_eq!(
+                frames.lock().expect("request trace").clone(),
+                vec![
+                    golden(READ_IDENTITY).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(WRITE_TEMPORARY_NOISE_CANCELING_TRANSPORT).to_vec(),
+                    golden(WRITE_TEMPORARY_NOISE_CANCELING_OUTDOOR).to_vec(),
+                    golden(RESTORE_NORMAL_OUTDOOR).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                ],
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_state_already_reporting_the_submode_sends_no_frame() {
+        let device =
+            FixedDevice::new(None, vec![A3933_BODY.to_vec()]).acknowledge(SOUND_MODE_COMMAND);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        let initial = ready(&handle).await;
+
+        let CommandOutcome::Applied(applied) = wait(
+            handle
+                .dispatch(SessionCommand::SetAmbientNoiseCancelingMode(
+                    AmbientNoiseCancelingMode::Transport,
+                ))
+                .expect("queue the reported sub-mode"),
+        )
+        .await
+        .expect("confirm the reported sub-mode") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(applied, initial);
+        assert_eq!(count_command(&frames, SOUND_MODE_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unacknowledged_intermediate_step_stops_the_sequence() {
+        let normal = body_with_sound_modes(A3933_BODY, [0x02, 0x00, 0x01, 0x00]);
+        // Only the first frame of the three-frame workaround is acknowledged.
+        let device = FixedDevice::new(None, vec![normal]).acknowledge_times(SOUND_MODE_COMMAND, 1);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetAmbientNoiseCancelingMode(
+                        AmbientNoiseCancelingMode::Outdoor,
+                    ))
+                    .expect("queue the sub-mode change"),
+            )
+            .await,
+            Err(CommandError::AmbientNoiseCancelingMismatch {
+                requested: AmbientNoiseCancelingMode::Outdoor,
+                observed: Some(AmbientNoiseCancelingMode::Transport),
+                ambient: SoundMode::Normal,
+                observed_ambient: Some(SoundMode::Normal),
+            }),
+            "an unconfirmed intermediate frame must never report success"
+        );
+        assert_eq!(
+            count_command(&frames, SOUND_MODE_COMMAND),
+            2,
+            "the restore frame is not sent after the lost acknowledgement"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_transparency_submode_from_the_fixed_state_read() {
+        for (body, model) in [
+            (A3933_BODY, ModelDriver::A3933),
+            (A3939_BODY, ModelDriver::A3939),
+        ] {
+            let applied_body = body_with_sound_modes(body, [0x00, 0x00, 0x00, 0x00]);
+            let device = FixedDevice::new(None, vec![body.to_vec(), body.to_vec(), applied_body])
+                .acknowledge(SOUND_MODE_COMMAND);
+            let recording = Recording::new(device);
+            let frames = recording.frames();
+            let handle = SessionRunner::start(recording, target());
+            let initial = ready(&handle).await;
+            assert_eq!(initial.model, model);
+            assert_eq!(
+                initial.ambient_transparency_mode(),
+                Some(TransparencyMode::VocalMode)
+            );
+
+            let CommandOutcome::Applied(applied) = wait(
+                handle
+                    .dispatch(SessionCommand::SetTransparencyMode(
+                        TransparencyMode::FullyTransparent,
+                    ))
+                    .expect("queue the transparency sub-mode"),
+            )
+            .await
+            .expect("confirm the transparency sub-mode") else {
+                panic!("expected an applied outcome");
+            };
+            assert_eq!(
+                applied.ambient_transparency_mode(),
+                Some(TransparencyMode::FullyTransparent)
+            );
+            assert_eq!(applied.sound_mode, Some(SoundMode::NoiseCanceling));
+            assert_eq!(
+                applied.ambient_noise_canceling_mode(),
+                Some(AmbientNoiseCancelingMode::Transport)
+            );
+            assert_eq!(applied.equalizer, initial.equalizer);
+            assert_eq!(ready(&handle).await, applied);
+            assert_eq!(
+                frames.lock().expect("request trace").clone(),
+                vec![
+                    golden(READ_IDENTITY).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                    golden(WRITE_TRANSPARENCY_FULLY_TRANSPARENT).to_vec(),
+                    golden(READ_STATE).to_vec(),
+                ]
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_state_already_reporting_the_transparency_submode_sends_no_frame() {
+        let device =
+            FixedDevice::new(None, vec![A3933_BODY.to_vec()]).acknowledge(SOUND_MODE_COMMAND);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        let initial = ready(&handle).await;
+
+        let CommandOutcome::Applied(applied) = wait(
+            handle
+                .dispatch(SessionCommand::SetTransparencyMode(
+                    TransparencyMode::VocalMode,
+                ))
+                .expect("queue the reported sub-mode"),
+        )
+        .await
+        .expect("confirm the reported sub-mode") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(applied, initial);
+        assert_eq!(count_command(&frames, SOUND_MODE_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_transparency_read_back_that_changes_a_neighbour_is_a_typed_mismatch() {
+        let applied_body = body_with_sound_modes(A3933_BODY, [0x00, 0x01, 0x00, 0x00]);
+        let device = FixedDevice::new(
+            None,
+            vec![A3933_BODY.to_vec(), A3933_BODY.to_vec(), applied_body],
+        )
+        .acknowledge(SOUND_MODE_COMMAND);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetTransparencyMode(
+                        TransparencyMode::FullyTransparent,
+                    ))
+                    .expect("queue the transparency sub-mode"),
+            )
+            .await,
+            Err(CommandError::TransparencyModeMismatch {
+                requested: TransparencyMode::FullyTransparent,
+                observed: Some(TransparencyMode::FullyTransparent),
+            })
+        );
+        assert_eq!(count_command(&frames, SOUND_MODE_COMMAND), 1);
+        handle.close().await.expect("close virtual link");
+    }
+
     async fn ready(handle: &SessionHandle) -> DeviceState {
         let view = tokio::time::timeout(std::time::Duration::from_secs(3), handle.confirmed_view())
             .await
@@ -1004,6 +1289,13 @@ mod tests {
         let mut body = initial.to_vec();
         // Only the ambient sound-mode byte changes; the other controls are echoed.
         body[116] = mode;
+        body
+    }
+
+    /// The reference state with the four sound-mode bytes replaced.
+    fn body_with_sound_modes(initial: &[u8], sound_modes: [u8; 4]) -> Vec<u8> {
+        let mut body = initial.to_vec();
+        body[116..120].copy_from_slice(&sound_modes);
         body
     }
 

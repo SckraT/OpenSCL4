@@ -26,7 +26,7 @@ pub type Frames = Arc<Mutex<Vec<Vec<u8>>>>;
 pub struct FixedDevice {
     identity: Option<Vec<u8>>,
     states: Vec<Vec<u8>>,
-    acknowledgements: Vec<[u8; 2]>,
+    acknowledgements: Vec<([u8; 2], Option<usize>)>,
 }
 
 impl FixedDevice {
@@ -42,7 +42,16 @@ impl FixedDevice {
 
     /// Answers the given write command with an empty acknowledgement frame.
     pub fn acknowledge(mut self, command: [u8; 2]) -> Self {
-        self.acknowledgements.push(command);
+        self.acknowledgements.push((command, None));
+        self
+    }
+
+    /// Answers at most `count` acknowledgements for `command`, then stops.
+    ///
+    /// An ordered write whose intermediate frame is never acknowledged must
+    /// stop before its restore frame; the remaining state reads still answer.
+    pub fn acknowledge_times(mut self, command: [u8; 2], count: usize) -> Self {
+        self.acknowledgements.push((command, Some(count)));
         self
     }
 }
@@ -106,7 +115,7 @@ struct FixedTx {
     state_index: usize,
     identity: Option<Vec<u8>>,
     states: Vec<Vec<u8>>,
-    acknowledgements: Vec<[u8; 2]>,
+    acknowledgements: Vec<([u8; 2], Option<usize>)>,
     frames: Frames,
 }
 
@@ -149,7 +158,17 @@ impl FixedTx {
             self.state_index = (self.state_index + 1).min(self.states.len());
             return encode_frame(Direction::Inbound, STATE_COMMAND, body).ok();
         }
-        if self.acknowledgements.contains(&frame.command) {
+        if let Some((_, remaining)) = self
+            .acknowledgements
+            .iter_mut()
+            .find(|(command, _)| *command == frame.command)
+        {
+            if let Some(remaining) = remaining {
+                if *remaining == 0 {
+                    return None;
+                }
+                *remaining -= 1;
+            }
             return encode_frame(Direction::Inbound, frame.command, &[]).ok();
         }
         None
