@@ -159,6 +159,22 @@ const A3062_MODE_REPLIES: [&[u8]; 3] = [
 ];
 /// The masked `0B 01` capture from `core/data/a3062-dual-connections.bin`.
 const A3062_PEERS_REPLY: &[u8] = include_bytes!("../../../core/data/a3062-dual-connections.bin");
+
+/// The documented third A3062 peer-record placeholder.
+///
+/// The masked capture holds two records; the third follows the same `0x28`
+/// record layout with the next synthetic address and the name pattern the
+/// session tests use. It stands in for a remembered peer the capture does not
+/// hold, so a scripted list can show that a position now holds another
+/// identity.
+fn third_a3062_peer_record() -> Vec<u8> {
+    let mut record = vec![0x28, 0];
+    record.extend_from_slice(&[0x02, 0x00, 0x00, 0x00, 0x00, 0x03]);
+    record.extend_from_slice(b"Tablet");
+    record.resize(40, 0);
+    record
+}
+
 /// A3116 state responses derived from the legacy driver fixture. The frames
 /// carry no checksum, and the firmware variant decides whether the targeted
 /// voice prompt read is available.
@@ -314,17 +330,73 @@ impl VirtualA3062 {
     pub fn without_equalizer_write() -> impl TransportProvider {
         WithoutEqualizerWrite
     }
+
+    /// Serves the captured peer list once, then the same remembered peers in
+    /// reverse order.
+    ///
+    /// The remembered peers keep their identities while the positions move, so
+    /// a caller that selected a peer by position and addresses it by identity
+    /// still reaches the same peer after the reorder.
+    pub fn with_reordered_peers() -> impl TransportProvider {
+        A3062PeerListChange(A3062PeerList::Reordered)
+    }
+
+    /// Replaces the second remembered peer after the first peer-list read.
+    ///
+    /// The record at the selected position still exists, but it is a different
+    /// remembered device: a caller must report the identity change instead of
+    /// acting on the peer that moved into the position.
+    pub fn replacing_the_selected_peer() -> impl TransportProvider {
+        A3062PeerListChange(A3062PeerList::ReplacedSecond)
+    }
+
+    /// Answers the startup peer list and the action pre-read, then never
+    /// completes another peer-list read.
+    ///
+    /// This is the observed hardware confirmation-failure shape: the pre-read
+    /// settles the action, the peer frame goes out, and the confirmation read
+    /// receives no complete list before the shared deadline.
+    pub fn without_peer_list_confirmation() -> impl TransportProvider {
+        A3062PeerListChange(A3062PeerList::SilentAfterPreRead)
+    }
 }
 
 /// Opens a virtual A3062 link with the given responder options.
 fn a3062_link(options: ResponderOptions) -> Box<dyn TransportLink> {
+    a3062_link_with(options, |_| {})
+}
+
+/// Opens a virtual A3062 link and adjusts its peer-list behavior before use.
+fn a3062_link_with(
+    options: ResponderOptions,
+    configure: impl FnOnce(&mut DeviceResponder),
+) -> Box<dyn TransportLink> {
     let model = ModelDriver::A3062;
-    open_link(Some(Responder::with_state(
-        model,
-        options,
-        initial_state(model),
-    )))
-    .0
+    let mut responder = Responder::with_state(model, options, initial_state(model));
+    let ResponderKind::Device(device) = &mut responder.inner else {
+        unreachable!("the virtual A3062 always has a device responder")
+    };
+    configure(device);
+    open_link(Some(responder)).0
+}
+
+/// A virtual A3062 that serves a scripted peer-list change.
+struct A3062PeerListChange(A3062PeerList);
+
+#[async_trait]
+impl TransportProvider for A3062PeerListChange {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        Ok(a3062_link_with(
+            ResponderOptions {
+                acknowledge_writes: true,
+                apply_equalizer: true,
+            },
+            |device| device.a3062_peer_list = self.0,
+        ))
+    }
 }
 
 #[async_trait]
@@ -1285,6 +1357,20 @@ impl Responder {
     }
 }
 
+/// How the virtual A3062 serves its remembered peer list after the first read.
+#[derive(Clone, Copy, Default)]
+enum A3062PeerList {
+    /// The captured two-record list with its live connection flags.
+    #[default]
+    Captured,
+    /// The same remembered peers in reverse order.
+    Reordered,
+    /// The second remembered peer replaced by the documented third placeholder.
+    ReplacedSecond,
+    /// Only the startup read and the action pre-read are answered.
+    SilentAfterPreRead,
+}
+
 struct DeviceResponder {
     model: ModelDriver,
     decoder: FrameDecoder,
@@ -1309,6 +1395,11 @@ struct DeviceResponder {
     /// connection flag, so a later disconnect of the remaining peer reads
     /// back its own state instead of a fixed capture.
     a3062_forgotten: Option<usize>,
+    /// How the A3062 serves its remembered list after the first read.
+    a3062_peer_list: A3062PeerList,
+    /// How many `0B 01` reads the virtual A3062 received on this link.
+    a3062_list_reads: u32,
+
     /// The D1301 targeted values that are not part of the `01 01` state.
     d1301_aux: Option<D1301Aux>,
 }
@@ -1381,6 +1472,9 @@ impl DeviceResponder {
             peers_forgotten: false,
             a3062_peer_connected: [true, false],
             a3062_forgotten: None,
+            a3062_peer_list: A3062PeerList::Captured,
+            a3062_list_reads: 0,
+
             d1301_aux,
         }
     }
@@ -1485,14 +1579,18 @@ impl DeviceResponder {
                     // capture's flag bytes carry the connection state the
                     // connect and disconnect actions changed. After a forget
                     // the list keeps only the remaining record, still with
-                    // its live flag.
+                    // its live flag. A scripted peer-list change can reorder or
+                    // replace the records, and one scenario stops answering
+                    // after the action pre-read: the confirmation read then
+                    // receives no complete list, the observed hardware shape.
+                    self.a3062_list_reads = self.a3062_list_reads.saturating_add(1);
                     if self.dual_connections_enabled() {
                         if let Some(forgotten) = self.a3062_forgotten {
                             if let Ok(frame) = self.a3062_peers_after_forget_reply(forgotten) {
                                 replies.extend_from_slice(&frame);
                             }
-                        } else if let Ok(frame) = self.a3062_peers_reply() {
-                            replies.extend_from_slice(&frame);
+                        } else if let Some(Ok(list)) = self.a3062_peers_reply() {
+                            replies.extend_from_slice(&list);
                         }
                     } else if let Ok(empty) =
                         encode_frame(Direction::Inbound, frame.command, &[1, 1])
@@ -3487,16 +3585,44 @@ impl DeviceResponder {
         self.state.lock().expect("virtual state lock").get(offset) == Some(&1)
     }
 
-    /// The masked `0B 01` capture with its two flag bytes replaced by the
+    /// The masked `0B 01` capture with its flag bytes replaced by the
     /// connection state the connect and disconnect actions set.
-    fn a3062_peers_reply(&self) -> Result<Bytes, openscl4_protocol::EncodeError> {
-        let mut body = fixture_frame_body(A3062_PEERS_REPLY, DUAL_CONNECTIONS_READ_COMMAND);
-        for (slot, connected) in self.a3062_peer_connected.iter().enumerate() {
-            // Each `0x28`-length record holds its flag byte right after the
-            // length: record one at three, record two forty bytes later.
-            body[3 + 40 * slot] = u8::from(*connected);
+    ///
+    /// The scripted peer-list change is applied here: the records can be served
+    /// in reverse order or with the second one replaced by the documented third
+    /// placeholder. `None` means the scenario withholds this read entirely, so
+    /// the caller receives no complete confirmation list.
+    fn a3062_peers_reply(&self) -> Option<Result<Bytes, openscl4_protocol::EncodeError>> {
+        let order: Vec<usize> = match self.a3062_peer_list {
+            A3062PeerList::Captured => vec![0, 1],
+            A3062PeerList::Reordered if self.a3062_list_reads > 1 => vec![1, 0],
+            A3062PeerList::Reordered => vec![0, 1],
+            A3062PeerList::ReplacedSecond if self.a3062_list_reads > 1 => vec![0, 2],
+            A3062PeerList::ReplacedSecond => vec![0, 1],
+            A3062PeerList::SilentAfterPreRead if self.a3062_list_reads > 2 => return None,
+            A3062PeerList::SilentAfterPreRead => vec![0, 1],
+        };
+        let capture = fixture_frame_body(A3062_PEERS_REPLY, DUAL_CONNECTIONS_READ_COMMAND);
+        let mut body = vec![1, 1];
+        for slot in order {
+            let start = body.len();
+            if slot < 2 {
+                body.extend_from_slice(&capture[2 + 40 * slot..2 + 40 * slot + 40]);
+            } else {
+                body.extend_from_slice(&third_a3062_peer_record());
+            }
+            let connected = self
+                .a3062_peer_connected
+                .get(slot)
+                .copied()
+                .unwrap_or(false);
+            body[start + 1] = u8::from(connected);
         }
-        encode_frame(Direction::Inbound, DUAL_CONNECTIONS_READ_COMMAND, &body)
+        Some(encode_frame(
+            Direction::Inbound,
+            DUAL_CONNECTIONS_READ_COMMAND,
+            &body,
+        ))
     }
 
     /// The one-record list after a forget: the remaining captured record with

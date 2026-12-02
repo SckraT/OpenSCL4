@@ -2363,6 +2363,101 @@ mod tests {
         assert_eq!(report["peerCycle"]["restoreError"], "session closed");
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_reordered_confirmed_list_cycles_the_selected_peer_identity() {
+        // The hardware run reported the same flags at the same positions while
+        // the device reorders its remembered sources between connections. The
+        // pilot binds `--peer-index` to the opaque identity once, so the cycle
+        // must still select, connect and restore that peer after the move.
+        let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
+        let handle = SessionRunner::start(VirtualA3062::with_reordered_peers(), target);
+        let report = read_pilot(&handle, PilotAction::CyclePeers(1)).await;
+        let closed = handle.close().await;
+        let mut printed = Vec::new();
+        write_pilot_report(&mut printed, report, closed)
+            .expect("the reordered list still restores the selected source");
+        let report: Value = serde_json::from_slice(&printed).expect("pilot JSON");
+        assert_eq!(
+            report["peerCycle"],
+            json!({
+                "peer": 1,
+                "initial": [true, false],
+                // The confirmation list serves the selected source first.
+                "afterConnect": [true, true],
+                "afterDisconnect": [false, true],
+                "restored": true,
+            }),
+            "the selected identity keeps its flag through the reorder"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_replaced_peer_identity_is_reported_instead_of_cycling_the_peer_at_its_position() {
+        // The record at the selected position is another remembered device by
+        // the time the action resolves. The pilot must report the identity
+        // change and the unconfirmed restore, never connect the peer that took
+        // the position (the strict mock would confirm such a frame and the
+        // cycle would look successful).
+        let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
+        let handle = SessionRunner::start(VirtualA3062::replacing_the_selected_peer(), target);
+        let report = read_pilot(&handle, PilotAction::CyclePeers(1)).await;
+        let closed = handle.close().await;
+        let mut printed = Vec::new();
+        let error = write_pilot_report(&mut printed, report, closed)
+            .expect_err("a replaced identity must not pass the cycle");
+        assert!(
+            error
+                .to_string()
+                .contains("the peer cycle could not confirm the restore"),
+            "{error}"
+        );
+        let report: Value = serde_json::from_slice(&printed).expect("printed failure JSON");
+        assert_eq!(
+            report["peerCycle"]["connectError"],
+            "the submitted peer is no longer in the confirmed peer list"
+        );
+        assert_eq!(report["peerCycle"]["afterConnect"], json!([true, false]));
+        assert_eq!(report["peerCycle"]["afterDisconnect"], json!([true, false]));
+        assert_eq!(report["peerCycle"]["restored"], false);
+        assert_eq!(
+            report["peerCycle"]["restoreError"],
+            "the requested peer is not in the confirmed peer list"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unconfirmed_confirmation_reports_the_hardware_failure_without_a_guessed_restore() {
+        // The recorded A3062 hardware report: the pre-read admitted the frame,
+        // the device never delivered a complete confirmation list, so the
+        // action is a typed unconfirmed failure, the list stays unavailable and
+        // the restore is rejected before any frame rather than guessed.
+        let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
+        let handle = SessionRunner::start(VirtualA3062::without_peer_list_confirmation(), target);
+        let report = read_pilot(&handle, PilotAction::CyclePeers(1)).await;
+        let closed = handle.close().await;
+        let mut printed = Vec::new();
+        let error = write_pilot_report(&mut printed, report, closed)
+            .expect_err("an unconfirmed confirmation must fail the cycle");
+        assert_eq!(
+            error.to_string(),
+            "the peer cycle could not confirm the restore. Check the test source is disconnected before rerunning"
+        );
+        let report: Value = serde_json::from_slice(&printed).expect("printed failure JSON");
+        assert_eq!(
+            report["peerCycle"],
+            json!({
+                "peer": 1,
+                "initial": [true, false],
+                "afterConnect": null,
+                "afterDisconnect": null,
+                "connectError": "device write could not be confirmed: session timed out during Receive",
+                "restoreError": "the confirmed peer list is unavailable",
+                "restored": false,
+            }),
+            "the report keeps the observed hardware failure shape"
+        );
+    }
+
     #[test]
     fn a_confirmed_restore_no_op_does_not_report_restored() {
         // The restore pre-read already found the source disconnected, so no
