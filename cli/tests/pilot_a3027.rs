@@ -15,6 +15,7 @@ mod tests {
                 "firmware": {"device": "01.20"},
                 "battery": {"devicePercent": 100},
                 "soundMode": "Normal",
+                "noiseCancelingSubmode": "Transport",
                 "wearingDetection": true,
             })
         );
@@ -29,6 +30,7 @@ mod tests {
                 "firmware": {"device": "01.20"},
                 "battery": {"devicePercent": 100},
                 "soundMode": "Normal",
+                "noiseCancelingSubmode": "Transport",
                 "wearingDetection": true,
             })
         );
@@ -43,10 +45,39 @@ mod tests {
                 "firmware": {"left": "01.10", "right": "01.20"},
                 "battery": {"leftPercent": 100, "rightPercent": 80},
                 "soundMode": "Normal",
+                "noiseCancelingSubmode": "Transport",
                 "twsConnected": true,
                 "hostDevice": "Left",
                 "touchTone": true,
                 "sideTone": false,
+            })
+        );
+    }
+
+    #[test]
+    fn pilot_cycles_the_a3027_noise_canceling_submode_and_restores_it() {
+        let snapshot = pilot("A3027", &["--cycle-settings"]);
+        assert_eq!(snapshot["soundMode"], "Normal");
+        assert_eq!(snapshot["noiseCancelingSubmode"], "Transport");
+        assert_eq!(
+            snapshot["settingsCycle"]["noiseCancelingSubmode"],
+            json!({
+                "changed": {"result": "Applied", "noiseCancelingSubmode": "Indoor"},
+                "restored": {"result": "Applied", "noiseCancelingSubmode": "Transport"},
+            })
+        );
+    }
+
+    #[test]
+    fn pilot_cycles_the_a3030_noise_canceling_submode_and_restores_it() {
+        let snapshot = pilot("A3030", &["--cycle-settings"]);
+        assert_eq!(snapshot["soundMode"], "Normal");
+        assert_eq!(snapshot["noiseCancelingSubmode"], "Transport");
+        assert_eq!(
+            snapshot["settingsCycle"]["noiseCancelingSubmode"],
+            json!({
+                "changed": {"result": "Applied", "noiseCancelingSubmode": "Indoor"},
+                "restored": {"result": "Applied", "noiseCancelingSubmode": "Transport"},
             })
         );
     }
@@ -71,6 +102,14 @@ mod tests {
             cycle.get("resetButtons").is_none(),
             "the legacy A3031 driver registers no reset module"
         );
+        assert_eq!(
+            cycle["noiseCancelingSubmode"],
+            json!({
+                "changed": {"result": "Applied", "noiseCancelingSubmode": "Indoor"},
+                "restored": {"result": "Applied", "noiseCancelingSubmode": "Transport"},
+            })
+        );
+        assert_eq!(snapshot["noiseCancelingSubmode"], "Transport");
     }
 
     #[test]

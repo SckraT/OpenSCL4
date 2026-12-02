@@ -1,10 +1,10 @@
 use openscl4_session::{
-    A3954_BUTTONS, AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff,
-    AutoPowerOffSetting, Button, CaseFeatures, CaseLanguage, CommandOutcome, ConnectionState,
-    DISABLED_ACTION, DeviceState, EqualizerSetting, FamilyButton, Gesture, ModelDriver,
-    PostSleepAudio, QuickPresetValues, SessionCommand, SessionError, SessionHandle, SessionRunner,
-    SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioWrite,
-    UnidentifiedReason, UnidentifiedState, VolumeLimitRefreshRate, registry,
+    A3954_BUTTONS, AmbientNoiseCancelingMode, AmbientSoundModeCycle, AmbientSoundModeCycleState,
+    AutoPowerOff, AutoPowerOffSetting, Button, CaseFeatures, CaseLanguage, CommandOutcome,
+    ConnectionState, DISABLED_ACTION, DeviceState, EqualizerSetting, FamilyButton, Gesture,
+    ModelDriver, PostSleepAudio, QuickPresetValues, SessionCommand, SessionError, SessionHandle,
+    SessionRunner, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
+    SpatialAudioWrite, UnidentifiedReason, UnidentifiedState, VolumeLimitRefreshRate, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
@@ -402,10 +402,45 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     }
     if !state.model.capabilities().touch_tone_write
         && !state.model.capabilities().button_configuration_write
+        && !state
+            .model
+            .capabilities()
+            .ambient_noise_canceling_mode_write
     {
         anyhow::bail!("the pilot model has no touch-tone, button or A3954 settings");
     }
     let mut cycle = serde_json::Map::new();
+
+    // The legacy temporary-ANC workaround changes the shared ambient block, so
+    // the cycle needs a model whose legacy driver registers the sub-mode table.
+    if state
+        .model
+        .capabilities()
+        .ambient_noise_canceling_mode_write
+        && let Some(original) = state.ambient_noise_canceling_mode()
+    {
+        let target = state
+            .model
+            .ambient_noise_canceling_modes()
+            .iter()
+            .copied()
+            .find(|mode| *mode != original)
+            .ok_or_else(|| anyhow::anyhow!("the device reports no alternative sub-mode"))?;
+        let changed =
+            apply_mode(handle, SessionCommand::SetAmbientNoiseCancelingMode(target)).await?;
+        let restored = apply_mode(
+            handle,
+            SessionCommand::SetAmbientNoiseCancelingMode(original),
+        )
+        .await?;
+        cycle.insert(
+            "noiseCancelingSubmode".into(),
+            json!({
+                "changed": ambient_noise_canceling_json(changed, target),
+                "restored": ambient_noise_canceling_json(restored, original),
+            }),
+        );
+    }
 
     if state.model.capabilities().touch_tone_write
         && let Some(original) = state.touch_tone
@@ -1182,6 +1217,14 @@ fn bool_json(field: &str, observed: Option<bool>, requested: bool) -> Value {
     })
 }
 
+fn ambient_noise_canceling_json(state: DeviceState, requested: AmbientNoiseCancelingMode) -> Value {
+    let observed = state.ambient_noise_canceling_mode();
+    json!({
+        "result": if observed == Some(requested) { "Applied" } else { "Unconfirmed" },
+        "noiseCancelingSubmode": observed.map(AmbientNoiseCancelingMode::code),
+    })
+}
+
 fn button_json(state: DeviceState, button: Button, gesture: Gesture, requested: u8) -> Value {
     let observed = state
         .buttons
@@ -1494,6 +1537,9 @@ fn snapshot_json(device: DeviceState) -> Value {
     }
     if let Some(mode) = device.sound_mode {
         snapshot["soundMode"] = json!(mode.code());
+    }
+    if let Some(mode) = device.ambient_noise_canceling_mode() {
+        snapshot["noiseCancelingSubmode"] = json!(mode.code());
     }
     if let Some(enabled) = device.gaming_mode {
         snapshot["gamingMode"] = json!(enabled);
