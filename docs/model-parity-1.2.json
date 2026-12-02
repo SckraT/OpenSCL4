@@ -1635,7 +1635,7 @@
             "evidence": "legacyFixture",
             "reference": "core/data/a3028-a3029-mode-reference.json",
             "result": "confirmedReadBack",
-            "missing": "Changing the ANC submode from Normal or Transparency needs a separate outgoing sequence and read-back."
+            "missing": "The ordered legacy workaround for changing the ANC sub-mode from Normal or Transparency is ported: the session sends the documented `06 81` sequence (the requested sub-mode with the old one, then with the requested one, then the starting ambient mode restored), waits for every acknowledgement and confirms the final value from a fresh `01 01` read-back. The intermediate frames and their replies are derived protocol fixtures from the legacy state modifier; no hardware capture of them exists."
         },
         {
             "models": [
@@ -1659,7 +1659,7 @@
             "evidence": "legacy",
             "reference": "lib/src/devices/soundcore/a3947/structures.rs",
             "result": "confirmedReadBack",
-            "missing": "Single-step writes are ported and confirmed by a fresh state read-back. Session write+read-back tests cover noiseCancelingMode Adaptive, manualNoiseCanceling, transportationMode, windNoiseSuppression and environmentDetection; transparencyMode is covered only by the model test of the encoded body, and changing the noise-canceling sub-mode to a value other than Adaptive has no dedicated test while sharing the tested single-byte field write. The parent states transportationMode and environmentDetection need (Mode Transportation / Mode Adaptive) are assembled by patching the documented sub-mode byte of the captured state. A read-back that keeps the old value is the typed CommandError::ExtendedSoundModeMismatch, never Applied. The ordered multi-step migration remains: changing transparencyMode needs ambient Transparency, noiseCancelingMode needs ambient NoiseCanceling, manualNoiseCanceling needs NoiseCanceling + Mode Manual, transportationMode needs Mode Transportation, windNoiseSuppression needs ambient NoiseCanceling or Transparency and environmentDetection needs Mode Adaptive. No legacy golden frame or hardware capture records the intermediate 06 81 step bodies or their state replies, so a sequence that needs a parent step is refused with ModelError::AncSubmodeMigration instead of being imitated."
+            "missing": "All single-step writes and the ordered multi-step `06 81` migration are ported and confirmed by a fresh state read-back: transparencyMode, noiseCancelingMode, manualNoiseCanceling, transportationMode, windNoiseSuppression and environmentDetection are planned from the legacy requirement tree, every step waits for its acknowledgement, and the final writable controls must match in the fresh state (the read-only wind-detector bit is masked). The intermediate `06 81` step bodies and their state replies are derived protocol fixtures from the legacy migration plan: no hardware capture of the multi-step sequence exists. Values outside the legacy sets are refused before a frame, and an unrecognized parent control byte is never normalised."
         },
         {
             "models": [
@@ -1671,7 +1671,7 @@
             "evidence": "legacy",
             "reference": "lib/src/devices/soundcore/a3955/structures/sound_modes.rs",
             "result": "confirmedReadBack",
-            "missing": "Single-step writes, including the separate 03 90 ancPersonalizedToEarCanal write, are ported and confirmed by a fresh state read-back. Session write+read-back tests cover transparencyMode, multiSceneNoiseCanceling, windNoiseSuppression and ancPersonalizedToEarCanal; manualNoiseCanceling is covered only by the model test of the encoded body, and changing the noise-canceling sub-mode to a value other than Adaptive has no dedicated test while sharing the tested single-byte field write. The ambient-transparency state variant is assembled by patching the documented ambient-mode byte of the captured state. A read-back that keeps the old value is the typed CommandError::ExtendedSoundModeMismatch, never Applied. The ordered multi-step migration remains: changing transparencyMode needs ambient Transparency, noiseCancelingMode needs ambient NoiseCanceling, manualNoiseCanceling needs NoiseCanceling + Mode Manual, multiSceneNoiseCanceling needs Mode MultiScene and windNoiseSuppression needs ambient NoiseCanceling or Transparency. No legacy golden frame or hardware capture records the intermediate 06 81 step bodies or their state replies, so a sequence that needs a parent step is refused with ModelError::AncSubmodeMigration instead of being imitated."
+            "missing": "All single-step writes, including the separate `03 90` ancPersonalizedToEarCanal write, and the ordered multi-step `06 81` migration are ported and confirmed by a fresh state read-back: transparencyMode, noiseCancelingMode, manualNoiseCanceling, multiScene, windNoiseSuppression and ancPersonalizedToEarCanal are planned from the legacy requirement tree, every step waits for its acknowledgement, and the final writable controls must match in the fresh state. The intermediate `06 81` step bodies and their state replies are derived protocol fixtures from the legacy migration plan: no hardware capture of the multi-step sequence exists. Values outside the legacy sets are refused before a frame."
         },
         {
             "models": [
@@ -1774,7 +1774,7 @@
             "evidence": "captureReplay",
             "reference": "core/data/a3004-a3005-a3033-reference.json",
             "result": "confirmedReadBack",
-            "missing": "The 0B 84 enable write is confirmed by the state flag. The conditional 0B 01 peer read is ported and publishes a masked list; no A3005 peer-list capture exists, so its fixed pages are a protocol fixture built from the measured legacy container. The 0B 83 forget action addresses the peer by its opaque identity and is confirmed by an independent list re-read; the acknowledgement alone is not confirmation. Connect and disconnect (0B 81/0B 82) are rejected before transmission: the legacy driver sends them without a response and no measured acknowledgement contract exists."
+            "missing": "The `0B 84` enable write is confirmed by the state flag. The conditional `0B 01` peer read is ported and publishes a masked list; no A3005 peer-list capture exists, so its fixed pages are a protocol fixture built from the measured legacy container. The `0B 83` forget, `0B 82` connect and `0B 81` disconnect actions address the peer by its opaque identity and are confirmed from a fresh complete list rather than from an acknowledgement. No physical Q11i peer-action capture exists."
         },
         {
             "models": [
@@ -1900,7 +1900,7 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "evidence": "legacyFixture",
             "result": "confirmedReadBack",
-            "missing": "The four one-byte entries and the action table {0, 1, 2, 3, 5} come from the legacy registration; the captured A3909 body carries them at offsets 31-34 with no enabled flag, and a disabled entry is the 0x0F sentinel that the same one-byte write re-enables. The write body is the legacy [side, button_id, action] and the read-back is the captured body with only that documented action byte changed. A button the confirmed state reports disabled, or whose TWS status is not recognized, is refused before the frame: enabling it also needs the separate 04 83 frame.",
+            "missing": "The four one-byte entries and the action table {0, 1, 2, 3, 5} come from the legacy registration; the captured A3909 body carries them at offsets 31-34 with no enabled flag, and a disabled entry is the 0x0F sentinel that the same one-byte write re-enables. The write body is the legacy [side, button_id, action] and the read-back is the captured body with only that documented action byte changed. A button whose reported action is unknown cannot confirm a write and is refused before the frame.",
             "reference": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames"
         },
         {
@@ -1934,7 +1934,7 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
-            "missing": "No physical A3926 capture exists: the six enabled/action entries, the press ids and the packed TWS action byte come from the legacy registration and sit at body offsets 47-58 of the derived body. The read-back is the derived body with only the documented action byte changed. A disabled button or an unrecognized enabled flag or TWS status is refused before the frame because enabling it also needs the separate 04 83 frame.",
+            "missing": "No physical A3926 capture exists: the six enabled/action entries, the press ids and the packed TWS action byte come from the legacy registration and sit at body offsets 47-58 of the derived body. The read-back is the derived body with only the documented action and enabled bytes changed. A disabled button is enabled with the two-frame `04 81` then `04 83` sequence; a one-command disable and an unrecognized enabled flag or TWS status are typed refusals before any frame.",
             "reference": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames"
         },
         {
@@ -1979,7 +1979,7 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
-            "missing": "No physical A3930 capture exists: the six enabled/action entries and the packed TWS action byte come from the legacy registration and sit at body offsets 65-76 of the derived body. The action table is COMMON_ACTIONS_WITHOUT_SOUND_MODES, so the ambient-sound-mode id 4 is not assignable. A disabled button or an unrecognized enabled flag or TWS status is refused before the frame because enabling it also needs the separate 04 83 frame.",
+            "missing": "No physical A3930 capture exists: the six enabled/action entries and the packed TWS action byte come from the legacy registration and sit at body offsets 65-76 of the derived body. The action table is COMMON_ACTIONS_WITHOUT_SOUND_MODES, so the ambient-sound-mode id 4 is not assignable. A disabled button is enabled with the two-frame `04 81` then `04 83` sequence; a one-command disable and an unrecognized enabled flag or TWS status are typed refusals before any frame.",
             "reference": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames"
         },
         {
@@ -2024,7 +2024,7 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
-            "missing": "No physical A3951 capture exists: the six enabled/action entries and the packed TWS action byte come from the legacy registration and sit at body offsets 65-76 of the derived body. The action table is COMMON_ACTIONS, so the ambient-sound-mode id 4 is assignable. A disabled button or an unrecognized enabled flag or TWS status is refused before the frame because enabling it also needs the separate 04 83 frame.",
+            "missing": "No physical A3951 capture exists: the six enabled/action entries and the packed TWS action byte come from the legacy registration and sit at body offsets 65-76 of the derived body. The action table is COMMON_ACTIONS, so the ambient-sound-mode id 4 is assignable. A disabled button is enabled with the two-frame `04 81` then `04 83` sequence; a one-command disable and an unrecognized enabled flag or TWS status are typed refusals before any frame.",
             "reference": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames"
         },
         {
@@ -2155,12 +2155,12 @@
             ],
             "operation": "ldac",
             "inbound": "lib/src/devices/soundcore/common/packet/inbound/ldac_state.rs",
-            "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_ldac_state.rs",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
             "command": "017F",
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/separate_identity_family.rs",
-            "result": "confirmedState",
-            "missing": "The 01 FF flag write is not ported; the session reads the flag only."
+            "result": "confirmedReadBack",
+            "missing": "The `01 FF` write is confirmed by the targeted `01 7F` flag merged as evidence and a fresh `01 01` snapshot that must agree; the A3951 state has no LDAC byte, so the targeted reply is the documented one-byte flag, not a physical after-write capture."
         },
         {
             "models": [
@@ -2168,9 +2168,10 @@
             ],
             "operation": "touch_tone",
             "inbound": "lib/src/devices/soundcore/a3951/packets/state_update_packet.rs::A3951StateUpdatePacket",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The state field is not decoded into a setting yet."
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "Touch tone is state body offset 83; the confirming state is the derived A3951 body with only that byte patched. No physical after-write capture exists.",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs"
         },
         {
             "models": [
@@ -2178,9 +2179,10 @@
             ],
             "operation": "wearing_detection",
             "inbound": "lib/src/devices/soundcore/a3951/packets/state_update_packet.rs::A3951StateUpdatePacket",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The state field is not decoded into a setting yet."
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "Wearing detection is state body offset 82; the confirming state is the derived A3951 body with only that byte patched. No physical after-write capture exists.",
+            "outbound": "lib/src/devices/soundcore/common/modules/flag.rs"
         },
         {
             "models": [
@@ -2254,7 +2256,7 @@
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3035_a3040.rs",
-            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The state flag is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. The conditional 0B 01 peer read is ported: pages are collected at their reported positions in any order under one deadline and published without addresses or names, and a confirmed toggle drops or refreshes the list. The 0B 83 forget action addresses the submitted peer by the opaque identity published with the list, so it keeps naming that device after other peers are forgotten and the list shifts; an identity the confirmed list does not hold is rejected before the frame, and the removal is confirmed from a fresh list read rather than from its acknowledgement. The confirmation compares the remaining peer identities, ignoring their order and connection flags. The 0B 81/0B 82 connect and disconnect actions stay pending: the legacy driver sends them without a response and no measured acknowledgement contract exists, so the session rejects them. The six raw peer address bytes needed by the outbound 0B 83 body are released only by a doc-hidden accessor behind the peer-frame-internals Cargo feature, which openscl4-session enables; the hook is an internal integration seam, not a barrier, because Cargo feature unification gives it to any crate that also depends on the session. The published values, Debug, logs and the diagnostic export stay address-free."
+            "missing": "The `0B 84` enable switch is confirmed by the state flag on its own. The state flag is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. The conditional `0B 01` peer read, `0B 83` forget and `0B 82`/`0B 81` connect and disconnect actions are ported: a fresh complete list decides the no-op and the two-active-source limit, the action addresses the opaque `PeerId`, the frame is sent without an acknowledgement and another complete list confirms the expected flag. The pages are derived protocol fixtures with synthetic identifiers; no physical Space One peer capture exists."
         },
         {
             "models": [
@@ -2390,7 +2392,7 @@
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3035_a3040.rs",
-            "missing": "The 0B 84 enable switch is confirmed by the state flag on its own. The state flag is decoded only at the documented 0 and 1 values; any other byte reports no flag and cannot confirm either direction. The conditional 0B 01 peer read is ported: pages are collected at their reported positions in any order under one deadline and published without addresses or names, and a confirmed toggle drops or refreshes the list. The 0B 83 forget action addresses the submitted peer by the opaque identity published with the list, so it keeps naming that device after other peers are forgotten and the list shifts; an identity the confirmed list does not hold is rejected before the frame, and the removal is confirmed from a fresh list read rather than from its acknowledgement. The confirmation compares the remaining peer identities, ignoring their order and connection flags. The 0B 81/0B 82 connect and disconnect actions stay pending: the legacy driver sends them without a response and no measured acknowledgement contract exists, so the session rejects them. The six raw peer address bytes needed by the outbound 0B 83 body are released only by a doc-hidden accessor behind the peer-frame-internals Cargo feature, which openscl4-session enables; the hook is an internal integration seam, not a barrier, because Cargo feature unification gives it to any crate that also depends on the session. The published values, Debug, logs and the diagnostic export stay address-free."
+            "missing": "The `0B 84` enable switch is confirmed by the state flag on its own. The state flag is decoded only at the documented 0 and 1 values. The conditional `0B 01` peer read, `0B 83` forget and `0B 82`/`0B 81` connect and disconnect actions are ported with the fresh complete list contract: no-op and the two-source limit are decided by the pre-read, the opaque `PeerId` is addressed, and another complete list confirms the expected flag. The pages are derived protocol fixtures; no physical Space Q45 peer capture exists."
         },
         {
             "models": [
@@ -2533,7 +2535,7 @@
             "evidence": "legacyFixture",
             "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
             "result": "confirmedReadBack",
-            "missing": "The ambient-mode selection plus the five single-command sub-fields are confirmed; the adaptive strength and the detected wind-noise bit stay read-only.",
+            "missing": "The ambient-mode selection plus the five single-command sub-fields are confirmed, and the ordered multi-step `06 81` migration is now implemented and confirmed from a fresh read-back. The adaptive strength and the detected wind-noise bit stay read-only; the intermediate migration step bodies remain derived protocol fixtures.",
             "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3959_ambient_mode_cycle_from_preset_replies"
         },
         {
@@ -2589,9 +2591,9 @@
             "inbound": "lib/src/devices/soundcore/a3945/packets/state_update_packet.rs::A3945StateUpdatePacket",
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "command": "0481",
-            "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The A3945 registration is the enabled-flag variant: an action change can need a second `04 83` frame that the one-write session contract cannot confirm, and no A3945 legacy write test is recorded."
+            "evidence": "protocolFixture",
+            "result": "confirmedReadBack",
+            "missing": "The A3945 registration is the enabled-flag variant: a disabled button is enabled with the two-frame `04 81` action then `04 83` enabled write, both acknowledged and confirmed by a fresh state read. A one-command disable is a typed refusal because the legacy registration would also change the other half. No physical A3945 capture or legacy write test is recorded."
         },
         {
             "models": [
@@ -2745,7 +2747,7 @@
             "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
             "result": "confirmedReadBack",
             "operationName": "writeNoiseCancelingMode",
-            "missing": "The noise-canceling sub-mode is one `06 81` step only while the fresh state is already in the noise-canceling ambient mode; otherwise the legacy migration would switch the ambient mode first and the write is refused with `AncSubmodeMigration`. The write echoes every field it does not change, and the read-back must report the fresh block.",
+            "missing": "The noise-canceling sub-mode is one `06 81` step while the fresh state is already in the noise-canceling ambient mode; otherwise the ordered legacy migration switches the ambient mode first, step by step with an ACK each, and the final block is confirmed by a fresh read-back. The write echoes every field it does not change, and the read-back must report the fresh block. The step bodies are derived protocol fixtures from the legacy migration plan; no hardware capture exists.",
             "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_write_one_frame_and_confirm_by_read_back"
         },
         {
@@ -2760,7 +2762,7 @@
             "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
             "result": "confirmedReadBack",
             "operationName": "writeManualNoiseCanceling",
-            "missing": "The manual strength is one `06 81` step only in the manual noise-canceling mode; it changes only the high nibble of the packed strength byte and echoes the adaptive strength and the other controls. The write echoes every field it does not change, and the read-back must report the fresh block.",
+            "missing": "The manual strength is one `06 81` step in the manual noise-canceling mode; outside it the ordered legacy migration enters the required parent mode first, with an ACK per step; it changes only the high nibble of the packed strength byte and echoes the adaptive strength and the other controls. The write echoes every field it does not change, and the read-back must report the fresh block. The step bodies are derived protocol fixtures from the legacy migration plan; no hardware capture exists.",
             "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_write_one_frame_and_confirm_by_read_back"
         },
         {
@@ -2775,7 +2777,7 @@
             "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
             "result": "confirmedReadBack",
             "operationName": "writeAdaptiveSensitivity",
-            "missing": "The adaptive sensitivity level (0-10) has no migration requirement, so it is one `06 81` step that changes only the sixth block byte. The write echoes every field it does not change, and the read-back must report the fresh block.",
+            "missing": "The adaptive sensitivity level (0-10) is one `06 81` step that changes only the sixth block byte. The write echoes every field it does not change, and the read-back must report the fresh block. The step bodies are derived protocol fixtures from the legacy migration plan; no hardware capture exists.",
             "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_write_one_frame_and_confirm_by_read_back"
         },
         {
@@ -2790,7 +2792,7 @@
             "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
             "result": "confirmedReadBack",
             "operationName": "writeWindNoiseSuppression",
-            "missing": "Wind-noise suppression is one `06 81` step while the ambient mode is noise canceling or transparency; it changes only the suppression bit and keeps the detected bit. The write echoes every field it does not change, and the read-back must report the fresh block.",
+            "missing": "Wind-noise suppression is one `06 81` step while the ambient mode is noise canceling or transparency; otherwise the ordered legacy migration enters the required parent mode first, with an ACK per step; it changes only the suppression bit and keeps the detected bit. The write echoes every field it does not change, and the read-back must report the fresh block. The step bodies are derived protocol fixtures from the legacy migration plan; no hardware capture exists.",
             "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_write_one_frame_and_confirm_by_read_back"
         },
         {
@@ -2805,7 +2807,7 @@
             "reference": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
             "result": "confirmedReadBack",
             "operationName": "writeMultiSceneNoiseCanceling",
-            "missing": "The multi-scene scenario is one `06 81` step only in the multi-scene noise-canceling mode; it changes only the seventh block byte. The write echoes every field it does not change, and the read-back must report the fresh block.",
+            "missing": "The multi-scene scenario is one `06 81` step in the multi-scene noise-canceling mode; outside it the ordered legacy migration enters the required parent mode first, with an ACK per step; it changes only the seventh block byte. The write echoes every field it does not change, and the read-back must report the fresh block. The step bodies are derived protocol fixtures from the legacy migration plan; no hardware capture exists.",
             "test": "core/crates/session/tests/a3944_family.rs::a3959_multi_scene_submode_is_a_single_write_in_the_multi_scene_mode"
         },
         {
@@ -3131,7 +3133,7 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "evidence": "legacyFixture",
             "result": "confirmedReadBack",
-            "missing": "No physical A3931 or A3935 capture exists: the six button entries, the press ids and the packed TWS action byte come from the legacy registration. The reference block reports every button disabled, so the positive scenario derives an enabled button by editing the documented enabled byte. A button the confirmed state reports disabled is refused before the frame: enabling it takes the separate `04 83` frame, a multi-write sequence the session contract does not express.",
+            "missing": "No physical A3931 or A3935 capture exists: the six button entries, the press ids and the packed TWS action byte come from the legacy registration. The reference block reports every button disabled, so the positive scenario derives an enabled button by editing the documented enabled byte. A disabled button is enabled with the two-frame `04 81` then `04 83` sequence; a one-command disable and an unrecognized button block are typed refusals before any frame.",
             "reference": "core/crates/session/tests/a3931_family.rs::confirms_a_button_action_from_fixed_reference_frames"
         },
         {
@@ -3145,7 +3147,7 @@
             "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
             "evidence": "legacyFixture",
             "result": "confirmedReadBack",
-            "missing": "No physical A3933 or A3939 capture exists: the six button entries and the packed TWS action byte come from the shared legacy registration at body offsets 103-114. A button the confirmed state reports disabled is refused before the frame: enabling it takes the separate `04 83` frame, a multi-write sequence the session contract does not express.",
+            "missing": "No physical A3933 or A3939 capture exists: the six button entries and the packed TWS action byte come from the shared legacy registration at body offsets 103-114. A disabled button is enabled with the two-frame `04 81` then `04 83` sequence; a one-command disable is a typed refusal because the legacy registration would also change the other TWS half.",
             "reference": "core/crates/session/tests/a3933_family.rs::confirms_a_button_action_from_fixed_reference_frames"
         },
         {
@@ -3246,7 +3248,7 @@
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/a3027_family_replay.rs",
             "result": "confirmedReadBack",
-            "missing": "The synthetic state cannot exercise the legacy multi-write workaround for changing the ANC submode from Normal or Transparency. The replay asserts the fixed 06 81 body before and after both inbound states."
+            "missing": "The legacy multi-write workaround for changing the ANC sub-mode from Normal or Transparency is implemented: the session sends the documented `06 81` sequence (the requested sub-mode with the old one, then with the requested one, then the starting ambient mode restored), waits for every acknowledgement and confirms the final value from a fresh `01 01` read-back. The synthetic state still cannot serve as a hardware capture, so the intermediate frames and their replies remain derived protocol fixtures."
         },
         {
             "models": [
@@ -3284,7 +3286,7 @@
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/a3031_replay.rs",
             "result": "confirmedReadBack",
-            "missing": "The replay confirms a single 06 81 body; the legacy temporary ANC sequence for a submode change from Normal or Transparency is not covered."
+            "missing": "The single `06 81` body is replayed, and the ordered legacy temporary-ANC sequence for a sub-mode change from Normal or Transparency is now implemented with an ACK per frame and a fresh state read-back. The intermediate frames are derived protocol fixtures; no hardware capture of them exists."
         },
         {
             "models": [
@@ -4164,7 +4166,7 @@
                     "inbound": "core/data/a3004-a3005-a3033-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3004_a3005_a3033.rs::confirms_a3005_auto_power_off_and_dual_connections",
-                    "missing": "The 0B 84 enable write is confirmed by the state flag. The conditional 0B 01 peer read is ported: pages are collected at their reported positions in any order under one deadline and published without addresses or names, and a confirmed toggle drops or refreshes the list. The 0B 83 forget action addresses the submitted peer by its opaque identity, so the command never follows a position that a shift reassigned; an identity the confirmed list no longer holds is rejected before the frame. The removal is confirmed from a fresh list read rather than from its acknowledgement. The 0B 81/0B 82 connect and disconnect actions stay pending: the legacy driver sends them without a response and no measured acknowledgement contract exists, so the session rejects them before transmission."
+                    "missing": "The `0B 84` enable write is confirmed by the state flag. The conditional `0B 01` peer read is ported: pages are collected at their reported positions in any order under one deadline and published without addresses or names, and a confirmed toggle drops or refreshes the list. The `0B 83` forget and the `0B 82`/`0B 81` connect and disconnect actions address the submitted peer by its opaque identity and are confirmed from a fresh complete list rather than from an acknowledgement. No physical Q11i peer action capture exists; the pages are derived protocol fixtures."
                 },
                 {
                     "operation": "forgetDualConnectionsPeer",
@@ -4174,7 +4176,27 @@
                     "inbound": "core/data/a3004-a3005-a3033-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3004_a3005_a3033.rs::forgets_the_a3005_peer_by_its_identity_and_confirms_it_from_a_fresh_list",
-                    "missing": "The legacy driver waits for a 0B 83 response, but no captured response body exists. The fixture reply is an empty-body acknowledgement; it is not treated as confirmation. The session re-reads 0B 01 and confirms the expected removal from the fixed after-forget page. Connect and disconnect stay rejected because the legacy driver sends them without a response and no acknowledgement contract exists."
+                    "missing": "The legacy driver waits for a `0B 83` response, but no captured response body exists. The fixture reply is an empty-body acknowledgement and is not treated as confirmation; the session re-reads `0B 01` and confirms the expected removal from the fixed after-forget page. Connect and disconnect are ported with the same fresh-list contract and are confirmed by the `a3005_a3035_a3040_peers` suite, not by an acknowledgement."
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.21",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/data/a3005-peers-page-1.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3005_a3035_a3040_peers.rs::connect_and_disconnect_confirm_from_fresh_lists",
+                    "missing": "No `0B 82` response or after-write capture exists: the fresh complete `0B 01` pre-read settles the no-op and the two-active-source limit, the frame is sent without an acknowledgement, and a second complete list must show the same `PeerId` connected. The peer pages are derived protocol fixtures, not a physical model reply."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.21",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/data/a3005-peers-page-1.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3005_a3035_a3040_peers.rs::connect_and_disconnect_confirm_from_fresh_lists",
+                    "missing": "No `0B 81` response or after-write capture exists: the same fresh complete list contract decides the no-op, sends the frame without an acknowledgement, and confirms the cleared flag for the same `PeerId` from another complete list. The peer pages are derived protocol fixtures."
                 }
             ]
         },
@@ -4256,6 +4278,16 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3027_family_replay.rs::replays_the_wearing_detection_cycle_with_fixed_frames",
                     "note": "The flag byte is read strictly: only 0 and 1 are confirmed values. Any other byte stays unknown, refuses the write before a frame and never confirms a read-back."
+                },
+                {
+                    "operation": "writeNoiseCancelingSubmode",
+                    "core": "protocolFixture",
+                    "firmware": "01.20",
+                    "outbound": "core/crates/models/src/a3028.rs::ambient_noise_canceling_write_steps",
+                    "inbound": "core/crates/session/tests/a3027_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3027_family.rs::confirms_the_legacy_submode_sequence_for_the_pair",
+                    "missing": "The legacy workaround is the ordered `06 81` sequence: the requested noise-canceling sub-mode with the old sub-mode, then with the requested sub-mode, then the starting ambient mode restored; each frame waits for its acknowledgement and the final value is confirmed by a fresh `01 01` read-back. The intermediate frame bodies are derived protocol fixtures from the legacy state modifier, and no hardware capture of the intermediate frames or their replies exists."
                 }
             ]
         },
@@ -4340,6 +4372,16 @@
                     "inbound": "core/crates/session/tests/a3028_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3028_family.rs::confirms_enable_and_disable_from_preset_extra_field_replies"
+                },
+                {
+                    "operation": "writeNoiseCancelingSubmode",
+                    "core": "protocolFixture",
+                    "firmware": "02.30",
+                    "outbound": "core/crates/models/src/a3028.rs::ambient_noise_canceling_write_steps",
+                    "inbound": "core/crates/session/tests/a3028_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3028_family.rs::replays_the_legacy_noise_canceling_submode_sequence_from_normal",
+                    "missing": "The legacy workaround is the ordered `06 81` sequence: the requested noise-canceling sub-mode with the old sub-mode, then with the requested sub-mode, then the starting ambient mode restored; each frame waits for its acknowledgement and the final value is confirmed by a fresh `01 01` read-back. The intermediate frame bodies are derived protocol fixtures from the legacy state modifier, and no hardware capture of the intermediate frames or their replies exists."
                 }
             ]
         },
@@ -4424,6 +4466,16 @@
                     "inbound": "core/crates/session/tests/a3028_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3028_family.rs::confirms_enable_and_disable_from_preset_extra_field_replies"
+                },
+                {
+                    "operation": "writeNoiseCancelingSubmode",
+                    "core": "protocolFixture",
+                    "firmware": "02.30",
+                    "outbound": "core/crates/models/src/a3028.rs::ambient_noise_canceling_write_steps",
+                    "inbound": "core/crates/session/tests/a3028_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3028_family.rs::replays_the_legacy_noise_canceling_submode_sequence_from_normal",
+                    "missing": "The legacy workaround is the ordered `06 81` sequence: the requested noise-canceling sub-mode with the old sub-mode, then with the requested sub-mode, then the starting ambient mode restored; each frame waits for its acknowledgement and the final value is confirmed by a fresh `01 01` read-back. The intermediate frame bodies are derived protocol fixtures from the legacy state modifier, and no hardware capture of the intermediate frames or their replies exists."
                 }
             ]
         },
@@ -4505,6 +4557,16 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3027_family_replay.rs::replays_the_wearing_detection_cycle_with_fixed_frames",
                     "note": "The flag byte is read strictly: only 0 and 1 are confirmed values. Any other byte stays unknown, refuses the write before a frame and never confirms a read-back."
+                },
+                {
+                    "operation": "writeNoiseCancelingSubmode",
+                    "core": "protocolFixture",
+                    "firmware": "01.20",
+                    "outbound": "core/crates/models/src/a3028.rs::ambient_noise_canceling_write_steps",
+                    "inbound": "core/crates/session/tests/a3027_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3027_family.rs::confirms_the_legacy_submode_sequence_for_the_pair",
+                    "missing": "The legacy workaround is the ordered `06 81` sequence: the requested noise-canceling sub-mode with the old sub-mode, then with the requested sub-mode, then the starting ambient mode restored; each frame waits for its acknowledgement and the final value is confirmed by a fresh `01 01` read-back. The intermediate frame bodies are derived protocol fixtures from the legacy state modifier, and no hardware capture of the intermediate frames or their replies exists."
                 }
             ]
         },
@@ -4622,26 +4684,39 @@
                 {
                     "operation": "writeButtonAction",
                     "core": "legacy",
-                    "outbound": "lib/src/devices/soundcore/a3031.rs",
-                    "inbound": "lib/src/devices/soundcore/a3031/packets/state_update_packet.rs::A3031StateUpdatePacket",
-                    "result": "parityPending",
-                    "missing": "The A3031 legacy driver parses the six button statuses but registers no button setting, so the shared 04 81 builder has no evidence for this model; no 04 81 capture exists and the session refuses the action before a frame."
+                    "outbound": "none:the A3031 legacy driver registers no button configuration setting",
+                    "inbound": "none:no frame is transmitted for an unregistered button setting",
+                    "result": "rejectedBeforeTransmission",
+                    "test": "core/crates/session/tests/a3031.rs::rejects_the_unregistered_button_operations_before_a_frame",
+                    "missing": "The A3031 legacy driver parses the six button statuses but registers no button setting, so `SetButtonAction` is a typed `InvalidButtonWrite` refusal before any frame."
                 },
                 {
                     "operation": "resetButtons",
                     "core": "legacy",
-                    "outbound": "lib/src/devices/soundcore/a3031.rs",
-                    "inbound": "lib/src/devices/soundcore/a3031/packets/state_update_packet.rs::A3031StateUpdatePacket",
-                    "result": "parityPending",
-                    "missing": "The A3031 legacy driver registers no reset_button_configuration module (and no button setting), so the shared 04 82 action has no evidence for this model; no 04 82 capture exists and the session refuses the reset before a frame."
+                    "outbound": "none:the A3031 legacy driver registers no reset_button_configuration module",
+                    "inbound": "none:no frame is transmitted for an unregistered reset",
+                    "result": "rejectedBeforeTransmission",
+                    "test": "core/crates/session/tests/a3031.rs::rejects_the_unregistered_button_operations_before_a_frame",
+                    "missing": "The A3031 legacy driver registers no button reset module, so `ResetButtons` is a typed `InvalidButtonReset` refusal before any frame."
                 },
                 {
                     "operation": "readSideTone",
                     "core": "protocolFixture",
-                    "outbound": "core/data/a3031-state.bin",
+                    "firmware": "01.10/01.20",
                     "inbound": "core/data/a3031-state.bin",
-                    "result": "parityPending",
-                    "missing": "The legacy A3031 driver parses the side-tone byte at body offset 40 but registers no side-tone setting and has no write body, so no write was invented. The read-only byte is exposed as DeviceState.side_tone."
+                    "result": "confirmedState",
+                    "test": "core/crates/models/tests/a3031.rs::reads_the_host_device_buttons_touch_tone_and_side_tone",
+                    "missing": "The side-tone byte is parsed from body offset 40 and published as read-only `DeviceState.side_tone`; the legacy driver registers no side-tone setting and defines no write body, so no write was invented."
+                },
+                {
+                    "operation": "writeNoiseCancelingSubmode",
+                    "core": "protocolFixture",
+                    "firmware": "01.10/01.20",
+                    "outbound": "core/crates/models/src/a3028.rs::ambient_noise_canceling_write_steps",
+                    "inbound": "core/crates/session/tests/a3031.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3031.rs::confirms_the_legacy_noise_canceling_submode_sequence",
+                    "missing": "The legacy workaround is the ordered `06 81` sequence: the requested noise-canceling sub-mode with the old sub-mode, then with the requested sub-mode, then the starting ambient mode restored; each frame waits for its acknowledgement and the final value is confirmed by a fresh `01 01` read-back. The intermediate frame bodies are derived protocol fixtures from the legacy state modifier, and no hardware capture of the intermediate frames or their replies exists."
                 }
             ]
         },
@@ -4853,7 +4928,8 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings_from_fixed_states"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3035_additional_settings_from_fixed_states",
+                    "missing": "The `0B 84` enable switch is confirmed by the state flag; the flag is decoded only at the documented 0 and 1 values. The conditional `0B 01` peer read, the `0B 83` forget and the `0B 82`/`0B 81` connect and disconnect actions are ported: a fresh complete list decides the no-op and the two-source limit, actions address the opaque `PeerId` and are confirmed by another complete list, never by an acknowledgement. No A3035 peer-list capture exists. The two pages are complete inbound frames in the legacy `DualConnectionsDevicePacket` container with synthetic identifiers and are defined inline in the test, so they confirm the conditional read, page reassembly and masking, not a physical Space One response."
                 },
                 {
                     "operation": "readDualConnectionsPeers",
@@ -4873,7 +4949,7 @@
                     "inbound": "core/data/a3035-a3040-peers-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3035_a3040.rs::forgets_a_peer_and_confirms_it_from_a_fresh_list",
-                    "missing": "The legacy driver waits for a 0B 83 response, but no captured response body exists. The fixture reply is an empty-body acknowledgement; it is not treated as confirmation. The session re-reads 0B 01 and confirms the expected removal from the fixed after-forget page. Connect and disconnect stay rejected because the legacy driver sends them without a response and no acknowledgement contract exists."
+                    "missing": "The legacy driver waits for a `0B 83` response, but no captured response body exists; the fixture reply is an empty acknowledgement and is not treated as confirmation. The removal is confirmed from a fresh list; connect and disconnect use the same fresh-list contract and are exercised by `a3005_a3035_a3040_peers`. No A3035 peer-list capture exists. The two pages are complete inbound frames in the legacy `DualConnectionsDevicePacket` container with synthetic identifiers and are defined inline in the test, so they confirm the conditional read, page reassembly and masking, not a physical Space One response."
                 },
                 {
                     "operation": "writeLdac",
@@ -4890,6 +4966,26 @@
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3035_settings_from_fixed_states"
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "06.87",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/crates/session/tests/a3005_a3035_a3040_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3005_a3035_a3040_peers.rs::connect_and_disconnect_confirm_from_fresh_lists",
+                    "missing": "No `0B 82` response or after-write capture exists: the fresh complete `0B 01` pre-read settles the no-op and the two-active-source limit, the frame is sent without an acknowledgement, and a second complete list must show the same `PeerId` connected. The peer pages are derived protocol fixtures, not a physical model reply."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "06.87",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/crates/session/tests/a3005_a3035_a3040_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3005_a3035_a3040_peers.rs::connect_and_disconnect_confirm_from_fresh_lists",
+                    "missing": "No `0B 81` response or after-write capture exists: the same fresh complete list contract decides the no-op, sends the frame without an acknowledgement, and confirms the cleared flag for the same `PeerId` from another complete list. The peer pages are derived protocol fixtures."
                 }
             ]
         },
@@ -5025,7 +5121,8 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_button_and_ldac_from_fixed_states"
+                    "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_a3040_button_and_ldac_from_fixed_states",
+                    "missing": "The `0B 84` enable switch is confirmed by the state flag; the flag is decoded only at the documented 0 and 1 values. The conditional `0B 01` peer read, the `0B 83` forget and the `0B 82`/`0B 81` connect and disconnect actions are ported: a fresh complete list decides the no-op and the two-source limit, actions address the opaque `PeerId` and are confirmed by another complete list, never by an acknowledgement. No A3035 peer-list capture exists. The two pages are complete inbound frames in the legacy `DualConnectionsDevicePacket` container with synthetic identifiers and are defined inline in the test, so they confirm the conditional read, page reassembly and masking, not a physical Space One response."
                 },
                 {
                     "operation": "readDualConnectionsPeers",
@@ -5045,7 +5142,7 @@
                     "inbound": "core/data/a3035-a3040-peers-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3035_a3040.rs::forgets_a_peer_and_confirms_it_from_a_fresh_list",
-                    "missing": "The legacy driver waits for a 0B 83 response, but no captured response body exists. The fixture reply is an empty-body acknowledgement; it is not treated as confirmation. The session re-reads 0B 01 and confirms the expected removal from the fixed after-forget page. Connect and disconnect stay rejected because the legacy driver sends them without a response and no acknowledgement contract exists."
+                    "missing": "The legacy driver waits for a `0B 83` response, but no captured response body exists; the fixture reply is an empty acknowledgement and is not treated as confirmation. The removal is confirmed from a fresh list; connect and disconnect use the same fresh-list contract and are exercised by `a3005_a3035_a3040_peers`. No A3035 peer-list capture exists. The two pages are complete inbound frames in the legacy `DualConnectionsDevicePacket` container with synthetic identifiers and are defined inline in the test, so they confirm the conditional read, page reassembly and masking, not a physical Space One response."
                 },
                 {
                     "operation": "writeLdac",
@@ -5062,6 +5159,26 @@
                     "inbound": "core/crates/session/tests/a3035_a3040.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3035_a3040.rs::confirms_the_remaining_a3040_settings_from_fixed_states"
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "02.34",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/crates/session/tests/a3005_a3035_a3040_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3005_a3035_a3040_peers.rs::connect_and_disconnect_confirm_from_fresh_lists",
+                    "missing": "No `0B 82` response or after-write capture exists: the fresh complete `0B 01` pre-read settles the no-op and the two-active-source limit, the frame is sent without an acknowledgement, and a second complete list must show the same `PeerId` connected. The peer pages are derived protocol fixtures, not a physical model reply."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "02.34",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/crates/session/tests/a3005_a3035_a3040_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3005_a3035_a3040_peers.rs::connect_and_disconnect_confirm_from_fresh_lists",
+                    "missing": "No `0B 81` response or after-write capture exists: the same fresh complete list contract decides the no-op, sends the frame without an acknowledgement, and confirms the cleared flag for the same `PeerId` from another complete list. The peer pages are derived protocol fixtures."
                 }
             ]
         },
@@ -5565,12 +5682,84 @@
                     "note": "Only the matching device acknowledgement accepts the action; a state read after a missed acknowledgement reports Unconfirmed(Timeout(Receive)). The command is 04 82 with an empty body."
                 },
                 {
-                    "operation": "a3330CallButtonConfiguration",
-                    "core": "legacy",
-                    "outbound": "lib/src/devices/soundcore/a3330.rs",
-                    "inbound": "lib/src/devices/soundcore/a3330/packets/inbound/state_update.rs::A3330StateUpdatePacket",
-                    "result": "parityPending",
-                    "missing": "The A3330 registers a second action table for the call buttons (state body 63-66, DURING_CALL_BUTTON_ACTIONS) with its own command 04 87. The shared single-table SetButtonAction { button, gesture, action } shape cannot express a second table, so the call-button table is not ported."
+                    "operation": "writeCallButtonAction",
+                    "core": "protocolFixture",
+                    "firmware": "04.27",
+                    "outbound": "core/crates/models/src/dual_with_peers.rs::A3330_CALL_BUTTONS",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_c30i_call_button_table_writes_its_own_command",
+                    "missing": "The A3330 registers a second button table for the buttons pressed during a call: four entries (double and long press of each side) at state body 63-66 written with its own `04 87` command and body `[side, button_id, action]`. The confirming state is the measured body with only the documented call-button half patched; no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeTouchTone",
+                    "core": "protocolFixture",
+                    "firmware": "04.27",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_touch_tone_and_prompt_flags_from_fresh_states",
+                    "missing": "Touch tone is state body 45 and the one-byte `01 83` write is confirmed by the measured state with only that byte patched; no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeLowBatteryPrompt",
+                    "core": "protocolFixture",
+                    "firmware": "04.27",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_touch_tone_and_prompt_flags_from_fresh_states",
+                    "missing": "The low battery prompt is state body 46 and the one-byte `10 82` write is confirmed by the measured state with only that byte patched; no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeDualConnections",
+                    "core": "protocolFixture",
+                    "firmware": "04.27",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_c30i_reads_and_publishes_peers_only_through_its_own_flag",
+                    "missing": "The multipoint flag is state body 47; a confirmed enable re-reads the derived two-page list and a confirmed disable drops it. The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers."
+                },
+                {
+                    "operation": "readDualConnectionsPeers",
+                    "core": "protocolFixture",
+                    "firmware": "04.27",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+                    "inbound": "core/data/a3330-a3388-a3876-d1101-peers-page-1.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_c30i_reads_and_publishes_peers_only_through_its_own_flag",
+                    "missing": "The list is read only through the C30i's own flag and published without addresses or names (opaque `PeerId` and connection flag). The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers."
+                },
+                {
+                    "operation": "forgetDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "04.27",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "inbound": "core/data/a3330-a3388-a3876-d1101-peers-page-1.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/models/tests/dual_with_peers.rs::capabilities_separate_the_paired_models",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers. The C30i registers the capability; the shared session action path is exercised end-to-end on the other paired models, so no C30i-specific action exchange is recorded."
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "04.27",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/data/a3330-a3388-a3876-d1101-peers-page-1.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/models/tests/dual_with_peers.rs::capabilities_separate_the_paired_models",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers. The C30i registers the capability; the shared session action path is exercised end-to-end on the other paired models, so no C30i-specific action exchange is recorded."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "04.27",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/data/a3330-a3388-a3876-d1101-peers-page-1.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/models/tests/dual_with_peers.rs::capabilities_separate_the_paired_models",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers. The C30i registers the capability; the shared session action path is exercised end-to-end on the other paired models, so no C30i-specific action exchange is recorded."
                 }
             ]
         },
@@ -5697,6 +5886,76 @@
                     "result": "acceptedAck",
                     "test": "core/crates/session/tests/dual_with_peers.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement",
                     "note": "Only the matching device acknowledgement accepts the action; a state read after a missed acknowledgement reports Unconfirmed(Timeout(Receive)). The command is 04 82 with an empty body."
+                },
+                {
+                    "operation": "writeTouchTone",
+                    "core": "protocolFixture",
+                    "firmware": "01.49",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_touch_tone_and_prompt_flags_from_fresh_states",
+                    "missing": "Touch tone is state body 45; the confirming state is the measured body with only that byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeLowBatteryPrompt",
+                    "core": "protocolFixture",
+                    "firmware": "01.49",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_touch_tone_and_prompt_flags_from_fresh_states",
+                    "missing": "The low battery prompt is state body 46; the confirming state is the measured body with only that byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeDualConnections",
+                    "core": "protocolFixture",
+                    "firmware": "01.49",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::each_enabled_paired_model_toggles_its_own_multipoint_flag",
+                    "missing": "The multipoint flag is state body 47; a confirmed enable re-reads the derived list. The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers."
+                },
+                {
+                    "operation": "readDualConnectionsPeers",
+                    "core": "protocolFixture",
+                    "firmware": "01.49",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+                    "inbound": "core/data/a3330-a3388-a3876-d1101-peers-page-1.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::publishes_the_derived_peer_list_of_each_enabled_paired_model",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers."
+                },
+                {
+                    "operation": "forgetDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.49",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "inbound": "core/data/a3330-a3388-a3876-d1101-peers-after-forget.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_aeroclip_forgets_a_peer_by_its_opaque_identity",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers."
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.49",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::a_connect_with_two_active_sources_is_refused_before_the_frame",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers. Only the typed two-active-source refusal is exercised for the AeroClip; the confirming connect path is shared with the V20i test."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.49",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/models/tests/dual_with_peers.rs::capabilities_separate_the_paired_models",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers. The capability is registered and asserted by the model test; the shared confirming path is exercised on the V20i, so no AeroClip-specific disconnect exchange is recorded."
                 }
             ]
         },
@@ -5866,6 +6125,66 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_a3876_volume_balance_write",
                     "note": "The 10 8C body is the balance plus 100. A balance outside -6..6 or a state byte outside 94..106 is refused or unknown and does not confirm."
+                },
+                {
+                    "operation": "writeVoicePrompt",
+                    "core": "protocolFixture",
+                    "firmware": "03.15",
+                    "outbound": "core/crates/models/src/lib.rs::VOICE_PROMPT_FLAG_COMMAND",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_v20i_voice_prompt_is_confirmed_by_a_fresh_state",
+                    "missing": "The V20i writes the bulk-state voice prompt flag with the legacy `01 90` command (state body 75) and confirms it from a fresh `01 01`; the after-state is the measured body with only that byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeDualConnections",
+                    "core": "protocolFixture",
+                    "firmware": "03.15",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::each_enabled_paired_model_toggles_its_own_multipoint_flag",
+                    "missing": "The multipoint flag is state body 81; a confirmed enable re-reads the derived list. The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers."
+                },
+                {
+                    "operation": "readDualConnectionsPeers",
+                    "core": "protocolFixture",
+                    "firmware": "03.15",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+                    "inbound": "core/data/a3330-a3388-a3876-d1101-peers-page-1.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::publishes_the_derived_peer_list_of_each_enabled_paired_model",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers."
+                },
+                {
+                    "operation": "forgetDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "03.15",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "inbound": "core/data/a3330-a3388-a3876-d1101-peers-after-forget.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/models/tests/dual_with_peers.rs::capabilities_separate_the_paired_models",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers. The capability is registered and asserted by the model test; the shared forget path is exercised on the AeroClip and C50i, so no V20i-specific forget exchange is recorded."
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "03.15",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_v20i_connects_and_disconnects_the_addressed_peer",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers. A fresh complete list decides the no-op and the two-source limit, the frame is sent without an acknowledgement, and another complete list confirms the same `PeerId`; no physical A3876 capture exists."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "03.15",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_v20i_connects_and_disconnects_the_addressed_peer",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers. A fresh complete list decides the no-op and the two-source limit, the frame is sent without an acknowledgement, and another complete list confirms the same `PeerId`; no physical A3876 capture exists."
                 }
             ]
         },
@@ -6039,9 +6358,10 @@
                     "operation": "writeButtonAction",
                     "core": "protocolFixture",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/separate_identity_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames",
-                    "inbound": "core/data/a3926-state.bin"
+                    "test": "core/crates/session/tests/separate_identity_family.rs::enables_a_disabled_family_button_with_the_two_frame_sequence",
+                    "missing": "The button block is the derived state body at offsets 47-58 with the per-button enabled flag before the packed action; the read-back is the derived body with only the documented action and enabled bytes changed. A disabled button is enabled by the two-frame legacy sequence: the `04 81` action frame followed by the `04 83` enabled frame; both acknowledge and a fresh `01 01` confirms the changed button entry. A one-command disable is a typed refusal because the legacy registration would also disable the other TWS half. No hardware capture of this write exists."
                 },
                 {
                     "operation": "resetButtons",
@@ -6160,9 +6480,10 @@
                     "operation": "writeButtonAction",
                     "core": "protocolFixture",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/separate_identity_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames",
-                    "inbound": "core/data/a3930-state.bin"
+                    "test": "core/crates/session/tests/separate_identity_family.rs::enables_a_disabled_family_button_with_the_two_frame_sequence",
+                    "missing": "The button block is the derived state body at offsets 65-76 with the per-button enabled flag before the packed action; the read-back is the derived body with only the documented action and enabled bytes changed. A disabled button is enabled by the two-frame legacy sequence: the `04 81` action frame followed by the `04 83` enabled frame; both acknowledge and a fresh `01 01` confirms the changed button entry. A one-command disable is a typed refusal because the legacy registration would also disable the other TWS half. No hardware capture of this write exists."
                 },
                 {
                     "operation": "resetButtons",
@@ -6236,7 +6557,18 @@
                         "readIdentity"
                     ]
                 }
-            }
+            },
+            "coreCoverage": [
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/a3931_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3931_family.rs::a_disabled_button_is_enabled_with_the_two_frame_sequence",
+                    "missing": "No physical capture exists: the body layout and the packed TWS action half come from the legacy registration; the read-back is the reference body with only the documented action and enabled bytes changed. A disabled button is enabled by the two-frame legacy sequence: the `04 81` action frame followed by the `04 83` enabled frame; both acknowledge and a fresh `01 01` confirms the changed button entry. A one-command disable is a typed refusal because the legacy registration would also disable the other TWS half. No hardware capture of this write exists."
+                }
+            ]
         },
         {
             "code": "A3933",
@@ -6300,7 +6632,18 @@
                     "resetButtonsToDefault"
                 ]
             },
-            "stateParserSource": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket"
+            "stateParserSource": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket",
+            "coreCoverage": [
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/a3933_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::a_disabled_button_is_enabled_with_the_two_frame_sequence",
+                    "missing": "No physical capture exists: the body layout and the packed TWS action half come from the legacy registration; the read-back is the reference body with only the documented action and enabled bytes changed. A disabled button is enabled by the two-frame legacy sequence: the `04 81` action frame followed by the `04 83` enabled frame; both acknowledge and a fresh `01 01` confirms the changed button entry. A one-command disable is a typed refusal because the legacy registration would also disable the other TWS half. No hardware capture of this write exists."
+                }
+            ]
         },
         {
             "code": "A3935",
@@ -6365,7 +6708,18 @@
                         "readIdentity"
                     ]
                 }
-            }
+            },
+            "coreCoverage": [
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/a3931_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3931_family.rs::a_disabled_button_is_enabled_with_the_two_frame_sequence",
+                    "missing": "No physical capture exists: the body layout and the packed TWS action half come from the legacy registration; the read-back is the reference body with only the documented action and enabled bytes changed. A disabled button is enabled by the two-frame legacy sequence: the `04 81` action frame followed by the `04 83` enabled frame; both acknowledge and a fresh `01 01` confirms the changed button entry. A one-command disable is a typed refusal because the legacy registration would also disable the other TWS half. No hardware capture of this write exists."
+                }
+            ]
         },
         {
             "code": "A3936",
@@ -6467,7 +6821,8 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs",
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_battery_family.rs::confirms_an_ambient_mode_change_from_an_independent_state_reply"
+                    "test": "core/crates/session/tests/dual_battery_family.rs::confirms_an_ambient_mode_change_from_an_independent_state_reply",
+                    "missing": "The A3936 writes the six-byte `06 81` block as one frame and preserves the unexposed neighbouring bytes; the confirming state is the recorded body with the documented sub-mode byte patched. No hardware after-write capture of the single-frame write exists."
                 },
                 {
                     "operation": "writeAutoPowerOff",
@@ -6520,32 +6875,109 @@
                     "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
                 },
                 {
-                    "operation": "ldac",
-                    "core": "legacy",
+                    "operation": "writeLdac",
+                    "core": "protocolFixture",
+                    "firmware": "04.19",
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
-                    "result": "parityPending",
-                    "missing": "The legacy LDAC read (`01 7F`) and write are not transferred to the new session."
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_a3936_ldac_from_targeted_and_bulk_read_backs",
+                    "missing": "No `01 FF` acknowledgement exists. The dedicated `01 7F` reply must confirm the flag at body 126 and a following fresh `01 01` must agree before `Applied`; both replies are protocol fixtures, not a physical Space A40 capture. The write is unavailable with one earbud."
                 },
                 {
-                    "operation": "touch_tone",
-                    "core": "legacy",
+                    "operation": "writeTouchTone",
+                    "core": "protocolFixture",
+                    "firmware": "04.19",
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
-                    "result": "parityPending",
-                    "missing": "The legacy touch tone flag read and write are not transferred to the new session."
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3936_touch_tone_write",
+                    "missing": "Touch tone is state body 123. The confirming state is the recorded `a3936-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
                 },
                 {
-                    "operation": "reset_button_configuration",
-                    "core": "legacy",
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "firmware": "04.19",
                     "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
-                    "result": "parityPending",
-                    "missing": "The legacy reset buttons action is not transferred to the new session."
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3936_button_reset_only_by_acknowledgement",
+                    "missing": "The reset has no measured post-reset value: only the matching empty `04 82` acknowledgement accepts the action, and a missed acknowledgement stays a typed `Unconfirmed`. The acknowledgement form is a protocol fixture."
                 },
                 {
-                    "operation": "dual_connections",
-                    "core": "legacy",
+                    "operation": "writeDualConnections",
+                    "core": "protocolFixture",
+                    "firmware": "04.19",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
-                    "result": "parityPending",
-                    "missing": "The legacy dual connections read (`0B 01`) and write are not transferred to the new session."
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3936_multipoint_enable_and_disable",
+                    "missing": "The multipoint flag is state body 127; a confirmed enable re-reads the conditional list and a confirmed disable drops it. The list pages are derived from the common container with synthetic identifiers; no physical Space A40 peer capture exists."
+                },
+                {
+                    "operation": "readDualConnectionsPeers",
+                    "core": "protocolFixture",
+                    "firmware": "04.19",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3936_peer_operations_from_fresh_lists",
+                    "missing": "No Space A40 peer-list capture exists: the pages are derived protocol fixtures with synthetic identifiers, so they confirm the conditional read, page reassembly and masking, not a physical reply."
+                },
+                {
+                    "operation": "forgetDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "04.19",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3936_peer_operations_from_fresh_lists",
+                    "missing": "The action addresses the opaque `PeerId` from a fresh complete derived list and is confirmed by another complete list, never by an acknowledgement; no physical Space A40 capture exists."
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "04.19",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3936_peer_operations_from_fresh_lists",
+                    "missing": "The action addresses the opaque `PeerId` from a fresh complete derived list and is confirmed by another complete list, never by an acknowledgement; no physical Space A40 capture exists."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "04.19",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3936_peer_operations_from_fresh_lists",
+                    "missing": "The action addresses the opaque `PeerId` from a fresh complete derived list and is confirmed by another complete list, never by an acknowledgement; no physical Space A40 capture exists."
+                },
+                {
+                    "operation": "writeLowBatteryPrompt",
+                    "core": "legacy",
+                    "outbound": "none:the A3936 legacy driver registers no low-battery prompt module",
+                    "inbound": "none:no frame is transmitted for an unregistered prompt",
+                    "result": "rejectedBeforeTransmission",
+                    "missing": "The legacy Space A40 registration has no low battery prompt module, so `SetLowBatteryPrompt` is a typed `InvalidLowBatteryPromptWrite` refusal before any frame. No session exchange test dispatches it for this model; the refusal follows the shared capability gate."
+                },
+                {
+                    "operation": "writeWearingDetection",
+                    "core": "legacy",
+                    "outbound": "none:the A3936 legacy driver registers no wearing detection module",
+                    "inbound": "none:no frame is transmitted for an unregistered flag",
+                    "result": "rejectedBeforeTransmission",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::refuses_wearing_flags_on_models_without_the_legacy_registration",
+                    "missing": "The Space A40 state reports neither the wearing detection nor the wearing tone flag, and the driver registers neither module, so both writes are typed refusals before any frame."
+                },
+                {
+                    "operation": "writeWearingTone",
+                    "core": "legacy",
+                    "outbound": "none:the A3936 legacy driver registers no wearing tone module",
+                    "inbound": "none:no frame is transmitted for an unregistered flag",
+                    "result": "rejectedBeforeTransmission",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::refuses_wearing_flags_on_models_without_the_legacy_registration",
+                    "missing": "The Space A40 state reports neither the wearing detection nor the wearing tone flag, and the driver registers neither module, so both writes are typed refusals before any frame."
                 }
             ]
         },
@@ -6611,7 +7043,18 @@
                     "resetButtonsToDefault"
                 ]
             },
-            "stateParserSource": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket"
+            "stateParserSource": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket",
+            "coreCoverage": [
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/a3933_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::a_disabled_button_is_enabled_with_the_two_frame_sequence",
+                    "missing": "No physical capture exists: the body layout and the packed TWS action half come from the legacy registration; the read-back is the reference body with only the documented action and enabled bytes changed. A disabled button is enabled by the two-frame legacy sequence: the `04 81` action frame followed by the `04 83` enabled frame; both acknowledge and a fresh `01 01` confirms the changed button entry. A one-command disable is a typed refusal because the legacy registration would also disable the other TWS half. No hardware capture of this write exists."
+                }
+            ]
         },
         {
             "code": "A3944",
@@ -6820,6 +7263,15 @@
                     "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
                     "result": "acceptedAck",
                     "test": "core/crates/session/tests/a3944_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/a3944_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3945_button_actions_use_the_two_frame_contract",
+                    "missing": "The A3945 registration is the enabled-flag variant: a disabled button is enabled with the two-frame `04 81` then `04 83` sequence confirmed by a fresh state read; an action outside `COMMON_ACTIONS_WITHOUT_SOUND_MODES` and a one-command disable are typed refusals before any frame. No physical A3945 capture exists."
                 }
             ]
         },
@@ -6928,7 +7380,8 @@
                     "outbound": "core/crates/session/tests/a3947_a3955.rs",
                     "inbound": "core/data/a3947-pilot-state.bin",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies"
+                    "test": "core/crates/session/tests/a3947_a3955.rs::submode_changes_run_the_ordered_legacy_migration_steps",
+                    "missing": "The seven-byte `06 81` block at body 126-132 is decoded and written field by field. A sub-mode change runs the ordered legacy migration from `MigrationSteps` (transparency, NC Manual/Adaptive/Transportation, manual level, transportation, environment detection, wind suppression): every step waits for its ACK and `Applied` needs the requested field in a fresh read-back with the writable controls matched (the read-only wind-detector bit is masked). An unknown parent control byte is refused before any frame. The intermediate step bodies are derived protocol fixtures; no hardware capture of the sequence exists."
                 },
                 {
                     "operation": "writeGamingMode",
@@ -6947,6 +7400,96 @@
                     "inbound": "core/data/a3947-pilot-state.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::confirms_liberty_sound_mode_gaming_and_equalizer_from_preset_replies"
+                },
+                {
+                    "operation": "writeTouchTone",
+                    "core": "protocolFixture",
+                    "firmware": "05.88",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3947_residual_flag_writes_are_confirmed_from_a_fresh_state",
+                    "missing": "The touch tone flag is state body 144. The confirming state is the recorded `a3947-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeAutoPlayPause",
+                    "core": "protocolFixture",
+                    "firmware": "05.88",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3947_residual_flag_writes_are_confirmed_from_a_fresh_state",
+                    "missing": "The auto play/pause flag is state body 152. The confirming state is the recorded `a3947-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeWearingTone",
+                    "core": "protocolFixture",
+                    "firmware": "05.88",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3947_residual_flag_writes_are_confirmed_from_a_fresh_state",
+                    "missing": "The wearing tone flag is state body 153. The confirming state is the recorded `a3947-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeSoundLeakCompensation",
+                    "core": "protocolFixture",
+                    "firmware": "05.88",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3947_residual_flag_writes_are_confirmed_from_a_fresh_state",
+                    "missing": "The sound leak compensation flag is state body 141. The confirming state is the recorded `a3947-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeTouchLock",
+                    "core": "protocolFixture",
+                    "firmware": "05.88",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3947_residual_flag_writes_are_confirmed_from_a_fresh_state",
+                    "missing": "The touch lock flag is state body 156. The confirming state is the recorded `a3947-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeLowBatteryPrompt",
+                    "core": "protocolFixture",
+                    "firmware": "05.88",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3947_residual_flag_writes_are_confirmed_from_a_fresh_state",
+                    "missing": "The low battery prompt flag is state body 157. The confirming state is the recorded `a3947-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeSurroundSound",
+                    "core": "protocolFixture",
+                    "firmware": "05.88",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3947_residual_flag_writes_are_confirmed_from_a_fresh_state",
+                    "missing": "The surround sound flag is state body 148. The confirming state is the recorded `a3947-pilot-state.bin` body with only the documented flag byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeLimitHighVolume",
+                    "core": "protocolFixture",
+                    "firmware": "05.88",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3947_limiter_commands_are_confirmed_from_a_fresh_state",
+                    "missing": "The `20 82` body is `[enabled, dB limit]` at body 149-150 and the unchanged refresh rate stays at 151; unknown values are refused before any frame. No hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeLimitHighVolumeRefreshRate",
+                    "core": "protocolFixture",
+                    "firmware": "05.88",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3947_limiter_commands_are_confirmed_from_a_fresh_state",
+                    "missing": "The one-byte `20 81` refresh-rate write is confirmed with the unchanged enable and dB fields at body 149-151; unknown values are refused before any frame. No hardware after-write capture exists."
                 }
             ]
         },
@@ -7356,9 +7899,10 @@
                     "operation": "writeButtonAction",
                     "core": "protocolFixture",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/separate_identity_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_a_button_action_from_fixed_family_reference_frames",
-                    "inbound": "core/data/a3951-state.bin"
+                    "test": "core/crates/session/tests/separate_identity_family.rs::enables_a_disabled_family_button_with_the_two_frame_sequence",
+                    "missing": "The button block is the derived state body at offsets 65-76 with the per-button enabled flag before the packed action; the read-back is the derived body with only the documented action and enabled bytes changed. A disabled button is enabled by the two-frame legacy sequence: the `04 81` action frame followed by the `04 83` enabled frame; both acknowledge and a fresh `01 01` confirms the changed button entry. A one-command disable is a typed refusal because the legacy registration would also disable the other TWS half. No hardware capture of this write exists."
                 },
                 {
                     "operation": "resetButtons",
@@ -7366,6 +7910,45 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
                     "result": "acceptedAck",
                     "test": "core/crates/session/tests/separate_identity_family.rs::reset_buttons_is_accepted_only_with_the_device_acknowledgement"
+                },
+                {
+                    "operation": "writeTouchTone",
+                    "core": "protocolFixture",
+                    "firmware": "01.80",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/separate_identity_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_a3951_touch_tone_and_wearing_detection_flags",
+                    "missing": "Touch tone is state body 83; the confirming state is the derived A3951 body with only that flag byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeWearingDetection",
+                    "core": "protocolFixture",
+                    "firmware": "01.80",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/separate_identity_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_a3951_touch_tone_and_wearing_detection_flags",
+                    "missing": "Wearing detection is state body 82; the confirming state is the derived A3951 body with only that flag byte patched. No physical A3951 capture exists."
+                },
+                {
+                    "operation": "writeLdac",
+                    "core": "protocolFixture",
+                    "firmware": "01.80",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/data/a3951-ldac.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_a3951_ldac_write_with_the_targeted_read_and_fresh_state",
+                    "missing": "The A3951 state has no LDAC byte, so the dedicated `01 7F` reply is merged as evidence and a fresh `01 01` snapshot must agree before `Applied`. The targeted reply is the documented one-byte flag, not a physical A3951 after-write capture. The write is unavailable with one earbud."
+                },
+                {
+                    "operation": "readSideTone",
+                    "core": "protocolFixture",
+                    "firmware": "01.80",
+                    "inbound": "core/data/a3951-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/models/tests/separate_identity_family.rs::reads_the_derived_a3951_state_and_its_sound_mode_controls",
+                    "missing": "The side-tone byte is parsed from body offset 81 and published as read-only `DeviceState.side_tone`; the legacy driver registers no side-tone setting and defines no write body."
                 }
             ]
         },
@@ -7464,7 +8047,8 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs",
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_battery_family.rs::confirms_an_ambient_mode_change_from_an_independent_state_reply"
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3952_ordered_transparency_migration",
+                    "missing": "The recorded block is migrated step by step with `06 81` (enter the required ambient mode, change the sub-mode, restore the measured ambient mode); every step waits for its acknowledgement and the final block is confirmed by a fresh `01 01`. An unknown control byte is refused before any frame instead of being normalised. The intermediate step bodies are derived from the legacy requirement tree as protocol fixtures; no hardware capture of them exists."
                 },
                 {
                     "operation": "writeAutoPowerOff",
@@ -7506,35 +8090,83 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
-                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
+                    "missing": "The `03 87` body carries both channel curves, the state HearID fields and the legacy DRC block. The `03 86` variant for a state whose age-range byte is absent is ported separately as `writeEqualizerWithoutHearId`. The after-state of the confirmation test is the recorded body with both channel blocks replaced by the requested curve, so it proves the codec round-trip; no hardware `01 01` reply after `03 87` was captured and the applied DRC curve is unmeasured."
                 },
                 {
-                    "operation": "ldac",
-                    "core": "legacy",
+                    "operation": "writeLdac",
+                    "core": "protocolFixture",
+                    "firmware": "04.96",
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
-                    "result": "parityPending",
-                    "missing": "The legacy LDAC read (`01 7F`) and write are not transferred to the new session."
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_a3952_ldac_from_targeted_and_bulk_read_backs",
+                    "missing": "No `01 FF` acknowledgement exists. The dedicated `01 7F` reply must confirm the flag at body 133 and a following fresh `01 01` must agree; both are protocol fixtures. The write is unavailable with one earbud."
                 },
                 {
-                    "operation": "touch_tone",
-                    "core": "legacy",
+                    "operation": "writeTouchTone",
+                    "core": "protocolFixture",
+                    "firmware": "04.96",
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
-                    "result": "parityPending",
-                    "missing": "The legacy touch tone flag read and write are not transferred to the new session."
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3952_touch_tone_write",
+                    "missing": "Touch tone is state body 127. The confirming state is the recorded `a3952-pilot-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
                 },
                 {
-                    "operation": "wearing_detection",
-                    "core": "legacy",
+                    "operation": "writeWearingDetection",
+                    "core": "protocolFixture",
+                    "firmware": "04.96",
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
-                    "result": "parityPending",
-                    "missing": "The legacy wearing detection flag read and write are not transferred to the new session."
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3952_wearing_detection_and_tone_writes",
+                    "missing": "Wearing detection is state body 128. The confirming state is the recorded `a3952-pilot-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
                 },
                 {
-                    "operation": "reset_button_configuration",
-                    "core": "legacy",
+                    "operation": "writeWearingTone",
+                    "core": "protocolFixture",
+                    "firmware": "04.96",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3952_wearing_detection_and_tone_writes",
+                    "missing": "The wearing tone flag is state body 136. The confirming state is the recorded `a3952-pilot-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "firmware": "04.96",
                     "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
-                    "result": "parityPending",
-                    "missing": "The legacy reset buttons action is not transferred to the new session."
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3952_button_reset_only_by_acknowledgement",
+                    "missing": "The reset has no measured post-reset value: only the matching empty `04 82` acknowledgement accepts the action; a missed acknowledgement stays a typed `Unconfirmed`."
+                },
+                {
+                    "operation": "writeEqualizerWithoutHearId",
+                    "core": "protocolFixture",
+                    "firmware": "04.96",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_and_custom_hear_id.rs",
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3952_no_hear_id_equalizer_write",
+                    "missing": "When the state age-range byte at body 54 is the absent marker, the legacy builder selects the 90-byte `03 86` body: the requested curve on both channels, the absent HearID fields, the state HearID type and the legacy DRC block. The body is an independent transcription of the legacy builder and the after-state is the measured body with the documented curve blocks patched; no hardware capture of the `03 86` write exists."
+                },
+                {
+                    "operation": "writeDualConnections",
+                    "core": "legacy",
+                    "outbound": "none:the A3952 legacy driver registers no dual-connections module",
+                    "inbound": "none:no frame is transmitted for an unregistered module",
+                    "result": "rejectedBeforeTransmission",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::refuses_a3952_multipoint_before_the_frame",
+                    "missing": "The Liberty 3 Pro legacy registration has no dual-connections module, so `SetDualConnections` is a typed `InvalidDualConnectionsWrite` refusal before any frame and no peer list read is registered either."
+                },
+                {
+                    "operation": "writeLowBatteryPrompt",
+                    "core": "legacy",
+                    "outbound": "none:the A3952 legacy driver registers no low-battery prompt module",
+                    "inbound": "none:no frame is transmitted for an unregistered prompt",
+                    "result": "rejectedBeforeTransmission",
+                    "missing": "The Liberty 3 Pro legacy registration has no low battery prompt module, so `SetLowBatteryPrompt` is a typed `InvalidLowBatteryPromptWrite` refusal before any frame. No session exchange test dispatches it for this model; the refusal follows the shared capability gate."
                 }
             ]
         },
@@ -8167,6 +8799,124 @@
                     "inbound": "core/crates/session/tests/a3947_a3955.rs",
                     "result": "acceptedAck",
                     "test": "core/crates/session/tests/a3947_a3955.rs::accepts_the_p40i_immersive_experience_from_an_acknowledgement"
+                },
+                {
+                    "operation": "writeTouchTone",
+                    "core": "protocolFixture",
+                    "firmware": "01.61",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3955_touch_tone_low_battery_and_limiter_are_confirmed_from_the_state",
+                    "missing": "Touch tone is state body 134. The confirming state is the recorded `a3955-pilot-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeLowBatteryPrompt",
+                    "core": "protocolFixture",
+                    "firmware": "01.61",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3955_touch_tone_low_battery_and_limiter_are_confirmed_from_the_state",
+                    "missing": "The low battery prompt is state body 142. The confirming state is the recorded `a3955-pilot-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeLimitHighVolume",
+                    "core": "protocolFixture",
+                    "firmware": "01.61",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3955_touch_tone_low_battery_and_limiter_are_confirmed_from_the_state",
+                    "missing": "The `20 82` body is `[enabled, dB limit]` at body 136-137 and the unchanged refresh rate stays at 138; unknown values are refused before any frame. No hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeLimitHighVolumeRefreshRate",
+                    "core": "protocolFixture",
+                    "firmware": "01.61",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3955_touch_tone_low_battery_and_limiter_are_confirmed_from_the_state",
+                    "missing": "The one-byte `20 81` refresh-rate write is confirmed with the unchanged enable and dB fields at body 136-138. No hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeDualConnections",
+                    "core": "protocolFixture",
+                    "firmware": "01.61",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3955_multipoint_actions_are_confirmed_by_a_fresh_complete_list",
+                    "missing": "The multipoint flag is state body 135; a confirmed enable re-reads the derived pages and a confirmed disable drops them. The two-page list is a derived protocol fixture with synthetic identifiers; no physical P40i peer-list capture exists."
+                },
+                {
+                    "operation": "readDualConnectionsPeers",
+                    "core": "protocolFixture",
+                    "firmware": "01.61",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3955_multipoint_actions_are_confirmed_by_a_fresh_complete_list",
+                    "missing": "No P40i peer-list capture exists: the pages are derived protocol fixtures with synthetic identifiers and only the connection flag and opaque `PeerId` are published."
+                },
+                {
+                    "operation": "forgetDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.61",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3955_multipoint_actions_are_confirmed_by_a_fresh_complete_list",
+                    "missing": "A fresh complete derived list decides the no-op and the two-source limit, and another complete list confirms the same `PeerId`; no physical P40i capture exists."
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.61",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3955_multipoint_actions_are_confirmed_by_a_fresh_complete_list",
+                    "missing": "A fresh complete derived list decides the no-op and the two-source limit, and another complete list confirms the same `PeerId`; no physical P40i capture exists."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.61",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3955_multipoint_actions_are_confirmed_by_a_fresh_complete_list",
+                    "missing": "A fresh complete derived list decides the no-op and the two-source limit, and another complete list confirms the same `PeerId`; no physical P40i capture exists."
+                },
+                {
+                    "operation": "writeNoiseCancelingSubmode",
+                    "core": "protocolFixture",
+                    "firmware": "01.61",
+                    "outbound": "core/crates/models/src/a3955.rs::submode_write_steps",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::submode_changes_run_the_ordered_legacy_migration_steps",
+                    "missing": "The eight-field `06 81` block at body 119-125 is migrated with the ordered legacy plan including the adaptive/manual/multi-scene parent transitions and their restore; every step waits for its ACK and the final block is confirmed by a fresh read-back. Unknown control bytes are refused before a frame. Intermediate step bodies are derived protocol fixtures; no hardware capture exists."
+                },
+                {
+                    "operation": "writeSurroundSound",
+                    "core": "legacy",
+                    "outbound": "none:the A3955 legacy driver registers neither the surround sound nor the touch lock flag",
+                    "inbound": "none:no frame is transmitted for an unregistered flag",
+                    "result": "rejectedBeforeTransmission",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3947_only_flags_its_driver_registers_are_writable",
+                    "missing": "The P40i legacy registration has neither the surround-sound nor the touch-lock module, so both commands are typed refusals before any frame and the state reports neither field."
+                },
+                {
+                    "operation": "writeTouchLock",
+                    "core": "legacy",
+                    "outbound": "none:the A3955 legacy driver registers neither the surround sound nor the touch lock flag",
+                    "inbound": "none:no frame is transmitted for an unregistered flag",
+                    "result": "rejectedBeforeTransmission",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3947_only_flags_its_driver_registers_are_writable",
+                    "missing": "The P40i legacy registration has neither the surround-sound nor the touch-lock module, so both commands are typed refusals before any frame and the state reports neither field."
                 }
             ]
         },
@@ -8451,11 +9201,13 @@
                 },
                 {
                     "operation": "writeTouchTone",
-                    "core": "legacyFixture",
-                    "outbound": "lib/src/devices/soundcore/common/write.rs",
-                    "inbound": "core/data/a3959-pilot-state.bin",
+                    "core": "protocolFixture",
+                    "firmware": "01.64",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3944_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model"
+                    "test": "core/crates/session/tests/a3944_family.rs::confirms_touch_tone_on_every_family_model",
+                    "missing": "Touch tone is state body 72. The confirming state is a recorded `a3944-a3945-a3948-a3959-state-reference` A3959 body with only the documented byte patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "resetButtons",
@@ -8504,6 +9256,86 @@
                     "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::a3959_multi_scene_submode_is_a_single_write_in_the_multi_scene_mode"
+                },
+                {
+                    "operation": "writeSurroundSound",
+                    "core": "protocolFixture",
+                    "firmware": "01.64",
+                    "outbound": "core/crates/models/src/lib.rs::SURROUND_SOUND_COMMAND",
+                    "inbound": "core/crates/session/tests/a3944_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3959_surround_sound_and_low_battery_are_confirmed_from_the_state",
+                    "missing": "The shared `02 86` one-byte write is confirmed from the top-level surround flag at body 74. The confirming state is a recorded `a3944-a3945-a3948-a3959-state-reference` A3959 body with only the documented byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeLowBatteryPrompt",
+                    "core": "protocolFixture",
+                    "firmware": "01.64",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/a3944_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3959_surround_sound_and_low_battery_are_confirmed_from_the_state",
+                    "missing": "The low battery prompt is state body 77. The confirming state is a recorded `a3944-a3945-a3948-a3959-state-reference` A3959 body with only the documented byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeDualConnections",
+                    "core": "protocolFixture",
+                    "firmware": "01.64",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
+                    "inbound": "core/crates/session/tests/a3944_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3959_multipoint_actions_are_confirmed_by_a_fresh_complete_list",
+                    "missing": "The multipoint flag is state body 73; a confirmed enable re-reads the derived pages and a confirmed disable drops them. The list is a derived protocol fixture with synthetic identifiers; no physical P30i peer-list capture exists."
+                },
+                {
+                    "operation": "readDualConnectionsPeers",
+                    "core": "protocolFixture",
+                    "firmware": "01.64",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+                    "inbound": "core/crates/session/tests/a3944_family.rs",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3959_multipoint_actions_are_confirmed_by_a_fresh_complete_list",
+                    "missing": "No P30i peer-list capture exists: the pages are derived protocol fixtures with synthetic identifiers and only the connection flag and opaque `PeerId` are published."
+                },
+                {
+                    "operation": "forgetDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.64",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "inbound": "core/crates/session/tests/a3944_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3959_multipoint_actions_are_confirmed_by_a_fresh_complete_list",
+                    "missing": "A fresh complete derived list decides the no-op and the two-source limit, and another complete list confirms the same `PeerId`; no physical P30i capture exists."
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.64",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/crates/session/tests/a3944_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3959_multipoint_actions_are_confirmed_by_a_fresh_complete_list",
+                    "missing": "A fresh complete derived list decides the no-op and the two-source limit, and another complete list confirms the same `PeerId`; no physical P30i capture exists."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.64",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/crates/session/tests/a3944_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3959_multipoint_actions_are_confirmed_by_a_fresh_complete_list",
+                    "missing": "A fresh complete derived list decides the no-op and the two-source limit, and another complete list confirms the same `PeerId`; no physical P30i capture exists."
+                },
+                {
+                    "operation": "writeNoiseCancelingSubmode",
+                    "core": "protocolFixture",
+                    "firmware": "01.64",
+                    "outbound": "core/crates/models/src/lib.rs::a3959_submode_writes",
+                    "inbound": "core/crates/session/tests/a3944_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::a3959_submodes_run_the_ordered_legacy_migration_steps",
+                    "missing": "The raw seven-byte `06 81` block (including the duplicated ambient byte and the unknown wind bits) is migrated with the ordered legacy plan: each step waits for its ACK, the final comparison is block for block with only the documented wind-detector bit masked, and unknown control bytes are refused before any frame. The step bodies are derived protocol fixtures; no hardware capture exists."
                 }
             ]
         },
@@ -8602,7 +9434,8 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs",
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/dual_battery_family.rs::confirms_an_ambient_mode_change_from_an_independent_state_reply"
+                    "test": "core/crates/session/tests/dual_battery_family.rs::confirms_an_ambient_mode_change_from_an_independent_state_reply",
+                    "missing": "The Sport X20 writes the six-byte `06 81` block as one frame and fixes the unexposed last byte at `FF` like the legacy serialiser; the confirming state is the recorded body with the documented sub-mode byte patched. No hardware after-write capture of the single-frame write exists."
                 },
                 {
                     "operation": "writeAutoPowerOff",
@@ -8638,18 +9471,118 @@
                     "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
                 },
                 {
-                    "operation": "touch_tone",
-                    "core": "legacy",
+                    "operation": "writeTouchTone",
+                    "core": "protocolFixture",
+                    "firmware": "01.65",
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
-                    "result": "parityPending",
-                    "missing": "The legacy touch tone flag read and write are not transferred to the new session."
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3968_touch_tone_write",
+                    "missing": "Touch tone is state body 127. The confirming state is the recorded `a3968-pilot-state.bin` body with only the documented byte patched, so no hardware after-write capture exists."
                 },
                 {
-                    "operation": "dual_connections",
-                    "core": "legacy",
+                    "operation": "writeSurroundSound",
+                    "core": "protocolFixture",
+                    "firmware": "01.65",
+                    "outbound": "core/crates/models/src/lib.rs::SURROUND_SOUND_COMMAND",
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3968_surround_sound_write",
+                    "missing": "The shared `02 86` one-byte write is confirmed from the `SettingsSnapshot` surround flag at body 124. The after-state is the recorded body with only that byte patched; no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeDualConnections",
+                    "core": "protocolFixture",
+                    "firmware": "01.65",
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
-                    "result": "parityPending",
-                    "missing": "The legacy dual connections read (`0B 01`) and write are not transferred to the new session."
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3968_multipoint_enable_and_disable",
+                    "missing": "The multipoint flag is state body 126; a confirmed enable re-reads the conditional derived list and a confirmed disable drops it. No physical Sport X20 peer capture exists."
+                },
+                {
+                    "operation": "readDualConnectionsPeers",
+                    "core": "protocolFixture",
+                    "firmware": "01.65",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3968_peer_operations_from_fresh_lists",
+                    "missing": "No Sport X20 peer-list capture exists: the pages are derived protocol fixtures with synthetic identifiers."
+                },
+                {
+                    "operation": "forgetDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.65",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3968_peer_operations_from_fresh_lists",
+                    "missing": "The action addresses the opaque `PeerId` from a fresh complete derived list and is confirmed by another complete list; an incomplete list never confirms. No physical Sport X20 capture exists."
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.65",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3968_peer_operations_from_fresh_lists",
+                    "missing": "The action addresses the opaque `PeerId` from a fresh complete derived list and is confirmed by another complete list; an incomplete list never confirms. No physical Sport X20 capture exists."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.65",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/crates/session/tests/a3936_a3952_a3968.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3968_peer_operations_from_fresh_lists",
+                    "missing": "The action addresses the opaque `PeerId` from a fresh complete derived list and is confirmed by another complete list; an incomplete list never confirms. No physical Sport X20 capture exists."
+                },
+                {
+                    "operation": "writeLdac",
+                    "core": "legacy",
+                    "outbound": "none:the A3968 legacy driver registers no LDAC module",
+                    "inbound": "none:no frame is transmitted for an unregistered module",
+                    "result": "rejectedBeforeTransmission",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::refuses_the_a3968_ldac_write_before_any_frame",
+                    "missing": "The Sport X20 registration has no LDAC module and the state carries no LDAC byte, so `SetLdac` is a typed `InvalidLdacWrite` refusal before any frame."
+                },
+                {
+                    "operation": "writeWearingDetection",
+                    "core": "legacy",
+                    "outbound": "none:the A3968 legacy driver registers no wearing detection module",
+                    "inbound": "none:no frame is transmitted for an unregistered flag",
+                    "result": "rejectedBeforeTransmission",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::refuses_wearing_flags_on_models_without_the_legacy_registration",
+                    "missing": "The Sport X20 state reports neither wearing flag and the driver registers neither module, so both writes are typed refusals before any frame."
+                },
+                {
+                    "operation": "writeWearingTone",
+                    "core": "legacy",
+                    "outbound": "none:the A3968 legacy driver registers no wearing tone module",
+                    "inbound": "none:no frame is transmitted for an unregistered flag",
+                    "result": "rejectedBeforeTransmission",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::refuses_wearing_flags_on_models_without_the_legacy_registration",
+                    "missing": "The Sport X20 state reports neither wearing flag and the driver registers neither module, so both writes are typed refusals before any frame."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "legacy",
+                    "outbound": "none:the A3968 legacy driver registers no reset_button_configuration module",
+                    "inbound": "none:no frame is transmitted for an unregistered reset",
+                    "result": "rejectedBeforeTransmission",
+                    "test": "core/crates/session/tests/a3936_a3952_a3968.rs::refuses_the_a3968_reset_before_any_frame",
+                    "missing": "The Sport X20 registration has no button reset module, so `ResetButtons` is a typed `InvalidButtonReset` refusal before any frame."
+                },
+                {
+                    "operation": "writeLowBatteryPrompt",
+                    "core": "legacy",
+                    "outbound": "none:the A3968 legacy driver registers no low-battery prompt module",
+                    "inbound": "none:no frame is transmitted for an unregistered prompt",
+                    "result": "rejectedBeforeTransmission",
+                    "missing": "The Sport X20 registration has no low battery prompt module, so `SetLowBatteryPrompt` is a typed `InvalidLowBatteryPromptWrite` refusal before any frame. No session exchange test dispatches it for this model; the refusal follows the shared capability gate."
                 }
             ]
         },
@@ -8788,10 +9721,71 @@
                 {
                     "operation": "resetButtons",
                     "core": "legacy",
-                    "outbound": "lib/src/devices/soundcore/d1101.rs",
-                    "inbound": "lib/src/devices/soundcore/d1101/packets/inbound/state_update.rs::D1101StateUpdatePacket",
-                    "result": "parityPending",
-                    "missing": "The D1101 legacy driver does not register reset_button_configuration, so the 04 82 action has no evidence for this model and is refused before a frame."
+                    "outbound": "none:the D1101 legacy driver registers no reset_button_configuration module",
+                    "inbound": "none:no frame is transmitted for a model without the registration",
+                    "result": "rejectedBeforeTransmission",
+                    "test": "core/crates/models/tests/dual_with_peers.rs::capabilities_separate_the_paired_models",
+                    "missing": "The D1101 legacy driver does not register the button reset, so `ResetButtons` is a typed `InvalidButtonReset` refusal before any frame. The capability assertion lives in the model capability test."
+                },
+                {
+                    "operation": "writeLowBatteryPrompt",
+                    "core": "protocolFixture",
+                    "firmware": "01.28",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::confirms_the_touch_tone_and_prompt_flags_from_fresh_states",
+                    "missing": "The low battery prompt is state body 52; the confirming state is the measured body with only that byte patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "writeDualConnections",
+                    "core": "protocolFixture",
+                    "firmware": "01.28",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::each_enabled_paired_model_toggles_its_own_multipoint_flag",
+                    "missing": "The multipoint flag is state body 53; a confirmed enable re-reads the derived list. The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers."
+                },
+                {
+                    "operation": "readDualConnectionsPeers",
+                    "core": "protocolFixture",
+                    "firmware": "01.28",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::request_dual_connections_devices",
+                    "inbound": "core/data/a3330-a3388-a3876-d1101-peers-page-1.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::publishes_the_derived_peer_list_of_each_enabled_paired_model",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers."
+                },
+                {
+                    "operation": "forgetDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.28",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_forget",
+                    "inbound": "core/data/a3330-a3388-a3876-d1101-peers-after-forget.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/dual_with_peers.rs::the_virtual_c50i_forgets_a_peer_from_the_confirmed_list",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers."
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.28",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/models/tests/dual_with_peers.rs::capabilities_separate_the_paired_models",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers. The capability is registered and asserted by the model test; the shared confirming path is exercised on the V20i, so no C50i-specific connect exchange is recorded."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.28",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/crates/session/tests/dual_with_peers.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/models/tests/dual_with_peers.rs::capabilities_separate_the_paired_models",
+                    "missing": "The paired family shares the legacy dual-connections module and the session confirms peer actions from fresh complete derived lists; no hardware capture exists. The peer pages are derived protocol fixtures in `core/data/a3330-a3388-a3876-d1101-peers-*.bin` with synthetic identifiers. The capability is registered and asserted by the model test; the shared confirming path is exercised on the V20i, so no C50i-specific disconnect exchange is recorded."
                 }
             ]
         },
@@ -9018,7 +10012,56 @@
                     "inbound": "core/data/d1202-peers-after-forget.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/d1202_family.rs::forgets_a_peer_and_confirms_it_from_a_fresh_list",
-                    "missing": "The legacy driver waits for a 0B 83 response, but no captured response body exists; the fixture reply is an empty acknowledgement and is not treated as confirmation. The session re-reads 0B 01 and confirms the expected removal from the fixed after-forget page. Connect and disconnect (0B 81/0B 82) stay rejected because the legacy driver sends them without a response and no acknowledgement contract exists."
+                    "missing": "The legacy driver waits for a `0B 83` response, but no captured response body exists; the fixture reply is an empty acknowledgement and is not treated as confirmation. The session re-reads `0B 01` and confirms the expected removal from the fixed after-forget page. Connect and disconnect use the same fresh-list contract and are confirmed by the `d1202_family` suite."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "firmware": "01.83",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_family_button_action_from_the_changed_tws_half",
+                    "missing": "The family writes the eight per-button entries at body 110-118 with the legacy `04 81` body and changes only the half selected by the fresh TWS status; no `04 83` frame is sent because the registration is action-only. The confirming state is the measured body with only the documented action half patched; no hardware after-write capture exists."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "firmware": "01.83",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/d1202_family.rs::accepts_the_button_reset_only_from_the_acknowledgement",
+                    "missing": "The reset has no measured post-reset value: only the matching empty `04 82` acknowledgement accepts the action, and a missed acknowledgement stays a typed `Unconfirmed` even after a state read."
+                },
+                {
+                    "operation": "writeSpatialAudioComposite",
+                    "core": "legacyFixture",
+                    "firmware": "01.83",
+                    "outbound": "core/crates/models/src/d1202.rs::spatial_audio_commands",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::applies_a_spatial_audio_mode_change_and_disable_as_two_confirmed_writes",
+                    "missing": "A mode change while spatial audio is disabled is the legacy two-step transition: the `10 81` enable frame carries the requested mode, then the `03 87` equalizer rebuild disables it again from the state the device reports after the first step. Both steps are separately confirmed, a stale or contradictory first confirmation is a typed mismatch, and no hardware capture of the transition exists."
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.83",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/data/d1202-peers-page-1.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::connects_a_peer_and_confirms_the_same_identity_from_a_fresh_list",
+                    "missing": "No D1202 `0B 82` response or after-write capture exists: a fresh complete derived `0B 01` pre-read settles the no-op and the two-source limit, the frame is sent without an acknowledgement, and another complete list confirms the same `PeerId`."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "01.83",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/data/d1202-peers-page-1.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::disconnects_a_peer_and_confirms_the_cleared_flag_from_a_fresh_list",
+                    "missing": "No D1202 `0B 81` response or after-write capture exists: the same fresh complete list contract confirms the cleared flag for the same `PeerId`; the pages are derived protocol fixtures."
                 }
             ]
         },
@@ -9244,7 +10287,56 @@
                     "inbound": "core/data/d1202-peers-after-forget.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/d1202_family.rs::forgets_a_peer_and_confirms_it_from_a_fresh_list",
-                    "missing": "The legacy driver waits for a 0B 83 response, but no captured response body exists; the fixture reply is an empty acknowledgement and is not treated as confirmation. The session re-reads 0B 01 and confirms the expected removal from the fixed after-forget page. Connect and disconnect (0B 81/0B 82) stay rejected because the legacy driver sends them without a response and no acknowledgement contract exists."
+                    "missing": "The legacy driver waits for a `0B 83` response, but no captured response body exists; the fixture reply is an empty acknowledgement and is not treated as confirmation. The session re-reads `0B 01` and confirms the expected removal from the fixed after-forget page. Connect and disconnect use the same fresh-list contract and are confirmed by the `d1202_family` suite."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "firmware": "04.89",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::confirms_the_family_button_action_from_the_changed_tws_half",
+                    "missing": "The family writes the eight per-button entries at body 110-118 with the legacy `04 81` body and changes only the half selected by the fresh TWS status; no `04 83` frame is sent because the registration is action-only. The confirming state is the measured body with only the documented action half patched; no hardware after-write capture exists."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "firmware": "04.89",
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/d1202_family.rs::accepts_the_button_reset_only_from_the_acknowledgement",
+                    "missing": "The reset has no measured post-reset value: only the matching empty `04 82` acknowledgement accepts the action, and a missed acknowledgement stays a typed `Unconfirmed` even after a state read."
+                },
+                {
+                    "operation": "writeSpatialAudioComposite",
+                    "core": "legacyFixture",
+                    "firmware": "04.89",
+                    "outbound": "core/crates/models/src/d1202.rs::spatial_audio_commands",
+                    "inbound": "core/crates/session/tests/d1202_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::applies_a_spatial_audio_mode_change_and_disable_as_two_confirmed_writes",
+                    "missing": "A mode change while spatial audio is disabled is the legacy two-step transition: the `10 81` enable frame carries the requested mode, then the `03 87` equalizer rebuild disables it again from the state the device reports after the first step. Both steps are separately confirmed, a stale or contradictory first confirmation is a typed mismatch, and no hardware capture of the transition exists."
+                },
+                {
+                    "operation": "connectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "04.89",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_connect",
+                    "inbound": "core/data/d1202-peers-page-1.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::connects_a_peer_and_confirms_the_same_identity_from_a_fresh_list",
+                    "missing": "No D1202 `0B 82` response or after-write capture exists: a fresh complete derived `0B 01` pre-read settles the no-op and the two-source limit, the frame is sent without an acknowledgement, and another complete list confirms the same `PeerId`."
+                },
+                {
+                    "operation": "disconnectDualConnectionsPeer",
+                    "core": "protocolFixture",
+                    "firmware": "04.89",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs::dual_connections_disconnect",
+                    "inbound": "core/data/d1202-peers-page-1.bin",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1202_family.rs::disconnects_a_peer_and_confirms_the_cleared_flag_from_a_fresh_list",
+                    "missing": "No D1202 `0B 81` response or after-write capture exists: the same fresh complete list contract confirms the cleared flag for the same `PeerId`; the pages are derived protocol fixtures."
                 }
             ]
         },
@@ -9411,6 +10503,94 @@
                     "inbound": "core/data/d1301-alarms-after-delete.bin",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/d1301_sleep.rs::deletes_the_last_alarm_and_confirms_by_a_fresh_list"
+                },
+                {
+                    "operation": "readTwsStatus",
+                    "core": "legacyFixture",
+                    "firmware": "01.91",
+                    "inbound": "core/data/d1301-sleep-reference.json",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/d1301_remaining.rs::decodes_the_legacy_captured_flags_and_button_table",
+                    "missing": "The two captured host bytes decode the connected flag (bit 0) and the TWS side; any other host byte is an unrecognized state that the legacy parser rejects, so no capture of a third value exists."
+                },
+                {
+                    "operation": "writeButtonsEnabled",
+                    "core": "protocolFixture",
+                    "firmware": "01.91",
+                    "outbound": "core/crates/models/src/d1301.rs::D1301Setting",
+                    "inbound": "core/crates/session/tests/d1301_remaining.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_remaining.rs::confirms_the_tap_controls_flag_from_a_fresh_state_read",
+                    "missing": "The legacy flag is inverted: `10 94` with body 1 disables every tap control and the fresh state reports it at body 146. The confirming state is the captured post-sleep `01 01` body with only the documented byte patched; no hardware after-write capture exists for this flag, so the fixture proves the codec, the write body and the confirmation rule, not the device."
+                },
+                {
+                    "operation": "writeLowBatteryPrompt",
+                    "core": "protocolFixture",
+                    "firmware": "01.91",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/d1301_remaining.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_remaining.rs::confirms_each_prompt_from_a_fresh_state_read",
+                    "missing": "The prompt write is a single flag byte at body offset 69 sent without waiting for a response and confirmed only by a fresh `01 01`. The confirming state is the captured post-sleep `01 01` body with only the documented byte patched; no hardware after-write capture exists for this flag, so the fixture proves the codec, the write body and the confirmation rule, not the device."
+                },
+                {
+                    "operation": "writeAutoPowerOffPrompt",
+                    "core": "protocolFixture",
+                    "firmware": "01.91",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/d1301_remaining.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_remaining.rs::confirms_each_prompt_from_a_fresh_state_read",
+                    "missing": "The prompt write is a single flag byte at body offset 137 sent without waiting for a response and confirmed only by a fresh `01 01`. The confirming state is the captured post-sleep `01 01` body with only the documented byte patched; no hardware after-write capture exists for this flag, so the fixture proves the codec, the write body and the confirmation rule, not the device."
+                },
+                {
+                    "operation": "writeListeningModePrompt",
+                    "core": "protocolFixture",
+                    "firmware": "01.91",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/d1301_remaining.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_remaining.rs::confirms_each_prompt_from_a_fresh_state_read",
+                    "missing": "The prompt write is a single flag byte at body offset 138 sent without waiting for a response and confirmed only by a fresh `01 01`. The confirming state is the captured post-sleep `01 01` body with only the documented byte patched; no hardware after-write capture exists for this flag, so the fixture proves the codec, the write body and the confirmation rule, not the device."
+                },
+                {
+                    "operation": "writeIncomingCallsDuringBluetoothMode",
+                    "core": "protocolFixture",
+                    "firmware": "01.91",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/d1301_remaining.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_remaining.rs::confirms_each_prompt_from_a_fresh_state_read",
+                    "missing": "The prompt write is a single flag byte at body offset 141 sent without waiting for a response and confirmed only by a fresh `01 01`. The confirming state is the captured post-sleep `01 01` body with only the documented byte patched; no hardware after-write capture exists for this flag, so the fixture proves the codec, the write body and the confirmation rule, not the device."
+                },
+                {
+                    "operation": "writeNoiseCancelingPrompt",
+                    "core": "protocolFixture",
+                    "firmware": "01.91",
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "core/crates/session/tests/d1301_remaining.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_remaining.rs::confirms_each_prompt_from_a_fresh_state_read",
+                    "missing": "The prompt write is a single flag byte at body offset 147 sent without waiting for a response and confirmed only by a fresh `01 01`. The confirming state is the captured post-sleep `01 01` body with only the documented byte patched; no hardware after-write capture exists for this flag, so the fixture proves the codec, the write body and the confirmation rule, not the device."
+                },
+                {
+                    "operation": "writeButtonAction",
+                    "core": "protocolFixture",
+                    "firmware": "01.91",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "core/crates/session/tests/d1301_remaining.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/d1301_remaining.rs::confirms_a_button_action_in_the_connected_tws_half",
+                    "missing": "The `04 81` body is `[side, button id, packed action]` over the four captured gestures (triple presses use wire ids 0 and 5) and the button block occupies body 46..50. The written TWS half is the one the fresh state reports; the read-back compares that half only. The confirming state is the captured post-sleep `01 01` body with only the documented byte patched; no hardware after-write capture exists for this flag, so the fixture proves the codec, the write body and the confirmation rule, not the device."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "firmware": "01.91",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/d1301_remaining.rs::resets_buttons_on_the_device_acknowledgement",
+                    "missing": "The reset has no readable post-reset value: only the matching empty `04 82` acknowledgement accepts the action, and a missed acknowledgement stays a typed `Unconfirmed` even after a state read. No captured D1301 acknowledgement or post-reset block exists."
                 }
             ]
         }
