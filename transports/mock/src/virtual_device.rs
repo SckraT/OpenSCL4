@@ -46,6 +46,7 @@ use openscl4_models::{
     A3953_SOUND_MODE_FIELDS, A3953_SPATIAL_AUDIO, A3953_WEARING_DETECTION, A3953_WEARING_TONE,
     A3954_AMBIENT_SOUND_MODE_CYCLE, A3954_AUTO_POWER_OFF, A3954_BUTTONS, A3954_BUTTONS_MAIN,
     A3954_BUTTONS_SLIDE, A3954_CASE_FEATURES, A3954_CASE_LANGUAGE, A3954_DUAL_CONNECTIONS,
+    A3955_AMBIENT_SOUND_MODE_CYCLE,
     A3954_EASY_CHAT_ENABLED, A3954_EASY_CHAT_WAIT_TIME, A3954_EQUALIZER_BANDS,
     A3954_EQUALIZER_BANDS_SECOND, A3954_EQUALIZER_PRESET, A3954_EQUALIZER_WRITE_BANDS,
     A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED, A3954_EQUALIZER_WRITE_PRESET, A3954_HEAR_ID_ENABLED,
@@ -57,6 +58,7 @@ use openscl4_models::{
     A3957_EQUALIZER_BANDS, A3957_EQUALIZER_PRESET, A3957_EQUALIZER_RIGHT_BANDS, A3957_GAMING_MODE,
     A3957_LDAC, A3957_LIMIT_HIGH_VOLUME, A3957_LOW_BATTERY_PROMPT, A3957_SOUND_LEAK_COMPENSATION,
     A3957_SOUND_LEAK_COMPENSATION_COMMAND, A3957_SOUND_MODE_FIELDS, A3957_TOUCH_TONE,
+    A3959_AMBIENT_SOUND_MODE_CYCLE,
     A3957_WEARING_DETECTION, A3957_WEARING_TONE, A3959_AUTO_POWER_OFF, A3959_DUAL_CONNECTIONS,
     A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET, A3959_GAMING_MODE, A3959_LOW_BATTERY_PROMPT,
     A3959_SOUND_MODE_FIELDS, A3959_SURROUND_SOUND, A3968_AUTO_POWER_OFF, A3968_DUAL_CONNECTIONS,
@@ -2867,6 +2869,12 @@ impl DeviceResponder {
             (ModelDriver::A3959, TOUCH_TONE_COMMAND) => openscl4_models::A3959_TOUCH_TONE,
             (ModelDriver::A3959, SURROUND_SOUND_COMMAND) => A3959_SURROUND_SOUND,
             (ModelDriver::A3959, A3062_LOW_BATTERY_PROMPT_COMMAND) => A3959_LOW_BATTERY_PROMPT,
+            (ModelDriver::A3955, SOUND_MODE_CYCLE_COMMAND) => {
+                return self.apply_shared_sound_mode_cycle(A3955_AMBIENT_SOUND_MODE_CYCLE, body);
+            }
+            (ModelDriver::A3959, SOUND_MODE_CYCLE_COMMAND) => {
+                return self.apply_shared_sound_mode_cycle(A3959_AMBIENT_SOUND_MODE_CYCLE, body);
+            }
             (ModelDriver::A3947, LIMIT_HIGH_VOLUME_COMMAND)
             | (ModelDriver::A3955, LIMIT_HIGH_VOLUME_COMMAND) => {
                 return self.apply_limit_high_volume(body);
@@ -3547,6 +3555,25 @@ impl DeviceResponder {
         };
         let mut state = self.state.lock().expect("virtual state lock");
         state[offset] = *cycle;
+        true
+    }
+
+    /// Applies one shared one-byte ambient sound mode cycle.
+    ///
+    /// The three low bits are the transferred setting; the measured reserved
+    /// upper bits of the state byte stay as captured.
+    fn apply_shared_sound_mode_cycle(&self, offset: usize, body: &[u8]) -> bool {
+        let [cycle] = body else {
+            return false;
+        };
+        if cycle & !0x07 != 0 {
+            return false;
+        }
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(byte) = state.get_mut(offset) else {
+            return false;
+        };
+        *byte = (*byte & 0xf8) | cycle;
         true
     }
 
