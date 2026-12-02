@@ -1,6 +1,7 @@
-// The module is shared by every replay-based test binary; a binary that
-// only needs one of the two providers must not warn about the other.
-#![allow(dead_code)]
+// The module is shared by every replay-based test binary; a binary that only
+// needs one of the two providers must not warn about the other, so each item
+// allows dead code individually (an inner attribute would be invalid where the
+// CLI tests `include!` this file).
 
 use std::collections::VecDeque;
 
@@ -15,19 +16,25 @@ use tokio::sync::mpsc;
 pub type Exchange = (Bytes, Option<Bytes>);
 
 /// The conditional multipoint peer-list read.
+#[allow(dead_code)]
 const PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
 
+#[allow(dead_code)]
 fn peer_list_request() -> Bytes {
     encode_frame(Direction::Outbound, PEERS_COMMAND, &[]).expect("peer-list request")
 }
 
 /// One complete empty `0B 01` page: one page, first page, no peer records.
+#[allow(dead_code)]
 fn empty_peer_page() -> Bytes {
     encode_frame(Direction::Inbound, PEERS_COMMAND, &[1, 1]).expect("empty peer page")
 }
 
+#[allow(dead_code)]
 pub struct Replay(pub VecDeque<Exchange>);
+#[allow(dead_code)]
 struct ReplayLink(ReplayTx, ReplayRx);
+#[allow(dead_code)]
 struct ReplayTx {
     exchanges: VecDeque<Exchange>,
     replies: mpsc::UnboundedSender<Bytes>,
@@ -41,8 +48,11 @@ struct ReplayRx(mpsc::UnboundedReceiver<Bytes>);
 /// exists for those models. Scenarios that exercise the peer list record their
 /// own `0B 01` exchange, which is matched first; every other request must match
 /// its recorded exchange exactly.
+#[allow(dead_code)]
 pub struct ReplayWithEmptyPeerPages(pub VecDeque<Exchange>);
+#[allow(dead_code)]
 struct PeerPageReplayLink(PeerPageReplayTx, ReplayRx);
+#[allow(dead_code)]
 struct PeerPageReplayTx {
     exchanges: VecDeque<Exchange>,
     replies: mpsc::UnboundedSender<Bytes>,

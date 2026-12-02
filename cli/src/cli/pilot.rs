@@ -400,6 +400,17 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
         })
         .await);
     }
+    // The six-button dual-battery models address their buttons with the
+    // TWS-aware `04 81` half-byte write, which the generic cycle below cannot
+    // express; the pilot keeps the clean refusal instead of a partial write.
+    if matches!(
+        state.model,
+        ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968
+    ) {
+        anyhow::bail!(
+            "the pilot settings cycle is not implemented for the six-button dual-battery models"
+        );
+    }
     if !state.model.capabilities().touch_tone_write
         && !state.model.capabilities().button_configuration_write
     {
