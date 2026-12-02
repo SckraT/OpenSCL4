@@ -361,11 +361,12 @@ mod tests {
             .expect("the A3062 decodes a shared peer page");
 
         // The list-based confirmation of the connect and disconnect actions is
-        // admitted for the models whose legacy driver registers the shared
-        // dual-connections module that performs them without a response; the
-        // other peer-list models keep the typed rejection until their firmware
-        // confirms the contract.
+        // admitted for every peer-list model: their legacy drivers register the
+        // shared dual-connections module that performs them without a response.
         for model in [
+            ModelDriver::A3005,
+            ModelDriver::A3035,
+            ModelDriver::A3040,
             ModelDriver::A3062,
             ModelDriver::A3953,
             ModelDriver::A3954,
@@ -379,13 +380,14 @@ mod tests {
                 model.code()
             );
         }
-        for model in [ModelDriver::A3005, ModelDriver::A3035, ModelDriver::A3040] {
-            assert!(
-                !model.capabilities().dual_connections_peer_connect,
-                "{} keeps rejecting the unconfirmed peer actions",
-                model.code()
-            );
-        }
+        // A model that publishes no peer-list read has no confirmation contract
+        // at all, so it keeps the typed rejection.
+        assert!(
+            !ModelDriver::A3004
+                .capabilities()
+                .dual_connections_peer_connect,
+            "the A3004 keeps rejecting the unconfirmed peer actions"
+        );
     }
 
     #[test]

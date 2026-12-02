@@ -124,21 +124,24 @@ mod tests {
 
     #[test]
     fn pilot_rejects_the_peer_cycle_for_a_model_without_the_contract() {
+        // Every peer-list model now registers the shared dual-connections
+        // module, so the cycle is refused for a model that publishes no
+        // peer-list read and therefore has no confirmation contract at all.
         let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
             .args([
                 "pilot",
                 "--mock-model",
-                "A3035",
+                "A3947",
                 "--cycle-peers",
                 "--peer-index",
                 "0",
             ])
             .output()
-            .expect("run the A3035 peer cycle");
+            .expect("run the A3947 peer cycle");
 
         assert!(
             !output.status.success(),
-            "the A3035 must reject the unconfirmed peer actions"
+            "the A3947 must reject the peer actions it cannot confirm"
         );
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(

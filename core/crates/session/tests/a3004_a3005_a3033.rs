@@ -934,16 +934,12 @@ mod tests {
         let (handle, frames) = start(replay);
         ready(&handle).await;
 
-        assert_eq!(
-            handle
-                .dispatch(SessionCommand::ForgetPeer {
-                    id: unlisted_peer_id(),
-                })
-                .err(),
-            Some(DispatchError::PeerListUnavailable),
-            "a forget needs a confirmed list"
-        );
+        // Every peer action addresses an identity of a published list, and a
+        // state that does not enable multipoint never publishes one.
         for command in [
+            SessionCommand::ForgetPeer {
+                id: unlisted_peer_id(),
+            },
             SessionCommand::ConnectPeer {
                 id: unlisted_peer_id(),
             },
@@ -953,8 +949,8 @@ mod tests {
         ] {
             assert_eq!(
                 handle.dispatch(command).err(),
-                Some(DispatchError::UnconfirmedPeerAction),
-                "connect and disconnect have no confirmation contract"
+                Some(DispatchError::PeerListUnavailable),
+                "a peer action needs a confirmed list"
             );
         }
         assert!(
@@ -967,7 +963,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn connect_and_disconnect_are_rejected_before_transmission_with_a_confirmed_list() {
+    async fn peer_actions_with_an_unlisted_identity_are_rejected_before_transmission() {
         assert_eq!(DUAL_CONNECTIONS_DISCONNECT_COMMAND, [0x0b, 0x81]);
         assert_eq!(DUAL_CONNECTIONS_CONNECT_COMMAND, [0x0b, 0x82]);
         let initial = state_body(A3005_STATE).to_vec();
@@ -982,6 +978,8 @@ mod tests {
         let (handle, frames) = start(replay);
         ready(&handle).await;
 
+        // The contract addresses a peer by its opaque identity, so an identity
+        // outside the confirmed list is rejected before any frame.
         for command in [
             SessionCommand::ConnectPeer {
                 id: unlisted_peer_id(),
@@ -989,18 +987,21 @@ mod tests {
             SessionCommand::DisconnectPeer {
                 id: unlisted_peer_id(),
             },
+            SessionCommand::ForgetPeer {
+                id: unlisted_peer_id(),
+            },
         ] {
             assert_eq!(
                 handle.dispatch(command).err(),
-                Some(DispatchError::UnconfirmedPeerAction),
-                "the legacy driver sends 0B 81/0B 82 without a response"
+                Some(DispatchError::PeerNotFound),
+                "the identity must name an entry of the confirmed list"
             );
         }
         assert!(
             !commands(&frames)
                 .iter()
-                .any(|command| matches!(command, [0x0b, 0x81..=0x82])),
-            "neither connect nor disconnect reaches the transport"
+                .any(|command| matches!(command, [0x0b, 0x81..=0x83])),
+            "neither peer action reaches the transport"
         );
         handle.close().await.expect("close virtual link");
     }

@@ -836,13 +836,21 @@ impl ModelDriver {
                     | Self::D1202
                     | Self::D1202C
             ),
-            // These models' legacy drivers send 0B 81/0B 82 without waiting for
-            // a response and register the shared dual-connections module that
-            // performs the actions. The session confirms the addressed PeerId
-            // from a fresh complete list; other models keep the typed rejection.
+            // The legacy drivers that register the shared dual-connections
+            // module send 0B 81/0B 82 without waiting for a response. The
+            // session confirms the addressed PeerId from a fresh complete
+            // list; models without the module keep the typed rejection.
             dual_connections_peer_connect: matches!(
                 self,
-                Self::A3062 | Self::A3953 | Self::A3954 | Self::A3957 | Self::D1202 | Self::D1202C
+                Self::A3005
+                    | Self::A3035
+                    | Self::A3040
+                    | Self::A3062
+                    | Self::A3953
+                    | Self::A3954
+                    | Self::A3957
+                    | Self::D1202
+                    | Self::D1202C
             ),
             ldac_write: matches!(
                 self,
