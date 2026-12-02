@@ -1052,9 +1052,9 @@ mod tests {
         let initial = with_sound_modes(A3952, initial_block);
         // The ordered migration enters the noise-canceling ambient mode first.
         // The final read-back reports the changed manual level but a different
-        // wind byte from the block the ordered path preserved, so it is not the
-        // requested final block.
-        let changed = with_sound_modes(A3952, [0x02, 0x10, 0x00, 0x00, 0x03, 0x01]);
+        // preserved tail byte from the block the ordered path echoed from the
+        // pre-read, so it is not the requested final block.
+        let changed = with_sound_modes(A3952, [0x02, 0x10, 0x00, 0x00, 0x01, 0x02]);
         let mut exchanges = boot(A3952, &initial, Bytes::new());
         exchanges.extend([
             (state_request(), Some(state_reply(&initial))),
