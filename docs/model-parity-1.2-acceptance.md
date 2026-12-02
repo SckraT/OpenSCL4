@@ -1,15 +1,15 @@
 # Приёмка паритета 40 моделей в модульном ядре 1.2.x
 
-Ревизия проверок: `3ec494635555b95d7280aedf751bb33bd2de6873` (`master`, остаточная волна PR #240–#246 после #237/#238).
-Дата: 2026-12-02. Задача: [#203](https://github.com/SckraT/OpenSCL4/issues/203) · методика: [#183](https://github.com/SckraT/OpenSCL4/issues/183) · контракт сессии: [#137](https://github.com/SckraT/OpenSCL4/issues/137).
-Матрица: [снимок на ревизии проверок](https://github.com/SckraT/OpenSCL4/blob/3ec494635555b95d7280aedf751bb33bd2de6873/docs/model-parity-1.2.json) · [JSON с уточнениями](model-parity-1.2.json) · [описание](model-parity-1.2.md).
+Ревизия проверок: `0ec9f5ab56661e5a7be492bab32cd05110364961` (`master`; после проверенной ревизии `3ec494635555b95d7280aedf751bb33bd2de6873` изменены только документация и workflow, кодовое дерево совпадает).
+Дата: 2026-12-03. Задача: [#203](https://github.com/SckraT/OpenSCL4/issues/203) · методика: [#183](https://github.com/SckraT/OpenSCL4/issues/183) · контракт сессии: [#137](https://github.com/SckraT/OpenSCL4/issues/137).
+Матрица: [снимок на ревизии проверок](https://github.com/SckraT/OpenSCL4/blob/0ec9f5ab56661e5a7be492bab32cd05110364961/docs/model-parity-1.2.json) · [JSON с уточнениями](model-parity-1.2.json) · [описание](model-parity-1.2.md).
 
 ## Итог
 
 - 40 из 40 публичных `DeviceModel` сопоставлены с действующими legacy-драйверами, парсетами состояния,
   запросами подключения, модулями настроек и демонабором; список реестра сошёлся с матрицей.
 - На одной ревизии прошли: корпус **503** исходящих кадров, модельные и семейные тесты, виртуальные
-  CLI-пилоты (18 целей), диагностика с маскированием, миграция профилей; Windows и Linux CI.
+  CLI-пилоты (19 целей), диагностика с маскированием, миграция профилей; Windows и Linux CI.
 - Приёмочные запуски на этой ревизии использовали эталоны действующих драйверов и виртуальный транспорт.
   Ранее сохранённые аппаратные захваты отмечены в `core/data`.
 
@@ -107,7 +107,7 @@
 
 ## 4. Проверки на одной ревизии
 
-Локальный гейт на `3ec494635` (Windows) и CI для этого SHA:
+Локальный гейт на `3ec494635` (Windows) и CI для этой ревизии:
 
 | Проверка                                                                                                                                                                                                                | Результат                                             |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
@@ -115,20 +115,26 @@
 | `cargo check --locked --workspace --all-targets`                                                                                                                                                                        | ok                                                    |
 | `cargo clippy --locked -p openscl4-models -p openscl4-session -p openscl4-protocol -p openscl4-diagnostics -p openscl4-transport-mock -p openscl4-transport -p openscl4-transport-windows --all-targets -- -D warnings` | ok                                                    |
 | `cargo test -p openscl4-models -p openscl4-session -p openscl4-protocol -p openscl4-diagnostics -p openscl4-transport-mock`                                                                                             | 1373 passed, 0 failed; корпус 503 кадра (conformance) |
+| `cargo test -p openscl4-transport-windows`                                                                                                                                                                              | 2 passed                                              |
 | `cargo test -p openscl4-models --no-default-features`                                                                                                                                                                   | 510 passed                                            |
 | `cargo test -p openscl4-profiles` (миграция)                                                                                                                                                                            | 4 passed                                              |
-| CLI-пилоты, 18 целей                                                                                                                                                                                                    | 101 passed                                            |
+| `cargo test -p openscq30-cli --bin openscq30`                                                                                                                                                                           | 32 passed                                             |
+| CLI-пилоты, 19 целей                                                                                                                                                                                                    | 106 passed                                            |
 | `python -m unittest discover -s scripts/tests`                                                                                                                                                                          | 58 tests, OK                                          |
 | Prettier-эквивалент по LF-блобам                                                                                                                                                                                        | 22 файла, ok                                          |
 
 CI на этой ревизии:
 
-- Linux `test`: <https://github.com/SckraT/OpenSCL4/actions/runs/46934812966>
-- Windows `test windows`: <https://github.com/SckraT/OpenSCL4/actions/runs/46934812856>
-- `lint`: <https://github.com/SckraT/OpenSCL4/actions/runs/46934812872>
+- Linux `test`: <https://github.com/SckraT/OpenSCL4/actions/runs/46979243865>
+- Windows `test windows`: <https://github.com/SckraT/OpenSCL4/actions/runs/46979243877>. Первая
+  попытка упала на `openscl4-transport-windows::tests::shares_socket_bytes_and_releases_a_pending_read_on_close`
+  (`Elapsed` по пятисекундному таймауту теста); повтор упавших заданий (попытка 2) прошёл.
+- `lint`: <https://github.com/SckraT/OpenSCL4/actions/runs/46979243810>
 
-В обоих CI-прогонах интеграционный набор CLI включал также `pilot_a3028` и составил 19 целей и 106
-тестов. Команда для модульных тестов CLI приведена отдельно в разделе [«Воспроизведение»](#6-воспроизведение).
+Тот же код на Windows проверен прогоном PR [#249](https://github.com/SckraT/OpenSCL4/pull/249):
+<https://github.com/SckraT/OpenSCL4/actions/runs/46975712691> зелёный на идентичном дереве.
+Интеграционный набор CLI в обоих CI-прогонах этой ревизии составил 19 целей и 106 тестов. Команда
+для модульных тестов CLI приведена отдельно в разделе [«Воспроизведение»](#6-воспроизведение).
 
 История ревью и интеграции: PR [#228](https://github.com/SckraT/OpenSCL4/pull/228) (донорский стек
 A3062/A3954/A3949/A3953/A3957), PR [#237](https://github.com/SckraT/OpenSCL4/pull/237) (остаточная волна
@@ -217,7 +223,7 @@ cargo test --locked -p openscq30-cli --test pilot_a3116 --test pilot_separate_id
   --test pilot_a3035 --test pilot_a3004_a3005_a3033 --test pilot_dual_battery \
   --test pilot_a3944_family --test pilot_dual_with_peers --test pilot_a3931 \
   --test pilot_a3933 --test pilot_a3027 --test pilot_a3953 --test pilot_a3957 \
-  --test pilot_a3954 --test pilot_a3062 --test pilot_a3949 --test pilot_a3947_a3955 \
-  --test pilot_d1301 --test pilot_d1202
+  --test pilot_a3954 --test pilot_a3062 --test pilot_a3949 --test pilot_a3028 \
+  --test pilot_a3947_a3955 --test pilot_d1301 --test pilot_d1202
 python -m unittest discover -s scripts/tests
 ```
