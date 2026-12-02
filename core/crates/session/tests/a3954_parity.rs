@@ -15,14 +15,15 @@ mod tests {
 
     use bytes::Bytes;
     use openscl4_models::{
-        A3954_AUTO_POWER_OFF, A3954_BUTTONS_MAIN, A3954_CASE_FEATURES, A3954_CASE_LANGUAGE,
-        A3954_DUAL_CONNECTIONS, A3954_EQUALIZER_BANDS, A3954_EQUALIZER_BANDS_SECOND,
+        A3954_AIR_PRESSURE, A3954_AUTO_POWER_OFF, A3954_BUTTONS_MAIN, A3954_CASE_FEATURES,
+        A3954_CASE_LANGUAGE, A3954_DUAL_CONNECTIONS, A3954_EASY_CHAT_ENABLED,
+        A3954_EASY_CHAT_WAIT_TIME, A3954_EQUALIZER_BANDS, A3954_EQUALIZER_BANDS_SECOND,
         A3954_EQUALIZER_PRESET, A3954_EQUALIZER_WRITE_BANDS, A3954_HEAR_ID_ENABLED,
-        A3954_SOUND_LEAK_COMPENSATION, A3954_SPATIAL_AUDIO, AmbientSoundModeCycle, AutoPowerOff,
-        AutoPowerOffSetting, CaseFeatures, CaseLanguage, EqualizerSetting, FamilyButton,
-        FamilyButtonStatus, LimitHighVolume, ModelDriver, SoundMode, SoundModeSetting,
-        SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
-        VolumeLimitRefreshRate,
+        A3954_SOUND_LEAK_COMPENSATION, A3954_SPATIAL_AUDIO, AirPressure, AmbientSoundModeCycle,
+        AutoPowerOff, AutoPowerOffSetting, CaseFeatures, CaseLanguage, EasyChat, EasyChatSetting,
+        EasyChatWaitTime, EqualizerSetting, FamilyButton, FamilyButtonStatus, LimitHighVolume,
+        ModelDriver, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
+        SpatialAudioState, SpatialAudioWrite, VolumeLimitRefreshRate,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
@@ -45,6 +46,7 @@ mod tests {
     const SOUND_MODE_COMMAND: [u8; 2] = [0x06, 0x81];
     const SOUND_LEAK_COMPENSATION_COMMAND: [u8; 2] = [0x10, 0x9A];
     const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
+    const EASY_CHAT_COMMAND: [u8; 2] = [0x10, 0x9D];
     const BUTTON_COMMAND: [u8; 2] = [0x04, 0x81];
     const RESET_BUTTONS_COMMAND: [u8; 2] = [0x04, 0x82];
     const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0b, 0x84];
@@ -1086,6 +1088,205 @@ mod tests {
         };
         assert_eq!(state.case_language, Some(CaseLanguage::Chinese));
         handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reads_the_air_pressure_and_easy_chat_from_the_measured_states() {
+        // The measured pilot capture reports 0x62 hundredths of a standard
+        // atmosphere and Easy Chat disabled with the five-second wait time; the
+        // legacy reference reports 0x5E and the same Easy Chat value.
+        let pilot_state = pilot_body();
+        assert_eq!(pilot_state[A3954_AIR_PRESSURE], 0x62, "measured pressure");
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&pilot_state))),
+        ]));
+        let pilot = ready(&handle).await;
+        assert_eq!(pilot.air_pressure, Some(AirPressure::from_hundredths(0x62)));
+        assert_eq!(
+            pilot.air_pressure.map(|pressure| pressure.to_string()),
+            Some("0.98".to_owned())
+        );
+        assert_eq!(
+            pilot.easy_chat,
+            Some(EasyChat {
+                enabled: false,
+                wait_time: EasyChatWaitTime::FiveSeconds,
+            })
+        );
+        handle.close().await.expect("close virtual link");
+
+        let reference_state = reference_body();
+        assert_eq!(
+            reference_state[A3954_AIR_PRESSURE], 0x5E,
+            "reference pressure"
+        );
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&reference_state))),
+        ]));
+        let reference = ready(&handle).await;
+        assert_eq!(
+            reference.air_pressure,
+            Some(AirPressure::from_hundredths(0x5E))
+        );
+        assert_eq!(
+            reference.air_pressure.map(|pressure| pressure.to_string()),
+            Some("0.94".to_owned())
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_easy_chat_enable_and_disable_with_the_preserved_wait_time() {
+        let initial = reference_body();
+        let mut enabled = initial.clone();
+        enabled[A3954_EASY_CHAT_ENABLED] = 1;
+        let disabled = initial.clone();
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(EASY_CHAT_COMMAND, &[0x01, 0x00]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&enabled))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&enabled))),
+            (request(EASY_CHAT_COMMAND, &[0x00, 0x00]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&disabled))),
+        ]));
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetEasyChat(EasyChatSetting::Enabled(true)))
+                .expect("queue the Easy Chat enable"),
+        )
+        .await
+        .expect("confirm the Easy Chat enable") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            state.easy_chat,
+            Some(EasyChat {
+                enabled: true,
+                wait_time: EasyChatWaitTime::FiveSeconds,
+            })
+        );
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetEasyChat(EasyChatSetting::Enabled(false)))
+                .expect("queue the Easy Chat disable"),
+        )
+        .await
+        .expect("confirm the Easy Chat disable") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            state.easy_chat,
+            Some(EasyChat {
+                enabled: false,
+                wait_time: EasyChatWaitTime::FiveSeconds,
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_an_easy_chat_wait_time_change_with_the_enable_preserved() {
+        let mut initial = reference_body();
+        initial[A3954_EASY_CHAT_ENABLED] = 1;
+        let mut changed = initial.clone();
+        changed[A3954_EASY_CHAT_WAIT_TIME] = 1;
+        let handle = start_replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), Some(identity())),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            (request(STATE_COMMAND, &[]), Some(inbound(&initial))),
+            // The enable field the change keeps is the fresh state's enabled flag.
+            (request(EASY_CHAT_COMMAND, &[0x01, 0x01]), None),
+            (request(STATE_COMMAND, &[]), Some(inbound(&changed))),
+        ]));
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetEasyChat(EasyChatSetting::WaitTime(
+                    EasyChatWaitTime::TenSeconds,
+                )))
+                .expect("queue the Easy Chat wait time"),
+        )
+        .await
+        .expect("confirm the Easy Chat wait time") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(
+            state.easy_chat,
+            Some(EasyChat {
+                enabled: true,
+                wait_time: EasyChatWaitTime::TenSeconds,
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_easy_chat_write_that_the_device_ignores_is_not_confirmed() {
+        // The device acknowledges and keeps returning the reference state: the
+        // write must stay unconfirmed instead of reporting Applied.
+        let handle = SessionRunner::start(
+            StaticReference {
+                body: reference_body(),
+                acknowledged: EASY_CHAT_COMMAND,
+            },
+            target(),
+        );
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetEasyChat(EasyChatSetting::Enabled(true)))
+                .expect("queue the Easy Chat enable"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::EasyChatMismatch {
+                requested: EasyChatSetting::Enabled(true),
+                observed: Some(EasyChat {
+                    enabled: false,
+                    wait_time: EasyChatWaitTime::FiveSeconds,
+                }),
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejects_a_one_field_easy_chat_change_when_the_state_value_is_unknown() {
+        // A one-field change writes both measured bytes, so an unrecognized
+        // value for either field is refused before the fresh read or any frame.
+        for (offset, value) in [
+            (A3954_EASY_CHAT_ENABLED, 0x02),
+            (A3954_EASY_CHAT_WAIT_TIME, 0x03),
+        ] {
+            let mut unknown = reference_body();
+            unknown[offset] = value;
+            let handle = start_replay(VecDeque::from([
+                (request(IDENTITY_COMMAND, &[]), Some(identity())),
+                (request(STATE_COMMAND, &[]), Some(inbound(&unknown))),
+            ]));
+            ready(&handle).await;
+            assert_eq!(
+                wait(
+                    handle
+                        .dispatch(SessionCommand::SetEasyChat(EasyChatSetting::Enabled(true)))
+                        .expect("queue the typed rejection"),
+                )
+                .await,
+                Err(CommandError::Model(
+                    openscl4_models::ModelError::InvalidEasyChatWrite
+                ))
+            );
+            handle.close().await.expect("close virtual link");
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -2569,6 +2770,18 @@ mod tests {
             .next_frame()
             .expect("decoded reference frame")
             .expect("complete reference frame")
+            .body
+            .to_vec()
+    }
+
+    /// The measured A3954 pilot capture body shared with the virtual device.
+    fn pilot_body() -> Vec<u8> {
+        let mut decoder = FrameDecoder::default();
+        decoder.push(include_bytes!("../../../data/a3954-pilot-state.bin"));
+        decoder
+            .next_frame()
+            .expect("decoded pilot frame")
+            .expect("complete pilot frame")
             .body
             .to_vec()
     }

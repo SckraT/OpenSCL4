@@ -10,11 +10,12 @@ use openscl4_models::{
     ButtonExpectation, CALL_BUTTON_CONFIGURATION_COMMAND, CASE_FEATURES_COMMAND,
     CASE_LANGUAGE_COMMAND, Capabilities, CaseFeatures, CaseLanguage, ColorfulLightsSetting,
     ColorfulLightsWrite, DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND, DoublePressConfiguration,
-    DualButton, DualButtonStatus, EqualizerSetting, ExtendedSoundModeSetting, ExtendedSoundModes,
-    ExtendedSubmodeControls, FamilyButton, FamilyButtonExpectation, Gesture,
-    IMMERSIVE_EXPERIENCE_COMMAND, ImmersiveExperience, LDAC_COMMAND, LDAC_STATE_COMMAND,
-    LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND,
-    LimitHighVolume, ListeningMode, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode,
+    DualButton, DualButtonStatus, EASY_CHAT_COMMAND, EasyChat, EasyChatSetting, EqualizerSetting,
+    ExtendedSoundModeSetting, ExtendedSoundModes, ExtendedSubmodeControls, FamilyButton,
+    FamilyButtonExpectation, Gesture, IMMERSIVE_EXPERIENCE_COMMAND, ImmersiveExperience,
+    LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
+    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
+    ListeningMode, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode,
     PRESS_SENSITIVITY_COMMAND, PairedButtonExpectation, PeerId, PostSleepAudio, SIDE_TONE_COMMAND,
     SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
     SURROUND_SOUND_COMMAND, SpatialAudioCommand, SpatialAudioMode, SpatialAudioMusicMode,
@@ -286,6 +287,13 @@ pub enum SessionCommand {
     SetSoundLeakCompensation(bool),
     /// Set the charging-case language on a model that reports it.
     SetCaseLanguage(CaseLanguage),
+    /// Change one Easy Chat field on a model that reports both of them.
+    ///
+    /// The legacy state modifier writes the whole `EasyChat` value in one
+    /// `10 9D` frame, so the field this command does not change is preserved
+    /// from the confirmed state. A state that reports an unrecognized value for
+    /// either field is refused before the frame instead of defaulting it.
+    SetEasyChat(EasyChatSetting),
     /// Enable or disable the shared surround-sound flag.
     ///
     /// The flag is part of the state response, so a fresh read-back confirms the
@@ -613,6 +621,11 @@ impl SessionCommand {
             Self::SetCaseLanguage(_) if !capabilities.case_language_write => {
                 Err(ModelError::InvalidCaseLanguageWrite)
             }
+            // A one-field Easy Chat change writes both measured bytes, so a state
+            // that does not report both of them cannot preserve the other field.
+            Self::SetEasyChat(_) if !capabilities.easy_chat_write || device.easy_chat.is_none() => {
+                Err(ModelError::InvalidEasyChatWrite)
+            }
             Self::SetSurroundSound(_) if !capabilities.surround_sound_write => {
                 Err(ModelError::InvalidSurroundSoundWrite)
             }
@@ -749,6 +762,7 @@ impl SessionCommand {
             | Self::SetSpatialAudioTracking(_)
             | Self::SetSoundLeakCompensation(_)
             | Self::SetCaseLanguage(_)
+            | Self::SetEasyChat(_)
             | Self::SetSurroundSound(_)
             | Self::SetPressSensitivity(_)
             | Self::SetButtonDoublePress(_)
@@ -1118,6 +1132,8 @@ pub struct ResolvedWrite {
     pub requests: Vec<WriteStep>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The complete Easy Chat value a read-back must report.
+    pub expected_easy_chat: Option<EasyChat>,
     /// The ambient mode and sub-mode a read-back must report for a
     /// noise-canceling sub-mode write.
     pub expected_ambient_noise_canceling: Option<AmbientNoiseCancelingExpectation>,
@@ -1162,6 +1178,8 @@ pub struct ResolvedWrite {
 pub struct ExpectedValues {
     /// The auto power off value a read-back must report.
     pub auto_power_off: Option<AutoPowerOff>,
+    /// The complete Easy Chat value a read-back must report.
+    pub easy_chat: Option<EasyChat>,
     /// The ambient mode and sub-mode a read-back must report for a
     /// noise-canceling sub-mode write.
     pub ambient_noise_canceling: Option<AmbientNoiseCancelingExpectation>,
@@ -1238,6 +1256,8 @@ pub enum WriteTarget {
     SurroundSound(bool),
     /// A charging-case language change.
     CaseLanguage(CaseLanguage),
+    /// One Easy Chat field change resolved against the reported current value.
+    EasyChat(EasyChatSetting),
     /// A press sensitivity change.
     PressSensitivity(u8),
     /// A volume change.
@@ -1373,6 +1393,7 @@ impl WriteTarget {
             | Self::SpatialAudioTracking(_)
             | Self::SoundLeakCompensation(_)
             | Self::CaseLanguage(_)
+            | Self::EasyChat(_)
             | Self::SurroundSound(_)
             | Self::PressSensitivity(_)
             | Self::Volume(_)
@@ -1478,6 +1499,7 @@ impl WriteTarget {
         let mut resolved = ResolvedWrite {
             requests: Vec::new(),
             expected_auto_power_off: None,
+            expected_easy_chat: None,
             expected_ambient_noise_canceling: None,
             expected_ambient_transparency: None,
             expected_spatial_audio: None,
@@ -1634,6 +1656,14 @@ impl WriteTarget {
                 CASE_LANGUAGE_COMMAND,
                 state.case_language_write(language)?.to_vec(),
             ),
+            Self::EasyChat(setting) => {
+                // The legacy state modifier sends both measured fields; the
+                // confirmed state supplies the field this change keeps. A state
+                // without recognized values admits no frame.
+                let current = state.easy_chat.ok_or(ModelError::InvalidEasyChatWrite)?;
+                resolved.expected_easy_chat = Some(setting.expected(current));
+                request(EASY_CHAT_COMMAND, setting.write_body(current).to_vec())
+            }
             Self::PressSensitivity(value) => request(
                 PRESS_SENSITIVITY_COMMAND,
                 state.press_sensitivity_write(value)?.to_vec(),
@@ -1977,6 +2007,9 @@ impl WriteTarget {
             Self::SurroundSound(enabled) => state.reported_surround_sound() == Some(enabled),
             Self::TouchLock(enabled) => state.touch_lock == Some(enabled),
             Self::CaseLanguage(language) => state.case_language == Some(language),
+            Self::EasyChat(_) => expected
+                .easy_chat
+                .is_some_and(|expected| state.easy_chat == Some(expected)),
             Self::PressSensitivity(value) => state.press_sensitivity == Some(value),
             Self::Volume(volume) => state.volume == Some(volume),
             Self::VoicePrompt(enabled) => state.voice_prompt_enabled() == Some(enabled),
@@ -2553,6 +2586,17 @@ pub enum CommandError {
         requested: CaseLanguage,
         /// The language reported by the device, if it reported a recognized one.
         observed: Option<CaseLanguage>,
+    },
+    /// The read-back did not match the requested Easy Chat value.
+    #[error(
+        "easy chat did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    EasyChatMismatch {
+        /// The requested field and the value the write built from it.
+        requested: EasyChatSetting,
+        /// Both fields as the device reported them, if it reported recognized
+        /// values.
+        observed: Option<EasyChat>,
     },
     /// The read-back did not match the requested press sensitivity.
     #[error(

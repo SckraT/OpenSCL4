@@ -19,17 +19,18 @@ pub use machine::{
     ConnectionState, ReconnectPolicy, SessionView, UnidentifiedReason, UnidentifiedState,
 };
 pub use openscl4_models::{
-    A3954_BUTTONS, A3959MultiScene, A3959NoiseCancelingMode, A3959SoundModeSetting, Alarm,
-    AlarmRepeat, AlarmWakeUpTune, AmbientNoiseCancelingMode, AmbientSoundModeCycle,
+    A3954_BUTTONS, A3959MultiScene, A3959NoiseCancelingMode, A3959SoundModeSetting, AirPressure,
+    Alarm, AlarmRepeat, AlarmWakeUpTune, AmbientNoiseCancelingMode, AmbientSoundModeCycle,
     AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, AutoStopTimer,
     AutoStopTimerSetting, Button, ButtonAction, CaseFeatures, CaseLanguage, ColorfulLights,
     ColorfulLightsMode, ColorfulLightsSetting, DISABLED_ACTION, DeviceState,
     DoublePressConfiguration, DualButton, DualButtonConfiguration, DualButtonStatus,
-    DualConnectionsPeer, EqualizerSetting, FamilyButton, Gesture, HostDevice, LimitHighVolume,
-    ListeningMode, ModelDriver, PairedState, PeerId, PostSleepAudio, RgbColor, SettingsSnapshot,
-    SleepAudio, SleepControlWrite, SoundMode, SoundModeSetting, SpatialAudioCommand,
-    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
-    TransparencyMode, TwsStatus, VolumeLimitRefreshRate, d1301::D1301Setting, registry,
+    DualConnectionsPeer, EasyChat, EasyChatSetting, EasyChatWaitTime, EqualizerSetting,
+    FamilyButton, Gesture, HostDevice, LimitHighVolume, ListeningMode, ModelDriver, PairedState,
+    PeerId, PostSleepAudio, RgbColor, SettingsSnapshot, SleepAudio, SleepControlWrite, SoundMode,
+    SoundModeSetting, SpatialAudioCommand, SpatialAudioMode, SpatialAudioMusicMode,
+    SpatialAudioState, SpatialAudioWrite, TransparencyMode, TwsStatus, VolumeLimitRefreshRate,
+    d1301::D1301Setting, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;
