@@ -3,11 +3,11 @@
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
-        AutoPowerOff, AutoPowerOffSetting, D1202_EQUALIZER_COMMAND, D1202_SERVICE_ID,
-        D1202C_SERVICE_ID, DeviceState, DualConnectionsPeers, EqualizerSetting, HostDevice,
-        LimitHighVolume, ModelDriver, ModelError, SpatialAudioCommand, SpatialAudioMode,
-        SpatialAudioState, SpatialAudioWrite, VolumeLimitRefreshRate, decode_dual_connections_page,
-        registry,
+        AutoPowerOff, AutoPowerOffSetting, D1202_BUTTONS, D1202_BUTTONS_OFFSETS,
+        D1202_EQUALIZER_COMMAND, D1202_SERVICE_ID, D1202C_SERVICE_ID, DISABLED_ACTION, DeviceState,
+        DualConnectionsPeers, EqualizerSetting, FamilyButton, HostDevice, LimitHighVolume,
+        ModelDriver, ModelError, SpatialAudioCommand, SpatialAudioMode, SpatialAudioState,
+        SpatialAudioWrite, VolumeLimitRefreshRate, decode_dual_connections_page, registry,
     };
 
     /// The last frame of a resolved spatial-audio request.
@@ -351,6 +351,11 @@ mod tests {
             assert!(capabilities.auto_power_off_write);
             assert!(capabilities.spatial_audio_write);
             assert!(capabilities.dual_connections_write);
+            assert!(capabilities.button_configuration_write);
+            assert!(capabilities.button_reset);
+            assert!(capabilities.dual_connections_peer_read);
+            assert!(capabilities.dual_connections_peer_forget);
+            assert!(capabilities.dual_connections_peer_connect);
             assert!(!capabilities.positioned_sound_mode_write);
             assert!(!capabilities.gaming_mode_write);
             assert_eq!(model.equalizer_bands(), 10);
@@ -641,17 +646,53 @@ mod tests {
                 music_mode: None,
             }
         );
-        // The one-frame legacy disable cannot also change the mode.
-        assert_eq!(
-            enabled_state.spatial_audio_write(
+        // A request that also changes the mode is the legacy two-step
+        // transition: the enabling frame first, then the equalizer reset. The
+        // session rebuilds the reset from the state that confirms the enable.
+        let commands = enabled_state
+            .spatial_audio_commands(
                 SpatialAudioWrite {
                     enabled: false,
                     mode: Some(SpatialAudioMode::Movie),
                     music_mode: None,
                 },
                 &LEGACY_EQ_STATE,
-            ),
-            Err(ModelError::InvalidSpatialAudioWrite)
+            )
+            .expect("composite spatial audio transition");
+        assert_eq!(commands.len(), 2);
+        assert_eq!(commands[0].command(), [0x10, 0x81]);
+        assert_eq!(commands[0].body(), [1, 0, 2]);
+        assert_eq!(
+            commands[0].expected(),
+            SpatialAudioState {
+                enabled: true,
+                mode: SpatialAudioMode::Movie,
+                music_mode: None,
+            }
+        );
+        assert_eq!(commands[1].command(), D1202_EQUALIZER_COMMAND);
+        assert_eq!(commands[1].body(), LEGACY_SPATIAL_DISABLE_WRITE);
+        assert_eq!(
+            commands[1].expected(),
+            SpatialAudioState {
+                enabled: false,
+                mode: SpatialAudioMode::Movie,
+                music_mode: None,
+            }
+        );
+        // A mode the family has no wire value for is refused before a frame.
+        assert_eq!(
+            enabled_state
+                .spatial_audio_commands(
+                    SpatialAudioWrite {
+                        enabled: false,
+                        mode: Some(SpatialAudioMode::Podcast),
+                        music_mode: None,
+                    },
+                    &LEGACY_EQ_STATE,
+                )
+                .err(),
+            Some(ModelError::InvalidSpatialAudioWrite)
         );
     }
 
@@ -668,6 +709,161 @@ mod tests {
         assert_eq!(
             other_model.dual_connections_write(true),
             Err(ModelError::InvalidDualConnectionsWrite)
+        );
+    }
+
+    #[test]
+    fn decodes_the_documented_button_action_bytes() {
+        // The measured bodies carry the legacy eight-entry action block at
+        // offsets 110..118: the low nibble is the connected-pair action and the
+        // high nibble the separated-pair action. The legacy
+        // `settings_match_soundcore_app` test asserts these actions for the same
+        // captured P31i bytes.
+        assert_eq!(D1202_BUTTONS.len(), 8);
+        assert_eq!(D1202_BUTTONS[0], FamilyButton::LeftSinglePress);
+        let state = ModelDriver::D1202
+            .decode_confirmed_state(body(D1202_STATE))
+            .expect("measured P31i state");
+        let buttons = state.family_buttons.expect("documented button block");
+        for (button, expected) in [
+            (FamilyButton::LeftSinglePress, None),
+            (FamilyButton::RightSinglePress, None),
+            (FamilyButton::LeftDoublePress, Some(3)),
+            (FamilyButton::RightDoublePress, Some(6)),
+            (FamilyButton::LeftTriplePress, None),
+            (FamilyButton::RightTriplePress, None),
+            (FamilyButton::LeftLongPress, Some(4)),
+            (FamilyButton::RightLongPress, Some(4)),
+        ] {
+            let status = buttons.status(button).expect("reported entry");
+            assert_eq!(
+                status.connected_action,
+                expected.unwrap_or(DISABLED_ACTION),
+                "{} connected half",
+                button.code()
+            );
+            assert_eq!(state.button_action(button), expected, "{}", button.code());
+        }
+
+        // The second measured code reports its own halves.
+        let state = ModelDriver::D1202C
+            .decode_confirmed_state(body(D1202C_STATE))
+            .expect("measured R60i NC state");
+        let buttons = state.family_buttons.expect("documented button block");
+        for (button, connected, disconnected) in [
+            (FamilyButton::LeftSinglePress, 1, DISABLED_ACTION),
+            (FamilyButton::RightSinglePress, 0, DISABLED_ACTION),
+            (FamilyButton::LeftDoublePress, 6, 6),
+            (FamilyButton::RightDoublePress, 6, 6),
+            (FamilyButton::LeftTriplePress, 4, DISABLED_ACTION),
+            (FamilyButton::RightTriplePress, 4, DISABLED_ACTION),
+            (FamilyButton::LeftLongPress, 2, 4),
+            (FamilyButton::RightLongPress, 3, 4),
+        ] {
+            let status = buttons.status(button).expect("reported entry");
+            assert_eq!(
+                (status.connected_action, status.disconnected_action),
+                (connected, disconnected),
+                "{}",
+                button.code()
+            );
+        }
+    }
+
+    #[test]
+    fn family_button_write_uses_the_legacy_frame_and_tws_half() {
+        let state = ModelDriver::D1202C
+            .decode_confirmed_state(body(D1202C_STATE))
+            .expect("measured R60i NC state");
+        // `04 81` is the side, the press button id and the packed action byte.
+        // Left double press writes id 0 on the left side and replaces the
+        // connected half with the requested action, keeping the separated one.
+        let write = state
+            .family_button_write(FamilyButton::LeftDoublePress, Some(0))
+            .expect("write the left double press");
+        assert_eq!(write.body(), [0, 0, 0x60]);
+        assert_eq!(
+            write.enabled(),
+            None,
+            "the registration has no separate enabled frame"
+        );
+        assert!(write.expected().tws_connected);
+        assert_eq!(write.expected().action, Some(0));
+
+        // Disabling writes the legacy sentinel into the changed half.
+        let disable = state
+            .family_button_write(FamilyButton::RightLongPress, None)
+            .expect("disable the right long press");
+        assert_eq!(disable.body(), [1, 1, 0x4F]);
+        assert_eq!(disable.expected().action, Some(DISABLED_ACTION));
+
+        // Single presses offer only the legacy minimal table; the shared table
+        // covers the other gestures.
+        assert_eq!(
+            state.family_button_write(FamilyButton::LeftSinglePress, Some(4)),
+            Err(ModelError::InvalidButtonWrite)
+        );
+        assert_eq!(
+            state.family_button_write(FamilyButton::LeftDoublePress, Some(7)),
+            Err(ModelError::InvalidButtonWrite)
+        );
+    }
+
+    #[test]
+    fn family_button_read_back_confirms_only_the_changed_half() {
+        let state = ModelDriver::D1202C
+            .decode_confirmed_state(body(D1202C_STATE))
+            .expect("measured R60i NC state");
+        let expected = state
+            .family_button_write(FamilyButton::LeftDoublePress, Some(0))
+            .expect("write the left double press")
+            .expected();
+        let offset = D1202_BUTTONS_OFFSETS.start + 2;
+        let mut applied = body(D1202C_STATE).to_vec();
+        applied[offset] = 0x60;
+        let applied = ModelDriver::D1202C
+            .decode_confirmed_state(&applied)
+            .expect("applied state");
+        assert!(applied.family_button_write_matches(expected));
+
+        // The same byte seen from the separated pair reports the other half;
+        // the write selected the connected half from its fresh state, so the
+        // read-back must not re-select from its own TWS status.
+        let mut separated = body(D1202C_STATE).to_vec();
+        separated[offset] = 0x06;
+        let separated = ModelDriver::D1202C
+            .decode_confirmed_state(&separated)
+            .expect("separated state");
+        assert!(!separated.family_button_write_matches(expected));
+
+        // A state without a known TWS status cannot build the write.
+        let mut unknown_tws = body(D1202C_STATE).to_vec();
+        unknown_tws[1] = 2;
+        let unknown_tws = ModelDriver::D1202C
+            .decode_confirmed_state(&unknown_tws)
+            .expect("unknown TWS state");
+        assert_eq!(
+            unknown_tws.family_button_write(FamilyButton::LeftDoublePress, Some(0)),
+            Err(ModelError::InvalidButtonWrite)
+        );
+    }
+
+    #[test]
+    fn an_action_outside_the_button_table_leaves_only_that_button_unknown() {
+        let mut raw = body(D1202C_STATE).to_vec();
+        // The left single press packs the ambient-sound action into its
+        // connected half, which the minimal single-press table does not offer.
+        raw[D1202_BUTTONS_OFFSETS.start] = 0x44;
+        let state = ModelDriver::D1202C
+            .decode_confirmed_state(&raw)
+            .expect("state with one unknown button");
+        let buttons = state.family_buttons.expect("documented button block");
+        assert_eq!(buttons.status(FamilyButton::LeftSinglePress), None);
+        assert!(buttons.status(FamilyButton::RightSinglePress).is_some());
+        assert_eq!(state.button_action(FamilyButton::LeftSinglePress), None);
+        assert_eq!(
+            state.family_button_write(FamilyButton::LeftSinglePress, Some(1)),
+            Err(ModelError::InvalidButtonWrite)
         );
     }
 

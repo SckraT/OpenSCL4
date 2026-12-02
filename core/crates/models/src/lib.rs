@@ -161,7 +161,8 @@ pub use a3968::{
     A3968_SOUND_MODE_FIELDS,
 };
 pub use d1202::{
-    AUTO_POWER_OFF as D1202_AUTO_POWER_OFF, D1202_SERVICE_ID, D1202C_SERVICE_ID,
+    AUTO_POWER_OFF as D1202_AUTO_POWER_OFF, BUTTON_ORDER as D1202_BUTTONS,
+    BUTTONS as D1202_BUTTONS_OFFSETS, D1202_SERVICE_ID, D1202C_SERVICE_ID,
     DUAL_CONNECTIONS as D1202_DUAL_CONNECTIONS, EQUALIZER_BANDS as D1202_EQUALIZER_BANDS,
     EQUALIZER_COMMAND as D1202_EQUALIZER_COMMAND, EQUALIZER_PRESET as D1202_EQUALIZER_PRESET,
     EQUALIZER_RIGHT_BANDS as D1202_EQUALIZER_RIGHT_BANDS, LDAC as D1202_LDAC,
@@ -288,6 +289,9 @@ const A3909_BUTTON_ACTIONS: [u8; 5] = [0, 1, 2, 3, 5];
 const COMMON_BUTTON_ACTIONS: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
 /// `COMMON_ACTIONS_WITHOUT_SOUND_MODES`, the table of the A3930 registration.
 const COMMON_BUTTON_ACTIONS_WITHOUT_SOUND_MODES: [u8; 6] = [0, 1, 2, 3, 5, 6];
+/// `COMMON_ACTIONS_MINIMAL` of the shared button module, the table the D1202
+/// registration offers for single presses.
+const D1202_SINGLE_BUTTON_ACTIONS: [u8; 5] = [0, 1, 2, 3, 6];
 
 /// Write the ambient sound mode cycle flags.
 pub const SOUND_MODE_CYCLE_COMMAND: [u8; 2] = [0x06, 0x82];
@@ -705,6 +709,8 @@ impl ModelDriver {
                     | Self::A3959
                     | Self::A3968
                     | Self::D1101
+                    | Self::D1202
+                    | Self::D1202C
             ),
             buttons_enabled_write: matches!(self, Self::A3330 | Self::A3388 | Self::D1101),
             // The A3909 driver registers the per-button setting but not the
@@ -730,6 +736,8 @@ impl ModelDriver {
                     | Self::A3954
                     | Self::A3957
                     | Self::A3959
+                    | Self::D1202
+                    | Self::D1202C
             ),
             // Only the A3035/A3040 family and the A3062 report the single
             // double-press configuration byte; the other button models have
@@ -829,11 +837,12 @@ impl ModelDriver {
                     | Self::D1202C
             ),
             // These models' legacy drivers send 0B 81/0B 82 without waiting for
-            // a response. The session confirms the addressed PeerId from a
-            // fresh complete list; other models keep the typed rejection.
+            // a response and register the shared dual-connections module that
+            // performs the actions. The session confirms the addressed PeerId
+            // from a fresh complete list; other models keep the typed rejection.
             dual_connections_peer_connect: matches!(
                 self,
-                Self::A3062 | Self::A3953 | Self::A3954 | Self::A3957
+                Self::A3062 | Self::A3953 | Self::A3954 | Self::A3957 | Self::D1202 | Self::D1202C
             ),
             ldac_write: matches!(
                 self,
@@ -1581,6 +1590,9 @@ impl ModelDriver {
             Self::A3953 => button.index() < 6,
             // Liberty 5 reports all eight press gestures and no slide gestures.
             Self::A3957 => button.index() < 8,
+            // The D1202 family registers the eight press gestures and no slide
+            // gestures.
+            Self::D1202 | Self::D1202C => button.index() < 8,
             Self::A3944 | Self::A3945 | Self::A3948 => matches!(
                 button,
                 FamilyButton::LeftSinglePress
@@ -1631,6 +1643,14 @@ impl ModelDriver {
             Self::A3947 | Self::A3953 | Self::A3955 | Self::A3957 => {
                 Some(&COMMON_BUTTON_ACTIONS[..])
             }
+            // The D1202 registration offers the minimal table for single presses
+            // and the shared table for the other gestures.
+            Self::D1202 | Self::D1202C => match button {
+                FamilyButton::LeftSinglePress | FamilyButton::RightSinglePress => {
+                    Some(&D1202_SINGLE_BUTTON_ACTIONS[..])
+                }
+                _ => Some(&COMMON_BUTTON_ACTIONS[..]),
+            },
             Self::A3959 => Some(&[0, 1, 2, 3, 4, 5, 6]),
             Self::A3944 | Self::A3948 => Some(&[0, 1, 2, 3, 5, 6]),
             _ => None,
@@ -3135,12 +3155,7 @@ impl DeviceState {
                 if requested.music_mode.is_some() {
                     return Err(ModelError::InvalidSpatialAudioWrite);
                 }
-                let frame = d1202::spatial_audio_write(write, &self, raw_state)?;
-                Ok(vec![SpatialAudioCommand::new(
-                    frame.command(),
-                    frame.body().to_vec(),
-                    frame.expected(),
-                )])
+                d1202::spatial_audio_commands(write, &self, raw_state)
             }
             _ => Err(ModelError::InvalidSpatialAudioWrite),
         }
@@ -3881,12 +3896,12 @@ impl DeviceState {
     /// Builds one button write for the family's shared layout.
     ///
     /// The legacy state modifier updates the half of the action byte that the
-    /// current TWS status selects and keeps the other half. A disabled button
-    /// also changes its enabled state, which the legacy writes with a second
-    /// `04 83` frame; the one-write session contract cannot confirm that, so the
-    /// case stays typed. The enabled state comes from the reported flag or, for
-    /// a layout whose registration ignores the flag, from the disabled action
-    /// nibble.
+    /// current TWS status selects and keeps the other half. A model whose
+    /// registration carries a separate enabled flag writes it with a second
+    /// `04 83` frame; the one-write session contract cannot confirm that, so a
+    /// disabled button that has to change that flag stays typed. The enabled
+    /// state comes from the reported flag or, for a layout whose registration
+    /// ignores the flag, from the disabled action nibble.
     pub fn family_button_write(
         self,
         button: FamilyButton,
@@ -3907,9 +3922,10 @@ impl DeviceState {
             .and_then(|buttons| buttons.status(button))
             .ok_or(ModelError::InvalidButtonWrite)?;
         // A3953/A3954 ignore the reported enabled flag and use the action
-        // nibble `0xF` as the disabled value. A3957 has no enabled byte at all,
-        // so its action write likewise enables or disables the gesture without
-        // a second frame. Other layouts retain the legacy `04 83` enable write.
+        // nibble `0xF` as the disabled value. A3957 and the D1202 family have no
+        // enabled byte at all, so their action write likewise enables or
+        // disables the gesture without a second frame. Other layouts retain the
+        // legacy `04 83` enable write.
         let ignores_enabled_flag = self.model.family_button_ignores_enabled_flag();
         let disabled = if ignores_enabled_flag {
             status.action(tws_connected) == DISABLED_ACTION
@@ -3937,7 +3953,13 @@ impl DeviceState {
                     enabled = Some([button.side(), wire_id, byte]);
                 }
                 Some(true) => {}
-                None if self.model == ModelDriver::A3957 => {}
+                // The A3957 and the D1202 family report no enabled flag at all,
+                // so the one action frame enables or disables the gesture and no
+                // `04 83` follow-up exists.
+                None if matches!(
+                    self.model,
+                    ModelDriver::A3957 | ModelDriver::D1202 | ModelDriver::D1202C
+                ) => {}
                 None => return Err(ModelError::ButtonUnavailable),
             }
         }
