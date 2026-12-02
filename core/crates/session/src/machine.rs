@@ -433,6 +433,8 @@ struct ActiveWrite {
     expected_limit_high_volume: Option<LimitHighVolume>,
     /// The extended sub-mode and final controls a read-back must report.
     expected_extended_sound_mode: Option<crate::command::ExtendedSoundModeExpectation>,
+    /// The A3959 sub-field and final block a read-back must report.
+    expected_a3959_submode: Option<crate::command::A3959SubmodeExpectation>,
     /// The ear-canal ANC flag a read-back must report.
     expected_anc_personalized: Option<bool>,
     /// The last flag value a targeted request reported.
@@ -455,6 +457,7 @@ impl ActiveWrite {
             cycle: self.expected_cycle,
             limit_high_volume: self.expected_limit_high_volume,
             extended_sound_mode: self.expected_extended_sound_mode,
+            a3959_submode: self.expected_a3959_submode,
             anc_personalized: self.expected_anc_personalized,
         }
     }
@@ -1176,6 +1179,10 @@ impl SessionMachine {
                     (WriteTarget::AmbientSoundPrompt(enabled), None)
                 }
                 SessionCommand::SetDolbyAudio(enabled) => (WriteTarget::DolbyAudio(enabled), None),
+                SessionCommand::SetSurroundSound(enabled) => {
+                    (WriteTarget::SurroundSound(enabled), None)
+                }
+                SessionCommand::SetTouchLock(enabled) => (WriteTarget::TouchLock(enabled), None),
                 SessionCommand::SetSideTone(enabled) => (WriteTarget::SideTone(enabled), None),
                 SessionCommand::PowerOff => (WriteTarget::PowerOff, None),
                 // Peer actions are handled before the write pipeline and never
@@ -1242,6 +1249,7 @@ impl SessionMachine {
                 expected_cycle: None,
                 expected_limit_high_volume: None,
                 expected_extended_sound_mode: None,
+                expected_a3959_submode: None,
                 expected_anc_personalized: None,
                 targeted_observed: None,
             });
@@ -1297,6 +1305,7 @@ impl SessionMachine {
                     expected_cycle: None,
                     expected_limit_high_volume: None,
                     expected_extended_sound_mode: None,
+                    expected_a3959_submode: None,
                     expected_anc_personalized: None,
                     targeted_observed: None,
                 });
@@ -2156,6 +2165,7 @@ impl SessionMachine {
                     expected_cycle: resolved.expected_cycle,
                     expected_limit_high_volume: resolved.expected_limit_high_volume,
                     expected_extended_sound_mode: resolved.expected_extended_sound_mode,
+                    expected_a3959_submode: resolved.expected_a3959_submode,
                     expected_anc_personalized: resolved.expected_anc_personalized,
                     requests: resolved.requests,
                     next_request: 0,
@@ -3372,6 +3382,16 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested,
             observed: state.settings.wearing_tone,
         },
+        WriteTarget::SurroundSound(requested) => CommandError::FlagMismatch {
+            flag: "surround sound",
+            requested,
+            observed: state.surround_sound,
+        },
+        WriteTarget::TouchLock(requested) => CommandError::FlagMismatch {
+            flag: "touch lock",
+            requested,
+            observed: state.touch_lock,
+        },
         WriteTarget::AmbientSoundPrompt(requested) => CommandError::FlagMismatch {
             flag: "ambient sound prompt",
             requested,
@@ -3660,6 +3680,7 @@ mod tests {
             expected_cycle: None,
             expected_limit_high_volume: None,
             expected_extended_sound_mode: None,
+            expected_a3959_submode: None,
             expected_anc_personalized: None,
             targeted_observed: None,
         });
@@ -4313,6 +4334,7 @@ mod tests {
                 expected_cycle: None,
                 expected_limit_high_volume: None,
                 expected_extended_sound_mode: None,
+                expected_a3959_submode: None,
                 expected_anc_personalized: None,
                 targeted_observed: None,
             });
