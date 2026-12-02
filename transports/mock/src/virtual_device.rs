@@ -69,7 +69,7 @@ use openscl4_models::{
     LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, ModelDriver, PRESS_SENSITIVITY_COMMAND,
     SEPARATE_IDENTITY_EQUALIZER_BANDS, SIDE_TONE_COMMAND, SOUND_LEAK_COMPENSATION_COMMAND,
     SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SOUND_MODES, SPATIAL_AUDIO_COMMAND,
-    STATE_COMMAND, SoundModeWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND,
+    STATE_COMMAND, SoundMode, SoundModeWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND,
     VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND, button_entries, d1301, paired_layout,
 };
 use openscl4_protocol::{Direction, Frame, FrameDecoder, encode_frame, encode_frame_with};
@@ -609,10 +609,34 @@ impl VirtualA3028 {
     pub fn with_auto_power_off() -> impl TransportProvider {
         FamilyWithAutoPowerOff(ModelDriver::A3028)
     }
+
+    /// Serves the reference state with the given confirmed ambient mode.
+    ///
+    /// The legacy temporary-ANC workaround for a noise-canceling sub-mode change
+    /// only runs when the device reports Normal or Transparency, so the
+    /// multi-frame session tests need a state in each starting mode. Only the
+    /// documented ambient-mode byte changes; every other state field keeps its
+    /// reference value.
+    pub fn with_ambient_mode(mode: SoundMode) -> impl TransportProvider {
+        AmbientModeVariant {
+            model: ModelDriver::A3028,
+            mode,
+        }
+    }
 }
 
 /// A virtual A3029 that answers state reads from the family reference.
 pub struct VirtualA3029;
+
+impl VirtualA3029 {
+    /// Serves the reference state with the given confirmed ambient mode.
+    pub fn with_ambient_mode(mode: SoundMode) -> impl TransportProvider {
+        AmbientModeVariant {
+            model: ModelDriver::A3029,
+            mode,
+        }
+    }
+}
 
 /// A virtual Liberty 2 Pro (A3909) that answers the separate identity and state
 /// reads from the legacy capture.
@@ -650,15 +674,57 @@ fn a3028_family_link_with_state(
 }
 
 fn separate_identity_link(model: ModelDriver) -> Box<dyn TransportLink> {
+    separate_identity_link_with_state(model, initial_state(model))
+}
+
+fn separate_identity_link_with_state(
+    model: ModelDriver,
+    state: Arc<Mutex<Vec<u8>>>,
+) -> Box<dyn TransportLink> {
     open_link(Some(Responder::with_state(
         model,
         ResponderOptions {
             acknowledge_writes: true,
             apply_equalizer: true,
         },
-        initial_state(model),
+        state,
     )))
     .0
+}
+
+/// Serves the family state with the reported ambient mode replaced.
+///
+/// The legacy temporary-ANC workaround for a noise-canceling sub-mode change
+/// only runs when the device reports Normal or Transparency, so the multi-frame
+/// session tests need a state in each starting mode. Every other state field
+/// keeps its reference value.
+struct AmbientModeVariant {
+    model: ModelDriver,
+    mode: SoundMode,
+}
+
+#[async_trait]
+impl TransportProvider for AmbientModeVariant {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let mut body = initial_state(self.model)
+            .lock()
+            .expect("virtual state lock")
+            .clone();
+        let sound_mode = match self.model {
+            ModelDriver::A3031 => A3031_SOUND_MODE_FIELDS.start,
+            _ => A3028_SOUND_MODE_FIELDS.start,
+        };
+        body[sound_mode] = self.mode.wire();
+        let state = Arc::new(Mutex::new(body));
+        Ok(if self.model == ModelDriver::A3031 {
+            separate_identity_link_with_state(self.model, state)
+        } else {
+            a3028_family_link_with_state(self.model, state)
+        })
+    }
 }
 
 #[async_trait]
@@ -684,8 +750,28 @@ impl TransportProvider for VirtualA3029 {
 /// A virtual A3027 that answers state reads from the synthetic legacy layout.
 pub struct VirtualA3027;
 
+impl VirtualA3027 {
+    /// Serves the reference state with the given confirmed ambient mode.
+    pub fn with_ambient_mode(mode: SoundMode) -> impl TransportProvider {
+        AmbientModeVariant {
+            model: ModelDriver::A3027,
+            mode,
+        }
+    }
+}
+
 /// A virtual A3030 that answers state reads from the synthetic legacy layout.
 pub struct VirtualA3030;
+
+impl VirtualA3030 {
+    /// Serves the reference state with the given confirmed ambient mode.
+    pub fn with_ambient_mode(mode: SoundMode) -> impl TransportProvider {
+        AmbientModeVariant {
+            model: ModelDriver::A3030,
+            mode,
+        }
+    }
+}
 
 /// A virtual A3031 that answers the separate identity read and its state read.
 pub struct VirtualA3031;
@@ -694,6 +780,14 @@ impl VirtualA3031 {
     /// Serves the same state with the TWS-connected flag cleared.
     pub fn with_disconnected_tws() -> impl TransportProvider {
         DisconnectedTws
+    }
+
+    /// Serves the reference state with the given confirmed ambient mode.
+    pub fn with_ambient_mode(mode: SoundMode) -> impl TransportProvider {
+        AmbientModeVariant {
+            model: ModelDriver::A3031,
+            mode,
+        }
     }
 }
 
@@ -2433,23 +2527,41 @@ impl DeviceResponder {
             | ModelDriver::A3030
             | ModelDriver::A3028
             | ModelDriver::A3029
-            | ModelDriver::A3004 => {
-                let [_mode @ 0..=2, _nc, _transparency, _custom] = body else {
+            | ModelDriver::A3031 => {
+                let [
+                    mode @ 0..=2,
+                    noise_canceling @ 0..=3,
+                    _transparency,
+                    _custom,
+                ] = body
+                else {
                     return false;
                 };
-                let fields = if self.model == ModelDriver::A3004 {
-                    A3004_SOUND_MODE_FIELDS
+                let fields = if self.model == ModelDriver::A3031 {
+                    A3031_SOUND_MODE_FIELDS
                 } else {
                     A3028_SOUND_MODE_FIELDS
                 };
+                // The legacy `SoundModesStateModifier` documents that changing
+                // the noise-canceling sub-mode while the device reports Normal
+                // or Transparency applies the change without changing the
+                // reported ambient-mode id. The virtual device acknowledges
+                // such a frame but keeps the reported block, so only the legacy
+                // ordered workaround (noise canceling, requested sub-mode,
+                // restored ambient mode) reaches the requested state.
+                if *mode != SoundMode::NoiseCanceling.wire()
+                    && *noise_canceling != state[fields.start + 1]
+                {
+                    return true;
+                }
                 state[fields].copy_from_slice(body);
                 true
             }
-            ModelDriver::A3031 => {
-                let [_mode @ 0..=2, _nc @ 0..=3, _transparency @ 0..=1, _custom] = body else {
+            ModelDriver::A3004 => {
+                let [_mode @ 0..=2, _nc, _transparency, _custom] = body else {
                     return false;
                 };
-                state[A3031_SOUND_MODE_FIELDS].copy_from_slice(body);
+                state[A3004_SOUND_MODE_FIELDS].copy_from_slice(body);
                 true
             }
             ModelDriver::D1202 | ModelDriver::D1202C => {
