@@ -16,8 +16,8 @@ use openscl4_models::{
     ListeningMode, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode,
     PRESS_SENSITIVITY_COMMAND, PairedButtonExpectation, PeerId, PostSleepAudio, SIDE_TONE_COMMAND,
     SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
-    SpatialAudioCommand, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
-    SpatialAudioWrite, TOUCH_TONE_COMMAND, TransparencyMode, TransportationMode,
+    SURROUND_SOUND_COMMAND, SpatialAudioCommand, SpatialAudioMode, SpatialAudioMusicMode,
+    SpatialAudioState, SpatialAudioWrite, TOUCH_TONE_COMMAND, TransparencyMode, TransportationMode,
     VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND, VolumeBalanceWrite, VolumeLimitRefreshRate,
     WEARING_DETECTION_COMMAND, WEARING_TONE_COMMAND, WireRequest,
     d1301::{self, Alarm, D1301Setting},
@@ -255,6 +255,12 @@ pub enum SessionCommand {
     SetSoundLeakCompensation(bool),
     /// Set the charging-case language on a model that reports it.
     SetCaseLanguage(CaseLanguage),
+    /// Enable or disable the shared surround-sound flag.
+    ///
+    /// The flag is part of the state response, so a fresh read-back confirms the
+    /// write. A model whose legacy registration has no surround-sound module is
+    /// rejected before any frame.
+    SetSurroundSound(bool),
     /// Forget the remembered peer with this opaque identity.
     ///
     /// The identity comes from the confirmed list published in
@@ -524,6 +530,9 @@ impl SessionCommand {
             Self::SetCaseLanguage(_) if !capabilities.case_language_write => {
                 Err(ModelError::InvalidCaseLanguageWrite)
             }
+            Self::SetSurroundSound(_) if !capabilities.surround_sound_write => {
+                Err(ModelError::InvalidSurroundSoundWrite)
+            }
             Self::SetPressSensitivity(value)
                 if !capabilities.press_sensitivity_write
                     || device.press_sensitivity.is_none()
@@ -647,6 +656,7 @@ impl SessionCommand {
             | Self::SetSpatialAudioTracking(_)
             | Self::SetSoundLeakCompensation(_)
             | Self::SetCaseLanguage(_)
+            | Self::SetSurroundSound(_)
             | Self::SetPressSensitivity(_)
             | Self::SetButtonDoublePress(_)
             | Self::SetAmbientSoundModeCycle(_)
@@ -960,6 +970,9 @@ pub struct ExtendedSoundModeExpectation {
     setting: ExtendedSoundModeSetting,
     /// The complete final Liberty 5 block, including restored parent modes.
     a3957_controls: Option<[u8; 7]>,
+    /// The complete final six-byte block of a dual-battery sub-mode write,
+    /// including every neighbouring byte the write preserves.
+    dual_controls: Option<[u8; 6]>,
 }
 
 /// A requested write resolved against a fresh state response.
@@ -1066,6 +1079,8 @@ pub enum WriteTarget {
     SpatialAudioTracking(SpatialAudioMusicMode),
     /// A sound leak compensation flag change.
     SoundLeakCompensation(bool),
+    /// The shared surround-sound flag change.
+    SurroundSound(bool),
     /// A charging-case language change.
     CaseLanguage(CaseLanguage),
     /// A press sensitivity change.
@@ -1191,6 +1206,7 @@ impl WriteTarget {
             | Self::SpatialAudioTracking(_)
             | Self::SoundLeakCompensation(_)
             | Self::CaseLanguage(_)
+            | Self::SurroundSound(_)
             | Self::PressSensitivity(_)
             | Self::Volume(_)
             | Self::PowerOff
@@ -1400,6 +1416,10 @@ impl WriteTarget {
             Self::CaseLanguage(language) => request(
                 CASE_LANGUAGE_COMMAND,
                 state.case_language_write(language)?.to_vec(),
+            ),
+            Self::SurroundSound(enabled) => request(
+                SURROUND_SOUND_COMMAND,
+                state.surround_sound_write(enabled)?.to_vec(),
             ),
             Self::PressSensitivity(value) => request(
                 PRESS_SENSITIVITY_COMMAND,
@@ -1633,11 +1653,12 @@ impl WriteTarget {
                 resolved.expected_extended_sound_mode = Some(ExtendedSoundModeExpectation {
                     setting,
                     a3957_controls: state.a3957_submode_write_target(setting)?,
+                    dual_controls: state.dual_submode_write_target(setting)?,
                 });
                 state
                     .extended_submode_writes(setting)?
                     .into_iter()
-                    .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
+                    .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body))
                     .collect()
             }
             Self::AncPersonalized(enabled) => {
@@ -1674,6 +1695,7 @@ impl WriteTarget {
                 .spatial_audio
                 .is_some_and(|expected| state.spatial_audio == Some(expected)),
             Self::SoundLeakCompensation(enabled) => state.sound_leak_compensation == Some(enabled),
+            Self::SurroundSound(enabled) => state.settings.surround_sound == Some(enabled),
             Self::CaseLanguage(language) => state.case_language == Some(language),
             Self::PressSensitivity(value) => state.press_sensitivity == Some(value),
             Self::Volume(volume) => state.volume == Some(volume),
@@ -1743,6 +1765,9 @@ impl WriteTarget {
                 expected
                     .a3957_controls
                     .is_none_or(|controls| state.a3957_submode_controls_match(controls))
+                    && expected
+                        .dual_controls
+                        .is_none_or(|controls| state.dual_submode_controls_match(controls))
                     && state.extended_submode_matches(expected.setting)
             }),
             Self::AncPersonalized(enabled) => state.anc_personalized_to_ear_canal_matches(enabled),

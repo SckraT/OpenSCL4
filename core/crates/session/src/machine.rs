@@ -1134,6 +1134,9 @@ impl SessionMachine {
                 SessionCommand::SetCaseLanguage(language) => {
                     (WriteTarget::CaseLanguage(language), None)
                 }
+                SessionCommand::SetSurroundSound(enabled) => {
+                    (WriteTarget::SurroundSound(enabled), None)
+                }
                 SessionCommand::SetPressSensitivity(value) => {
                     (WriteTarget::PressSensitivity(value), None)
                 }
@@ -3200,6 +3203,11 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::CaseLanguage(requested) => CommandError::CaseLanguageMismatch {
             requested,
             observed: state.case_language,
+        },
+        WriteTarget::SurroundSound(requested) => CommandError::FlagMismatch {
+            flag: "surround sound",
+            requested,
+            observed: state.settings.surround_sound,
         },
         WriteTarget::PressSensitivity(requested) => CommandError::PressSensitivityMismatch {
             requested,

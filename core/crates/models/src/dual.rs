@@ -11,8 +11,9 @@ use std::ops::Range;
 use crate::{
     AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff,
     BatteryLevels, DeviceState, DualButton, DualButtonConfiguration, EQUALIZER_BANDS,
-    EqualizerSetting, FirmwareVersion, HostDevice, ModelDriver, ModelError, SettingsSnapshot,
-    SoundMode, SoundModeControls, TwsStatus, battery_percent,
+    EqualizerSetting, ExtendedSoundModeSetting, FirmwareVersion, HostDevice, ModelDriver,
+    ModelError, NoiseCancelingMode, SettingsSnapshot, SoundMode, SoundModeControls, TwsStatus,
+    battery_percent, decode_flag,
 };
 
 /// Serial offset shared by the dual-battery state layouts.
@@ -37,6 +38,20 @@ const HEAR_ID_GENRE: Range<usize> = 46..48;
 const EQUALIZER_WRITE_LENGTH: usize = 92;
 /// The largest band byte a present curve can carry.
 const MAX_BAND_BYTE: u8 = (crate::EQUALIZER_MAX_GAIN - crate::EQUALIZER_MIN_GAIN) as u8;
+
+/// How a dual-battery model encodes one `06 81` sound-mode sub-mode change.
+///
+/// The A3952 legacy driver derives its ordered migration from its own
+/// `MigrationSteps` requirement tree; the A3936 and A3968 register the plain
+/// modifier, which writes the whole measured block with the requested field
+/// changed and keeps every other byte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubmodeLayout {
+    /// One `06 81` frame built from the measured block.
+    Single,
+    /// The ordered A3952 `MigrationSteps` migration.
+    A3952Migration,
+}
 
 /// Where a dual-battery model keeps each field in its state body.
 pub struct DualLayout {
@@ -82,6 +97,20 @@ pub struct DualLayout {
     pub gaming_mode: Option<usize>,
     /// Value the legacy writer fixes for the sound-mode block's last byte.
     pub sound_mode_tail: Option<u8>,
+    /// How the model encodes an ordered `06 81` sub-mode change.
+    pub submode: SubmodeLayout,
+    /// LDAC flag, for a model whose registration reports it in the state.
+    pub ldac: Option<usize>,
+    /// Touch-tone flag.
+    pub touch_tone: Option<usize>,
+    /// Wearing-detection flag.
+    pub wearing_detection: Option<usize>,
+    /// Wearing-tone flag, carried by the settings snapshot.
+    pub wearing_tone: Option<usize>,
+    /// Multipoint enabled flag.
+    pub dual_connections: Option<usize>,
+    /// Surround-sound flag, carried by the settings snapshot.
+    pub surround_sound: Option<usize>,
 }
 
 /// Reads the model-specific serial from the shared dual-battery offset.
@@ -128,11 +157,13 @@ pub fn decode_state(
         equalizer: equalizer_setting(body, layout, layout.equalizer_bands),
         equalizer_left: equalizer_setting(body, layout, layout.equalizer_bands),
         equalizer_right: equalizer_setting(body, layout, layout.equalizer_bands + EQUALIZER_BANDS),
-        tws_connected: None,
+        tws_connected: body
+            .get(layout.tws_status + 1)
+            .and_then(|byte| decode_flag(*byte)),
         host_device: None,
         buttons: None,
         family_buttons: None,
-        touch_tone: None,
+        touch_tone: optional_flag(body, layout.touch_tone),
         side_tone: None,
         tws_status: tws_status(body, layout),
         dual_buttons: decode_buttons(body, layout),
@@ -144,9 +175,14 @@ pub fn decode_state(
         volume: None,
         ldac: None,
         voice_prompt: None,
-        wearing_detection: None,
-        dual_connections: None,
-        settings: SettingsSnapshot::default(),
+        wearing_detection: optional_flag(body, layout.wearing_detection),
+        dual_connections: optional_flag(body, layout.dual_connections),
+        settings: SettingsSnapshot {
+            ldac: optional_flag(body, layout.ldac),
+            wearing_tone: optional_flag(body, layout.wearing_tone),
+            surround_sound: optional_flag(body, layout.surround_sound),
+            ..SettingsSnapshot::default()
+        },
         paired: None,
         spatial_audio: None,
         sound_leak_compensation: None,
@@ -197,18 +233,323 @@ fn sound_mode_block(
         .ok_or(ModelError::IncompleteState)
 }
 
-/// Builds the legacy `03 87` equalizer write from a fresh state response.
+/// Reads one optional documented flag byte. An unknown value is reported as
+/// unknown instead of being defaulted, so it never admits a confirmed write.
+fn optional_flag(body: &[u8], offset: Option<usize>) -> Option<bool> {
+    body.get(offset?).and_then(|byte| decode_flag(*byte))
+}
+
+/// Byte positions inside the shared six-byte sound-mode block.
+const SUBMODE_AMBIENT: usize = 0;
+/// Packs the manual level in the high nibble and the adaptive level in the low.
+const SUBMODE_LEVELS: usize = 1;
+const SUBMODE_TRANSPARENCY: usize = 2;
+const SUBMODE_NOISE_CANCELING: usize = 3;
+const SUBMODE_WIND: usize = 4;
+const SUBMODE_TAIL: usize = 5;
+/// Manual levels the named legacy registrations of these models offer.
+const MANUAL_LEVELS: Range<u8> = 1..4;
+/// Adaptive levels the named legacy registrations report.
+const ADAPTIVE_LEVELS: Range<u8> = 0..3;
+
+/// Validates the documented control bytes of a measured sound-mode block.
 ///
-/// The legacy setting handler sends the requested curve for both channels and
-/// echoes the state's hear-id block with hear id disabled, so the curve takes
-/// effect. The body ends with the DRC-adjusted curve the legacy encoder appends.
-/// The `03 86` variant for a state without hear-id support is not transferred.
-pub fn equalizer_write_body(
+/// The A3952 migration needs every control byte it carries to be a documented
+/// value: the legacy parser would silently default an unknown nibble, and the
+/// ordered migration could rewrite it. An unknown value therefore refuses the
+/// transition before any frame instead of being normalized.
+fn check_submode_fields(block: &[u8; SOUND_MODE_BLOCK]) -> Result<(), ModelError> {
+    if block[SUBMODE_AMBIENT] > 2 {
+        return Err(ModelError::UnknownSoundModeField("ambient sound mode"));
+    }
+    if block[SUBMODE_TRANSPARENCY] > 1 {
+        return Err(ModelError::UnknownSoundModeField("transparency mode"));
+    }
+    if block[SUBMODE_NOISE_CANCELING] > 1 {
+        return Err(ModelError::UnknownSoundModeField("noise canceling mode"));
+    }
+    if !MANUAL_LEVELS.contains(&(block[SUBMODE_LEVELS] >> 4)) {
+        return Err(ModelError::UnknownSoundModeField("manual noise canceling"));
+    }
+    if !ADAPTIVE_LEVELS.contains(&(block[SUBMODE_LEVELS] & 0x0f)) {
+        return Err(ModelError::UnknownSoundModeField(
+            "adaptive noise canceling",
+        ));
+    }
+    Ok(())
+}
+
+/// Applies one requested sub-mode change to the measured block.
+///
+/// Only the requested field changes; every neighbouring byte, including the
+/// wind-detection bit and the model's unexposed tail, is kept exactly.
+fn single_submode_target(
+    setting: ExtendedSoundModeSetting,
+    block: [u8; SOUND_MODE_BLOCK],
+    layout: &DualLayout,
+) -> Result<[u8; SOUND_MODE_BLOCK], ModelError> {
+    let mut target = block;
+    match setting {
+        ExtendedSoundModeSetting::Transparency(value) => {
+            target[SUBMODE_TRANSPARENCY] = value.wire();
+        }
+        ExtendedSoundModeSetting::NoiseCanceling(
+            value @ (NoiseCancelingMode::Manual | NoiseCancelingMode::Adaptive),
+        ) => {
+            target[SUBMODE_NOISE_CANCELING] = value.wire();
+        }
+        ExtendedSoundModeSetting::ManualNoiseCanceling(level) if MANUAL_LEVELS.contains(&level) => {
+            target[SUBMODE_LEVELS] = (level << 4) | (block[SUBMODE_LEVELS] & 0x0f);
+        }
+        ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
+            target[SUBMODE_WIND] = (block[SUBMODE_WIND] & !1) | u8::from(enabled);
+        }
+        _ => return Err(ModelError::InvalidSoundModeWrite),
+    }
+    if let Some(tail) = layout.sound_mode_tail {
+        target[SUBMODE_TAIL] = tail;
+    }
+    Ok(target)
+}
+
+/// The final control block a sub-mode change must report.
+///
+/// `None` means the measured block already carries the requested value, so no
+/// frame is written. An A3952 block with an unknown control byte is refused
+/// before the target is built.
+pub fn submode_write_target(
+    setting: ExtendedSoundModeSetting,
+    block: [u8; SOUND_MODE_BLOCK],
+    layout: &DualLayout,
+) -> Result<Option<[u8; SOUND_MODE_BLOCK]>, ModelError> {
+    if submode_matches(setting, block) {
+        return Ok(None);
+    }
+    let target = match layout.submode {
+        SubmodeLayout::Single => single_submode_target(setting, block, layout)?,
+        SubmodeLayout::A3952Migration => a3952_submode_target(setting, block)?,
+    };
+    Ok((target != block).then_some(target))
+}
+
+/// The ordered `06 81` frames of one sub-mode change.
+///
+/// The A3936 and A3968 write the measured block once. The A3952 writes the
+/// ordered path of its legacy migration tree and ends on the target block.
+pub fn submode_write_steps(
+    setting: ExtendedSoundModeSetting,
+    block: [u8; SOUND_MODE_BLOCK],
+    layout: &DualLayout,
+) -> Result<Vec<[u8; SOUND_MODE_BLOCK]>, ModelError> {
+    // A request the measured block already reports needs no frame and therefore
+    // no migration; unknown neighbouring bytes stay untouched.
+    if submode_matches(setting, block) {
+        return Ok(Vec::new());
+    }
+    match layout.submode {
+        SubmodeLayout::Single => Ok(submode_write_target(setting, block, layout)?
+            .into_iter()
+            .collect()),
+        SubmodeLayout::A3952Migration => a3952_submode_steps(setting, block),
+    }
+}
+
+/// Whether a measured block reports the requested sub-mode value.
+pub fn submode_matches(setting: ExtendedSoundModeSetting, block: [u8; SOUND_MODE_BLOCK]) -> bool {
+    match setting {
+        ExtendedSoundModeSetting::Transparency(value) => {
+            block[SUBMODE_TRANSPARENCY] == value.wire()
+        }
+        ExtendedSoundModeSetting::NoiseCanceling(
+            value @ (NoiseCancelingMode::Manual | NoiseCancelingMode::Adaptive),
+        ) => block[SUBMODE_NOISE_CANCELING] == value.wire(),
+        ExtendedSoundModeSetting::ManualNoiseCanceling(level) => {
+            MANUAL_LEVELS.contains(&level) && block[SUBMODE_LEVELS] >> 4 == level
+        }
+        ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
+            (block[SUBMODE_WIND] & 1 != 0) == enabled
+        }
+        _ => false,
+    }
+}
+
+/// The A3952 legacy `MigrationSteps` fields in declaration order.
+///
+/// The declaration order fixes the planner's node order and therefore the
+/// frames of a tied shortest path, matching the legacy derive on the A3952
+/// `SoundModes` structure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct A3952MigrationState([u8; 7]);
+
+impl A3952MigrationState {
+    fn from_block(block: [u8; SOUND_MODE_BLOCK]) -> Result<Self, ModelError> {
+        check_submode_fields(&block)?;
+        Ok(Self([
+            block[SUBMODE_AMBIENT],
+            block[SUBMODE_TRANSPARENCY],
+            block[SUBMODE_NOISE_CANCELING],
+            block[SUBMODE_LEVELS] >> 4,
+            block[SUBMODE_LEVELS] & 0x0f,
+            block[SUBMODE_WIND],
+            block[SUBMODE_TAIL],
+        ]))
+    }
+
+    fn block(self) -> [u8; SOUND_MODE_BLOCK] {
+        [
+            self.0[0],
+            (self.0[3] << 4) | self.0[4],
+            self.0[1],
+            self.0[2],
+            self.0[5],
+            self.0[6],
+        ]
+    }
+
+    fn with_change(self, setting: ExtendedSoundModeSetting) -> Result<Self, ModelError> {
+        let mut target = self;
+        match setting {
+            ExtendedSoundModeSetting::Transparency(value) => target.0[1] = value.wire(),
+            ExtendedSoundModeSetting::NoiseCanceling(
+                value @ (NoiseCancelingMode::Manual | NoiseCancelingMode::Adaptive),
+            ) => target.0[2] = value.wire(),
+            ExtendedSoundModeSetting::ManualNoiseCanceling(level)
+                if MANUAL_LEVELS.contains(&level) =>
+            {
+                target.0[3] = level;
+            }
+            ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
+                target.0[5] = (self.0[5] & !1) | u8::from(enabled);
+            }
+            _ => return Err(ModelError::InvalidSoundModeWrite),
+        }
+        Ok(target)
+    }
+}
+
+// Parent indexes and accepted parent values are the requirement tree of the
+// legacy A3952 `MigrationSteps` derive: transparency requires the transparency
+// ambient mode, the noise-canceling mode requires the noise-canceling ambient
+// mode, the two strength fields require their mode, and wind suppression
+// requires either of the two processed ambient modes. The unparsed trailing
+// byte is a second root and never changes.
+const A3952_MIGRATION_REQUIREMENTS: [Option<(usize, &[u8])>; 7] = [
+    None,
+    Some((0, &[1])),
+    Some((0, &[0])),
+    Some((2, &[0])),
+    Some((2, &[1])),
+    Some((0, &[0, 1])),
+    None,
+];
+const A3952_MIGRATION_CHILDREN: [&[usize]; 7] = [&[1, 2, 5], &[], &[3, 4], &[], &[], &[], &[]];
+
+fn a3952_reachable_nodes(
+    current: &A3952MigrationState,
+    target: &A3952MigrationState,
+) -> Vec<(usize, u8)> {
+    fn inner(
+        parent: usize,
+        current: &A3952MigrationState,
+        target: &A3952MigrationState,
+        reachable: &mut Vec<(usize, u8)>,
+    ) {
+        for &child in A3952_MIGRATION_CHILDREN[parent] {
+            let (parent_index, required_values) =
+                A3952_MIGRATION_REQUIREMENTS[child].expect("child nodes carry a requirement");
+            debug_assert_eq!(parent_index, parent);
+            if required_values.contains(&current.0[parent_index]) {
+                if current.0[child] != target.0[child] {
+                    reachable.push((child, target.0[child]));
+                }
+                inner(child, current, target, reachable);
+            } else {
+                for &required in required_values {
+                    if !reachable
+                        .iter()
+                        .any(|&(index, value)| index == parent_index && value == required)
+                    {
+                        reachable.push((parent_index, required));
+                    }
+                }
+            }
+        }
+    }
+
+    let mut reachable = Vec::new();
+    for root in [0usize, 6] {
+        if current.0[root] != target.0[root] {
+            reachable.push((root, target.0[root]));
+        }
+        inner(root, current, target, &mut reachable);
+    }
+    reachable
+}
+
+fn a3952_successors(
+    current: &A3952MigrationState,
+    target: &A3952MigrationState,
+) -> Vec<A3952MigrationState> {
+    a3952_reachable_nodes(current, target)
+        .into_iter()
+        .map(|(index, value)| {
+            let mut next = *current;
+            next.0[index] = value;
+            next
+        })
+        .collect()
+}
+
+fn a3952_submode_target(
+    setting: ExtendedSoundModeSetting,
+    block: [u8; SOUND_MODE_BLOCK],
+) -> Result<[u8; SOUND_MODE_BLOCK], ModelError> {
+    A3952MigrationState::from_block(block)?
+        .with_change(setting)
+        .map(A3952MigrationState::block)
+}
+
+fn a3952_submode_steps(
+    setting: ExtendedSoundModeSetting,
+    block: [u8; SOUND_MODE_BLOCK],
+) -> Result<Vec<[u8; SOUND_MODE_BLOCK]>, ModelError> {
+    let from = A3952MigrationState::from_block(block)?;
+    let to = from.with_change(setting)?;
+    if from == to {
+        return Ok(Vec::new());
+    }
+    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
+        &from,
+        &to,
+        |current| a3952_successors(current, &to),
+        |current| a3952_successors(current, &from),
+    )
+    .ok_or(ModelError::InvalidSoundModeWrite)?;
+    path.remove(0);
+    Ok(path.into_iter().map(A3952MigrationState::block).collect())
+}
+
+/// The A3952 observed block a read-back must report for one sub-mode change.
+pub fn submode_controls_match(
+    observed: [u8; SOUND_MODE_BLOCK],
+    expected: [u8; SOUND_MODE_BLOCK],
+) -> bool {
+    observed == expected
+}
+
+/// Builds the equalizer write with the command the legacy builder selects.
+///
+/// The builder picks `03 87` (curve plus the state's hear-id block) when the
+/// state supports hear id, or `03 86` when the age-range byte is the absent
+/// marker and the model does not force hear-id support. The `03 86` body starts
+/// at the requested curve and fills every hear-id field with the absent marker.
+/// Both variants end with the driver-compensated active curve.
+pub fn equalizer_write(
     setting: EqualizerSetting,
     body: &[u8],
     layout: &DualLayout,
     force_hear_id: bool,
-) -> Result<Vec<u8>, ModelError> {
+) -> Result<crate::EqualizerWrite, ModelError> {
     if !setting.is_writable() {
         return Err(ModelError::InvalidEqualizerWrite);
     }
@@ -227,15 +568,35 @@ pub fn equalizer_write_body(
         // keeps its default, which supports hear id.
         None => 0,
     };
-    if !force_hear_id && age_range == u8::MAX {
-        return Err(ModelError::InvalidEqualizerWrite);
-    }
+    let supports_hear_id = force_hear_id || age_range != u8::MAX;
     let hear_id = body
         .get(layout.hear_id..layout.hear_id + HEAR_ID_BLOCK)
         .ok_or(ModelError::IncompleteState)?;
     let bands: [u8; EQUALIZER_BANDS] = setting.volume_adjustments.map(EqualizerSetting::band_byte);
     let drc: [u8; EQUALIZER_BANDS] =
         apply_drc(setting.volume_adjustments).map(EqualizerSetting::band_byte);
+    if !supports_hear_id {
+        // The legacy `03 86` body: no genre, the absent marker in every hear-id
+        // field, and the requested curve before the compensated block.
+        let mut write = Vec::with_capacity(EQUALIZER_WRITE_LENGTH);
+        write.extend_from_slice(&setting.preset_id.to_le_bytes());
+        write.extend_from_slice(&bands);
+        write.extend_from_slice(&bands);
+        write.push(u8::MAX);
+        write.push(u8::MAX);
+        write.push(0);
+        write.extend_from_slice(&[u8::MAX; EQUALIZER_BANDS * 2]);
+        write.extend_from_slice(&[0; 4]);
+        write.push(hear_id[HEAR_ID_TYPE]);
+        write.extend_from_slice(&[u8::MAX; EQUALIZER_BANDS * 2]);
+        write.extend_from_slice(&drc);
+        write.extend_from_slice(&drc);
+        debug_assert_eq!(write.len(), EQUALIZER_WRITE_LENGTH - 2);
+        return Ok(crate::EqualizerWrite::new(
+            crate::EQUALIZER_WITHOUT_HEAR_ID_COMMAND,
+            write,
+        ));
+    }
     let mut write = Vec::with_capacity(EQUALIZER_WRITE_LENGTH);
     write.extend_from_slice(&setting.preset_id.to_le_bytes());
     write.extend_from_slice(&hear_id[HEAR_ID_GENRE]);
@@ -254,7 +615,7 @@ pub fn equalizer_write_body(
     write.extend_from_slice(&drc);
     write.extend_from_slice(&drc);
     debug_assert_eq!(write.len(), EQUALIZER_WRITE_LENGTH);
-    Ok(write)
+    Ok(crate::EqualizerWrite::new(crate::EQUALIZER_COMMAND, write))
 }
 
 /// Re-encodes one hear-id curve the way the legacy serializer does.
@@ -512,6 +873,13 @@ mod tests {
         button_enabled_flags: true,
         gaming_mode: None,
         sound_mode_tail: None,
+        submode: SubmodeLayout::Single,
+        ldac: None,
+        touch_tone: None,
+        wearing_detection: None,
+        wearing_tone: None,
+        dual_connections: None,
+        surround_sound: None,
     };
 
     #[test]
@@ -564,5 +932,177 @@ mod tests {
             sound_mode_write(SoundMode::NoiseCanceling, [0x02, 0x30, 0, 0, 1, 3], &LAYOUT),
             Ok([0x00, 0x30, 0, 0, 1, 3])
         );
+    }
+
+    /// The A3952 legacy `MigrationSteps` requirement tree, used by the ordered
+    /// migration tests. It mirrors the derive on the A3952 `SoundModes`.
+    const A3952_LAYOUT: DualLayout = DualLayout {
+        submode: SubmodeLayout::A3952Migration,
+        ..LAYOUT
+    };
+
+    #[test]
+    fn single_submode_write_changes_only_the_requested_field() {
+        // The block carries an unknown adaptive nibble (`F`) and an unexposed
+        // tail byte (`AA`); every unrequested byte must be echoed exactly.
+        let block = [0x02, 0x3f, 0x00, 0x01, 0x02, 0xaa];
+        for (setting, expected) in [
+            (
+                ExtendedSoundModeSetting::Transparency(crate::TransparencyMode::VocalMode),
+                [0x02, 0x3f, 0x01, 0x01, 0x02, 0xaa],
+            ),
+            (
+                ExtendedSoundModeSetting::NoiseCanceling(NoiseCancelingMode::Manual),
+                [0x02, 0x3f, 0x00, 0x00, 0x02, 0xaa],
+            ),
+            (
+                ExtendedSoundModeSetting::ManualNoiseCanceling(1),
+                [0x02, 0x1f, 0x00, 0x01, 0x02, 0xaa],
+            ),
+            (
+                ExtendedSoundModeSetting::WindNoiseSuppression(true),
+                [0x02, 0x3f, 0x00, 0x01, 0x03, 0xaa],
+            ),
+        ] {
+            assert_eq!(
+                submode_write_target(setting, block, &LAYOUT),
+                Ok(Some(expected)),
+                "{setting:?}"
+            );
+        }
+        // A redundant request writes nothing.
+        assert_eq!(
+            submode_write_target(
+                ExtendedSoundModeSetting::Transparency(crate::TransparencyMode::FullyTransparent),
+                [0x02, 0x30, 0x00, 0x01, 0x00, 0x00],
+                &LAYOUT
+            ),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn single_submode_write_keeps_or_fixes_the_tail_by_model() {
+        let sport = DualLayout {
+            sound_mode_tail: Some(0xff),
+            ..LAYOUT
+        };
+        let target = submode_write_target(
+            ExtendedSoundModeSetting::ManualNoiseCanceling(2),
+            [0x00, 0x32, 0x01, 0x00, 0x00, 0x12],
+            &sport,
+        )
+        .expect("documented change")
+        .expect("the request changes a field");
+        // The legacy writer of the A3968 replaces the unexposed tail with FF.
+        assert_eq!(target, [0x00, 0x22, 0x01, 0x00, 0x00, 0xff]);
+    }
+
+    #[test]
+    fn a3952_migration_refuses_unknown_control_bytes() {
+        let blocks = [
+            ([0x07, 0x30, 0, 0, 1, 1], "ambient sound mode"),
+            ([0, 0x30, 5, 0, 1, 1], "transparency mode"),
+            ([0, 0x30, 0, 3, 1, 1], "noise canceling mode"),
+            ([0, 0x00, 0, 0, 1, 1], "manual noise canceling"),
+            ([0, 0x34, 0, 0, 1, 1], "adaptive noise canceling"),
+        ];
+        for (block, field) in blocks {
+            assert_eq!(
+                submode_write_steps(
+                    ExtendedSoundModeSetting::ManualNoiseCanceling(1),
+                    block,
+                    &A3952_LAYOUT
+                ),
+                Err(ModelError::UnknownSoundModeField(field)),
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn a3952_migration_writes_the_legacy_ordered_steps() {
+        // The recorded A3952 block is [Normal, manual 3 / adaptive 0,
+        // FullyTransparent, Manual, wind detected, unknown 1]. The expected
+        // frames follow the requirement tree: transparency requires the
+        // transparency ambient mode, so the ordered path enters it, changes the
+        // field and returns to the measured ambient mode.
+        let block = [0x02, 0x30, 0x00, 0x00, 0x01, 0x01];
+        assert_eq!(
+            submode_write_steps(
+                ExtendedSoundModeSetting::Transparency(crate::TransparencyMode::VocalMode),
+                block,
+                &A3952_LAYOUT
+            ),
+            Ok(vec![
+                [0x01, 0x30, 0x00, 0x00, 0x01, 0x01],
+                [0x01, 0x30, 0x01, 0x00, 0x01, 0x01],
+                [0x02, 0x30, 0x01, 0x00, 0x01, 0x01],
+            ])
+        );
+        assert_eq!(
+            submode_write_target(
+                ExtendedSoundModeSetting::Transparency(crate::TransparencyMode::VocalMode),
+                block,
+                &A3952_LAYOUT
+            ),
+            Ok(Some([0x02, 0x30, 0x01, 0x00, 0x01, 0x01]))
+        );
+        // A field whose parent chain is not met from the normal ambient mode is
+        // reached through the required noise-canceling mode and then restored.
+        assert_eq!(
+            submode_write_steps(
+                ExtendedSoundModeSetting::ManualNoiseCanceling(1),
+                block,
+                &A3952_LAYOUT
+            ),
+            Ok(vec![
+                [0x00, 0x30, 0x00, 0x00, 0x01, 0x01],
+                [0x00, 0x10, 0x00, 0x00, 0x01, 0x01],
+                [0x02, 0x10, 0x00, 0x00, 0x01, 0x01],
+            ])
+        );
+        // Wind suppression requires one of the processed ambient modes.
+        assert_eq!(
+            submode_write_steps(
+                ExtendedSoundModeSetting::WindNoiseSuppression(true),
+                [0x02, 0x30, 0x00, 0x00, 0x00, 0x01],
+                &A3952_LAYOUT
+            ),
+            Ok(vec![
+                [0x01, 0x30, 0x00, 0x00, 0x00, 0x01],
+                [0x01, 0x30, 0x00, 0x00, 0x01, 0x01],
+                [0x02, 0x30, 0x00, 0x00, 0x01, 0x01],
+            ])
+        );
+    }
+
+    #[test]
+    fn submode_matching_reads_only_documented_values() {
+        let block = [0x00, 0x32, 0x01, 0x00, 0x02, 0xff];
+        assert!(submode_matches(
+            ExtendedSoundModeSetting::Transparency(crate::TransparencyMode::VocalMode),
+            block
+        ));
+        assert!(submode_matches(
+            ExtendedSoundModeSetting::NoiseCanceling(NoiseCancelingMode::Manual),
+            block
+        ));
+        assert!(submode_matches(
+            ExtendedSoundModeSetting::ManualNoiseCanceling(3),
+            block
+        ));
+        assert!(submode_matches(
+            ExtendedSoundModeSetting::WindNoiseSuppression(false),
+            block
+        ));
+        assert!(!submode_matches(
+            ExtendedSoundModeSetting::ManualNoiseCanceling(4),
+            block
+        ));
+        assert!(!submode_matches(
+            ExtendedSoundModeSetting::Transportation(crate::TransportationMode::Plane),
+            block
+        ));
     }
 }

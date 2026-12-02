@@ -22,6 +22,12 @@ pub const A3936_AUTO_POWER_OFF: Range<usize> = 128..130;
 pub const A3936_CASE_BATTERY: usize = 124;
 /// Body offset of the six-button status block.
 pub const A3936_BUTTONS: usize = 104;
+/// Body offset of the touch-tone flag.
+pub const A3936_TOUCH_TONE: usize = 123;
+/// Body offset of the LDAC flag.
+pub const A3936_LDAC: usize = 126;
+/// Body offset of the multipoint enabled flag.
+pub const A3936_DUAL_CONNECTIONS: usize = 127;
 
 pub const LAYOUT: DualLayout = DualLayout {
     state_length: STATE_LENGTH,
@@ -47,6 +53,14 @@ pub const LAYOUT: DualLayout = DualLayout {
     gaming_mode: Some(A3936_GAMING_MODE),
     // The measured block already carries this model's sensitivity byte.
     sound_mode_tail: None,
+    // The legacy registration writes the whole measured block in one frame.
+    submode: dual::SubmodeLayout::Single,
+    ldac: Some(A3936_LDAC),
+    touch_tone: Some(A3936_TOUCH_TONE),
+    wearing_detection: None,
+    wearing_tone: None,
+    dual_connections: Some(A3936_DUAL_CONNECTIONS),
+    surround_sound: None,
 };
 
 pub fn state_serial(body: &[u8]) -> Result<crate::RedactedSerial<'_>, ModelError> {
