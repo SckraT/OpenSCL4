@@ -17,6 +17,11 @@ mod tests {
                 "soundMode": "Normal",
                 "gamingMode": false,
                 "twsStatus": {"connected": true, "host": "Right"},
+                // The captured state enables multipoint. The virtual device has
+                // no peer capture for this model, so its conditional list read
+                // reports one empty page.
+                "dualConnections": true,
+                "dualConnectionsPeers": [],
                 "ambientCycle": {"shared": {
                     "noiseCanceling": true,
                     "transparency": true,
@@ -36,6 +41,8 @@ mod tests {
                 "battery": {"leftPercent": 80, "rightPercent": 80, "casePercent": 80},
                 "soundMode": "Normal",
                 "twsStatus": {"connected": true, "host": "Right"},
+                // The recorded Liberty 3 Pro state reports the wearing flag.
+                "wearingDetection": true,
                 "ambientCycle": {"shared": {
                     "noiseCanceling": true,
                     "transparency": true,
@@ -55,6 +62,11 @@ mod tests {
                 "battery": {"leftPercent": 100, "rightPercent": 100, "casePercent": 40},
                 "soundMode": "NoiseCanceling",
                 "twsStatus": {"connected": true, "host": "Left"},
+                // The captured state enables multipoint. The virtual device has
+                // no peer capture for this model, so its conditional list read
+                // reports one empty page.
+                "dualConnections": true,
+                "dualConnectionsPeers": [],
                 "ambientCycle": {"tws": {
                     "enabled": {
                         "noiseCanceling": true,

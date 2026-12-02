@@ -23,6 +23,16 @@ pub const A3952_AUTO_POWER_OFF: Range<usize> = 138..140;
 pub const A3952_CASE_BATTERY: usize = 130;
 /// Body offset of the six-button status block.
 pub const A3952_BUTTONS: usize = 104;
+/// Body offset of the touch-tone flag.
+pub const A3952_TOUCH_TONE: usize = 127;
+/// Body offset of the wearing-detection flag.
+pub const A3952_WEARING_DETECTION: usize = 128;
+/// Body offset of the LDAC flag.
+pub const A3952_LDAC: usize = 133;
+/// Body offset of the wearing-tone flag.
+pub const A3952_WEARING_TONE: usize = 136;
+/// Body offset of the age-range byte that selects the equalizer write format.
+pub const A3952_AGE_RANGE: usize = 54;
 
 pub const LAYOUT: DualLayout = DualLayout {
     state_length: STATE_LENGTH,
@@ -47,6 +57,17 @@ pub const LAYOUT: DualLayout = DualLayout {
     gaming_mode: None,
     // The measured block carries one unexposed byte, which the write preserves.
     sound_mode_tail: None,
+    // The legacy registration derives an ordered migration from its own
+    // requirement tree.
+    submode: dual::SubmodeLayout::A3952Migration,
+    ldac: Some(A3952_LDAC),
+    touch_tone: Some(A3952_TOUCH_TONE),
+    wearing_detection: Some(A3952_WEARING_DETECTION),
+    wearing_tone: Some(A3952_WEARING_TONE),
+    // The legacy A3952 registration has no dual-connections module and the
+    // state carries no flag, so multipoint stays a typed refusal.
+    dual_connections: None,
+    surround_sound: None,
 };
 
 pub fn state_serial(body: &[u8]) -> Result<crate::RedactedSerial<'_>, ModelError> {
