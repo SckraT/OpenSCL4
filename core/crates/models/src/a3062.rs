@@ -119,6 +119,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         tws_status: None,
         dual_buttons: None,
         ambient_sound_mode_cycle: None,
+        easy_chat: None,
+        air_pressure: None,
         settings: settings(body),
         paired: None,
     })

@@ -167,6 +167,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_left: None,
         firmware_right: None,
         firmware_case: None,
+        easy_chat: None,
+        air_pressure: None,
         settings: SettingsSnapshot::default(),
         paired: None,
     })

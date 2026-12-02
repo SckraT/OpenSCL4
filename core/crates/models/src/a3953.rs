@@ -135,6 +135,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_left: FirmwareVersion::parse(&body[6..11])?,
         firmware_right: FirmwareVersion::parse(&body[11..16])?,
         firmware_case: None,
+        easy_chat: None,
+        air_pressure: None,
         settings: SettingsSnapshot {
             ambient_sound_mode_cycle: Some(crate::AmbientSoundModeCycle::decode(
                 body[A3953_AMBIENT_SOUND_MODE_CYCLE],

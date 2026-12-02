@@ -144,6 +144,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         tws_status: None,
         dual_buttons: None,
         ambient_sound_mode_cycle: None,
+        easy_chat: None,
+        air_pressure: None,
         settings: SettingsSnapshot {
             button_double_press: DoublePressConfiguration::decode(body[A3035_BUTTON_CONFIGURATION]),
             ambient_sound_mode_cycle: Some(AmbientSoundModeCycle::decode(

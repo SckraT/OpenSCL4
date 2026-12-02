@@ -829,6 +829,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         tws_status: None,
         dual_buttons: None,
         ambient_sound_mode_cycle: None,
+        easy_chat: None,
+        air_pressure: None,
         settings: SettingsSnapshot {
             buttons_enabled,
             low_battery_prompt: decode_flag(body[LOW_BATTERY_PROMPT]),

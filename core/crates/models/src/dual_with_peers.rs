@@ -696,6 +696,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         firmware_left,
         firmware_right,
         firmware_case: None,
+        easy_chat: None,
+        air_pressure: None,
         settings: SettingsSnapshot::default(),
         paired: Some(PairedState {
             tws,
