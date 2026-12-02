@@ -58,18 +58,18 @@ use openscl4_models::{
     BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND, CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND,
     COLORFUL_LIGHTS_AUTO_OFF_COMMAND, COLORFUL_LIGHTS_BRIGHTNESS_COMMAND,
     COLORFUL_LIGHTS_COLOR_COMMAND, COLORFUL_LIGHTS_ENABLED_COMMAND, COLORFUL_LIGHTS_MODE_COMMAND,
-    D1202_AUTO_POWER_OFF, D1202_DUAL_CONNECTIONS, D1202_EQUALIZER_BANDS, D1202_EQUALIZER_COMMAND,
-    D1202_EQUALIZER_PRESET, D1202_EQUALIZER_RIGHT_BANDS, D1202_LDAC, D1202_LIMIT_HIGH_VOLUME,
-    D1202_LOW_BATTERY_PROMPT, D1202_SOUND_MODE_FIELDS, D1202_SPATIAL_AUDIO, D1202_TOUCH_TONE,
-    DISABLED_ACTION, DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND,
-    DUAL_CONNECTIONS_CONNECT_COMMAND, DUAL_CONNECTIONS_DISCONNECT_COMMAND,
-    DUAL_CONNECTIONS_FORGET_COMMAND, EQUALIZER_COMMAND, EQUALIZER_PRESET,
-    EQUALIZER_WITH_DRC_COMMAND, FamilyButton, GAMING_MODE_COMMAND, IDENTITY_COMMAND,
-    IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
-    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, ModelDriver, PRESS_SENSITIVITY_COMMAND,
-    SEPARATE_IDENTITY_EQUALIZER_BANDS, SIDE_TONE_COMMAND, SOUND_LEAK_COMPENSATION_COMMAND,
-    SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SOUND_MODES, SPATIAL_AUDIO_COMMAND,
-    STATE_COMMAND, SoundModeWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND,
+    D1202_AUTO_POWER_OFF, D1202_BUTTONS, D1202_BUTTONS_OFFSETS, D1202_DUAL_CONNECTIONS,
+    D1202_EQUALIZER_BANDS, D1202_EQUALIZER_COMMAND, D1202_EQUALIZER_PRESET,
+    D1202_EQUALIZER_RIGHT_BANDS, D1202_LDAC, D1202_LIMIT_HIGH_VOLUME, D1202_LOW_BATTERY_PROMPT,
+    D1202_SOUND_MODE_FIELDS, D1202_SPATIAL_AUDIO, D1202_TOUCH_TONE, DISABLED_ACTION,
+    DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_CONNECT_COMMAND,
+    DUAL_CONNECTIONS_DISCONNECT_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND, EQUALIZER_COMMAND,
+    EQUALIZER_PRESET, EQUALIZER_WITH_DRC_COMMAND, FamilyButton, GAMING_MODE_COMMAND,
+    IDENTITY_COMMAND, IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND,
+    LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, ModelDriver,
+    PRESS_SENSITIVITY_COMMAND, SEPARATE_IDENTITY_EQUALIZER_BANDS, SIDE_TONE_COMMAND,
+    SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SOUND_MODES,
+    SPATIAL_AUDIO_COMMAND, STATE_COMMAND, SoundModeWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND,
     VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND, button_entries, d1301, paired_layout,
 };
 use openscl4_protocol::{Direction, Frame, FrameDecoder, encode_frame, encode_frame_with};
@@ -1418,9 +1418,20 @@ impl DeviceResponder {
                             frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND;
                     }
                 }
+            } else if matches!(self.model, ModelDriver::D1202 | ModelDriver::D1202C)
+                && frame.command == BUTTON_CONFIGURATION_COMMAND
+                && self.d1202_button_applied(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_CONFIGURATION_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
             } else if matches!(
                 self.model,
-                ModelDriver::A3953 | ModelDriver::A3954 | ModelDriver::A3957
+                ModelDriver::A3953
+                    | ModelDriver::A3954
+                    | ModelDriver::A3957
+                    | ModelDriver::D1202
+                    | ModelDriver::D1202C
             ) && (frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND
                 || frame.command == DUAL_CONNECTIONS_DISCONNECT_COMMAND)
                 && frame.body.len() == 6
@@ -1941,6 +1952,28 @@ impl DeviceResponder {
         let start = D1202_SPATIAL_AUDIO.start;
         state[start] = *enabled;
         state[start + 1] = *mode;
+        true
+    }
+
+    /// Applies one `04 81` action byte to the family's one-byte button block.
+    ///
+    /// The body's third byte is the packed TWS action: the session keeps the
+    /// half it does not change from the fresh state, so the device applies the
+    /// byte as reported.
+    fn d1202_button_applied(&self, body: &[u8]) -> bool {
+        let [side, button_id, action] = body else {
+            return false;
+        };
+        let Some(index) = D1202_BUTTONS.into_iter().position(|button| {
+            button.side() == *side && self.model.button_wire_id(button) == Some(*button_id)
+        }) else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(byte) = state.get_mut(D1202_BUTTONS_OFFSETS.start + index) else {
+            return false;
+        };
+        *byte = *action;
         true
     }
 
