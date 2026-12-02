@@ -339,17 +339,19 @@ acknowledgement has an empty body and is never treated as confirmation by
 itself, so the session confirms a forget only by re-reading `0B 01` and
 comparing the remaining recorded peers. The after-forget page is derived from
 the captured first record rather than measured after a physical forget. The
-legacy driver sends `0B 81`/`0B 82` without waiting for a response and no agreed
-acknowledgement or measured reply contract exists. The session nevertheless
+legacy driver sends `0B 81`/`0B 82` without waiting for a response. The session
 confirms connect and disconnect by the addressed `PeerId` in a fresh complete
 `0B 01` list, within one four-second budget that also bounds the pre-read and
 transport sends. Every poll waits for a complete response before the next
 request. An incomplete response that times out leaves peer reads unavailable
 until the link is reopened because the pages carry no request ID. The
-after-write replies are derived from the documented connection flag.
-Hardware verification of the physical action is pending. A confirmed
-`0B 84` toggle drops the list of the ended multipoint session, and enabling
-refreshes it when list reads are available.
+test replies after a write are derived from the documented connection flag.
+The hardware cycle on Windows with A3062 firmware 04.39 confirmed the same
+source connected after a repeated list read and then disconnected on restore.
+[Sanitized exchange and earlier timeout](../../docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3062-multipoint-цикла)
+
+A confirmed `0B 84` toggle drops the list of the ended multipoint session, and
+enabling refreshes it when list reads are available.
 
 ## A3062 parity settings
 
