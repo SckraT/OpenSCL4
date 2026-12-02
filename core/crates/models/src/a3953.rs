@@ -16,6 +16,8 @@ pub const STATE_LENGTH: usize = 158;
 pub const A3953_AMBIENT_SOUND_MODE_CYCLE: usize = 120;
 /// Body offsets of the sound mode and its controls in the measured layout.
 pub const A3953_SOUND_MODE_FIELDS: std::ops::Range<usize> = 121..127;
+/// Body offset of the wind-noise suppression byte of the measured control block.
+pub const A3953_WIND_NOISE: usize = A3953_SOUND_MODE_FIELDS.start + 4;
 /// Body offset of the wearing-detection flag.
 pub const A3953_WEARING_DETECTION: usize = 133;
 /// Body offsets of the auto power off flag and duration index.
@@ -141,6 +143,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             )),
             ldac: decode_flag(body[A3953_LDAC]),
             wearing_tone: decode_flag(body[A3953_WEARING_TONE]),
+            wind_noise_suppression: (body[A3953_WIND_NOISE] <= 0b11)
+                .then(|| body[A3953_WIND_NOISE] & 1 != 0),
             low_battery_prompt: decode_flag(body[A3953_LOW_BATTERY_PROMPT]),
             ambient_sound_prompt: decode_flag(body[A3953_AMBIENT_SOUND_PROMPT]),
             ..SettingsSnapshot::default()
@@ -263,6 +267,52 @@ pub fn ambient_sound_mode_write(mode: SoundMode, controls: [u8; 6]) -> Result<[u
         wind & 1,
         sensitivity,
     ])
+}
+
+/// Builds the legacy `06 81` wind-noise suppression write.
+///
+/// The legacy A3953 registration changes the wind field of the same sound-mode
+/// structure and re-serializes the whole six-byte block, so the request echoes
+/// every neighbouring control and changes only the suppression bit. The
+/// read-only detection bit is not transmitted. A control byte the legacy writer
+/// would re-encode as another value (its manual-strength and transportation
+/// clamps, or undocumented wind bits) is refused before the frame, so a
+/// wind-only request cannot silently change a setting the caller did not name.
+pub fn wind_noise_write(
+    enabled: bool,
+    mode: SoundMode,
+    controls: [u8; 6],
+) -> Result<[u8; 6], ModelError> {
+    let manual_strength = controls[1] >> 4;
+    if !(1..=6).contains(&manual_strength) {
+        return Err(ModelError::UnknownSoundModeField(
+            "manual noise canceling strength",
+        ));
+    }
+    if controls[2] > 2 {
+        return Err(ModelError::UnknownSoundModeField("transportation option"));
+    }
+    if controls[4] > 0b11 {
+        return Err(ModelError::UnknownSoundModeField("wind noise"));
+    }
+    let mut controls = controls;
+    controls[4] = u8::from(enabled);
+    ambient_sound_mode_write(mode, controls)
+}
+
+/// Whether a fresh state reports the requested wind-noise suppression.
+pub fn wind_noise_matches(enabled: bool, controls: [u8; 6]) -> bool {
+    (controls[4] & 1 != 0) == enabled
+}
+
+/// Whether a fresh state reports the expected writable controls.
+///
+/// The wind detector bit is read-only and can change between the pre-read and
+/// the read-back, so it is masked out of the full-block comparison.
+pub fn wind_noise_controls_match(mut observed: [u8; 6], mut expected: [u8; 6]) -> bool {
+    observed[4] &= !0b10;
+    expected[4] &= !0b10;
+    observed == expected
 }
 
 /// Encodes the documented `10 81` spatial-audio request.
@@ -415,6 +465,7 @@ mod tests {
         assert_eq!(state.dual_connections, Some(false));
         assert_eq!(state.settings.low_battery_prompt, Some(true));
         assert_eq!(state.settings.wearing_tone, Some(true));
+        assert_eq!(state.settings.wind_noise_suppression, Some(true));
         // The capture reports the first channel and leaves the second absent.
         let expected = Some(EqualizerSetting {
             preset_id: 0,
@@ -628,6 +679,82 @@ mod tests {
                 &state[..STATE_LENGTH - 1],
             ),
             Err(ModelError::IncompleteState)
+        );
+    }
+
+    #[test]
+    fn reads_the_measured_wind_noise_flag() {
+        let state = decode_state(state_body(STATE)).expect("measured A3953 state");
+        assert_eq!(state.settings.wind_noise_suppression, Some(true));
+        let mut disabled = state_body(STATE).to_vec();
+        disabled[A3953_WIND_NOISE] = 0;
+        assert_eq!(
+            decode_state(&disabled)
+                .expect("documented wind-noise byte")
+                .settings
+                .wind_noise_suppression,
+            Some(false)
+        );
+        // An undocumented bit makes the flag unknown instead of a disable.
+        let mut unknown = state_body(STATE).to_vec();
+        unknown[A3953_WIND_NOISE] = 0b100;
+        assert_eq!(
+            decode_state(&unknown)
+                .expect("the remaining state stays readable")
+                .settings
+                .wind_noise_suppression,
+            None
+        );
+    }
+
+    #[test]
+    fn wind_noise_write_changes_only_the_suppression_bit() {
+        let controls: [u8; 6] = state_body(STATE)[A3953_SOUND_MODE_FIELDS.clone()]
+            .try_into()
+            .unwrap();
+        assert_eq!(controls, [2, 0x30, 0, 0, 1, 1]);
+        assert_eq!(
+            wind_noise_write(false, SoundMode::Normal, controls),
+            Ok([2, 0x30, 0, 0, 0, 1])
+        );
+        assert_eq!(
+            wind_noise_write(true, SoundMode::Normal, [2, 0x30, 0, 0, 0, 1]),
+            Ok([2, 0x30, 0, 0, 1, 1])
+        );
+        // The read-only detector bit is not transmitted and never confirms.
+        assert_eq!(
+            wind_noise_write(true, SoundMode::Normal, [2, 0x30, 0, 0, 3, 1]),
+            Ok([2, 0x30, 0, 0, 1, 1])
+        );
+        assert!(wind_noise_matches(true, [2, 0x30, 0, 0, 3, 1]));
+        assert!(!wind_noise_matches(false, [2, 0x30, 0, 0, 3, 1]));
+        assert!(wind_noise_controls_match(
+            [2, 0x30, 0, 0, 3, 1],
+            [2, 0x30, 0, 0, 1, 1]
+        ));
+        assert!(!wind_noise_controls_match(
+            [2, 0x40, 0, 0, 1, 1],
+            [2, 0x30, 0, 0, 1, 1]
+        ));
+    }
+
+    #[test]
+    fn wind_noise_write_refuses_control_bytes_the_legacy_writer_would_rewrite() {
+        // Manual strength 0 is outside the legacy 1..=6 clamp, so the legacy
+        // writer would send a strength the caller never asked for.
+        assert_eq!(
+            wind_noise_write(false, SoundMode::Normal, [2, 0x00, 0, 0, 1, 1]),
+            Err(ModelError::UnknownSoundModeField(
+                "manual noise canceling strength"
+            ))
+        );
+        assert_eq!(
+            wind_noise_write(false, SoundMode::Normal, [2, 0x30, 3, 0, 1, 1]),
+            Err(ModelError::UnknownSoundModeField("transportation option"))
+        );
+        assert_eq!(
+            wind_noise_write(false, SoundMode::Normal, [2, 0x30, 0, 0, 4, 1]),
+            Err(ModelError::UnknownSoundModeField("wind noise"))
         );
     }
 }

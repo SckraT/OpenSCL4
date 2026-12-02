@@ -430,7 +430,7 @@
             ],
             "evidence": "legacy",
             "result": "confirmedReadBack",
-            "missing": "Only a legacy preset is writable: the state carries the preset id at body offsets 6-7 and derives the curve from the legacy table, so a fresh response confirms the preset. The custom `FEFE` profile is a typed `InvalidEqualizerWrite` refusal before any frame because the state body has no band block to confirm the requested bands; a capture of the `01 01` reply after a custom write would be required to lift it."
+            "missing": "Only a preset from the legacy table is writable: the state carries the preset id at body offsets 6-7 and derives the curve from that table, so a fresh response confirms the preset. The legacy registration does define the custom path (`custom_preset_id` is `Some(0xFEFE)` and the `02 81` builder repeats the two eight-band channels), so the outbound body is confirmed, but the measured state has no band block: the legacy parser derives the zero curve for `FEFE`, so two different custom curves report the same snapshot. The custom write stays a typed `InvalidEqualizerWrite` refusal before any frame. Missing evidence: a captured `01 01` reply after a custom `02 81` write that shows where the sixteen band bytes appear, or another confirmed read-back contract for them."
         },
         "a3936_sound_modes": {
             "registration": "lib/src/devices/soundcore/a3936/modules.rs::a3936_sound_modes",
@@ -581,7 +581,7 @@
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
             ],
-            "missing": "The six-byte `06 81` ambient write preserves the neighbouring controls and is confirmed by a fresh state read. A separate wind-noise write remains parityPending and outside #197; no physical after-write capture exists for this model."
+            "missing": "The six-byte `06 81` ambient and wind-noise writes preserve the neighbouring controls and are confirmed by a fresh state read. The wind-noise write echoes the whole measured block and changes only the suppression bit at body offset 125; the read-only detector bit is not transmitted and is masked out of the confirmation. A control byte the legacy serializer would re-clamp (manual strength outside `1..=6`, transportation option outside `0..=2`) or an undocumented wind byte is refused before the frame. No physical after-write capture exists for this model."
         },
         "a3953_spatial_audio": {
             "registration": "lib/src/devices/soundcore/a3953/modules.rs::a3953_spatial_audio",
@@ -802,7 +802,7 @@
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
             ],
-            "missing": "The ordered `06 81` planner covers ambient root transitions, Manual/Transportation noise-canceling modes, manual strengths `1..=5`, transparency modes, transportation scenarios and wind suppression; every step waits for its ACK and `Applied` requires the writable controls in a fresh read-back. Adaptive writes, Train/Bus, MultiScene, EnvironmentDetection and manual values outside `1..=5` stay parityPending as typed pre-write refusals. The intermediate bodies are legacy-derived protocol fixtures, not a physical capture."
+            "missing": "The ordered `06 81` planner covers ambient root transitions, Manual/Transportation noise-canceling modes, manual strengths `1..=5`, transparency modes, transportation scenarios and wind suppression; every step waits for its ACK and `Applied` requires the writable controls in a fresh read-back. Adaptive, Train/Bus, MultiScene, EnvironmentDetection and manual values outside `1..=5` are typed refusals before any frame, verified against the legacy registration: the A3957 setting handler selects only Manual and Transportation noise-canceling modes, its `TransportationMode` enum has only Plane/Car, it has no MultiScene or EnvironmentDetection fields, and the manual strength range is `1..=5`; Adaptive is encodable in the legacy structure but is not registered as a selectable setting. Porting any of them would need a legacy or application registration contract for A3957, not a missing capture. The intermediate bodies are legacy-derived protocol fixtures, not a physical capture."
         },
         "a3959_sound_modes": {
             "registration": "lib/src/devices/soundcore/a3959/modules.rs::a3959_sound_modes",
@@ -2106,7 +2106,7 @@
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/separate_identity_family.rs",
             "result": "confirmedReadBack",
-            "missing": "Only a preset from the legacy table is writable: the state carries the preset id at body offsets 6-7 and derives the curve from that table, so a fresh response confirms the preset. The custom 0xFEFE profile stays a blocker: the legacy driver sends it through the same 02 81 builder with both eight-band channels, but the A3909 state body has no band block and the legacy parser derives the zero curve for 0xFEFE, so the requested bands can never be read back. Lifting it needs a capture of the A3909 01 01 reply after a custom write showing where the sixteen band bytes appear."
+            "missing": "Only a preset from the legacy table is writable: the state carries the preset id at body offsets 6-7 and derives the curve from that table, so a fresh response confirms the preset. The legacy registration does define the custom path (`custom_preset_id` is `Some(0xFEFE)` and the `02 81` builder repeats both eight-band channels), so the outbound body is confirmed, but the A3909 state body has no band block and the legacy parser derives the zero curve for `0xFEFE`, so the requested bands can never be read back. Lifting it needs a capture of the A3909 `01 01` reply after a custom write showing where the sixteen band bytes appear, or another confirmed read-back contract for them."
         },
         {
             "models": [
@@ -3411,7 +3411,7 @@
             "availabilitySource": "lib/src/devices/soundcore/a3957/modules/sound_modes.rs",
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
-            "missing": "The ordered 06 81 planner now covers ambient root transitions, Manual/Transportation NC modes, manual strengths 1..=5, transparency modes, transportation scenarios and wind suppression. Every step requires its ACK and Applied requires the final writable controls in a fresh read-back regardless of changes to the read-only wind detector bit; replay stops after an unacknowledged intermediate step. A measured control byte outside its documented range refuses the transition before any frame instead of being replaced by the documented default, so a setting the caller did not change is never rewritten. These bodies and replies are legacy-derived protocol fixtures, not a physical capture. Adaptive writes, Train/Bus, MultiScene, EnvironmentDetection and manual values outside 1..=5 remain parityPending as typed pre-write refusals until a verified selectable encoding exists. Physical A3957 acceptance remains pending.",
+            "missing": "The ordered `06 81` planner covers ambient root transitions, Manual/Transportation NC modes, manual strengths `1..=5`, transparency modes, transportation scenarios and wind suppression. Every step requires its ACK and `Applied` requires the final writable controls in a fresh read-back regardless of changes to the read-only wind detector bit; replay stops after an unacknowledged intermediate step. A measured control byte outside its documented range refuses the transition before any frame instead of being replaced by the documented default, so a setting the caller did not change is never rewritten. Adaptive, Train/Bus, MultiScene, EnvironmentDetection and manual values outside `1..=5` are typed refusals before any frame, verified against the legacy registration: the handler selects only Manual/Transportation NC, the transportation enum has only Plane/Car, there are no MultiScene or EnvironmentDetection fields and the manual range is `1..=5`; Adaptive is encodable in the structure but not registered as a selectable setting. These bodies and replies are legacy-derived protocol fixtures, not a physical capture. Physical A3957 acceptance remains pending.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3437,7 +3437,7 @@
             "availabilitySource": "lib/src/devices/soundcore/a3953/modules/sound_modes/setting_handler.rs",
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
-            "missing": "The six-byte 06 81 ambient write preserves neighboring controls and is confirmed by fresh state. A separate wind-noise write remains parityPending and outside #197; no physical after-write capture exists.",
+            "missing": "The six-byte `06 81` ambient and wind-noise writes preserve neighboring controls and are confirmed by fresh state. The wind-noise write echoes the measured block and changes only the suppression bit at body offset 125; the read-only detector bit is not transmitted and is masked out of the confirmation, and an unknown control byte is refused before the frame. These are independent protocol fixtures, not a physical capture.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -6356,7 +6356,7 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
                     "inbound": "core/data/a3909-state.bin",
                     "result": "confirmedReadBack",
-                    "missing": "The preset write 02 81 repeats the preset id and both eight-band channels and is confirmed by the preset id in a fresh 01 01 reply. The custom FEFE profile stays unavailable: the state carries only the preset id and no band block, and the legacy parser derives the zero curve for FEFE, so the requested bands cannot be read back. A capture of the 01 01 reply after a custom write is required.",
+                    "missing": "The preset write `02 81` repeats the preset id and both eight-band channels and is confirmed by the preset id in a fresh `01 01` reply. The legacy registration defines the custom `FEFE` path (`custom_preset_id` is `Some(0xFEFE)` with the same builder), but the state has only the preset id and no band block, and the legacy parser derives the zero curve for `FEFE`, so the requested bands cannot be read back. A capture of the `01 01` reply after a custom write, showing where the sixteen band bytes appear, or another confirmed read-back contract is required.",
                     "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_a3909_preset_equalizer_write"
                 },
                 {
@@ -8551,6 +8551,14 @@
                     "inbound": "core/crates/session/tests/a3953_a3957.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3953_a3957.rs::confirms_and_restores_the_a3953_ambient_mode"
+                },
+                {
+                    "operation": "writeWindNoiseSuppression",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs",
+                    "inbound": "core/crates/session/tests/a3953_a3957.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3953_a3957.rs::confirms_and_restores_the_a3953_wind_noise_suppression"
                 },
                 {
                     "operation": "writeSpatialAudio",

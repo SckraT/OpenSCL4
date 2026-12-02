@@ -1016,7 +1016,13 @@ impl ModelDriver {
             // The session can confirm writes of the extended sound-mode sub-modes.
             extended_sound_mode_write: matches!(
                 self,
-                Self::A3936 | Self::A3947 | Self::A3952 | Self::A3955 | Self::A3957 | Self::A3968
+                Self::A3936
+                    | Self::A3947
+                    | Self::A3952
+                    | Self::A3953
+                    | Self::A3955
+                    | Self::A3957
+                    | Self::A3968
             ),
             // The session can confirm the P40i ear-canal ANC write from the state.
             anc_personalized_to_ear_canal_write: matches!(self, Self::A3955),
@@ -1077,6 +1083,12 @@ impl ModelDriver {
                     | ExtendedSoundModeSetting::MultiScene(_)
                     | ExtendedSoundModeSetting::WindNoiseSuppression(_)
             ),
+            // The A3953 legacy registration exposes only the wind-noise
+            // suppression toggle out of its six-byte sound-mode block; the
+            // other sub-modes are preserved on write but were never selectable.
+            Self::A3953 => {
+                matches!(setting, ExtendedSoundModeSetting::WindNoiseSuppression(_))
+            }
             Self::A3957 => a3957::supports_submode(setting),
             // The shared six-byte block of the A3936, A3952 and A3968 offers the
             // transparency and noise-canceling sub-modes, the named manual
@@ -4106,6 +4118,18 @@ impl DeviceState {
                 a3955::submode_write_steps(setting, modes.block)
                     .map(|steps| steps.into_iter().map(|step| step.to_vec()).collect())
             }
+            ModelDriver::A3953 => {
+                let ExtendedSoundModeSetting::WindNoiseSuppression(enabled) = setting else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                let Some(SoundModeControls::A3953(controls)) = self.sound_mode_controls else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                let mode = self.sound_mode.ok_or(ModelError::InvalidSoundModeWrite)?;
+                Ok(vec![
+                    a3953::wind_noise_write(enabled, mode, controls)?.to_vec(),
+                ])
+            }
             ModelDriver::A3957 => {
                 let Some(SoundModeControls::A3957(controls)) = self.sound_mode_controls else {
                     return Err(ModelError::InvalidSoundModeWrite);
@@ -4158,6 +4182,17 @@ impl DeviceState {
                 a3955::submode_write_target(setting, modes.block)
                     .map(|target| Some(ExtendedSubmodeControls::Seven(target)))
             }
+            ModelDriver::A3953 => {
+                let ExtendedSoundModeSetting::WindNoiseSuppression(enabled) = setting else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                let Some(SoundModeControls::A3953(controls)) = self.sound_mode_controls else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                let mode = self.sound_mode.ok_or(ModelError::InvalidSoundModeWrite)?;
+                a3953::wind_noise_write(enabled, mode, controls)
+                    .map(|target| Some(ExtendedSubmodeControls::A3953(target)))
+            }
             ModelDriver::A3957 => {
                 let Some(SoundModeControls::A3957(controls)) = self.sound_mode_controls else {
                     return Err(ModelError::InvalidSoundModeWrite);
@@ -4188,6 +4223,11 @@ impl DeviceState {
             (ModelDriver::A3955, ExtendedSubmodeControls::Seven(expected)) => self
                 .extended_sound_modes
                 .is_some_and(|modes| a3955::writable_controls_match(modes.block, expected)),
+            (ModelDriver::A3953, ExtendedSubmodeControls::A3953(expected)) => matches!(
+                self.sound_mode_controls,
+                Some(SoundModeControls::A3953(controls))
+                    if a3953::wind_noise_controls_match(controls, expected)
+            ),
             (ModelDriver::A3957, ExtendedSubmodeControls::Seven(expected)) => matches!(
                 self.sound_mode_controls,
                 Some(SoundModeControls::A3957(controls))
@@ -4212,6 +4252,13 @@ impl DeviceState {
             ModelDriver::A3955 => self
                 .extended_sound_modes
                 .is_some_and(|modes| a3955::submode_matches(setting, modes.block)),
+            ModelDriver::A3953 => matches!(
+                (setting, self.sound_mode_controls),
+                (
+                    ExtendedSoundModeSetting::WindNoiseSuppression(enabled),
+                    Some(SoundModeControls::A3953(controls))
+                ) if a3953::wind_noise_matches(enabled, controls)
+            ),
             ModelDriver::A3957 => matches!(
                 self.sound_mode_controls,
                 Some(SoundModeControls::A3957(controls))
@@ -5369,6 +5416,8 @@ pub enum ExtendedSubmodeControls {
     Seven([u8; 7]),
     /// The shared six-byte block of the A3936, A3952 and A3968.
     Six([u8; 6]),
+    /// The six-byte sound-mode block of the A3953.
+    A3953([u8; 6]),
 }
 
 /// The decoded seven-byte extended sound-mode block of the Liberty 4 NC and P40i.
@@ -6837,6 +6886,8 @@ pub struct SettingsSnapshot {
     pub wearing_tone: Option<bool>,
     /// Whether the A3953 ambient sound mode prompt is enabled.
     pub ambient_sound_prompt: Option<bool>,
+    /// Whether the A3953 wind-noise suppression flag is enabled.
+    pub wind_noise_suppression: Option<bool>,
     /// Whether the Dolby Audio flag is enabled.
     pub dolby_audio: Option<bool>,
     /// Whether every button is enabled, when the model reports the flag in its
