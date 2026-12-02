@@ -74,6 +74,86 @@ mod tests {
         );
     }
 
+    #[test]
+    fn pilot_cycles_the_p31i_settings_and_restores_them() {
+        assert_settings_cycle("D1202");
+    }
+
+    #[test]
+    fn pilot_cycles_the_r60i_nc_settings_and_restores_them() {
+        assert_settings_cycle("D1202C");
+    }
+
+    #[test]
+    fn pilot_connects_and_disconnects_back_the_p31i_peer() {
+        assert_peer_cycle("D1202");
+    }
+
+    #[test]
+    fn pilot_connects_and_disconnects_back_the_r60i_nc_peer() {
+        assert_peer_cycle("D1202C");
+    }
+
+    /// The read-back settings cycle and the acknowledgement-only button reset.
+    fn assert_settings_cycle(model: &str) {
+        let mut snapshot = pilot(model, &["--cycle-settings"]);
+        let cycle = snapshot["settingsCycle"]
+            .as_object()
+            .expect("one result per setting")
+            .clone();
+        for setting in [
+            "touchTone",
+            "buttonAction",
+            "spatialAudio",
+            "spatialAudioMode",
+            "dualConnections",
+            "lowBatteryPrompt",
+            "ldac",
+            "autoPowerOff",
+            "limitHighVolume",
+            "limitHighVolumeRefreshRate",
+        ] {
+            assert_eq!(
+                cycle[setting]["changed"]["result"], "Applied",
+                "{model} changed {setting}"
+            );
+            assert_eq!(
+                cycle[setting]["restored"]["result"], "Applied",
+                "{model} restored {setting}"
+            );
+        }
+        // The reset has no readable result: the acknowledgement alone accepts it.
+        assert_eq!(
+            cycle["resetButtons"]["result"], "Accepted",
+            "{model} reset result"
+        );
+        assert_eq!(cycle.len(), 11, "{model} setting count");
+        // The cycle restores every setting, so the published snapshot matches a
+        // read-only run.
+        snapshot
+            .as_object_mut()
+            .expect("snapshot object")
+            .remove("settingsCycle");
+        assert_eq!(snapshot, pilot(model, &[]));
+    }
+
+    /// Connects and disconnects back the remembered peer at index 1.
+    fn assert_peer_cycle(model: &str) {
+        let snapshot = pilot(model, &["--cycle-peers", "--peer-index", "1"]);
+        assert_eq!(snapshot["dualConnectionsPeers"], json!([true, false]));
+        assert_eq!(
+            snapshot["peerCycle"],
+            json!({
+                "peer": 1,
+                "initial": [true, false],
+                "afterConnect": [true, true],
+                "afterDisconnect": [true, false],
+                "restored": true,
+            }),
+            "{model} peer cycle"
+        );
+    }
+
     fn pilot(model: &str, args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
         let database = directory.path().join("pilot.sqlite");
