@@ -180,8 +180,10 @@ pub use dual_connections::{
     decode_dual_connections_page,
 };
 pub use dual_with_peers::{
-    ButtonEntry, ButtonLayout, ColorfulLightsOffsets, PairedLayout, button_entries,
-    button_table_action_supported, layout as paired_layout,
+    A3330_CALL_BUTTON_ACTIONS, ButtonEntry, ButtonLayout, CALL_BUTTON_CONFIGURATION_COMMAND,
+    ColorfulLightsOffsets, PairedLayout, button_entries, button_table_action_supported,
+    call_button_entries, call_button_table_action_supported, call_button_table_entry_supported,
+    layout as paired_layout,
 };
 pub use separate_identity::{
     AGE_RANGE, BATTERY, CUSTOM_HEAR_ID, EQUALIZER_BAND_COUNT,
@@ -325,6 +327,12 @@ pub const AUTO_PLAY_PAUSE_COMMAND: [u8; 2] = [0x01, 0x81];
 
 /// Write the voice prompt flag.
 pub const VOICE_PROMPT_COMMAND: [u8; 2] = [0x01, 0xae];
+
+/// Write the voice prompt flag of a model that reports the flag in its bulk
+/// state. The A3876 and the A3116 write the same `01 90` command; the A3116
+/// confirms the result with the targeted `01 10` read and the A3876 with a
+/// fresh state response.
+pub const VOICE_PROMPT_FLAG_COMMAND: [u8; 2] = [0x01, 0x90];
 
 /// Write the battery notice flag (A3035 power-on notice, A3040 low battery).
 pub const BATTERY_PROMPT_COMMAND: [u8; 2] = [0x01, 0xaf];
@@ -678,7 +686,7 @@ impl ModelDriver {
             volume_write: matches!(self, Self::A3116),
             voice_prompt_write: matches!(
                 self,
-                Self::A3035 | Self::A3040 | Self::A3062 | Self::A3116
+                Self::A3035 | Self::A3040 | Self::A3062 | Self::A3116 | Self::A3876
             ),
             power_off: matches!(self, Self::A3116),
             button_configuration_write: matches!(
@@ -717,6 +725,9 @@ impl ModelDriver {
                 self,
                 Self::A3330 | Self::A3388 | Self::D1101 | Self::D1301
             ),
+            // The A3330 registers a second button table for the buttons pressed
+            // during a call, written with its own `04 87` command.
+            call_button_configuration_write: matches!(self, Self::A3330),
             // The A3909 driver registers the per-button setting but not the
             // reset module.
             button_reset: matches!(
@@ -792,6 +803,8 @@ impl ModelDriver {
             touch_tone_write: matches!(
                 self,
                 Self::A3031
+                    | Self::A3330
+                    | Self::A3388
                     | Self::A3931
                     | Self::A3933
                     | Self::A3935
@@ -811,9 +824,13 @@ impl ModelDriver {
                     | Self::A3035
                     | Self::A3040
                     | Self::A3062
+                    | Self::A3330
+                    | Self::A3388
+                    | Self::A3876
                     | Self::A3953
                     | Self::A3954
                     | Self::A3957
+                    | Self::D1101
                     | Self::D1202
                     | Self::D1202C
             ),
@@ -823,9 +840,13 @@ impl ModelDriver {
                     | Self::A3035
                     | Self::A3040
                     | Self::A3062
+                    | Self::A3330
+                    | Self::A3388
+                    | Self::A3876
                     | Self::A3953
                     | Self::A3954
                     | Self::A3957
+                    | Self::D1101
                     | Self::D1202
                     | Self::D1202C
             ),
@@ -835,25 +856,34 @@ impl ModelDriver {
                     | Self::A3035
                     | Self::A3040
                     | Self::A3062
+                    | Self::A3330
+                    | Self::A3388
+                    | Self::A3876
                     | Self::A3953
                     | Self::A3954
                     | Self::A3957
+                    | Self::D1101
                     | Self::D1202
                     | Self::D1202C
             ),
             // The legacy drivers that register the shared dual-connections
-            // module send 0B 81/0B 82 without waiting for a response. The
-            // session confirms the addressed PeerId from a fresh complete
-            // list; models without the module keep the typed rejection.
+            // module (the donor models and the paired family) send 0B 81/0B 82
+            // without waiting for a response. The session confirms the addressed
+            // PeerId from a fresh complete list; models without the module keep
+            // the typed rejection.
             dual_connections_peer_connect: matches!(
                 self,
                 Self::A3005
                     | Self::A3035
                     | Self::A3040
                     | Self::A3062
+                    | Self::A3330
+                    | Self::A3388
+                    | Self::A3876
                     | Self::A3953
                     | Self::A3954
                     | Self::A3957
+                    | Self::D1101
                     | Self::D1202
                     | Self::D1202C
             ),
@@ -875,9 +905,12 @@ impl ModelDriver {
                 self,
                 Self::A3040
                     | Self::A3062
+                    | Self::A3330
+                    | Self::A3388
                     | Self::A3953
                     | Self::A3954
                     | Self::A3957
+                    | Self::D1101
                     | Self::D1202
                     | Self::D1202C
                     | Self::D1301
@@ -1694,7 +1727,12 @@ impl ModelDriver {
     pub const fn family_button_ignores_enabled_flag(self) -> bool {
         // The D1301 registration has no enabled byte (`EnabledFlagKind::None`);
         // a disabled button is encoded as the sentinel action, like A3953/A3954.
-        matches!(self, Self::A3953 | Self::A3954 | Self::D1301)
+        // The D1202 family registers the shared button module with
+        // `EnabledFlagKind::None` too, so its disabled state is the sentinel.
+        matches!(
+            self,
+            Self::A3953 | Self::A3954 | Self::D1202 | Self::D1202C | Self::D1301
+        )
     }
 
     /// The legacy action ids the model's button registration offers.
@@ -1770,6 +1808,27 @@ impl ModelDriver {
     ) -> bool {
         self.capabilities().button_configuration_write
             && dual_with_peers::button_table_action_supported(self, button, gesture, action)
+    }
+
+    /// Whether the model registers the call-button table entry of one gesture.
+    ///
+    /// The A3330 legacy driver registers a second action table for the buttons
+    /// pressed during a call: double and long presses of each side, written with
+    /// the separate `04 87` command.
+    pub fn call_button_supported(self, button: Button, gesture: Gesture) -> bool {
+        self.capabilities().call_button_configuration_write
+            && dual_with_peers::call_button_table_entry_supported(self, button, gesture)
+    }
+
+    /// Whether the call-button table offers an action id for one gesture.
+    pub fn call_button_action_supported(
+        self,
+        button: Button,
+        gesture: Gesture,
+        action: u8,
+    ) -> bool {
+        self.call_button_supported(button, gesture)
+            && dual_with_peers::call_button_table_action_supported(self, button, gesture, action)
     }
 
     /// Whether the model's legacy registration carries this press gesture.
@@ -2423,6 +2482,9 @@ pub struct Capabilities {
     pub power_off: bool,
     /// The session can confirm a per-button action write.
     pub button_configuration_write: bool,
+    /// The session can confirm a call-button action write of the A3330's
+    /// second action table (`04 87`).
+    pub call_button_configuration_write: bool,
     /// The session can confirm writes of the buttons-enabled flag.
     pub buttons_enabled_write: bool,
     /// The session can confirm the single double-press configuration byte the
@@ -2795,7 +2857,10 @@ pub struct PairedButtonWrite {
 }
 
 impl PairedButtonWrite {
-    /// The `04 81` body: the side, the button id and the packed action byte.
+    /// The write body: the side, the button id and the packed action byte.
+    ///
+    /// The command is the model's own: `04 81` for the main table and `04 87`
+    /// for the A3330 call-button table.
     pub const fn body(self) -> [u8; 3] {
         self.body
     }
@@ -2806,6 +2871,24 @@ impl PairedButtonWrite {
     }
 }
 
+/// Which legacy button table of a paired state a write addresses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PairedButtonTable {
+    /// The `04 81` table every paired model registers.
+    Standard,
+    /// The A3330 `04 87` call-button table.
+    Call,
+}
+
+impl PairedButtonTable {
+    fn configuration(self, paired: PairedState) -> Option<PairedButtonConfiguration> {
+        match self {
+            Self::Standard => paired.buttons,
+            Self::Call => paired.call_buttons,
+        }
+    }
+}
+
 /// The action half of a paired-layout button write a fresh read-back must
 /// report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2813,7 +2896,8 @@ pub struct PairedButtonExpectation {
     button: Button,
     gesture: Gesture,
     tws_connected: bool,
-    action: u8,
+    action: Option<u8>,
+    table: PairedButtonTable,
 }
 
 impl PairedButtonExpectation {
@@ -2822,16 +2906,22 @@ impl PairedButtonExpectation {
         self.tws_connected
     }
 
+    /// The action reported by the changed half of a fresh state, if any.
+    pub fn observed(self, state: DeviceState) -> Option<Option<u8>> {
+        let paired = state.paired?;
+        let status = self
+            .table
+            .configuration(paired)?
+            .status(self.button, self.gesture)?;
+        Some(status.action(self.tws_connected))
+    }
+
     /// Whether the state reports the requested action in the changed half.
     ///
     /// Only the half selected when the write was built is compared, so a TWS
     /// change between the write and its read-back cannot confirm another half.
     pub fn matches(self, state: DeviceState) -> bool {
-        state
-            .paired
-            .and_then(|paired| paired.buttons)
-            .and_then(|buttons| buttons.status(self.button, self.gesture))
-            .is_some_and(|status| status.action(self.tws_connected) == Some(self.action))
+        self.observed(state) == Some(self.action)
     }
 }
 
@@ -2950,6 +3040,10 @@ pub struct PairedState {
     pub buttons_enabled: Option<bool>,
     /// Per-gesture button actions, when the model reports its action block.
     pub buttons: Option<PairedButtonConfiguration>,
+    /// Per-gesture call-button actions, when the model registers a second table
+    /// (the A3330). The entries are the same side and gesture pair as the main
+    /// table, so they are kept in a separate configuration.
+    pub call_buttons: Option<PairedButtonConfiguration>,
     /// Whether LDAC is enabled, when the model reports the flag.
     pub ldac: Option<bool>,
     /// Colorful-light settings, when the model reports them.
@@ -3525,9 +3619,45 @@ impl DeviceState {
         Ok([u8::from(enabled)])
     }
 
+    /// The touch-tone flag the state reports, whichever layout carries it.
+    pub const fn touch_tone_enabled(&self) -> Option<bool> {
+        match self.touch_tone {
+            Some(enabled) => Some(enabled),
+            None => match self.paired {
+                Some(paired) => paired.touch_tone,
+                None => None,
+            },
+        }
+    }
+
+    /// The low-battery-prompt flag the state reports, whichever layout carries it.
+    pub const fn low_battery_prompt_enabled(&self) -> Option<bool> {
+        match self.settings.low_battery_prompt {
+            Some(enabled) => Some(enabled),
+            None => match self.paired {
+                Some(paired) => paired.low_battery_prompt,
+                None => None,
+            },
+        }
+    }
+
+    /// The voice-prompt flag the state reports, whichever layout carries it.
+    pub const fn voice_prompt_enabled(&self) -> Option<bool> {
+        match self.voice_prompt {
+            Some(enabled) => Some(enabled),
+            None => match self.settings.voice_prompt {
+                Some(enabled) => Some(enabled),
+                None => match self.paired {
+                    Some(paired) => paired.voice_prompt,
+                    None => None,
+                },
+            },
+        }
+    }
+
     /// Builds a touch-tone write for a device that reports the measured flag.
     pub fn touch_tone_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
-        if !self.model.capabilities().touch_tone_write || self.touch_tone.is_none() {
+        if !self.model.capabilities().touch_tone_write || self.touch_tone_enabled().is_none() {
             return Err(ModelError::InvalidTouchToneWrite);
         }
         Ok([u8::from(enabled)])
@@ -3539,7 +3669,7 @@ impl DeviceState {
     /// admit a write.
     pub fn low_battery_prompt_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
         if !self.model.capabilities().low_battery_prompt_write
-            || self.settings.low_battery_prompt.is_none()
+            || self.low_battery_prompt_enabled().is_none()
         {
             return Err(ModelError::InvalidLowBatteryPromptWrite);
         }
@@ -3769,12 +3899,23 @@ impl DeviceState {
         Ok((A3116_VOLUME_COMMAND, a3116::volume_write_body(volume)?))
     }
 
-    /// Builds a voice prompt write for a model that exposes the targeted flag.
+    /// Builds a voice prompt write for a model that reports the flag.
     ///
-    /// The flag is only writable when the current state reports it, which
-    /// requires firmware that answers the targeted read.
+    /// The A3116 exposes the flag only through the targeted `01 10` read, so
+    /// its write needs the firmware-gated state value. The A3876 reports the
+    /// flag in its bulk state (body offset 75) and writes the same `01 90`
+    /// command; its result is confirmed by a fresh state response.
     pub fn voice_prompt_write(self, enabled: bool) -> Result<([u8; 2], Vec<u8>), ModelError> {
-        if !self.model.capabilities().voice_prompt_write || self.voice_prompt.is_none() {
+        if !self.model.capabilities().voice_prompt_write {
+            return Err(ModelError::InvalidVoicePromptWrite);
+        }
+        if self.model == ModelDriver::A3876 {
+            if self.paired.and_then(|paired| paired.voice_prompt).is_none() {
+                return Err(ModelError::InvalidVoicePromptWrite);
+            }
+            return Ok((VOICE_PROMPT_FLAG_COMMAND, vec![u8::from(enabled)]));
+        }
+        if self.voice_prompt.is_none() {
             return Err(ModelError::InvalidVoicePromptWrite);
         }
         Ok((
@@ -4152,16 +4293,52 @@ impl DeviceState {
         {
             return Err(ModelError::InvalidButtonWrite);
         }
+        self.paired_button_write_in(PairedButtonTable::Standard, button, gesture, Some(action))
+    }
+
+    /// Builds one call-button action write of the A3330.
+    ///
+    /// The second legacy table lives in the same state response but is written
+    /// with its own `04 87` command. The body has the same side, button id and
+    /// packed TWS action byte as the main table; the action id must come from
+    /// the table, and `None` writes the known `0xF` disabled marker.
+    pub fn call_button_write(
+        self,
+        button: Button,
+        gesture: Gesture,
+        action: Option<u8>,
+    ) -> Result<PairedButtonWrite, ModelError> {
+        if !self.model.call_button_supported(button, gesture)
+            || action.is_some_and(|action| {
+                !self
+                    .model
+                    .call_button_action_supported(button, gesture, action)
+            })
+        {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        self.paired_button_write_in(PairedButtonTable::Call, button, gesture, action)
+    }
+
+    /// Builds a paired-layout button write from the reported action byte.
+    fn paired_button_write_in(
+        self,
+        table: PairedButtonTable,
+        button: Button,
+        gesture: Gesture,
+        action: Option<u8>,
+    ) -> Result<PairedButtonWrite, ModelError> {
         let status = self
             .paired
-            .and_then(|paired| paired.buttons)
+            .and_then(|paired| table.configuration(paired))
             .and_then(|buttons| buttons.status(button, gesture))
             .ok_or(ModelError::InvalidButtonWrite)?;
         let tws_connected = self.tws_connected.ok_or(ModelError::InvalidButtonWrite)?;
+        let action_byte = action.unwrap_or(DISABLED_ACTION);
         let packed = if tws_connected {
-            (status.raw() & 0xF0) | action
+            (status.raw() & 0xF0) | action_byte
         } else {
-            (action << 4) | (status.raw() & 0x0F)
+            (action_byte << 4) | (status.raw() & 0x0F)
         };
         Ok(PairedButtonWrite {
             body: [button.side(), gesture.button_id(), packed],
@@ -4170,6 +4347,7 @@ impl DeviceState {
                 gesture,
                 tws_connected,
                 action,
+                table,
             },
         })
     }

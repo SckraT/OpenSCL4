@@ -6,12 +6,12 @@ use openscl4_models::{
     AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, AutoStopTimer,
     AutoStopTimerSetting, BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND,
     BUTTON_ENABLED_COMMAND, BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND, Button, ButtonAction,
-    ButtonExpectation, CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, Capabilities, CaseFeatures,
-    CaseLanguage, ColorfulLightsSetting, ColorfulLightsWrite, DOLBY_AUDIO_COMMAND,
-    DUAL_CONNECTIONS_COMMAND, DoublePressConfiguration, DualButton, DualButtonStatus,
-    EqualizerSetting, ExtendedSoundModeSetting, ExtendedSoundModes, FamilyButton,
-    FamilyButtonExpectation, Gesture, IMMERSIVE_EXPERIENCE_COMMAND, ImmersiveExperience,
-    LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
+    ButtonExpectation, CALL_BUTTON_CONFIGURATION_COMMAND, CASE_FEATURES_COMMAND,
+    CASE_LANGUAGE_COMMAND, Capabilities, CaseFeatures, CaseLanguage, ColorfulLightsSetting,
+    ColorfulLightsWrite, DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND, DoublePressConfiguration,
+    DualButton, DualButtonStatus, EqualizerSetting, ExtendedSoundModeSetting, ExtendedSoundModes,
+    FamilyButton, FamilyButtonExpectation, Gesture, IMMERSIVE_EXPERIENCE_COMMAND,
+    ImmersiveExperience, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
     LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
     ListeningMode, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode,
     PRESS_SENSITIVITY_COMMAND, PairedButtonExpectation, PeerId, PostSleepAudio, SIDE_TONE_COMMAND,
@@ -146,6 +146,22 @@ pub enum SessionCommand {
         action: Option<u8>,
         /// The TWS state that selects the intended action half.
         tws_connected: bool,
+    },
+    /// Change one call-button action of the A3330's second legacy table.
+    ///
+    /// The table carries the double and long press of each side, written with
+    /// the separate `04 87` command. `None` disables the entry with the legacy
+    /// `0xF` marker. The write replaces the half the reported TWS status selects
+    /// and keeps the neighbouring half as the device reported it. A gesture
+    /// outside the table or an action id the table does not offer is refused
+    /// before any frame.
+    SetCallButtonAction {
+        /// The earbud whose call button changes.
+        button: Button,
+        /// The press gesture of that button.
+        gesture: Gesture,
+        /// The action id from the call table, or none to disable the entry.
+        action: Option<u8>,
     },
     /// Reset every button action to the device defaults.
     ///
@@ -418,6 +434,27 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidButtonWrite)
             }
+            // The call-button table of the A3330 is a second registration with
+            // its own command; an entry or action outside it is refused before
+            // any frame.
+            Self::SetCallButtonAction {
+                button,
+                gesture,
+                action,
+            } if !model.call_button_supported(button, gesture)
+                || action.is_some_and(|action| {
+                    !model.call_button_action_supported(button, gesture, action)
+                }) =>
+            {
+                Err(ModelError::InvalidButtonWrite)
+            }
+            Self::SetCallButtonAction {
+                button,
+                gesture,
+                action,
+            } => device
+                .call_button_write(button, gesture, action)
+                .map(|_| ()),
             Self::SetDualButtonAction { button, action }
                 if !capabilities.button_configuration_write
                     || action.is_some_and(|action| {
@@ -829,6 +866,14 @@ impl SessionCommand {
                     Err(_) => Ok(()),
                 }
             }
+            Self::SetCallButtonAction {
+                button,
+                gesture,
+                action,
+            } => state
+                .call_button_write(button, gesture, action)
+                .map(|_| ())
+                .map_err(|_| DispatchError::ButtonsUnavailable),
             Self::ResetButtons if state.model.has_paired_layout() => state
                 .button_reset()
                 .map_err(|_| DispatchError::ButtonsUnavailable),
@@ -1171,6 +1216,15 @@ pub enum WriteTarget {
         /// The requested action id, or none to disable the button.
         action: Option<u8>,
     },
+    /// One call-button action change of the A3330's second table.
+    CallButtonAction {
+        /// The button whose call action changes.
+        button: Button,
+        /// The press gesture of that button.
+        gesture: Gesture,
+        /// The requested action id, or none to disable the entry.
+        action: Option<u8>,
+    },
     /// The reset-buttons action, accepted by the device acknowledgement only.
     ResetButtons,
     /// A buttons-enabled flag change on a paired model.
@@ -1223,6 +1277,7 @@ impl WriteTarget {
             | Self::PowerOff
             | Self::Equalizer(_)
             | Self::ButtonAction { .. }
+            | Self::CallButtonAction { .. }
             | Self::DualButtonAction { .. }
             | Self::FamilyButtonAction { .. }
             | Self::TouchTone(_)
@@ -1270,6 +1325,7 @@ impl WriteTarget {
                 Confirmation::Targeted(LDAC_STATE_COMMAND)
             }
             Self::VoicePrompt(_) if model == ModelDriver::A3116 => Confirmation::Acknowledged,
+            Self::TouchTone(_) if model.has_paired_layout() => Confirmation::StateRead,
             Self::AutoPlayPause(_)
             | Self::BatteryAlert(_)
             | Self::VoicePrompt(_)
@@ -1446,6 +1502,12 @@ impl WriteTarget {
                 let (command, body) = state.voice_prompt_write(enabled)?;
                 request(command, body)
             }
+            Self::VoicePrompt(enabled) if state.model == ModelDriver::A3876 => {
+                // The V20i reports the flag in its bulk state and writes the
+                // same `01 90` command; a fresh state response confirms it.
+                let (command, body) = state.voice_prompt_write(enabled)?;
+                request(command, body)
+            }
             Self::VoicePrompt(enabled) => {
                 // The single-family flag is part of the state response; an
                 // unrecognized byte leaves it unavailable and admits no write.
@@ -1484,6 +1546,15 @@ impl WriteTarget {
                     resolved.expected_button = Some(write.expected());
                     request(BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
                 }
+            }
+            Self::CallButtonAction {
+                button,
+                gesture,
+                action,
+            } => {
+                let write = state.call_button_write(button, gesture, action)?;
+                resolved.expected_paired_button = Some(write.expected());
+                request(CALL_BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
             }
             Self::DualButtonAction { button, action } => {
                 let write = state.dual_button_write(button, action)?;
@@ -1584,9 +1655,12 @@ impl WriteTarget {
                 let command = if matches!(
                     state.model,
                     ModelDriver::A3062
+                        | ModelDriver::A3330
+                        | ModelDriver::A3388
                         | ModelDriver::A3953
                         | ModelDriver::A3954
                         | ModelDriver::A3957
+                        | ModelDriver::D1101
                         | ModelDriver::D1202
                         | ModelDriver::D1202C
                         | ModelDriver::D1301
@@ -1711,11 +1785,9 @@ impl WriteTarget {
             Self::CaseLanguage(language) => state.case_language == Some(language),
             Self::PressSensitivity(value) => state.press_sensitivity == Some(value),
             Self::Volume(volume) => state.volume == Some(volume),
-            Self::VoicePrompt(enabled) => {
-                state.voice_prompt.or(state.settings.voice_prompt) == Some(enabled)
-            }
+            Self::VoicePrompt(enabled) => state.voice_prompt_enabled() == Some(enabled),
             Self::WearingDetection(enabled) => state.wearing_detection == Some(enabled),
-            Self::TouchTone(enabled) => state.touch_tone == Some(enabled),
+            Self::TouchTone(enabled) => state.touch_tone_enabled() == Some(enabled),
             Self::A3959Submode(setting) => state.a3959_submode_matches(setting),
             Self::FamilyButtonAction { .. } => expected
                 .family_button
@@ -1732,6 +1804,9 @@ impl WriteTarget {
                         .is_some_and(|expected| state.button_write_matches(expected))
                 }
             }
+            Self::CallButtonAction { .. } => expected
+                .paired_button
+                .is_some_and(|expected| state.paired_button_write_matches(expected)),
             Self::DualButtonAction { button, .. } => expected.dual_button.is_some_and(|expected| {
                 state.dual_button_write_matches(button, expected) == Some(true)
             }),
@@ -1755,7 +1830,7 @@ impl WriteTarget {
             Self::Ldac(enabled) => state.ldac_enabled() == Some(enabled),
             Self::AutoPlayPause(enabled) => state.settings.auto_play_pause == Some(enabled),
             Self::BatteryAlert(enabled) => state.settings.battery_alert == Some(enabled),
-            Self::LowBatteryPrompt(enabled) => state.settings.low_battery_prompt == Some(enabled),
+            Self::LowBatteryPrompt(enabled) => state.low_battery_prompt_enabled() == Some(enabled),
             Self::WearingTone(enabled) => state.settings.wearing_tone == Some(enabled),
             Self::AmbientSoundPrompt(enabled) => {
                 state.settings.ambient_sound_prompt == Some(enabled)

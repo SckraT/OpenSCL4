@@ -55,14 +55,15 @@ use openscl4_models::{
     A3959_SOUND_MODE_FIELDS, A3968_AUTO_POWER_OFF, A3968_SOUND_MODE_FIELDS,
     AMBIENT_SOUND_PROMPT_COMMAND, ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND, AUTO_PLAY_PAUSE_COMMAND,
     AUTO_POWER_OFF_COMMAND, BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND,
-    BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND, CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND,
-    COLORFUL_LIGHTS_AUTO_OFF_COMMAND, COLORFUL_LIGHTS_BRIGHTNESS_COMMAND,
-    COLORFUL_LIGHTS_COLOR_COMMAND, COLORFUL_LIGHTS_ENABLED_COMMAND, COLORFUL_LIGHTS_MODE_COMMAND,
-    D1202_AUTO_POWER_OFF, D1202_BUTTONS, D1202_BUTTONS_OFFSETS, D1202_DUAL_CONNECTIONS,
-    D1202_EQUALIZER_BANDS, D1202_EQUALIZER_COMMAND, D1202_EQUALIZER_PRESET,
-    D1202_EQUALIZER_RIGHT_BANDS, D1202_LDAC, D1202_LIMIT_HIGH_VOLUME, D1202_LOW_BATTERY_PROMPT,
-    D1202_SOUND_MODE_FIELDS, D1202_SPATIAL_AUDIO, D1202_TOUCH_TONE, DISABLED_ACTION,
-    DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_CONNECT_COMMAND,
+    BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND, CALL_BUTTON_CONFIGURATION_COMMAND,
+    CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, COLORFUL_LIGHTS_AUTO_OFF_COMMAND,
+    COLORFUL_LIGHTS_BRIGHTNESS_COMMAND, COLORFUL_LIGHTS_COLOR_COMMAND,
+    COLORFUL_LIGHTS_ENABLED_COMMAND, COLORFUL_LIGHTS_MODE_COMMAND, D1202_AUTO_POWER_OFF,
+    D1202_BUTTONS, D1202_BUTTONS_OFFSETS, D1202_DUAL_CONNECTIONS, D1202_EQUALIZER_BANDS,
+    D1202_EQUALIZER_COMMAND, D1202_EQUALIZER_PRESET, D1202_EQUALIZER_RIGHT_BANDS, D1202_LDAC,
+    D1202_LIMIT_HIGH_VOLUME, D1202_LOW_BATTERY_PROMPT, D1202_SOUND_MODE_FIELDS,
+    D1202_SPATIAL_AUDIO, D1202_TOUCH_TONE, DISABLED_ACTION, DOLBY_AUDIO_COMMAND,
+    DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_CONNECT_COMMAND,
     DUAL_CONNECTIONS_DISCONNECT_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND, EQUALIZER_COMMAND,
     EQUALIZER_PRESET, EQUALIZER_WITH_DRC_COMMAND, FamilyButton, GAMING_MODE_COMMAND,
     IDENTITY_COMMAND, IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND,
@@ -70,7 +71,8 @@ use openscl4_models::{
     PRESS_SENSITIVITY_COMMAND, SEPARATE_IDENTITY_EQUALIZER_BANDS, SIDE_TONE_COMMAND,
     SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SOUND_MODES,
     SPATIAL_AUDIO_COMMAND, STATE_COMMAND, SoundModeWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND,
-    VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND, button_entries, d1301, paired_layout,
+    VOICE_PROMPT_FLAG_COMMAND, VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND, button_entries,
+    call_button_entries, d1301, paired_layout,
 };
 use openscl4_protocol::{Direction, Frame, FrameDecoder, encode_frame, encode_frame_with};
 use openscl4_transport::{ConnectTarget, TransportError, TransportLink, TransportProvider};
@@ -1247,7 +1249,15 @@ impl DeviceResponder {
         // other models reuse the A3954 pages unless their arm builds its own.
         // The Liberty 4/5 scenario reserves one active-source slot for its
         // explicit peer connection, so its synthetic list starts with one peer.
-        let mut peers = if matches!(model, ModelDriver::D1202 | ModelDriver::D1202C) {
+        let mut peers = if matches!(
+            model,
+            ModelDriver::A3330
+                | ModelDriver::A3388
+                | ModelDriver::A3876
+                | ModelDriver::D1101
+                | ModelDriver::D1202
+                | ModelDriver::D1202C
+        ) {
             d1202_peers()
         } else {
             initial_peers()
@@ -1339,7 +1349,8 @@ impl DeviceResponder {
                         | ModelDriver::A3957
                         | ModelDriver::D1202
                         | ModelDriver::D1202C
-                ) {
+                ) || (self.model.has_paired_layout() && self.dual_connections_enabled())
+                {
                     // The confirmed state enables multipoint, so serve the fixed
                     // masked pages. The first request of a connection always
                     // starts from the remembered list.
@@ -1425,15 +1436,16 @@ impl DeviceResponder {
                 && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_CONFIGURATION_COMMAND, &[])
             {
                 replies.extend_from_slice(&ack);
-            } else if matches!(
+            } else if (matches!(
                 self.model,
                 ModelDriver::A3953
                     | ModelDriver::A3954
                     | ModelDriver::A3957
                     | ModelDriver::D1202
                     | ModelDriver::D1202C
-            ) && (frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND
-                || frame.command == DUAL_CONNECTIONS_DISCONNECT_COMMAND)
+            ) || self.model.has_paired_layout())
+                && (frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND
+                    || frame.command == DUAL_CONNECTIONS_DISCONNECT_COMMAND)
                 && frame.body.len() == 6
             {
                 // The legacy write has no response of its own. Change only the
@@ -1445,14 +1457,15 @@ impl DeviceResponder {
                 {
                     record[1] = u8::from(frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND);
                 }
-            } else if matches!(
+            } else if (matches!(
                 self.model,
                 ModelDriver::A3953
                     | ModelDriver::A3954
                     | ModelDriver::A3957
                     | ModelDriver::D1202
                     | ModelDriver::D1202C
-            ) && frame.command == DUAL_CONNECTIONS_FORGET_COMMAND
+            ) || self.model.has_paired_layout())
+                && frame.command == DUAL_CONNECTIONS_FORGET_COMMAND
                 && frame.body.len() == 6
             {
                 // A forget removes the addressed record; the response is only
@@ -2315,6 +2328,17 @@ impl DeviceResponder {
                 state[entry.state_offset] = *action;
                 true
             }
+            CALL_BUTTON_CONFIGURATION_COMMAND => {
+                let [side, button_id, action] = frame.body.as_ref() else {
+                    return None;
+                };
+                let entries = call_button_entries(self.model)?;
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.button.side() == *side && entry.button_id == *button_id)?;
+                state[entry.state_offset] = *action;
+                true
+            }
             BUTTON_RESET_COMMAND => {
                 if !self.model.capabilities().button_reset || !frame.body.is_empty() {
                     return None;
@@ -2325,6 +2349,43 @@ impl DeviceResponder {
                     let default = entry.default_action();
                     state[entry.state_offset] = (default << 4) | default;
                 }
+                // The A3330 reset also refreshes the call-button table, because
+                // the legacy reset rereads the whole state packet.
+                for entry in call_button_entries(self.model).into_iter().flatten() {
+                    let default = entry.default_action();
+                    state[entry.state_offset] = (default << 4) | default;
+                }
+                true
+            }
+            TOUCH_TONE_COMMAND => {
+                let offset = layout.touch_tone?;
+                let [enabled @ 0..=1] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offset] = *enabled;
+                true
+            }
+            A3062_LOW_BATTERY_PROMPT_COMMAND => {
+                let offset = layout.low_battery_prompt?;
+                let [enabled @ 0..=1] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offset] = *enabled;
+                true
+            }
+            VOICE_PROMPT_FLAG_COMMAND => {
+                let offset = layout.voice_prompt?;
+                let [enabled @ 0..=1] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offset] = *enabled;
+                true
+            }
+            DUAL_CONNECTIONS_COMMAND => {
+                let [enabled @ 0..=1] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[layout.dual_connections_enabled] = *enabled;
                 true
             }
             command if command == COLORFUL_LIGHTS_ENABLED_COMMAND => {
@@ -3094,11 +3155,10 @@ impl DeviceResponder {
 
     /// Whether the virtual A3062 state reports multipoint as enabled.
     fn dual_connections_enabled(&self) -> bool {
-        self.state
-            .lock()
-            .expect("virtual state lock")
-            .get(A3062_DUAL_CONNECTIONS)
-            == Some(&1)
+        let offset = paired_layout(self.model).map_or(A3062_DUAL_CONNECTIONS, |layout| {
+            layout.dual_connections_enabled
+        });
+        self.state.lock().expect("virtual state lock").get(offset) == Some(&1)
     }
 
     /// The masked `0B 01` capture with its two flag bytes replaced by the

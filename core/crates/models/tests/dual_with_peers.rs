@@ -417,10 +417,24 @@ mod tests {
         assert!(!a3330.ldac_write);
         assert!(!a3330.colorful_lights);
         assert!(!a3330.gaming_mode_write);
+        assert!(a3330.touch_tone_write);
+        assert!(a3330.low_battery_prompt_write);
+        assert!(!a3330.voice_prompt_write);
+        assert!(a3330.call_button_configuration_write);
+        assert!(a3330.dual_connections_write);
+        assert!(a3330.dual_connections_peer_read);
+        assert!(a3330.dual_connections_peer_forget);
+        assert!(a3330.dual_connections_peer_connect);
 
         let a3388 = ModelDriver::A3388.capabilities();
         assert!(a3388.case_battery);
         assert!(!a3388.ldac_write);
+        assert!(a3388.touch_tone_write);
+        assert!(a3388.low_battery_prompt_write);
+        assert!(!a3388.voice_prompt_write);
+        assert!(!a3388.call_button_configuration_write);
+        assert!(a3388.dual_connections_peer_read);
+        assert!(a3388.dual_connections_peer_connect);
 
         let a3876 = ModelDriver::A3876.capabilities();
         assert!(a3876.equalizer_write);
@@ -430,6 +444,11 @@ mod tests {
         assert!(a3876.volume_balance);
         assert!(!a3876.case_battery);
         assert!(!a3876.buttons_enabled_write);
+        assert!(!a3876.touch_tone_write);
+        assert!(!a3876.low_battery_prompt_write);
+        assert!(a3876.voice_prompt_write);
+        assert!(a3876.dual_connections_peer_read);
+        assert!(a3876.dual_connections_peer_connect);
 
         let d1101 = ModelDriver::D1101.capabilities();
         assert!(d1101.equalizer_write);
@@ -438,6 +457,12 @@ mod tests {
         assert!(d1101.buttons_enabled_write);
         assert!(!d1101.case_battery);
         assert!(!d1101.gaming_mode_write);
+        assert!(!d1101.touch_tone_write);
+        assert!(d1101.low_battery_prompt_write);
+        assert!(!d1101.voice_prompt_write);
+        assert!(d1101.dual_connections_peer_read);
+        assert!(d1101.dual_connections_peer_forget);
+        assert!(d1101.dual_connections_peer_connect);
     }
 
     #[test]
@@ -1403,6 +1428,253 @@ mod tests {
                 state.volume_balance_write(balance),
                 Err(ModelError::InvalidVolumeBalanceWrite),
                 "balance {balance} is outside the legacy range"
+            );
+        }
+    }
+
+    #[test]
+    fn reads_the_c30i_call_button_table_and_its_gestures() {
+        let state = ModelDriver::A3330
+            .decode_confirmed_state(body(A3330_STATE))
+            .expect("confirmed A3330 state");
+        let calls = state
+            .paired
+            .expect("paired readings")
+            .call_buttons
+            .expect("the A3330 registers a second call-button table");
+        // The measured body 63-66 is 01 01 00 00: the connected pair reports
+        // AnswerCall (id 1) for both double presses and DeclineCall (id 0) for
+        // both long presses; the disconnected half of every entry is 0.
+        for (button, gesture, connected, disconnected) in [
+            (Button::Left, Gesture::Double, Some(1), Some(0)),
+            (Button::Right, Gesture::Double, Some(1), Some(0)),
+            (Button::Left, Gesture::Long, Some(0), Some(0)),
+            (Button::Right, Gesture::Long, Some(0), Some(0)),
+        ] {
+            let status = calls
+                .status(button, gesture)
+                .expect("the registered call gesture");
+            assert_eq!(status.action(true), connected, "{button:?} {gesture:?}");
+            assert_eq!(status.action(false), disconnected, "{button:?} {gesture:?}");
+        }
+        // The table is the second legacy registration: four entries, state body
+        // 63-66, buttons double and long of each side, actions DeclineCall and
+        // AnswerCall.
+        let entries =
+            openscl4_models::call_button_entries(ModelDriver::A3330).expect("the A3330 call table");
+        assert_eq!(entries.len(), 4);
+        assert_eq!(
+            entries
+                .iter()
+                .map(|entry| (
+                    entry.button,
+                    entry.gesture,
+                    entry.state_offset,
+                    entry.button_id
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                (Button::Left, Gesture::Double, 63, 0),
+                (Button::Right, Gesture::Double, 64, 0),
+                (Button::Left, Gesture::Long, 65, 1),
+                (Button::Right, Gesture::Long, 66, 1),
+            ]
+        );
+        for action in [0, 1] {
+            assert!(ModelDriver::A3330.call_button_action_supported(
+                Button::Left,
+                Gesture::Double,
+                action
+            ));
+        }
+        assert!(!ModelDriver::A3330.call_button_action_supported(Button::Left, Gesture::Double, 2));
+        assert!(!ModelDriver::A3330.call_button_supported(Button::Left, Gesture::Single));
+
+        for (fixture, model) in [
+            (A3388_STATE, ModelDriver::A3388),
+            (A3876_STATE, ModelDriver::A3876),
+            (D1101_STATE, ModelDriver::D1101),
+        ] {
+            assert_eq!(
+                model
+                    .decode_confirmed_state(body(fixture))
+                    .expect("confirmed state")
+                    .paired
+                    .expect("paired readings")
+                    .call_buttons,
+                None,
+                "{model:?} registers no second table"
+            );
+            assert_eq!(openscl4_models::call_button_entries(model), None);
+        }
+    }
+
+    #[test]
+    fn writes_call_button_actions_with_their_own_command_table() {
+        let state = ModelDriver::A3330
+            .decode_confirmed_state(body(A3330_STATE))
+            .expect("confirmed A3330 state");
+        assert_eq!(
+            openscl4_models::CALL_BUTTON_CONFIGURATION_COMMAND,
+            [0x04, 0x87]
+        );
+
+        // Left double press is `01` in the measured body: the connected half
+        // carries AnswerCall. Writing DeclineCall keeps the other half.
+        let write = state
+            .call_button_write(Button::Left, Gesture::Double, Some(0))
+            .expect("the table offers DeclineCall");
+        assert_eq!(write.body(), [0, 0, 0x00]);
+        let confirmed = ModelDriver::A3330
+            .decode_confirmed_state(&with_byte(A3330_STATE, 63, 0x00))
+            .expect("confirmed call-button state");
+        assert!(confirmed.paired_button_write_matches(write.expected()));
+
+        // A disable writes the known `0xF` marker into the selected half.
+        let write = state
+            .call_button_write(Button::Left, Gesture::Double, None)
+            .expect("the legacy table disables an individual entry");
+        assert_eq!(write.body(), [0, 0, 0x0F]);
+        let confirmed = ModelDriver::A3330
+            .decode_confirmed_state(&with_byte(A3330_STATE, 63, 0x0F))
+            .expect("confirmed disabled call button");
+        assert!(confirmed.paired_button_write_matches(write.expected()));
+
+        // Right long press is `00`: writing AnswerCall sets the low nibble.
+        let write = state
+            .call_button_write(Button::Right, Gesture::Long, Some(1))
+            .expect("the table offers AnswerCall");
+        assert_eq!(write.body(), [1, 1, 0x01]);
+
+        // An entry or action outside the legacy table is a typed refusal.
+        for (button, gesture, action) in [
+            (Button::Left, Gesture::Single, Some(0)),
+            (Button::Left, Gesture::Double, Some(2)),
+            (Button::Right, Gesture::Long, Some(3)),
+        ] {
+            assert_eq!(
+                state.call_button_write(button, gesture, action),
+                Err(ModelError::InvalidButtonWrite),
+                "{button:?} {gesture:?} {action:?}"
+            );
+        }
+        let a3388 = ModelDriver::A3388
+            .decode_confirmed_state(body(A3388_STATE))
+            .expect("confirmed A3388 state");
+        assert_eq!(
+            a3388.call_button_write(Button::Left, Gesture::Double, Some(0)),
+            Err(ModelError::InvalidButtonWrite)
+        );
+    }
+
+    #[test]
+    fn writes_the_touch_tone_prompt_and_voice_flags_from_the_paired_layout() {
+        let a3330 = ModelDriver::A3330
+            .decode_confirmed_state(body(A3330_STATE))
+            .expect("confirmed A3330 state");
+        assert_eq!(a3330.touch_tone_enabled(), Some(true));
+        assert_eq!(a3330.low_battery_prompt_enabled(), Some(true));
+        assert_eq!(a3330.voice_prompt_enabled(), None);
+        assert_eq!(a3330.touch_tone_write(false), Ok([0]));
+        assert_eq!(a3330.low_battery_prompt_write(false), Ok([0]));
+        assert_eq!(
+            a3330.voice_prompt_write(true),
+            Err(ModelError::InvalidVoicePromptWrite)
+        );
+
+        let a3388 = ModelDriver::A3388
+            .decode_confirmed_state(body(A3388_STATE))
+            .expect("confirmed A3388 state");
+        assert_eq!(a3388.touch_tone_enabled(), Some(true));
+        assert_eq!(a3388.low_battery_prompt_enabled(), Some(true));
+        assert_eq!(a3388.touch_tone_write(true), Ok([1]));
+        assert_eq!(a3388.low_battery_prompt_write(true), Ok([1]));
+
+        let a3876 = ModelDriver::A3876
+            .decode_confirmed_state(body(A3876_STATE))
+            .expect("confirmed A3876 state");
+        assert_eq!(a3876.touch_tone_enabled(), None);
+        assert_eq!(a3876.low_battery_prompt_enabled(), None);
+        assert_eq!(a3876.voice_prompt_enabled(), Some(true));
+        assert_eq!(
+            a3876.voice_prompt_write(false),
+            Ok(([0x01, 0x90], vec![0])),
+            "the V20i writes the bulk-state flag on the legacy 01 90 command"
+        );
+        assert_eq!(a3876.voice_prompt_write(true), Ok(([0x01, 0x90], vec![1])));
+
+        let d1101 = ModelDriver::D1101
+            .decode_confirmed_state(body(D1101_STATE))
+            .expect("confirmed D1101 state");
+        assert_eq!(d1101.touch_tone_enabled(), None);
+        assert_eq!(d1101.low_battery_prompt_enabled(), Some(true));
+        assert_eq!(d1101.low_battery_prompt_write(false), Ok([0]));
+        for (fixture, model, offset) in [
+            (A3330_STATE, ModelDriver::A3330, 46),
+            (A3388_STATE, ModelDriver::A3388, 46),
+            (D1101_STATE, ModelDriver::D1101, 52),
+        ] {
+            let unknown = with_byte(fixture, offset, 0xFE);
+            let state = model
+                .decode_confirmed_state(&unknown)
+                .expect("the rest of the state is readable");
+            assert_eq!(
+                state.low_battery_prompt_enabled(),
+                None,
+                "{model:?} unknown prompt byte"
+            );
+            assert_eq!(
+                state.low_battery_prompt_write(true),
+                Err(ModelError::InvalidLowBatteryPromptWrite),
+                "{model:?}"
+            );
+        }
+        let unknown_touch = with_byte(A3330_STATE, 45, 0xFE);
+        let state = ModelDriver::A3330
+            .decode_confirmed_state(&unknown_touch)
+            .expect("the rest of the state is readable");
+        assert_eq!(state.touch_tone_enabled(), None);
+        assert_eq!(
+            state.touch_tone_write(true),
+            Err(ModelError::InvalidTouchToneWrite)
+        );
+        let unknown_voice = with_byte(A3876_STATE, 75, 0xFE);
+        let state = ModelDriver::A3876
+            .decode_confirmed_state(&unknown_voice)
+            .expect("the rest of the state is readable");
+        assert_eq!(state.voice_prompt_enabled(), None);
+        assert_eq!(
+            state.voice_prompt_write(false),
+            Err(ModelError::InvalidVoicePromptWrite)
+        );
+    }
+
+    #[test]
+    fn each_paired_model_writes_its_own_dual_connections_flag() {
+        for (fixture, model, offset) in [
+            (A3330_STATE, ModelDriver::A3330, 47),
+            (A3388_STATE, ModelDriver::A3388, 47),
+            (A3876_STATE, ModelDriver::A3876, 81),
+            (D1101_STATE, ModelDriver::D1101, 53),
+        ] {
+            let state = model
+                .decode_confirmed_state(body(fixture))
+                .expect("confirmed state");
+            assert_eq!(state.dual_connections_write(true), Ok([1]), "{model:?}");
+            assert_eq!(state.dual_connections_write(false), Ok([0]), "{model:?}");
+            let unknown = with_byte(fixture, offset, 0xFE);
+            let state = model
+                .decode_confirmed_state(&unknown)
+                .expect("the rest of the state is readable");
+            assert_eq!(
+                state.dual_connections_enabled(),
+                None,
+                "{model:?} unknown multipoint byte"
+            );
+            assert_eq!(
+                state.dual_connections_write(true),
+                Err(ModelError::InvalidDualConnectionsWrite),
+                "{model:?}"
             );
         }
     }
