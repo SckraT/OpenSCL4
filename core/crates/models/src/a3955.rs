@@ -1,8 +1,9 @@
 use crate::{
-    AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting,
-    ExtendedSoundModeSetting, FamilyButton, FamilyButtonConfiguration, FamilyButtonStatus,
-    FirmwareVersion, ImmersiveExperience, ModelDriver, ModelError, MultiSceneNoiseCanceling,
-    NoiseCancelingMode, RedactedSerial, SettingsSnapshot, battery_percent, decode_flag,
+    AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff,
+    BatteryLevels, DeviceState, EqualizerSetting, ExtendedSoundModeSetting, FamilyButton,
+    FamilyButtonConfiguration, FamilyButtonStatus, FirmwareVersion, ImmersiveExperience,
+    ModelDriver, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode, RedactedSerial,
+    SettingsSnapshot, battery_percent, decode_flag,
 };
 
 /// Body length of the measured P40i state.
@@ -17,6 +18,12 @@ const SERIAL: std::ops::Range<usize> = 16..32;
 const FIRMWARE_LEFT: std::ops::Range<usize> = 6..11;
 const FIRMWARE_RIGHT: std::ops::Range<usize> = 11..16;
 const CASE_BATTERY: usize = 37;
+/// Body offset of the ambient sound mode cycle flag byte.
+///
+/// The legacy `AmbientSoundModeCycle` structure keeps noise canceling,
+/// transparency and normal in bits 0, 1 and 2. The measured P40i byte also sets
+/// the reserved upper bits, which are outside the transferred setting.
+pub const A3955_AMBIENT_SOUND_MODE_CYCLE: usize = 118;
 /// Body offsets of the seven extended sound-mode fields.
 pub const A3955_SOUND_MODE_FIELDS: std::ops::Range<usize> = 119..126;
 /// Body offsets of the eight button statuses (one action byte each).
@@ -111,7 +118,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         side_tone: None,
         tws_status: None,
         dual_buttons: None,
-        ambient_sound_mode_cycle: None,
+        ambient_sound_mode_cycle: ambient_sound_mode_cycle(body),
         // The legacy P40i state does not report a gaming-mode flag.
         gaming_mode: None,
         auto_power_off: auto_power_off(body),
@@ -149,6 +156,18 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         },
         paired: None,
     })
+}
+
+/// Reads the ambient sound mode cycle from the measured layout.
+///
+/// The legacy structure defines the setting with three independent flag bits;
+/// its reserved upper bits are outside the transferred setting, so they do not
+/// change the decoded cycle.
+fn ambient_sound_mode_cycle(body: &[u8]) -> Option<AmbientSoundModeCycleState> {
+    let byte = *body.get(A3955_AMBIENT_SOUND_MODE_CYCLE)?;
+    Some(AmbientSoundModeCycleState::Shared(
+        AmbientSoundModeCycle::decode(byte),
+    ))
 }
 
 /// Reads the high-volume limiter only when every documented byte is recognized.

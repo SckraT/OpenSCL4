@@ -6,8 +6,9 @@
 mod tests {
     use openscl4_models::{
         A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET, A3947_GAMING_MODE,
-        A3947_GAMING_MODE_COMMAND, A3947_SOUND_MODE_FIELDS, A3955_EQUALIZER_BANDS,
-        A3955_EQUALIZER_PRESET, A3955_SOUND_MODE_FIELDS, AUTO_POWER_OFF_DURATION_COUNT,
+        A3947_GAMING_MODE_COMMAND, A3947_SOUND_MODE_FIELDS, A3955_AMBIENT_SOUND_MODE_CYCLE,
+        A3955_EQUALIZER_BANDS, A3955_EQUALIZER_PRESET, A3955_SOUND_MODE_FIELDS,
+        AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle, AmbientSoundModeCycleState,
         AutoPowerOff, EqualizerSetting, ExtendedSoundModeSetting, GAMING_MODE_COMMAND,
         IMMERSIVE_EXPERIENCE_COMMAND, ImmersiveExperience, ModelDriver, ModelError, SoundMode,
         TransparencyMode, registry,
@@ -572,6 +573,69 @@ mod tests {
         );
         assert!(p40i.surround_sound.is_none());
         assert!(p40i.touch_lock.is_none());
+    }
+
+    #[test]
+    fn reads_and_writes_the_p40i_ambient_sound_mode_cycle() {
+        let model = ModelDriver::A3955;
+        let measured = body(A3955_STATE);
+        assert_eq!(A3955_AMBIENT_SOUND_MODE_CYCLE, 118);
+        // The measured cycle byte keeps the three mode flags in bits 0-2. Its
+        // reserved upper bits are outside the transferred setting: the legacy
+        // `AmbientSoundModeCycle` structure reads only the three low bits.
+        assert_eq!(measured[A3955_AMBIENT_SOUND_MODE_CYCLE], 0x35);
+        let state = model
+            .decode_confirmed_state(measured)
+            .expect("measured P40i state");
+        assert_eq!(
+            state.ambient_sound_mode_cycle,
+            Some(AmbientSoundModeCycleState::Shared(AmbientSoundModeCycle {
+                noise_canceling: true,
+                transparency: false,
+                normal: true,
+            }))
+        );
+        assert!(model.capabilities().ambient_sound_mode_cycle_write);
+
+        let cycle = AmbientSoundModeCycle {
+            noise_canceling: true,
+            transparency: true,
+            normal: true,
+        };
+        let write = state
+            .ambient_sound_mode_cycle_write(cycle)
+            .expect("the shared cycle is writable");
+        // The legacy `SetAmbientSoundModeCycle` builder sends one encoded flag
+        // byte; the reserved upper bits stay outside the transferred setting.
+        assert_eq!(write.body, [0x07]);
+        assert_eq!(write.expected, AmbientSoundModeCycleState::Shared(cycle));
+
+        // A fresh read-back that keeps the reserved upper bits still confirms
+        // the write, because only the three low bits are the setting.
+        let mut candidate = measured.to_vec();
+        candidate[A3955_AMBIENT_SOUND_MODE_CYCLE] = 0x37;
+        let refreshed = model
+            .decode_confirmed_state(&candidate)
+            .expect("confirmed layout");
+        assert!(refreshed.ambient_sound_mode_cycle_matches(write.expected));
+    }
+
+    #[test]
+    fn a3947_does_not_register_the_ambient_sound_mode_cycle_write() {
+        let model = ModelDriver::A3947;
+        assert!(!model.capabilities().ambient_sound_mode_cycle_write);
+        let state = model
+            .decode_confirmed_state(body(A3947_STATE))
+            .expect("measured Liberty 4 NC state");
+        assert_eq!(state.ambient_sound_mode_cycle, None);
+        assert_eq!(
+            state.ambient_sound_mode_cycle_write(AmbientSoundModeCycle {
+                noise_canceling: true,
+                transparency: false,
+                normal: true,
+            }),
+            Err(ModelError::InvalidAmbientSoundModeCycleWrite)
+        );
     }
 
     #[test]

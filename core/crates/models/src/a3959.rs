@@ -1,7 +1,8 @@
 use crate::{
-    AutoPowerOff, BatteryLevels, DeviceState, EQUALIZER_BANDS, EqualizerSetting, FamilyButton,
-    FamilyButtonConfiguration, FamilyButtonStatus, FirmwareVersion, ModelDriver, ModelError,
-    RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, battery_percent, drc,
+    AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, BatteryLevels, DeviceState,
+    EQUALIZER_BANDS, EqualizerSetting, FamilyButton, FamilyButtonConfiguration, FamilyButtonStatus,
+    FirmwareVersion, ModelDriver, ModelError, RedactedSerial, SettingsSnapshot, SoundMode,
+    SoundModeControls, battery_percent, drc,
 };
 
 /// Body bytes documented by the A3959 state parser, including its trailing
@@ -25,6 +26,12 @@ pub const A3959_DUAL_CONNECTIONS: usize = 73;
 pub const A3959_LOW_BATTERY_PROMPT: usize = 77;
 /// Body offsets of the eight button entries in the measured layout.
 pub const A3959_BUTTONS: std::ops::Range<usize> = 55..63;
+/// Body offset of the ambient sound mode cycle flag byte.
+///
+/// The legacy `AmbientSoundModeCycle` structure keeps noise canceling,
+/// transparency and normal in bits 0, 1 and 2. The measured P30i byte also sets
+/// the reserved upper bits, which are outside the transferred setting.
+pub const A3959_AMBIENT_SOUND_MODE_CYCLE: usize = 63;
 /// Body offset of the touch-tone flag in the measured layout.
 pub const A3959_TOUCH_TONE: usize = 72;
 
@@ -552,6 +559,18 @@ pub fn has_confirmed_layout(body: &[u8]) -> bool {
     body.len() == STATE_LENGTH
 }
 
+/// Reads the ambient sound mode cycle from the measured layout.
+///
+/// The legacy structure defines the setting with three independent flag bits;
+/// its reserved upper bits are outside the transferred setting, so they do not
+/// change the decoded cycle.
+fn ambient_sound_mode_cycle(body: &[u8]) -> Option<AmbientSoundModeCycleState> {
+    let byte = *body.get(A3959_AMBIENT_SOUND_MODE_CYCLE)?;
+    Some(AmbientSoundModeCycleState::Shared(
+        AmbientSoundModeCycle::decode(byte),
+    ))
+}
+
 pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     if body.len() < STATE_LENGTH {
         return Err(ModelError::IncompleteState);
@@ -595,7 +614,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         wearing_detection: None,
         tws_status: None,
         dual_buttons: None,
-        ambient_sound_mode_cycle: None,
+        ambient_sound_mode_cycle: ambient_sound_mode_cycle(body),
         ldac: None,
         voice_prompt: None,
         dual_connections: touch_tone(body, A3959_DUAL_CONNECTIONS),

@@ -7,11 +7,12 @@ mod tests {
         A3945_BUTTONS, A3945_EQUALIZER_LEFT_BANDS, A3945_EQUALIZER_PRESET,
         A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE, A3945_TOUCH_TONE, A3948_BUTTONS,
         A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3948_TOUCH_TONE, A3949_GAMING_MODE,
-        A3959_AUTO_POWER_OFF, A3959_BUTTONS, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET,
-        A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3959_TOUCH_TONE, A3959MultiScene,
-        A3959NoiseCancelingMode, A3959SoundModeSetting, AutoPowerOff, AutoPowerOffSetting,
-        EqualizerSetting, FamilyButton, FamilyButtonExpectation, FamilyButtonStatus, ModelDriver,
-        ModelError, SoundMode, StereoEqualizer, registry,
+        A3959_AMBIENT_SOUND_MODE_CYCLE, A3959_AUTO_POWER_OFF, A3959_BUTTONS, A3959_EQUALIZER_BANDS,
+        A3959_EQUALIZER_PRESET, A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3959_TOUCH_TONE,
+        A3959MultiScene, A3959NoiseCancelingMode, A3959SoundModeSetting, AmbientSoundModeCycle,
+        AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, EqualizerSetting,
+        FamilyButton, FamilyButtonExpectation, FamilyButtonStatus, ModelDriver, ModelError,
+        SoundMode, StereoEqualizer, registry,
     };
 
     const A3944_FRAME: &[u8] = include_bytes!("../../../data/a3944-pilot-state.bin");
@@ -1390,6 +1391,7 @@ mod tests {
         assert_eq!(A3948_EQUALIZER_BANDS, 34..44);
         assert_eq!(A3959_EQUALIZER_PRESET, 32..34);
         assert_eq!(A3959_EQUALIZER_BANDS, 34..44);
+        assert_eq!(A3959_AMBIENT_SOUND_MODE_CYCLE, 63);
         assert_eq!(A3959_SOUND_MODE_FIELDS, 64..71);
         assert_eq!(A3959_AUTO_POWER_OFF, 75..77);
         assert_eq!(A3959_GAMING_MODE, 78);
@@ -1403,6 +1405,69 @@ mod tests {
         assert_eq!(A3948_TOUCH_TONE, 72);
         assert_eq!(A3959_BUTTONS, 55..63);
         assert_eq!(A3959_TOUCH_TONE, 72);
+    }
+
+    #[test]
+    fn reads_and_writes_the_a3959_ambient_sound_mode_cycle() {
+        let model = ModelDriver::A3959;
+        let measured = state_body(A3959_FRAME);
+        assert_eq!(A3959_AMBIENT_SOUND_MODE_CYCLE, 63);
+        // The measured cycle byte keeps the three mode flags in bits 0-2. Its
+        // reserved upper bits are outside the transferred setting: the legacy
+        // `AmbientSoundModeCycle` structure reads only the three low bits.
+        assert_eq!(measured[A3959_AMBIENT_SOUND_MODE_CYCLE], 0x33);
+        let state = model
+            .decode_confirmed_state(measured)
+            .expect("A3959 confirmed state");
+        assert_eq!(
+            state.ambient_sound_mode_cycle,
+            Some(AmbientSoundModeCycleState::Shared(AmbientSoundModeCycle {
+                noise_canceling: true,
+                transparency: true,
+                normal: false,
+            }))
+        );
+        assert!(model.capabilities().ambient_sound_mode_cycle_write);
+
+        let cycle = AmbientSoundModeCycle {
+            noise_canceling: true,
+            transparency: false,
+            normal: true,
+        };
+        let write = state
+            .ambient_sound_mode_cycle_write(cycle)
+            .expect("the shared cycle is writable");
+        // The legacy `SetAmbientSoundModeCycle` builder sends one encoded flag
+        // byte; the reserved upper bits stay outside the transferred setting.
+        assert_eq!(write.body, [0x05]);
+        assert_eq!(write.expected, AmbientSoundModeCycleState::Shared(cycle));
+
+        // A fresh read-back that keeps the reserved upper bits still confirms
+        // the write, because only the three low bits are the setting.
+        let mut candidate = measured.to_vec();
+        candidate[A3959_AMBIENT_SOUND_MODE_CYCLE] = 0x35;
+        let refreshed = model
+            .decode_confirmed_state(&candidate)
+            .expect("confirmed layout");
+        assert!(refreshed.ambient_sound_mode_cycle_matches(write.expected));
+    }
+
+    #[test]
+    fn a3945_does_not_register_the_ambient_sound_mode_cycle_write() {
+        let model = ModelDriver::A3945;
+        assert!(!model.capabilities().ambient_sound_mode_cycle_write);
+        let state = model
+            .decode_confirmed_state(state_body(A3945_FRAME))
+            .expect("A3945 confirmed state");
+        assert_eq!(state.ambient_sound_mode_cycle, None);
+        assert_eq!(
+            state.ambient_sound_mode_cycle_write(AmbientSoundModeCycle {
+                noise_canceling: true,
+                transparency: false,
+                normal: true,
+            }),
+            Err(ModelError::InvalidAmbientSoundModeCycleWrite)
+        );
     }
 
     fn state_body(frame: &[u8]) -> &[u8] {
