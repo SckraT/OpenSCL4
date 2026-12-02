@@ -119,6 +119,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         case_features: None,
         spatial_audio: spatial_audio(body),
         sound_leak_compensation: None,
+        surround_sound: None,
+        touch_lock: None,
         case_language: None,
         press_sensitivity: press_sensitivity(body),
         listening_mode: None,

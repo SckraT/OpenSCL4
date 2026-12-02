@@ -534,4 +534,111 @@ mod tests {
         // The A3954 gained a measured equalizer write in the integration branch.
         assert!(ModelDriver::A3954.equalizer_is_writable(curve));
     }
+
+    #[test]
+    fn reads_the_residual_flags_and_limiter_of_both_models() {
+        let liberty = ModelDriver::A3947
+            .decode_confirmed_state(body(A3947_STATE))
+            .expect("measured Liberty 4 NC state");
+        assert_eq!(liberty.touch_tone, Some(true));
+        assert_eq!(liberty.sound_leak_compensation, Some(true));
+        assert_eq!(liberty.touch_lock, Some(true));
+        assert_eq!(liberty.surround_sound, Some(false));
+        assert_eq!(liberty.settings.auto_play_pause, Some(false));
+        assert_eq!(liberty.settings.wearing_tone, Some(false));
+        assert_eq!(liberty.settings.low_battery_prompt, Some(true));
+        assert_eq!(
+            liberty.settings.limit_high_volume,
+            Some(openscl4_models::LimitHighVolume {
+                enabled: true,
+                db_limit: 80,
+                refresh_rate: openscl4_models::VolumeLimitRefreshRate::TenSeconds,
+            })
+        );
+
+        let p40i = ModelDriver::A3955
+            .decode_confirmed_state(body(A3955_STATE))
+            .expect("measured P40i state");
+        assert_eq!(p40i.touch_tone, Some(false));
+        assert_eq!(p40i.dual_connections, Some(true));
+        assert_eq!(p40i.settings.low_battery_prompt, Some(true));
+        assert_eq!(
+            p40i.settings.limit_high_volume,
+            Some(openscl4_models::LimitHighVolume {
+                enabled: true,
+                db_limit: 95,
+                refresh_rate: openscl4_models::VolumeLimitRefreshRate::RealTime,
+            })
+        );
+        assert!(p40i.surround_sound.is_none());
+        assert!(p40i.touch_lock.is_none());
+    }
+
+    #[test]
+    fn unknown_flag_and_limiter_bytes_are_not_confirmed_values() {
+        let mut state = body(A3947_STATE).to_vec();
+        state[157] = 2;
+        state[151] = 9;
+        let decoded = ModelDriver::A3947
+            .decode_confirmed_state(&state)
+            .expect("state with undocumented flags");
+        assert_eq!(decoded.settings.low_battery_prompt, None);
+        assert_eq!(decoded.settings.limit_high_volume, None);
+        assert_eq!(
+            decoded.low_battery_prompt_write(false),
+            Err(ModelError::InvalidLowBatteryPromptWrite)
+        );
+        assert!(decoded.model.capabilities().limit_high_volume_write);
+    }
+
+    #[test]
+    fn liberty_migration_steps_are_ordered_and_preserve_unchanged_bytes() {
+        let liberty = ModelDriver::A3947
+            .decode_confirmed_state(body(A3947_STATE))
+            .expect("measured Liberty 4 NC state");
+        assert_eq!(
+            liberty.extended_submode_writes(ExtendedSoundModeSetting::Transparency(
+                TransparencyMode::FullyTransparent
+            )),
+            Ok(vec![
+                [0x01, 0x50, 0x01, 0x00, 0x01, 0x01, 0x03],
+                [0x01, 0x50, 0x00, 0x00, 0x01, 0x01, 0x03],
+                [0x00, 0x50, 0x00, 0x00, 0x01, 0x01, 0x03],
+            ])
+        );
+
+        let p40i = ModelDriver::A3955
+            .decode_confirmed_state(body(A3955_STATE))
+            .expect("measured P40i state");
+        assert_eq!(
+            p40i.extended_submode_writes(ExtendedSoundModeSetting::ManualNoiseCanceling(2)),
+            Ok(vec![
+                [0x00, 0x51, 0x01, 0x00, 0x01, 0xff, 0x01],
+                [0x00, 0x21, 0x01, 0x00, 0x01, 0xff, 0x01],
+                [0x00, 0x21, 0x01, 0x02, 0x01, 0xff, 0x01],
+            ])
+        );
+    }
+
+    #[test]
+    fn a_migration_that_would_rewrite_an_unknown_parent_is_refused() {
+        let mut state = body(A3947_STATE).to_vec();
+        // The sub-mode byte is outside the documented Manual/Adaptive/
+        // Transportation set, so it cannot be a planner parent value.
+        state[129] = 9;
+        let decoded = ModelDriver::A3947
+            .decode_confirmed_state(&state)
+            .expect("state with an unknown sub-mode");
+        assert_eq!(
+            decoded
+                .extended_sound_modes
+                .expect("block")
+                .noise_canceling_mode,
+            None
+        );
+        assert_eq!(
+            decoded.extended_submode_writes(ExtendedSoundModeSetting::ManualNoiseCanceling(2)),
+            Err(ModelError::UnknownSoundModeField("noise canceling mode"))
+        );
+    }
 }

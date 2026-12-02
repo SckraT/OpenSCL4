@@ -656,8 +656,8 @@ mod tests {
                 Err(ModelError::InvalidSoundModeWrite)
             );
         }
-        // The packed manual and adaptive strengths are clamped like the legacy
-        // structures, so the write always carries an accepted value.
+        // A control byte the legacy parser would normalize is preserved byte
+        // for byte: the write never rewrites an unknown value into a default.
         let mut body = state_body(A3959_FRAME).to_vec();
         body[65] = 0x00;
         let state = ModelDriver::A3959
@@ -665,9 +665,8 @@ mod tests {
             .expect("state with unset strengths");
         assert_eq!(
             state.a3959_sound_mode_write(SoundMode::Normal),
-            Ok([0x02, 0x11, 0x02, 0x00, 0x01, 0xff, 0x01])
+            Ok([0x02, 0x00, 0x02, 0x00, 0x01, 0xff, 0x01])
         );
-        // The wind-noise byte keeps only the suppression and detection bits.
         let mut body = state_body(A3959_FRAME).to_vec();
         body[68] = 0x07;
         let state = ModelDriver::A3959
@@ -675,7 +674,7 @@ mod tests {
             .expect("state with extra wind-noise bits");
         assert_eq!(
             state.a3959_sound_mode_write(SoundMode::Normal),
-            Ok([0x02, 0x55, 0x02, 0x00, 0x03, 0xff, 0x01])
+            Ok([0x02, 0x55, 0x02, 0x00, 0x07, 0xff, 0x01])
         );
     }
 
@@ -1184,53 +1183,86 @@ mod tests {
     }
 
     #[test]
-    fn a3959_submodes_refuse_a_missing_legacy_migration_step() {
+    fn a3959_submodes_plan_the_legacy_migration_steps() {
         let mut normal = state_body(A3959_FRAME).to_vec();
         normal[64] = 2;
         normal[66] = 2;
         let normal = ModelDriver::A3959
             .decode_confirmed_state(&normal)
             .expect("normal ambient state");
-        // The legacy migration would first switch the ambient mode; the
-        // one-command session contract cannot express that, so the write names
-        // the field whose migration step is missing.
-        for (setting, field) in [
-            (
-                A3959SoundModeSetting::NoiseCanceling(A3959NoiseCancelingMode::Adaptive),
-                "noise canceling mode",
-            ),
-            (
-                A3959SoundModeSetting::WindNoiseSuppression(true),
-                "wind noise suppression",
-            ),
-        ] {
-            assert_eq!(
-                normal.a3959_submode_write(setting),
-                Err(ModelError::AncSubmodeMigration(field))
-            );
-        }
+        // The legacy planner first switches the ambient mode, then the field
+        // whose requirement it enables.
+        assert_eq!(
+            normal.a3959_submode_writes(A3959SoundModeSetting::NoiseCanceling(
+                A3959NoiseCancelingMode::Adaptive
+            )),
+            Ok(vec![
+                [0x00, 0x55, 0x00, 0x00, 0x01, 0xff, 0x01],
+                [0x00, 0x55, 0x00, 0x01, 0x01, 0xff, 0x01],
+                [0x02, 0x55, 0x02, 0x01, 0x01, 0xff, 0x01],
+            ])
+        );
+        assert_eq!(
+            normal.a3959_submode_writes(A3959SoundModeSetting::WindNoiseSuppression(false)),
+            Ok(vec![
+                [0x00, 0x55, 0x00, 0x00, 0x01, 0xff, 0x01],
+                [0x00, 0x55, 0x00, 0x00, 0x00, 0xff, 0x01],
+                [0x02, 0x55, 0x02, 0x00, 0x00, 0xff, 0x01],
+            ])
+        );
 
         let state = ModelDriver::A3959
             .decode_confirmed_state(state_body(A3959_FRAME))
             .expect("A3959 confirmed state");
         assert_eq!(
-            state.a3959_submode_write(A3959SoundModeSetting::MultiScene(A3959MultiScene::Indoor)),
-            Err(ModelError::AncSubmodeMigration(
-                "multi-scene noise canceling"
-            ))
+            state.a3959_submode_writes(A3959SoundModeSetting::MultiScene(A3959MultiScene::Indoor)),
+            Ok(vec![
+                [0x00, 0x55, 0x00, 0x02, 0x01, 0xff, 0x01],
+                [0x00, 0x55, 0x00, 0x02, 0x01, 0xff, 0x02],
+                [0x00, 0x55, 0x00, 0x00, 0x01, 0xff, 0x02],
+            ])
         );
-        // The manual strength needs the manual noise-canceling mode first.
+        assert_eq!(
+            state.a3959_submode_write_target(A3959SoundModeSetting::MultiScene(
+                A3959MultiScene::Indoor
+            )),
+            Ok(Some([0x00, 0x55, 0x00, 0x00, 0x01, 0xff, 0x02]))
+        );
+
         let mut adaptive = state_body(A3959_FRAME).to_vec();
         adaptive[67] = 1;
         let adaptive = ModelDriver::A3959
             .decode_confirmed_state(&adaptive)
             .expect("adaptive noise-canceling state");
         assert_eq!(
-            adaptive.a3959_submode_write(A3959SoundModeSetting::ManualNoiseCanceling(2)),
-            Err(ModelError::AncSubmodeMigration("manual noise canceling"))
+            adaptive.a3959_submode_writes(A3959SoundModeSetting::ManualNoiseCanceling(2)),
+            Ok(vec![
+                [0x00, 0x55, 0x00, 0x00, 0x01, 0xff, 0x01],
+                [0x00, 0x25, 0x00, 0x00, 0x01, 0xff, 0x01],
+                [0x00, 0x25, 0x00, 0x01, 0x01, 0xff, 0x01],
+            ])
         );
     }
 
+    #[test]
+    fn a3959_submodes_refuse_undocumented_control_bytes_before_any_write() {
+        let mut body = state_body(A3959_FRAME).to_vec();
+        // An undocumented packed manual strength byte is preserved by a plan
+        // that does not change it, but a plan that would rewrite it refuses.
+        body[65] = 0x75;
+        let state = ModelDriver::A3959
+            .decode_confirmed_state(&body)
+            .expect("state with an unknown packed byte");
+        assert_eq!(
+            state.a3959_submode_writes(A3959SoundModeSetting::MultiScene(A3959MultiScene::Indoor)),
+            Ok(vec![
+                [0x00, 0x75, 0x00, 0x02, 0x01, 0xff, 0x01],
+                [0x00, 0x75, 0x00, 0x02, 0x01, 0xff, 0x02],
+                [0x00, 0x75, 0x00, 0x00, 0x01, 0xff, 0x02],
+            ]),
+            "an unchanged unknown byte is preserved byte for byte"
+        );
+    }
     #[test]
     fn a3959_submodes_refuse_values_the_legacy_settings_do_not_offer() {
         let state = ModelDriver::A3959
@@ -1362,5 +1394,24 @@ mod tests {
                 _ => A3959_FRAME,
             }))
             .expect("confirmed family state")
+    }
+    #[test]
+    fn a3959_reads_the_residual_flags_and_refuses_unknown_bytes() {
+        let state = ModelDriver::A3959
+            .decode_confirmed_state(state_body(A3959_FRAME))
+            .expect("A3959 confirmed state");
+        assert_eq!(state.touch_tone, Some(true));
+        assert_eq!(state.dual_connections, Some(true));
+        assert_eq!(state.surround_sound, Some(false));
+        assert_eq!(state.settings.low_battery_prompt, Some(true));
+
+        let mut body = state_body(A3959_FRAME).to_vec();
+        body[74] = 2;
+        body[77] = 9;
+        let state = ModelDriver::A3959
+            .decode_confirmed_state(&body)
+            .expect("state with undocumented flags");
+        assert_eq!(state.surround_sound, None);
+        assert_eq!(state.settings.low_battery_prompt, None);
     }
 }

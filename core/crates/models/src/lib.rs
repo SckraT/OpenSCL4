@@ -117,8 +117,11 @@ pub use a3945::{
     A3945_GAMING_MODE, A3945_TOUCH_TONE, A3945_WEARING_DETECTION,
 };
 pub use a3947::{
-    A3947_AUTO_POWER_OFF, A3947_BUTTONS, A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET,
-    A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND, A3947_SOUND_MODE_FIELDS,
+    A3947_AUTO_PLAY_PAUSE, A3947_AUTO_POWER_OFF, A3947_BUTTONS, A3947_EQUALIZER_BANDS,
+    A3947_EQUALIZER_PRESET, A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND, A3947_LIMIT_HIGH_VOLUME,
+    A3947_LOW_BATTERY_PROMPT, A3947_SOUND_LEAK_COMPENSATION, A3947_SOUND_LEAK_COMPENSATION_COMMAND,
+    A3947_SOUND_MODE_FIELDS, A3947_SURROUND_SOUND, A3947_TOUCH_LOCK, A3947_TOUCH_LOCK_COMMAND,
+    A3947_TOUCH_TONE, A3947_WEARING_TONE,
 };
 pub use a3948::{A3948_BUTTONS, A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3948_TOUCH_TONE};
 pub use a3949::{
@@ -142,7 +145,8 @@ pub use a3953::{
 };
 pub use a3955::{
     A3955_ANC_PERSONALIZED_TO_EAR_CANAL, A3955_AUTO_POWER_OFF, A3955_BUTTONS,
-    A3955_EQUALIZER_BANDS, A3955_EQUALIZER_PRESET, A3955_SOUND_MODE_FIELDS,
+    A3955_DUAL_CONNECTIONS, A3955_EQUALIZER_BANDS, A3955_EQUALIZER_PRESET, A3955_LIMIT_HIGH_VOLUME,
+    A3955_LOW_BATTERY_PROMPT, A3955_SOUND_MODE_FIELDS, A3955_TOUCH_TONE,
     IMMERSIVE_EXPERIENCE_COMMAND,
 };
 pub use a3957::{
@@ -152,9 +156,10 @@ pub use a3957::{
     A3957_SOUND_MODE_FIELDS, A3957_TOUCH_TONE, A3957_WEARING_DETECTION, A3957_WEARING_TONE,
 };
 pub use a3959::{
-    A3959_AUTO_POWER_OFF, A3959_BUTTONS, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET,
-    A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3959_TOUCH_TONE, A3959MultiScene,
-    A3959NoiseCancelingMode, A3959SoundModeSetting, A3959SoundModes,
+    A3959_AUTO_POWER_OFF, A3959_BUTTONS, A3959_DUAL_CONNECTIONS, A3959_EQUALIZER_BANDS,
+    A3959_EQUALIZER_PRESET, A3959_GAMING_MODE, A3959_LOW_BATTERY_PROMPT, A3959_SOUND_MODE_FIELDS,
+    A3959_SURROUND_SOUND, A3959_TOUCH_TONE, A3959MultiScene, A3959NoiseCancelingMode,
+    A3959SoundModeSetting, A3959SoundModes,
 };
 pub use a3968::{
     A3968_AMBIENT_SOUND_MODE_CYCLE, A3968_AUTO_POWER_OFF, A3968_BUTTONS, A3968_CASE_BATTERY,
@@ -337,6 +342,9 @@ pub const A3062_LOW_BATTERY_PROMPT_COMMAND: [u8; 2] = [0x10, 0x82];
 
 /// Write the Dolby Audio flag.
 pub const DOLBY_AUDIO_COMMAND: [u8; 2] = [0x02, 0x86];
+
+/// Write the surround-sound flag shared by the A3947 and A3959.
+pub const SURROUND_SOUND_COMMAND: [u8; 2] = [0x02, 0x86];
 
 /// Write the side tone flag.
 pub const SIDE_TONE_COMMAND: [u8; 2] = [0x01, 0x84];
@@ -758,7 +766,9 @@ impl ModelDriver {
                 Self::A3035
                     | Self::A3040
                     | Self::A3062
+                    | Self::A3947
                     | Self::A3954
+                    | Self::A3955
                     | Self::A3957
                     | Self::D1202
                     | Self::D1202C
@@ -785,8 +795,10 @@ impl ModelDriver {
                     | Self::A3939
                     | Self::A3944
                     | Self::A3945
+                    | Self::A3947
                     | Self::A3948
                     | Self::A3949
+                    | Self::A3955
                     | Self::A3957
                     | Self::A3959
                     | Self::D1202
@@ -800,7 +812,9 @@ impl ModelDriver {
                     | Self::A3062
                     | Self::A3953
                     | Self::A3954
+                    | Self::A3955
                     | Self::A3957
+                    | Self::A3959
                     | Self::D1202
                     | Self::D1202C
             ),
@@ -812,7 +826,9 @@ impl ModelDriver {
                     | Self::A3062
                     | Self::A3953
                     | Self::A3954
+                    | Self::A3955
                     | Self::A3957
+                    | Self::A3959
                     | Self::D1202
                     | Self::D1202C
             ),
@@ -824,7 +840,9 @@ impl ModelDriver {
                     | Self::A3062
                     | Self::A3953
                     | Self::A3954
+                    | Self::A3955
                     | Self::A3957
+                    | Self::A3959
                     | Self::D1202
                     | Self::D1202C
             ),
@@ -833,7 +851,7 @@ impl ModelDriver {
             // fresh complete list; other models keep the typed rejection.
             dual_connections_peer_connect: matches!(
                 self,
-                Self::A3062 | Self::A3953 | Self::A3954 | Self::A3957
+                Self::A3062 | Self::A3953 | Self::A3954 | Self::A3955 | Self::A3957 | Self::A3959
             ),
             ldac_write: matches!(
                 self,
@@ -847,19 +865,22 @@ impl ModelDriver {
                     | Self::D1202
                     | Self::D1202C
             ),
-            auto_play_pause_write: matches!(self, Self::A3035),
+            auto_play_pause_write: matches!(self, Self::A3035 | Self::A3947),
             battery_alert_write: matches!(self, Self::A3035),
             low_battery_prompt_write: matches!(
                 self,
                 Self::A3040
                     | Self::A3062
+                    | Self::A3947
                     | Self::A3953
                     | Self::A3954
+                    | Self::A3955
                     | Self::A3957
+                    | Self::A3959
                     | Self::D1202
                     | Self::D1202C
             ),
-            wearing_tone_write: matches!(self, Self::A3953 | Self::A3957),
+            wearing_tone_write: matches!(self, Self::A3947 | Self::A3953 | Self::A3957),
             ambient_sound_prompt_write: matches!(self, Self::A3953),
             // The A3062 registers its own Dolby Audio and side tone flags.
             dolby_audio_write: matches!(self, Self::A3062),
@@ -873,8 +894,13 @@ impl ModelDriver {
             spatial_audio_content_write: matches!(self, Self::A3953 | Self::A3954),
             // The session can confirm writes of the A3954 case toggles.
             case_features_write: matches!(self, Self::A3954),
-            // A3954 and A3957 share the state flag but use model-specific opcodes.
-            sound_leak_compensation_write: matches!(self, Self::A3954 | Self::A3957),
+            // The A3947, A3954 and A3957 report the flag; the A3947 and A3957 use
+            // the same 10 86 opcode while the A3954 uses 10 9A.
+            sound_leak_compensation_write: matches!(self, Self::A3947 | Self::A3954 | Self::A3957),
+            // The A3947 and A3959 share the legacy 02 86 surround-sound flag.
+            surround_sound_write: matches!(self, Self::A3947 | Self::A3959),
+            // Only the Liberty 4 NC registers the legacy touch-lock flag.
+            touch_lock_write: matches!(self, Self::A3947),
             // The session can confirm writes of the A3954 case language.
             case_language_write: matches!(self, Self::A3954),
             // The session can confirm writes of the earbud press sensitivity.
@@ -2190,6 +2216,8 @@ impl ModelDriver {
             case_features: CaseFeatures::decode(&body[A3954_CASE_FEATURES]),
             spatial_audio: a3954_spatial_audio(body),
             sound_leak_compensation: optional_bool(body[A3954_SOUND_LEAK_COMPENSATION]),
+            surround_sound: None,
+            touch_lock: None,
             case_language: CaseLanguage::decode(body[A3954_CASE_LANGUAGE]),
             press_sensitivity: None,
             ldac: None,
@@ -2431,6 +2459,10 @@ pub struct Capabilities {
     pub case_features_write: bool,
     /// The session can confirm writes of the sound leak compensation flag.
     pub sound_leak_compensation_write: bool,
+    /// The session can confirm writes of the surround sound flag.
+    pub surround_sound_write: bool,
+    /// The session can confirm writes of the touch lock flag.
+    pub touch_lock_write: bool,
     /// The session can confirm writes of the case language.
     pub case_language_write: bool,
     /// The session can confirm writes of the earbud press sensitivity.
@@ -3029,6 +3061,10 @@ pub struct DeviceState {
     pub spatial_audio: Option<SpatialAudioState>,
     /// Whether sound leak compensation is on, if the state reports the flag.
     pub sound_leak_compensation: Option<bool>,
+    /// Whether surround sound is on, if the state reports the shared flag.
+    pub surround_sound: Option<bool>,
+    /// Whether the touch controls are locked, if the state reports the flag.
+    pub touch_lock: Option<bool>,
     /// The reported case language, if the state carries it.
     pub case_language: Option<CaseLanguage>,
     /// The reported earbud press sensitivity, when the state carries a
@@ -3230,6 +3266,22 @@ impl DeviceState {
         Ok([u8::from(enabled)])
     }
 
+    /// Builds a surround sound write for a device that reports the shared flag.
+    pub fn surround_sound_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().surround_sound_write || self.surround_sound.is_none() {
+            return Err(ModelError::InvalidSurroundSoundWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Builds a touch lock write for a device that reports the flag.
+    pub fn touch_lock_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().touch_lock_write || self.touch_lock.is_none() {
+            return Err(ModelError::InvalidTouchLockWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
     /// Builds a case language write for a device that reports the language.
     pub fn case_language_write(self, language: CaseLanguage) -> Result<[u8; 1], ModelError> {
         if !self.model.capabilities().case_language_write || self.case_language.is_none() {
@@ -3420,18 +3472,59 @@ impl DeviceState {
     /// field that needs a parent change first is refused with the named missing
     /// step instead of imitating a multi-step sequence. Fields the write does
     /// not change are echoed from the fresh state.
-    pub fn a3959_submode_write(
+    pub fn a3959_submode_writes(
         self,
         setting: A3959SoundModeSetting,
-    ) -> Result<[u8; 7], ModelError> {
+    ) -> Result<Vec<[u8; 7]>, ModelError> {
         if self.model != ModelDriver::A3959 {
             return Err(ModelError::InvalidSoundModeWrite);
         }
         let modes = self
             .a3959_sound_modes()
             .ok_or(ModelError::InvalidSoundModeWrite)?;
-        let ambient = self.sound_mode.ok_or(ModelError::InvalidSoundModeWrite)?;
-        modes.with_change(setting, ambient)
+        modes.write_steps(setting)
+    }
+
+    /// Builds the last `06 81` step of an A3959 sub-field change.
+    ///
+    /// This is the frame a migration ends with; the session transmits the whole
+    /// ordered sequence through [`Self::a3959_submode_writes`].
+    pub fn a3959_submode_write(
+        self,
+        setting: A3959SoundModeSetting,
+    ) -> Result<[u8; 7], ModelError> {
+        let mut steps = self.a3959_submode_writes(setting)?;
+        match steps.pop() {
+            Some(last) => Ok(last),
+            None => self
+                .a3959_submode_write_target(setting)?
+                .ok_or(ModelError::InvalidSoundModeWrite),
+        }
+    }
+
+    /// Returns the complete final block of an A3959 sub-mode migration.
+    pub fn a3959_submode_write_target(
+        self,
+        setting: A3959SoundModeSetting,
+    ) -> Result<Option<[u8; 7]>, ModelError> {
+        if self.model != ModelDriver::A3959 {
+            return Ok(None);
+        }
+        let modes = self
+            .a3959_sound_modes()
+            .ok_or(ModelError::InvalidSoundModeWrite)?;
+        modes.write_target(setting).map(Some)
+    }
+
+    /// Whether a fresh A3959 state reports the expected writable block.
+    pub fn a3959_submode_controls_match(
+        self,
+        setting: A3959SoundModeSetting,
+        expected: [u8; 7],
+    ) -> bool {
+        self.a3959_sound_modes().is_some_and(|modes| {
+            modes.matches(setting) && a3959::writable_controls_match(modes.raw(), expected)
+        })
     }
 
     /// Whether a fresh state reports the requested A3959 sub-field value.
@@ -3539,11 +3632,9 @@ impl DeviceState {
 
     /// Builds one extended sound-mode sub-mode write from a fresh state.
     ///
-    /// The legacy drivers change these fields through the ordered sound-mode
-    /// migration. A field whose migration requirement is already met is a
-    /// single `06 81` step, which is the write built here; a field that needs a
-    /// parent change first is refused with the named missing step instead of
-    /// imitating a multi-step sequence.
+    /// This is the single-frame path for a sub-mode the migration requirement
+    /// already reaches in one step; the session uses [`Self::extended_submode_writes`]
+    /// for the ordered sequence.
     pub fn extended_submode_write(
         self,
         setting: ExtendedSoundModeSetting,
@@ -3559,75 +3650,101 @@ impl DeviceState {
     }
 
     /// Builds every ordered extended sound-mode step from a fresh state.
+    ///
+    /// Each model contributes its own migration tree and control-block mapping
+    /// from its legacy `SoundModes` structure; a control byte the plan would
+    /// have to rewrite without a documented value is a typed refusal before any
+    /// frame is transmitted.
     pub fn extended_submode_writes(
         self,
         setting: ExtendedSoundModeSetting,
     ) -> Result<Vec<[u8; 7]>, ModelError> {
-        if self.model == ModelDriver::A3957 {
-            let Some(SoundModeControls::A3957(controls)) = self.sound_mode_controls else {
-                return Err(ModelError::InvalidSoundModeWrite);
-            };
-            return a3957::submode_write_steps(setting, controls);
+        match self.model {
+            ModelDriver::A3947 => {
+                let modes = self
+                    .extended_sound_modes
+                    .ok_or(ModelError::InvalidSoundModeWrite)?;
+                a3947::submode_write_steps(setting, modes.block)
+            }
+            ModelDriver::A3955 => {
+                let modes = self
+                    .extended_sound_modes
+                    .ok_or(ModelError::InvalidSoundModeWrite)?;
+                a3955::submode_write_steps(setting, modes.block)
+            }
+            ModelDriver::A3957 => {
+                let Some(SoundModeControls::A3957(controls)) = self.sound_mode_controls else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                a3957::submode_write_steps(setting, controls)
+            }
+            _ => Err(ModelError::InvalidSoundModeWrite),
         }
-        self.extended_submode_write(setting)
-            .map(|write| vec![write])
     }
 
-    /// Returns the complete final control block of an A3957 sub-mode migration.
-    pub fn a3957_submode_write_target(
+    /// Returns the complete final control block of a sub-mode migration.
+    pub fn extended_submode_write_target(
         self,
         setting: ExtendedSoundModeSetting,
     ) -> Result<Option<[u8; 7]>, ModelError> {
-        if self.model != ModelDriver::A3957 {
-            return Ok(None);
+        match self.model {
+            ModelDriver::A3947 => {
+                let modes = self
+                    .extended_sound_modes
+                    .ok_or(ModelError::InvalidSoundModeWrite)?;
+                a3947::submode_write_target(setting, modes.block).map(Some)
+            }
+            ModelDriver::A3955 => {
+                let modes = self
+                    .extended_sound_modes
+                    .ok_or(ModelError::InvalidSoundModeWrite)?;
+                a3955::submode_write_target(setting, modes.block).map(Some)
+            }
+            ModelDriver::A3957 => {
+                let Some(SoundModeControls::A3957(controls)) = self.sound_mode_controls else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                a3957::submode_write_target(setting, controls).map(Some)
+            }
+            _ => Ok(None),
         }
-        let Some(SoundModeControls::A3957(controls)) = self.sound_mode_controls else {
-            return Err(ModelError::InvalidSoundModeWrite);
-        };
-        a3957::submode_write_target(setting, controls).map(Some)
     }
 
-    /// Whether a fresh A3957 state reports the expected writable controls.
-    pub fn a3957_submode_controls_match(self, expected: [u8; 7]) -> bool {
-        self.model == ModelDriver::A3957
-            && matches!(
+    /// Whether a fresh state reports the expected writable controls.
+    pub fn extended_submode_controls_match(self, expected: [u8; 7]) -> bool {
+        match self.model {
+            ModelDriver::A3947 => self
+                .extended_sound_modes
+                .is_some_and(|modes| a3947::writable_controls_match(modes.block, expected)),
+            ModelDriver::A3955 => self
+                .extended_sound_modes
+                .is_some_and(|modes| a3955::writable_controls_match(modes.block, expected)),
+            ModelDriver::A3957 => matches!(
                 self.sound_mode_controls,
                 Some(SoundModeControls::A3957(controls))
                     if a3957::writable_controls_match(controls, expected)
-            )
+            ),
+            _ => false,
+        }
     }
 
     /// Whether a fresh state reports the requested extended sub-mode value.
     pub fn extended_submode_matches(self, setting: ExtendedSoundModeSetting) -> bool {
-        if self.model == ModelDriver::A3957 {
-            return matches!(self.sound_mode_controls, Some(SoundModeControls::A3957(controls)) if a3957::submode_matches(setting, controls));
-        }
-        let Some(modes) = self.extended_sound_modes else {
-            return false;
-        };
-        match setting {
-            ExtendedSoundModeSetting::Transparency(value) => modes.transparency_mode == Some(value),
-            ExtendedSoundModeSetting::NoiseCanceling(value) => {
-                modes.noise_canceling_mode == Some(value)
-            }
-            ExtendedSoundModeSetting::ManualNoiseCanceling(level) => {
-                modes.manual_noise_canceling == Some(level)
-            }
-            ExtendedSoundModeSetting::Transportation(value) => {
-                modes.transportation_mode == Some(value)
-            }
-            ExtendedSoundModeSetting::MultiScene(value) => {
-                modes.multi_scene_noise_canceling == Some(value)
-            }
-            ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
-                modes.wind_noise_suppression == Some(enabled)
-            }
-            ExtendedSoundModeSetting::EnvironmentDetection(enabled) => {
-                modes.environment_detection == Some(enabled)
-            }
+        match self.model {
+            ModelDriver::A3947 => self
+                .extended_sound_modes
+                .is_some_and(|modes| a3947::submode_matches(setting, modes.block)),
+            ModelDriver::A3955 => self
+                .extended_sound_modes
+                .is_some_and(|modes| a3955::submode_matches(setting, modes.block)),
+            ModelDriver::A3957 => matches!(
+                self.sound_mode_controls,
+                Some(SoundModeControls::A3957(controls))
+                    if a3957::submode_matches(setting, controls)
+            ),
+            _ => false,
         }
     }
-
     /// The value a fresh state reports for the requested extended sub-mode.
     pub fn extended_submode_observed(
         self,
@@ -6527,6 +6644,12 @@ pub enum ModelError {
     /// The device does not report a writable side tone flag.
     #[error("unsupported device side tone write")]
     InvalidSideToneWrite,
+    /// The device does not report a writable surround sound flag.
+    #[error("unsupported device surround sound write")]
+    InvalidSurroundSoundWrite,
+    /// The device does not report a writable touch lock flag.
+    #[error("unsupported device touch lock write")]
+    InvalidTouchLockWrite,
     /// The device does not report a writable buttons-enabled flag.
     #[error("unsupported device buttons write")]
     InvalidButtonsEnabledWrite,

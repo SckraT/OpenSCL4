@@ -1,8 +1,8 @@
 use crate::{
     AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting,
-    FamilyButton, FamilyButtonConfiguration, FamilyButtonStatus, FirmwareVersion,
-    ImmersiveExperience, ModelDriver, ModelError, RedactedSerial, SettingsSnapshot,
-    battery_percent,
+    ExtendedSoundModeSetting, FamilyButton, FamilyButtonConfiguration, FamilyButtonStatus,
+    FirmwareVersion, ImmersiveExperience, ModelDriver, ModelError, MultiSceneNoiseCanceling,
+    NoiseCancelingMode, RedactedSerial, SettingsSnapshot, battery_percent, decode_flag,
 };
 
 /// Body length of the measured P40i state.
@@ -25,6 +25,14 @@ pub const A3955_BUTTONS: std::ops::Range<usize> = 110..118;
 pub const A3955_ANC_PERSONALIZED_TO_EAR_CANAL: usize = 132;
 /// Body offset of the auto power off flag and duration index.
 pub const A3955_AUTO_POWER_OFF: std::ops::Range<usize> = 139..141;
+/// Body offset of the touch tone flag.
+pub const A3955_TOUCH_TONE: usize = 134;
+/// Body offset of the dual-connections enabled flag.
+pub const A3955_DUAL_CONNECTIONS: usize = 135;
+/// Body offsets of the high-volume limiter enable, level and refresh rate.
+pub const A3955_LIMIT_HIGH_VOLUME: std::ops::Range<usize> = 136..139;
+/// Body offset of the low battery prompt flag.
+pub const A3955_LOW_BATTERY_PROMPT: usize = 142;
 /// Body offsets of the equalizer preset id.
 pub const A3955_EQUALIZER_PRESET: std::ops::Range<usize> = 38..40;
 /// Body offsets of both equalizer channels.
@@ -99,7 +107,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         host_device: None,
         buttons: None,
         family_buttons: buttons(body),
-        touch_tone: None,
+        touch_tone: decode_flag(body[A3955_TOUCH_TONE]),
         side_tone: None,
         tws_status: None,
         dual_buttons: None,
@@ -110,6 +118,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         case_features: None,
         spatial_audio: None,
         sound_leak_compensation: None,
+        surround_sound: None,
+        touch_lock: None,
         case_language: None,
         press_sensitivity: None,
         listening_mode: None,
@@ -119,7 +129,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         ldac: None,
         voice_prompt: None,
         wearing_detection: None,
-        dual_connections: None,
+        dual_connections: decode_flag(body[A3955_DUAL_CONNECTIONS]),
         extended_sound_modes: Some(extended_sound_modes),
         anc_personalized_to_ear_canal: match body[A3955_ANC_PERSONALIZED_TO_EAR_CANAL] {
             0 => Some(false),
@@ -130,8 +140,23 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE_LEFT])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?,
         firmware_case: None,
-        settings: SettingsSnapshot::default(),
+        settings: SettingsSnapshot {
+            limit_high_volume: limit_high_volume(body),
+            low_battery_prompt: decode_flag(body[A3955_LOW_BATTERY_PROMPT]),
+            ..SettingsSnapshot::default()
+        },
         paired: None,
+    })
+}
+
+/// Reads the high-volume limiter only when every documented byte is recognized.
+fn limit_high_volume(body: &[u8]) -> Option<crate::LimitHighVolume> {
+    let [enabled, db_limit, refresh_rate]: [u8; 3] =
+        body.get(A3955_LIMIT_HIGH_VOLUME)?.try_into().ok()?;
+    Some(crate::LimitHighVolume {
+        enabled: decode_flag(enabled)?,
+        db_limit,
+        refresh_rate: crate::VolumeLimitRefreshRate::decode(refresh_rate)?,
     })
 }
 
@@ -274,4 +299,297 @@ fn push_absent_curves(body: &mut Vec<u8>, channels: usize) {
         body.extend_from_slice(&[u8::MAX; 9]);
         body.push(0);
     }
+}
+
+/// The sound-mode fields in the legacy P40i `SoundModes` declaration order.
+///
+/// The P40i declaration order differs from the other Liberty models, and the
+/// planner's successor order decides the frames of a tied shortest path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct MigrationState([u8; 8]);
+
+impl MigrationState {
+    const AMBIENT: usize = 0;
+    const TRANSPARENCY: usize = 1;
+    const NOISE_CANCELING: usize = 2;
+    const ADAPTIVE: usize = 3;
+    const MANUAL: usize = 4;
+    const MULTI_SCENE: usize = 5;
+    const WIND: usize = 6;
+    const ADAPTIVE_SENSITIVITY: usize = 7;
+
+    /// Decodes the measured seven-byte block into the legacy field order.
+    fn from_controls(controls: [u8; 7]) -> Self {
+        Self([
+            controls[0],
+            controls[2],
+            controls[3],
+            controls[1] & 0x0f,
+            controls[1] >> 4,
+            controls[6],
+            controls[4],
+            controls[5],
+        ])
+    }
+
+    fn controls(self) -> [u8; 7] {
+        [
+            self.0[Self::AMBIENT],
+            (self.0[Self::MANUAL] << 4) | self.0[Self::ADAPTIVE],
+            self.0[Self::TRANSPARENCY],
+            self.0[Self::NOISE_CANCELING],
+            self.0[Self::WIND],
+            self.0[Self::ADAPTIVE_SENSITIVITY],
+            self.0[Self::MULTI_SCENE],
+        ]
+    }
+
+    fn with_change(self, setting: ExtendedSoundModeSetting) -> Result<Self, ModelError> {
+        let (index, value) = self
+            .change(setting)
+            .ok_or(ModelError::InvalidSoundModeWrite)?;
+        let mut target = self;
+        target.0[index] = value;
+        Ok(target)
+    }
+
+    fn change(self, setting: ExtendedSoundModeSetting) -> Option<(usize, u8)> {
+        Some(match setting {
+            ExtendedSoundModeSetting::Transparency(value) => (Self::TRANSPARENCY, value.wire()),
+            ExtendedSoundModeSetting::NoiseCanceling(
+                value @ (NoiseCancelingMode::Manual
+                | NoiseCancelingMode::Adaptive
+                | NoiseCancelingMode::MultiScene),
+            ) => (Self::NOISE_CANCELING, value.wire()),
+            ExtendedSoundModeSetting::ManualNoiseCanceling(level @ 1..=5) => (Self::MANUAL, level),
+            ExtendedSoundModeSetting::MultiScene(value) => (
+                Self::MULTI_SCENE,
+                value.is_selectable().then(|| value.wire())?,
+            ),
+            ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
+                (Self::WIND, (self.0[Self::WIND] & !1) | u8::from(enabled))
+            }
+            _ => return None,
+        })
+    }
+
+    /// Whether the legacy parser documents this value for the field.
+    ///
+    /// The sensitivity and wind bytes are preserved byte for byte, so they are
+    /// always safe to carry through a plan. A field the plan changes but whose
+    /// current byte is undocumented would be rewritten into a documented value;
+    /// that is a typed refusal instead.
+    const fn documented(index: usize, value: u8) -> bool {
+        match index {
+            Self::AMBIENT | Self::NOISE_CANCELING => value <= 2,
+            Self::TRANSPARENCY => value <= 1,
+            Self::ADAPTIVE => value >= 1 && value <= 3,
+            Self::MANUAL => value >= 1 && value <= 5,
+            Self::MULTI_SCENE => value <= 3,
+            Self::WIND | Self::ADAPTIVE_SENSITIVITY => true,
+            _ => false,
+        }
+    }
+}
+
+// Parent index and accepted parent values mirror the legacy `MigrationSteps`
+// attributes of the P40i `SoundModes` structure.
+const MIGRATION_REQUIREMENTS: [Option<(usize, &[u8])>; 8] = [
+    None,
+    Some((MigrationState::AMBIENT, &[1])),
+    Some((MigrationState::AMBIENT, &[0])),
+    Some((MigrationState::NOISE_CANCELING, &[1])),
+    Some((MigrationState::NOISE_CANCELING, &[0])),
+    Some((MigrationState::NOISE_CANCELING, &[2])),
+    Some((MigrationState::AMBIENT, &[0, 1])),
+    None,
+];
+const MIGRATION_CHILDREN: [&[usize]; 8] = [
+    &[
+        MigrationState::TRANSPARENCY,
+        MigrationState::NOISE_CANCELING,
+        MigrationState::WIND,
+    ],
+    &[],
+    &[
+        MigrationState::ADAPTIVE,
+        MigrationState::MANUAL,
+        MigrationState::MULTI_SCENE,
+    ],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+];
+
+/// Number of fields in the legacy `SoundModes` declaration order.
+const MIGRATION_FIELD_COUNT: usize = 8;
+/// Fields the write preserves byte for byte and never rewrites.
+const FIELD_PRESERVED: &[usize] = &[MigrationState::WIND, MigrationState::ADAPTIVE_SENSITIVITY];
+
+/// Returns the same reachable states as the legacy migration tree.
+fn interesting_reachable_nodes(
+    current: &MigrationState,
+    target: &MigrationState,
+) -> Vec<(usize, u8)> {
+    fn inner(
+        parent: usize,
+        current: &MigrationState,
+        target: &MigrationState,
+        reachable: &mut Vec<(usize, u8)>,
+    ) {
+        for &child in MIGRATION_CHILDREN[parent] {
+            let Some((parent_index, required_values)) = MIGRATION_REQUIREMENTS[child] else {
+                continue;
+            };
+            if required_values.contains(&current.0[parent_index]) {
+                if current.0[child] != target.0[child] {
+                    reachable.push((child, target.0[child]));
+                }
+                inner(child, current, target, reachable);
+            } else {
+                for &required in required_values {
+                    if !reachable
+                        .iter()
+                        .any(|&(index, value)| index == parent_index && value == required)
+                    {
+                        reachable.push((parent_index, required));
+                    }
+                }
+            }
+        }
+    }
+
+    let mut reachable = Vec::new();
+    for (index, requirement) in MIGRATION_REQUIREMENTS.iter().enumerate() {
+        if requirement.is_some() {
+            continue;
+        }
+        if current.0[index] != target.0[index] {
+            reachable.push((index, target.0[index]));
+        }
+        inner(index, current, target, &mut reachable);
+    }
+    reachable
+}
+
+fn migration_successors(current: &MigrationState, target: &MigrationState) -> Vec<MigrationState> {
+    interesting_reachable_nodes(current, target)
+        .into_iter()
+        .map(|(index, value)| {
+            let mut next = *current;
+            next.0[index] = value;
+            next
+        })
+        .collect()
+}
+
+/// Returns the complete control block the migration must finally report.
+pub fn submode_write_target(
+    setting: ExtendedSoundModeSetting,
+    controls: [u8; 7],
+) -> Result<[u8; 7], ModelError> {
+    MigrationState::from_controls(controls)
+        .with_change(setting)
+        .map(MigrationState::controls)
+}
+
+/// Builds the ordered `06 81` steps for one P40i sub-mode change.
+///
+/// Every field the plan changes has to be a documented value: rewriting an
+/// unknown control byte into a default is what the legacy serializer does, and
+/// this port refuses instead of transmitting such a frame.
+pub fn submode_write_steps(
+    setting: ExtendedSoundModeSetting,
+    controls: [u8; 7],
+) -> Result<Vec<[u8; 7]>, ModelError> {
+    let from = MigrationState::from_controls(controls);
+    let to = from.with_change(setting)?;
+    if from == to {
+        return Ok(Vec::new());
+    }
+    let requested = from
+        .change(setting)
+        .map(|(index, _)| index)
+        .ok_or(ModelError::InvalidSoundModeWrite)?;
+    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
+        &from,
+        &to,
+        |current| migration_successors(current, &to),
+        |current| migration_successors(current, &from),
+    )
+    .ok_or(ModelError::InvalidSoundModeWrite)?;
+    path.remove(0);
+    for (previous, next) in std::iter::once(from)
+        .chain(path.iter().copied())
+        .collect::<Vec<_>>()
+        .windows(2)
+        .map(|pair| (pair[0], pair[1]))
+    {
+        for index in 0..MIGRATION_FIELD_COUNT {
+            if previous.0[index] == next.0[index] {
+                continue;
+            }
+            if index == requested || FIELD_PRESERVED.contains(&index) {
+                continue;
+            }
+            if !MigrationState::documented(index, previous.0[index])
+                || !MigrationState::documented(index, next.0[index])
+            {
+                return Err(ModelError::UnknownSoundModeField(field_code(index)));
+            }
+        }
+    }
+    Ok(path.into_iter().map(MigrationState::controls).collect())
+}
+
+/// The legacy field name used by the typed refusal.
+const fn field_code(index: usize) -> &'static str {
+    match index {
+        MigrationState::AMBIENT => "ambient sound mode",
+        MigrationState::TRANSPARENCY => "transparency mode",
+        MigrationState::NOISE_CANCELING => "noise canceling mode",
+        MigrationState::ADAPTIVE => "adaptive noise canceling",
+        MigrationState::MANUAL => "manual noise canceling",
+        MigrationState::MULTI_SCENE => "multi-scene noise canceling",
+        MigrationState::WIND => "wind noise",
+        _ => "adaptive sensitivity",
+    }
+}
+
+/// Whether a fresh control block reports the requested sub-mode.
+pub fn submode_matches(setting: ExtendedSoundModeSetting, controls: [u8; 7]) -> bool {
+    let state = MigrationState::from_controls(controls);
+    match setting {
+        ExtendedSoundModeSetting::Transparency(value) => {
+            state.0[MigrationState::TRANSPARENCY] == value.wire()
+        }
+        ExtendedSoundModeSetting::NoiseCanceling(value) => {
+            state.0[MigrationState::NOISE_CANCELING] == value.wire()
+        }
+        ExtendedSoundModeSetting::ManualNoiseCanceling(level) => {
+            (1..=5).contains(&level) && state.0[MigrationState::MANUAL] == level
+        }
+        ExtendedSoundModeSetting::MultiScene(value) => {
+            value.is_selectable()
+                && MultiSceneNoiseCanceling::decode(state.0[MigrationState::MULTI_SCENE])
+                    == Some(value)
+        }
+        ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
+            (state.0[MigrationState::WIND] & 1 != 0) == enabled
+        }
+        _ => false,
+    }
+}
+
+/// Whether a fresh block reports the migration's final writable controls.
+///
+/// The wind detection bit is read-only and can change between the pre-read and
+/// the read-back, so it is not compared.
+pub fn writable_controls_match(mut observed: [u8; 7], mut expected: [u8; 7]) -> bool {
+    const WIND_DETECTED: u8 = 0b10;
+    observed[4] &= !WIND_DETECTED;
+    expected[4] &= !WIND_DETECTED;
+    observed == expected
 }
