@@ -185,7 +185,7 @@ async fn read_pilot(handle: &SessionHandle, action: PilotAction) -> anyhow::Resu
             output["peerCycle"] = peer_cycle(handle, initial.model, slot).await?;
         }
         PilotAction::ResetButtons => {
-            output["resetButtons"] = a3949_reset_buttons(handle, initial).await?;
+            output["resetButtons"] = reset_buttons(handle, initial).await?;
         }
     }
     Ok(output)
@@ -277,29 +277,43 @@ async fn peer_cycle(
     let disconnect = apply_peer_action(handle, SessionCommand::DisconnectPeer { id: peer }).await;
     let after_disconnect = peer_flags(handle);
     cycle.insert("afterDisconnect".into(), json!(after_disconnect));
-    let restored = match disconnect {
-        Ok(true) if after_disconnect.is_some() => true,
-        Ok(true) => {
-            cycle.insert(
-                "restoreError".into(),
-                json!("the confirmed peer list became unavailable after disconnect"),
-            );
-            false
-        }
-        Ok(false) => {
-            cycle.insert(
-                "restoreError".into(),
-                json!("the source was already disconnected when the restore checked its state"),
-            );
-            matches!(connected, Ok(true)) && after_disconnect.is_some()
-        }
-        Err(error) => {
-            cycle.insert("restoreError".into(), json!(error.to_string()));
-            false
-        }
-    };
+    let (restored, restore_error) = peer_restore_outcome(
+        disconnect.map_err(|error| error.to_string()),
+        after_disconnect.is_some(),
+    );
+    if let Some(error) = restore_error {
+        cycle.insert("restoreError".into(), json!(error));
+    }
     cycle.insert("restored".into(), json!(restored));
     Ok(Value::Object(cycle))
+}
+
+/// The restore verdict of the peer cycle.
+///
+/// `restored` is true only when the session confirmed a disconnect frame that
+/// returned the selected source to its remembered state. A restore pre-read
+/// that already finds the source disconnected sends no frame, so the cycle
+/// cannot claim to have restored it: the report stays `restored: false` with
+/// the `restoreError` reason and the command exits nonzero.
+fn peer_restore_outcome(
+    disconnect: Result<bool, String>,
+    list_available: bool,
+) -> (bool, Option<String>) {
+    match disconnect {
+        Ok(true) if list_available => (true, None),
+        Ok(true) => (
+            false,
+            Some("the confirmed peer list became unavailable after disconnect".into()),
+        ),
+        Ok(false) => (
+            false,
+            Some(
+                "the source was already disconnected when the restore checked its state; no restore frame was sent"
+                    .into(),
+            ),
+        ),
+        Err(error) => (false, Some(error)),
+    }
 }
 
 /// Fails the run when the peer cycle left the test source connected or could
@@ -388,7 +402,6 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     }
     if !state.model.capabilities().touch_tone_write
         && !state.model.capabilities().button_configuration_write
-        && !state.model.capabilities().button_reset
     {
         anyhow::bail!("the pilot model has no touch-tone, button or A3954 settings");
     }
@@ -446,22 +459,6 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
                 "restored": button_json(restored, button, gesture, original),
             }),
         );
-    }
-
-    if state.model.capabilities().button_reset {
-        match handle
-            .dispatch(SessionCommand::ResetButtons)?
-            .wait()
-            .await?
-        {
-            CommandOutcome::Accepted(_) => {
-                cycle.insert("resetButtons".into(), json!({"result": "Accepted"}));
-            }
-            CommandOutcome::Applied(_) => {
-                anyhow::bail!("the reset action must not be confirmed by a state read-back");
-            }
-            other => anyhow::bail!("the reset action returned an unexpected outcome: {other:?}"),
-        }
     }
 
     Ok(Value::Object(cycle))
@@ -619,10 +616,14 @@ fn a3949_settings_cycle_commands(state: DeviceState) -> anyhow::Result<Vec<Setti
     Ok(commands)
 }
 
-/// Reset is available only as a separate A3949 pilot invocation.
-async fn a3949_reset_buttons(handle: &SessionHandle, state: DeviceState) -> anyhow::Result<Value> {
-    if state.model != ModelDriver::A3949 || !state.model.capabilities().button_reset {
-        anyhow::bail!("the explicit button-reset pilot is available only for A3949");
+/// Resets the model's button actions to the device defaults.
+///
+/// The reset is irreversible and has no readable post-reset value: the matching
+/// acknowledgement is its only confirmation. It is kept out of the generic
+/// `--cycle-settings` branch and needs the explicit `--reset-buttons` flag.
+async fn reset_buttons(handle: &SessionHandle, state: DeviceState) -> anyhow::Result<Value> {
+    if !state.model.capabilities().button_reset {
+        anyhow::bail!("the model does not register the button-reset action");
     }
     match handle
         .dispatch(SessionCommand::ResetButtons)?
@@ -1920,6 +1921,20 @@ mod tests {
         assert_eq!(json["resetButtons"]["result"], "Accepted");
     }
 
+    #[tokio::test]
+    async fn reset_buttons_is_available_for_every_model_that_registers_the_action() {
+        // The explicit reset flag is not limited to A3949: any model that
+        // registers the reset action accepts it outside the settings cycle.
+        let target = ConnectTarget::from_mac(RedactedMac::from_octets([0; 6]));
+        let handle = SessionRunner::start(VirtualA3330, target);
+        let report = read_pilot(&handle, PilotAction::ResetButtons).await;
+        let closed = handle.close().await;
+        let mut printed = Vec::new();
+        write_pilot_report(&mut printed, report, closed).expect("the acknowledged reset completes");
+        let json: Value = serde_json::from_slice(&printed).expect("reset report");
+        assert_eq!(json["resetButtons"]["result"], "Accepted");
+    }
+
     #[test]
     fn a3954_cycle_preserves_the_saved_duration_when_auto_power_off_is_inactive() {
         let captured = include_bytes!("../../../core/data/a3954-pilot-state.bin");
@@ -2053,6 +2068,30 @@ mod tests {
         let report: Value = serde_json::from_slice(&printed).expect("printed failure JSON");
         assert_eq!(report["peerCycle"]["restored"], false);
         assert_eq!(report["peerCycle"]["restoreError"], "session closed");
+    }
+
+    #[test]
+    fn a_confirmed_restore_no_op_does_not_report_restored() {
+        // The restore pre-read already found the source disconnected, so no
+        // restore frame was sent: the report must not claim a restore.
+        let (restored, error) = peer_restore_outcome(Ok(false), true);
+        assert!(!restored);
+        assert!(
+            error
+                .as_deref()
+                .is_some_and(|error| error.contains("no restore frame was sent")),
+            "{error:?}"
+        );
+        // A confirmed disconnect frame with the fresh list available restores.
+        assert_eq!(peer_restore_outcome(Ok(true), true), (true, None));
+        // A confirmed frame whose list is unavailable, or a failed action, is
+        // never reported as restored.
+        assert!(!peer_restore_outcome(Ok(true), false).0);
+        assert!(!peer_restore_outcome(Err("session closed".into()), true).0);
+        assert_eq!(
+            peer_restore_outcome(Err("session closed".into()), true).1,
+            Some("session closed".into())
+        );
     }
 
     #[test]

@@ -237,7 +237,7 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
                         .value_parser(clap::value_parser!(usize))
                         .requires("cycle-peers"),
                 )
-                .arg(arg!(--"reset-buttons" "Explicitly reset A3949 button actions to device defaults (not reversible)"))
+                .arg(arg!(--"reset-buttons" "Explicitly reset the model's button actions to device defaults (irreversible; confirmed only by the device acknowledgement)"))
                 .group(clap::ArgGroup::new("pilot-write").args(["cycle-mode", "cycle-settings", "cycle-peers", "reset-buttons"])),
         )
         .subcommand(

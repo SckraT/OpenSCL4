@@ -72,10 +72,14 @@ cargo run --locked -p openscq30-cli -- pilot --mock-model A3062 --cycle-peers --
 
 The pilot attempts the restore even if connect cannot be confirmed and prints
 the JSON report before returning a close or restore error. Success requires
-both action frames and their read-backs. If the source connected independently
-before the first frame, the pilot leaves it connected and reports
-`restored: null`. A confirmed `0B 84` toggle drops the peer list, and enabling
-refreshes it when list reads are available.
+both action frames and their read-backs. `restored: true` needs a confirmed
+restore disconnect frame: if the restore pre-read already finds the source
+disconnected, no frame is sent, so the JSON reports `restored: false` with a
+`restoreError` and the command exits nonzero. If the source connected
+independently before the first frame, the pilot leaves it connected and reports
+`restored: null`. A failed pre-read keeps the last confirmed peer list, so its
+flags and identities stay published. A confirmed `0B 84` toggle drops the peer
+list, and enabling refreshes it when list reads are available.
 
 The Liberty 4 Pro accepts the same explicit peer cycle. For hardware acceptance,
 prepare exactly two remembered sources: the connected controller and the
@@ -324,8 +328,10 @@ The gesture change and restore both require the original TWS state in the
 fresh read. If a change fails, the pilot attempts restoration, prints both
 outcomes and stops before the next setting.
 Use `--reset-buttons` in a separate invocation after explicitly agreeing to reset
-gestures to device defaults. The JSON reports `Accepted` after the device ACK
-and is printed even if closing the link fails.
+gestures to device defaults. The flag is available for every model that registers
+the reset action; `--cycle-settings` never performs the irreversible reset. The
+JSON reports `Accepted` after the device ACK and is printed even if closing the
+link fails.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3949
@@ -362,11 +368,14 @@ spatial audio and press sensitivity, while A3957 cycles touch tone, sound-leak
 compensation and both volume-limit fields. `--mock-scenario multipoint
 --cycle-peers --peer-index 2` connects and disconnects one explicitly selected
 synthetic peer and verifies its restoration from fresh complete lists. The reset
-operation is `Accepted` only after its acknowledgement, not `Applied`. The A3957
-session also supports ordered seven-byte `06 81` submode writes. Each write
-step requires an ACK, and the final writable controls must match a fresh
-read-back. If the requested controls already match, the pre-read confirms
-them without a write. The wind detector can change independently.
+operation is `Accepted` only after its acknowledgement, not `Applied`, and is
+performed only by the explicit `--reset-buttons` invocation, never by
+`--cycle-settings`. The A3957 session also supports ordered seven-byte `06 81`
+submode writes. Each write step requires an ACK, and the final writable controls
+must match a fresh read-back. If the requested controls already match, the
+pre-read confirms them without a write. The wind detector can change
+independently, while a control byte outside its documented range refuses the
+migration before any frame instead of being replaced by a default.
 
 The gesture cycle uses the TWS half selected by the initial state for both
 writes. If TWS changes before restoration, the pilot reports `restoreError`
