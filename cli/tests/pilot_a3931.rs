@@ -45,6 +45,29 @@ mod tests {
         );
     }
 
+    #[test]
+    fn pilot_skips_the_disabled_button_in_the_settings_cycle() {
+        // The reference state reports every button disabled. Enabling one is the
+        // legacy two-frame sequence and has no reversible one-command disable,
+        // so the cycle reports the button as unavailable and still cycles the
+        // touch tone and the acknowledgement-only reset.
+        let snapshot = pilot("A3931", &["--cycle-settings"]);
+        assert_eq!(
+            snapshot["settingsCycle"],
+            json!({
+                "touchTone": {
+                    "changed": {"result": "Applied", "touchTone": true},
+                    "restored": {"result": "Applied", "touchTone": false},
+                },
+                "buttonAction": {
+                    "result": "Unavailable",
+                    "reason": "the reported button is disabled and enabling it is not reversible with one session command",
+                },
+                "resetButtons": {"result": "Accepted"},
+            })
+        );
+    }
+
     fn pilot(model: &str, args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
         let database = directory.path().join("pilot.sqlite");

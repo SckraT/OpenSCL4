@@ -54,8 +54,52 @@ mod tests {
                 "battery": {"leftPercent": 100, "rightPercent": 40},
                 "soundMode": "Normal",
                 "ldac": true,
+                "wearingDetection": true,
             })
         );
+    }
+
+    #[test]
+    fn pilot_cycles_the_a3951_settings_and_restores_them() {
+        // The A3951 cycle covers the two flags the legacy registration writes
+        // besides the button action: touch tone and wearing detection, plus the
+        // LDAC flag confirmed by the dedicated `01 7F` read.
+        let snapshot = pilot("A3951", &["--cycle-settings"]);
+        assert_eq!(
+            snapshot["settingsCycle"],
+            json!({
+                "touchTone": {
+                    "changed": {"result": "Applied", "touchTone": true},
+                    "restored": {"result": "Applied", "touchTone": false},
+                },
+                "wearingDetection": {
+                    "changed": {"result": "Applied", "wearingDetection": false},
+                    "restored": {"result": "Applied", "wearingDetection": true},
+                },
+                "ldac": {
+                    "changed": {"result": "Applied", "ldac": false},
+                    "restored": {"result": "Applied", "ldac": true},
+                },
+                "buttonAction": {
+                    "changed": {
+                        "result": "Applied",
+                        "button": "Left",
+                        "gesture": "Double",
+                        "action": 2,
+                    },
+                    "restored": {
+                        "result": "Applied",
+                        "button": "Left",
+                        "gesture": "Double",
+                        "action": 0,
+                    },
+                },
+                "resetButtons": {"result": "Accepted"},
+            })
+        );
+        // The reported state after the cycle is the restored one.
+        assert_eq!(snapshot["ldac"], true);
+        assert_eq!(snapshot["wearingDetection"], true);
     }
 
     #[test]

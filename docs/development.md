@@ -137,8 +137,13 @@ with `01 01` and its two firmware versions and serial with a separate `01 05`
 identity response. The state body has no serial, so the session selects the model
 from the identity response and keeps the firmware versions from it. The A3930 and
 A3951 also read the LDAC flag with `01 7F` before the state read; the confirmed
-snapshot reports the flag and the pilot prints it. The fixtures and their masking
-are recorded in
+snapshot reports the flag and the pilot prints it. The A3951 writes that flag
+with `01 FF`: the dedicated `01 7F` reply and a fresh `01 01` snapshot must both
+confirm it, and the write is read-only while the state reports one earbud. The
+A3951 also writes its touch-tone (`01 83`) and wearing-detection (`01 81`) flags
+and reports the side tone at body offset 81 read-only; enabling a disabled button
+sends the legacy `04 81` + `04 83` two-frame sequence as one command. The
+fixtures and their masking are recorded in
 [`core/data`](../core/data/README.md#separate-identity-tws-reference).
 
 ```sh
@@ -149,8 +154,12 @@ cargo run --locked -p openscq30-cli -- pilot --mock-model A3951
 ```
 
 Add `--cycle-mode` for the A3930 (normal ↔ transparency) and the A3951 (normal ↔
-noise canceling); each result comes from a fresh state response. The A3909 and
-A3926 drivers do not register sound modes, so their pilots are read-only. The family
+noise canceling); each result comes from a fresh state response. Add
+`--cycle-settings` for the A3951 to change and restore its touch tone, wearing
+detection, LDAC flag, one button action and the acknowledgement-only reset; each
+write is confirmed by a fresh state response and LDAC also by the targeted
+`01 7F` read. The A3909 and A3926 drivers do not register sound modes, so their
+pilots are read-only. The family
 equalizer writes use the basic hear-id variant for the A3926 and the custom
 hear-id variant for the A3930 and A3951; both are gated on the TWS status, as in
 the legacy `*_tws` modules, and confirmed only when both state channels match.
@@ -214,14 +223,21 @@ sequence, each confirmed by a new state response. The state's TWS flag gates the
 equalizer write, and both `02 83` channels must report the requested curve before
 the write is confirmed. The session also writes one button action (`04 81`, the
 changed TWS half confirmed by a read-back), the acknowledgement-only `04 82`
-reset and the `01 83` touch-tone flag. A button the state reports disabled is
-refused before the frame: enabling it needs the separate `04 83` frame, which the
-single-write contract does not express.
+reset and the `01 83` touch-tone flag. Enabling a button the state reports
+disabled sends the legacy two-frame sequence — `04 81` with the action, then
+`04 83` with the enabled flag — as one command, and a fresh read-back must
+report both. The reference state reports every button disabled; the legacy
+registration has no reversible one-command disable, so `--cycle-settings`
+reports that button as unavailable and leaves it unchanged.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3931
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3935
 ```
+
+Add `--cycle-settings` to change and restore the touch tone and one button
+action; each write is confirmed by a fresh state response, and the reference
+state's disabled buttons leave the button step reported as unavailable.
 
 The A3933 and A3939 pilots use the shared Life Note 3 driver and are discovered
 from the serial in their `01 01` state. Both report the two earbud batteries, the
@@ -230,16 +246,20 @@ case level, firmware and gaming mode from the reference state in
 `--cycle-mode` to switch gaming mode and restore the original value; each result
 requires a fresh state response. The state's TWS flag gates the equalizer write,
 and both `02 81` channels must report the requested curve before the write is
-confirmed. The session also writes one button action (`04 81`), the
-acknowledgement-only `04 82` reset, the `01 83` touch-tone and `01 81`
-wearing-detection flags from the optional extra fields, and the `06 82` ambient
-sound mode cycle. The 122-byte state without the extra fields refuses the flag
-writes before the frame but keeps the cycle writable.
+confirmed. The session also writes one button action (`04 81`), enabling a
+disabled button with the legacy `04 81` + `04 83` two-frame sequence as one
+command, the acknowledgement-only `04 82` reset, the `01 83` touch-tone and
+`01 81` wearing-detection flags from the optional extra fields, and the `06 82`
+ambient sound mode cycle. The 122-byte state without the extra fields refuses the
+flag writes before the frame but keeps the cycle writable.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3933
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3939
 ```
+
+Add `--cycle-settings` to change and restore the touch tone and one button
+action, each confirmed by a fresh state response.
 
 The A3027 (Life Q35) and A3030 (Life Tune Pro) pilots share one driver and are
 also discovered from their state response because no identity response is

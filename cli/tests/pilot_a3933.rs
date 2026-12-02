@@ -55,6 +55,39 @@ mod tests {
         );
     }
 
+    #[test]
+    fn pilot_cycles_the_settings_and_restores_them() {
+        // The A3933 reports every button enabled, so the cycle writes and
+        // restores the touch tone, one button action and the acknowledgement-only
+        // reset. Each write is confirmed by a fresh state response.
+        let snapshot = pilot("A3933", &["--cycle-settings"]);
+        assert_eq!(
+            snapshot["settingsCycle"],
+            json!({
+                "touchTone": {
+                    "changed": {"result": "Applied", "touchTone": true},
+                    "restored": {"result": "Applied", "touchTone": false},
+                },
+                "buttonAction": {
+                    "changed": {
+                        "result": "Applied",
+                        "button": "Left",
+                        "gesture": "Double",
+                        "action": 2,
+                    },
+                    "restored": {
+                        "result": "Applied",
+                        "button": "Left",
+                        "gesture": "Double",
+                        "action": 0,
+                    },
+                },
+                "resetButtons": {"result": "Accepted"},
+            })
+        );
+        assert_eq!(snapshot["wearingDetection"], false);
+    }
+
     fn pilot(model: &str, args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
         let database = directory.path().join("pilot.sqlite");
