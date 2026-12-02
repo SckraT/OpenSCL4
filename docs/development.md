@@ -116,7 +116,14 @@ They report both earbud batteries, the case battery where the model has one,
 the two firmware versions, the TWS side, the decoded equalizer and the
 model-specific flags: touch tone and low battery prompt for the C30i and
 AeroClip; lights, volume balance, voice prompt, auto power off and gaming mode
-for the V20i; LDAC, button controls and auto power off for the C50i. Add
+for the V20i; LDAC, button controls and auto power off for the C50i. When the
+measured state enables multipoint, the session reads the conditional `0B 01`
+pages and the pilot reports the derived masked list as `dualConnectionsPeers`;
+a disabled flag starts no read. The session (exercised by the family parity
+tests) also writes the C30i call-button table (`04 87`), the touch-tone (`01
+83`), low battery prompt (`10 82`) and V20i voice prompt (`01 90`) flags, and
+the multipoint flag and peer actions, each confirmed by a fresh state response
+or a fresh complete peer list. Add
 `--cycle-mode` on the V20i to switch gaming mode and restore it, each result
 confirmed by a fresh state response. The other three have no writable mode in
 the pilot and report the state only. The virtual C30i also reports
