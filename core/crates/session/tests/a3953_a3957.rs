@@ -51,6 +51,8 @@ mod tests {
     const A3953_SPATIAL_CONTENT_MOVIE: &str = "08EE00000010810D0000010196";
     const A3953_SPATIAL_CONTENT_MOVIE_HEAD_TRACKING: &str = "08EE00000010810D0001020198";
     const A3953_PRESS_3: &str = "08EE00000004850B00038D";
+    const A3953_WIND_OFF: &str = "08EE00000006811000023000000001C0";
+    const A3953_WIND_ON: &str = "08EE00000006811000023000000101C1";
     const A3957_AMBIENT_TRANSPARENCY: &str = "08EE0000000681110001500000000000DF";
     const A3957_AMBIENT_NC: &str = "08EE0000000681110000500000000000DE";
     const A3957_GAMING_ON: &str = "08EE00000010850B000197";
@@ -158,6 +160,7 @@ mod tests {
             })
         );
         assert_eq!(state.press_sensitivity, Some(0));
+        assert_eq!(state.settings.wind_noise_suppression, Some(true));
         // The capture reports one equalizer channel and leaves the other absent.
         assert_eq!(
             state.equalizer_left,
@@ -242,6 +245,174 @@ mod tests {
         };
         assert_eq!(state.sound_mode, Some(openscl4_session::SoundMode::Normal));
         handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_and_restores_the_a3953_wind_noise_suppression() {
+        let pilot = body(A3953_STATE);
+        assert_eq!(pilot[125], 1);
+        let mut disabled = pilot.clone();
+        disabled[125] = 0;
+
+        let handle = SessionRunner::start(
+            liberty_replay(VecDeque::from([
+                (identity_request(), Some(hex(A3953_IDENTITY))),
+                (state_request(), Some(Bytes::from_static(A3953_STATE))),
+                (state_request(), Some(state_reply(&pilot))),
+                (hex(A3953_WIND_OFF), Some(acknowledgement([0x06, 0x81]))),
+                (state_request(), Some(state_reply(&disabled))),
+                (state_request(), Some(state_reply(&disabled))),
+                (hex(A3953_WIND_ON), Some(acknowledgement([0x06, 0x81]))),
+                (state_request(), Some(state_reply(&pilot))),
+            ])),
+            target(),
+        );
+        let initial = ready(&handle.confirmed_view().await.expect("pilot state"));
+        assert_eq!(initial.settings.wind_noise_suppression, Some(true));
+        assert_eq!(
+            initial.sound_mode,
+            Some(openscl4_session::SoundMode::Normal)
+        );
+
+        let CommandOutcome::Applied(state) = handle
+            .dispatch(SessionCommand::SetExtendedWindNoiseSuppression(false))
+            .expect("accept the wind-noise write")
+            .wait()
+            .await
+            .expect("confirm the wind-noise write")
+        else {
+            panic!("expected a confirmed wind-noise write");
+        };
+        assert_eq!(state.settings.wind_noise_suppression, Some(false));
+        // The whole six-byte block is echoed, so the ambient mode stays as read.
+        assert_eq!(state.sound_mode, Some(openscl4_session::SoundMode::Normal));
+
+        let CommandOutcome::Applied(state) = handle
+            .dispatch(SessionCommand::SetExtendedWindNoiseSuppression(true))
+            .expect("accept the wind-noise restore")
+            .wait()
+            .await
+            .expect("confirm the wind-noise restore")
+        else {
+            panic!("expected the restored wind-noise flag");
+        };
+        assert_eq!(state.settings.wind_noise_suppression, Some(true));
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keeps_the_a3953_wind_noise_unconfirmed_when_a_neighbour_byte_changes() {
+        let pilot = body(A3953_STATE);
+        let mut changed = pilot.clone();
+        changed[125] = 0;
+        // The read-back reports the requested suppression but also rewrote the
+        // manual strength nibble the request must echo unchanged.
+        changed[122] = 0x40;
+        let mut exchanges = VecDeque::from([
+            (identity_request(), Some(hex(A3953_IDENTITY))),
+            (state_request(), Some(Bytes::from_static(A3953_STATE))),
+            (state_request(), Some(state_reply(&pilot))),
+            (hex(A3953_WIND_OFF), Some(acknowledgement([0x06, 0x81]))),
+        ]);
+        exchanges.extend(retrying_state_replies(&changed));
+        let handle = SessionRunner::start(liberty_replay(exchanges), target());
+        handle.confirmed_view().await.expect("pilot state");
+
+        let result = handle
+            .dispatch(SessionCommand::SetExtendedWindNoiseSuppression(false))
+            .expect("accept the wind-noise write")
+            .wait()
+            .await;
+        assert!(
+            matches!(result, Err(CommandError::ExtendedSoundModeMismatch { .. })),
+            "a rewritten neighbour byte must not confirm the wind-noise write: {result:?}"
+        );
+        handle.close().await.expect("release the link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_the_a3953_wind_noise_write_on_an_unknown_control_byte() {
+        // Offsets are the six-byte block at body 121-126: wind is 125, manual
+        // strength 122 and the transportation option 123.
+        for (offset, byte, field) in [
+            (125, 0b100, "wind noise"),
+            (122, 0x00, "manual noise canceling strength"),
+            (123, 3, "transportation option"),
+        ] {
+            let mut initial = body(A3953_STATE);
+            initial[offset] = byte;
+            let handle = SessionRunner::start(
+                liberty_replay(VecDeque::from([
+                    (identity_request(), Some(hex(A3953_IDENTITY))),
+                    (state_request(), Some(state_reply(&initial))),
+                ])),
+                target(),
+            );
+            handle.confirmed_view().await.expect("edited pilot state");
+            assert_eq!(
+                handle
+                    .dispatch(SessionCommand::SetExtendedWindNoiseSuppression(true))
+                    .expect("the command reaches validation")
+                    .wait()
+                    .await,
+                Err(CommandError::Model(ModelError::UnknownSoundModeField(
+                    field
+                ))),
+                "offset {offset}"
+            );
+            handle.close().await.expect("no frame was sent");
+        }
+    }
+
+    #[test]
+    fn a3953_advertises_only_its_registered_extended_sound_modes() {
+        use openscl4_models::{
+            ExtendedSoundModeSetting as Setting, NoiseCancelingMode, TransparencyMode,
+            TransportationMode,
+        };
+
+        let model = ModelDriver::A3953;
+        assert!(model.capabilities().extended_sound_mode_write);
+        assert!(model.supports_extended_sound_mode(Setting::WindNoiseSuppression(true)));
+        assert!(model.supports_extended_sound_mode(Setting::WindNoiseSuppression(false)));
+        for setting in [
+            Setting::Transparency(TransparencyMode::VocalMode),
+            Setting::NoiseCanceling(NoiseCancelingMode::Manual),
+            Setting::ManualNoiseCanceling(3),
+            Setting::Transportation(TransportationMode::Plane),
+        ] {
+            assert!(!model.supports_extended_sound_mode(setting), "{setting:?}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_the_unregistered_a3953_extended_submodes_before_writing() {
+        use openscl4_models::{NoiseCancelingMode, TransparencyMode, TransportationMode};
+
+        let handle = SessionRunner::start(
+            liberty_replay(VecDeque::from([
+                (identity_request(), Some(hex(A3953_IDENTITY))),
+                (state_request(), Some(Bytes::from_static(A3953_STATE))),
+            ])),
+            target(),
+        );
+        handle.confirmed_view().await.expect("pilot state");
+        for command in [
+            SessionCommand::SetTransparencyMode(TransparencyMode::VocalMode),
+            SessionCommand::SetExtendedNoiseCancelingMode(NoiseCancelingMode::Manual),
+            SessionCommand::SetExtendedManualNoiseCanceling(3),
+            SessionCommand::SetTransportationMode(TransportationMode::Plane),
+        ] {
+            assert_eq!(
+                handle
+                    .dispatch(command)
+                    .expect("the command reaches validation")
+                    .wait()
+                    .await,
+                Err(CommandError::Model(ModelError::InvalidSoundModeWrite))
+            );
+        }
+        handle.close().await.expect("no frame was sent");
     }
 
     #[tokio::test(start_paused = true)]
