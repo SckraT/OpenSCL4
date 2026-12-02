@@ -898,8 +898,8 @@
                 "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "Recorded write+read-back evidence covers every registering model except A3947 and A3955. Both advertise `auto_power_off_write` and reuse the shared `set_auto_power_off` builder, but no session exchange test dispatches `SetAutoPowerOff` for either model, so the write+read-back path is unverified for them. Keep pending until each has a confirming exchange test."
+            "result": "confirmedReadBack",
+            "missing": "Each registering model has a recorded write plus read-back exchange. A3947 and A3955 send the shared `01 86` two-byte body and confirm it from a fresh `01 01` reply at 154..156 and 139..141; their confirming replies are derived from the measured pilot states at those documented offsets (protocol fixtures), and no hardware after-write capture exists for either model."
         },
         "button_configuration": {
             "registration": "lib/src/devices/soundcore/common/device.rs::button_configuration",
@@ -1434,8 +1434,8 @@
                 "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "Recorded evidence covers 23 of the 24 registering models: each confirms the empty `04 82` acknowledgement, and A3947 has a direct exchange test. A3955 has no model-specific reset exchange: its ACK-only contract is documented in the `button_configuration` variant, but no confirming ACK record exists for it, so the aggregate cannot be raised without overclaiming. Keep pending until A3955 gets a confirming acknowledgement test (the outcome is Accepted, never Applied, because no post-reset value is measured)."
+            "result": "acceptedAck",
+            "missing": "Every registering model confirms the empty `04 82` command only through its acknowledgement. A3947 and A3955 both have direct exchange tests; the outcome is `Accepted`, never `Applied`, because no post-reset button value is measured, and a missed acknowledgement stays `Unconfirmed`."
         },
         "serial_number_and_dual_firmware_version": {
             "registration": "lib/src/devices/soundcore/common/device.rs::serial_number_and_dual_firmware_version",
@@ -7652,6 +7652,16 @@
                     "result": "acceptedAck",
                     "test": "core/crates/session/tests/a3947_a3955.rs::reset_buttons_is_accepted_only_after_the_device_acknowledgement",
                     "missing": "The reset has no measured post-reset state; only the matching empty `04 82` acknowledgement accepts the action, and a missed acknowledgement stays a typed `Unconfirmed`. The command is `04 82` with an empty body."
+                },
+                {
+                    "operation": "writeAutoPowerOff",
+                    "core": "protocolFixture",
+                    "firmware": "05.88",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3947_auto_power_off_sixty_minutes_is_confirmed_from_a_fresh_state",
+                    "missing": "The legacy writer sends `01 86` with the two-byte body `[enabled, duration index]`; the sixty-minute entry is index 3 and the confirmed state carries the pair at 154..156. The confirming reply is the recorded `a3947-pilot-state.bin` body with only those documented bytes patched, so no hardware after-write capture exists."
                 }
             ]
         },
@@ -9088,6 +9098,25 @@
                     "result": "rejectedBeforeTransmission",
                     "test": "core/crates/session/tests/a3947_a3955.rs::a3947_only_flags_its_driver_registers_are_writable",
                     "missing": "The P40i legacy registration has neither the surround-sound nor the touch-lock module, so both commands are typed refusals before any frame and the state reports neither field."
+                },
+                {
+                    "operation": "writeAutoPowerOff",
+                    "core": "protocolFixture",
+                    "firmware": "01.61",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3955_auto_power_off_sixty_minutes_is_confirmed_from_a_fresh_state",
+                    "missing": "The legacy writer sends `01 86` with the two-byte body `[enabled, duration index]`; the sixty-minute entry is index 3 and the confirmed state carries the pair at 139..141. The confirming reply is the recorded `a3955-pilot-state.bin` body with only those documented bytes patched, so no hardware after-write capture exists."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::a3955_reset_buttons_is_accepted_only_after_the_acknowledgement",
+                    "missing": "The empty `04 82` command is accepted only from the matching acknowledgement; no post-reset button value is measured, a state read never promotes it to Applied, and a missed acknowledgement stays Unconfirmed."
                 }
             ]
         },
