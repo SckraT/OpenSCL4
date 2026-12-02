@@ -377,7 +377,7 @@
                 "lib/src/devices/soundcore/a3388/modules/equalizer/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack"
         },
         "a3876_colorful_lights": {
             "registration": "lib/src/devices/soundcore/a3876/modules.rs::a3876_colorful_lights",
@@ -390,7 +390,7 @@
                 "lib/src/devices/soundcore/a3876/modules/colorful_lights/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack"
         },
         "a3876_equalizer": {
             "registration": "lib/src/devices/soundcore/a3876/modules.rs::a3876_equalizer",
@@ -403,7 +403,7 @@
                 "lib/src/devices/soundcore/a3876/modules/equalizer/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack"
         },
         "a3876_volume_balance": {
             "registration": "lib/src/devices/soundcore/a3876/modules.rs::a3876_volume_balance",
@@ -416,7 +416,7 @@
                 "lib/src/devices/soundcore/a3876/modules/volume_balance/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack"
         },
         "a3909_equalizer": {
             "registration": "lib/src/devices/soundcore/a3909/modules.rs::a3909_equalizer",
@@ -429,7 +429,8 @@
                 "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack",
+            "missing": "Only a legacy preset is writable: the state carries the preset id at body offsets 6-7 and derives the curve from the legacy table, so a fresh response confirms the preset. The custom `FEFE` profile is a typed `InvalidEqualizerWrite` refusal before any frame because the state body has no band block to confirm the requested bands; a capture of the `01 01` reply after a custom write would be required to lift it."
         },
         "a3936_sound_modes": {
             "registration": "lib/src/devices/soundcore/a3936/modules.rs::a3936_sound_modes",
@@ -442,10 +443,11 @@
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
-            ]
+            ],
+            "missing": "The A3936 writes the six-byte `06 81` block as one frame and preserves the unexposed neighbouring bytes; the confirming state is the recorded body with the documented sub-mode byte patched. No hardware after-write capture of the single-frame write exists."
         },
         "a3947_equalizer": {
             "registration": "lib/src/devices/soundcore/a3947/modules.rs::a3947_equalizer",
@@ -514,10 +516,11 @@
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
-            ]
+            ],
+            "missing": "The recorded block is migrated step by step with `06 81` (enter the required ambient mode, change the sub-mode, restore the measured ambient mode); every step waits for its acknowledgement and the final block is confirmed by a fresh `01 01`. An unknown control byte is refused before any frame. The intermediate step bodies are derived from the legacy requirement tree as protocol fixtures; no hardware capture of them exists."
         },
         "a3953_equalizer": {
             "registration": "lib/src/devices/soundcore/a3953/modules.rs::a3953_equalizer",
@@ -530,7 +533,7 @@
                 "lib/src/devices/soundcore/a3953/modules/equalizer/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack"
         },
         "a3953_misc_toggles": {
             "registration": "lib/src/devices/soundcore/a3953/modules.rs::a3953_misc_toggles",
@@ -544,10 +547,11 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "The ambient sound prompt is a one-byte `10 83` write at state offset 145, confirmed by a fresh state read. No physical write or after-write capture exists for this model."
         },
         "a3953_press_sensitivity": {
             "registration": "lib/src/devices/soundcore/a3953/modules.rs::a3953_press_sensitivity",
@@ -560,7 +564,7 @@
                 "lib/src/devices/soundcore/a3953/modules/press_sensitivity/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack"
         },
         "a3953_sound_modes": {
             "registration": "lib/src/devices/soundcore/a3953/modules.rs::a3953_sound_modes",
@@ -573,10 +577,11 @@
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
-            ]
+            ],
+            "missing": "The six-byte `06 81` ambient write preserves the neighbouring controls and is confirmed by a fresh state read. A separate wind-noise write remains parityPending and outside #197; no physical after-write capture exists for this model."
         },
         "a3953_spatial_audio": {
             "registration": "lib/src/devices/soundcore/a3953/modules.rs::a3953_spatial_audio",
@@ -589,7 +594,7 @@
                 "lib/src/devices/soundcore/a3953/modules/spatial_audio/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack"
         },
         "a3954_air_pressure": {
             "registration": "lib/src/devices/soundcore/a3954/modules.rs::a3954_air_pressure",
@@ -600,7 +605,8 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "parityPending",
+            "missing": "The A3954 state parser decodes the atmospheric-pressure byte, but the session publishes no pressure reading and no masking/publication policy exists for it, so there is no confirmed read to record. Keep pending until the reading is published or a typed refusal is defined."
         },
         "a3954_case_features": {
             "registration": "lib/src/devices/soundcore/a3954/modules.rs::a3954_case_features",
@@ -613,7 +619,7 @@
                 "lib/src/devices/soundcore/a3954/modules/case_features/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack"
         },
         "a3954_case_language": {
             "registration": "lib/src/devices/soundcore/a3954/modules.rs::a3954_case_language",
@@ -626,7 +632,7 @@
                 "lib/src/devices/soundcore/a3954/modules/case_language/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack"
         },
         "a3954_case_serial_number_and_firmware_version": {
             "registration": "lib/src/devices/soundcore/a3954/modules.rs::a3954_case_serial_number_and_firmware_version",
@@ -637,7 +643,8 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "parityPending",
+            "missing": "Case firmware is published and confirmed by the measured-reference read (`core/crates/session/tests/a3954_parity.rs::reads_the_legacy_reference_state`), but the six-byte case serial is decoded and intentionally not published while the masking policy for it is unresolved; no confirmed serial read is recorded. Keep pending until the serial is masked and covered by a test."
         },
         "a3954_easy_chat": {
             "registration": "lib/src/devices/soundcore/a3954/modules.rs::a3954_easy_chat",
@@ -650,7 +657,8 @@
                 "lib/src/devices/soundcore/a3954/modules/easy_chat/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "parityPending",
+            "missing": "Easy Chat is not transferred: the write format and its read-back are unconfirmed, and the session defines no typed refusal for the command. A confirmed legacy body plus a state field to confirm the result from are required."
         },
         "a3954_equalizer": {
             "registration": "lib/src/devices/soundcore/a3954/modules.rs::a3954_equalizer",
@@ -663,7 +671,7 @@
                 "lib/src/devices/soundcore/a3954/modules/equalizer/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack"
         },
         "a3954_sound_modes": {
             "registration": "lib/src/devices/soundcore/a3954/modules.rs::a3954_sound_modes",
@@ -676,10 +684,11 @@
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
-            ]
+            ],
+            "missing": "The A3954 writes the four-byte `06 81` positioned sound mode and the measured reference state confirms the position. No hardware after-write capture exists."
         },
         "a3954_spatial_audio": {
             "registration": "lib/src/devices/soundcore/a3954/modules.rs::a3954_spatial_audio",
@@ -692,7 +701,8 @@
                 "lib/src/devices/soundcore/a3954/modules/spatial_audio.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack",
+            "missing": "The enable, disable, content-profile and two-step composite writes are each confirmed from fresh state reads; a stale or contradictory first confirmation is a typed mismatch. No hardware capture of the composite transition exists."
         },
         "a3955_equalizer": {
             "registration": "lib/src/devices/soundcore/a3955/modules.rs::a3955_equalizer",
@@ -757,7 +767,7 @@
                 "lib/src/devices/soundcore/a3957/modules/equalizer/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack"
         },
         "a3957_gaming_mode": {
             "registration": "lib/src/devices/soundcore/a3957/modules.rs::a3957_gaming_mode",
@@ -771,7 +781,7 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
             ]
@@ -788,10 +798,11 @@
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
-            ]
+            ],
+            "missing": "The ordered `06 81` planner covers ambient root transitions, Manual/Transportation noise-canceling modes, manual strengths `1..=5`, transparency modes, transportation scenarios and wind suppression; every step waits for its ACK and `Applied` requires the writable controls in a fresh read-back. Adaptive writes, Train/Bus, MultiScene, EnvironmentDetection and manual values outside `1..=5` stay parityPending as typed pre-write refusals. The intermediate bodies are legacy-derived protocol fixtures, not a physical capture."
         },
         "a3959_sound_modes": {
             "registration": "lib/src/devices/soundcore/a3959/modules.rs::a3959_sound_modes",
@@ -805,10 +816,11 @@
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/migration_state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
-            ]
+            ],
+            "missing": "The ambient mode and all five single-command sub-fields are confirmed from a fresh read-back; the adaptive strength and the detected wind-noise bit stay read-only. The ordered multi-step `06 81` migration is implemented and confirmed from a fresh read-back, and the step bodies remain derived protocol fixtures."
         },
         "a3968_sound_modes": {
             "registration": "lib/src/devices/soundcore/a3968/modules.rs::a3968_sound_modes",
@@ -821,10 +833,11 @@
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
-            ]
+            ],
+            "missing": "The Sport X20 writes the six-byte `06 81` block as one frame and fixes the unexposed last byte at `FF` like the legacy serialiser; the confirming state is the recorded body with the documented sub-mode byte patched. No hardware after-write capture exists."
         },
         "ambient_sound_mode_cycle": {
             "registration": "lib/src/devices/soundcore/common/device.rs::ambient_sound_mode_cycle",
@@ -838,7 +851,8 @@
                 "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "parityPending",
+            "missing": "Read-back evidence is recorded for A3035, A3040, A3062, A3933, A3936, A3939, A3952, A3953, A3954 and A3957. A3959 registers the legacy cycle module but the session has no transferred cycle write (the capability is false, and the residual-wave section names this cycle write as a real evidence gap); A3955 registers the module with the same false capability. Both models therefore have neither a confirming record nor a documented typed refusal. Keep pending until the A3959/A3955 writes are transferred or explicitly refused."
         },
         "ambient_sound_mode_cycle_tws": {
             "registration": "lib/src/devices/soundcore/common/device.rs::ambient_sound_mode_cycle_tws",
@@ -852,7 +866,8 @@
                 "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack",
+            "missing": "The TWS cycle write is confirmed from a fresh read-back and preserves the disconnected cycle. No hardware after-write capture exists."
         },
         "auto_play_pause": {
             "registration": "lib/src/devices/soundcore/common/device.rs::flag!(AutoPlayPause)",
@@ -865,10 +880,11 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "A3035 confirms the flag from a fixed protocol frame and A3947 from a fresh state read whose after-state is the recorded body with only the documented byte patched. No hardware after-write capture exists."
         },
         "auto_power_off": {
             "registration": "lib/src/devices/soundcore/common/device.rs::auto_power_off",
@@ -882,7 +898,8 @@
                 "lib/src/devices/soundcore/common/packet/outbound/set_auto_power_off.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "parityPending",
+            "missing": "Recorded write+read-back evidence covers every registering model except A3947 and A3955. Both advertise `auto_power_off_write` and reuse the shared `set_auto_power_off` builder, but no session exchange test dispatches `SetAutoPowerOff` for either model, so the write+read-back path is unverified for them. Keep pending until each has a confirming exchange test."
         },
         "button_configuration": {
             "registration": "lib/src/devices/soundcore/common/device.rs::button_configuration",
@@ -896,7 +913,8 @@
                 "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack",
+            "missing": "Every registering model confirms a per-button action write from a fresh state or a fixed reference state. A disabled button is enabled by the two-frame `04 81`/`04 83` sequence where the registration reports the enabled flag; a one-command disable and an action outside the model's legacy table are typed refusals before any frame. No hardware after-write capture exists for the derived button blocks."
         },
         "case_battery_level": {
             "registration": "lib/src/devices/soundcore/common/device.rs::case_battery_level",
@@ -907,7 +925,8 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedState",
+            "missing": "The case level is part of the confirmed state snapshot. A3933/A3939 read it only from the optional extra fields, so the shorter measured layout reports no case level (a documented unavailability, not a gap); A3330 reads it through its own separate case-battery read. No separate hardware measurement is recorded per model."
         },
         "case_battery_level_custom": {
             "registration": "lib/src/devices/soundcore/common/device.rs::case_battery_level_custom",
@@ -918,7 +937,8 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedState",
+            "missing": "The case level is part of the confirmed state snapshot: A3388 reads it through the shared separate case-battery read and A3954 from its measured reference state, and the custom scale is decoded from the same snapshot."
         },
         "d1202_equalizer": {
             "registration": "lib/src/devices/soundcore/d1202/modules.rs::d1202_equalizer",
@@ -931,7 +951,8 @@
                 "lib/src/devices/soundcore/d1202/modules/equalizer/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack",
+            "missing": "A write is confirmed only when both reported channels match the requested curve; a one-channel read-back is a typed rejection (`rejectedSingleChannelConfirmation`) and a disconnected pair is a typed unavailability before the frame. The confirming after-states are derived from the fixed reference states, so no hardware after-write capture exists."
         },
         "d1202_sound_modes": {
             "registration": "lib/src/devices/soundcore/d1202/modules.rs::d1202_sound_modes",
@@ -944,7 +965,7 @@
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes_v2/packet_handler.rs"
             ]
@@ -960,7 +981,8 @@
                 "lib/src/devices/soundcore/d1202/modules/equalizer/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack",
+            "missing": "The enable, mode-selection, disable-via-equalizer and two-step composite writes are each confirmed from fresh state reads; a stale or contradictory first confirmation is a typed mismatch. No hardware capture of the composite transition exists."
         },
         "d1301_alarms": {
             "registration": "lib/src/devices/soundcore/d1301/modules.rs::d1301_alarms",
@@ -990,11 +1012,12 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "moduleRegistration": "lib/src/devices/soundcore/d1301/modules/flags.rs::add_d1301_auto_power_off_prompt",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "The prompt write is a single flag byte sent without waiting for a response and confirmed only by a fresh `01 01`; the confirming state is the captured post-sleep body with only the documented byte patched, so no hardware after-write capture exists."
         },
         "d1301_auto_stop_timer": {
             "registration": "lib/src/devices/soundcore/d1301/modules.rs::d1301_auto_stop_timer",
@@ -1045,11 +1068,12 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "moduleRegistration": "lib/src/devices/soundcore/d1301/modules/flags.rs::add_d1301_incoming_calls_during_bluetooth_mode",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "The prompt write is a single flag byte sent without waiting for a response and confirmed only by a fresh `01 01`; the confirming state is the captured post-sleep body with only the documented byte patched, so no hardware after-write capture exists."
         },
         "d1301_listening_mode": {
             "registration": "lib/src/devices/soundcore/d1301/modules.rs::d1301_listening_mode",
@@ -1078,11 +1102,12 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "moduleRegistration": "lib/src/devices/soundcore/d1301/modules/flags.rs::add_d1301_listening_mode_prompt",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "The prompt write is a single flag byte sent without waiting for a response and confirmed only by a fresh `01 01`; the confirming state is the captured post-sleep body with only the documented byte patched, so no hardware after-write capture exists."
         },
         "d1301_noise_canceling": {
             "registration": "lib/src/devices/soundcore/d1301/modules.rs::flag!(noise_canceling)",
@@ -1116,11 +1141,12 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "moduleRegistration": "lib/src/devices/soundcore/d1301/modules/flags.rs::add_d1301_noise_canceling_prompt",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "The prompt write is a single flag byte sent without waiting for a response and confirmed only by a fresh `01 01`; the confirming state is the captured post-sleep body with only the documented byte patched, so no hardware after-write capture exists."
         },
         "d1301_tap_controls_disabled": {
             "registration": "lib/src/devices/soundcore/d1301/modules.rs::flag!(tap_controls_disabled)",
@@ -1134,11 +1160,12 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "moduleRegistration": "lib/src/devices/soundcore/d1301/modules/flags.rs::add_d1301_tap_controls_disabled",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "The legacy flag is inverted: `10 94` with body 1 disables every tap control and the fresh state reports it at body 146. The confirming state is the captured post-sleep body with only the documented byte patched; no hardware after-write capture exists."
         },
         "disable_all_buttons": {
             "registration": "lib/src/devices/soundcore/common/device.rs::flag!(DisableAllButtons)",
@@ -1151,7 +1178,7 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
             ]
@@ -1165,10 +1192,11 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedState",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/dual_battery/packet_handler.rs"
-            ]
+            ],
+            "missing": "The left/right levels are part of the confirmed state snapshot for every registering model. The A3931/A3933 families replay fixed reference frames, A3949/A3954 replay measured captures, and the A3909/A3926/A3930/A3951 family replays its own family fixtures; no separate hardware battery measurement is recorded per model."
         },
         "dual_battery_custom": {
             "registration": "lib/src/devices/soundcore/common/device.rs::dual_battery_custom",
@@ -1179,10 +1207,11 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedState",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/dual_battery/packet_handler.rs"
-            ]
+            ],
+            "missing": "The battery levels are decoded from each model's confirmed state snapshot (A3957, D1202 and D1202C); no separate hardware measurement is recorded."
         },
         "dual_battery_level_custom": {
             "registration": "lib/src/devices/soundcore/common/device.rs::dual_battery_level_custom",
@@ -1193,11 +1222,12 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedState",
             "moduleRegistration": "lib/src/devices/soundcore/common/modules/dual_battery_level.rs",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/dual_battery_level/packet_handler.rs"
-            ]
+            ],
+            "missing": "The battery levels are decoded from each model's confirmed state snapshot; no separate hardware measurement is recorded."
         },
         "dual_connections": {
             "registration": "lib/src/devices/soundcore/common/device.rs::dual_connections",
@@ -1212,10 +1242,11 @@
                 "lib/src/devices/soundcore/common/packet/outbound/dual_connections.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/dual_connections/packet_handler.rs"
-            ]
+            ],
+            "missing": "Every registering model confirms the `0B 84` enable from a fresh state flag; the conditional `0B 01` list, `0B 83` forget and `0B 82`/`0B 81` peer actions use fresh complete lists and opaque `PeerId`s. Most peer pages are derived protocol fixtures with synthetic identifiers and only A3062's reply is a masked hardware capture; hardware acceptance of the peer actions remains pending."
         },
         "equalizer": {
             "registration": "lib/src/devices/soundcore/common/device.rs::equalizer",
@@ -1229,7 +1260,8 @@
                 "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack",
+            "missing": "A3004/A3005 confirm the ten-band curve from the captured state; A3027/A3030, A3028/A3029 and D1101 from fixed protocol frames; the A3033 state is derived from the legacy serialiser (no A3033 capture). No hardware after-write capture exists for the derived states."
         },
         "equalizer_tws": {
             "registration": "lib/src/devices/soundcore/common/device.rs::equalizer_tws",
@@ -1243,7 +1275,8 @@
                 "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack",
+            "missing": "A3031 and A3945 confirm both channels from fixed reference states; A3933/A3939 require both stereo channels and their state is a fixed reference frame. No physical capture of these writes exists."
         },
         "equalizer_with_basic_hear_id_tws": {
             "registration": "lib/src/devices/soundcore/common/device.rs::equalizer_with_basic_hear_id_tws",
@@ -1258,7 +1291,8 @@
                 "lib/src/devices/soundcore/common/modules/equalizer/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack",
+            "missing": "No physical A3926 capture exists: the connected state variant is derived at the documented TWS offset, and the post-write `01 01` read-back is derived with both channel blocks replaced by the requested curve, so the applied DRC curve is unverified."
         },
         "equalizer_with_custom_hear_id_tws": {
             "registration": "lib/src/devices/soundcore/common/device.rs::equalizer_with_custom_hear_id_tws",
@@ -1273,7 +1307,8 @@
                 "lib/src/devices/soundcore/common/modules/equalizer/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack",
+            "missing": "A3930/A3951 confirm both channels from derived protocol fixtures; A3952/A3968 confirm through the family equalizer read-back with both channel blocks patched. No physical `01 01` reply after `03 87` was captured, so the applied DRC curve is unverified."
         },
         "equalizer_with_custom_hear_id_tws_force_supports_hear_id": {
             "registration": "lib/src/devices/soundcore/common/device.rs::equalizer_with_custom_hear_id_tws_force_supports_hear_id",
@@ -1288,7 +1323,8 @@
                 "lib/src/devices/soundcore/common/modules/equalizer/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack",
+            "missing": "Only the `03 87` body is covered; the second equalizer channel and the applied DRC curve are unmeasured because the after-state is the recorded body with both channel blocks replaced by the requested curve. A hardware `01 01` capture after `03 87` is required."
         },
         "equalizer_with_drc": {
             "registration": "lib/src/devices/soundcore/common/device.rs::equalizer_with_drc",
@@ -1302,7 +1338,8 @@
                 "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack",
+            "missing": "A3004/A3005/A3330 confirm the legacy DRC builder body against captured or fixed reference states; A3944 replays a derived legacy state. No physical capture of the DRC write exists."
         },
         "equalizer_with_drc_tws": {
             "registration": "lib/src/devices/soundcore/common/device.rs::equalizer_with_drc_tws",
@@ -1316,7 +1353,8 @@
                 "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack",
+            "missing": "A3931/A3935 confirm both stereo channels from fixed reference frames (a first-channel-only read-back is a typed mismatch); A3948's DRC body is transcribed from the shared legacy builder; A3959 confirms the DRC curve from a reference state; A3949 confirms a preset write from the measured state and rejects a custom curve with a typed `InvalidEqualizerWrite` before any frame (`custom_preset_id` is None). No hardware `01 01` capture after `02 83` exists."
         },
         "gaming_mode": {
             "registration": "lib/src/devices/soundcore/common/device.rs::flag!(GamingMode)",
@@ -1329,10 +1367,11 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "A3949's change is measured on P20i 14.43; A3947/A3955 and the A3931/A3933 families confirm the flag from fixed reference states; A3936/A3959 confirm from recorded states. No physical write run is recorded for the other models."
         },
         "ldac": {
             "registration": "lib/src/devices/soundcore/common/device.rs::flag!(Ldac)",
@@ -1346,10 +1385,11 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "The `01 FF` write is confirmed by a dedicated `01 7F` flag that must agree with a fresh `01 01` snapshot; A3951/A3952 merge the targeted reply because their state carries no LDAC byte. Both replies are protocol fixtures and no hardware capture of the switch latency exists."
         },
         "limit_high_volume": {
             "registration": "lib/src/devices/soundcore/common/device.rs::limit_high_volume",
@@ -1363,7 +1403,8 @@
                 "lib/src/devices/soundcore/common/packet/outbound/set_limit_high_volume.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedReadBack",
+            "missing": "The `20 82` enable/dB-limit and `20 81` refresh-rate writes are separate commands confirmed from fresh state reads; unknown refresh-rate bytes are typed refusals before the frame. No after-write hardware capture exists."
         },
         "low_battery_prompt": {
             "registration": "lib/src/devices/soundcore/common/device.rs::flag!(LowBatteryPrompt)",
@@ -1376,10 +1417,11 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "The shared one-byte `10 82` body is confirmed from a fresh state read for every registering model; the confirming states are measured or fixed reference bodies with only the documented flag byte patched, so no hardware after-write capture exists."
         },
         "reset_button_configuration": {
             "registration": "lib/src/devices/soundcore/common/device.rs::reset_button_configuration",
@@ -1392,7 +1434,8 @@
                 "lib/src/devices/soundcore/common/modules/reset_button_configuration/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "parityPending",
+            "missing": "Recorded evidence covers 23 of the 24 registering models: each confirms the empty `04 82` acknowledgement, and A3947 has a direct exchange test. A3955 has no model-specific reset exchange: its ACK-only contract is documented in the `button_configuration` variant, but no confirming ACK record exists for it, so the aggregate cannot be raised without overclaiming. Keep pending until A3955 gets a confirming acknowledgement test (the outcome is Accepted, never Applied, because no post-reset value is measured)."
         },
         "serial_number_and_dual_firmware_version": {
             "registration": "lib/src/devices/soundcore/common/device.rs::serial_number_and_dual_firmware_version",
@@ -1404,10 +1447,11 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedState",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/serial_number_and_dual_firmware_version/packet_handler.rs"
-            ]
+            ],
+            "missing": "A3031 reads identity `01 05` and the A3931/A3935 family confirms both firmware versions from the separate identity reply; the A3909/A3926/A3930/A3951 family, A3933/A3939, A3949 and A3954 read the serial and firmware from measured or derived state bodies (A3949's serial stays redacted). No per-model hardware capture exists for every body."
         },
         "serial_number_and_firmware_version": {
             "registration": "lib/src/devices/soundcore/common/device.rs::serial_number_and_firmware_version",
@@ -1418,7 +1462,8 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending"
+            "result": "confirmedState",
+            "missing": "A3004-A3116 read the serial and one firmware version from their confirmed state snapshots; A3062 identifies from its state serial and publishes `firmware_device` in a capture replay. No separate hardware capture exists for every body."
         },
         "single_battery": {
             "registration": "lib/src/devices/soundcore/common/device.rs::single_battery",
@@ -1429,10 +1474,11 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedState",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/single_battery/packet_handler.rs"
-            ]
+            ],
+            "missing": "The level is part of the confirmed state snapshot for every registering model; no separate battery measurement is recorded per model."
         },
         "single_battery_custom": {
             "registration": "lib/src/devices/soundcore/common/device.rs::single_battery_custom",
@@ -1443,10 +1489,11 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedState",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/single_battery/packet_handler.rs"
-            ]
+            ],
+            "missing": "A3005 reads the level from its captured state and A3062 from its capture replay; the custom scale is decoded from the same confirmed snapshot."
         },
         "single_battery_level": {
             "registration": "lib/src/devices/soundcore/common/device.rs::single_battery_level",
@@ -1457,10 +1504,11 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedState",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/single_battery_level/packet_handler.rs"
-            ]
+            ],
+            "missing": "A3035/A3040 read the level from their fixed reference states; no separate battery measurement is recorded."
         },
         "sound_leak_compensation": {
             "registration": "lib/src/devices/soundcore/common/device.rs::flag!(SoundLeakCompensation)",
@@ -1473,10 +1521,11 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "A3947 confirms the flag from a fresh state read and A3957 from its reference state with only the documented byte patched; no hardware after-write capture exists."
         },
         "sound_modes": {
             "registration": "lib/src/devices/soundcore/common/device.rs::sound_modes",
@@ -1493,7 +1542,8 @@
             "result": "parityPending",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes/packet_handler.rs"
-            ]
+            ],
+            "missing": "Ambient-mode writes are confirmed for all twelve models by the recorded variants/coverage and the fixed-reference session tests. However A3931, A3933, A3935 and A3939 register noise-canceling and transparency sub-mode options in the legacy driver while the new session supports only the ambient mode for them (`ambient_noise_canceling_mode_write` is false) and no recorded variant documents that carve-out; the equivalent A3951 echo-only carve-out is recorded in its `sound_modes` variant. Keep pending until the sub-mode decision for the four models is recorded."
         },
         "surround_sound": {
             "registration": "lib/src/devices/soundcore/common/device.rs::flag!(SurroundSound)",
@@ -1506,10 +1556,11 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "The shared one-byte `02 86` write is confirmed from a fresh state for A3947, A3959 and A3968; the confirming states are reference bodies with only the documented byte patched, so no hardware after-write capture exists."
         },
         "touch_lock": {
             "registration": "lib/src/devices/soundcore/common/device.rs::flag!(TouchLock)",
@@ -1522,10 +1573,11 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "A3947 confirms the flag from a fresh state read whose after-state is the recorded body with only the documented byte patched; no hardware after-write capture exists."
         },
         "touch_tone": {
             "registration": "lib/src/devices/soundcore/common/device.rs::flag!(TouchTone)",
@@ -1538,10 +1590,11 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "The one-byte `01 83` body follows the shared legacy flag writer; confirming states are measured or fixed reference bodies with only the documented flag byte patched. No physical after-write capture exists for the flag."
         },
         "tws_status": {
             "registration": "lib/src/devices/soundcore/common/device.rs::tws_status",
@@ -1552,10 +1605,11 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedState",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/tws_status/packet_handler.rs"
-            ]
+            ],
+            "missing": "The pair flag is read-only and is part of the confirmed state snapshot for every registering model; a disconnected variant is derived by patching the documented TWS byte because no physical disconnected capture exists for most models."
         },
         "voice_prompt": {
             "registration": "lib/src/devices/soundcore/common/device.rs::flag!(VoicePrompt)",
@@ -1568,10 +1622,11 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "A3876 writes the bulk-state flag with the legacy `01 90` command and confirms it from a fresh `01 01`; the after-state is the measured body with only that byte patched, so no hardware after-write capture exists."
         },
         "voice_prompt_targeted": {
             "registration": "lib/src/devices/soundcore/common/device.rs::voice_prompt_targeted",
@@ -1601,10 +1656,11 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "The one-byte `01 81` body follows the shared legacy flag writer; unknown flag bytes refuse the write before a frame. Confirming states are measured or fixed reference bodies with only the documented flag byte patched, so no hardware after-write capture exists."
         },
         "wearing_tone": {
             "registration": "lib/src/devices/soundcore/common/device.rs::flag!(WearingTone)",
@@ -1617,10 +1673,11 @@
                 "lib/src/devices/soundcore/common/modules/flag.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/flag/packet_handler.rs"
-            ]
+            ],
+            "missing": "The one-byte `01 8C` body follows the shared legacy flag writer; confirming states are measured or reference bodies with only the documented flag byte patched, so no hardware after-write capture exists."
         }
     },
     "operationVariants": [
@@ -5253,13 +5310,17 @@
                     "operation": "identifyFromState",
                     "core": "captureReplay",
                     "inbound": "core/data/a3062-pilot-state.bin",
-                    "implementation": "core/crates/models/src/registry.rs"
+                    "implementation": "core/crates/models/src/registry.rs",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3062_parity.rs::reads_the_masked_multipoint_peer_capture"
                 },
                 {
                     "operation": "readState",
                     "core": "captureReplay",
                     "firmware": "04.39",
-                    "inbound": "core/data/a3062-pilot-state.bin"
+                    "inbound": "core/data/a3062-pilot-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3062_parity.rs::reads_the_masked_multipoint_peer_capture"
                 },
                 {
                     "operation": "writeAmbientSoundMode",
@@ -6567,6 +6628,31 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3931_family.rs::a_disabled_button_is_enabled_with_the_two_frame_sequence",
                     "missing": "No physical capture exists: the body layout and the packed TWS action half come from the legacy registration; the read-back is the reference body with only the documented action and enabled bytes changed. A disabled button is enabled by the two-frame legacy sequence: the `04 81` action frame followed by the `04 83` enabled frame; both acknowledge and a fresh `01 01` confirms the changed button entry. A one-command disable is a typed refusal because the legacy registration would also disable the other TWS half. No hardware capture of this write exists."
+                },
+                {
+                    "operation": "identify",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_serial_number_and_firmware_version.rs",
+                    "inbound": "core/crates/session/tests/a3931_family.rs",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3931_family.rs::the_separate_identity_response_supplies_the_firmware_versions"
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_state.rs",
+                    "inbound": "core/crates/session/tests/a3931_family.rs",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3931_family.rs::reads_the_reference_state_for_each_public_code"
+                },
+                {
+                    "operation": "writeAmbientSoundMode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_sound_modes.rs",
+                    "inbound": "core/crates/session/tests/a3931_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3931_family.rs::confirms_the_reference_mode_cycle_from_preset_replies",
+                    "missing": "The state body and the 06 81 body come from the fixed family reference; the write is confirmed from a fresh state reply patched at the documented ambient-mode byte. No hardware capture of this write exists."
                 }
             ]
         },
@@ -6642,6 +6728,23 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3933_family.rs::a_disabled_button_is_enabled_with_the_two_frame_sequence",
                     "missing": "No physical capture exists: the body layout and the packed TWS action half come from the legacy registration; the read-back is the reference body with only the documented action and enabled bytes changed. A disabled button is enabled by the two-frame legacy sequence: the `04 81` action frame followed by the `04 83` enabled frame; both acknowledge and a fresh `01 01` confirms the changed button entry. A one-command disable is a typed refusal because the legacy registration would also disable the other TWS half. No hardware capture of this write exists."
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_state.rs",
+                    "inbound": "core/crates/session/tests/a3933_family.rs",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3933_family.rs::reads_the_reference_state_for_each_public_code"
+                },
+                {
+                    "operation": "writeAmbientSoundMode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_sound_modes.rs",
+                    "inbound": "core/crates/session/tests/a3933_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::confirms_the_reference_mode_cycle_from_preset_replies",
+                    "missing": "The state body and the 06 81 body come from the fixed family reference; the write is confirmed from a fresh state reply patched at the documented ambient-mode byte. No hardware capture of this write exists."
                 }
             ]
         },
@@ -6718,6 +6821,31 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3931_family.rs::a_disabled_button_is_enabled_with_the_two_frame_sequence",
                     "missing": "No physical capture exists: the body layout and the packed TWS action half come from the legacy registration; the read-back is the reference body with only the documented action and enabled bytes changed. A disabled button is enabled by the two-frame legacy sequence: the `04 81` action frame followed by the `04 83` enabled frame; both acknowledge and a fresh `01 01` confirms the changed button entry. A one-command disable is a typed refusal because the legacy registration would also disable the other TWS half. No hardware capture of this write exists."
+                },
+                {
+                    "operation": "identify",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_serial_number_and_firmware_version.rs",
+                    "inbound": "core/crates/session/tests/a3931_family.rs",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3931_family.rs::the_separate_identity_response_supplies_the_firmware_versions"
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_state.rs",
+                    "inbound": "core/crates/session/tests/a3931_family.rs",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3931_family.rs::reads_the_reference_state_for_each_public_code"
+                },
+                {
+                    "operation": "writeAmbientSoundMode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_sound_modes.rs",
+                    "inbound": "core/crates/session/tests/a3931_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3931_family.rs::confirms_the_reference_mode_cycle_from_preset_replies",
+                    "missing": "The state body and the 06 81 body come from the fixed family reference; the write is confirmed from a fresh state reply patched at the documented ambient-mode byte. No hardware capture of this write exists."
                 }
             ]
         },
@@ -7053,6 +7181,23 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3933_family.rs::a_disabled_button_is_enabled_with_the_two_frame_sequence",
                     "missing": "No physical capture exists: the body layout and the packed TWS action half come from the legacy registration; the read-back is the reference body with only the documented action and enabled bytes changed. A disabled button is enabled by the two-frame legacy sequence: the `04 81` action frame followed by the `04 83` enabled frame; both acknowledge and a fresh `01 01` confirms the changed button entry. A one-command disable is a typed refusal because the legacy registration would also disable the other TWS half. No hardware capture of this write exists."
+                },
+                {
+                    "operation": "readState",
+                    "core": "legacyFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/request_state.rs",
+                    "inbound": "core/crates/session/tests/a3933_family.rs",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3933_family.rs::reads_the_reference_state_for_each_public_code"
+                },
+                {
+                    "operation": "writeAmbientSoundMode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_sound_modes.rs",
+                    "inbound": "core/crates/session/tests/a3933_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::confirms_the_reference_mode_cycle_from_preset_replies",
+                    "missing": "The state body and the 06 81 body come from the fixed family reference; the write is confirmed from a fresh state reply patched at the documented ambient-mode byte. No hardware capture of this write exists."
                 }
             ]
         },
@@ -7490,6 +7635,15 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3947_a3955.rs::a3947_limiter_commands_are_confirmed_from_a_fresh_state",
                     "missing": "The one-byte `20 81` refresh-rate write is confirmed with the unchanged enable and dB fields at body 149-151; unknown values are refused before any frame. No hardware after-write capture exists."
+                },
+                {
+                    "operation": "resetButtons",
+                    "core": "acknowledgement",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs::ResetButtonConfigurationsToDefault",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::reset_buttons_is_accepted_only_after_the_device_acknowledgement",
+                    "missing": "The reset has no measured post-reset state; only the matching empty `04 82` acknowledgement accepts the action, and a missed acknowledgement stays a typed `Unconfirmed`. The command is `04 82` with an empty body."
                 }
             ]
         },
@@ -7652,13 +7806,17 @@
                     "operation": "identifyFromState",
                     "core": "captureReplay",
                     "inbound": "core/data/a3949-pilot-state.bin",
-                    "implementation": "core/crates/models/src/registry.rs"
+                    "implementation": "core/crates/models/src/registry.rs",
+                    "result": "confirmedState",
+                    "test": "core/crates/models/tests/a3949_variants.rs::every_variant_identifies_as_a3949_and_keeps_the_measured_layout"
                 },
                 {
                     "operation": "readState",
                     "core": "captureReplay",
                     "firmware": "14.43",
-                    "inbound": "core/data/a3949-pilot-state.bin"
+                    "inbound": "core/data/a3949-pilot-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/models/tests/a3949_variants.rs::variants_record_the_confirmed_firmware_and_tws_differences"
                 },
                 {
                     "operation": "writeGamingMode",
@@ -8421,13 +8579,17 @@
                     "firmware": "04.29",
                     "outbound": "core/crates/models/src/lib.rs",
                     "inbound": "core/data/README.md#a3954-pilot-state",
-                    "hardware": "https://github.com/SckraT/OpenSCL4/issues/154"
+                    "hardware": "https://github.com/SckraT/OpenSCL4/issues/154",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3954_parity.rs::reads_the_legacy_reference_state"
                 },
                 {
                     "operation": "readState",
                     "core": "captureReplay",
                     "inbound": "core/data/a3954-pilot-state.bin",
-                    "hardware": "https://github.com/SckraT/OpenSCL4/issues/155"
+                    "hardware": "https://github.com/SckraT/OpenSCL4/issues/155",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3954_parity.rs::reads_the_legacy_reference_state"
                 },
                 {
                     "operation": "writePositionedSoundMode",
