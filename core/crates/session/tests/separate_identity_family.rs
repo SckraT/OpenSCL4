@@ -1328,6 +1328,46 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn the_a3951_refuses_unrecognized_flag_bytes_before_the_frame() {
+        for (offset, dispatch, error) in [
+            (
+                83usize,
+                SessionCommand::SetTouchTone(true),
+                DispatchError::TouchToneUnavailable,
+            ),
+            (
+                82,
+                SessionCommand::SetWearingDetection(true),
+                DispatchError::WearingDetectionUnavailable,
+            ),
+        ] {
+            let mut body = body(A3951_STATE, STATE_COMMAND);
+            body[offset] = 2;
+            let replay = Replay(VecDeque::from([
+                (
+                    request(IDENTITY_COMMAND, &[]),
+                    Some(inbound_frame(A3951_IDENTITY)),
+                ),
+                (
+                    request(LDAC_STATE_COMMAND, &[]),
+                    Some(inbound_frame(A3951_LDAC)),
+                ),
+                (request(STATE_COMMAND, &[]), Some(Body::into_frame(body))),
+            ]));
+            let (handle, frames) = start(replay);
+            ready(&handle).await;
+            assert_eq!(
+                handle.dispatch(dispatch).err(),
+                Some(error),
+                "byte at {offset}"
+            );
+            assert_eq!(count_command(&frames, TOUCH_TONE_COMMAND), 0);
+            assert_eq!(count_command(&frames, WEARING_DETECTION_COMMAND), 0);
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn the_a3951_ldac_write_is_unavailable_with_one_earbud() {
         // The legacy `01 FF` flag is read-only while the earbuds report that they
         // are not connected to each other, so the command is refused before any

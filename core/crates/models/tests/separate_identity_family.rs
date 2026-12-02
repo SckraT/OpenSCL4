@@ -441,6 +441,35 @@ mod tests {
             state.ambient_sound_mode_write(SoundMode::AirplaneMode),
             Err(ModelError::InvalidSoundModeWrite)
         );
+
+        // An unrecognized flag byte is not a confirmed value, so the flag write
+        // is refused instead of confirming a value the state never reported.
+        for offset in [82usize, 83] {
+            let mut body = body.to_vec();
+            body[offset] = 2;
+            let state = ModelDriver::A3951
+                .decode_confirmed_state(&body)
+                .expect("the rest of the derived state is readable");
+            assert_eq!(state.touch_tone_write(true), {
+                if offset == 83 {
+                    Err(ModelError::InvalidTouchToneWrite)
+                } else {
+                    Ok([1])
+                }
+            });
+            assert_eq!(state.wearing_detection_write(true), {
+                if offset == 82 {
+                    Err(ModelError::InvalidWearingDetectionWrite)
+                } else {
+                    Ok([1])
+                }
+            });
+            if offset == 83 {
+                assert_eq!(state.touch_tone, None);
+            } else {
+                assert_eq!(state.wearing_detection, None);
+            }
+        }
     }
 
     /// The A3951 writes LDAC with `01 FF` and confirms it with the dedicated
