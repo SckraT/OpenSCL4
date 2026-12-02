@@ -962,6 +962,17 @@ mod tests {
             a3945.family_button_write(FamilyButton::LeftDoublePress, Some(4)),
             Err(ModelError::InvalidButtonWrite)
         );
+        // The registration has no individual disable: double and long presses
+        // are not disablable and a single press disables the other side in the
+        // same user action, so one command cannot express it.
+        assert_eq!(
+            a3945.family_button_write(FamilyButton::LeftDoublePress, None),
+            Err(ModelError::ButtonUnavailable)
+        );
+        assert_eq!(
+            a3945.family_button_write(FamilyButton::LeftSinglePress, None),
+            Err(ModelError::ButtonUnavailable)
+        );
         // An enabled entry writes only its action frame.
         let mut enabled = state_body(A3945_FRAME).to_vec();
         enabled[A3945_BUTTONS.start] = 1;

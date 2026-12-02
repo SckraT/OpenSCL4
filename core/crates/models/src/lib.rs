@@ -3912,12 +3912,19 @@ impl DeviceState {
     /// Builds one button write for the family's shared layout.
     ///
     /// The legacy state modifier updates the half of the action byte that the
-    /// current TWS status selects and keeps the other half. A disabled button
-    /// also changes its enabled state, which the legacy writes with a second
-    /// `04 83` frame; the one-write session contract cannot confirm that, so the
-    /// case stays typed. The enabled state comes from the reported flag or, for
-    /// a layout whose registration ignores the flag, from the disabled action
-    /// nibble.
+    /// current TWS status selects and keeps the other half. A button the fresh
+    /// state reports disabled also changes its enabled flag, which the legacy
+    /// sends with a second `04 83` frame; the session sends both frames as one
+    /// operation and the fresh read-back confirms the action and the flag. The
+    /// enabled state comes from the reported flag or, for a layout whose
+    /// registration ignores the flag, from the disabled action nibble.
+    ///
+    /// `action` is `None` to disable the button: a layout whose registration
+    /// ignores the enabled flag writes the disabled action sentinel, and a
+    /// layout that reports the flag disables through it. The A3945 registration
+    /// has no individual disable — its double and long presses are not
+    /// disablable and a single press disables the other side in the same user
+    /// action — so its one-command disable is refused.
     pub fn family_button_write(
         self,
         button: FamilyButton,
@@ -3932,6 +3939,9 @@ impl DeviceState {
         };
         if action.is_some_and(|action| !actions.contains(&action)) {
             return Err(ModelError::InvalidButtonWrite);
+        }
+        if action.is_none() && self.model == ModelDriver::A3945 {
+            return Err(ModelError::ButtonUnavailable);
         }
         let status = self
             .family_buttons

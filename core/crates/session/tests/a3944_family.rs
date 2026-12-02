@@ -1147,7 +1147,8 @@ mod tests {
     /// The A3945 legacy registration is the enabled-flag variant: its button
     /// actions are admitted and a disabled button's write is the two-frame
     /// sequence. An action outside `COMMON_ACTIONS_WITHOUT_SOUND_MODES` is
-    /// refused before any frame.
+    /// refused before any frame, as is a one-command disable the registration
+    /// does not express.
     #[tokio::test(start_paused = true)]
     async fn a3945_button_actions_use_the_two_frame_contract() {
         let initial = body(A3945_FRAME).to_vec();
@@ -1164,6 +1165,16 @@ mod tests {
             )
             .await,
             Err(CommandError::Model(ModelError::InvalidButtonWrite))
+        );
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetFamilyButtonAction {
+                    button: FamilyButton::LeftSinglePress,
+                    action: None,
+                })
+                .err(),
+            Some(DispatchError::ButtonsUnavailable),
+            "the A3945 registration has no one-command disable"
         );
         handle.close().await.expect("close scripted link");
         assert!(
