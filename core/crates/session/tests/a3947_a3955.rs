@@ -20,10 +20,9 @@ mod tests {
         A3947_SOUND_MODE_FIELDS, A3955_AMBIENT_SOUND_MODE_CYCLE, A3955_BUTTONS,
         A3955_EQUALIZER_BANDS, A3955_SOUND_MODE_FIELDS, AmbientSoundModeCycle,
         AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, EqualizerSetting,
-        ExtendedSoundModeSetting, FamilyButton, ImmersiveExperience, LimitHighVolume,
-        ModelError, MultiSceneNoiseCanceling,
-        NoiseCancelingMode, SoundMode, TransparencyMode, TransportationMode,
-        VolumeLimitRefreshRate,
+        ExtendedSoundModeSetting, FamilyButton, ImmersiveExperience, LimitHighVolume, ModelError,
+        MultiSceneNoiseCanceling, NoiseCancelingMode, SoundMode, TransparencyMode,
+        TransportationMode, VolumeLimitRefreshRate,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
