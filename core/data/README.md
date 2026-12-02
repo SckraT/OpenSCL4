@@ -1800,6 +1800,8 @@ The session reference test sends these frames and compares them byte for byte
 | ---------------- | ----------------------------------------------- | ------------------------------------------------------------------ |
 | Ambient normal   | `02 30 00 00 01 01` on `06 81`                  | `9d00bfe83541450e4679f680ced1d770355b2d48de66cfd741f2b0412d475dc0` |
 | Ambient ANC      | `00 30 00 00 01 01` on `06 81`                  | `dd8dd1f47843e2a4ed2b9977c0d0f73217bb88b2ec9e2806223840b635b17f33` |
+| Wind noise off   | `02 30 00 00 00 01` on `06 81`                  | `ad77e6c541d4359079a1b1d3feec49754b6aed9bdaea6707806a636a5c97c5d3` |
+| Wind noise on    | `02 30 00 00 01 01` on `06 81`                  | `9d00bfe83541450e4679f680ced1d770355b2d48de66cfd741f2b0412d475dc0` |
 | Spatial on       | `01 01 00` on `10 81`                           | `8b4a1389ad7d8908f3d75b7dd3c93c287e6b4cb883d4149ff3fe651313a03d87` |
 | Spatial off      | `00 01 00` on `10 81`                           | `be785201701d6c0217184b00a4bbac0e00a47d8fe048b743285b8bd9b18a7254` |
 | Spatial content  | `00 01 01` on `10 81`                           | `bd2fc9ed20999b380b7a0ab9e5c9156281b8372c838ee0d145e900c46ae185d1` |
@@ -1861,8 +1863,12 @@ published peer identifiers are synthetic pages shared with the A3954 scenario,
 not an A3953 hardware capture. Every new outbound frame is pinned independently
 in `core/crates/session/tests/a3953_a3957.rs`; after-states patch only the
 documented fields of the masked capture. No new binary fixture was created and
-**no physical A3953 write or peer-list acceptance has been performed**. A
-separate wind-noise write remains `parityPending` and is outside #197.
+**no physical A3953 write or peer-list acceptance has been performed**. The
+separate wind-noise write is the same six-byte `06 81` body: the legacy module
+changes only the suppression bit of the measured block, the read-only detection
+bit is not transmitted, and a control byte the legacy serializer would re-clamp
+is refused before the frame. Its outbound frames are pinned independently and
+the after-state patches only offset 125; no physical write acceptance exists.
 
 ## A3957 pilot state
 
@@ -1942,10 +1948,15 @@ Independent replay pins the ordered bodies for manual strength,
 Manual/Transportation NC modes, transparency, transportation and wind
 suppression, plus root restoration and an interrupted migration. The shared
 `06 81` acknowledgement (`09 FF 00 00 01 06 81 0A 00 9A`) remains a
-controller-test fixture, not a measured per-step reply. Adaptive writes,
-Train/Bus, MultiScene, EnvironmentDetection and manual values outside `1..=5`
-remain `parityPending` and are refused before a frame until a verified selectable
-encoding exists. **No physical A3957 migration has been run.**
+controller-test fixture, not a measured per-step reply. Adaptive, Train/Bus,
+MultiScene, EnvironmentDetection and manual values outside `1..=5` are refused
+before a frame: the legacy A3957 registration selects only Manual and
+Transportation noise-canceling modes, its transportation enum has only Plane/Car,
+it has no MultiScene or EnvironmentDetection fields and its manual strength range
+is `1..=5`; Adaptive is encodable in the structure but is not registered as a
+selectable setting. These refusals are parity with the legacy registration, not
+an evidence gap; porting them would need a legacy or application registration
+contract for the model. **No physical A3957 migration has been run.**
 
 The same masked capture backs the common flags and read-backs: cycle `06 82` at
 118, auto power off `01 86` at 131–132, wearing detection `01 81` at 144, wearing
