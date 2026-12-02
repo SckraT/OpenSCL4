@@ -3352,7 +3352,7 @@
             "availabilitySource": "lib/src/devices/soundcore/a3957/modules/sound_modes.rs",
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
-            "missing": "The ordered 06 81 planner now covers ambient root transitions, Manual/Transportation NC modes, manual strengths 1..=5, transparency modes, transportation scenarios and wind suppression. Every step requires its ACK and Applied requires the final writable controls in a fresh read-back regardless of changes to the read-only wind detector bit; replay stops after an unacknowledged intermediate step. These bodies and replies are legacy-derived protocol fixtures, not a physical capture. Adaptive writes, Train/Bus, MultiScene, EnvironmentDetection and manual values outside 1..=5 remain parityPending as typed pre-write refusals until a verified selectable encoding exists. Physical A3957 acceptance remains pending.",
+            "missing": "The ordered 06 81 planner now covers ambient root transitions, Manual/Transportation NC modes, manual strengths 1..=5, transparency modes, transportation scenarios and wind suppression. Every step requires its ACK and Applied requires the final writable controls in a fresh read-back regardless of changes to the read-only wind detector bit; replay stops after an unacknowledged intermediate step. A measured control byte outside its documented range refuses the transition before any frame instead of being replaced by the documented default, so a setting the caller did not change is never rewritten. These bodies and replies are legacy-derived protocol fixtures, not a physical capture. Adaptive writes, Train/Bus, MultiScene, EnvironmentDetection and manual values outside 1..=5 remain parityPending as typed pre-write refusals until a verified selectable encoding exists. Physical A3957 acceptance remains pending.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3448,7 +3448,7 @@
             "command": "01ff",
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
-            "missing": "The 01 FF write is gated by fresh TWS state and confirmed by targeted 01 7F or matching bulk state read-back at offset 138. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
+            "missing": "The 01 FF write is gated by fresh TWS state: the dedicated 01 7F reply must confirm the flag and a following fresh 01 01 snapshot must agree at offset 138 before Applied. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3574,7 +3574,7 @@
             "command": "01ff",
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
-            "missing": "The 01 FF write is gated by fresh TWS state and confirmed by targeted 01 7F or matching bulk state read-back at offset 129. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
+            "missing": "The 01 FF write is gated by fresh TWS state: the dedicated 01 7F reply must confirm the flag and a following fresh 01 01 snapshot must agree at offset 129 before Applied. Independent outbound frames and reconstructed read-backs in core/crates/session/tests/a3953_a3957.rs follow the legacy layout; no physical write or after-write capture exists for this model.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {
@@ -3836,7 +3836,7 @@
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/a3062_parity.rs",
             "result": "confirmedReadBack",
-            "missing": "A confirmed toggle drops the peer list of the ended multipoint session; an enabling toggle re-reads the conditional 0B 01 list before reporting Applied. The measured list is a single captured page, so multi-page assembly is not measured. The 0B 83 forget action addresses the submitted peer by its opaque identity, so the command never follows a position that a shift reassigned; an identity the confirmed list no longer holds is rejected before the frame. The removal is confirmed from a fresh list read rather than from its acknowledgement: no response body was captured and an empty-body ack is not confirmation. The 0B 81/0B 82 connect and disconnect actions stay pending because no agreed acknowledgement or measured reply contract exists, not because the device is known to lack support; the legacy driver sends them without waiting for a response, so the session rejects them before a frame."
+            "missing": "A confirmed toggle drops the peer list of the ended multipoint session; an enabling toggle re-reads the conditional 0B 01 list before reporting Applied. The measured list is a single captured page, so multi-page assembly is not measured. The 0B 83 forget action addresses the submitted peer by its opaque identity, so the command never follows a position that a shift reassigned; an identity the confirmed list no longer holds is rejected before the frame. The removal is confirmed from a fresh list read rather than from its acknowledgement: no response body was captured and an empty-body ack is not confirmation. The 0B 81/0B 82 connect and disconnect actions are implemented for A3062, A3953, A3954 and A3957 (capability dual_connections_peer_connect): a fresh complete 0B 01 pre-read decides the no-op (AlreadyInState, no frame) and the two-connected limit, the frame is sent without an ACK, and another complete list confirms the addressed PeerId within one four-second budget. No physical connect/disconnect capture exists; models without the capability still reject both actions before a frame. An incomplete list read is never published and leaves list reads unavailable until the link is reopened; a complete but unsettled list starts a new poll within the same budget, and a failed pre-read keeps the last confirmed list published."
         },
         {
             "models": [
@@ -3849,7 +3849,7 @@
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/a3062_parity.rs",
             "result": "confirmedReadBack",
-            "missing": "The write has no acknowledgement; the dedicated 01 7F request confirms the flag."
+            "missing": "The write has no acknowledgement: the dedicated 01 7F reply must confirm the flag and a following fresh 01 01 snapshot must agree before Applied."
         },
         {
             "models": [
@@ -5192,7 +5192,7 @@
                     "command": "0B82",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::connect_sends_the_legacy_frame_and_confirms_from_a_fresh_list",
-                    "missing": "No 0B 82 acknowledgement or measured after-write reply is captured; the legacy driver sends the frame without waiting for a response. The action shares one 4 s budget (PEER_ACTION_CONFIRM_TIMEOUT, below the 5 s queue deadline) across the fresh 0B 01 pre-read, peer frame and bounded polling. The pre-read settles no-op and the two-connected limit from fresh state, never the cached snapshot. Every transport send, including list requests, is clamped by the overall deadline. A complete response to a read restarted after a timeout is ambiguous even with one page: it is discarded without publication or confirmation, then a clean read follows within the same budget. Exhausting the pre-read returns ReadTimeout because no peer frame was sent; exhausting confirmation returns Unconfirmed. A foreign flag change does not confirm, a vanished peer reports PeerListChanged, and two fresh connected peers reject connect with TooManyConnectedPeers before the frame. The capability is limited to A3062. The inbound fixture changes only the documented target flag in the masked capture and is not a measured connect reply. Hardware confirmation is pending: openscq30 pilot --cycle-peers --peer-index N explicitly selects a disconnected source by its zero-based position, always attempts restore and prints the JSON report even if close fails."
+                    "missing": "No 0B 82 acknowledgement or measured after-write reply is captured; the legacy driver sends the frame without waiting for a response. The action shares one 4 s budget (PEER_ACTION_CONFIRM_TIMEOUT, below the 5 s queue deadline) across the fresh 0B 01 pre-read, peer frame and bounded polling. The pre-read settles no-op and the two-connected limit from fresh state, never the cached snapshot: a flag that already matches returns AlreadyInState without a frame, and only a confirmed flag change is Applied. Every transport send, including list requests, is clamped by the overall deadline. Each complete list is published; an incomplete list read is never published and leaves peer reads unavailable until the link is reopened, while a complete but unsettled list starts a new poll within the same budget. A failed pre-read keeps the last confirmed list published. Exhausting the pre-read returns ReadTimeout because no peer frame was sent; exhausting confirmation returns Unconfirmed. A foreign flag change does not confirm, a vanished peer reports PeerListChanged, and two fresh connected peers reject connect with TooManyConnectedPeers before the frame. The capability is enabled for A3062, A3953, A3954 and A3957; other peer-list models reject both actions before a frame. The inbound fixture changes only the documented target flag in the masked capture and is not a measured connect reply. Hardware confirmation is pending: openscq30 pilot --cycle-peers --peer-index N explicitly selects a disconnected source by its zero-based position, always attempts restore and prints the JSON report even if close fails; restored is true only after a confirmed disconnect frame, so a restore pre-read that already finds the source disconnected reports restored false with restoreError and the command exits nonzero."
                 },
                 {
                     "operation": "disconnectDualConnectionsPeer",
@@ -5203,7 +5203,7 @@
                     "command": "0B81",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3062_parity.rs::disconnect_sends_the_legacy_frame_and_confirms_from_a_fresh_list",
-                    "missing": "Same contract as connectDualConnectionsPeer: no captured acknowledgement or measured after-write reply exists, a fresh 0B 01 pre-read settles the no-op from fresh state, and bounded polling confirms the cleared flag for the same PeerId. Sends and receive waits share one deadline. A complete response after a timeout restart is discarded as ambiguous even for one page, while the next clean poll can still confirm. Pre-read exhaustion is ReadTimeout before any write; post-write exhaustion is Unconfirmed. The explicit --peer-index cycle restores the selected source even after an unconfirmed connect, reports restored and exits non-zero when restore fails; its JSON is printed before a close error. Hardware confirmation remains pending."
+                    "missing": "Same contract as connectDualConnectionsPeer: no captured acknowledgement or measured after-write reply exists, a fresh 0B 01 pre-read settles the no-op (AlreadyInState, no frame) and the two-connected limit from fresh state, and bounded polling confirms the cleared flag for the same PeerId. Sends and receive waits share one deadline. Each complete list is published; an incomplete list read is never published and leaves peer reads unavailable until the link is reopened, while a complete but unsettled list starts a new poll within the same budget; a failed pre-read keeps the last confirmed list published. Pre-read exhaustion is ReadTimeout before any write; post-write exhaustion is Unconfirmed. The explicit --peer-index cycle restores the selected source even after an unconfirmed connect: restored is true only after a confirmed disconnect frame, an already-disconnected restore pre-read reports restored false with restoreError, and the command exits nonzero when the restore fails; its JSON is printed before a close error. Hardware confirmation remains pending."
                 },
                 {
                     "operation": "writeButtonConfiguration",
@@ -7136,9 +7136,10 @@
                 {
                     "operation": "writeEqualizerWithDrc",
                     "core": "protocolFixture",
-                    "outbound": "core/crates/session/tests/a3949_parity.rs",
-                    "inbound": "core/crates/session/tests/a3949_parity.rs",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer_with_drc.rs",
+                    "inbound": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
                     "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3949_parity.rs::confirms_the_legacy_equalizer_with_drc_write_by_read_back",
                     "note": "Body and DRC transform from the legacy driver; read-back replayed from the measured state. Only the 22 legacy preset-table curves are writable: the model has no custom preset, and a custom or unknown preset id is rejected before the frame."
                 },
                 {
@@ -7153,22 +7154,25 @@
                 {
                     "operation": "writeTouchTone",
                     "core": "protocolFixture",
-                    "outbound": "core/crates/session/tests/a3949_parity.rs",
-                    "inbound": "core/crates/session/tests/a3949_parity.rs",
-                    "result": "confirmedReadBack"
+                    "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
+                    "inbound": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3949_parity.rs::confirms_the_legacy_touch_tone_write_by_read_back"
                 },
                 {
                     "operation": "writeButtonAction",
                     "core": "protocolFixture",
-                    "outbound": "core/crates/session/tests/a3949_parity.rs",
-                    "inbound": "core/crates/session/tests/a3949_parity.rs",
-                    "result": "confirmedReadBack"
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
+                    "inbound": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3949_parity.rs::writes_the_connected_half_and_preserves_the_disconnected_half"
                 },
                 {
                     "operation": "resetButtons",
                     "core": "acknowledgement",
-                    "outbound": "core/crates/session/tests/a3949_parity.rs",
-                    "result": "acceptedAck"
+                    "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration.rs",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/a3949_parity.rs::accepts_the_reset_buttons_action_after_the_device_acknowledgement"
                 }
             ],
             "stateParserSource": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
