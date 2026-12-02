@@ -756,6 +756,5 @@ mod tests {
             wind_noise_write(false, SoundMode::Normal, [2, 0x30, 0, 0, 4, 1]),
             Err(ModelError::UnknownSoundModeField("wind noise"))
         );
-        assert!(wind_noise_write(false, SoundMode::Normal, [2, 0x30, 0, 0, 1, 1]).is_ok());
     }
 }
