@@ -62,6 +62,8 @@ mod tests {
         123, 114, 120, 0,
     ];
     const BUTTON_COMMAND: [u8; 2] = [0x04, 0x81];
+    /// The legacy `04 83` second frame that enables a disabled family button.
+    const BUTTON_ENABLED_COMMAND: [u8; 2] = [0x04, 0x83];
     const TOUCH_TONE_COMMAND: [u8; 2] = [0x01, 0x83];
     const WEARING_DETECTION_COMMAND: [u8; 2] = [0x01, 0x81];
 
@@ -886,6 +888,47 @@ mod tests {
         assert!(requests.contains(&request(BUTTON_COMMAND, &[0, 2, 0xFF])));
     }
 
+    /// The A3945 legacy registration is the enabled-flag variant: enabling a
+    /// disabled button sends the `04 81` action frame and then the `04 83`
+    /// enabled flag as one session command, confirmed by a fresh read-back.
+    #[tokio::test(start_paused = true)]
+    async fn enables_a_disabled_a3945_button_with_the_two_frame_sequence() {
+        let initial = body(A3945_FRAME).to_vec();
+        assert_eq!(initial[54], 0, "LeftDoublePress starts disabled");
+        let mut applied = initial.clone();
+        // The entry order is left double, left long, right double, right long,
+        // left single, right single; each entry is the enabled byte and the
+        // packed action byte.
+        applied[54] = 1;
+        applied[55] = 0x03;
+        let (handle, frames) =
+            start_scripted(ModelDriver::A3945, vec![initial.clone(), initial, applied]);
+        ready(&handle).await;
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetFamilyButtonAction {
+                    button: FamilyButton::LeftDoublePress,
+                    action: Some(3),
+                })
+                .expect("queue the enabled button action"),
+        )
+        .await
+        .expect("both frames and the read-back confirm the write") else {
+            panic!("a button write is confirmed by a read-back")
+        };
+        let status = state
+            .family_buttons
+            .and_then(|buttons| buttons.status(FamilyButton::LeftDoublePress))
+            .expect("left double-press entry");
+        assert_eq!(status.enabled(true), Some(true));
+        assert_eq!(status.connected_action, 3);
+        handle.close().await.expect("close scripted link");
+
+        let requests = sent_requests(&frames);
+        assert!(requests.contains(&request(BUTTON_COMMAND, &[0, 0, 0x03])));
+        assert!(requests.contains(&request(BUTTON_ENABLED_COMMAND, &[0, 0, 1])));
+    }
+
     /// The A3944 layout shares the A3948 button format; the fixed body keeps the
     /// disconnected action half the legacy registration reports.
     #[tokio::test(start_paused = true)]
@@ -1101,10 +1144,12 @@ mod tests {
         }
     }
 
-    /// The A3945 legacy registration is the enabled-flag variant that can need a
-    /// second `04 83` frame; the one-write contract refuses it before sending.
+    /// The A3945 legacy registration is the enabled-flag variant: its button
+    /// actions are admitted and a disabled button's write is the two-frame
+    /// sequence. An action outside `COMMON_ACTIONS_WITHOUT_SOUND_MODES` is
+    /// refused before any frame.
     #[tokio::test(start_paused = true)]
-    async fn a3945_button_actions_stay_out_of_the_one_write_contract() {
+    async fn a3945_button_actions_use_the_two_frame_contract() {
         let initial = body(A3945_FRAME).to_vec();
         let (handle, frames) = start_scripted(ModelDriver::A3945, vec![initial]);
         ready(&handle).await;
@@ -1113,9 +1158,9 @@ mod tests {
                 handle
                     .dispatch(SessionCommand::SetFamilyButtonAction {
                         button: FamilyButton::LeftSinglePress,
-                        action: Some(0),
+                        action: Some(4),
                     })
-                    .expect("queue the rejected button action"),
+                    .expect("queue the action outside the registration"),
             )
             .await,
             Err(CommandError::Model(ModelError::InvalidButtonWrite))
@@ -1123,7 +1168,7 @@ mod tests {
         handle.close().await.expect("close scripted link");
         assert!(
             !sent_commands(&frames).contains(&BUTTON_COMMAND),
-            "the rejected button write reached the link"
+            "the refused button write reached the link"
         );
     }
 

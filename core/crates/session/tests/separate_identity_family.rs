@@ -5,6 +5,11 @@
 mod capture_replay;
 
 #[cfg(test)]
+#[path = "support/fixed_device.rs"]
+#[allow(dead_code)]
+mod fixed_device;
+
+#[cfg(test)]
 mod tests {
     use std::{
         collections::VecDeque,
@@ -15,8 +20,9 @@ mod tests {
     use async_trait::async_trait;
     use bytes::Bytes;
     use openscl4_models::{
-        Button, ButtonAction, EQUALIZER_WITHOUT_HEAR_ID_COMMAND, EqualizerSetting, Gesture,
-        ModelError,
+        BUTTON_ENABLED_COMMAND, Button, ButtonAction, EQUALIZER_WITHOUT_HEAR_ID_COMMAND,
+        EqualizerSetting, Gesture, LDAC_COMMAND, ModelError, TOUCH_TONE_COMMAND,
+        WEARING_DETECTION_COMMAND,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
@@ -1202,6 +1208,157 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3951_touch_tone_and_wearing_detection_flags() {
+        // The A3951 registers the touch-tone (`01 83`) and wearing-detection
+        // (`01 81`) flag writes; a fresh `01 01` response confirms each from its
+        // documented body offset.
+        for (command, offset, value, session_command) in [
+            (
+                TOUCH_TONE_COMMAND,
+                83usize,
+                1u8,
+                SessionCommand::SetTouchTone(true),
+            ),
+            (
+                WEARING_DETECTION_COMMAND,
+                82,
+                0,
+                SessionCommand::SetWearingDetection(false),
+            ),
+        ] {
+            let initial = body(A3951_STATE, STATE_COMMAND);
+            let mut applied = initial.clone();
+            applied[offset] = value;
+            let replay = Replay(VecDeque::from([
+                (
+                    request(IDENTITY_COMMAND, &[]),
+                    Some(inbound_frame(A3951_IDENTITY)),
+                ),
+                (
+                    request(LDAC_STATE_COMMAND, &[]),
+                    Some(inbound_frame(A3951_LDAC)),
+                ),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(Body::into_frame(initial.clone())),
+                ),
+                (request(STATE_COMMAND, &[]), Some(Body::into_frame(initial))),
+                (request(command, &[value]), Some(inbound_ack(command))),
+                (request(STATE_COMMAND, &[]), Some(Body::into_frame(applied))),
+            ]));
+            let (handle, frames) = start(replay);
+            ready(&handle).await;
+            let CommandOutcome::Applied(state) = wait(
+                handle
+                    .dispatch(session_command)
+                    .expect("queue the flag write"),
+            )
+            .await
+            .expect("the fresh state confirms the flag") else {
+                panic!("a flag write is confirmed by a read-back")
+            };
+            assert_eq!(
+                count(&frames, &request(command, &[value])),
+                1,
+                "the legacy one-byte flag body"
+            );
+            match command {
+                TOUCH_TONE_COMMAND => assert_eq!(state.touch_tone, Some(true)),
+                WEARING_DETECTION_COMMAND => {
+                    assert_eq!(state.wearing_detection, Some(false));
+                }
+                _ => unreachable!("only the two flags are exercised"),
+            }
+            assert_eq!(ready(&handle).await, state);
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3951_ldac_write_with_the_targeted_read_and_fresh_state() {
+        let initial = body(A3951_STATE, STATE_COMMAND);
+        let replay = Replay(VecDeque::from([
+            (
+                request(IDENTITY_COMMAND, &[]),
+                Some(inbound_frame(A3951_IDENTITY)),
+            ),
+            (
+                request(LDAC_STATE_COMMAND, &[]),
+                Some(inbound_frame(A3951_LDAC)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(Body::into_frame(initial.clone())),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(Body::into_frame(initial.clone())),
+            ),
+            // The legacy flag write waits for no response.
+            (request(LDAC_COMMAND, &[0]), None),
+            // The dedicated `01 7F` read confirms the new flag; the fresh
+            // `01 01` snapshot then completes the write.
+            (
+                request(LDAC_STATE_COMMAND, &[]),
+                Some(inbound_flag(LDAC_STATE_COMMAND, &[0])),
+            ),
+            (request(STATE_COMMAND, &[]), Some(Body::into_frame(initial))),
+        ]));
+        let (handle, frames) = start(replay);
+        ready(&handle).await;
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetLdac(false))
+                .expect("queue the LDAC flag"),
+        )
+        .await
+        .expect("the targeted read and the fresh state confirm the flag") else {
+            panic!("an LDAC write is confirmed by the dedicated read and a read-back")
+        };
+        assert_eq!(state.ldac, Some(false));
+        assert_eq!(count_command(&frames, LDAC_COMMAND), 1);
+        assert_eq!(
+            count(&frames, &request(LDAC_COMMAND, &[0])),
+            1,
+            "the one-byte LDAC flag body"
+        );
+        // The connection's startup read and the confirming read are separate.
+        assert_eq!(count_command(&frames, LDAC_STATE_COMMAND), 2);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_a3951_ldac_write_is_unavailable_with_one_earbud() {
+        // The legacy `01 FF` flag is read-only while the earbuds report that they
+        // are not connected to each other, so the command is refused before any
+        // frame instead of writing a flag the contract cannot confirm.
+        let mut disconnected = body(A3951_STATE, STATE_COMMAND);
+        disconnected[1] = 0;
+        let replay = Replay(VecDeque::from([
+            (
+                request(IDENTITY_COMMAND, &[]),
+                Some(inbound_frame(A3951_IDENTITY)),
+            ),
+            (
+                request(LDAC_STATE_COMMAND, &[]),
+                Some(inbound_frame(A3951_LDAC)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(Body::into_frame(disconnected)),
+            ),
+        ]));
+        let (handle, frames) = start(replay);
+        ready(&handle).await;
+        assert_eq!(
+            handle.dispatch(SessionCommand::SetLdac(true)).err(),
+            Some(DispatchError::LdacUnavailable)
+        );
+        assert_eq!(count_command(&frames, LDAC_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn reset_buttons_is_accepted_only_with_the_device_acknowledgement() {
         // The three registrations that add the reset module accept the action
         // only with the matching empty acknowledgement.
@@ -1431,11 +1588,188 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_button_the_state_cannot_confirm_is_rejected_at_dispatch() {
-        // A disabled button would also need the separate `04 83` enabled frame.
+    async fn enables_a_disabled_family_button_with_the_two_frame_sequence() {
+        // The A3926 reports a per-button enabled flag before the action byte.
+        // Enabling a disabled button is the legacy `04 81` action frame followed
+        // by the `04 83` enabled flag; both frames plus a fresh read-back confirm
+        // one session command.
+        let mut disabled = body(A3926_STATE, STATE_COMMAND);
+        disabled[47] = 0; // left double-press enabled flag
+        let mut applied = disabled.clone();
+        applied[47] = 1;
+        applied[48] = 2; // left double-press connected action
+        let replay = Replay(VecDeque::from([
+            (
+                request(IDENTITY_COMMAND, &[]),
+                Some(inbound_frame(A3926_IDENTITY)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(Body::into_frame(disabled.clone())),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(Body::into_frame(disabled.clone())),
+            ),
+            (
+                request(BUTTON_CONFIGURATION_COMMAND, &[0, 0, 2]),
+                Some(inbound_ack(BUTTON_CONFIGURATION_COMMAND)),
+            ),
+            (
+                request(BUTTON_ENABLED_COMMAND, &[0, 0, 1]),
+                Some(inbound_ack(BUTTON_ENABLED_COMMAND)),
+            ),
+            (request(STATE_COMMAND, &[]), Some(Body::into_frame(applied))),
+        ]));
+        let (handle, frames) = start(replay);
+        ready(&handle).await;
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: Some(2),
+                })
+                .expect("the confirmed snapshot admits the write"),
+        )
+        .await
+        .expect("both frames and the read-back confirm the write") else {
+            panic!("a button write is confirmed by a read-back")
+        };
+        let status = state
+            .buttons
+            .expect("buttons")
+            .status(Button::Left, Gesture::Double)
+            .expect("button entry");
+        assert_eq!(status.enabled(), Some(true));
+        assert_eq!(status.action(true), 2);
+        assert_eq!(
+            count_command(&frames, BUTTON_CONFIGURATION_COMMAND),
+            1,
+            "the action frame is sent once"
+        );
+        assert_eq!(
+            count_command(&frames, BUTTON_ENABLED_COMMAND),
+            1,
+            "the enabled frame follows the action frame"
+        );
+        assert_eq!(
+            count(&frames, &request(BUTTON_ENABLED_COMMAND, &[0, 0, 1])),
+            1,
+            "the enabled frame carries the legacy side, button id and flag"
+        );
+        handle.close().await.expect("close virtual link");
+
+        // The A3951 uses the same shared registration; its LDAC read runs before
+        // the state read, so the sequence is byte-identical after it.
+        let mut disabled = body(A3951_STATE, STATE_COMMAND);
+        disabled[65] = 0; // left double-press enabled flag
+        let mut applied = disabled.clone();
+        applied[65] = 1;
+        applied[66] = 2;
+        let replay = Replay(VecDeque::from([
+            (
+                request(IDENTITY_COMMAND, &[]),
+                Some(inbound_frame(A3951_IDENTITY)),
+            ),
+            (
+                request(LDAC_STATE_COMMAND, &[]),
+                Some(inbound_frame(A3951_LDAC)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(Body::into_frame(disabled.clone())),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(Body::into_frame(disabled)),
+            ),
+            (
+                request(BUTTON_CONFIGURATION_COMMAND, &[0, 0, 2]),
+                Some(inbound_ack(BUTTON_CONFIGURATION_COMMAND)),
+            ),
+            (
+                request(BUTTON_ENABLED_COMMAND, &[0, 0, 1]),
+                Some(inbound_ack(BUTTON_ENABLED_COMMAND)),
+            ),
+            (request(STATE_COMMAND, &[]), Some(Body::into_frame(applied))),
+        ]));
+        let (handle, frames) = start(replay);
+        ready(&handle).await;
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: Some(2),
+                })
+                .expect("the confirmed snapshot admits the write"),
+        )
+        .await
+        .expect("both frames and the read-back confirm the write") else {
+            panic!("a button write is confirmed by a read-back")
+        };
+        assert_eq!(
+            state
+                .buttons
+                .expect("buttons")
+                .status(Button::Left, Gesture::Double)
+                .expect("button entry")
+                .enabled(),
+            Some(true)
+        );
+        assert_eq!(count_command(&frames, BUTTON_ENABLED_COMMAND), 1);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unconfirmed_enabled_frame_keeps_the_button_write_unconfirmed() {
+        // The action frame applies, but the enabled frame is not acknowledged and
+        // the read-back still reports the button disabled: the write is refused
+        // and no further frame is sent. The fixed device repeats its last state,
+        // so the read-back poll under the confirmation deadline is answered.
         let mut disabled = body(A3926_STATE, STATE_COMMAND);
         disabled[47] = 0;
-        let states = leak_states(vec![leak(disabled)]);
+        let mut action_only = disabled.clone();
+        action_only[48] = 2;
+        let device = super::fixed_device::FixedDevice::new(
+            Some(body(A3926_IDENTITY, IDENTITY_COMMAND)),
+            vec![disabled.clone(), disabled, action_only],
+        )
+        .acknowledge(BUTTON_CONFIGURATION_COMMAND);
+        let recording = super::fixed_device::Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::Left,
+                        gesture: Gesture::Double,
+                        action: Some(2),
+                    })
+                    .expect("the confirmed snapshot admits the write"),
+            )
+            .await,
+            Err(CommandError::ButtonActionMismatch {
+                button: Button::Left,
+                gesture: Gesture::Double,
+                requested: Some(2),
+                observed: Some(2),
+            })
+        );
+        assert_eq!(count_command(&frames, BUTTON_CONFIGURATION_COMMAND), 1);
+        assert_eq!(count_command(&frames, BUTTON_ENABLED_COMMAND), 1);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_button_the_state_cannot_confirm_is_rejected_at_dispatch() {
+        // An unrecognized enabled byte leaves the button block unavailable.
+        let mut unknown_flag = body(A3926_STATE, STATE_COMMAND);
+        unknown_flag[47] = 2;
+        let states = leak_states(vec![leak(unknown_flag)]);
         let (handle, frames) = start_sequence(states, A3926_IDENTITY, BUTTON_CONFIGURATION_COMMAND);
         ready(&handle).await;
         assert_eq!(
@@ -1625,6 +1959,10 @@ mod tests {
 
     fn inbound_ack(command: [u8; 2]) -> Bytes {
         encode_frame(Direction::Inbound, command, &[]).expect("inbound acknowledgement")
+    }
+
+    fn inbound_flag(command: [u8; 2], body: &[u8]) -> Bytes {
+        encode_frame(Direction::Inbound, command, body).expect("inbound flag frame")
     }
 
     fn target() -> ConnectTarget {

@@ -937,13 +937,42 @@ mod tests {
             }
         );
 
-        // The A3945 legacy button registration is the enabled-flag variant that
-        // can need a second frame, so the one-write session contract rejects it.
-        let a3945 = state_with_model(ModelDriver::A3945);
+        // The A3945 legacy registration is the enabled-flag variant that can
+        // need a second frame: the fixture reports the button disabled, so the
+        // write is the `04 81` action frame followed by the `04 83` flag.
+        let a3945 = ModelDriver::A3945
+            .decode_confirmed_state(state_body(A3945_FRAME))
+            .expect("A3945 confirmed state");
+        let write = a3945
+            .family_button_write(FamilyButton::LeftDoublePress, Some(3))
+            .expect("A3945 LeftDoublePress to NextSong");
+        assert_eq!(write.body(), [0, 0, 0x03]);
+        assert_eq!(write.enabled(), Some([0, 0, 1]));
         assert_eq!(
-            a3945.family_button_write(FamilyButton::LeftSinglePress, Some(0)),
+            write.expected(),
+            FamilyButtonExpectation {
+                button: FamilyButton::LeftDoublePress,
+                tws_connected: true,
+                enabled: Some(true),
+                action: Some(3),
+            }
+        );
+        // The A3945 action table is `COMMON_ACTIONS_WITHOUT_SOUND_MODES`.
+        assert_eq!(
+            a3945.family_button_write(FamilyButton::LeftDoublePress, Some(4)),
             Err(ModelError::InvalidButtonWrite)
         );
+        // An enabled entry writes only its action frame.
+        let mut enabled = state_body(A3945_FRAME).to_vec();
+        enabled[A3945_BUTTONS.start] = 1;
+        let a3945 = ModelDriver::A3945
+            .decode_confirmed_state(&enabled)
+            .expect("A3945 state with an enabled button");
+        let write = a3945
+            .family_button_write(FamilyButton::LeftDoublePress, Some(3))
+            .expect("A3945 action write");
+        assert_eq!(write.body(), [0, 0, 0x03]);
+        assert_eq!(write.enabled(), None);
     }
 
     #[test]

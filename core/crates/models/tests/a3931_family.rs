@@ -418,7 +418,53 @@ mod tests {
                 [side, button_id],
                 "{button:?} {gesture:?}"
             );
+            // The fixture enables every entry, so the action frame is the whole
+            // write and the read-back must report the flag as enabled.
+            assert_eq!(write.enabled(), None, "{button:?} {gesture:?}");
+            assert_eq!(write.expected().enabled(), Some(true));
         }
+    }
+
+    /// Enabling a disabled button is the legacy two-frame sequence: the `04 81`
+    /// action frame, then the `04 83` enabled flag. The fresh read-back must
+    /// report both.
+    #[test]
+    fn enables_a_disabled_button_with_the_legacy_enabled_frame() {
+        let state = ModelDriver::A3931
+            .decode_confirmed_state(&body_with_buttons(REFERENCE_BUTTONS))
+            .expect("confirmed state");
+        // Left long press is disabled; its action byte carries both TWS halves.
+        let write = state
+            .button_write(Button::Left, Gesture::Long, 4)
+            .expect("the enabled frame completes the write");
+        assert_eq!(write.body(), [0, 1, 0x34]);
+        assert_eq!(write.enabled(), Some([0, 1, 1]));
+        let expected = write.expected();
+        assert_eq!(expected.enabled(), Some(true));
+        assert_eq!(expected.action(), 4);
+        assert_eq!(expected.tws_connected(), Some(true));
+
+        let mut applied = REFERENCE_BUTTONS;
+        applied[1] = [1, 0x34];
+        let applied = ModelDriver::A3931
+            .decode_confirmed_state(&body_with_buttons(applied))
+            .expect("applied state");
+        assert!(applied.button_write_matches(expected));
+
+        // An action frame without the enabled frame is not the requested state.
+        let mut action_only = REFERENCE_BUTTONS;
+        action_only[1] = [0, 0x34];
+        let action_only = ModelDriver::A3931
+            .decode_confirmed_state(&body_with_buttons(action_only))
+            .expect("action-only state");
+        assert!(!action_only.button_write_matches(expected));
+
+        // Disabling goes through the legacy `DisablingOneSideDisablesOther`
+        // registration in one user action, so one command refuses it.
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Long, None),
+            Err(ModelError::ButtonUnavailable)
+        );
     }
 
     #[test]
@@ -488,15 +534,17 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_disabled_button_and_an_unknown_action() {
+    fn enables_the_disabled_reference_button_and_refuses_an_unknown_action() {
         let state = ModelDriver::A3931
             .decode_confirmed_state(A3931_BODY)
             .expect("confirmed state");
-        // The reference block reports every button disabled for the active TWS half.
-        assert_eq!(
-            state.button_write(Button::Left, Gesture::Double, 2),
-            Err(ModelError::ButtonUnavailable)
-        );
+        // The reference block reports every button disabled, so the write is the
+        // two-frame sequence: the action frame and the enabled flag.
+        let write = state
+            .button_write(Button::Left, Gesture::Double, 2)
+            .expect("the enabled frame completes the write");
+        assert_eq!(write.body(), [0, 0, 2]);
+        assert_eq!(write.enabled(), Some([0, 0, 1]));
 
         let enabled = ModelDriver::A3931
             .decode_confirmed_state(&body_with_buttons(ENABLED_BUTTONS))

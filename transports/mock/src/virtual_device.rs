@@ -22,21 +22,23 @@ use openscl4_models::{
     A3116_AUTO_POWER_OFF_COMMAND, A3116_AUTO_POWER_OFF_FIELD, A3116_EQUALIZER_BANDS,
     A3116_EQUALIZER_BANDS_COMMAND, A3116_EQUALIZER_PRESET, A3116_EQUALIZER_PRESET_COMMAND,
     A3116_POWER_OFF_COMMAND, A3116_VOICE_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND,
-    A3116_VOLUME_COMMAND, A3116_VOLUME_FIELD, A3931_AUTO_POWER_OFF, A3931_BUTTON_CONFIGURATION,
-    A3931_EQUALIZER_CHANNEL_1, A3931_EQUALIZER_CHANNEL_2, A3931_EQUALIZER_COMMAND,
-    A3931_EQUALIZER_PRESET, A3931_SOUND_MODE_FIELDS, A3931_STATE_LENGTH,
-    A3933_BUTTON_CONFIGURATION, A3933_EQUALIZER_CHANNEL_1, A3933_EQUALIZER_CHANNEL_2,
-    A3933_EQUALIZER_COMMAND, A3933_EQUALIZER_PRESET, A3933_GAMING_MODE, A3933_SOUND_MODE_FIELDS,
-    A3933_STATE_LENGTH, A3936_AUTO_POWER_OFF, A3936_GAMING_MODE, A3936_SOUND_MODE_FIELDS,
+    A3116_VOLUME_COMMAND, A3116_VOLUME_FIELD, A3926_BUTTONS, A3930_A3951_BUTTONS,
+    A3931_AUTO_POWER_OFF, A3931_BUTTON_CONFIGURATION, A3931_EQUALIZER_CHANNEL_1,
+    A3931_EQUALIZER_CHANNEL_2, A3931_EQUALIZER_COMMAND, A3931_EQUALIZER_PRESET,
+    A3931_SOUND_MODE_FIELDS, A3931_STATE_LENGTH, A3931_TOUCH_TONE, A3933_BUTTON_CONFIGURATION,
+    A3933_EQUALIZER_CHANNEL_1, A3933_EQUALIZER_CHANNEL_2, A3933_EQUALIZER_COMMAND,
+    A3933_EQUALIZER_PRESET, A3933_GAMING_MODE, A3933_SOUND_MODE_FIELDS, A3933_STATE_LENGTH,
+    A3933_TOUCH_TONE, A3936_AUTO_POWER_OFF, A3936_GAMING_MODE, A3936_SOUND_MODE_FIELDS,
     A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET, A3945_EQUALIZER_LEFT_BANDS,
     A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE,
     A3945_WEARING_DETECTION, A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET, A3947_GAMING_MODE,
     A3947_SOUND_MODE_FIELDS, A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3949_BUTTON_COMMAND,
     A3949_BUTTONS, A3949_EQUALIZER_BANDS, A3949_EQUALIZER_COMMAND, A3949_EQUALIZER_PRESET,
     A3949_EQUALIZER_WRITE_BANDS, A3949_EQUALIZER_WRITE_PRESET, A3949_GAMING_MODE,
-    A3949_RESET_BUTTONS_COMMAND, A3949_TOUCH_TONE, A3949_TOUCH_TONE_COMMAND, A3952_AUTO_POWER_OFF,
-    A3952_SOUND_MODE_FIELDS, A3953_AMBIENT_SOUND_MODE_CYCLE, A3953_AMBIENT_SOUND_PROMPT,
-    A3953_AUTO_POWER_OFF, A3953_DUAL_CONNECTIONS, A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET,
+    A3949_RESET_BUTTONS_COMMAND, A3949_TOUCH_TONE, A3949_TOUCH_TONE_COMMAND, A3951_TOUCH_TONE,
+    A3951_WEARING_DETECTION, A3952_AUTO_POWER_OFF, A3952_SOUND_MODE_FIELDS,
+    A3953_AMBIENT_SOUND_MODE_CYCLE, A3953_AMBIENT_SOUND_PROMPT, A3953_AUTO_POWER_OFF,
+    A3953_DUAL_CONNECTIONS, A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET,
     A3953_EQUALIZER_RIGHT_BANDS, A3953_LDAC, A3953_LOW_BATTERY_PROMPT, A3953_PRESS_SENSITIVITY,
     A3953_SOUND_MODE_FIELDS, A3953_SPATIAL_AUDIO, A3953_WEARING_DETECTION, A3953_WEARING_TONE,
     A3954_AMBIENT_SOUND_MODE_CYCLE, A3954_AUTO_POWER_OFF, A3954_BUTTONS, A3954_BUTTONS_MAIN,
@@ -55,8 +57,8 @@ use openscl4_models::{
     A3959_SOUND_MODE_FIELDS, A3968_AUTO_POWER_OFF, A3968_SOUND_MODE_FIELDS,
     AMBIENT_SOUND_PROMPT_COMMAND, ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND, AUTO_PLAY_PAUSE_COMMAND,
     AUTO_POWER_OFF_COMMAND, BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND,
-    BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND, CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND,
-    COLORFUL_LIGHTS_AUTO_OFF_COMMAND, COLORFUL_LIGHTS_BRIGHTNESS_COMMAND,
+    BUTTON_ENABLED_COMMAND, BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND, CASE_FEATURES_COMMAND,
+    CASE_LANGUAGE_COMMAND, COLORFUL_LIGHTS_AUTO_OFF_COMMAND, COLORFUL_LIGHTS_BRIGHTNESS_COMMAND,
     COLORFUL_LIGHTS_COLOR_COMMAND, COLORFUL_LIGHTS_ENABLED_COMMAND, COLORFUL_LIGHTS_MODE_COMMAND,
     D1202_AUTO_POWER_OFF, D1202_DUAL_CONNECTIONS, D1202_EQUALIZER_BANDS, D1202_EQUALIZER_COMMAND,
     D1202_EQUALIZER_PRESET, D1202_EQUALIZER_RIGHT_BANDS, D1202_LDAC, D1202_LIMIT_HIGH_VOLUME,
@@ -1224,6 +1226,9 @@ impl D1301Aux {
     }
 }
 
+/// The side/button-id order and state range of one per-button family layout.
+type ButtonEntryLayout = (&'static [(u8, u8); 6], std::ops::Range<usize>);
+
 impl DeviceResponder {
     fn new(acknowledge_writes: bool) -> Self {
         let model = ModelDriver::A3954;
@@ -1756,12 +1761,35 @@ impl DeviceResponder {
                 replies.extend_from_slice(&ack);
             } else if matches!(
                 self.model,
-                ModelDriver::A3931 | ModelDriver::A3933 | ModelDriver::A3935 | ModelDriver::A3939
+                ModelDriver::A3926
+                    | ModelDriver::A3930
+                    | ModelDriver::A3931
+                    | ModelDriver::A3933
+                    | ModelDriver::A3935
+                    | ModelDriver::A3939
+                    | ModelDriver::A3951
             ) && frame.command == BUTTON_CONFIGURATION_COMMAND
                 && self.apply_button_action(&frame.body)
                 && self.options.acknowledge_writes
                 && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_CONFIGURATION_COMMAND, &[])
             {
+                replies.extend_from_slice(&ack);
+            } else if matches!(
+                self.model,
+                ModelDriver::A3926
+                    | ModelDriver::A3930
+                    | ModelDriver::A3931
+                    | ModelDriver::A3933
+                    | ModelDriver::A3935
+                    | ModelDriver::A3939
+                    | ModelDriver::A3951
+            ) && frame.command == BUTTON_ENABLED_COMMAND
+                && self.apply_button_enabled(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_ENABLED_COMMAND, &[])
+            {
+                // The `04 83` frame enables or disables one button; the next
+                // state read confirms both halves of the two-frame sequence.
                 replies.extend_from_slice(&ack);
             } else if matches!(
                 self.model,
@@ -1809,6 +1837,27 @@ impl DeviceResponder {
             {
                 // The legacy touch-tone flag write waits for no response; the
                 // next state read confirms it.
+            } else if matches!(
+                self.model,
+                ModelDriver::A3931
+                    | ModelDriver::A3933
+                    | ModelDriver::A3935
+                    | ModelDriver::A3939
+                    | ModelDriver::A3951
+            ) && frame.command == TOUCH_TONE_COMMAND
+                && self.apply_touch_tone(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, TOUCH_TONE_COMMAND, &[])
+            {
+                // The next state read confirms the flag from its documented
+                // offset.
+                replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::A3951
+                && frame.command == LDAC_COMMAND
+                && self.apply_separate_ldac(&frame.body)
+            {
+                // The legacy flag write waits for no response; the dedicated
+                // `01 7F` read and the fresh `01 01` snapshot confirm it.
             } else if self.model.capabilities().wearing_detection_write
                 && frame.command == WEARING_DETECTION_COMMAND
                 && self.wearing_detection_applied(&frame.body)
@@ -2901,36 +2950,74 @@ impl DeviceResponder {
         true
     }
 
-    /// Applies one `04 81` action write to the model's twelve-byte button block.
+    /// The button entry order and state range of a per-button family layout.
     ///
-    /// The family entry order is the legacy registration order: left double,
+    /// The six-entry order is the legacy registration order: left double,
     /// left long, right double, right long, left single and right single. Each
     /// entry is the enabled flag byte followed by the raw action byte. The
     /// A3949 measured layout uses its own order: left and right single presses,
     /// double presses, then long presses.
+    fn button_entry_layout(&self) -> Option<ButtonEntryLayout> {
+        const FAMILY_ORDER: [(u8, u8); 6] = [(0, 0), (0, 1), (1, 0), (1, 1), (0, 2), (1, 2)];
+        const A3949_ORDER: [(u8, u8); 6] = [(0, 2), (1, 2), (0, 0), (1, 0), (0, 1), (1, 1)];
+        match self.model {
+            ModelDriver::A3926 => Some((&FAMILY_ORDER, A3926_BUTTONS)),
+            ModelDriver::A3930 | ModelDriver::A3951 => Some((&FAMILY_ORDER, A3930_A3951_BUTTONS)),
+            ModelDriver::A3931 | ModelDriver::A3935 => {
+                Some((&FAMILY_ORDER, A3931_BUTTON_CONFIGURATION))
+            }
+            ModelDriver::A3933 | ModelDriver::A3939 => {
+                Some((&FAMILY_ORDER, A3933_BUTTON_CONFIGURATION))
+            }
+            ModelDriver::A3949 => Some((&A3949_ORDER, A3949_BUTTONS)),
+            _ => None,
+        }
+    }
+
+    /// Returns the state offset of one button entry's selected byte.
+    ///
+    /// `field` is `0` for the enabled flag byte and `1` for the action byte.
+    fn button_entry_offset(&self, side: u8, button_id: u8, field: usize) -> Option<usize> {
+        let (order, range) = self.button_entry_layout()?;
+        let index = order
+            .iter()
+            .position(|(entry_side, entry_id)| *entry_side == side && *entry_id == button_id)?;
+        Some(range.start + 2 * index + field)
+    }
+
+    /// Applies one `04 81` action write to the model's twelve-byte button block.
     fn apply_button_action(&self, body: &[u8]) -> bool {
         let [side @ 0..=1, button_id, action] = body else {
             return false;
         };
-        const FAMILY_ORDER: [(u8, u8); 6] = [(0, 0), (0, 1), (1, 0), (1, 1), (0, 2), (1, 2)];
-        const A3949_ORDER: [(u8, u8); 6] = [(0, 2), (1, 2), (0, 0), (1, 0), (0, 1), (1, 1)];
-        let (order, range) = match self.model {
-            ModelDriver::A3931 | ModelDriver::A3935 => (&FAMILY_ORDER, A3931_BUTTON_CONFIGURATION),
-            ModelDriver::A3933 | ModelDriver::A3939 => (&FAMILY_ORDER, A3933_BUTTON_CONFIGURATION),
-            ModelDriver::A3949 => (&A3949_ORDER, A3949_BUTTONS),
-            _ => return false,
-        };
-        let Some(index) = order
-            .iter()
-            .position(|(entry_side, entry_id)| entry_side == side && entry_id == button_id)
-        else {
+        let Some(offset) = self.button_entry_offset(*side, *button_id, 1) else {
             return false;
         };
         let mut state = self.state.lock().expect("virtual state lock");
-        let Some(value) = state.get_mut(range.start + 2 * index + 1) else {
+        let Some(value) = state.get_mut(offset) else {
             return false;
         };
         *value = *action;
+        true
+    }
+
+    /// Applies one `04 83` enabled-flag write to the model's button block.
+    ///
+    /// The write enables or disables the button at the entry's enabled byte; the
+    /// action byte is left as the device reported it, matching the legacy
+    /// two-frame sequence.
+    fn apply_button_enabled(&self, body: &[u8]) -> bool {
+        let [side @ 0..=1, button_id, enabled @ 0..=1] = body else {
+            return false;
+        };
+        let Some(offset) = self.button_entry_offset(*side, *button_id, 0) else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(value) = state.get_mut(offset) else {
+            return false;
+        };
+        *value = *enabled;
         true
     }
 
@@ -3038,6 +3125,18 @@ impl DeviceResponder {
         true
     }
 
+    /// Applies the A3951 LDAC flag, which the state body does not carry.
+    ///
+    /// The virtual device serves the stored flag from the next dedicated
+    /// `01 7F` read, matching the separate read the driver performs.
+    fn apply_separate_ldac(&mut self, body: &[u8]) -> bool {
+        let [enabled @ 0..=1] = body else {
+            return false;
+        };
+        self.ldac = *enabled == 1;
+        true
+    }
+
     /// Applies the A3062 flag writes the legacy driver sends without a reply.
     ///
     /// The state read that follows every such write is the confirmation, so the
@@ -3122,6 +3221,7 @@ impl DeviceResponder {
             ModelDriver::A3027 | ModelDriver::A3030 => A3027_WEARING_DETECTION,
             ModelDriver::A3033 => A3033_WEARING_DETECTION,
             ModelDriver::A3945 => A3945_WEARING_DETECTION,
+            ModelDriver::A3951 => A3951_WEARING_DETECTION,
             _ => return false,
         };
         let mut state = self.state.lock().expect("virtual state lock");
@@ -3140,7 +3240,10 @@ impl DeviceResponder {
         let offset = match self.model {
             ModelDriver::D1202 | ModelDriver::D1202C => D1202_TOUCH_TONE,
             ModelDriver::A3031 => A3031_TOUCH_TONE,
+            ModelDriver::A3931 | ModelDriver::A3935 => A3931_TOUCH_TONE,
+            ModelDriver::A3933 | ModelDriver::A3939 => A3933_TOUCH_TONE,
             ModelDriver::A3949 => A3949_TOUCH_TONE,
+            ModelDriver::A3951 => A3951_TOUCH_TONE,
             _ => return false,
         };
         let mut state = self.state.lock().expect("virtual state lock");
