@@ -1741,8 +1741,13 @@ impl SessionMachine {
 
     /// Starts a peer-list read for a confirmed state that enables multipoint.
     ///
-    /// The previous list belongs to the multipoint session that just ended or
-    /// started, so it is dropped instead of being published with the new state.
+    /// A startup or toggle read follows a confirmed change of the multipoint
+    /// session, so the previous list belongs to the session that just ended or
+    /// started and is dropped instead of being published with the new state.
+    /// A connect/disconnect pre-read changes nothing on the device yet: the last
+    /// confirmed list stays published, so a failed pre-read leaves the peer
+    /// identities and flags usable instead of losing them for the rest of the
+    /// link. A complete fresh list replaces it as soon as every page arrived.
     /// A write that confirmed the enabling flag is completed by the read's
     /// outcome: the fresh list once every page arrived, or the confirmed state
     /// with no list when the shared deadline expires first. The read of a peer
@@ -1756,7 +1761,9 @@ impl SessionMachine {
         completion: PeerSyncCompletion,
         deadline: Duration,
     ) -> Effect {
-        self.drop_peer_list();
+        if !matches!(completion, PeerSyncCompletion::PeerActionPrep { .. }) {
+            self.drop_peer_list();
+        }
         if self.peer_read_abandoned || now >= deadline {
             return self.finish_peer_sync_timeout(now, state, completion);
         }

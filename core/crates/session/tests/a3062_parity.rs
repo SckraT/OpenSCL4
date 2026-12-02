@@ -1168,6 +1168,27 @@ mod tests {
             ))),
             "nothing was written, so this is a read failure, not an unconfirmed write"
         );
+        // Nothing reached the device, so the last complete list stays
+        // confirmed: its flags and identities must survive the failed pre-read.
+        assert_eq!(
+            peer_flags(&handle),
+            Some(vec![true, false]),
+            "a failed pre-read keeps the last confirmed peer list"
+        );
+        // The surviving list still resolves the identity; the abandoned list
+        // read makes the retried action fail on the read, not because the list
+        // disappeared.
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ConnectPeer { id: second })
+                .expect("the survived list resolves the peer identity")
+                .wait()
+                .await,
+            Err(CommandError::ReadTimeout(SessionError::Timeout(
+                IoStage::Receive
+            )))
+        );
+        assert_eq!(peer_flags(&handle), Some(vec![true, false]));
         handle.close().await.expect("release the link");
     }
 
