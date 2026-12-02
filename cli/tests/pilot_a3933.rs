@@ -58,8 +58,9 @@ mod tests {
     #[test]
     fn pilot_cycles_the_settings_and_restores_them() {
         // The A3933 reports every button enabled, so the cycle writes and
-        // restores the touch tone, one button action and the acknowledgement-only
-        // reset. Each write is confirmed by a fresh state response.
+        // restores the touch tone and one button action. Each write is confirmed
+        // by a fresh state response; the irreversible reset is not part of the
+        // settings cycle.
         let snapshot = pilot("A3933", &["--cycle-settings"]);
         assert_eq!(
             snapshot["settingsCycle"],
@@ -82,7 +83,6 @@ mod tests {
                         "action": 0,
                     },
                 },
-                "resetButtons": {"result": "Accepted"},
             })
         );
         assert_eq!(snapshot["wearingDetection"], false);

@@ -49,8 +49,8 @@ mod tests {
     fn pilot_skips_the_disabled_button_in_the_settings_cycle() {
         // The reference state reports every button disabled. Enabling one is the
         // legacy two-frame sequence and has no reversible one-command disable,
-        // so the cycle reports the button as unavailable and still cycles the
-        // touch tone and the acknowledgement-only reset.
+        // so the cycle reports the button as unavailable and leaves it
+        // unchanged; the irreversible reset is not part of the settings cycle.
         let snapshot = pilot("A3931", &["--cycle-settings"]);
         assert_eq!(
             snapshot["settingsCycle"],
@@ -63,9 +63,22 @@ mod tests {
                     "result": "Unavailable",
                     "reason": "the reported button is disabled and enabling it is not reversible with one session command",
                 },
-                "resetButtons": {"result": "Accepted"},
             })
         );
+        assert_eq!(
+            snapshot["settingsCycle"].get("resetButtons"),
+            None,
+            "the irreversible reset is only performed by --reset-buttons"
+        );
+    }
+
+    #[test]
+    fn pilot_resets_buttons_only_through_the_explicit_flag() {
+        // The reset has no readable post-reset value and is irreversible, so it
+        // is accepted only from the device acknowledgement of a separate
+        // --reset-buttons invocation.
+        let snapshot = pilot("A3931", &["--reset-buttons"]);
+        assert_eq!(snapshot["resetButtons"], json!({"result": "Accepted"}));
     }
 
     fn pilot(model: &str, args: &[&str]) -> Value {

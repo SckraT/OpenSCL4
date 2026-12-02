@@ -63,7 +63,8 @@ mod tests {
     fn pilot_cycles_the_a3951_settings_and_restores_them() {
         // The A3951 cycle covers the two flags the legacy registration writes
         // besides the button action: touch tone and wearing detection, plus the
-        // LDAC flag confirmed by the dedicated `01 7F` read.
+        // LDAC flag confirmed by the dedicated `01 7F` read. The irreversible
+        // reset is not part of the settings cycle.
         let snapshot = pilot("A3951", &["--cycle-settings"]);
         assert_eq!(
             snapshot["settingsCycle"],
@@ -94,7 +95,6 @@ mod tests {
                         "action": 0,
                     },
                 },
-                "resetButtons": {"result": "Accepted"},
             })
         );
         // The reported state after the cycle is the restored one.

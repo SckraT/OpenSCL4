@@ -156,9 +156,11 @@ cargo run --locked -p openscq30-cli -- pilot --mock-model A3951
 Add `--cycle-mode` for the A3930 (normal ↔ transparency) and the A3951 (normal ↔
 noise canceling); each result comes from a fresh state response. Add
 `--cycle-settings` for the A3951 to change and restore its touch tone, wearing
-detection, LDAC flag, one button action and the acknowledgement-only reset; each
+detection, LDAC flag and one button action; each
 write is confirmed by a fresh state response and LDAC also by the targeted
-`01 7F` read. The A3909 and A3926 drivers do not register sound modes, so their
+`01 7F` read. The acknowledgement-only `04 82` reset is never part of the cycle
+and needs the explicit `--reset-buttons` invocation. The A3909 and A3926 drivers
+do not register sound modes, so their
 pilots are read-only. The family
 equalizer writes use the basic hear-id variant for the A3926 and the custom
 hear-id variant for the A3930 and A3951; both are gated on the TWS status, as in
@@ -222,8 +224,9 @@ batteries and the ambient sound mode from the reference state in
 sequence, each confirmed by a new state response. The state's TWS flag gates the
 equalizer write, and both `02 83` channels must report the requested curve before
 the write is confirmed. The session also writes one button action (`04 81`, the
-changed TWS half confirmed by a read-back), the acknowledgement-only `04 82`
-reset and the `01 83` touch-tone flag. Enabling a button the state reports
+changed TWS half confirmed by a read-back), the `01 83` touch-tone flag and the
+acknowledgement-only `04 82` reset, of which the reset is available only through
+the explicit `--reset-buttons` invocation. Enabling a button the state reports
 disabled sends the legacy two-frame sequence — `04 81` with the action, then
 `04 83` with the enabled flag — as one command, and a fresh read-back must
 report both. The reference state reports every button disabled; the legacy
@@ -248,10 +251,12 @@ requires a fresh state response. The state's TWS flag gates the equalizer write,
 and both `02 81` channels must report the requested curve before the write is
 confirmed. The session also writes one button action (`04 81`), enabling a
 disabled button with the legacy `04 81` + `04 83` two-frame sequence as one
-command, the acknowledgement-only `04 82` reset, the `01 83` touch-tone and
-`01 81` wearing-detection flags from the optional extra fields, and the `06 82`
-ambient sound mode cycle. The 122-byte state without the extra fields refuses the
-flag writes before the frame but keeps the cycle writable.
+command, the `01 83` touch-tone and `01 81` wearing-detection flags from the
+optional extra fields, and the `06 82` ambient sound mode cycle. The
+acknowledgement-only `04 82` reset remains available through the explicit
+`--reset-buttons` invocation, never the settings cycle. The 122-byte state
+without the extra fields refuses the flag writes before the frame but keeps the
+cycle writable.
 
 ```sh
 cargo run --locked -p openscq30-cli -- pilot --mock-model A3933
@@ -370,8 +375,11 @@ ambient-mode cycle below it. A3945 cycles its gaming mode, and A3944 and A3948
 reject `--cycle-mode` because their layouts carry no sound or gaming mode. The
 session keeps the button actions, the ACK-confirmed button reset and the touch
 tone of A3945, A3948 and A3959 available in its API; the A3945 button
-registration can need a second frame and stays pending, while its
-wearing-detection flag is written with `01 81` and confirmed by a state read.
+registration is the enabled-flag variant, so enabling a disabled button sends
+`04 81` and then `04 83` as one command confirmed by a fresh read-back, while a
+one-command disable is refused because the legacy registration disables only
+through the paired side. Its wearing-detection flag is written with `01 81` and
+confirmed by a state read.
 The A3944 and A3948 button registrations set `ignore_enabled_flag`, so their
 writes are admitted and confirmed by the action nibble alone; a button whose
 changed half reports the `0xF` disabled action is refused before the frame.
