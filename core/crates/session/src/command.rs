@@ -357,6 +357,15 @@ pub enum SessionCommand {
     SetPostSleepAudio(PostSleepAudio),
     /// Enable or disable the post-sleep audio switch of a D1301.
     SetAutoSwitchOnceAsleep(bool),
+    /// Enable or disable the D1301 listening-mode prompt.
+    SetListeningModePrompt(bool),
+    /// Enable or disable the D1301 noise-canceling prompt.
+    SetNoiseCancelingPrompt(bool),
+    /// Enable or disable the D1301 incoming-calls alert while listening over
+    /// Bluetooth.
+    SetIncomingCallsDuringBluetoothMode(bool),
+    /// Enable or disable the D1301 auto-power-off prompt.
+    SetAutoPowerOffPrompt(bool),
     /// Read the auto-stop timer report of a D1301 (`15 03`).
     ReadAutoStopTimer,
     /// Read the alarm list of a D1301 (`14 01`).
@@ -469,6 +478,20 @@ impl SessionCommand {
                 Err(ModelError::InvalidSleepSettingWrite)
             }
             Self::SetAutoSwitchOnceAsleep(_) if !capabilities.auto_switch_once_asleep_write => {
+                Err(ModelError::InvalidSleepSettingWrite)
+            }
+            Self::SetListeningModePrompt(_) if !capabilities.listening_mode_prompt_write => {
+                Err(ModelError::InvalidSleepSettingWrite)
+            }
+            Self::SetNoiseCancelingPrompt(_) if !capabilities.noise_canceling_prompt_write => {
+                Err(ModelError::InvalidSleepSettingWrite)
+            }
+            Self::SetIncomingCallsDuringBluetoothMode(_)
+                if !capabilities.incoming_calls_during_bluetooth_mode_write =>
+            {
+                Err(ModelError::InvalidSleepSettingWrite)
+            }
+            Self::SetAutoPowerOffPrompt(_) if !capabilities.auto_power_off_prompt_write => {
                 Err(ModelError::InvalidSleepSettingWrite)
             }
             Self::ReadAutoStopTimer | Self::SetAutoStopTimer(_)
@@ -671,6 +694,10 @@ impl SessionCommand {
             | Self::SetNoiseCanceling(_)
             | Self::SetPostSleepAudio(_)
             | Self::SetAutoSwitchOnceAsleep(_)
+            | Self::SetListeningModePrompt(_)
+            | Self::SetNoiseCancelingPrompt(_)
+            | Self::SetIncomingCallsDuringBluetoothMode(_)
+            | Self::SetAutoPowerOffPrompt(_)
             | Self::ReadAutoStopTimer
             | Self::ReadAlarms
             | Self::DeleteAlarm(_)
@@ -1251,6 +1278,12 @@ impl WriteTarget {
             | Self::AmbientSoundPrompt(_)
             | Self::DolbyAudio(_)
             | Self::SideTone(_) => Confirmation::StateRead,
+            // The D1301 legacy flag registration sends the prompt and
+            // buttons-enabled writes without waiting for a response and
+            // confirms them from the bulk state, so a missing acknowledgement
+            // must not turn an applied write into a failure.
+            Self::D1301(setting) if setting.confirms_with_state_read() => Confirmation::StateRead,
+            Self::ButtonsEnabled(_) if model == ModelDriver::D1301 => Confirmation::StateRead,
             _ => Confirmation::Acknowledged,
         }
     }
@@ -1556,6 +1589,7 @@ impl WriteTarget {
                         | ModelDriver::A3957
                         | ModelDriver::D1202
                         | ModelDriver::D1202C
+                        | ModelDriver::D1301
                 ) {
                     A3062_LOW_BATTERY_PROMPT_COMMAND
                 } else {
@@ -1728,9 +1762,7 @@ impl WriteTarget {
             }
             Self::DolbyAudio(enabled) => state.settings.dolby_audio == Some(enabled),
             Self::SideTone(enabled) => state.side_tone == Some(enabled),
-            Self::ButtonsEnabled(enabled) => {
-                state.paired.and_then(|paired| paired.buttons_enabled) == Some(enabled)
-            }
+            Self::ButtonsEnabled(enabled) => state.buttons_enabled() == Some(enabled),
             Self::ColorfulLights(_) => expected
                 .colorful_lights
                 .is_some_and(|expected| expected.matches(state)),
@@ -2258,9 +2290,9 @@ pub enum CommandError {
         /// The value reported by the device, if it reported a recognized one.
         observed: Option<u8>,
     },
-    /// The read-back did not match the requested D1301 sleep setting.
+    /// The read-back did not match the requested D1301 setting.
     #[error(
-        "sleep setting did not match the device read-back (requested {requested:?}, observed {observed:?})"
+        "D1301 setting did not match the device read-back (requested {requested:?}, observed {observed:?})"
     )]
     SleepSettingMismatch {
         /// The setting requested by the command.
