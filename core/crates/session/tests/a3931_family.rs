@@ -15,7 +15,8 @@ mod tests {
     use bytes::Bytes;
     use openscl4_models::{
         A3931_EQUALIZER_COMMAND, AutoPowerOff, AutoPowerOffSetting, BUTTON_CONFIGURATION_COMMAND,
-        BUTTON_RESET_COMMAND, Button, Gesture, ModelError, TOUCH_TONE_COMMAND,
+        BUTTON_ENABLED_COMMAND, BUTTON_RESET_COMMAND, Button, Gesture, ModelError,
+        TOUCH_TONE_COMMAND,
     };
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
@@ -67,6 +68,8 @@ mod tests {
     const REFERENCE_CURVE: [i16; 10] = [-60, 60, 23, 40, 22, 60, -4, 16, 0, 0];
     /// One state-block entry per button: the enabled flag and the action byte.
     const ENABLED_BUTTONS: [[u8; 2]; 6] = [[1, 0], [1, 0], [1, 0], [1, 0], [1, 0], [1, 0]];
+    /// The same block with every entry disabled, as the reference state reports.
+    const DISABLED_BUTTONS: [[u8; 2]; 6] = [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]];
 
     #[tokio::test(start_paused = true)]
     async fn reads_the_reference_state_for_each_public_code() {
@@ -718,25 +721,139 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_disabled_button_is_refused_before_the_frame() {
-        let device = FixedDevice::new(Some(A3931_IDENTITY.to_vec()), vec![STATE_BODY.to_vec()]);
+    async fn a_disabled_button_is_enabled_with_the_two_frame_sequence() {
+        // The reference block reports every button disabled, so enabling one is
+        // the legacy `04 81` action frame followed by the `04 83` enabled flag.
+        let initial = body_with_buttons(STATE_BODY, DISABLED_BUTTONS);
+        let mut applied = initial.clone();
+        applied[24] = 1; // left double-press enabled flag
+        applied[25] = 4; // left double-press connected action
+        let device = FixedDevice::new(
+            Some(A3931_IDENTITY.to_vec()),
+            vec![initial.clone(), initial, applied],
+        )
+        .acknowledge(BUTTON_CONFIGURATION_COMMAND)
+        .acknowledge(BUTTON_ENABLED_COMMAND);
         let recording = Recording::new(device);
         let frames = recording.frames();
         let handle = SessionRunner::start(recording, target());
         ready(&handle).await;
 
-        assert_eq!(
+        let CommandOutcome::Applied(state) = wait(
             handle
                 .dispatch(SessionCommand::SetButtonAction {
                     button: Button::Left,
                     gesture: Gesture::Double,
                     action: Some(4),
                 })
-                .err(),
-            Some(DispatchError::ButtonsUnavailable),
-            "the reference block reports the button disabled"
+                .expect("the confirmed snapshot admits the write"),
+        )
+        .await
+        .expect("both frames and the read-back confirm the write") else {
+            panic!("a button write is confirmed by a read-back")
+        };
+        let status = state
+            .buttons
+            .expect("the state carries the button block")
+            .status(Button::Left, Gesture::Double)
+            .expect("left double press");
+        assert_eq!(status.enabled(), Some(true));
+        assert_eq!(status.action(true), 4);
+        assert_eq!(
+            frames.lock().expect("request trace").clone(),
+            vec![
+                golden(READ_IDENTITY).to_vec(),
+                golden(READ_STATE).to_vec(),
+                golden(READ_STATE).to_vec(),
+                // The action frame, then the enabled flag, the exported
+                // `[side, button id, value]` bodies of the legacy structs.
+                golden(WRITE_BUTTON_LEFT_DOUBLE_ACTION_4).to_vec(),
+                golden("08 EE 00 00 00 04 83 0D 00 00 00 01 8B").to_vec(),
+                golden(READ_STATE).to_vec(),
+            ]
         );
-        assert_eq!(count_command(&frames, BUTTON_CONFIGURATION_COMMAND), 0);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unconfirmed_action_frame_stops_before_the_enabled_frame() {
+        let initial = body_with_buttons(STATE_BODY, DISABLED_BUTTONS);
+        let device = FixedDevice::new(
+            Some(A3931_IDENTITY.to_vec()),
+            vec![initial.clone(), initial],
+        )
+        // Only the enabled frame is acknowledged: the action frame's
+        // acknowledgement is missing, so the sequence stops.
+        .acknowledge(BUTTON_ENABLED_COMMAND);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::Left,
+                        gesture: Gesture::Double,
+                        action: Some(4),
+                    })
+                    .expect("the confirmed snapshot admits the write"),
+            )
+            .await,
+            Err(CommandError::ButtonActionMismatch {
+                button: Button::Left,
+                gesture: Gesture::Double,
+                requested: Some(4),
+                observed: Some(0),
+            })
+        );
+        assert_eq!(count_command(&frames, BUTTON_CONFIGURATION_COMMAND), 1);
+        assert_eq!(
+            count_command(&frames, BUTTON_ENABLED_COMMAND),
+            0,
+            "an unconfirmed intermediate write stops the sequence"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unconfirmed_enabled_frame_does_not_confirm_the_write() {
+        let initial = body_with_buttons(STATE_BODY, DISABLED_BUTTONS);
+        // The action applies but the enabled flag stays off: the read-back
+        // reports the changed half without the enabled state.
+        let mut action_only = initial.clone();
+        action_only[25] = 4;
+        let device = FixedDevice::new(
+            Some(A3931_IDENTITY.to_vec()),
+            vec![initial.clone(), initial, action_only],
+        )
+        .acknowledge(BUTTON_CONFIGURATION_COMMAND);
+        let recording = Recording::new(device);
+        let frames = recording.frames();
+        let handle = SessionRunner::start(recording, target());
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetButtonAction {
+                        button: Button::Left,
+                        gesture: Gesture::Double,
+                        action: Some(4),
+                    })
+                    .expect("the confirmed snapshot admits the write"),
+            )
+            .await,
+            Err(CommandError::ButtonActionMismatch {
+                button: Button::Left,
+                gesture: Gesture::Double,
+                requested: Some(4),
+                observed: Some(4),
+            })
+        );
+        assert_eq!(count_command(&frames, BUTTON_CONFIGURATION_COMMAND), 1);
+        assert_eq!(count_command(&frames, BUTTON_ENABLED_COMMAND), 1);
         handle.close().await.expect("close virtual link");
     }
 

@@ -688,7 +688,10 @@ serializers at the same revision. The state body is TwsStatus (2), DualBattery
 model block: the basic hear-id block (21) for the A3926 or the custom hear-id
 block (39) for the A3930 and A3951, `ButtonStatusCollection<6>` (12), and for the
 A3930 and A3951 SoundModes (4) and the side tone (1), plus wearing detection (1)
-and touch tone (1) for the A3951. The derived bodies were checked by parsing them with the
+and touch tone (1) for the A3951. The A3951 fixed block therefore ends at body
+offset 83: the side tone is 81, wearing detection 82 and touch tone 83; the
+optional hear-id preset index and the new battery levels follow at 84–87. The
+derived bodies were checked by parsing them with the
 legacy parsers and every value except the layout is a synthetic example. The firmware strings
 are synthetic (`01.60`, `01.70`, `01.80`), and the serials are
 `3926TEST00000000`, `3930TEST00000000` and `3951TEST00000000`. Checksums are the
@@ -822,12 +825,45 @@ the published bodies with only those documented offsets changed, the same
 `protocolFixture` convention as the TWS flag; a physical capture would replace
 the derivation.
 
-A button the confirmed state reports disabled, or whose enabled flag or TWS
-status is not recognized, is refused before a frame
-(`DispatchError::ButtonsUnavailable`): re-enabling it also changes the enabled
-flag, which the legacy state modifier sends as the separate `04 83` frame — a
-two-frame operation (`04 81` + `04 83`) the one-write session contract does not
-express, so it stays a named blocker instead of a false `Applied`.
+A button the confirmed state reports disabled is enabled with the legacy
+two-frame sequence: the `04 81` action frame followed by the `04 83` enabled
+flag. Both frames are one session command; each waits for its own
+acknowledgement, so an unconfirmed intermediate frame stops the sequence, and
+the fresh read-back must report the changed action half and the enabled flag.
+The `04 83` body is the legacy `SetButtonConfigurationEnabled` body
+`[side, button_id, enabled]`; the family's `EnabledFlagKind::Single` writes the
+flag as one byte. Disabling through the same flag goes through the legacy
+`DisablingOneSideDisablesOther` registration, which changes the other side of
+the press kind in one user action, so the one-command contract refuses it and
+the pilot reports the reported button as unavailable instead of changing it one
+way. An unrecognized enabled flag or TWS status is still refused before a frame
+(`DispatchError::ButtonsUnavailable`), as in the previous build.
+
+The A3951 flags are the shared one-byte writes: touch tone writes `01 83` with
+`01`/`00` and is confirmed from body offset 83, and wearing detection writes
+`01 81` with `01`/`00` and is confirmed from body offset 82. The side tone at
+body offset 81 stays read-only: the legacy driver parses the byte but registers
+no setting and defines no write body. An unknown flag byte at 82 or 83 decodes
+as `None` and refuses the write before the frame.
+
+The A3951 LDAC write is `01 FF` with the requested one-byte flag, the legacy
+`FlagConfiguration` with `FlagVerification::Targeted`. It is confirmed by the
+dedicated `01 7F` read, whose reply must carry the requested flag, and then by a
+fresh `01 01` snapshot of the current connection; a contradicting snapshot stays
+unconfirmed. The `01 01` body carries no LDAC byte, so the confirmed flag is
+kept as connection evidence and merged into the snapshot. The shared client rule
+makes LDAC read-only while the state reports one earbud, and the session refuses
+the write before the frame in that state. The `a3951-ldac.bin` fixture is the
+recorded `01 7F` reply (flag on); the virtual device changes that stored flag on
+`01 FF`, so the pilot's `--cycle-settings` exercises the targeted read and the
+fresh snapshot rather than a reply built by the codec under test.
+
+The A3951 `06 81` write repeats the state's noise-canceling, transparency and
+custom fields and changes only the ambient byte. The sub-modes come from the
+A3951 registration's own values: noise canceling is transport (`0`), outdoor
+(`1`), indoor (`2`) or custom (`3`) with a `0..=10` custom level, and
+transparency is fully transparent (`0`) or vocal mode (`1`). A byte outside those
+sets decodes as unknown and refuses the write before the frame.
 
 The reset action is the legacy `04 82` request with an empty body. The
 post-reset button set is not measured, so A3926, A3930 and A3951 log it as
@@ -1219,12 +1255,16 @@ A3959 test records `04 81 00 02 F0` for the left single press plus
 `ignore_enabled_flag`, so their per-button enabled byte is ignored: a button is
 disabled only when its action nibble is the measured `0xF` action, and the
 session confirms those writes by the action alone. The A3945 registration is the
-enabled-flag variant that can emit a second `04 83` frame, so the one-write
-session contract leaves its button configuration pending. Touch tone writes
-`01 83` with one byte. The equalizer write is refused while the TWS status
-reports one earbud; A3945, A3948 and A3959 also register the legacy `*_tws`
-equalizer module, and the A3944 write follows the shared client rule that hides
-the equalizer with one earbud.
+enabled-flag variant: it offers `COMMON_ACTIONS_WITHOUT_SOUND_MODES`
+(`{0, 1, 2, 3, 5, 6}`), and enabling a disabled button is the legacy two-frame
+sequence — `04 81` with the action, then `04 83` with the enabled flag — sent as
+one session command and confirmed by a fresh read-back. The A3945 fixture
+reports every button disabled, so the session test derives the applied state by
+setting the documented enabled byte and action byte; no physical capture of a
+post-write `01 01` reply exists. Touch tone writes `01 83` with one byte. The
+equalizer write is refused while the TWS status reports one earbud; A3945, A3948
+and A3959 also register the legacy `*_tws` equalizer module, and the A3944 write
+follows the shared client rule that hides the equalizer with one earbud.
 
 The legacy driver resets the button configuration with an empty `04 82` frame
 built by its reset-button state modifier. The action has no measured post-reset

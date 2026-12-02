@@ -133,6 +133,11 @@ pub use a3949::{
     PRESETS as A3949_PRESETS, RESET_BUTTONS_COMMAND as A3949_RESET_BUTTONS_COMMAND,
     TOUCH_TONE_COMMAND as A3949_TOUCH_TONE_COMMAND,
 };
+pub use a3951::{
+    NOISE_CANCELING_MODES as A3951_NOISE_CANCELING_MODES, SIDE_TONE as A3951_SIDE_TONE,
+    TOUCH_TONE as A3951_TOUCH_TONE, TRANSPARENCY_MODES as A3951_TRANSPARENCY_MODES,
+    WEARING_DETECTION as A3951_WEARING_DETECTION,
+};
 pub use a3952::{
     A3952_AGE_RANGE, A3952_AMBIENT_SOUND_MODE_CYCLE, A3952_AUTO_POWER_OFF, A3952_BUTTONS,
     A3952_CASE_BATTERY, A3952_LDAC, A3952_SOUND_MODE_FIELDS, A3952_TOUCH_TONE,
@@ -193,10 +198,10 @@ pub use dual_with_peers::{
     layout as paired_layout,
 };
 pub use separate_identity::{
-    AGE_RANGE, BATTERY, CUSTOM_HEAR_ID, EQUALIZER_BAND_COUNT,
-    EQUALIZER_BANDS as SEPARATE_IDENTITY_EQUALIZER_BANDS, EQUALIZER_PRESET, GENDER, HEAR_ID_CUSTOM,
-    HEAR_ID_GENRE, HEAR_ID_TIME, HEAR_ID_TYPE, HEAR_ID_VOLUME, IDENTITY_LENGTH, SOUND_MODES,
-    TWS_STATUS, decode_identity_firmware, decode_ldac_state,
+    A3909_BUTTONS, A3926_BUTTONS, A3930_A3951_BUTTONS, AGE_RANGE, BATTERY, CUSTOM_HEAR_ID,
+    EQUALIZER_BAND_COUNT, EQUALIZER_BANDS as SEPARATE_IDENTITY_EQUALIZER_BANDS, EQUALIZER_PRESET,
+    GENDER, HEAR_ID_CUSTOM, HEAR_ID_GENRE, HEAR_ID_TIME, HEAR_ID_TYPE, HEAR_ID_VOLUME,
+    IDENTITY_LENGTH, SOUND_MODES, TWS_STATUS, decode_identity_firmware, decode_ldac_state,
 };
 
 /// Probe for the firmware versions and the device identifier.
@@ -719,6 +724,7 @@ impl ModelDriver {
                     | Self::A3936
                     | Self::A3939
                     | Self::A3944
+                    | Self::A3945
                     | Self::A3947
                     | Self::A3948
                     | Self::A3949
@@ -813,6 +819,7 @@ impl ModelDriver {
                     | Self::A3933
                     | Self::A3939
                     | Self::A3945
+                    | Self::A3951
                     | Self::A3952
                     | Self::A3953
                     | Self::A3954
@@ -834,6 +841,7 @@ impl ModelDriver {
                     | Self::A3947
                     | Self::A3948
                     | Self::A3949
+                    | Self::A3951
                     | Self::A3952
                     | Self::A3955
                     | Self::A3957
@@ -933,6 +941,7 @@ impl ModelDriver {
                     | Self::A3040
                     | Self::A3062
                     | Self::A3936
+                    | Self::A3951
                     | Self::A3952
                     | Self::A3953
                     | Self::A3954
@@ -1794,8 +1803,9 @@ impl ModelDriver {
 
     /// The action ids the model's legacy registration offers for this button.
     ///
-    /// The A3944 and A3948 register `COMMON_ACTIONS_WITHOUT_SOUND_MODES`; the
-    /// A3959 registers `COMMON_ACTIONS`, which also offers the ambient mode.
+    /// The A3944, A3945 and A3948 register
+    /// `COMMON_ACTIONS_WITHOUT_SOUND_MODES`; the A3959 registers
+    /// `COMMON_ACTIONS`, which also offers the ambient mode.
     pub fn family_button_actions(self, button: FamilyButton) -> Option<&'static [u8]> {
         if !self.button_supported(button) {
             return None;
@@ -1822,7 +1832,7 @@ impl ModelDriver {
                 _ => Some(&COMMON_BUTTON_ACTIONS[..]),
             },
             Self::A3959 => Some(&[0, 1, 2, 3, 4, 5, 6]),
-            Self::A3944 | Self::A3948 => Some(&[0, 1, 2, 3, 5, 6]),
+            Self::A3944 | Self::A3945 | Self::A3948 => Some(&[0, 1, 2, 3, 5, 6]),
             // The D1301 registration has its own table without the ambient
             // sound mode or the voice-assistant action.
             Self::D1301 => Some(&d1301::BUTTON_ACTION_IDS[..]),
@@ -3672,9 +3682,12 @@ impl DeviceState {
             Some(SoundModeControls::A3957(controls)) => {
                 a3957::ambient_sound_mode_write(mode, controls).map(|body| body.to_vec())
             }
-            Some(SoundModeControls::SeparateIdentity(controls)) => {
-                separate_identity::ambient_sound_mode_write(self.model, mode, controls)
-            }
+            Some(SoundModeControls::SeparateIdentity(controls)) => match self.model {
+                // The A3951 registration exposes its own noise-canceling and
+                // transparency sub-modes; the write echoes them unchanged.
+                ModelDriver::A3951 => a3951::sound_mode_write(mode, controls),
+                _ => separate_identity::ambient_sound_mode_write(self.model, mode, controls),
+            },
             _ => Err(ModelError::InvalidSoundModeWrite),
         }
     }
@@ -4295,15 +4308,19 @@ impl DeviceState {
     /// The legacy `04 81` body is the side, the press button id and the action
     /// byte. The six-entry registrations pack two action ids into that byte: the
     /// write replaces the half the reported TWS status selects and keeps the
-    /// neighbouring half as the state reported it. A button the state reports
-    /// disabled is refused: enabling it also changes the enabled flag, which the
-    /// legacy driver sends as the separate `04 83` frame that a single write
-    /// does not express.
+    /// neighbouring half as the state reported it.
+    ///
+    /// A button the state reports disabled is enabled by the legacy
+    /// two-frame sequence: the action frame above, then the separate `04 83`
+    /// enabled-flag frame. Both frames are one operation and the fresh read-back
+    /// must report the new action and the enabled flag.
     ///
     /// `action` is `None` to disable the button: the write carries the legacy
     /// disabled sentinel for the selected half. Only a model whose registration
     /// encodes disabling in the action byte itself accepts it; a model with a
-    /// separate enabled flag needs the `04 83` frame and is refused.
+    /// separate enabled flag goes through the legacy
+    /// `DisablingOneSideDisablesOther` registration, which changes the other
+    /// side in the same user action and is refused as a one-command write.
     pub fn button_write(
         self,
         button: Button,
@@ -4321,17 +4338,25 @@ impl DeviceState {
         let status = buttons
             .status(button, gesture)
             .ok_or(ModelError::InvalidButtonWrite)?;
-        if self.model.button_reports_enabled_flag() {
-            if status.enabled() != Some(true) {
-                // The enabled flag would have to change too, which needs `04 83`.
-                return Err(ModelError::ButtonUnavailable);
+        let reports_enabled_flag = self.model.button_reports_enabled_flag();
+        let enable = if reports_enabled_flag {
+            match (status.enabled(), action) {
+                // The legacy state modifier sends `04 81` when the action
+                // changes and then `04 83` when the enabled flag changes, so
+                // enabling a disabled button is the documented two-frame
+                // sequence of one write.
+                (Some(false), Some(_)) => true,
+                // A registration that reports the enabled flag disables through
+                // the same frame, but the legacy setting also changes the other
+                // side of the press kind, which one command cannot express.
+                (_, None) => return Err(ModelError::ButtonUnavailable),
+                // An unrecognized flag cannot be confirmed by a read-back.
+                (None, _) => return Err(ModelError::ButtonUnavailable),
+                (Some(true), Some(_)) => false,
             }
-            if action.is_none() {
-                // Disabling also changes the enabled flag, which is the separate
-                // `04 83` frame a single action write does not express.
-                return Err(ModelError::ButtonUnavailable);
-            }
-        }
+        } else {
+            false
+        };
         let requested = action.unwrap_or(DISABLED_ACTION);
         let tws_connected = if self.model.button_packs_action_halves(gesture) {
             Some(self.tws_connected.ok_or(ModelError::ButtonUnavailable)?)
@@ -4345,11 +4370,14 @@ impl DeviceState {
         };
         Ok(ButtonWrite {
             body: [button.side(), gesture.button_id(), packed],
+            // The family's enabled flag is one byte (`EnabledFlagKind::Single`).
+            enabled: enable.then(|| [button.side(), gesture.button_id(), 1]),
             expected: ButtonExpectation {
                 button,
                 gesture,
                 tws_connected,
                 action: requested,
+                enabled: reports_enabled_flag.then_some(true),
             },
         })
     }
@@ -4359,9 +4387,9 @@ impl DeviceState {
     /// The write selected the changed action half from the TWS status of the
     /// state it was built from, so the read-back compares that saved half rather
     /// than re-selecting one from its own status. A state where the button is
-    /// unknown or disabled does not confirm the write. The enabled flag is only
-    /// compared for a registration that reports one: the A3949 ignores its
-    /// measured flag and reads the action alone.
+    /// unknown or reports an unrecognized enabled flag does not confirm the
+    /// write. The enabled flag is compared only when the write had to change or
+    /// keep it: the A3949 ignores its measured flag and reads the action alone.
     pub fn button_write_matches(self, expected: ButtonExpectation) -> bool {
         if !self.model.capabilities().button_configuration_write {
             return false;
@@ -4372,7 +4400,10 @@ impl DeviceState {
         else {
             return false;
         };
-        if self.model.button_reports_enabled_flag() && status.enabled() != Some(true) {
+        if expected
+            .enabled
+            .is_some_and(|enabled| status.enabled() != Some(enabled))
+        {
             return false;
         }
         match (status.packed(), expected.tws_connected) {
@@ -4385,12 +4416,19 @@ impl DeviceState {
     /// Builds one button write for the family's shared layout.
     ///
     /// The legacy state modifier updates the half of the action byte that the
-    /// current TWS status selects and keeps the other half. A model whose
-    /// registration carries a separate enabled flag writes it with a second
-    /// `04 83` frame; the one-write session contract cannot confirm that, so a
-    /// disabled button that has to change that flag stays typed. The enabled
-    /// state comes from the reported flag or, for a layout whose registration
-    /// ignores the flag, from the disabled action nibble.
+    /// current TWS status selects and keeps the other half. A button the fresh
+    /// state reports disabled also changes its enabled flag, which the legacy
+    /// sends with a second `04 83` frame; the session sends both frames as one
+    /// operation and the fresh read-back confirms the action and the flag. The
+    /// enabled state comes from the reported flag or, for a layout whose
+    /// registration ignores the flag, from the disabled action nibble.
+    ///
+    /// `action` is `None` to disable the button: a layout whose registration
+    /// ignores the enabled flag writes the disabled action sentinel, and a
+    /// layout that reports the flag disables through it. The A3945 registration
+    /// has no individual disable — its double and long presses are not
+    /// disablable and a single press disables the other side in the same user
+    /// action — so its one-command disable is refused.
     pub fn family_button_write(
         self,
         button: FamilyButton,
@@ -4405,6 +4443,9 @@ impl DeviceState {
         };
         if action.is_some_and(|action| !actions.contains(&action)) {
             return Err(ModelError::InvalidButtonWrite);
+        }
+        if action.is_none() && self.model == ModelDriver::A3945 {
+            return Err(ModelError::ButtonUnavailable);
         }
         let status = self
             .family_buttons
@@ -4547,11 +4588,17 @@ impl DeviceState {
     /// The LDAC flag the state reports, whichever layout carries it.
     ///
     /// The A3035/A3040 family reports the flag in its settings snapshot and the
-    /// paired layouts report it with the paired read-only settings.
+    /// paired layouts report it with the paired read-only settings; those stay
+    /// the source of truth so a contradicting snapshot cannot be overridden.
+    /// The A3930/A3951 read the flag with the separate `01 7F` request and keep
+    /// it in [`Self::ldac`].
     pub const fn ldac_enabled(&self) -> Option<bool> {
         match self.paired {
             Some(paired) => paired.ldac,
-            None => self.settings.ldac,
+            None => match self.settings.ldac {
+                Some(ldac) => Some(ldac),
+                None => self.ldac,
+            },
         }
     }
 
@@ -5857,6 +5904,7 @@ impl Gesture {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ButtonWrite {
     body: [u8; 3],
+    enabled: Option<[u8; 3]>,
     expected: ButtonExpectation,
 }
 
@@ -5864,6 +5912,15 @@ impl ButtonWrite {
     /// The `04 81` body: the side, the button id and the action byte.
     pub const fn body(self) -> [u8; 3] {
         self.body
+    }
+
+    /// The `04 83` body that enables a disabled button after the action frame.
+    ///
+    /// The legacy state modifier sends the enabled flag as its own frame only
+    /// when the reported flag has to change, so enabling a disabled button is
+    /// this second frame and a write of an enabled button has none.
+    pub const fn enabled(self) -> Option<[u8; 3]> {
+        self.enabled
     }
 
     /// The value a fresh state response must report for this write.
@@ -5882,6 +5939,7 @@ pub struct ButtonExpectation {
     gesture: Gesture,
     tws_connected: Option<bool>,
     action: u8,
+    enabled: Option<bool>,
 }
 
 impl ButtonExpectation {
@@ -5903,6 +5961,14 @@ impl ButtonExpectation {
     /// The action id the changed half must report.
     pub const fn action(self) -> u8 {
         self.action
+    }
+
+    /// The enabled flag the read-back must report, when the write depends on it.
+    ///
+    /// `None` for a registration whose entries carry no enabled flag; the
+    /// action byte alone then confirms the write.
+    pub const fn enabled(self) -> Option<bool> {
+        self.enabled
     }
 
     /// The action id a state reports in the changed half, if it reports it.

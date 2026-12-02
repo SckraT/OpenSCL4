@@ -2573,6 +2573,13 @@ impl SessionMachine {
             return self.next_effect(now);
         };
         if write.target.targeted_expected() == Some(observed) {
+            // The dedicated reply is this connection's LDAC evidence for a model
+            // whose bulk state carries no LDAC byte (the A3951); the fresh
+            // `01 01` snapshot that follows must agree with it. A model whose
+            // state reports the flag keeps the state as the source of truth.
+            if matches!(write.target, WriteTarget::Ldac(_)) && write.model.reads_ldac_state() {
+                self.ldac = Some(observed);
+            }
             let deadline = match write.stage {
                 WriteStage::TargetedRead {
                     deadline: Some(deadline),
@@ -2601,6 +2608,9 @@ impl SessionMachine {
     /// snapshot that contradicts the confirmed flag keeps the previous snapshot
     /// and is retried until the confirmation deadline; after that the write is
     /// reported as unconfirmed instead of applied with an opposite snapshot.
+    /// The separately read firmware and LDAC evidence are merged into the
+    /// decoded response, so a model whose bulk state carries no LDAC byte (the
+    /// A3951) still reports the flag the dedicated read just confirmed.
     fn finish_targeted(
         &mut self,
         now: Duration,
@@ -2613,6 +2623,7 @@ impl SessionMachine {
             self.reply_deadline = Some((now + READ_BACK_INTERVAL).min(deadline));
             return self.next_effect(now);
         };
+        let state = self.apply_evidence(state);
         if write.target.matches(state, write.expectations()) {
             self.transition(ConnectionState::Ready(state));
             return self.finish_confirmed(now, write, state);

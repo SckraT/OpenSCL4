@@ -371,8 +371,9 @@ fn ensure_cycle_step_completed(setting: &str, result: &Value) -> anyhow::Result<
 /// dual-connections flag, the sound leak compensation flag, the auto power off
 /// value and the case language are each written to a different value and
 /// restored. The A3953 and A3957 use their own reversible Liberty blocks; the
-/// remaining models confirm their registered touch tone and button action.
-/// Every result comes from a fresh state response; LDAC also needs a targeted read.
+/// remaining models confirm their registered touch tone and button action, and
+/// the A3951 also cycles its wearing-detection and LDAC flags. Every result
+/// comes from a fresh state response; LDAC also needs a targeted read.
 async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     let snapshot = handle.confirmed_view().await?;
     let ConnectionState::Ready(state) = snapshot.connection else {
@@ -493,44 +494,83 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
         );
     }
 
+    if state.model == ModelDriver::A3951 {
+        // The A3951 registers the wearing-detection flag and the LDAC flag; the
+        // latter is confirmed by the dedicated `01 7F` read plus the fresh state.
+        if let Some(original) = state.wearing_detection {
+            let changed =
+                apply_mode(handle, SessionCommand::SetWearingDetection(!original)).await?;
+            let restored =
+                apply_mode(handle, SessionCommand::SetWearingDetection(original)).await?;
+            cycle.insert(
+                "wearingDetection".into(),
+                json!({
+                    "changed": bool_json("wearingDetection", changed.wearing_detection, !original),
+                    "restored": bool_json("wearingDetection", restored.wearing_detection, original),
+                }),
+            );
+        }
+        if let Some(original) = state.ldac {
+            let changed = apply_mode(handle, SessionCommand::SetLdac(!original)).await?;
+            let restored = apply_mode(handle, SessionCommand::SetLdac(original)).await?;
+            cycle.insert(
+                "ldac".into(),
+                json!({
+                    "changed": bool_json("ldac", changed.ldac, !original),
+                    "restored": bool_json("ldac", restored.ldac, original),
+                }),
+            );
+        }
+    }
+
     if state.model.capabilities().button_configuration_write {
         let button = Button::Left;
         let gesture = Gesture::Double;
         let tws_connected = state
             .tws_connected
             .ok_or_else(|| anyhow::anyhow!("the device reports no known TWS state"))?;
-        let original = state
+        if let Some(original) = state
             .buttons
             .and_then(|buttons| buttons.action(button, gesture, tws_connected))
-            .ok_or_else(|| {
-                anyhow::anyhow!("the device reports no known left double-press action")
-            })?;
-        let target = if original == 2 { 1 } else { 2 };
-        let changed = apply_mode(
-            handle,
-            SessionCommand::SetButtonAction {
-                button,
-                gesture,
-                action: Some(target),
-            },
-        )
-        .await?;
-        let restored = apply_mode(
-            handle,
-            SessionCommand::SetButtonAction {
-                button,
-                gesture,
-                action: Some(original),
-            },
-        )
-        .await?;
-        cycle.insert(
-            "buttonAction".into(),
-            json!({
-                "changed": button_json(changed, button, gesture, target),
-                "restored": button_json(restored, button, gesture, original),
-            }),
-        );
+        {
+            let target = if original == 2 { 1 } else { 2 };
+            let changed = apply_mode(
+                handle,
+                SessionCommand::SetButtonAction {
+                    button,
+                    gesture,
+                    action: Some(target),
+                },
+            )
+            .await?;
+            let restored = apply_mode(
+                handle,
+                SessionCommand::SetButtonAction {
+                    button,
+                    gesture,
+                    action: Some(original),
+                },
+            )
+            .await?;
+            cycle.insert(
+                "buttonAction".into(),
+                json!({
+                    "changed": button_json(changed, button, gesture, target),
+                    "restored": button_json(restored, button, gesture, original),
+                }),
+            );
+        } else {
+            // Enabling a disabled button is the legacy two-frame sequence, and
+            // the registration has no reversible one-command disable: the cycle
+            // leaves the button untouched instead of changing it one way.
+            cycle.insert(
+                "buttonAction".into(),
+                json!({
+                    "result": "Unavailable",
+                    "reason": "the reported button is disabled and enabling it is not reversible with one session command",
+                }),
+            );
+        }
     }
 
     Ok(Value::Object(cycle))

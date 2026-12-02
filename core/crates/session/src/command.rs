@@ -137,8 +137,12 @@ pub enum SessionCommand {
     /// The action id must be one the model's legacy action table offers. The
     /// write replaces the half of the action byte the reported TWS status
     /// selects and keeps the neighbouring half as the device reported it.
-    /// `None` disables the button: the model's legacy registration encodes the
-    /// disabled action in that same half.
+    /// A button the state reports disabled is enabled by the legacy two-frame
+    /// sequence as one command: the `04 81` action frame, then the `04 83`
+    /// enabled flag. `None` disables the button: a registration without an
+    /// enabled flag encodes the disabled action in that same half, while the
+    /// enabled-flag registration changes the other side of the press kind in
+    /// the same user action and refuses the one-command write.
     SetButtonAction {
         /// The earbud whose button changes.
         button: Button,
@@ -824,16 +828,15 @@ impl SessionCommand {
 
     /// Rejects a command the current confirmed state cannot confirm.
     ///
-    /// The equalizer is unavailable with one earbud, and a button whose action
-    /// would need the separate `04 83` enabled frame cannot be expressed by the
-    /// one-write contract. The button and equalizer checks run again on the
-    /// fresh state read before the write, because the state can change between
-    /// the dispatch and the transmission. The double-press configuration is
-    /// also admitted by model: only the A3035/A3040 family reports the single
-    /// configuration byte, so the command is rejected before it enters the
-    /// queue on every other button model. An unrecognized wearing-detection
-    /// byte refuses the write before the frame; the family layouts report an
-    /// unknown byte as `None`.
+    /// The equalizer is unavailable with one earbud, and a button write needs a
+    /// state that reports the changed half (and the enabled flag it enables).
+    /// The button and equalizer checks run again on the fresh state read before
+    /// the write, because the state can change between the dispatch and the
+    /// transmission. The double-press configuration is also admitted by model:
+    /// only the A3035/A3040 family reports the single configuration byte, so the
+    /// command is rejected before it enters the queue on every other button
+    /// model. An unrecognized wearing-detection byte refuses the write before
+    /// the frame; the family layouts report an unknown byte as `None`.
     pub(crate) fn check_state(self, state: DeviceState) -> Result<(), DispatchError> {
         if self.requested_equalizer().is_some() && !state.equalizer_write_available() {
             return Err(DispatchError::EqualizerUnavailable);
@@ -1661,7 +1664,19 @@ impl WriteTarget {
                 } else {
                     let write = state.button_write(button, gesture, action)?;
                     resolved.expected_button = Some(write.expected());
-                    request(BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
+                    let mut requests = vec![WriteStep::frame(
+                        BUTTON_CONFIGURATION_COMMAND,
+                        write.body().to_vec(),
+                    )];
+                    // Enabling a disabled button is the legacy two-frame sequence:
+                    // the action frame, then the `04 83` enabled-flag frame. Both
+                    // frames are one operation, each waits for its own
+                    // acknowledgement and the fresh read-back confirms the result;
+                    // a missed acknowledgement stops the sequence.
+                    if let Some(enabled) = write.enabled() {
+                        requests.push(WriteStep::frame(BUTTON_ENABLED_COMMAND, enabled.to_vec()));
+                    }
+                    requests
                 }
             }
             Self::CallButtonAction {
