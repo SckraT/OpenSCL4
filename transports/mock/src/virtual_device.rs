@@ -30,32 +30,36 @@ use openscl4_models::{
     A3933_STATE_LENGTH, A3936_AUTO_POWER_OFF, A3936_DUAL_CONNECTIONS, A3936_GAMING_MODE,
     A3936_LDAC, A3936_SOUND_MODE_FIELDS, A3936_TOUCH_TONE, A3944_EQUALIZER_BANDS,
     A3944_EQUALIZER_PRESET, A3945_EQUALIZER_LEFT_BANDS, A3945_EQUALIZER_PRESET,
-    A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE, A3945_WEARING_DETECTION, A3947_EQUALIZER_BANDS,
-    A3947_EQUALIZER_PRESET, A3947_GAMING_MODE, A3947_SOUND_MODE_FIELDS, A3948_EQUALIZER_BANDS,
-    A3948_EQUALIZER_PRESET, A3949_BUTTON_COMMAND, A3949_BUTTONS, A3949_EQUALIZER_BANDS,
-    A3949_EQUALIZER_COMMAND, A3949_EQUALIZER_PRESET, A3949_EQUALIZER_WRITE_BANDS,
-    A3949_EQUALIZER_WRITE_PRESET, A3949_GAMING_MODE, A3949_RESET_BUTTONS_COMMAND, A3949_TOUCH_TONE,
-    A3949_TOUCH_TONE_COMMAND, A3952_AUTO_POWER_OFF, A3952_LDAC, A3952_SOUND_MODE_FIELDS,
-    A3952_TOUCH_TONE, A3952_WEARING_DETECTION, A3952_WEARING_TONE, A3953_AMBIENT_SOUND_MODE_CYCLE,
-    A3953_AMBIENT_SOUND_PROMPT, A3953_AUTO_POWER_OFF, A3953_DUAL_CONNECTIONS,
-    A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET, A3953_EQUALIZER_RIGHT_BANDS, A3953_LDAC,
-    A3953_LOW_BATTERY_PROMPT, A3953_PRESS_SENSITIVITY, A3953_SOUND_MODE_FIELDS,
-    A3953_SPATIAL_AUDIO, A3953_WEARING_DETECTION, A3953_WEARING_TONE,
+    A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE, A3945_WEARING_DETECTION, A3947_AUTO_PLAY_PAUSE,
+    A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET, A3947_GAMING_MODE, A3947_LIMIT_HIGH_VOLUME,
+    A3947_LOW_BATTERY_PROMPT, A3947_SOUND_LEAK_COMPENSATION_COMMAND, A3947_SOUND_MODE_FIELDS,
+    A3947_SURROUND_SOUND, A3947_TOUCH_LOCK_COMMAND, A3947_TOUCH_TONE, A3947_WEARING_TONE,
+    A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3949_BUTTON_COMMAND, A3949_BUTTONS,
+    A3949_EQUALIZER_BANDS, A3949_EQUALIZER_COMMAND, A3949_EQUALIZER_PRESET,
+    A3949_EQUALIZER_WRITE_BANDS, A3949_EQUALIZER_WRITE_PRESET, A3949_GAMING_MODE,
+    A3949_RESET_BUTTONS_COMMAND, A3949_TOUCH_TONE, A3949_TOUCH_TONE_COMMAND, A3952_AUTO_POWER_OFF,
+    A3952_LDAC, A3952_SOUND_MODE_FIELDS, A3952_TOUCH_TONE, A3952_WEARING_DETECTION,
+    A3952_WEARING_TONE, A3953_AMBIENT_SOUND_MODE_CYCLE, A3953_AMBIENT_SOUND_PROMPT,
+    A3953_AUTO_POWER_OFF, A3953_DUAL_CONNECTIONS, A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET,
+    A3953_EQUALIZER_RIGHT_BANDS, A3953_LDAC, A3953_LOW_BATTERY_PROMPT, A3953_PRESS_SENSITIVITY,
+    A3953_SOUND_MODE_FIELDS, A3953_SPATIAL_AUDIO, A3953_WEARING_DETECTION, A3953_WEARING_TONE,
     A3954_AMBIENT_SOUND_MODE_CYCLE, A3954_AUTO_POWER_OFF, A3954_BUTTONS, A3954_BUTTONS_MAIN,
     A3954_BUTTONS_SLIDE, A3954_CASE_FEATURES, A3954_CASE_LANGUAGE, A3954_DUAL_CONNECTIONS,
     A3954_EQUALIZER_BANDS, A3954_EQUALIZER_BANDS_SECOND, A3954_EQUALIZER_PRESET,
     A3954_EQUALIZER_WRITE_BANDS, A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED,
     A3954_EQUALIZER_WRITE_PRESET, A3954_HEAR_ID_ENABLED, A3954_LDAC, A3954_LIMIT_HIGH_VOLUME,
     A3954_LOW_BATTERY_PROMPT, A3954_SOUND_LEAK_COMPENSATION, A3954_SPATIAL_AUDIO,
-    A3954_WEARING_DETECTION, A3955_ANC_PERSONALIZED_TO_EAR_CANAL, A3955_EQUALIZER_BANDS,
-    A3955_EQUALIZER_PRESET, A3955_SOUND_MODE_FIELDS, A3957_AMBIENT_SOUND_MODE_CYCLE,
-    A3957_AUTO_POWER_OFF, A3957_DUAL_CONNECTIONS, A3957_EQUALIZER_BANDS, A3957_EQUALIZER_PRESET,
-    A3957_EQUALIZER_RIGHT_BANDS, A3957_GAMING_MODE, A3957_LDAC, A3957_LIMIT_HIGH_VOLUME,
-    A3957_LOW_BATTERY_PROMPT, A3957_SOUND_LEAK_COMPENSATION, A3957_SOUND_LEAK_COMPENSATION_COMMAND,
-    A3957_SOUND_MODE_FIELDS, A3957_TOUCH_TONE, A3957_WEARING_DETECTION, A3957_WEARING_TONE,
-    A3959_AUTO_POWER_OFF, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET, A3959_GAMING_MODE,
-    A3959_SOUND_MODE_FIELDS, A3968_AUTO_POWER_OFF, A3968_DUAL_CONNECTIONS, A3968_SOUND_MODE_FIELDS,
-    A3968_SURROUND_SOUND, A3968_TOUCH_TONE, AMBIENT_SOUND_PROMPT_COMMAND,
+    A3954_WEARING_DETECTION, A3955_ANC_PERSONALIZED_TO_EAR_CANAL, A3955_DUAL_CONNECTIONS,
+    A3955_EQUALIZER_BANDS, A3955_EQUALIZER_PRESET, A3955_LIMIT_HIGH_VOLUME,
+    A3955_LOW_BATTERY_PROMPT, A3955_SOUND_MODE_FIELDS, A3955_TOUCH_TONE,
+    A3957_AMBIENT_SOUND_MODE_CYCLE, A3957_AUTO_POWER_OFF, A3957_DUAL_CONNECTIONS,
+    A3957_EQUALIZER_BANDS, A3957_EQUALIZER_PRESET, A3957_EQUALIZER_RIGHT_BANDS, A3957_GAMING_MODE,
+    A3957_LDAC, A3957_LIMIT_HIGH_VOLUME, A3957_LOW_BATTERY_PROMPT, A3957_SOUND_LEAK_COMPENSATION,
+    A3957_SOUND_LEAK_COMPENSATION_COMMAND, A3957_SOUND_MODE_FIELDS, A3957_TOUCH_TONE,
+    A3957_WEARING_DETECTION, A3957_WEARING_TONE, A3959_AUTO_POWER_OFF, A3959_DUAL_CONNECTIONS,
+    A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET, A3959_GAMING_MODE, A3959_LOW_BATTERY_PROMPT,
+    A3959_SOUND_MODE_FIELDS, A3959_SURROUND_SOUND, A3968_AUTO_POWER_OFF, A3968_DUAL_CONNECTIONS,
+    A3968_SOUND_MODE_FIELDS, A3968_SURROUND_SOUND, A3968_TOUCH_TONE, AMBIENT_SOUND_PROMPT_COMMAND,
     ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND, AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_COMMAND,
     BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND, BUTTON_RESET_COMMAND,
     BUTTONS_ENABLED_COMMAND, CALL_BUTTON_CONFIGURATION_COMMAND, CASE_FEATURES_COMMAND,
@@ -1442,7 +1446,9 @@ impl DeviceResponder {
                     self.model,
                     ModelDriver::A3953
                         | ModelDriver::A3954
+                        | ModelDriver::A3955
                         | ModelDriver::A3957
+                        | ModelDriver::A3959
                         | ModelDriver::D1202
                         | ModelDriver::D1202C
                 ) || (self.model.has_paired_layout() && self.dual_connections_enabled())
@@ -1543,7 +1549,9 @@ impl DeviceResponder {
                 self.model,
                 ModelDriver::A3953
                     | ModelDriver::A3954
+                    | ModelDriver::A3955
                     | ModelDriver::A3957
+                    | ModelDriver::A3959
                     | ModelDriver::D1202
                     | ModelDriver::D1202C
             ) || self.model.has_paired_layout())
@@ -1564,7 +1572,9 @@ impl DeviceResponder {
                 self.model,
                 ModelDriver::A3953
                     | ModelDriver::A3954
+                    | ModelDriver::A3955
                     | ModelDriver::A3957
+                    | ModelDriver::A3959
                     | ModelDriver::D1202
                     | ModelDriver::D1202C
             ) || self.model.has_paired_layout())
@@ -1741,6 +1751,21 @@ impl DeviceResponder {
             {
                 // These shared writes are fire-and-forget. A targeted LDAC read
                 // or a fresh state response is the operation's confirmation.
+            } else if matches!(self.model, ModelDriver::A3947 | ModelDriver::A3955)
+                && (frame.command == LIMIT_HIGH_VOLUME_COMMAND
+                    || frame.command == LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND)
+                && self.liberty_flag_write_applied(frame.command, &frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, frame.command, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if matches!(
+                self.model,
+                ModelDriver::A3947 | ModelDriver::A3955 | ModelDriver::A3959
+            ) && self.liberty_flag_write_applied(frame.command, &frame.body)
+            {
+                // The legacy flag modules are fire-and-forget; the next state
+                // read is the confirmation.
             } else if self.model == ModelDriver::A3955
                 && frame.command == IMMERSIVE_EXPERIENCE_COMMAND
                 && self.immersive_experience_applied(&frame.body)
@@ -1923,7 +1948,11 @@ impl DeviceResponder {
                 replies.extend_from_slice(&ack);
             } else if matches!(
                 self.model,
-                ModelDriver::A3035 | ModelDriver::A3040 | ModelDriver::A3062
+                ModelDriver::A3035
+                    | ModelDriver::A3040
+                    | ModelDriver::A3062
+                    | ModelDriver::A3955
+                    | ModelDriver::A3959
             ) && frame.command == DUAL_CONNECTIONS_COMMAND
                 && self.apply_dual_connections(&frame.body)
                 && self.options.acknowledge_writes
@@ -2644,6 +2673,48 @@ impl DeviceResponder {
     /// Accepts a write-only action; its value is not reported in the state.
     fn immersive_experience_applied(&self, body: &[u8]) -> bool {
         matches!(body, [_experience @ 0..=2])
+    }
+
+    /// Applies one measured flag write of the A3947, A3955 or A3959.
+    ///
+    /// These models register the legacy shared flag modules, whose writes carry
+    /// one on/off byte (or the limiter`s three fields) and are confirmed by a
+    /// fresh state read.
+    fn liberty_flag_write_applied(&self, command: [u8; 2], body: &[u8]) -> bool {
+        let offset = match (self.model, command) {
+            (ModelDriver::A3947, A3947_SOUND_LEAK_COMPENSATION_COMMAND) => {
+                openscl4_models::A3947_SOUND_LEAK_COMPENSATION
+            }
+            (ModelDriver::A3947, TOUCH_TONE_COMMAND) => A3947_TOUCH_TONE,
+            (ModelDriver::A3947, SURROUND_SOUND_COMMAND) => A3947_SURROUND_SOUND,
+            (ModelDriver::A3947, AUTO_PLAY_PAUSE_COMMAND) => A3947_AUTO_PLAY_PAUSE,
+            (ModelDriver::A3947, openscl4_models::WEARING_TONE_COMMAND) => A3947_WEARING_TONE,
+            (ModelDriver::A3947, A3947_TOUCH_LOCK_COMMAND) => openscl4_models::A3947_TOUCH_LOCK,
+            (ModelDriver::A3947, A3062_LOW_BATTERY_PROMPT_COMMAND) => A3947_LOW_BATTERY_PROMPT,
+            (ModelDriver::A3955, TOUCH_TONE_COMMAND) => A3955_TOUCH_TONE,
+            (ModelDriver::A3955, A3062_LOW_BATTERY_PROMPT_COMMAND) => A3955_LOW_BATTERY_PROMPT,
+            (ModelDriver::A3959, TOUCH_TONE_COMMAND) => openscl4_models::A3959_TOUCH_TONE,
+            (ModelDriver::A3959, SURROUND_SOUND_COMMAND) => A3959_SURROUND_SOUND,
+            (ModelDriver::A3959, A3062_LOW_BATTERY_PROMPT_COMMAND) => A3959_LOW_BATTERY_PROMPT,
+            (ModelDriver::A3947, LIMIT_HIGH_VOLUME_COMMAND)
+            | (ModelDriver::A3955, LIMIT_HIGH_VOLUME_COMMAND) => {
+                return self.apply_limit_high_volume(body);
+            }
+            (ModelDriver::A3947, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND)
+            | (ModelDriver::A3955, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND) => {
+                return self.apply_limit_high_volume_refresh_rate(body);
+            }
+            _ => return false,
+        };
+        let [enabled @ 0..=1] = body else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(value) = state.get_mut(offset) else {
+            return false;
+        };
+        *value = *enabled;
+        true
     }
 
     fn apply_sound_mode(&self, body: &[u8]) -> bool {
@@ -3564,6 +3635,8 @@ const fn limit_high_volume_offset(model: ModelDriver) -> Option<usize> {
         ModelDriver::A3035 => Some(A3035_LIMIT_HIGH_VOLUME.start),
         ModelDriver::A3040 => Some(A3040_LIMIT_HIGH_VOLUME.start),
         ModelDriver::A3062 => Some(A3062_LIMIT_HIGH_VOLUME.start),
+        ModelDriver::A3947 => Some(A3947_LIMIT_HIGH_VOLUME.start),
+        ModelDriver::A3955 => Some(A3955_LIMIT_HIGH_VOLUME.start),
         _ => None,
     }
 }
@@ -3576,6 +3649,8 @@ const fn dual_connections_offset(model: ModelDriver) -> Option<usize> {
         ModelDriver::A3005 => Some(A3005_DUAL_CONNECTIONS),
         ModelDriver::A3062 => Some(A3062_DUAL_CONNECTIONS),
         ModelDriver::A3936 => Some(A3936_DUAL_CONNECTIONS),
+        ModelDriver::A3955 => Some(A3955_DUAL_CONNECTIONS),
+        ModelDriver::A3959 => Some(A3959_DUAL_CONNECTIONS),
         ModelDriver::A3968 => Some(A3968_DUAL_CONNECTIONS),
         _ => None,
     }

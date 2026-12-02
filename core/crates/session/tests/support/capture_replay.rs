@@ -13,6 +13,13 @@ use openscl4_transport::{
 };
 use tokio::sync::mpsc;
 
+/// The command of the masked peer-list read.
+#[allow(dead_code)]
+const DUAL_CONNECTIONS_READ: [u8; 2] = [0x0b, 0x01];
+/// The command prefix position inside an encoded request frame.
+#[allow(dead_code)]
+const COMMAND_OFFSET: usize = 5;
+
 pub type Exchange = (Bytes, Option<Bytes>);
 
 /// The conditional multipoint peer-list read.
@@ -143,6 +150,24 @@ impl TransportLink for ReplayLink {
 #[async_trait]
 impl LinkTx for ReplayTx {
     async fn send(&mut self, request: Bytes) -> Result<(), TransportError> {
+        // A model that reports multipoint enabled reads the peer list once
+        // during synchronization. A capture that predates that read has no
+        // exchange for it, so answer it with an empty single page and keep the
+        // captured sequence for the operations the test describes.
+        let peer_read = request.get(COMMAND_OFFSET..COMMAND_OFFSET + 2)
+            == Some(DUAL_CONNECTIONS_READ.as_slice());
+        let expected_peer_read = self.exchanges.front().is_some_and(|(expected, _)| {
+            expected.get(COMMAND_OFFSET..COMMAND_OFFSET + 2)
+                == Some(DUAL_CONNECTIONS_READ.as_slice())
+        });
+        if peer_read && !expected_peer_read {
+            let empty = encode_frame(Direction::Inbound, DUAL_CONNECTIONS_READ, &[1, 1])
+                .map_err(|_| TransportError::Closed)?;
+            self.replies
+                .send(empty)
+                .map_err(|_| TransportError::Closed)?;
+            return Ok(());
+        }
         let (expected, reply) = self.exchanges.pop_front().expect("next request");
         assert_eq!(request, expected);
         if let Some(reply) = reply {

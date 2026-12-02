@@ -1024,33 +1024,43 @@ mod tests {
 
     #[test]
     fn the_dual_submode_writes_keep_every_neighbouring_byte() {
-        use openscl4_models::{ExtendedSoundModeSetting, NoiseCancelingMode, TransparencyMode};
+        use openscl4_models::{
+            ExtendedSoundModeSetting, ExtendedSubmodeControls, NoiseCancelingMode, TransparencyMode,
+        };
 
         let a3936 = state(ModelDriver::A3936);
         assert_eq!(
-            a3936.dual_submode_write_steps(ExtendedSoundModeSetting::ManualNoiseCanceling(2)),
-            Ok(Some(vec![[0x02, 0x20, 0x00, 0x01, 0x00, 0x00]]))
+            a3936.extended_submode_writes(ExtendedSoundModeSetting::ManualNoiseCanceling(2)),
+            Ok(vec![vec![0x02, 0x20, 0x00, 0x01, 0x00, 0x00]])
         );
         assert_eq!(
-            a3936.dual_submode_write_target(ExtendedSoundModeSetting::WindNoiseSuppression(true)),
-            Ok(Some([0x02, 0x30, 0x00, 0x01, 0x01, 0x00]))
+            a3936.extended_submode_write_target(ExtendedSoundModeSetting::WindNoiseSuppression(
+                true
+            )),
+            Ok(Some(ExtendedSubmodeControls::Six([
+                0x02, 0x30, 0x00, 0x01, 0x01, 0x00
+            ])))
         );
 
         let a3952 = state(ModelDriver::A3952);
         assert_eq!(
-            a3952.dual_submode_write_target(ExtendedSoundModeSetting::NoiseCanceling(
+            a3952.extended_submode_write_target(ExtendedSoundModeSetting::NoiseCanceling(
                 NoiseCancelingMode::Adaptive
             )),
-            Ok(Some([0x02, 0x30, 0x00, 0x01, 0x01, 0x01]))
+            Ok(Some(ExtendedSubmodeControls::Six([
+                0x02, 0x30, 0x00, 0x01, 0x01, 0x01
+            ])))
         );
 
         let a3968 = state(ModelDriver::A3968);
         // The legacy writer of the A3968 replaces the unexposed tail with FF.
         assert_eq!(
-            a3968.dual_submode_write_target(ExtendedSoundModeSetting::Transparency(
+            a3968.extended_submode_write_target(ExtendedSoundModeSetting::Transparency(
                 TransparencyMode::FullyTransparent
             )),
-            Ok(Some([0x00, 0x32, 0x00, 0x00, 0x00, 0xff]))
+            Ok(Some(ExtendedSubmodeControls::Six([
+                0x00, 0x32, 0x00, 0x00, 0x00, 0xff
+            ])))
         );
 
         // An unknown neighbour of a single-frame model is preserved exactly.
@@ -1062,8 +1072,8 @@ mod tests {
             .decode_state(&candidate)
             .expect("single-frame models do not refuse unknown neighbours");
         assert_eq!(
-            a3936.dual_submode_write_steps(ExtendedSoundModeSetting::ManualNoiseCanceling(1)),
-            Ok(Some(vec![[0x02, 0x1f, 0x00, 0x09, 0x00, 0xaa]]))
+            a3936.extended_submode_writes(ExtendedSoundModeSetting::ManualNoiseCanceling(1)),
+            Ok(vec![vec![0x02, 0x1f, 0x00, 0x09, 0x00, 0xaa]])
         );
 
         // The A3952 ordered migration refuses an unknown control byte instead of
@@ -1074,8 +1084,40 @@ mod tests {
             .decode_state(&candidate)
             .expect("the state itself stays readable");
         assert_eq!(
-            a3952.dual_submode_write_steps(ExtendedSoundModeSetting::ManualNoiseCanceling(1)),
+            a3952.extended_submode_writes(ExtendedSoundModeSetting::ManualNoiseCanceling(1)),
             Err(ModelError::UnknownSoundModeField("transparency mode"))
         );
+    }
+
+    #[test]
+    fn a_changed_read_only_wind_detected_bit_does_not_fail_the_controls_match() {
+        use openscl4_models::ExtendedSubmodeControls;
+
+        for model in [ModelDriver::A3936, ModelDriver::A3952, ModelDriver::A3968] {
+            let state = state(model);
+            let observed = state.dual_submode_block().expect("six-byte block");
+            let matches = |block: [u8; 6]| {
+                state.extended_submode_controls_match(ExtendedSubmodeControls::Six(block))
+            };
+            assert!(matches(observed), "{model:?} matches its unchanged block");
+
+            // The wind-detection bit is read-only and can change between the
+            // pre-read and the read-back, so it never fails an otherwise
+            // matching confirmation.
+            let mut detected = observed;
+            detected[4] ^= 0b10;
+            assert!(
+                matches(detected),
+                "{model:?} masks the read-only wind-detection bit"
+            );
+
+            // Every other byte still has to match.
+            let mut changed = observed;
+            changed[2] ^= 0x01;
+            assert!(
+                !matches(changed),
+                "{model:?} still refuses a changed writable byte"
+            );
+        }
     }
 }

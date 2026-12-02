@@ -552,6 +552,8 @@ pub fn shared_state(
         dual_connections: None,
         spatial_audio: None,
         sound_leak_compensation: None,
+        surround_sound: None,
+        touch_lock: None,
         case_language: None,
         press_sensitivity: None,
         listening_mode: None,

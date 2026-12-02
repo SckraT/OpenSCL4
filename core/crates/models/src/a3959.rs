@@ -17,6 +17,12 @@ pub const A3959_SOUND_MODE_FIELDS: std::ops::Range<usize> = 64..71;
 pub const A3959_AUTO_POWER_OFF: std::ops::Range<usize> = 75..77;
 /// Body offset of the gaming-mode flag in the measured layout.
 pub const A3959_GAMING_MODE: usize = 78;
+/// Body offset of the surround sound flag in the measured layout.
+pub const A3959_SURROUND_SOUND: usize = 74;
+/// Body offset of the dual-connections enabled flag in the measured layout.
+pub const A3959_DUAL_CONNECTIONS: usize = 73;
+/// Body offset of the low battery prompt flag in the measured layout.
+pub const A3959_LOW_BATTERY_PROMPT: usize = 77;
 /// Body offsets of the eight button entries in the measured layout.
 pub const A3959_BUTTONS: std::ops::Range<usize> = 55..63;
 /// Body offset of the touch-tone flag in the measured layout.
@@ -157,9 +163,11 @@ impl A3959SoundModeSetting {
 
 /// The decoded seven-byte sound-mode block of the A3959.
 ///
-/// The block is kept decoded so a single-step write can echo every field it
-/// does not change. The manual and adaptive strengths are normalized to the
-/// five-step legacy range, and the multi-scene byte is preserved as reported.
+/// The public fields are the readable values; `raw` is the measured block.
+/// Every write re-encodes that block and changes only the requested field, so a
+/// control byte the legacy parser normalizes is preserved instead of being
+/// rewritten. The duplicated ambient byte is written from the same field, as
+/// the legacy serializer does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct A3959SoundModes {
     /// The noise-canceling automation mode.
@@ -176,14 +184,23 @@ pub struct A3959SoundModes {
     pub adaptive_sensitivity: u8,
     /// The multi-scene scenario, or none for the unoffered Custom value.
     pub multi_scene: Option<A3959MultiScene>,
-    /// The raw multi-scene byte, echoed by writes that do not change it.
-    multi_scene_raw: u8,
+    /// The measured block, echoed by writes that do not change a byte.
+    raw: [u8; 7],
 }
 
 impl A3959SoundModes {
     /// Decodes the seven-byte block and rejects bytes the parser does not
     /// document; a write never starts from an unknown block.
     fn decode(body: &[u8]) -> Result<Self, ModelError> {
+        let raw = [
+            body[SOUND_MODE],
+            body[MANUAL_ADAPTIVE],
+            body[SOUND_MODE],
+            body[NOISE_CANCELING_MODE],
+            body[WIND_NOISE],
+            body[ADAPTIVE_SENSITIVITY],
+            body[MULTI_SCENE],
+        ];
         let packed = body[MANUAL_ADAPTIVE];
         let noise_canceling_mode = match body[NOISE_CANCELING_MODE] {
             0 => A3959NoiseCancelingMode::Manual,
@@ -201,20 +218,22 @@ impl A3959SoundModes {
         };
         Ok(Self {
             noise_canceling_mode,
-            // The legacy structures clamp the packed strengths to the five-step
-            // range, so an unset nibble writes the lowest accepted strength.
             manual_noise_canceling: ((packed >> 4) & 0x0F).clamp(1, 5),
             adaptive_noise_canceling: (packed & 0x0F).clamp(1, 5),
-            // The legacy structure keeps only the suppression and detection bits.
             wind_noise_suppression: body[WIND_NOISE] & 1 != 0,
             wind_noise_detected: body[WIND_NOISE] & 2 != 0,
             adaptive_sensitivity: body[ADAPTIVE_SENSITIVITY],
             multi_scene,
-            multi_scene_raw,
+            raw,
         })
     }
 
-    /// Encodes the block with a requested ambient mode.
+    /// The measured seven-byte block, kept for byte-for-byte writes.
+    pub(crate) const fn raw(self) -> [u8; 7] {
+        self.raw
+    }
+
+    /// Encodes the measured block with a requested ambient mode.
     ///
     /// The legacy structure repeats the ambient mode around the preserved
     /// controls, so the two mode bytes always agree.
@@ -222,80 +241,33 @@ impl A3959SoundModes {
         if ambient == SoundMode::AirplaneMode {
             return Err(ModelError::InvalidSoundModeWrite);
         }
-        Ok([
-            ambient.wire(),
-            (self.manual_noise_canceling << 4) | self.adaptive_noise_canceling,
-            ambient.wire(),
-            self.noise_canceling_mode.wire(),
-            u8::from(self.wind_noise_suppression) | (u8::from(self.wind_noise_detected) << 1),
-            self.adaptive_sensitivity,
-            self.multi_scene_raw,
-        ])
+        let mut block = self.raw;
+        block[0] = ambient.wire();
+        block[2] = ambient.wire();
+        Ok(block)
     }
 
-    /// Applies one sub-field change that the fresh state can reach in one step.
-    pub(crate) fn with_change(
+    /// Returns the complete block the requested migration must finally report.
+    pub(crate) fn write_target(
         self,
         setting: A3959SoundModeSetting,
-        ambient: SoundMode,
     ) -> Result<[u8; 7], ModelError> {
-        let mut next = self;
-        match setting {
-            A3959SoundModeSetting::NoiseCanceling(mode) => {
-                if ambient != SoundMode::NoiseCanceling {
-                    return Err(ModelError::AncSubmodeMigration(setting.code()));
-                }
-                next.noise_canceling_mode = mode;
-            }
-            A3959SoundModeSetting::ManualNoiseCanceling(level) => {
-                if !(1..=5).contains(&level) {
-                    return Err(ModelError::InvalidSoundModeWrite);
-                }
-                if ambient != SoundMode::NoiseCanceling
-                    || self.noise_canceling_mode != A3959NoiseCancelingMode::Manual
-                {
-                    return Err(ModelError::AncSubmodeMigration(setting.code()));
-                }
-                next.manual_noise_canceling = level;
-            }
-            A3959SoundModeSetting::AdaptiveSensitivity(level) => {
-                if level > 10 {
-                    return Err(ModelError::InvalidSoundModeWrite);
-                }
-                next.adaptive_sensitivity = level;
-            }
-            A3959SoundModeSetting::WindNoiseSuppression(enabled) => {
-                if !matches!(ambient, SoundMode::NoiseCanceling | SoundMode::Transparency) {
-                    return Err(ModelError::AncSubmodeMigration(setting.code()));
-                }
-                next.wind_noise_suppression = enabled;
-            }
-            A3959SoundModeSetting::MultiScene(scene) => {
-                if ambient != SoundMode::NoiseCanceling
-                    || self.noise_canceling_mode != A3959NoiseCancelingMode::MultiScene
-                {
-                    return Err(ModelError::AncSubmodeMigration(setting.code()));
-                }
-                next.multi_scene = Some(scene);
-                next.multi_scene_raw = scene.wire();
-            }
-        }
-        next.block(ambient)
+        MigrationState::from_raw(self.raw)
+            .with_change(setting)
+            .map(MigrationState::controls)
+    }
+
+    /// Builds the ordered `06 81` steps for one A3959 sub-field change.
+    pub(crate) fn write_steps(
+        self,
+        setting: A3959SoundModeSetting,
+    ) -> Result<Vec<[u8; 7]>, ModelError> {
+        migration_steps(setting, self.raw)
     }
 
     /// Whether a fresh block reports the requested sub-field value.
     pub(crate) fn matches(self, setting: A3959SoundModeSetting) -> bool {
-        match setting {
-            A3959SoundModeSetting::NoiseCanceling(mode) => self.noise_canceling_mode == mode,
-            A3959SoundModeSetting::ManualNoiseCanceling(level) => {
-                self.manual_noise_canceling == level
-            }
-            A3959SoundModeSetting::AdaptiveSensitivity(level) => self.adaptive_sensitivity == level,
-            A3959SoundModeSetting::WindNoiseSuppression(enabled) => {
-                self.wind_noise_suppression == enabled
-            }
-            A3959SoundModeSetting::MultiScene(scene) => self.multi_scene == Some(scene),
-        }
+        MigrationState::from_raw(self.raw).matches(setting)
     }
 
     /// The value a fresh block reports for the requested sub-field.
@@ -320,6 +292,253 @@ impl A3959SoundModes {
     }
 }
 
+/// The A3959 sound-mode fields in the legacy `SoundModes` declaration order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct MigrationState([u8; 7]);
+
+impl MigrationState {
+    const AMBIENT: usize = 0;
+    const NOISE_CANCELING: usize = 1;
+    const ADAPTIVE: usize = 2;
+    const MANUAL: usize = 3;
+    const MULTI_SCENE: usize = 4;
+    const WIND: usize = 5;
+    const ADAPTIVE_SENSITIVITY: usize = 6;
+
+    fn from_raw(raw: [u8; 7]) -> Self {
+        Self([
+            raw[0],
+            raw[3],
+            raw[1] & 0x0f,
+            raw[1] >> 4,
+            raw[6],
+            raw[4],
+            raw[5],
+        ])
+    }
+
+    fn controls(self) -> [u8; 7] {
+        [
+            self.0[Self::AMBIENT],
+            (self.0[Self::MANUAL] << 4) | self.0[Self::ADAPTIVE],
+            self.0[Self::AMBIENT],
+            self.0[Self::NOISE_CANCELING],
+            self.0[Self::WIND],
+            self.0[Self::ADAPTIVE_SENSITIVITY],
+            self.0[Self::MULTI_SCENE],
+        ]
+    }
+
+    fn with_change(self, setting: A3959SoundModeSetting) -> Result<Self, ModelError> {
+        let (index, value) = self
+            .change(setting)
+            .ok_or(ModelError::InvalidSoundModeWrite)?;
+        let mut target = self;
+        target.0[index] = value;
+        Ok(target)
+    }
+
+    fn change(self, setting: A3959SoundModeSetting) -> Option<(usize, u8)> {
+        Some(match setting {
+            A3959SoundModeSetting::NoiseCanceling(mode) => (Self::NOISE_CANCELING, mode.wire()),
+            A3959SoundModeSetting::ManualNoiseCanceling(level) if (1..=5).contains(&level) => {
+                (Self::MANUAL, level)
+            }
+            A3959SoundModeSetting::AdaptiveSensitivity(level) if level <= 10 => {
+                (Self::ADAPTIVE_SENSITIVITY, level)
+            }
+            A3959SoundModeSetting::WindNoiseSuppression(enabled) => {
+                (Self::WIND, (self.0[Self::WIND] & !1) | u8::from(enabled))
+            }
+            A3959SoundModeSetting::MultiScene(scene) => (Self::MULTI_SCENE, scene.wire()),
+            _ => return None,
+        })
+    }
+
+    /// Whether the legacy parser documents this value for the field.
+    const fn documented(index: usize, value: u8) -> bool {
+        match index {
+            Self::AMBIENT | Self::NOISE_CANCELING => value <= 2,
+            Self::ADAPTIVE | Self::MANUAL => value >= 1 && value <= 5,
+            Self::MULTI_SCENE => value <= 3,
+            Self::WIND | Self::ADAPTIVE_SENSITIVITY => true,
+            _ => false,
+        }
+    }
+
+    fn matches(self, setting: A3959SoundModeSetting) -> bool {
+        match setting {
+            A3959SoundModeSetting::NoiseCanceling(mode) => {
+                self.0[Self::NOISE_CANCELING] == mode.wire()
+            }
+            A3959SoundModeSetting::ManualNoiseCanceling(level) => {
+                (1..=5).contains(&level) && self.0[Self::MANUAL] == level
+            }
+            A3959SoundModeSetting::AdaptiveSensitivity(level) => {
+                self.0[Self::ADAPTIVE_SENSITIVITY] == level
+            }
+            A3959SoundModeSetting::WindNoiseSuppression(enabled) => {
+                (self.0[Self::WIND] & 1 != 0) == enabled
+            }
+            A3959SoundModeSetting::MultiScene(scene) => self.0[Self::MULTI_SCENE] == scene.wire(),
+        }
+    }
+}
+
+// Parent index and accepted parent values mirror the legacy `MigrationSteps`
+// attributes of the A3959 `SoundModes` structure.
+const MIGRATION_REQUIREMENTS: [Option<(usize, &[u8])>; 7] = [
+    None,
+    Some((MigrationState::AMBIENT, &[0])),
+    Some((MigrationState::NOISE_CANCELING, &[1])),
+    Some((MigrationState::NOISE_CANCELING, &[0])),
+    Some((MigrationState::NOISE_CANCELING, &[2])),
+    Some((MigrationState::AMBIENT, &[0, 1])),
+    None,
+];
+const MIGRATION_CHILDREN: [&[usize]; 7] = [
+    &[MigrationState::NOISE_CANCELING, MigrationState::WIND],
+    &[
+        MigrationState::ADAPTIVE,
+        MigrationState::MANUAL,
+        MigrationState::MULTI_SCENE,
+    ],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+];
+
+/// Number of fields in the legacy `SoundModes` declaration order.
+const MIGRATION_FIELD_COUNT: usize = 7;
+/// Fields the write preserves byte for byte and never rewrites.
+const FIELD_PRESERVED: &[usize] = &[MigrationState::WIND, MigrationState::ADAPTIVE_SENSITIVITY];
+
+/// Returns the same reachable states as the legacy migration tree.
+fn interesting_reachable_nodes(
+    current: &MigrationState,
+    target: &MigrationState,
+) -> Vec<(usize, u8)> {
+    fn inner(
+        parent: usize,
+        current: &MigrationState,
+        target: &MigrationState,
+        reachable: &mut Vec<(usize, u8)>,
+    ) {
+        for &child in MIGRATION_CHILDREN[parent] {
+            let Some((parent_index, required_values)) = MIGRATION_REQUIREMENTS[child] else {
+                continue;
+            };
+            if required_values.contains(&current.0[parent_index]) {
+                if current.0[child] != target.0[child] {
+                    reachable.push((child, target.0[child]));
+                }
+                inner(child, current, target, reachable);
+            } else {
+                for &required in required_values {
+                    if !reachable
+                        .iter()
+                        .any(|&(index, value)| index == parent_index && value == required)
+                    {
+                        reachable.push((parent_index, required));
+                    }
+                }
+            }
+        }
+    }
+
+    let mut reachable = Vec::new();
+    for (index, requirement) in MIGRATION_REQUIREMENTS.iter().enumerate() {
+        if requirement.is_some() {
+            continue;
+        }
+        if current.0[index] != target.0[index] {
+            reachable.push((index, target.0[index]));
+        }
+        inner(index, current, target, &mut reachable);
+    }
+    reachable
+}
+
+fn migration_successors(current: &MigrationState, target: &MigrationState) -> Vec<MigrationState> {
+    interesting_reachable_nodes(current, target)
+        .into_iter()
+        .map(|(index, value)| {
+            let mut next = *current;
+            next.0[index] = value;
+            next
+        })
+        .collect()
+}
+
+fn migration_steps(
+    setting: A3959SoundModeSetting,
+    raw: [u8; 7],
+) -> Result<Vec<[u8; 7]>, ModelError> {
+    let from = MigrationState::from_raw(raw);
+    let to = from.with_change(setting)?;
+    if from == to {
+        return Ok(Vec::new());
+    }
+    let requested = from
+        .change(setting)
+        .map(|(index, _)| index)
+        .ok_or(ModelError::InvalidSoundModeWrite)?;
+    let mut path = pathfinding::directed::bfs::bfs_bidirectional(
+        &from,
+        &to,
+        |current| migration_successors(current, &to),
+        |current| migration_successors(current, &from),
+    )
+    .ok_or(ModelError::InvalidSoundModeWrite)?;
+    path.remove(0);
+    for (previous, next) in std::iter::once(from)
+        .chain(path.iter().copied())
+        .collect::<Vec<_>>()
+        .windows(2)
+        .map(|pair| (pair[0], pair[1]))
+    {
+        for index in 0..MIGRATION_FIELD_COUNT {
+            if previous.0[index] == next.0[index] {
+                continue;
+            }
+            if index == requested || FIELD_PRESERVED.contains(&index) {
+                continue;
+            }
+            if !MigrationState::documented(index, previous.0[index])
+                || !MigrationState::documented(index, next.0[index])
+            {
+                return Err(ModelError::UnknownSoundModeField(field_code(index)));
+            }
+        }
+    }
+    Ok(path.into_iter().map(MigrationState::controls).collect())
+}
+
+/// The legacy field name used by the typed refusal.
+const fn field_code(index: usize) -> &'static str {
+    match index {
+        MigrationState::AMBIENT => "ambient sound mode",
+        MigrationState::NOISE_CANCELING => "noise canceling mode",
+        MigrationState::ADAPTIVE => "adaptive noise canceling",
+        MigrationState::MANUAL => "manual noise canceling",
+        MigrationState::MULTI_SCENE => "multi-scene noise canceling",
+        MigrationState::WIND => "wind noise",
+        _ => "adaptive sensitivity",
+    }
+}
+
+/// Whether a fresh block reports the migration's final writable controls.
+///
+/// The wind detection bit is read-only and can change between the pre-read and
+/// the read-back, so it is not compared.
+pub fn writable_controls_match(mut observed: [u8; 7], mut expected: [u8; 7]) -> bool {
+    const WIND_DETECTED: u8 = 0b10;
+    observed[4] &= !WIND_DETECTED;
+    expected[4] &= !WIND_DETECTED;
+    observed == expected
+}
 /// Reads the model-specific serial from the state layout.
 pub fn state_serial(body: &[u8]) -> Result<RedactedSerial<'_>, ModelError> {
     if body.len() < STATE_LENGTH {
@@ -371,7 +590,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         host_device: None,
         family_buttons: buttons(body),
         buttons: None,
-        touch_tone: touch_tone(body),
+        touch_tone: touch_tone(body, A3959_TOUCH_TONE),
         side_tone: None,
         wearing_detection: None,
         tws_status: None,
@@ -379,12 +598,14 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         ambient_sound_mode_cycle: None,
         ldac: None,
         voice_prompt: None,
-        dual_connections: None,
+        dual_connections: touch_tone(body, A3959_DUAL_CONNECTIONS),
         gaming_mode: gaming_mode(body, firmware_left, firmware_right),
         auto_power_off: auto_power_off(body),
         case_features: None,
         spatial_audio: None,
         sound_leak_compensation: None,
+        surround_sound: touch_tone(body, A3959_SURROUND_SOUND),
+        touch_lock: None,
         case_language: None,
         press_sensitivity: None,
         listening_mode: None,
@@ -395,7 +616,10 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_left,
         firmware_right,
         firmware_case: None,
-        settings: SettingsSnapshot::default(),
+        settings: SettingsSnapshot {
+            low_battery_prompt: touch_tone(body, A3959_LOW_BATTERY_PROMPT),
+            ..SettingsSnapshot::default()
+        },
         paired: None,
     })
 }
@@ -413,9 +637,10 @@ fn buttons(body: &[u8]) -> Option<FamilyButtonConfiguration> {
     Some(configuration)
 }
 
-/// Reads the touch-tone flag; an unrecognized byte is not a confirmed value.
-fn touch_tone(body: &[u8]) -> Option<bool> {
-    match body.get(A3959_TOUCH_TONE)? {
+/// Reads a documented on/off flag byte; an unrecognized byte is not a
+/// confirmed value.
+fn touch_tone(body: &[u8], offset: usize) -> Option<bool> {
+    match body.get(offset)? {
         0 => Some(false),
         1 => Some(true),
         _ => None,

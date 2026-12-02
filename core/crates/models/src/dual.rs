@@ -186,6 +186,8 @@ pub fn decode_state(
         paired: None,
         spatial_audio: None,
         sound_leak_compensation: None,
+        surround_sound: None,
+        touch_lock: None,
         case_language: None,
         press_sensitivity: None,
         listening_mode: None,
@@ -529,11 +531,20 @@ fn a3952_submode_steps(
     Ok(path.into_iter().map(A3952MigrationState::block).collect())
 }
 
-/// The A3952 observed block a read-back must report for one sub-mode change.
+/// Whether a fresh block reports the expected writable controls.
+///
+/// The wind-detection bit of the shared six-byte block is read-only and can
+/// change between the pre-read and the read-back, so it is not compared; every
+/// other byte, including the neighbouring bytes a single-frame write preserves,
+/// must match exactly. The A3952 expected block goes through the same matcher,
+/// so its preserved detection bit is masked too.
 pub fn submode_controls_match(
-    observed: [u8; SOUND_MODE_BLOCK],
-    expected: [u8; SOUND_MODE_BLOCK],
+    mut observed: [u8; SOUND_MODE_BLOCK],
+    mut expected: [u8; SOUND_MODE_BLOCK],
 ) -> bool {
+    const WIND_DETECTED: u8 = 0b10;
+    observed[SUBMODE_WIND] &= !WIND_DETECTED;
+    expected[SUBMODE_WIND] &= !WIND_DETECTED;
     observed == expected
 }
 

@@ -56,6 +56,8 @@ mod tests {
                 "battery": {"leftPercent": 50, "rightPercent": 60},
                 "soundMode": "NoiseCanceling",
                 "gamingMode": false,
+                "dualConnections": true,
+                "dualConnectionsPeers": [true, true, false, false],
             })
         );
     }
