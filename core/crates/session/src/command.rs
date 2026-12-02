@@ -699,9 +699,15 @@ impl SessionCommand {
             Self::SetImmersiveExperience(_) if !capabilities.immersive_experience_write => {
                 Err(ModelError::InvalidImmersiveExperienceWrite)
             }
-            Self::SetTransparencyMode(value) => device
-                .extended_submode_writes(ExtendedSoundModeSetting::Transparency(value))
-                .map(|_| ()),
+            Self::SetTransparencyMode(value) => {
+                if device.model.capabilities().ambient_transparency_mode_write {
+                    device.ambient_transparency_write_steps(value).map(|_| ())
+                } else {
+                    device
+                        .extended_submode_writes(ExtendedSoundModeSetting::Transparency(value))
+                        .map(|_| ())
+                }
+            }
             Self::SetExtendedNoiseCancelingMode(value) => device
                 .extended_submode_writes(ExtendedSoundModeSetting::NoiseCanceling(value))
                 .map(|_| ()),
@@ -1086,6 +1092,17 @@ pub struct AmbientNoiseCancelingExpectation {
     pub(crate) block: [u8; 4],
 }
 
+/// The four-byte ambient block a transparency sub-mode read-back must report.
+///
+/// The legacy modifier changes a transparency sub-mode in one write that keeps
+/// the reported ambient mode, so the confirmation requires the complete final
+/// block: the requested sub-mode and the echoed neighbouring bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AmbientTransparencyExpectation {
+    /// The complete final `[ambient, sub-mode, transparency, custom]` block.
+    pub(crate) block: [u8; 4],
+}
+
 /// The A3959 sub-field and final block a read-back must report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct A3959SubmodeExpectation {
@@ -1104,6 +1121,9 @@ pub struct ResolvedWrite {
     /// The ambient mode and sub-mode a read-back must report for a
     /// noise-canceling sub-mode write.
     pub expected_ambient_noise_canceling: Option<AmbientNoiseCancelingExpectation>,
+    /// The ambient block a read-back must report for a transparency sub-mode
+    /// write.
+    pub expected_ambient_transparency: Option<AmbientTransparencyExpectation>,
     /// The extended sub-mode a read-back must report.
     pub expected_extended_sound_mode: Option<ExtendedSoundModeExpectation>,
     /// The A3959 sub-field and final block a read-back must report.
@@ -1145,6 +1165,9 @@ pub struct ExpectedValues {
     /// The ambient mode and sub-mode a read-back must report for a
     /// noise-canceling sub-mode write.
     pub ambient_noise_canceling: Option<AmbientNoiseCancelingExpectation>,
+    /// The ambient block a read-back must report for a transparency sub-mode
+    /// write.
+    pub ambient_transparency: Option<AmbientTransparencyExpectation>,
     /// The extended sub-mode a read-back must report.
     pub extended_sound_mode: Option<ExtendedSoundModeExpectation>,
     /// The A3959 sub-field and final block a read-back must report.
@@ -1456,6 +1479,7 @@ impl WriteTarget {
             requests: Vec::new(),
             expected_auto_power_off: None,
             expected_ambient_noise_canceling: None,
+            expected_ambient_transparency: None,
             expected_spatial_audio: None,
             expected_equalizer: None,
             expected_button: None,
@@ -1882,15 +1906,36 @@ impl WriteTarget {
                 state.immersive_experience_write(experience)?.to_vec(),
             ),
             Self::ExtendedSoundMode(setting) => {
-                resolved.expected_extended_sound_mode = Some(ExtendedSoundModeExpectation {
-                    setting,
-                    writable_controls: state.extended_submode_write_target(setting)?,
-                });
-                state
-                    .extended_submode_writes(setting)?
-                    .into_iter()
-                    .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body))
-                    .collect()
+                // The shared four-byte ambient block selects a transparency
+                // sub-mode on the A3931/A3935 and A3933/A3939; every other
+                // extended sub-mode uses the measured control block.
+                if let ExtendedSoundModeSetting::Transparency(target) = setting
+                    && state.model.capabilities().ambient_transparency_mode_write
+                {
+                    let current_block = state
+                        .ambient_sound_mode_block()
+                        .ok_or(ModelError::InvalidTransparencyModeWrite)?;
+                    let bodies = state.ambient_transparency_write_steps(target)?;
+                    // A request for the reported sub-mode sends no frame; the
+                    // fresh pre-read already reports the target block.
+                    let block = bodies.last().copied().unwrap_or(current_block);
+                    resolved.expected_ambient_transparency =
+                        Some(AmbientTransparencyExpectation { block });
+                    bodies
+                        .into_iter()
+                        .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
+                        .collect()
+                } else {
+                    resolved.expected_extended_sound_mode = Some(ExtendedSoundModeExpectation {
+                        setting,
+                        writable_controls: state.extended_submode_write_target(setting)?,
+                    });
+                    state
+                        .extended_submode_writes(setting)?
+                        .into_iter()
+                        .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body))
+                        .collect()
+                }
             }
             Self::AncPersonalized(enabled) => {
                 resolved.expected_anc_personalized = Some(enabled);
@@ -1997,12 +2042,15 @@ impl WriteTarget {
                 .is_some_and(|expected| expected.matches(state)),
             // An acknowledgement-only write never reaches read-back confirmation.
             Self::ImmersiveExperience(_) => false,
-            Self::ExtendedSoundMode(_) => expected.extended_sound_mode.is_some_and(|expected| {
-                expected
-                    .writable_controls
-                    .is_none_or(|controls| state.extended_submode_controls_match(controls))
-                    && state.extended_submode_matches(expected.setting)
-            }),
+            Self::ExtendedSoundMode(_) => match expected.ambient_transparency {
+                Some(expected) => state.ambient_sound_mode_block() == Some(expected.block),
+                None => expected.extended_sound_mode.is_some_and(|expected| {
+                    expected
+                        .writable_controls
+                        .is_none_or(|controls| state.extended_submode_controls_match(controls))
+                        && state.extended_submode_matches(expected.setting)
+                }),
+            },
             Self::AncPersonalized(enabled) => state.anc_personalized_to_ear_canal_matches(enabled),
             Self::D1301(setting) => setting.matches(state),
         }
@@ -2602,6 +2650,17 @@ pub enum CommandError {
         requested: ExtendedSoundModeSetting,
         /// The extended fields reported by the device, if it reported them.
         observed: Option<ExtendedSoundModes>,
+    },
+    /// The read-back did not match the requested transparency sub-mode of the
+    /// shared four-byte ambient block.
+    #[error(
+        "transparency sub-mode did not match the device read-back (requested {requested:?}, observed {observed:?})"
+    )]
+    TransparencyModeMismatch {
+        /// The sub-mode requested by the command.
+        requested: TransparencyMode,
+        /// The sub-mode reported by the device, if it reported a recognized one.
+        observed: Option<TransparencyMode>,
     },
     /// The read-back did not match the requested ear-canal ANC flag.
     #[error(

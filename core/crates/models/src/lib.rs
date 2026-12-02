@@ -609,7 +609,19 @@ impl ModelDriver {
             ),
             ambient_noise_canceling_mode_write: matches!(
                 self,
-                Self::A3027 | Self::A3030 | Self::A3031 | Self::A3028 | Self::A3029
+                Self::A3027
+                    | Self::A3030
+                    | Self::A3031
+                    | Self::A3028
+                    | Self::A3029
+                    | Self::A3931
+                    | Self::A3933
+                    | Self::A3935
+                    | Self::A3939
+            ),
+            ambient_transparency_mode_write: matches!(
+                self,
+                Self::A3931 | Self::A3933 | Self::A3935 | Self::A3939
             ),
             equalizer_write: matches!(
                 self,
@@ -1213,6 +1225,8 @@ impl ModelDriver {
             Self::A3027 | Self::A3030 => a3027::AMBIENT_NOISE_CANCELING_MODES,
             Self::A3028 | Self::A3029 => a3028::AMBIENT_NOISE_CANCELING_MODES,
             Self::A3031 => a3031::AMBIENT_NOISE_CANCELING_MODES,
+            Self::A3931 | Self::A3935 => a3931::AMBIENT_NOISE_CANCELING_MODES,
+            Self::A3933 | Self::A3939 => a3933::AMBIENT_NOISE_CANCELING_MODES,
             _ => &[],
         }
     }
@@ -1223,6 +1237,26 @@ impl ModelDriver {
     /// none of the models in this family registers it as a selectable setting.
     pub fn supports_ambient_noise_canceling_mode(self, mode: AmbientNoiseCancelingMode) -> bool {
         self.ambient_noise_canceling_modes().contains(&mode)
+    }
+
+    /// The transparency sub-modes the legacy driver registers for the shared
+    /// four-byte ambient block.
+    ///
+    /// Only the A3931/A3935 and A3933/A3939 drivers register transparency
+    /// sub-modes; the A3027, A3028, A3030 and A3031 drivers keep the legacy
+    /// `transparency_modes` table empty, so a transparency selection is a typed
+    /// refusal for them.
+    pub const fn ambient_transparency_modes(self) -> &'static [TransparencyMode] {
+        match self {
+            Self::A3931 | Self::A3935 => a3931::AMBIENT_TRANSPARENCY_MODES,
+            Self::A3933 | Self::A3939 => a3933::AMBIENT_TRANSPARENCY_MODES,
+            _ => &[],
+        }
+    }
+
+    /// Whether the legacy driver offers the given transparency sub-mode.
+    pub fn supports_ambient_transparency_mode(self, mode: TransparencyMode) -> bool {
+        self.ambient_transparency_modes().contains(&mode)
     }
 
     /// The shared six-byte sound-mode layout of a dual-battery model, if the
@@ -2582,6 +2616,9 @@ pub struct Capabilities {
     /// The session can confirm a noise-canceling sub-mode change of the shared
     /// four-byte ambient block, including the legacy ordered workaround.
     pub ambient_noise_canceling_mode_write: bool,
+    /// The session can confirm a transparency sub-mode change of the shared
+    /// four-byte ambient block.
+    pub ambient_transparency_mode_write: bool,
     /// The session can confirm writes of the equalizer curve.
     pub equalizer_write: bool,
     /// The session can confirm writes of the gaming-mode flag.
@@ -3748,6 +3785,58 @@ impl DeviceState {
             .sound_mode
             .ok_or(ModelError::InvalidNoiseCancelingModeWrite)?;
         a3028::ambient_noise_canceling_write_steps(ambient, controls, target)
+    }
+
+    /// The reported transparency sub-mode of the shared four-byte ambient block,
+    /// when the byte is one the legacy mode table offers.
+    ///
+    /// The legacy parser rejects a transparency byte outside the two documented
+    /// values, so a decoded state always carries a recognized one. Hand-built
+    /// states outside the decoder stay unknown instead of defaulting to a known
+    /// value.
+    pub fn ambient_transparency_mode(self) -> Option<TransparencyMode> {
+        let SoundModeControls::Ambient([_, transparency, _]) = self.sound_mode_controls? else {
+            return None;
+        };
+        TransparencyMode::decode(transparency)
+    }
+
+    /// Builds the single `06 81` body for a transparency sub-mode change.
+    ///
+    /// The legacy `SoundModesStateModifier` changes a transparency sub-mode in
+    /// one write: the temporary noise-canceling switch is triggered only by a
+    /// noise-canceling sub-mode change, so the body keeps the reported ambient
+    /// mode and echoes the neighbouring noise-canceling and custom bytes. A
+    /// request for the reported sub-mode needs no frame because the legacy
+    /// modifier returns before a write. The unexposed custom level keeps the
+    /// legacy clamp.
+    pub fn ambient_transparency_write_steps(
+        self,
+        target: TransparencyMode,
+    ) -> Result<Vec<[u8; 4]>, ModelError> {
+        if !self.model.supports_ambient_transparency_mode(target) {
+            return Err(ModelError::InvalidTransparencyModeWrite);
+        }
+        let Some(SoundModeControls::Ambient([noise_canceling, transparency, custom])) =
+            self.sound_mode_controls
+        else {
+            return Err(ModelError::InvalidTransparencyModeWrite);
+        };
+        let ambient = self
+            .sound_mode
+            .ok_or(ModelError::InvalidTransparencyModeWrite)?;
+        if ambient == SoundMode::AirplaneMode || noise_canceling > 3 || transparency > 1 {
+            return Err(ModelError::InvalidTransparencyModeWrite);
+        }
+        if transparency == target.wire() {
+            return Ok(Vec::new());
+        }
+        Ok(vec![[
+            ambient.wire(),
+            noise_canceling,
+            target.wire(),
+            clamp_custom_noise_canceling(custom),
+        ]])
     }
 
     /// Builds an ambient-mode write from the latest A3959 controls.
@@ -7166,6 +7255,10 @@ pub enum ModelError {
     /// the confirmed state does not carry the shared ambient block.
     #[error("unsupported device noise-canceling sub-mode write")]
     InvalidNoiseCancelingModeWrite,
+    /// The device does not register the requested transparency sub-mode, or the
+    /// confirmed state does not carry the shared ambient block.
+    #[error("unsupported device transparency sub-mode write")]
+    InvalidTransparencyModeWrite,
     /// The device does not report a writable touch-tone flag.
     #[error("unsupported device touch tone write")]
     InvalidTouchToneWrite,

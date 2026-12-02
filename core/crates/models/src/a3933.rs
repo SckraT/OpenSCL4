@@ -2,9 +2,10 @@ use std::ops::Range;
 
 use crate::separate_identity::{decode_tws_status, decode_value_buttons};
 use crate::{
-    AmbientSoundModeCycle, AmbientSoundModeCycleState, BatteryLevels, DeviceState,
-    EqualizerSetting, FirmwareVersion, ModelDriver, ModelError, RedactedSerial, SoundMode,
-    SoundModeControls, ambient_sound_mode_controls, battery_percent, decode_flag,
+    AmbientNoiseCancelingMode, AmbientSoundModeCycle, AmbientSoundModeCycleState, BatteryLevels,
+    DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver, ModelError, RedactedSerial,
+    SoundMode, SoundModeControls, TransparencyMode, ambient_sound_mode_controls, battery_percent,
+    decode_flag,
 };
 
 /// Body length of the measured A3933/A3939 state with the optional extra fields.
@@ -37,6 +38,23 @@ pub const AMBIENT_SOUND_MODE_CYCLE: usize = 115;
 pub const TOUCH_TONE: usize = 122;
 /// Body offset of the wearing-detection flag inside the optional extra fields.
 pub const WEARING_DETECTION: usize = 123;
+
+/// The noise-canceling sub-modes the legacy A3933/A3939 driver registers
+/// (`a3933.rs`, `AvailableSoundModes::noise_canceling_modes`).
+///
+/// The table order is the legacy build order, not the wire order.
+pub const AMBIENT_NOISE_CANCELING_MODES: &[AmbientNoiseCancelingMode] = &[
+    AmbientNoiseCancelingMode::Transport,
+    AmbientNoiseCancelingMode::Indoor,
+    AmbientNoiseCancelingMode::Outdoor,
+];
+
+/// The transparency sub-modes the legacy A3933/A3939 driver registers
+/// (`a3933.rs`, `AvailableSoundModes::transparency_modes`).
+pub const AMBIENT_TRANSPARENCY_MODES: &[TransparencyMode] = &[
+    TransparencyMode::FullyTransparent,
+    TransparencyMode::VocalMode,
+];
 
 const SOUND_MODE: usize = SOUND_MODE_FIELDS.start;
 const SOUND_MODE_CONTROLS: Range<usize> = 117..120;

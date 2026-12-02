@@ -4,7 +4,8 @@ use openscl4_session::{
     ConnectionState, DISABLED_ACTION, DeviceState, EqualizerSetting, FamilyButton, Gesture,
     ModelDriver, PostSleepAudio, QuickPresetValues, SessionCommand, SessionError, SessionHandle,
     SessionRunner, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
-    SpatialAudioWrite, UnidentifiedReason, UnidentifiedState, VolumeLimitRefreshRate, registry,
+    SpatialAudioWrite, TransparencyMode, UnidentifiedReason, UnidentifiedState,
+    VolumeLimitRefreshRate, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
@@ -476,6 +477,29 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
             json!({
                 "changed": ambient_noise_canceling_json(changed, target),
                 "restored": ambient_noise_canceling_json(restored, original),
+            }),
+        );
+    }
+
+    // The transparency sub-mode is the second selectable field of the shared
+    // ambient block; only the A3931/A3935 and A3933/A3939 register it.
+    if state.model.capabilities().ambient_transparency_mode_write
+        && let Some(original) = state.ambient_transparency_mode()
+    {
+        let target = state
+            .model
+            .ambient_transparency_modes()
+            .iter()
+            .copied()
+            .find(|mode| *mode != original)
+            .ok_or_else(|| anyhow::anyhow!("the device reports no alternative sub-mode"))?;
+        let changed = apply_mode(handle, SessionCommand::SetTransparencyMode(target)).await?;
+        let restored = apply_mode(handle, SessionCommand::SetTransparencyMode(original)).await?;
+        cycle.insert(
+            "transparencySubmode".into(),
+            json!({
+                "changed": ambient_transparency_json(changed, target),
+                "restored": ambient_transparency_json(restored, original),
             }),
         );
     }
@@ -1464,6 +1488,14 @@ fn ambient_noise_canceling_json(state: DeviceState, requested: AmbientNoiseCance
     })
 }
 
+fn ambient_transparency_json(state: DeviceState, requested: TransparencyMode) -> Value {
+    let observed = state.ambient_transparency_mode();
+    json!({
+        "result": if observed == Some(requested) { "Applied" } else { "Unconfirmed" },
+        "transparencySubmode": observed.map(TransparencyMode::code),
+    })
+}
+
 fn button_json(state: DeviceState, button: Button, gesture: Gesture, requested: u8) -> Value {
     let observed = state
         .buttons
@@ -1787,6 +1819,11 @@ fn snapshot_json(device: DeviceState) -> Value {
         && let Some(mode) = device.ambient_noise_canceling_mode()
     {
         snapshot["noiseCancelingSubmode"] = json!(mode.code());
+    }
+    if device.model.capabilities().ambient_transparency_mode_write
+        && let Some(mode) = device.ambient_transparency_mode()
+    {
+        snapshot["transparencySubmode"] = json!(mode.code());
     }
     if let Some(enabled) = device.gaming_mode {
         snapshot["gamingMode"] = json!(enabled);

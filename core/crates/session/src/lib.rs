@@ -28,8 +28,8 @@ pub use openscl4_models::{
     DualConnectionsPeer, EqualizerSetting, FamilyButton, Gesture, HostDevice, LimitHighVolume,
     ListeningMode, ModelDriver, PairedState, PeerId, PostSleepAudio, RgbColor, SettingsSnapshot,
     SleepAudio, SleepControlWrite, SoundMode, SoundModeSetting, SpatialAudioCommand,
-    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite, TwsStatus,
-    VolumeLimitRefreshRate, d1301::D1301Setting, registry,
+    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
+    TransparencyMode, TwsStatus, VolumeLimitRefreshRate, d1301::D1301Setting, registry,
 };
 use openscl4_protocol::{DecodeError, EncodeError};
 use openscl4_transport::TransportError;

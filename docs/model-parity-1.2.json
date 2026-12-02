@@ -1539,11 +1539,11 @@
                 "lib/src/devices/soundcore/common/packet/outbound/set_sound_modes.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
+            "result": "confirmedReadBack",
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/sound_modes/packet_handler.rs"
             ],
-            "missing": "Ambient-mode writes are confirmed for all twelve models by the recorded variants/coverage and the fixed-reference session tests. However A3931, A3933, A3935 and A3939 register noise-canceling and transparency sub-mode options in the legacy driver while the new session supports only the ambient mode for them (`ambient_noise_canceling_mode_write` is false) and no recorded variant documents that carve-out; the equivalent A3951 echo-only carve-out is recorded in its `sound_modes` variant. Keep pending until the sub-mode decision for the four models is recorded."
+            "missing": "Ambient-mode writes are confirmed for every registering model by the fixed-reference session tests and the recorded variants. The A3931/A3935 and A3933/A3939 drivers also register noise-canceling (Transport/Outdoor/Indoor and Transport/Indoor/Outdoor) and transparency (FullyTransparent/VocalMode) sub-modes, which are ported with the ordered legacy sequence or a single body and confirmed by a fresh `01 01` read-back. The A3027/A3028/A3030/A3031 drivers keep the legacy `transparency_modes` table empty, so a transparency selection stays a typed refusal for them; A3930 offers only the normal and transparency ambient modes, and A3951 echoes its registered sub-modes unchanged instead of selecting them. The sub-mode frames are derived protocol fixtures from the legacy state modifier, and no hardware after-write capture exists for the four sub-mode models."
         },
         "surround_sound": {
             "registration": "lib/src/devices/soundcore/common/device.rs::flag!(SurroundSound)",
@@ -4051,6 +4051,34 @@
             "result": "confirmedReadBack",
             "reference": "core/crates/session/tests/a3949_gaming_mode_capture.rs",
             "missing": "Changing gaming mode is measured on P20i firmware 14.43 only; P25i and R50i states are recorded by the legacy tests and decoded by the model tests."
+        },
+        {
+            "models": [
+                "A3931",
+                "A3935"
+            ],
+            "operation": "sound_modes",
+            "inbound": "lib/src/devices/soundcore/a3931/packets/state_update_packet.rs::A3931StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs",
+            "availabilitySource": "lib/src/devices/soundcore/a3931.rs",
+            "evidence": "legacy",
+            "reference": "core/crates/session/tests/a3931_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "The legacy driver registers the ambient modes Normal, Transparency and NoiseCanceling, the noise-canceling sub-modes Transport (0), Outdoor (1) and Indoor (2) in that build order, and the transparency sub-modes FullyTransparent (0) and VocalMode (1). Both sub-mode selections are ported: the noise-canceling change runs the shared ordered temporary-ANC sequence with an acknowledgement per frame and the transparency change is one body that keeps the reported ambient mode. Both need a fresh `01 01` read-back carrying the complete written block; the bodies are derived protocol fixtures and no physical capture exists."
+        },
+        {
+            "models": [
+                "A3933",
+                "A3939"
+            ],
+            "operation": "sound_modes",
+            "inbound": "lib/src/devices/soundcore/a3933/packets/inbound/state_update_packet.rs::A3933StateUpdatePacket",
+            "outbound": "lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs",
+            "availabilitySource": "lib/src/devices/soundcore/a3933.rs",
+            "evidence": "legacy",
+            "reference": "core/crates/session/tests/a3933_family.rs",
+            "result": "confirmedReadBack",
+            "missing": "The legacy driver registers the ambient modes Normal, Transparency and NoiseCanceling, the noise-canceling sub-modes Transport (0), Indoor (2) and Outdoor (1) in that build order, and the transparency sub-modes FullyTransparent (0) and VocalMode (1). Both sub-mode selections are ported: the noise-canceling change runs the shared ordered temporary-ANC sequence with an acknowledgement per frame and the transparency change is one body that keeps the reported ambient mode. Both need a fresh `01 01` read-back carrying the complete written block; the bodies are derived protocol fixtures and no physical capture exists."
         }
     ],
     "models": [
@@ -6661,6 +6689,24 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3931_family.rs::confirms_the_reference_mode_cycle_from_preset_replies",
                     "missing": "The state body and the 06 81 body come from the fixed family reference; the write is confirmed from a fresh state reply patched at the documented ambient-mode byte. No hardware capture of this write exists."
+                },
+                {
+                    "operation": "writeNoiseCancelingSubmode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs",
+                    "inbound": "core/crates/session/tests/a3931_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3931_family.rs::confirms_the_legacy_temporary_anc_sequence_from_normal",
+                    "missing": "The A3931/A3935 legacy driver shares the `SoundModesStateModifier`, A noise-canceling sub-mode change from Normal or Transparency runs the shared legacy ordered `06 81` sequence: the reported sub-mode under noise canceling, the requested sub-mode, then the reported ambient mode restored with the requested sub-mode. Each frame waits for its acknowledgement, an unconfirmed intermediate frame stops the sequence with a typed error, and the final value is confirmed only by a fresh `01 01` read-back carrying the complete four-byte block. A request for the reported sub-mode sends no frame. The fixed bodies and the patched read-back states are derived from the legacy state modifier and the reference state; no hardware capture exists."
+                },
+                {
+                    "operation": "writeTransparencySubmode",
+                    "core": "protocolFixture",
+                    "outbound": "core/crates/models/src/lib.rs::ambient_transparency_write_steps",
+                    "inbound": "core/crates/session/tests/a3931_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3931_family.rs::confirms_the_transparency_submode_from_the_fixed_state_read",
+                    "missing": "The A3931/A3935 legacy driver registers the transparency sub-modes. The legacy registration offers the transparency sub-modes FullyTransparent (0) and VocalMode (1). The legacy `SoundModesStateModifier` changes them with one `06 81` body that keeps the reported ambient mode and echoes the neighbouring noise-canceling and custom bytes, so only a noise-canceling sub-mode change needs the temporary-ANC sequence. A read-back must carry the complete written block, so a changed neighbour is a typed mismatch; a request for the reported sub-mode sends no frame. The fixed bodies and the patched read-back states are derived from the legacy state modifier and the reference state; no hardware capture exists."
                 }
             ]
         },
@@ -6753,6 +6799,24 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3933_family.rs::confirms_the_reference_mode_cycle_from_preset_replies",
                     "missing": "The state body and the 06 81 body come from the fixed family reference; the write is confirmed from a fresh state reply patched at the documented ambient-mode byte. No hardware capture of this write exists."
+                },
+                {
+                    "operation": "writeNoiseCancelingSubmode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs",
+                    "inbound": "core/crates/session/tests/a3933_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::confirms_the_legacy_temporary_anc_sequence_from_normal",
+                    "missing": "The A3933/A3939 legacy driver shares the `SoundModesStateModifier`, A noise-canceling sub-mode change from Normal or Transparency runs the shared legacy ordered `06 81` sequence: the reported sub-mode under noise canceling, the requested sub-mode, then the reported ambient mode restored with the requested sub-mode. Each frame waits for its acknowledgement, an unconfirmed intermediate frame stops the sequence with a typed error, and the final value is confirmed only by a fresh `01 01` read-back carrying the complete four-byte block. A request for the reported sub-mode sends no frame. The fixed bodies and the patched read-back states are derived from the legacy state modifier and the reference state; no hardware capture exists."
+                },
+                {
+                    "operation": "writeTransparencySubmode",
+                    "core": "protocolFixture",
+                    "outbound": "core/crates/models/src/lib.rs::ambient_transparency_write_steps",
+                    "inbound": "core/crates/session/tests/a3933_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::confirms_the_transparency_submode_from_the_fixed_state_read",
+                    "missing": "The A3933/A3939 legacy driver registers the transparency sub-modes. The legacy registration offers the transparency sub-modes FullyTransparent (0) and VocalMode (1). The legacy `SoundModesStateModifier` changes them with one `06 81` body that keeps the reported ambient mode and echoes the neighbouring noise-canceling and custom bytes, so only a noise-canceling sub-mode change needs the temporary-ANC sequence. A read-back must carry the complete written block, so a changed neighbour is a typed mismatch; a request for the reported sub-mode sends no frame. The fixed bodies and the patched read-back states are derived from the legacy state modifier and the reference state; no hardware capture exists."
                 }
             ]
         },
@@ -6854,6 +6918,24 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3931_family.rs::confirms_the_reference_mode_cycle_from_preset_replies",
                     "missing": "The state body and the 06 81 body come from the fixed family reference; the write is confirmed from a fresh state reply patched at the documented ambient-mode byte. No hardware capture of this write exists."
+                },
+                {
+                    "operation": "writeNoiseCancelingSubmode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs",
+                    "inbound": "core/crates/session/tests/a3931_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3931_family.rs::confirms_the_legacy_temporary_anc_sequence_from_normal",
+                    "missing": "The A3931/A3935 legacy driver shares the `SoundModesStateModifier`, A noise-canceling sub-mode change from Normal or Transparency runs the shared legacy ordered `06 81` sequence: the reported sub-mode under noise canceling, the requested sub-mode, then the reported ambient mode restored with the requested sub-mode. Each frame waits for its acknowledgement, an unconfirmed intermediate frame stops the sequence with a typed error, and the final value is confirmed only by a fresh `01 01` read-back carrying the complete four-byte block. A request for the reported sub-mode sends no frame. The fixed bodies and the patched read-back states are derived from the legacy state modifier and the reference state; no hardware capture exists."
+                },
+                {
+                    "operation": "writeTransparencySubmode",
+                    "core": "protocolFixture",
+                    "outbound": "core/crates/models/src/lib.rs::ambient_transparency_write_steps",
+                    "inbound": "core/crates/session/tests/a3931_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3931_family.rs::confirms_the_transparency_submode_from_the_fixed_state_read",
+                    "missing": "The A3931/A3935 legacy driver registers the transparency sub-modes. The legacy registration offers the transparency sub-modes FullyTransparent (0) and VocalMode (1). The legacy `SoundModesStateModifier` changes them with one `06 81` body that keeps the reported ambient mode and echoes the neighbouring noise-canceling and custom bytes, so only a noise-canceling sub-mode change needs the temporary-ANC sequence. A read-back must carry the complete written block, so a changed neighbour is a typed mismatch; a request for the reported sub-mode sends no frame. The fixed bodies and the patched read-back states are derived from the legacy state modifier and the reference state; no hardware capture exists."
                 }
             ]
         },
@@ -7206,6 +7288,24 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3933_family.rs::confirms_the_reference_mode_cycle_from_preset_replies",
                     "missing": "The state body and the 06 81 body come from the fixed family reference; the write is confirmed from a fresh state reply patched at the documented ambient-mode byte. No hardware capture of this write exists."
+                },
+                {
+                    "operation": "writeNoiseCancelingSubmode",
+                    "core": "protocolFixture",
+                    "outbound": "lib/src/devices/soundcore/common/modules/sound_modes/state_modifier.rs",
+                    "inbound": "core/crates/session/tests/a3933_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::confirms_the_legacy_temporary_anc_sequence_from_normal",
+                    "missing": "The A3933/A3939 legacy driver shares the `SoundModesStateModifier`, A noise-canceling sub-mode change from Normal or Transparency runs the shared legacy ordered `06 81` sequence: the reported sub-mode under noise canceling, the requested sub-mode, then the reported ambient mode restored with the requested sub-mode. Each frame waits for its acknowledgement, an unconfirmed intermediate frame stops the sequence with a typed error, and the final value is confirmed only by a fresh `01 01` read-back carrying the complete four-byte block. A request for the reported sub-mode sends no frame. The fixed bodies and the patched read-back states are derived from the legacy state modifier and the reference state; no hardware capture exists."
+                },
+                {
+                    "operation": "writeTransparencySubmode",
+                    "core": "protocolFixture",
+                    "outbound": "core/crates/models/src/lib.rs::ambient_transparency_write_steps",
+                    "inbound": "core/crates/session/tests/a3933_family.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3933_family.rs::confirms_the_transparency_submode_from_the_fixed_state_read",
+                    "missing": "The A3933/A3939 legacy driver registers the transparency sub-modes. The legacy registration offers the transparency sub-modes FullyTransparent (0) and VocalMode (1). The legacy `SoundModesStateModifier` changes them with one `06 81` body that keeps the reported ambient mode and echoes the neighbouring noise-canceling and custom bytes, so only a noise-canceling sub-mode change needs the temporary-ANC sequence. A read-back must carry the complete written block, so a changed neighbour is a typed mismatch; a request for the reported sub-mode sends no frame. The fixed bodies and the patched read-back states are derived from the legacy state modifier and the reference state; no hardware capture exists."
                 }
             ]
         },
