@@ -2882,9 +2882,26 @@ impl DeviceResponder {
                 true
             }
             ModelDriver::A3931 | ModelDriver::A3935 => {
-                let [_mode @ 0..=2, _nc @ 0..=3, _transparency @ 0..=1, _custom] = body else {
+                let [
+                    mode @ 0..=2,
+                    noise_canceling @ 0..=3,
+                    _transparency @ 0..=1,
+                    _custom,
+                ] = body
+                else {
                     return false;
                 };
+                // The shared legacy `SoundModesStateModifier` documents that
+                // changing the noise-canceling sub-mode from Normal or
+                // Transparency applies it without changing the reported ambient
+                // mode id. The virtual device acknowledges such a frame but keeps
+                // the reported block, so only the ordered workaround reaches the
+                // requested state.
+                if *mode != SoundMode::NoiseCanceling.wire()
+                    && *noise_canceling != state[A3931_SOUND_MODE_FIELDS.start + 1]
+                {
+                    return true;
+                }
                 state[A3931_SOUND_MODE_FIELDS].copy_from_slice(body);
                 true
             }
@@ -2912,9 +2929,23 @@ impl DeviceResponder {
                 true
             }
             ModelDriver::A3933 | ModelDriver::A3939 => {
-                let [_mode @ 0..=2, _nc @ 0..=3, _transparency @ 0..=1, _custom] = body else {
+                let [
+                    mode @ 0..=2,
+                    noise_canceling @ 0..=3,
+                    _transparency @ 0..=1,
+                    _custom,
+                ] = body
+                else {
                     return false;
                 };
+                // The same shared legacy modifier requires the ordered
+                // temporary-ANC workaround for a noise-canceling sub-mode change
+                // from Normal or Transparency.
+                if *mode != SoundMode::NoiseCanceling.wire()
+                    && *noise_canceling != state[A3933_SOUND_MODE_FIELDS.start + 1]
+                {
+                    return true;
+                }
                 state[A3933_SOUND_MODE_FIELDS].copy_from_slice(body);
                 true
             }

@@ -15,6 +15,8 @@ mod tests {
                 "firmware": {"left": "00.00", "right": "00.00"},
                 "battery": {"leftPercent": 0, "rightPercent": 0, "casePercent": 0},
                 "soundMode": "NoiseCanceling",
+                "noiseCancelingSubmode": "Transport",
+                "transparencySubmode": "VocalMode",
                 "gamingMode": false,
                 "wearingDetection": false,
                 "ambientCycle": {
@@ -33,6 +35,8 @@ mod tests {
                 "firmware": {"left": "00.00", "right": "00.00"},
                 "battery": {"leftPercent": 0, "rightPercent": 0, "casePercent": 0},
                 "soundMode": "NoiseCanceling",
+                "noiseCancelingSubmode": "Transport",
+                "transparencySubmode": "VocalMode",
                 "gamingMode": false,
                 "wearingDetection": false,
                 "ambientCycle": {
@@ -65,6 +69,14 @@ mod tests {
         assert_eq!(
             snapshot["settingsCycle"],
             json!({
+                "noiseCancelingSubmode": {
+                    "changed": {"result": "Applied", "noiseCancelingSubmode": "Indoor"},
+                    "restored": {"result": "Applied", "noiseCancelingSubmode": "Transport"},
+                },
+                "transparencySubmode": {
+                    "changed": {"result": "Applied", "transparencySubmode": "FullyTransparent"},
+                    "restored": {"result": "Applied", "transparencySubmode": "VocalMode"},
+                },
                 "touchTone": {
                     "changed": {"result": "Applied", "touchTone": true},
                     "restored": {"result": "Applied", "touchTone": false},
