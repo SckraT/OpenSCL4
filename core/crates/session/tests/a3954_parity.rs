@@ -1134,6 +1134,15 @@ mod tests {
             reference.air_pressure.map(|pressure| pressure.to_string()),
             Some("0.94".to_owned())
         );
+        // The legacy known-packet test expects these exact strings for the same
+        // body (`parses_known_packet`: AirPressure 0.94, EasyChat false, 5s).
+        assert_eq!(
+            reference.easy_chat,
+            Some(EasyChat {
+                enabled: false,
+                wait_time: EasyChatWaitTime::FiveSeconds,
+            })
+        );
         handle.close().await.expect("close virtual link");
     }
 
