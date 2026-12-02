@@ -66,6 +66,78 @@ mod tests {
         }
     }
 
+    /// A six-byte case serial that never reaches a public state or the archive.
+    const RAW_CASE_SERIAL: [u8; 6] = [0xde, 0xad, 0xbe, 0xef, 0x12, 0x34];
+
+    #[tokio::test]
+    async fn a3954_case_serial_is_redacted_from_the_exported_capture_and_view() {
+        let directory = tempfile::tempdir().expect("local export directory");
+        let path = directory.path().join("a3954-case-serial.zip");
+        let handle = SessionRunner::start(
+            CaseSerialDevice,
+            ConnectTarget {
+                mac: RedactedMac::from_octets(*MAC),
+                service: None,
+            },
+        );
+        let mut events = handle.events();
+        handle.set_frame_capture_enabled(true);
+        let view = handle.confirmed_view().await.expect("confirmed state");
+        handle.set_frame_capture_enabled(false);
+        handle.close().await.expect("close the captured A3954 link");
+        handle
+            .export_diagnostics(&path)
+            .await
+            .expect("export A3954 capture");
+
+        let archive = fs::read(&path).expect("read generated archive");
+        let text = String::from_utf8_lossy(&archive).to_ascii_lowercase();
+        let hex = RAW_CASE_SERIAL
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert!(
+            !text.contains(&hex),
+            "the raw case serial leaked into the archive"
+        );
+
+        // The exported state frame keeps the sanitized body: the six case-serial
+        // bytes are zeroed like the device serial.
+        let records = capture_records(&archive);
+        let state = records
+            .iter()
+            .find(|record| {
+                record.contains("\"direction\":\"inbound\"")
+                    && record.contains("\"command\":[1,1]")
+                    && record.contains("\"outcome\":\"sanitized\"")
+            })
+            .expect("the sanitized A3954 state");
+        let published = published_frame(state);
+        let frame: Vec<u8> = published
+            .as_bytes()
+            .chunks(2)
+            .map(|pair| {
+                u8::from_str_radix(std::str::from_utf8(pair).expect("hex pair"), 16)
+                    .expect("hex byte")
+            })
+            .collect();
+        assert_eq!(
+            &frame[9 + 38..9 + 44],
+            &[0; 6],
+            "the exported state still carries the case serial"
+        );
+
+        let mut log = format!("{view:?}");
+        while let Ok(event) = events.try_recv() {
+            use std::fmt::Write;
+            writeln!(log, "{event:?}").expect("format structured event");
+        }
+        assert!(
+            !log.to_ascii_lowercase().contains(&hex),
+            "the case serial leaked into the public state or an event"
+        );
+    }
+
     #[tokio::test]
     async fn a3116_capture_exports_the_checksum_less_frames_and_declared_lengths() {
         let directory = tempfile::tempdir().expect("local export directory");
@@ -297,6 +369,60 @@ mod tests {
     struct Link(Tx, Rx);
     struct Tx(mpsc::UnboundedSender<Bytes>);
     struct Rx(mpsc::UnboundedReceiver<Bytes>);
+
+    /// A virtual A3954 whose measured state carries a non-ASCII case serial.
+    struct CaseSerialDevice;
+    struct CaseSerialLink(CaseSerialTx, Rx);
+
+    struct CaseSerialTx(mpsc::UnboundedSender<Bytes>);
+
+    #[async_trait]
+    impl TransportProvider for CaseSerialDevice {
+        async fn connect(
+            &self,
+            _: &ConnectTarget,
+        ) -> Result<Box<dyn TransportLink>, TransportError> {
+            let (tx, rx) = mpsc::unbounded_channel();
+            Ok(Box::new(CaseSerialLink(CaseSerialTx(tx), Rx(rx))))
+        }
+    }
+
+    impl TransportLink for CaseSerialLink {
+        fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+            (Box::new(self.0), Box::new(self.1))
+        }
+    }
+
+    #[async_trait]
+    impl LinkTx for CaseSerialTx {
+        async fn send(&mut self, request: Bytes) -> Result<(), TransportError> {
+            let answer = match request[5..7] {
+                [0x01, 0x05] => {
+                    let body = [b"04.2904.29".as_slice(), SERIAL].concat();
+                    encode_frame(Direction::Inbound, [0x01, 0x05], &body)
+                        .expect("identity response")
+                }
+                [0x01, 0x01] => {
+                    let fixture = include_bytes!("../../../data/a3954-pilot-state.bin");
+                    let mut decoder = FrameDecoder::default();
+                    decoder.push(fixture);
+                    let mut body = decoder.next_frame().unwrap().unwrap().body.to_vec();
+                    body[16..32].copy_from_slice(SERIAL);
+                    body[38..44].copy_from_slice(&RAW_CASE_SERIAL);
+                    encode_frame(Direction::Inbound, [0x01, 0x01], &body).expect("state response")
+                }
+                // The measured state enables multipoint, so the conditional peer
+                // read follows; this link remembers no peers.
+                [0x0b, 0x01] => {
+                    encode_frame(Direction::Inbound, [0x0b, 0x01], &[1, 1]).expect("peer page")
+                }
+                _ => panic!("unexpected diagnostic test request"),
+            };
+            self.0.send(answer).map_err(|_| TransportError::Closed)
+        }
+
+        async fn close(&mut self) {}
+    }
 
     #[async_trait]
     impl TransportProvider for Device {

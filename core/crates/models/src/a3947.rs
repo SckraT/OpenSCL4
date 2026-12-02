@@ -151,6 +151,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE_LEFT])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE_RIGHT])?,
         firmware_case: None,
+        easy_chat: None,
+        air_pressure: None,
         settings: SettingsSnapshot {
             limit_high_volume: limit_high_volume(body),
             auto_play_pause: decode_flag(body[A3947_AUTO_PLAY_PAUSE]),

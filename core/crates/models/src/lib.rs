@@ -418,6 +418,8 @@ pub const A3954_BUTTONS: [FamilyButton; A3954_BUTTON_COUNT] = [
 pub const A3954_AMBIENT_SOUND_MODE_CYCLE: usize = 124;
 /// Body offsets of the case-feature toggles.
 pub const A3954_CASE_FEATURES: std::ops::Range<usize> = 132..136;
+/// Body offset of the atmospheric-pressure reading.
+pub const A3954_AIR_PRESSURE: usize = 136;
 /// Body offset of the low-battery prompt enable flag.
 pub const A3954_LOW_BATTERY_PROMPT: usize = 140;
 /// Body offset of the LDAC enable flag.
@@ -430,10 +432,14 @@ pub const A3954_AUTO_POWER_OFF: std::ops::Range<usize> = 143..145;
 pub const A3954_LIMIT_HIGH_VOLUME: std::ops::Range<usize> = 145..148;
 /// Body offsets of the earbud spatial-audio controls.
 pub const A3954_SPATIAL_AUDIO: std::ops::Range<usize> = 148..151;
+/// Body offset of the Easy Chat enable flag.
+pub const A3954_EASY_CHAT_ENABLED: usize = 151;
 /// Body offset of the sound leak compensation flag.
 pub const A3954_SOUND_LEAK_COMPENSATION: usize = 153;
 /// Body offset of the case language.
 pub const A3954_CASE_LANGUAGE: usize = 157;
+/// Body offset of the Easy Chat wait-time code.
+pub const A3954_EASY_CHAT_WAIT_TIME: usize = 158;
 /// Body offset of the wearing-detection enable flag.
 pub const A3954_WEARING_DETECTION: usize = 159;
 /// Length of the measured A3954 equalizer write body.
@@ -453,6 +459,12 @@ pub const CASE_LANGUAGE_COMMAND: [u8; 2] = [0x07, 0x8A];
 
 /// Write the A3954-specific sound leak compensation flag.
 pub const SOUND_LEAK_COMPENSATION_COMMAND: [u8; 2] = [0x10, 0x9A];
+
+/// Write the A3954 Easy Chat enable flag and wait time.
+///
+/// The body is `[enabled, wait_time]`; the legacy driver builds it from the
+/// whole `EasyChat` value, so a one-field change keeps the other reported field.
+pub const EASY_CHAT_COMMAND: [u8; 2] = [0x10, 0x9D];
 
 /// Write the A3957-specific sound leak compensation flag.
 pub const A3957_SOUND_LEAK_COMPENSATION_COMMAND: [u8; 2] = [0x10, 0x86];
@@ -1009,6 +1021,8 @@ impl ModelDriver {
             touch_lock_write: matches!(self, Self::A3947),
             // The session can confirm writes of the A3954 case language.
             case_language_write: matches!(self, Self::A3954),
+            // The session can confirm the A3954 Easy Chat fields from the state.
+            easy_chat_write: matches!(self, Self::A3954),
             // The session can confirm writes of the earbud press sensitivity.
             press_sensitivity_write: matches!(self, Self::A3953),
             // The session can accept writes of a value the state does not report.
@@ -2470,6 +2484,11 @@ impl ModelDriver {
             surround_sound: None,
             touch_lock: None,
             case_language: CaseLanguage::decode(body[A3954_CASE_LANGUAGE]),
+            easy_chat: EasyChat::from_wire(
+                body[A3954_EASY_CHAT_ENABLED],
+                body[A3954_EASY_CHAT_WAIT_TIME],
+            ),
+            air_pressure: Some(AirPressure::from_hundredths(body[A3954_AIR_PRESSURE])),
             press_sensitivity: None,
             ldac: None,
             voice_prompt: None,
@@ -2718,6 +2737,8 @@ pub struct Capabilities {
     pub touch_lock_write: bool,
     /// The session can confirm writes of the case language.
     pub case_language_write: bool,
+    /// The session can confirm writes of the Easy Chat enable flag and wait time.
+    pub easy_chat_write: bool,
     /// The session can confirm writes of the earbud press sensitivity.
     pub press_sensitivity_write: bool,
     /// The session can accept writes of a value the state does not report.
@@ -2834,6 +2855,133 @@ impl CaseLanguage {
             Self::English => "English",
             Self::Chinese => "Chinese",
         }
+    }
+}
+
+/// Atmospheric pressure reported by the A3954 charging case.
+///
+/// The legacy driver decodes one byte and displays it as hundredths of a
+/// standard atmosphere (`AirPressure::Display`, `x-standard-atmospheres`), so
+/// the byte is not a percentage: `0x62` is `0.98 Atm`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AirPressure(u8);
+
+impl AirPressure {
+    /// Wraps the raw hundredths reading, as the legacy parser does.
+    pub const fn from_hundredths(hundredths: u8) -> Self {
+        Self(hundredths)
+    }
+
+    /// The raw hundredths reading.
+    pub const fn hundredths(self) -> u8 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for AirPressure {
+    /// Formats the value the way the legacy structure does, e.g. `0.98`.
+    ///
+    /// The legacy formatter does not pad the fractional part (`1.0` for one
+    /// atmosphere), so this keeps the same output.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}", self.0 / 100, self.0 % 100)
+    }
+}
+
+/// The wait time the A3954 Easy Chat keeps listening.
+///
+/// The legacy enum registers three wire values and has no separate read for
+/// them; the measured state carries the same code at body offset 158.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EasyChatWaitTime {
+    /// Five seconds.
+    FiveSeconds,
+    /// Ten seconds.
+    TenSeconds,
+    /// Fifteen seconds.
+    FifteenSeconds,
+}
+
+impl EasyChatWaitTime {
+    /// The measured wire code.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::FiveSeconds => 0,
+            Self::TenSeconds => 1,
+            Self::FifteenSeconds => 2,
+        }
+    }
+
+    /// The wait time of a measured wire code; an unknown code has no value.
+    pub const fn from_wire(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::FiveSeconds),
+            1 => Some(Self::TenSeconds),
+            2 => Some(Self::FifteenSeconds),
+            _ => None,
+        }
+    }
+
+    /// The wait time in seconds, for consumers that publish a scalar.
+    pub const fn seconds(self) -> u8 {
+        match self {
+            Self::FiveSeconds => 5,
+            Self::TenSeconds => 10,
+            Self::FifteenSeconds => 15,
+        }
+    }
+}
+
+/// Easy Chat state of the measured A3954 layout.
+///
+/// The two fields come from two separate state bytes, and the legacy state
+/// modifier writes both together, so a one-field change keeps the other
+/// reported value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EasyChat {
+    /// Whether Easy Chat is enabled.
+    pub enabled: bool,
+    /// How long the earbuds keep listening for the wake phrase.
+    pub wait_time: EasyChatWaitTime,
+}
+
+impl EasyChat {
+    /// Reads both measured bytes; an unrecognized code makes the field unknown.
+    pub fn from_wire(enabled: u8, wait_time: u8) -> Option<Self> {
+        let enabled = optional_bool(enabled)?;
+        let wait_time = EasyChatWaitTime::from_wire(wait_time)?;
+        Some(Self { enabled, wait_time })
+    }
+}
+
+/// One Easy Chat field changed against the reported current value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EasyChatSetting {
+    /// Enable or disable Easy Chat.
+    Enabled(bool),
+    /// Change the wait time.
+    WaitTime(EasyChatWaitTime),
+}
+
+impl EasyChatSetting {
+    /// The whole Easy Chat value a read-back must report after this change.
+    pub const fn expected(self, current: EasyChat) -> EasyChat {
+        match self {
+            Self::Enabled(enabled) => EasyChat { enabled, ..current },
+            Self::WaitTime(wait_time) => EasyChat {
+                wait_time,
+                ..current
+            },
+        }
+    }
+
+    /// The `10 9D` body: both fields, with the changed one applied.
+    pub const fn write_body(self, current: EasyChat) -> [u8; 2] {
+        let expected = self.expected(current);
+        [
+            if expected.enabled { 1 } else { 0 },
+            expected.wait_time.wire(),
+        ]
     }
 }
 
@@ -3360,6 +3508,14 @@ pub struct DeviceState {
     pub touch_lock: Option<bool>,
     /// The reported case language, if the state carries it.
     pub case_language: Option<CaseLanguage>,
+    /// The reported Easy Chat enable flag and wait time, if the state carries
+    /// recognized values.
+    pub easy_chat: Option<EasyChat>,
+    /// The reported atmospheric pressure, if the state carries the reading.
+    ///
+    /// Read-only: the legacy air-pressure module registers only an information
+    /// value and rejects every write.
+    pub air_pressure: Option<AirPressure>,
     /// The reported earbud press sensitivity, when the state carries a
     /// recognized value.
     pub press_sensitivity: Option<u8>,
@@ -7296,6 +7452,11 @@ pub enum ModelError {
     /// The device does not report a writable case language.
     #[error("unsupported device case language write")]
     InvalidCaseLanguageWrite,
+    /// The device does not report a writable Easy Chat value, or the confirmed
+    /// state does not carry recognized values for the field a one-field change
+    /// has to preserve.
+    #[error("unsupported device Easy Chat write")]
+    InvalidEasyChatWrite,
     /// The requested press sensitivity is outside the documented scale.
     #[error("unsupported device press sensitivity write")]
     InvalidPressSensitivityWrite,

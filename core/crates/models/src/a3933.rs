@@ -141,6 +141,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         firmware_left: FirmwareVersion::parse(&body[FIRMWARE.start..FIRMWARE.start + 5])?,
         firmware_right: FirmwareVersion::parse(&body[FIRMWARE.start + 5..FIRMWARE.end])?,
         firmware_case: None,
+        easy_chat: None,
+        air_pressure: None,
         settings: crate::SettingsSnapshot::default(),
         paired: None,
     })

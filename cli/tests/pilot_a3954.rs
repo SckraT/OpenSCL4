@@ -37,6 +37,8 @@ mod tests {
             },
             "spatialAudio": {"enabled": false, "mode": "Music", "musicMode": "Fixed"},
             "soundLeakCompensation": false,
+            "easyChat": {"enabled": false, "waitTimeSeconds": 5},
+            "airPressureAtm": "0.98",
             "caseLanguage": "English",
             "dualConnections": true,
             "dualConnectionsPeers": [true, true, false, false],
@@ -133,6 +135,8 @@ mod tests {
             "soundLeakCompensation",
             "autoPowerOff",
             "caseLanguage",
+            "easyChat",
+            "easyChatWaitTime",
             "ambientSoundModeCycle",
             "limitHighVolume",
             "limitHighVolumeRefreshRate",
@@ -149,7 +153,7 @@ mod tests {
                 "restored {setting}"
             );
         }
-        assert_eq!(cycle.len(), 14);
+        assert_eq!(cycle.len(), 16);
         // The restored snapshot keeps every measured value.
         for (key, value) in snapshot_state().as_object().expect("object").iter() {
             assert_eq!(&snapshot[key], value, "restored {key}");

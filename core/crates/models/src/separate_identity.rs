@@ -567,6 +567,8 @@ pub fn shared_state(
         tws_status: None,
         dual_buttons: None,
         ambient_sound_mode_cycle: None,
+        easy_chat: None,
+        air_pressure: None,
         settings: SettingsSnapshot::default(),
         paired: None,
     })

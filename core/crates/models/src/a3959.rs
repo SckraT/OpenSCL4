@@ -616,6 +616,8 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         firmware_left,
         firmware_right,
         firmware_case: None,
+        easy_chat: None,
+        air_pressure: None,
         settings: SettingsSnapshot {
             low_battery_prompt: touch_tone(body, A3959_LOW_BATTERY_PROMPT),
             ..SettingsSnapshot::default()

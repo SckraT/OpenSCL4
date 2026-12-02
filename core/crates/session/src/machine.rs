@@ -5,10 +5,10 @@ use openscl4_models::{
     ButtonExpectation, ColorfulLightsWrite, DUAL_CONNECTIONS_CONNECT_COMMAND,
     DUAL_CONNECTIONS_DISCONNECT_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND,
     DUAL_CONNECTIONS_PEERS_COMMAND, DeviceState, DualButtonStatus, DualConnectionsPage,
-    DualConnectionsPeer, DualConnectionsPeers, EqualizerSetting, ExtendedSoundModeSetting,
-    FamilyButtonExpectation, IDENTITY_COMMAND, IdentityFirmware, LDAC_STATE_COMMAND,
-    LimitHighVolume, ModelDriver, ModelError, PairedButtonExpectation, PeerId, STATE_COMMAND,
-    SpatialAudioState, VolumeBalanceWrite,
+    DualConnectionsPeer, DualConnectionsPeers, EasyChat, EqualizerSetting,
+    ExtendedSoundModeSetting, FamilyButtonExpectation, IDENTITY_COMMAND, IdentityFirmware,
+    LDAC_STATE_COMMAND, LimitHighVolume, ModelDriver, ModelError, PairedButtonExpectation, PeerId,
+    STATE_COMMAND, SpatialAudioState, VolumeBalanceWrite,
     d1301::{self, D1301Setting},
     decode_identity_firmware, decode_ldac_state, registry,
 };
@@ -405,6 +405,8 @@ struct ActiveWrite {
     ack_received: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
+    /// The complete Easy Chat value a read-back must report.
+    expected_easy_chat: Option<EasyChat>,
     /// The ambient mode and sub-mode a read-back must report.
     expected_ambient_noise_canceling: Option<crate::command::AmbientNoiseCancelingExpectation>,
     /// The ambient block a transparency sub-mode read-back must report.
@@ -450,6 +452,7 @@ impl ActiveWrite {
     fn expectations(&self) -> ExpectedValues {
         ExpectedValues {
             auto_power_off: self.expected_auto_power_off,
+            easy_chat: self.expected_easy_chat,
             ambient_noise_canceling: self.expected_ambient_noise_canceling,
             ambient_transparency: self.expected_ambient_transparency,
             spatial_audio: self.expected_spatial_audio,
@@ -1158,6 +1161,7 @@ impl SessionMachine {
                 SessionCommand::SetCaseLanguage(language) => {
                     (WriteTarget::CaseLanguage(language), None)
                 }
+                SessionCommand::SetEasyChat(setting) => (WriteTarget::EasyChat(setting), None),
                 SessionCommand::SetSurroundSound(enabled) => {
                     (WriteTarget::SurroundSound(enabled), None)
                 }
@@ -1273,6 +1277,7 @@ impl SessionMachine {
                 may_have_written: false,
                 ack_received: false,
                 expected_auto_power_off: None,
+                expected_easy_chat: None,
                 expected_ambient_noise_canceling: None,
                 expected_ambient_transparency: None,
                 expected_spatial_audio: None,
@@ -1331,6 +1336,7 @@ impl SessionMachine {
                     may_have_written: false,
                     ack_received: false,
                     expected_auto_power_off: None,
+                    expected_easy_chat: None,
                     expected_ambient_noise_canceling: None,
                     expected_ambient_transparency: None,
                     expected_spatial_audio: None,
@@ -2195,6 +2201,7 @@ impl SessionMachine {
                 let write = ActiveWrite {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
+                    expected_easy_chat: resolved.expected_easy_chat,
                     expected_ambient_noise_canceling: resolved.expected_ambient_noise_canceling,
                     expected_ambient_transparency: resolved.expected_ambient_transparency,
                     expected_spatial_audio: resolved.expected_spatial_audio,
@@ -2526,6 +2533,7 @@ impl SessionMachine {
                 may_have_written: false,
                 ack_received: false,
                 expected_auto_power_off: None,
+                expected_easy_chat: None,
                 expected_ambient_noise_canceling: None,
                 expected_spatial_audio: None,
                 expected_equalizer: None,
@@ -3280,6 +3288,10 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
             requested,
             observed: state.case_language,
         },
+        WriteTarget::EasyChat(requested) => CommandError::EasyChatMismatch {
+            requested,
+            observed: state.easy_chat,
+        },
         WriteTarget::PressSensitivity(requested) => CommandError::PressSensitivityMismatch {
             requested,
             observed: state.press_sensitivity,
@@ -3767,6 +3779,7 @@ mod tests {
             may_have_written: true,
             ack_received: false,
             expected_auto_power_off: None,
+            expected_easy_chat: None,
             expected_ambient_noise_canceling: None,
             expected_ambient_transparency: None,
             expected_spatial_audio: None,
@@ -4423,6 +4436,7 @@ mod tests {
                 may_have_written: false,
                 ack_received: false,
                 expected_auto_power_off: None,
+                expected_easy_chat: None,
                 expected_ambient_noise_canceling: None,
                 expected_ambient_transparency: None,
                 expected_spatial_audio: None,

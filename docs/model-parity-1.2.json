@@ -605,8 +605,9 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "The A3954 state parser decodes the atmospheric-pressure byte, but the session publishes no pressure reading and no masking/publication policy exists for it, so there is no confirmed read to record. Keep pending until the reading is published or a typed refusal is defined."
+            "result": "confirmedState",
+            "missing": "The A3954 state carries one atmospheric-pressure byte at body offset 136 and the legacy air-pressure module registers only a read-only information value, so the reading is published read-only in `DeviceState.air_pressure` and no write exists. The measured reference decodes 0x5E and the pilot capture 0x62 as hundredths of a standard atmosphere (0.94 and 0.98 Atm, the legacy `AirPressure` display and `x-standard-atmospheres` unit); 0.94 matches the legacy known-packet expectation in `lib/src/devices/soundcore/a3954.rs::parses_known_packet`. No hardware after-read capture exists beyond the two checked-in states.",
+            "test": "core/crates/session/tests/a3954_parity.rs::reads_the_air_pressure_and_easy_chat_from_the_measured_states"
         },
         "a3954_case_features": {
             "registration": "lib/src/devices/soundcore/a3954/modules.rs::a3954_case_features",
@@ -644,7 +645,7 @@
             "outboundWrite": [],
             "evidence": "legacy",
             "result": "parityPending",
-            "missing": "Case firmware is published and confirmed by the measured-reference read (`core/crates/session/tests/a3954_parity.rs::reads_the_legacy_reference_state`), but the six-byte case serial is decoded and intentionally not published while the masking policy for it is unresolved; no confirmed serial read is recorded. Keep pending until the serial is masked and covered by a test."
+            "missing": "Case firmware is published and confirmed by the measured-reference read (`core/crates/session/tests/a3954_parity.rs::reads_the_legacy_reference_state`). The legacy driver decodes the six-byte case serial at body offset 38 and formats it as `3954` plus twelve uppercase hex digits, but it is not published here: the existing `RedactedSerial` convention is a private identification wrapper that suppresses a serial entirely, and the diagnostics sanitizer zeroes the six bytes before export. The diagnostics protection is covered by `core/crates/session/tests/diagnostics.rs::a3954_case_serial_is_redacted_from_the_exported_capture_and_view`; neither the exported archive nor the public state carries the raw bytes. A public case-serial representation needs an agreed masking contract: which bytes or which derived form (prefix, suffix or full suppression) may be published, on which surfaces (session snapshot, CLI pilot, diagnostics export), and whether the legacy `3954`-prefixed format may appear at all. No confirmed serial read is recorded; keep pending until that contract exists."
         },
         "a3954_easy_chat": {
             "registration": "lib/src/devices/soundcore/a3954/modules.rs::a3954_easy_chat",
@@ -657,8 +658,9 @@
                 "lib/src/devices/soundcore/a3954/modules/easy_chat/state_modifier.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "Easy Chat is not transferred: the write format and its read-back are unconfirmed, and the session defines no typed refusal for the command. A confirmed legacy body plus a state field to confirm the result from are required."
+            "result": "confirmedReadBack",
+            "missing": "The `10 9D` body is `[enabled, wait_time]` from the legacy `EasyChat::bytes()`, so a one-field change writes both measured fields and preserves the other field read from the fresh state. The confirming `01 01` replies are derived from the measured reference body by changing the enabled and wait-time bytes at offsets 151 and 158 (protocolFixture); the decoded values match the legacy known-packet expectations in `lib/src/devices/soundcore/a3954.rs::parses_known_packet` (Easy Chat disabled, five-second wait time), and an unknown value in either state byte makes the field unknown and refuses the write before the frame; the requested wait time is the closed three-value legacy enum, so an out-of-range request code is not representable and never reaches the wire. No after-write hardware capture exists.",
+            "test": "core/crates/session/tests/a3954_parity.rs::confirms_easy_chat_enable_and_disable_with_the_preserved_wait_time"
         },
         "a3954_equalizer": {
             "registration": "lib/src/devices/soundcore/a3954/modules.rs::a3954_equalizer",
@@ -8958,6 +8960,56 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3954_parity.rs::confirms_a3954_disconnect_from_an_independent_fresh_peer_list",
                     "missing": "A fresh complete 0B 01 list precedes 0B 81 and another complete list confirms the same opaque PeerId disconnected. No acknowledgement is treated as proof. The fixture independently re-encodes connection flags; no physical A3954 peer-list or after-write capture exists."
+                },
+                {
+                    "operation": "readAirPressure",
+                    "core": "captureReplay",
+                    "inbound": "core/data/a3954-pilot-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3954_parity.rs::reads_the_air_pressure_and_easy_chat_from_the_measured_states"
+                },
+                {
+                    "operation": "readEasyChat",
+                    "core": "captureReplay",
+                    "inbound": "core/data/a3954-pilot-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3954_parity.rs::reads_the_air_pressure_and_easy_chat_from_the_measured_states"
+                },
+                {
+                    "operation": "writeEasyChatEnable",
+                    "core": "protocolFixture",
+                    "firmware": "03.29",
+                    "outbound": "core/data/README.md#a3954-legacy-reference-state",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_easy_chat_enable_and_disable_with_the_preserved_wait_time"
+                },
+                {
+                    "operation": "writeEasyChatWaitTime",
+                    "core": "protocolFixture",
+                    "firmware": "03.29",
+                    "outbound": "core/data/README.md#a3954-legacy-reference-state",
+                    "inbound": "core/crates/session/tests/a3954_parity.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_an_easy_chat_wait_time_change_with_the_enable_preserved"
+                },
+                {
+                    "operation": "rejectEasyChatWithoutReportedValues",
+                    "core": "protocolFixture",
+                    "firmware": "03.29",
+                    "outbound": "none: the unrecognized Easy Chat state value is refused before any frame",
+                    "inbound": "none: no response exists because no frame is sent",
+                    "result": "rejectedBeforeTransmission",
+                    "test": "core/crates/session/tests/a3954_parity.rs::rejects_a_one_field_easy_chat_change_when_the_state_value_is_unknown",
+                    "missing": "An unrecognized enabled byte or wait-time code leaves the Easy Chat value unknown, so a one-field change cannot preserve the other measured field and InvalidEasyChatWrite is returned before any state pre-read or frame. The fixed replay exchanges prove no 10 9D frame is transmitted."
+                },
+                {
+                    "operation": "readCaseFirmware",
+                    "core": "captureReplay",
+                    "firmware": "03.29",
+                    "inbound": "core/data/a3954-legacy-state.bin",
+                    "result": "confirmedState",
+                    "test": "core/crates/session/tests/a3954_parity.rs::reads_the_legacy_reference_state"
                 }
             ],
             "stateParserSource": "lib/src/devices/soundcore/a3954/packets/inbound/state_update.rs::A3954StateUpdatePacket"

@@ -177,6 +177,8 @@ pub fn decode_state(
         voice_prompt: None,
         wearing_detection: optional_flag(body, layout.wearing_detection),
         dual_connections: optional_flag(body, layout.dual_connections),
+        easy_chat: None,
+        air_pressure: None,
         settings: SettingsSnapshot {
             ldac: optional_flag(body, layout.ldac),
             wearing_tone: optional_flag(body, layout.wearing_tone),

@@ -1,11 +1,11 @@
 use openscl4_session::{
     A3954_BUTTONS, AmbientNoiseCancelingMode, AmbientSoundModeCycle, AmbientSoundModeCycleState,
     AutoPowerOff, AutoPowerOffSetting, Button, CaseFeatures, CaseLanguage, CommandOutcome,
-    ConnectionState, DISABLED_ACTION, DeviceState, EqualizerSetting, FamilyButton, Gesture,
-    ModelDriver, PostSleepAudio, QuickPresetValues, SessionCommand, SessionError, SessionHandle,
-    SessionRunner, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
-    SpatialAudioWrite, TransparencyMode, UnidentifiedReason, UnidentifiedState,
-    VolumeLimitRefreshRate, registry,
+    ConnectionState, DISABLED_ACTION, DeviceState, EasyChatSetting, EasyChatWaitTime,
+    EqualizerSetting, FamilyButton, Gesture, ModelDriver, PostSleepAudio, QuickPresetValues,
+    SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode, SoundModeSetting,
+    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioWrite, TransparencyMode,
+    UnidentifiedReason, UnidentifiedState, VolumeLimitRefreshRate, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
@@ -919,6 +919,24 @@ fn a3954_settings_cycle_commands(initial: DeviceState) -> anyhow::Result<Vec<Set
         SessionCommand::SetCaseLanguage(case_language),
     ));
 
+    // Easy Chat carries both measured fields in one frame; each step changes one
+    // field and the session preserves the other from the fresh state.
+    let easy_chat = initial
+        .easy_chat
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its Easy Chat value"))?;
+    commands.push((
+        "easyChat",
+        SessionCommand::SetEasyChat(EasyChatSetting::Enabled(!easy_chat.enabled)),
+        SessionCommand::SetEasyChat(EasyChatSetting::Enabled(easy_chat.enabled)),
+    ));
+    commands.push((
+        "easyChatWaitTime",
+        SessionCommand::SetEasyChat(EasyChatSetting::WaitTime(next_easy_chat_wait_time(
+            easy_chat.wait_time,
+        ))),
+        SessionCommand::SetEasyChat(EasyChatSetting::WaitTime(easy_chat.wait_time)),
+    ));
+
     let ambient_cycle = initial
         .settings
         .ambient_sound_mode_cycle
@@ -1364,6 +1382,23 @@ fn next_case_language(language: CaseLanguage) -> CaseLanguage {
     }
 }
 
+/// The next wait time of the legacy three-value Easy Chat enum.
+fn next_easy_chat_wait_time(wait_time: EasyChatWaitTime) -> EasyChatWaitTime {
+    match wait_time {
+        EasyChatWaitTime::FiveSeconds => EasyChatWaitTime::TenSeconds,
+        EasyChatWaitTime::TenSeconds => EasyChatWaitTime::FifteenSeconds,
+        EasyChatWaitTime::FifteenSeconds => EasyChatWaitTime::FiveSeconds,
+    }
+}
+
+/// The published Easy Chat value: enable flag and wait time in seconds.
+fn easy_chat_json(easy_chat: openscl4_session::EasyChat) -> Value {
+    json!({
+        "enabled": easy_chat.enabled,
+        "waitTimeSeconds": easy_chat.wait_time.seconds(),
+    })
+}
+
 /// The applied result of one A3954 setting, read from its fresh snapshot.
 fn applied_json_named(setting: &str, state: DeviceState, tws_connected: bool) -> Value {
     let mut applied = json!({"result": "Applied"});
@@ -1396,6 +1431,18 @@ fn applied_json_named(setting: &str, state: DeviceState, tws_connected: bool) ->
             if let Some(spatial_audio) = state.spatial_audio {
                 applied["spatialAudioContent"] = json!(spatial_audio.mode.code());
             }
+        }
+        "easyChat" => {
+            if let Some(easy_chat) = state.easy_chat {
+                applied["easyChat"] = easy_chat_json(easy_chat);
+            }
+        }
+        "easyChatWaitTime" => {
+            applied["easyChatWaitTime"] = json!(
+                state
+                    .easy_chat
+                    .map(|easy_chat| easy_chat.wait_time.seconds())
+            );
         }
         "pressSensitivity" => {
             applied["pressSensitivity"] = json!(state.press_sensitivity);
@@ -1831,6 +1878,11 @@ fn snapshot_json(device: DeviceState) -> Value {
     if let Some(spatial_audio) = device.spatial_audio {
         snapshot["spatialAudio"] = spatial_audio_json(spatial_audio);
     }
+    // The atmospheric-pressure reading is a read-only information value in the
+    // legacy registration; the legacy display unit is a standard atmosphere.
+    if let Some(pressure) = device.air_pressure {
+        snapshot["airPressureAtm"] = json!(pressure.to_string());
+    }
     if let Some(press_sensitivity) = device.press_sensitivity {
         snapshot["pressSensitivity"] = json!(press_sensitivity);
     }
@@ -2034,6 +2086,9 @@ fn a3954_settings_json(snapshot: &mut Value, device: DeviceState) {
     }
     if let Some(enabled) = device.sound_leak_compensation {
         snapshot["soundLeakCompensation"] = json!(enabled);
+    }
+    if let Some(easy_chat) = device.easy_chat {
+        snapshot["easyChat"] = easy_chat_json(easy_chat);
     }
     if let Some(language) = device.case_language {
         snapshot["caseLanguage"] = json!(language.code());
