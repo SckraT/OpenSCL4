@@ -30,7 +30,7 @@ mod tests {
         PendingCommand, SessionCommand, SessionError, SessionHandle, SessionRunner,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
-    use openscl4_transport_mock::VirtualSoundcoreDevice;
+    use openscl4_transport_mock::{VirtualA3062, VirtualSoundcoreDevice};
     use tokio::time::timeout;
 
     use super::capture_replay::Replay;
@@ -1677,16 +1677,11 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn rejects_button_writes_on_a_model_without_the_capability() {
-        // The D1301 sleep state has no button settings at all.
-        let state = include_bytes!("../../../data/d1301-post-sleep-keep.bin");
-        let mut decoder = FrameDecoder::default();
-        decoder.push(state);
-        let body = decoder.next_frame().expect("frame").expect("state").body;
-        let handle = start_replay(VecDeque::from([
-            (request(IDENTITY_COMMAND, &[]), None),
-            (request(STATE_COMMAND, &[]), Some(inbound(&body))),
-        ]));
-        assert_eq!(ready(&handle).await.model, ModelDriver::D1301);
+        // The A3062 driver registers neither a per-button action setting nor
+        // the reset module. The D1301 gained both in the residual parity work,
+        // and its coverage lives in d1301_remaining.rs.
+        let handle = SessionRunner::start(VirtualA3062, target());
+        assert_eq!(ready(&handle).await.model, ModelDriver::A3062);
         assert_eq!(
             wait(
                 handle
