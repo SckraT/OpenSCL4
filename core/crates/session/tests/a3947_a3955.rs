@@ -18,8 +18,8 @@ mod tests {
     use openscl4_models::{
         A3947_BUTTONS, A3947_EQUALIZER_BANDS, A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND,
         A3947_SOUND_MODE_FIELDS, A3955_BUTTONS, A3955_EQUALIZER_BANDS, A3955_SOUND_MODE_FIELDS,
-        AutoPowerOff, EqualizerSetting, ExtendedSoundModeSetting, FamilyButton,
-        ImmersiveExperience, LimitHighVolume, ModelError, MultiSceneNoiseCanceling,
+        AutoPowerOff, AutoPowerOffSetting, EqualizerSetting, ExtendedSoundModeSetting,
+        FamilyButton, ImmersiveExperience, LimitHighVolume, ModelError, MultiSceneNoiseCanceling,
         NoiseCancelingMode, SoundMode, TransparencyMode, TransportationMode,
         VolumeLimitRefreshRate,
     };
@@ -49,6 +49,7 @@ mod tests {
     const BUTTON_COMMAND: [u8; 2] = [0x04, 0x81];
     const BUTTON_ENABLED_COMMAND: [u8; 2] = [0x04, 0x83];
     const RESET_BUTTONS_COMMAND: [u8; 2] = [0x04, 0x82];
+    const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
     const ANC_PERSONALIZED_COMMAND: [u8; 2] = [0x03, 0x90];
 
     const A3947_CURVE: EqualizerSetting = EqualizerSetting {
@@ -1210,6 +1211,177 @@ mod tests {
         handle.close().await.expect("close virtual link");
     }
 
+    /// The A3947 duration table covers 10/20/30/60 minutes, so index 3 is the
+    /// sixty-minute entry; the legacy writer sends `[enabled, index]` on `01 86`
+    /// and a fresh `01 01` reply at 154..156 confirms it.
+    #[tokio::test(start_paused = true)]
+    async fn a3947_auto_power_off_sixty_minutes_is_confirmed_from_a_fresh_state() {
+        let initial = fixture_body(A3947_STATE);
+        let expected = with_auto_power_off(&initial, 154, 1, 3);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(AUTO_POWER_OFF_COMMAND, &[0x01, 0x03]),
+                Some(ack(AUTO_POWER_OFF_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &expected)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetAutoPowerOff(
+                        AutoPowerOffSetting::Enabled(3),
+                    ))
+                    .expect("queue auto power off"),
+            )
+            .await
+            .expect("acknowledged auto power off"),
+        );
+        assert_eq!(
+            state.auto_power_off,
+            Some(AutoPowerOff {
+                enabled: true,
+                duration: 3,
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// The P40i duration table also ends with the sixty-minute entry at index 3;
+    /// its confirmed state carries the pair at 139..141.
+    #[tokio::test(start_paused = true)]
+    async fn a3955_auto_power_off_sixty_minutes_is_confirmed_from_a_fresh_state() {
+        let initial = fixture_body(A3955_STATE);
+        let expected = with_auto_power_off(&initial, 139, 1, 3);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(AUTO_POWER_OFF_COMMAND, &[0x01, 0x03]),
+                Some(ack(AUTO_POWER_OFF_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &expected)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let state = applied(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetAutoPowerOff(
+                        AutoPowerOffSetting::Enabled(3),
+                    ))
+                    .expect("queue auto power off"),
+            )
+            .await
+            .expect("acknowledged auto power off"),
+        );
+        assert_eq!(
+            state.auto_power_off,
+            Some(AutoPowerOff {
+                enabled: true,
+                duration: 3,
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a3955_reset_buttons_is_accepted_only_after_the_acknowledgement() {
+        let initial = fixture_body(A3955_STATE);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(RESET_BUTTONS_COMMAND, &[]),
+                Some(ack(RESET_BUTTONS_COMMAND)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let outcome = wait(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue reset"),
+        )
+        .await
+        .expect("acknowledged reset");
+        let CommandOutcome::Accepted(state) = outcome else {
+            panic!(
+                "the P40i reset has no measured post-reset state; only the acknowledgement confirms it"
+            );
+        };
+        assert_eq!(state.model, openscl4_session::ModelDriver::A3955);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a3955_reset_buttons_without_an_acknowledgement_is_unconfirmed() {
+        let initial = fixture_body(A3955_STATE);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (request(RESET_BUTTONS_COMMAND, &[]), None),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue reset"),
+        )
+        .await;
+        assert!(
+            matches!(result, Err(CommandError::Unconfirmed(_))),
+            "a state read must not confirm the P40i reset: {result:?}"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
     #[tokio::test(start_paused = true)]
     async fn submode_changes_run_the_ordered_legacy_migration_steps() {
         // The measured Liberty state is in Manual noise canceling with a low
@@ -2001,6 +2173,15 @@ mod tests {
     fn with_byte(initial: &[u8], offset: usize, value: u8) -> Vec<u8> {
         let mut body = initial.to_vec();
         body[offset] = value;
+        body
+    }
+
+    /// Applies the documented auto power off write effect to the confirmed
+    /// state: the enabled flag at `offset` and the duration index one byte later.
+    fn with_auto_power_off(initial: &[u8], offset: usize, enabled: u8, duration: u8) -> Vec<u8> {
+        let mut body = initial.to_vec();
+        body[offset] = enabled;
+        body[offset + 1] = duration;
         body
     }
 

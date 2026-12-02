@@ -19,22 +19,22 @@
 кодов из `pub enum DeviceModel` (`lib/src/devices/device_model.rs`) с `models[]` матрицы: 40 кодов, без
 дублей. Демонстрационная модель в публичный реестр не входит и проверяется отдельными тестами.
 
-Матрица на этой ревизии: 40 моделей, **456** записей `coreCoverage` (у каждой модели ≥1), 178
-`operationVariants` (**0** `parityPending`), 103 `moduleOperations` (83 `confirmedReadBack`, 11
-`confirmedState`, 2 `acceptedAck`, **7** `parityPending` с явной причиной). Словарь `result` проверяется
+Матрица на этой ревизии: 40 моделей, **459** записей `coreCoverage` (у каждой модели ≥1), 178
+`operationVariants` (**0** `parityPending`), 103 `moduleOperations` (84 `confirmedReadBack`, 11
+`confirmedState`, 3 `acceptedAck`, **5** `parityPending` с явной причиной). Словарь `result` проверяется
 `scripts/tests/test_parity_vocabulary.py`; происхождение эталонов — `core/data/README.md`.
 
 ## 2. Доказательная база
 
-Подсчёт по полю `core` всех 456 записей `coreCoverage`.
+Подсчёт по полю `core` всех 459 записей `coreCoverage`.
 
 | Вид доказательства | Снимок `6835c0cc6` | После уточнения | Смысл                                                              |
 | ------------------ | -----------------: | --------------: | ------------------------------------------------------------------ |
 | `captureReplay`    |                 19 |              14 | воспроизведение аппаратного захвата                                |
-| `protocolFixture`  |                278 |             283 | синтетический кадр или изменение байтов по известному формату      |
+| `protocolFixture`  |                278 |             285 | синтетический кадр или изменение байтов по известному формату      |
 | `legacyFixture`    |                129 |             129 | эталон из теста или сборщика действующего драйвера                 |
 | `legacy`           |                 19 |              19 | формат действующего драйвера без отдельного кадра                  |
-| `acknowledgement`  |                 11 |              11 | проверка подтверждения приёма для действия без читаемого состояния |
+| `acknowledgement`  |                 11 |              12 | проверка подтверждения приёма для действия без читаемого состояния |
 
 У пяти записей A3004/A3005 уточнён вид доказательства. Исходные состояния взяты из маскированного
 захвата Q20i и примера состояния Q11i в действующем драйвере. Ответы после записи режима и EQ у A3004,
@@ -89,14 +89,14 @@
 | A3939  | dualState        |       3 | legacyFixture×1, protocolFixture×2                                      |
 | A3944  | dualState        |       6 | legacyFixture×6                                                         |
 | A3945  | dualState        |       8 | legacy×1, legacyFixture×6, protocolFixture×1                            |
-| A3947  | dualState        |      15 | acknowledgement×1, legacyFixture×5, protocolFixture×9                   |
+| A3947  | dualState        |      16 | acknowledgement×1, legacyFixture×5, protocolFixture×10                  |
 | A3948  | dualState        |       6 | legacy×1, legacyFixture×4, protocolFixture×1                            |
 | A3949  | dualState        |       9 | acknowledgement×1, captureReplay×4, protocolFixture×4                   |
 | A3951  | separateIdentity |      11 | acknowledgement×1, protocolFixture×10                                   |
 | A3952  | dualState        |      16 | acknowledgement×1, legacy×2, legacyFixture×2, protocolFixture×11        |
 | A3953  | dualWithPeers    |       7 | legacyFixture×1, protocolFixture×6                                      |
 | A3954  | dualWithPeers    |      27 | acknowledgement×1, captureReplay×1, legacyFixture×16, protocolFixture×9 |
-| A3955  | dualWithPeers    |      17 | legacy×3, legacyFixture×4, protocolFixture×10                           |
+| A3955  | dualWithPeers    |      19 | legacy×3, legacyFixture×4, protocolFixture×12                           |
 | A3957  | dualWithPeers    |       6 | legacyFixture×2, protocolFixture×4                                      |
 | A3959  | dualWithPeers    |      22 | legacy×1, legacyFixture×12, protocolFixture×9                           |
 | A3968  | dualWithPeers    |      19 | legacy×5, legacyFixture×2, protocolFixture×12                           |
@@ -135,12 +135,15 @@ CI на этой ревизии:
 
 ## 5. Что осталось за рамками приёмки
 
-Семь `moduleOperations` остаются `parityPending` с точной причиной (см. матрицу):
+Пять `moduleOperations` остаются `parityPending` с точной причиной (см. матрицу):
 A3954 `air_pressure`, `easy_chat`, `case_serial_number_and_firmware_version` (нет подтверждённого формата
 или маскирования); `ambient_sound_mode_cycle` (A3955/A3959 регистрируют модуль, но записи нет);
-`auto_power_off` (A3947/A3955 без session-теста); `reset_button_configuration` (A3955 без модельного
-подтверждения); `sound_modes` (A3931/A3933/A3935/A3939 — legacy регистрирует NC/transparency подрежимы,
-новая сессия поддерживает только ambient).
+`sound_modes` (A3931/A3933/A3935/A3939 готовятся отдельным пакетом).
+
+Проверки автоотключения A3947/A3955 (60 минут, тело `01 86 [1, 3]`, подтверждение свежим `01 01`
+в 154..156 и 139..141) и сброса кнопок A3955 (ACK-only `04 82`) закреплены в
+`core/crates/session/tests/a3947_a3955.rs`; агрегаты `auto_power_off` и
+`reset_button_configuration` переведены в `confirmedReadBack` и `acceptedAck`.
 
 Отдельные настройки намеренно не перенесены и описаны в `missing`: отдельная запись wind-noise A3953;
 подрежимы A3957 Adaptive/Train/Bus/MultiScene/EnvironmentDetection/manual вне `1..=5`; запись ambient-цикла
