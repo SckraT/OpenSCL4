@@ -1028,6 +1028,18 @@ impl SessionMachine {
                     },
                     None,
                 ),
+                SessionCommand::SetCallButtonAction {
+                    button,
+                    gesture,
+                    action,
+                } => (
+                    WriteTarget::CallButtonAction {
+                        button,
+                        gesture,
+                        action,
+                    },
+                    None,
+                ),
                 SessionCommand::ResetButtons => (WriteTarget::ResetButtons, None),
                 SessionCommand::SetButtonsEnabled(enabled) => {
                     (WriteTarget::ButtonsEnabled(enabled), None)
@@ -3229,7 +3241,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 CommandError::FlagMismatch {
                     flag: "voice prompt",
                     requested,
-                    observed: state.settings.voice_prompt,
+                    observed: state.voice_prompt_enabled(),
                 }
             }
         }
@@ -3258,6 +3270,12 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 .expected_button
                 .and_then(|expected| expected.observed_action(state))
                 .or_else(|| {
+                    write
+                        .expected_paired_button
+                        .and_then(|expected| expected.observed(state))
+                        .flatten()
+                })
+                .or_else(|| {
                     let tws_connected = state.tws_connected?;
                     state
                         .paired?
@@ -3266,6 +3284,19 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         .action(tws_connected)
                 }),
         },
+        WriteTarget::CallButtonAction {
+            button,
+            gesture,
+            action,
+        } => CommandError::ButtonActionMismatch {
+            button,
+            gesture,
+            requested: action,
+            observed: write
+                .expected_paired_button
+                .and_then(|expected| expected.observed(state))
+                .flatten(),
+        },
         WriteTarget::DualButtonAction { button, action } => CommandError::ButtonMismatch {
             button,
             requested: action,
@@ -3273,7 +3304,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         },
         WriteTarget::TouchTone(requested) => CommandError::TouchToneMismatch {
             requested,
-            observed: state.touch_tone,
+            observed: state.touch_tone_enabled(),
         },
         WriteTarget::A3959Submode(requested) => CommandError::SoundModeSettingMismatch {
             requested,
@@ -3365,7 +3396,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::LowBatteryPrompt(requested) => CommandError::FlagMismatch {
             flag: "low battery prompt",
             requested,
-            observed: state.settings.low_battery_prompt,
+            observed: state.low_battery_prompt_enabled(),
         },
         WriteTarget::WearingTone(requested) => CommandError::FlagMismatch {
             flag: "wearing tone",
