@@ -7,8 +7,9 @@
 use std::ops::Range;
 
 use crate::{
-    BatteryLevels, DeviceState, FirmwareVersion, ModelDriver, ModelError, RedactedSerial,
-    SettingsSnapshot, battery_percent,
+    BatteryLevels, DeviceState, FamilyButton, FamilyButtonConfiguration, FamilyButtonStatus,
+    FirmwareVersion, HostDevice, ModelDriver, ModelError, RedactedSerial, SettingsSnapshot,
+    battery_percent, optional_bool,
 };
 
 /// Body length of every captured D1301 state response.
@@ -24,16 +25,38 @@ const BATTERY_SCALE: u8 = 10;
 const BATTERY_OFFSET: u8 = 1;
 const FIRMWARE_LEFT: Range<usize> = 4..9;
 const FIRMWARE_RIGHT: Range<usize> = 9..14;
+/// Body offset of the host-device byte of the TWS status.
+pub const TWS_HOST: usize = 0;
+/// Body offset of the connected flag of the TWS status.
+pub const TWS_CONNECTED: usize = 1;
 /// Body offsets of the 16-byte serial in the measured state layout.
 pub const STATE_SERIAL: Range<usize> = 14..30;
+/// Body offsets of the four button entries in the measured state layout.
+///
+/// The legacy registration lists left double, right double, left triple and
+/// right triple; each byte packs the connected action in its low nibble and the
+/// separated action in its high nibble.
+pub const BUTTONS: Range<usize> = 46..50;
 /// Body offset of the listening mode in the measured state layout.
 pub const LISTENING_MODE: usize = 65;
 /// Body offset of the default listening mode in the measured state layout.
 pub const DEFAULT_LISTENING_MODE: usize = 66;
+/// Body offset of the low battery prompt flag in the measured state layout.
+pub const LOW_BATTERY_PROMPT: usize = 69;
+/// Body offset of the auto-power-off prompt flag in the measured state layout.
+pub const AUTO_POWER_OFF_PROMPT: usize = 137;
+/// Body offset of the listening-mode prompt flag in the measured state layout.
+pub const LISTENING_MODE_PROMPT: usize = 138;
 /// Body offset of the noise canceling flag in the measured state layout.
 pub const NOISE_CANCELING: usize = 140;
+/// Body offset of the incoming-calls-during-Bluetooth-mode flag.
+pub const INCOMING_CALLS_DURING_BLUETOOTH_MODE: usize = 141;
 /// Body offset of the post-sleep audio action in the measured state layout.
 pub const POST_SLEEP_AUDIO: usize = 144;
+/// Body offset of the inverted tap-controls-disabled flag.
+pub const TAP_CONTROLS_DISABLED: usize = 146;
+/// Body offset of the noise-canceling prompt flag in the measured state layout.
+pub const NOISE_CANCELING_PROMPT: usize = 147;
 /// Body offset of the auto-switch-once-asleep flag in the measured state layout.
 pub const AUTO_SWITCH_ONCE_ASLEEP: usize = 148;
 
@@ -55,6 +78,39 @@ pub const ALARMS_COMMAND: [u8; 2] = [0x14, 0x01];
 pub const SET_ALARM_COMMAND: [u8; 2] = [0x14, 0x81];
 /// Deletes the alarm with the given id.
 pub const DELETE_ALARM_COMMAND: [u8; 2] = [0x14, 0x82];
+/// Writes the inverted tap-controls-disabled flag.
+///
+/// The legacy setting is the inverted `ButtonsEnabled` toggle: the wire byte is
+/// one when every tap control is disabled.
+pub const TAP_CONTROLS_DISABLED_COMMAND: [u8; 2] = crate::BUTTONS_ENABLED_COMMAND;
+/// Writes the low battery prompt flag.
+pub const LOW_BATTERY_PROMPT_COMMAND: [u8; 2] = crate::A3062_LOW_BATTERY_PROMPT_COMMAND;
+/// Writes the auto-power-off prompt flag.
+pub const AUTO_POWER_OFF_PROMPT_COMMAND: [u8; 2] = [0x10, 0x9E];
+/// Writes the listening-mode prompt flag.
+pub const LISTENING_MODE_PROMPT_COMMAND: [u8; 2] = [0x10, 0x9F];
+/// Writes the incoming-calls-during-Bluetooth-mode flag.
+pub const INCOMING_CALLS_DURING_BLUETOOTH_MODE_COMMAND: [u8; 2] = [0x10, 0x75];
+/// Writes the noise-canceling prompt flag.
+pub const NOISE_CANCELING_PROMPT_COMMAND: [u8; 2] = [0x10, 0x77];
+/// Writes one button action: the side, the wire button id and the action byte.
+pub const BUTTON_ACTION_COMMAND: [u8; 2] = crate::BUTTON_CONFIGURATION_COMMAND;
+/// Resets every button action to the device defaults.
+pub const BUTTON_RESET_COMMAND: [u8; 2] = crate::BUTTON_RESET_COMMAND;
+
+/// Action ids the legacy D1301 button registration offers, in order.
+///
+/// The legacy table lists volume up and down, previous and next song, play or
+/// pause, noise canceling and change mode; it has no voice-assistant action.
+pub const BUTTON_ACTION_IDS: [u8; 7] = [0, 1, 2, 3, 6, 8, 13];
+
+/// The four configurable gestures in the order their bytes appear in the state.
+pub const BUTTON_ORDER: [FamilyButton; 4] = [
+    FamilyButton::LeftDoublePress,
+    FamilyButton::RightDoublePress,
+    FamilyButton::LeftTriplePress,
+    FamilyButton::RightTriplePress,
+];
 
 /// Length of one alarm record on the wire.
 pub const ALARM_LENGTH: usize = 8;
@@ -555,6 +611,14 @@ pub enum D1301Setting {
     PostSleepAudio(PostSleepAudio),
     /// Whether audio switches once the device detects sleep.
     AutoSwitchOnceAsleep(bool),
+    /// Whether the listening-mode prompt is enabled.
+    ListeningModePrompt(bool),
+    /// Whether the noise-canceling prompt is enabled.
+    NoiseCancelingPrompt(bool),
+    /// Whether calls are announced while the earbuds listen over Bluetooth.
+    IncomingCallsDuringBluetoothMode(bool),
+    /// Whether the auto-power-off prompt is enabled.
+    AutoPowerOffPrompt(bool),
 }
 
 impl D1301Setting {
@@ -566,6 +630,12 @@ impl D1301Setting {
             Self::NoiseCanceling(_) => NOISE_CANCELING_COMMAND,
             Self::PostSleepAudio(_) => SLEEP_CONTROL_COMMAND,
             Self::AutoSwitchOnceAsleep(_) => AUTO_SWITCH_ONCE_ASLEEP_COMMAND,
+            Self::ListeningModePrompt(_) => LISTENING_MODE_PROMPT_COMMAND,
+            Self::NoiseCancelingPrompt(_) => NOISE_CANCELING_PROMPT_COMMAND,
+            Self::IncomingCallsDuringBluetoothMode(_) => {
+                INCOMING_CALLS_DURING_BLUETOOTH_MODE_COMMAND
+            }
+            Self::AutoPowerOffPrompt(_) => AUTO_POWER_OFF_PROMPT_COMMAND,
         }
     }
 
@@ -577,7 +647,27 @@ impl D1301Setting {
             Self::NoiseCanceling(enabled) => vec![u8::from(enabled)],
             Self::PostSleepAudio(action) => post_sleep_audio_body(action).to_vec(),
             Self::AutoSwitchOnceAsleep(enabled) => vec![u8::from(enabled)],
+            Self::ListeningModePrompt(enabled)
+            | Self::NoiseCancelingPrompt(enabled)
+            | Self::IncomingCallsDuringBluetoothMode(enabled)
+            | Self::AutoPowerOffPrompt(enabled) => vec![u8::from(enabled)],
         }
+    }
+
+    /// Whether the write has no acknowledgement and is confirmed by a fresh
+    /// state read alone.
+    ///
+    /// The legacy driver sends these bulk flag writes without waiting for a
+    /// response and confirms them by polling the state, so the session must not
+    /// require an acknowledgement the driver never reads.
+    pub const fn confirms_with_state_read(self) -> bool {
+        matches!(
+            self,
+            Self::ListeningModePrompt(_)
+                | Self::NoiseCancelingPrompt(_)
+                | Self::IncomingCallsDuringBluetoothMode(_)
+                | Self::AutoPowerOffPrompt(_)
+        )
     }
 
     /// Whether the confirmed state carries this setting.
@@ -600,6 +690,22 @@ impl D1301Setting {
                 .sleep_audio
                 .and_then(|sleep_audio| sleep_audio.enabled)
                 .map(Self::AutoSwitchOnceAsleep),
+            Self::ListeningModePrompt(_) => state
+                .settings
+                .listening_mode_prompt
+                .map(Self::ListeningModePrompt),
+            Self::NoiseCancelingPrompt(_) => state
+                .settings
+                .noise_canceling_prompt
+                .map(Self::NoiseCancelingPrompt),
+            Self::IncomingCallsDuringBluetoothMode(_) => state
+                .settings
+                .incoming_calls_during_bluetooth_mode
+                .map(Self::IncomingCallsDuringBluetoothMode),
+            Self::AutoPowerOffPrompt(_) => state
+                .settings
+                .auto_power_off_prompt
+                .map(Self::AutoPowerOffPrompt),
         }
     }
 
@@ -607,6 +713,44 @@ impl D1301Setting {
     pub fn matches(self, state: DeviceState) -> bool {
         self.observed(state) == Some(self)
     }
+}
+
+/// Reads the TWS status of the measured layout.
+///
+/// The legacy parser rejects a host byte outside the two documented sides and
+/// treats any non-one connected byte as `false`. A confirmed state keeps an
+/// unrecognized connected byte unknown instead, because it cannot select a
+/// button action half or serve as an availability answer.
+fn decode_tws_status(body: &[u8]) -> Result<(Option<bool>, Option<HostDevice>), ModelError> {
+    let [host, connected] = body
+        .get(TWS_HOST..=TWS_CONNECTED)
+        .and_then(|bytes| <[u8; 2]>::try_from(bytes).ok())
+        .ok_or(ModelError::IncompleteState)?;
+    let host = match host {
+        0 => HostDevice::Left,
+        1 => HostDevice::Right,
+        _ => return Err(ModelError::InvalidTwsStatus),
+    };
+    Ok((optional_bool(connected), Some(host)))
+}
+
+/// Reads the four button action bytes of the measured layout.
+///
+/// A half that is neither one of the legacy actions nor the disabled sentinel
+/// cannot confirm a write, so that button stays unknown while the other buttons
+/// remain usable; an unreadable block reports no buttons at all.
+fn decode_buttons(body: &[u8]) -> Option<FamilyButtonConfiguration> {
+    let bytes = body.get(BUTTONS)?;
+    let mut buttons = FamilyButtonConfiguration::new();
+    for (button, byte) in BUTTON_ORDER.into_iter().zip(bytes) {
+        let status = FamilyButtonStatus::tws_low_bits(None, *byte);
+        let known =
+            |action: u8| action == crate::DISABLED_ACTION || BUTTON_ACTION_IDS.contains(&action);
+        if known(status.connected_action) && known(status.disconnected_action) {
+            buttons.set(button, status);
+        }
+    }
+    Some(buttons)
 }
 
 /// Reads the model serial from the measured state layout.
@@ -630,6 +774,10 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
     if !state_serial(body)?.identifies(ModelDriver::D1301) {
         return Err(ModelError::UnknownModel);
     }
+    let (tws_connected, host_device) = decode_tws_status(body)?;
+    // The tap-controls flag is the inverted buttons-enabled setting of the
+    // legacy registration, so the confirmed state stores the enabled value.
+    let buttons_enabled = decode_flag(body[TAP_CONTROLS_DISABLED]).map(|disabled| !disabled);
     Ok(DeviceState {
         extended_sound_modes: None,
         anc_personalized_to_ear_canal: None,
@@ -647,10 +795,10 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         equalizer: None,
         equalizer_left: None,
         equalizer_right: None,
-        tws_connected: None,
-        host_device: None,
+        tws_connected,
+        host_device,
         buttons: None,
-        family_buttons: None,
+        family_buttons: decode_buttons(body),
         touch_tone: None,
         side_tone: None,
         gaming_mode: None,
@@ -679,7 +827,17 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
         tws_status: None,
         dual_buttons: None,
         ambient_sound_mode_cycle: None,
-        settings: SettingsSnapshot::default(),
+        settings: SettingsSnapshot {
+            buttons_enabled,
+            low_battery_prompt: decode_flag(body[LOW_BATTERY_PROMPT]),
+            auto_power_off_prompt: decode_flag(body[AUTO_POWER_OFF_PROMPT]),
+            listening_mode_prompt: decode_flag(body[LISTENING_MODE_PROMPT]),
+            noise_canceling_prompt: decode_flag(body[NOISE_CANCELING_PROMPT]),
+            incoming_calls_during_bluetooth_mode: decode_flag(
+                body[INCOMING_CALLS_DURING_BLUETOOTH_MODE],
+            ),
+            ..SettingsSnapshot::default()
+        },
         paired: None,
     })
 }

@@ -705,8 +705,12 @@ impl ModelDriver {
                     | Self::A3959
                     | Self::A3968
                     | Self::D1101
+                    | Self::D1301
             ),
-            buttons_enabled_write: matches!(self, Self::A3330 | Self::A3388 | Self::D1101),
+            buttons_enabled_write: matches!(
+                self,
+                Self::A3330 | Self::A3388 | Self::D1101 | Self::D1301
+            ),
             // The A3909 driver registers the per-button setting but not the
             // reset module.
             button_reset: matches!(
@@ -730,6 +734,7 @@ impl ModelDriver {
                     | Self::A3954
                     | Self::A3957
                     | Self::A3959
+                    | Self::D1301
             ),
             // Only the A3035/A3040 family and the A3062 report the single
             // double-press configuration byte; the other button models have
@@ -858,6 +863,7 @@ impl ModelDriver {
                     | Self::A3957
                     | Self::D1202
                     | Self::D1202C
+                    | Self::D1301
             ),
             wearing_tone_write: matches!(self, Self::A3953 | Self::A3957),
             ambient_sound_prompt_write: matches!(self, Self::A3953),
@@ -892,6 +898,12 @@ impl ModelDriver {
             noise_canceling_write: matches!(self, Self::D1301),
             post_sleep_audio_write: matches!(self, Self::D1301),
             auto_switch_once_asleep_write: matches!(self, Self::D1301),
+            // The legacy flag registration sends these prompt writes without
+            // waiting for a response and confirms them from the bulk state.
+            listening_mode_prompt_write: matches!(self, Self::D1301),
+            noise_canceling_prompt_write: matches!(self, Self::D1301),
+            incoming_calls_during_bluetooth_mode_write: matches!(self, Self::D1301),
+            auto_power_off_prompt_write: matches!(self, Self::D1301),
             auto_stop_timer: matches!(self, Self::D1301),
             alarms: matches!(self, Self::D1301),
         }
@@ -1591,6 +1603,15 @@ impl ModelDriver {
                     | FamilyButton::RightLongPress
             ),
             Self::A3947 | Self::A3955 | Self::A3959 => true,
+            // The D1301 registration configures double and triple presses; it
+            // has no single or long press entries.
+            Self::D1301 => matches!(
+                button,
+                FamilyButton::LeftDoublePress
+                    | FamilyButton::RightDoublePress
+                    | FamilyButton::LeftTriplePress
+                    | FamilyButton::RightTriplePress
+            ),
             _ => false,
         }
     }
@@ -1633,6 +1654,9 @@ impl ModelDriver {
             }
             Self::A3959 => Some(&[0, 1, 2, 3, 4, 5, 6]),
             Self::A3944 | Self::A3948 => Some(&[0, 1, 2, 3, 5, 6]),
+            // The D1301 registration has its own table without the ambient
+            // sound mode or the voice-assistant action.
+            Self::D1301 => Some(&d1301::BUTTON_ACTION_IDS[..]),
             _ => None,
         }
     }
@@ -1640,7 +1664,9 @@ impl ModelDriver {
     /// Whether the legacy registration derives availability from the action
     /// nibble instead of trusting the reported enabled flag.
     pub const fn family_button_ignores_enabled_flag(self) -> bool {
-        matches!(self, Self::A3953 | Self::A3954)
+        // The D1301 registration has no enabled byte (`EnabledFlagKind::None`);
+        // a disabled button is encoded as the sentinel action, like A3953/A3954.
+        matches!(self, Self::A3953 | Self::A3954 | Self::D1301)
     }
 
     /// The legacy action ids the model's button registration offers.
@@ -2453,6 +2479,14 @@ pub struct Capabilities {
     pub post_sleep_audio_write: bool,
     /// The session can confirm writes of the auto-switch-once-asleep flag.
     pub auto_switch_once_asleep_write: bool,
+    /// The session can confirm writes of the D1301 listening-mode prompt flag.
+    pub listening_mode_prompt_write: bool,
+    /// The session can confirm writes of the D1301 noise-canceling prompt flag.
+    pub noise_canceling_prompt_write: bool,
+    /// The session can confirm writes of the D1301 incoming-calls flag.
+    pub incoming_calls_during_bluetooth_mode_write: bool,
+    /// The session can confirm writes of the D1301 auto-power-off prompt flag.
+    pub auto_power_off_prompt_write: bool,
     /// The session can read and rewrite the auto-stop timer report.
     pub auto_stop_timer: bool,
     /// The session can read and rewrite the alarm list.
@@ -4012,17 +4046,24 @@ impl DeviceState {
 
     /// Builds the inverted buttons-enabled write of a paired model.
     ///
-    /// The legacy setting is inverted: the wire flag disables all buttons.
+    /// The legacy setting is inverted: the wire flag disables all buttons. A
+    /// model that reports the flag in its bulk state, such as the D1301, keeps
+    /// the same wire body.
     pub fn buttons_enabled_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
-        if !self.model.capabilities().buttons_enabled_write
-            || self
-                .paired
-                .and_then(|paired| paired.buttons_enabled)
-                .is_none()
-        {
+        if !self.model.capabilities().buttons_enabled_write || self.buttons_enabled().is_none() {
             return Err(ModelError::InvalidButtonsEnabledWrite);
         }
         Ok([u8::from(!enabled)])
+    }
+
+    /// The buttons-enabled flag the state reports, whichever layout carries it.
+    ///
+    /// The paired layouts report it with the read-only paired settings; the
+    /// D1301 reports it in its bulk-state settings snapshot.
+    pub fn buttons_enabled(self) -> Option<bool> {
+        self.paired
+            .and_then(|paired| paired.buttons_enabled)
+            .or(self.settings.buttons_enabled)
     }
 
     /// The LDAC flag the state reports, whichever layout carries it.
@@ -6064,6 +6105,17 @@ pub struct SettingsSnapshot {
     pub ambient_sound_prompt: Option<bool>,
     /// Whether the Dolby Audio flag is enabled.
     pub dolby_audio: Option<bool>,
+    /// Whether every button is enabled, when the model reports the flag in its
+    /// bulk state. The D1301 wire flag is inverted: one disables the controls.
+    pub buttons_enabled: Option<bool>,
+    /// Whether the D1301 listening-mode prompt is enabled.
+    pub listening_mode_prompt: Option<bool>,
+    /// Whether the D1301 noise-canceling prompt is enabled.
+    pub noise_canceling_prompt: Option<bool>,
+    /// Whether the D1301 incoming-calls-during-Bluetooth-mode prompt is enabled.
+    pub incoming_calls_during_bluetooth_mode: Option<bool>,
+    /// Whether the D1301 auto-power-off prompt is enabled.
+    pub auto_power_off_prompt: Option<bool>,
 }
 
 /// Re-encodes raw band bytes through the measured gain scale.
