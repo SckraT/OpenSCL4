@@ -176,6 +176,28 @@ mod tests {
         handle.close().await.expect("release the virtual link");
     }
 
+    #[test]
+    fn a_fixed_model_mock_scenario_rejects_an_explicit_model() {
+        let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+            .args([
+                "pilot",
+                "--mock-model",
+                "A3062",
+                "--mock-scenario",
+                "one-connected-peer",
+            ])
+            .output()
+            .expect("run the pilot with incompatible mock arguments");
+
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains("--mock-model") && error.contains("one-connected-peer"),
+            "{error}"
+        );
+    }
+
     fn pilot(args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
         let database = directory.path().join("pilot.sqlite");

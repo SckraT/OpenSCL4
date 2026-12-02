@@ -882,7 +882,7 @@ impl ModelDriver {
             // The session can accept writes of a value the state does not report.
             immersive_experience_write: matches!(self, Self::A3955),
             // The session can confirm writes of the extended sound-mode sub-modes.
-            extended_sound_mode_write: matches!(self, Self::A3947 | Self::A3955),
+            extended_sound_mode_write: matches!(self, Self::A3947 | Self::A3955 | Self::A3957),
             // The session can confirm the P40i ear-canal ANC write from the state.
             anc_personalized_to_ear_canal_write: matches!(self, Self::A3955),
             // The state reports a per-button enabled flag before the action byte.
@@ -936,6 +936,7 @@ impl ModelDriver {
                     | ExtendedSoundModeSetting::MultiScene(_)
                     | ExtendedSoundModeSetting::WindNoiseSuppression(_)
             ),
+            Self::A3957 => a3957::supports_submode(setting),
             _ => false,
         }
     }
@@ -3586,10 +3587,14 @@ impl DeviceState {
         a3957::submode_write_target(setting, controls).map(Some)
     }
 
-    /// Whether a fresh A3957 state reports the complete expected control block.
+    /// Whether a fresh A3957 state reports the expected writable controls.
     pub fn a3957_submode_controls_match(self, expected: [u8; 7]) -> bool {
         self.model == ModelDriver::A3957
-            && matches!(self.sound_mode_controls, Some(SoundModeControls::A3957(controls)) if controls == expected)
+            && matches!(
+                self.sound_mode_controls,
+                Some(SoundModeControls::A3957(controls))
+                    if a3957::writable_controls_match(controls, expected)
+            )
     }
 
     /// Whether a fresh state reports the requested extended sub-mode value.

@@ -3352,7 +3352,7 @@
             "availabilitySource": "lib/src/devices/soundcore/a3957/modules/sound_modes.rs",
             "evidence": "protocolFixture",
             "result": "confirmedReadBack",
-            "missing": "The ordered 06 81 planner now covers ambient root transitions, Manual/Transportation NC modes, manual strengths 1..=5, transparency modes, transportation scenarios and wind suppression. Every step requires its ACK and Applied requires the complete final seven-byte block in a fresh read-back; replay stops after an unacknowledged intermediate step. These bodies and replies are legacy-derived protocol fixtures, not a physical capture. Adaptive writes, Train/Bus, MultiScene, EnvironmentDetection and manual values outside 1..=5 remain parityPending as typed pre-write refusals until a verified selectable encoding exists. Physical A3957 acceptance remains pending.",
+            "missing": "The ordered 06 81 planner now covers ambient root transitions, Manual/Transportation NC modes, manual strengths 1..=5, transparency modes, transportation scenarios and wind suppression. Every step requires its ACK and Applied requires the final writable controls in a fresh read-back regardless of changes to the read-only wind detector bit; replay stops after an unacknowledged intermediate step. These bodies and replies are legacy-derived protocol fixtures, not a physical capture. Adaptive writes, Train/Bus, MultiScene, EnvironmentDetection and manual values outside 1..=5 remain parityPending as typed pre-write refusals until a verified selectable encoding exists. Physical A3957 acceptance remains pending.",
             "reference": "core/crates/session/tests/a3953_a3957.rs"
         },
         {

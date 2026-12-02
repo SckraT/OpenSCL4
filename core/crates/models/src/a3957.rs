@@ -305,33 +305,46 @@ impl MigrationState {
     }
 
     fn with_change(self, setting: crate::ExtendedSoundModeSetting) -> Result<Self, ModelError> {
-        use crate::{ExtendedSoundModeSetting, NoiseCancelingMode, TransportationMode};
-
+        let (index, value) =
+            submode_change(setting, self.0[6]).ok_or(ModelError::InvalidSoundModeWrite)?;
         let mut target = self;
-        match setting {
-            ExtendedSoundModeSetting::Transparency(value) => {
-                target.0[1] = value.wire();
-            }
-            ExtendedSoundModeSetting::NoiseCanceling(
-                value @ (NoiseCancelingMode::Manual | NoiseCancelingMode::Transportation),
-            ) => {
-                target.0[2] = value.wire();
-            }
-            ExtendedSoundModeSetting::ManualNoiseCanceling(level) if (1..=5).contains(&level) => {
-                target.0[4] = level;
-            }
-            ExtendedSoundModeSetting::Transportation(
-                value @ (TransportationMode::Plane | TransportationMode::Car),
-            ) => {
-                target.0[5] = value.wire();
-            }
-            ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
-                target.0[6] = (target.0[6] & 0b10) | u8::from(enabled);
-            }
-            _ => return Err(ModelError::InvalidSoundModeWrite),
-        }
+        target.0[index] = value;
         Ok(target)
     }
+}
+
+const WIND_DETECTED: u8 = 0b10;
+
+/// Describes the updated migration field for each selectable Liberty 5 sub-mode.
+const fn submode_change(setting: crate::ExtendedSoundModeSetting, wind: u8) -> Option<(usize, u8)> {
+    use crate::{ExtendedSoundModeSetting, NoiseCancelingMode, TransportationMode};
+
+    Some(match setting {
+        ExtendedSoundModeSetting::Transparency(value) => (1, value.wire()),
+        ExtendedSoundModeSetting::NoiseCanceling(
+            value @ (NoiseCancelingMode::Manual | NoiseCancelingMode::Transportation),
+        ) => (2, value.wire()),
+        ExtendedSoundModeSetting::ManualNoiseCanceling(level @ 1..=5) => (4, level),
+        ExtendedSoundModeSetting::Transportation(
+            value @ (TransportationMode::Plane | TransportationMode::Car),
+        ) => (5, value.wire()),
+        ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
+            (6, (wind & WIND_DETECTED) | enabled as u8)
+        }
+        _ => return None,
+    })
+}
+
+/// Whether the legacy driver allows selecting this Liberty 5 sub-mode.
+pub const fn supports_submode(setting: crate::ExtendedSoundModeSetting) -> bool {
+    submode_change(setting, 0).is_some()
+}
+
+/// The detector bit is read-only and can change between the pre-read and read-back.
+pub fn writable_controls_match(mut observed: [u8; 7], mut expected: [u8; 7]) -> bool {
+    observed[4] &= !WIND_DETECTED;
+    expected[4] &= !WIND_DETECTED;
+    observed == expected
 }
 
 // Parent indexes and accepted parent values mirror MigrationSteps on the legacy

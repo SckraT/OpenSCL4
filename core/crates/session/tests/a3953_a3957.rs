@@ -1367,11 +1367,38 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn confirms_an_a3957_manual_strength_write_with_independent_frames() {
+    async fn confirms_the_current_a3957_manual_strength_without_writing() {
+        let initial = body(A3957_STATE);
+        assert_eq!(initial[120], 0x50);
+        let handle = SessionRunner::start(
+            liberty_replay(VecDeque::from([
+                (identity_request(), Some(hex(A3957_IDENTITY))),
+                (state_request(), Some(state_reply(&initial))),
+                (state_request(), Some(state_reply(&initial))),
+            ])),
+            target(),
+        );
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+
+        let outcome = handle
+            .dispatch(SessionCommand::SetExtendedManualNoiseCanceling(5))
+            .expect("queue the current manual strength")
+            .wait()
+            .await
+            .expect("confirm the current manual strength");
+
+        assert!(matches!(outcome, CommandOutcome::Applied(_)));
+        handle.close().await.expect("no write frame was sent");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_a3957_manual_strength_when_wind_detection_changes() {
         let initial = body(A3957_STATE);
         assert_eq!(initial[119..126], [0, 0x50, 0, 0, 0, 0, 0]);
         let mut applied = initial.clone();
         applied[120] = 0x30;
+        // The read-only wind detector reports wind after the write.
+        applied[123] = 0x02;
         let handle = SessionRunner::start(
             liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3957_IDENTITY))),
@@ -1608,6 +1635,39 @@ mod tests {
             Err(CommandError::ExtendedSoundModeMismatch { .. })
         ));
         handle.close().await.expect("release the link");
+    }
+
+    #[test]
+    fn a3957_advertises_only_its_supported_extended_sound_modes() {
+        use openscl4_models::{
+            ExtendedSoundModeSetting as Setting, NoiseCancelingMode, TransparencyMode,
+            TransportationMode,
+        };
+
+        let model = ModelDriver::A3957;
+        assert!(model.capabilities().extended_sound_mode_write);
+        for setting in [
+            Setting::Transparency(TransparencyMode::VocalMode),
+            Setting::NoiseCanceling(NoiseCancelingMode::Manual),
+            Setting::NoiseCanceling(NoiseCancelingMode::Transportation),
+            Setting::ManualNoiseCanceling(1),
+            Setting::ManualNoiseCanceling(5),
+            Setting::Transportation(TransportationMode::Plane),
+            Setting::Transportation(TransportationMode::Car),
+            Setting::WindNoiseSuppression(true),
+        ] {
+            assert!(model.supports_extended_sound_mode(setting), "{setting:?}");
+        }
+        for setting in [
+            Setting::NoiseCanceling(NoiseCancelingMode::Adaptive),
+            Setting::ManualNoiseCanceling(0),
+            Setting::ManualNoiseCanceling(6),
+            Setting::Transportation(TransportationMode::Train),
+            Setting::Transportation(TransportationMode::Bus),
+            Setting::EnvironmentDetection(true),
+        ] {
+            assert!(!model.supports_extended_sound_mode(setting), "{setting:?}");
+        }
     }
 
     #[tokio::test(start_paused = true)]

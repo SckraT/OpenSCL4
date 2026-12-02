@@ -2135,22 +2135,7 @@ impl SessionMachine {
 
         match write.target.write_body(state, body) {
             Ok(resolved) => {
-                let Some(first) = resolved.requests.first().cloned() else {
-                    // The requested value already matches the fresh state.
-                    return self.finish_write(now, write, state);
-                };
-                // A resolved write starts with the frame built from the accepted
-                // state response; the later composite step is the only kind of
-                // request that waits for a confirming response.
-                let WriteStep::Frame {
-                    command,
-                    body: request_body,
-                } = first
-                else {
-                    debug_assert!(false, "a resolved write must start with a frame");
-                    return self.reject_write(now, write, ModelError::InvalidSpatialAudioWrite);
-                };
-                self.active = Some(ActiveWrite {
+                let write = ActiveWrite {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
                     expected_spatial_audio: resolved.expected_spatial_audio,
@@ -2168,7 +2153,23 @@ impl SessionMachine {
                     requests: resolved.requests,
                     next_request: 0,
                     ..write
-                });
+                };
+                let Some(first) = write.requests.first().cloned() else {
+                    // The requested value already matches the fresh state.
+                    return self.finish_write(now, write, state);
+                };
+                // A resolved write starts with the frame built from the accepted
+                // state response; the later composite step is the only kind of
+                // request that waits for a confirming response.
+                let WriteStep::Frame {
+                    command,
+                    body: request_body,
+                } = first
+                else {
+                    debug_assert!(false, "a resolved write must start with a frame");
+                    return self.reject_write(now, write, ModelError::InvalidSpatialAudioWrite);
+                };
+                self.active = Some(write);
                 Effect::request(now, command, request_body)
             }
             Err(error) => self.reject_write(now, write, error),

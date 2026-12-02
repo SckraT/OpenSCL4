@@ -358,8 +358,15 @@ compensation and both volume-limit fields. `--mock-scenario multipoint
 --cycle-peers --peer-index 2` connects and disconnects one explicitly selected
 synthetic peer and verifies its restoration from fresh complete lists. The reset
 operation is `Accepted` only after its acknowledgement, not `Applied`. The A3957
-session also supports the ordered seven-byte `06 81` submode planner: every step
-requires an ACK and the final full block must match a fresh read-back.
+session also supports ordered seven-byte `06 81` submode writes. Each write
+step requires an ACK, and the final writable controls must match a fresh
+read-back. If the requested controls already match, the pre-read confirms
+them without a write. The wind detector can change independently.
+
+The gesture cycle uses the TWS half selected by the initial state for both
+writes. If TWS changes before restoration, the pilot reports `restoreError`
+and leaves the other half untouched. Only the `multipoint` mock scenario
+accepts an explicit `--mock-model`.
 
 `--cycle-mode` switches and restores the A3953 ambient mode or A3957 gaming mode.
 Both models preserve the existing EQ/HearID behavior: an equalizer write requires

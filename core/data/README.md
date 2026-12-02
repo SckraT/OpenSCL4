@@ -1842,8 +1842,9 @@ ambient mode.
 The session now carries the legacy ordered migration planner
 ([module](../../lib/src/devices/soundcore/a3957/modules/sound_modes.rs)). Each
 step is one full seven-byte `06 81` body sent only after the previous step's
-acknowledgement. `Applied` requires the complete final block in a fresh `01 01`
-read-back, and an unacknowledged intermediate step stops the sequence. From the
+acknowledgement. `Applied` requires the final writable controls in a fresh
+`01 01` read-back. The read-only wind detector bit can change independently.
+An unacknowledged intermediate step stops the sequence. From the
 measured state (noise canceling, manual mode, strength 5), the derived plans are
 (body bytes are offsets 119–125):
 

@@ -354,7 +354,7 @@ fn ensure_cycle_step_completed(setting: &str, result: &Value) -> anyhow::Result<
 /// value and the case language are each written to a different value and
 /// restored. The A3953 and A3957 use their own reversible Liberty blocks; the
 /// remaining models confirm their registered touch tone and button action.
-/// Every result comes from a fresh state response or a targeted LDAC read.
+/// Every result comes from a fresh state response; LDAC also needs a targeted read.
 async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     let snapshot = handle.confirmed_view().await?;
     let ConnectionState::Ready(state) = snapshot.connection else {
@@ -362,11 +362,18 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     };
     if state.model == ModelDriver::A3954 {
         let commands = a3954_settings_cycle_commands(state)?;
-        return Ok(run_settings_cycle(handle, commands, applied_json_named).await);
+        return Ok(run_settings_cycle(handle, commands, |setting, confirmed| {
+            applied_json_named(setting, confirmed, true)
+        })
+        .await);
     }
     if matches!(state.model, ModelDriver::A3953 | ModelDriver::A3957) {
         let commands = liberty_settings_cycle_commands(state)?;
-        return Ok(run_settings_cycle(handle, commands, applied_json_named).await);
+        let tws_connected = state.tws_connected == Some(true);
+        return Ok(run_settings_cycle(handle, commands, |setting, confirmed| {
+            applied_json_named(setting, confirmed, tws_connected)
+        })
+        .await);
     }
     if state.model == ModelDriver::A3949 {
         return a3949_settings_cycle(handle, state).await;
@@ -938,45 +945,28 @@ fn liberty_settings_cycle_commands(initial: DeviceState) -> anyhow::Result<Vec<S
     )?;
 
     let button = FamilyButton::LeftDoublePress;
+    let tws_connected = initial
+        .tws_connected
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its TWS state"))?;
     let original = initial
         .family_buttons
         .and_then(|buttons| buttons.status(button))
-        .map(|status| status.connected_action)
+        .map(|status| status.action(tws_connected))
         .ok_or_else(|| anyhow::anyhow!("the device did not report its left double-press action"))?;
     let changed = if original == 0 { 1 } else { 0 };
-    let restore = (original != DISABLED_ACTION).then_some(original);
-    match initial.model {
-        ModelDriver::A3953 => {
-            let tws_connected = initial
-                .tws_connected
-                .ok_or_else(|| anyhow::anyhow!("the device did not report its TWS state"))?;
-            commands.push((
-                "buttonAction",
-                SessionCommand::SetFamilyButtonActionForTws {
-                    button,
-                    action: Some(changed),
-                    tws_connected,
-                },
-                SessionCommand::SetFamilyButtonActionForTws {
-                    button,
-                    action: restore,
-                    tws_connected,
-                },
-            ));
-        }
-        ModelDriver::A3957 => commands.push((
-            "buttonAction",
-            SessionCommand::SetFamilyButtonAction {
-                button,
-                action: Some(changed),
-            },
-            SessionCommand::SetFamilyButtonAction {
-                button,
-                action: restore,
-            },
-        )),
-        _ => unreachable!("the Liberty cycle only handles A3953 and A3957"),
-    }
+    commands.push((
+        "buttonAction",
+        SessionCommand::SetFamilyButtonActionForTws {
+            button,
+            action: Some(changed),
+            tws_connected,
+        },
+        SessionCommand::SetFamilyButtonActionForTws {
+            button,
+            action: (original != DISABLED_ACTION).then_some(original),
+            tws_connected,
+        },
+    ));
 
     if initial.model == ModelDriver::A3953 {
         let spatial_audio = initial
@@ -1106,7 +1096,7 @@ async fn apply(handle: &SessionHandle, command: SessionCommand) -> anyhow::Resul
 }
 
 /// The applied result of one A3954 setting, read from its fresh snapshot.
-fn applied_json_named(setting: &str, state: DeviceState) -> Value {
+fn applied_json_named(setting: &str, state: DeviceState, tws_connected: bool) -> Value {
     let mut applied = json!({"result": "Applied"});
     match setting {
         "caseFeatures" => {
@@ -1152,7 +1142,7 @@ fn applied_json_named(setting: &str, state: DeviceState) -> Value {
             let observed = state
                 .family_buttons
                 .and_then(|buttons| buttons.status(button))
-                .map(|status| status.action(true));
+                .map(|status| status.action(tws_connected));
             applied["buttonAction"] = json!(observed);
         }
         "dualConnections" => {
@@ -1857,6 +1847,36 @@ mod tests {
         let error =
             a3954_settings_cycle_commands(unusual_limit).expect_err("writable limit required");
         assert!(error.to_string().contains("93 dB"));
+    }
+
+    #[test]
+    fn liberty_5_pilot_restores_the_original_action_in_the_selected_tws_half() {
+        let captured = include_bytes!("../../../core/data/a3957-pilot-state.bin");
+        let mut body = captured[9..captured.len() - 1].to_vec();
+        assert_eq!(body[112], 0x32);
+        for (tws_connected, original) in [(true, 2), (false, 3)] {
+            body[1] = u8::from(tws_connected);
+            let baseline = ModelDriver::A3957.decode_state(&body).expect("A3957 state");
+            let (_, change, restore) = liberty_settings_cycle_commands(baseline)
+                .expect("reversible settings")
+                .into_iter()
+                .find(|(setting, _, _)| *setting == "buttonAction")
+                .expect("gesture step");
+
+            for (command, expected_action) in [(change, 0), (restore, original)] {
+                assert!(
+                    matches!(
+                        command,
+                        SessionCommand::SetFamilyButtonActionForTws {
+                            button: FamilyButton::LeftDoublePress,
+                            action: Some(action),
+                            tws_connected: expected_tws,
+                        } if action == expected_action && expected_tws == tws_connected
+                    ),
+                    "{command:?}"
+                );
+            }
+        }
     }
 
     #[tokio::test]
