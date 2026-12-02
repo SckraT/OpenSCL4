@@ -4202,7 +4202,6 @@
             "variants": [
                 "a3004-a3005-a3033-reference",
                 "capturedAutoPowerOffExtras",
-                "dualConnectionsConnectDisconnectPending",
                 "unparsedStateTail"
             ],
             "reference": "core/data/a3004-a3005-a3033-reference.json",
