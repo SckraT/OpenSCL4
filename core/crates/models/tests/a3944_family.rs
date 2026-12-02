@@ -1453,6 +1453,28 @@ mod tests {
     }
 
     #[test]
+    fn every_documented_a3959_cycle_combination_is_writable() {
+        // The legacy `AmbientSoundModeCycle` structure defines every combination
+        // of the three flags and nothing else; the request type has no field
+        // outside those flags, so there is no unsupported-mode request to
+        // refuse before a frame.
+        let state = ModelDriver::A3959
+            .decode_confirmed_state(state_body(A3959_FRAME))
+            .expect("A3959 confirmed state");
+        for bits in 0u8..8 {
+            let cycle = AmbientSoundModeCycle {
+                noise_canceling: bits & 1 != 0,
+                transparency: bits & 2 != 0,
+                normal: bits & 4 != 0,
+            };
+            let write = state
+                .ambient_sound_mode_cycle_write(cycle)
+                .expect("a documented cycle combination");
+            assert_eq!(write.body, [bits]);
+        }
+    }
+
+    #[test]
     fn a3945_does_not_register_the_ambient_sound_mode_cycle_write() {
         let model = ModelDriver::A3945;
         assert!(!model.capabilities().ambient_sound_mode_cycle_write);

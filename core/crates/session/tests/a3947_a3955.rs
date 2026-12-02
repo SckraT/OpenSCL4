@@ -891,6 +891,10 @@ mod tests {
             initial[A3955_AMBIENT_SOUND_MODE_CYCLE],
             A3955_MEASURED_CYCLE
         );
+        // The fixed frame carries the legacy `06 82` command and the one-byte
+        // cycle body; nothing else is transmitted.
+        assert_eq!(&A3955_CYCLE_FRAME[5..7], &SOUND_MODE_CYCLE_COMMAND);
+        assert_eq!(&A3955_CYCLE_FRAME[9..10], &A3955_CYCLE_WRITE);
         // The confirming reply is the measured body with only the documented
         // low cycle bits patched: every neighbouring field stays as captured.
         let applied_body = with_cycle(
