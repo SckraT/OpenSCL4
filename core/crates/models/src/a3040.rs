@@ -1,3 +1,12 @@
+//! Soundcore Space Q45 (A3040) driver layout.
+//!
+//! The measured 142-byte state reports the multipoint flag in its settings
+//! snapshot and the shared legacy `0B 01` container backs the peer list. The
+//! per-peer connect (`0B 82`) and disconnect (`0B 81`) actions send the
+//! addressed record's six address bytes without waiting for a response, as the
+//! legacy shared state modifier does, so the session decides and confirms them
+//! from fresh complete lists.
+
 use crate::{
     AmbientSoundModeCycle, BatteryLevels, DeviceState, DoublePressConfiguration, EqualizerSetting,
     FirmwareVersion, LimitHighVolume, ModelDriver, ModelError, RedactedSerial, SettingsSnapshot,

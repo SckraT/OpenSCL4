@@ -15,6 +15,11 @@
 //! module keeps each peer address inside the opaque values: the published
 //! entries and `Debug` forms carry only connection flags, and only the internal
 //! `peer-frame-internals` hook unwraps the six bytes for the outbound frame.
+//!
+//! The per-peer connect (`0B 82`) and disconnect (`0B 81`) actions send the
+//! addressed record's six bytes without waiting for a response, as the legacy
+//! shared state modifier does, so the session decides and confirms them from
+//! fresh complete `0B 01` lists instead of a frame acknowledgement.
 
 use std::ops::Range;
 

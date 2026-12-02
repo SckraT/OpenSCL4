@@ -1910,17 +1910,12 @@ mod tests {
             ),
         ])));
         ready(&handle).await;
-        assert_eq!(
-            handle
-                .dispatch(SessionCommand::ForgetPeer {
-                    id: unlisted_peer_id(),
-                })
-                .err(),
-            Some(DispatchError::PeerListUnavailable)
-        );
-        // Legacy sends connect and disconnect without a response and no
-        // measured acknowledgement contract exists, so the session refuses.
+        // A state that does not enable multipoint publishes no list, so every
+        // peer action is refused before any frame.
         for command in [
+            SessionCommand::ForgetPeer {
+                id: unlisted_peer_id(),
+            },
             SessionCommand::ConnectPeer {
                 id: unlisted_peer_id(),
             },
@@ -1930,7 +1925,7 @@ mod tests {
         ] {
             assert_eq!(
                 handle.dispatch(command).err(),
-                Some(DispatchError::UnconfirmedPeerAction)
+                Some(DispatchError::PeerListUnavailable)
             );
         }
         handle.close().await.expect("close replay link");
