@@ -1,6 +1,7 @@
 use crate::{
-    AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, ModelDriver,
-    ModelError, RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, battery_percent,
+    AmbientNoiseCancelingMode, AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting,
+    FirmwareVersion, ModelDriver, ModelError, RedactedSerial, SettingsSnapshot, SoundMode,
+    SoundModeControls, battery_percent,
 };
 
 /// Body length of the measured A3028/A3029 state without extra fields.
@@ -141,6 +142,64 @@ pub fn sound_mode_write(mode: SoundMode, controls: [u8; 3]) -> Result<[u8; 4], M
     crate::ambient_sound_mode_write_body(mode, controls)
 }
 
+/// The noise-canceling sub-modes the legacy A3028/A3029 driver registers
+/// (`a3028.rs`, `AvailableSoundModes::noise_canceling_modes`).
+///
+/// The table order is the legacy build order, not the wire order.
+pub const AMBIENT_NOISE_CANCELING_MODES: &[AmbientNoiseCancelingMode] = &[
+    AmbientNoiseCancelingMode::Transport,
+    AmbientNoiseCancelingMode::Indoor,
+    AmbientNoiseCancelingMode::Outdoor,
+];
+
+/// Builds the ordered `06 81` bodies for a noise-canceling sub-mode change.
+///
+/// The legacy `SoundModesStateModifier` changes a sub-mode only after switching
+/// the ambient mode to noise canceling: changing the sub-mode while the device
+/// reports Normal or Transparency applies the new mode without changing the
+/// reported ambient mode. The sequence is therefore (1) noise canceling with the
+/// reported sub-mode, (2) noise canceling with the requested sub-mode, and
+/// (3) the reported ambient mode with the requested sub-mode. A state that
+/// already reports noise canceling needs only the second body, and a request for
+/// the reported sub-mode sends nothing because the legacy modifier returns early
+/// when the target equals the current state.
+///
+/// The transparency and custom bytes of the confirmed state are echoed
+/// unchanged; the unexposed custom level is clamped exactly as the legacy
+/// structure clamps it.
+pub fn ambient_noise_canceling_write_steps(
+    ambient: SoundMode,
+    controls: [u8; 3],
+    target: AmbientNoiseCancelingMode,
+) -> Result<Vec<[u8; 4]>, ModelError> {
+    let [noise_canceling, transparency, custom] = controls;
+    if noise_canceling > 3 || transparency > 1 {
+        return Err(ModelError::InvalidNoiseCancelingModeWrite);
+    }
+    if !matches!(
+        ambient,
+        SoundMode::NoiseCanceling | SoundMode::Transparency | SoundMode::Normal
+    ) {
+        return Err(ModelError::InvalidNoiseCancelingModeWrite);
+    }
+    let custom = crate::clamp_custom_noise_canceling(custom);
+    let target = target.wire();
+    if noise_canceling == target {
+        return Ok(Vec::new());
+    }
+    let body = |ambient: SoundMode, noise_canceling: u8| {
+        [ambient.wire(), noise_canceling, transparency, custom]
+    };
+    if ambient == SoundMode::NoiseCanceling {
+        return Ok(vec![body(ambient, target)]);
+    }
+    Ok(vec![
+        body(SoundMode::NoiseCanceling, noise_canceling),
+        body(SoundMode::NoiseCanceling, target),
+        body(ambient, target),
+    ])
+}
+
 /// Builds the eight-band equalizer write; the shared fixed bands must stay zero.
 pub fn equalizer_write(
     setting: EqualizerSetting,
@@ -161,4 +220,136 @@ pub fn equalizer_write(
             .map(|gain| EqualizerSetting::band_byte(*gain)),
     );
     Ok(crate::EqualizerWrite::new(A3028_EQUALIZER_COMMAND, body))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        AmbientNoiseCancelingMode, ModelError, SoundMode,
+        a3028::ambient_noise_canceling_write_steps,
+    };
+
+    /// The legacy reference state reports Normal / Transport / Vocal / 0 at
+    /// body offsets 35-38.
+    const REFERENCE_CONTROLS: [u8; 3] = [0x00, 0x01, 0x00];
+
+    #[test]
+    fn builds_the_legacy_temporary_noise_canceling_sequence() {
+        assert_eq!(
+            ambient_noise_canceling_write_steps(
+                SoundMode::Normal,
+                REFERENCE_CONTROLS,
+                AmbientNoiseCancelingMode::Indoor,
+            ),
+            Ok(vec![
+                [0x00, 0x00, 0x01, 0x00],
+                [0x00, 0x02, 0x01, 0x00],
+                [0x02, 0x02, 0x01, 0x00],
+            ])
+        );
+        assert_eq!(
+            ambient_noise_canceling_write_steps(
+                SoundMode::Transparency,
+                REFERENCE_CONTROLS,
+                AmbientNoiseCancelingMode::Outdoor,
+            ),
+            Ok(vec![
+                [0x00, 0x00, 0x01, 0x00],
+                [0x00, 0x01, 0x01, 0x00],
+                [0x01, 0x01, 0x01, 0x00],
+            ])
+        );
+    }
+
+    #[test]
+    fn a_noise_canceling_state_needs_only_the_requested_body() {
+        assert_eq!(
+            ambient_noise_canceling_write_steps(
+                SoundMode::NoiseCanceling,
+                REFERENCE_CONTROLS,
+                AmbientNoiseCancelingMode::Outdoor,
+            ),
+            Ok(vec![[0x00, 0x01, 0x01, 0x00]])
+        );
+    }
+
+    #[test]
+    fn requesting_the_reported_mode_sends_nothing() {
+        assert_eq!(
+            ambient_noise_canceling_write_steps(
+                SoundMode::Normal,
+                REFERENCE_CONTROLS,
+                AmbientNoiseCancelingMode::Transport,
+            ),
+            Ok(Vec::new())
+        );
+    }
+
+    #[test]
+    fn preserves_the_custom_byte_with_the_legacy_clamp() {
+        assert_eq!(
+            ambient_noise_canceling_write_steps(
+                SoundMode::Normal,
+                [0x00, 0x01, 0x0c],
+                AmbientNoiseCancelingMode::Indoor,
+            ),
+            Ok(vec![
+                [0x00, 0x00, 0x01, 0x0a],
+                [0x00, 0x02, 0x01, 0x0a],
+                [0x02, 0x02, 0x01, 0x0a],
+            ])
+        );
+        assert_eq!(
+            ambient_noise_canceling_write_steps(
+                SoundMode::Normal,
+                [0x00, 0x01, 0xff],
+                AmbientNoiseCancelingMode::Indoor,
+            ),
+            Ok(vec![
+                [0x00, 0x00, 0x01, 0xff],
+                [0x00, 0x02, 0x01, 0xff],
+                [0x02, 0x02, 0x01, 0xff],
+            ])
+        );
+    }
+
+    #[test]
+    fn refuses_unrecognized_controls_and_modes_before_a_frame() {
+        assert_eq!(
+            ambient_noise_canceling_write_steps(
+                SoundMode::Normal,
+                [0x04, 0x01, 0x00],
+                AmbientNoiseCancelingMode::Indoor,
+            ),
+            Err(ModelError::InvalidNoiseCancelingModeWrite)
+        );
+        assert_eq!(
+            ambient_noise_canceling_write_steps(
+                SoundMode::Normal,
+                [0x00, 0x02, 0x00],
+                AmbientNoiseCancelingMode::Indoor,
+            ),
+            Err(ModelError::InvalidNoiseCancelingModeWrite)
+        );
+        assert_eq!(
+            ambient_noise_canceling_write_steps(
+                SoundMode::AirplaneMode,
+                REFERENCE_CONTROLS,
+                AmbientNoiseCancelingMode::Indoor,
+            ),
+            Err(ModelError::InvalidNoiseCancelingModeWrite)
+        );
+    }
+
+    #[test]
+    fn the_family_mode_table_is_the_legacy_registration_order() {
+        assert_eq!(
+            crate::a3028::AMBIENT_NOISE_CANCELING_MODES,
+            &[
+                AmbientNoiseCancelingMode::Transport,
+                AmbientNoiseCancelingMode::Indoor,
+                AmbientNoiseCancelingMode::Outdoor,
+            ]
+        );
+    }
 }

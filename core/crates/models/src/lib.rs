@@ -592,6 +592,10 @@ impl ModelDriver {
                     | Self::D1202
                     | Self::D1202C
             ),
+            ambient_noise_canceling_mode_write: matches!(
+                self,
+                Self::A3027 | Self::A3030 | Self::A3031 | Self::A3028 | Self::A3029
+            ),
             equalizer_write: matches!(
                 self,
                 Self::A3004
@@ -1122,6 +1126,28 @@ impl ModelDriver {
     /// [`dual_with_peers`].
     pub const fn has_paired_layout(self) -> bool {
         matches!(self, Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101)
+    }
+
+    /// The noise-canceling sub-modes the legacy driver registers for the shared
+    /// four-byte ambient block.
+    ///
+    /// The build order is the legacy `AvailableSoundModes` table, not the wire
+    /// order: `Transport` (0), `Indoor` (2) and `Outdoor` (1).
+    pub const fn ambient_noise_canceling_modes(self) -> &'static [AmbientNoiseCancelingMode] {
+        match self {
+            Self::A3027 | Self::A3030 => a3027::AMBIENT_NOISE_CANCELING_MODES,
+            Self::A3028 | Self::A3029 => a3028::AMBIENT_NOISE_CANCELING_MODES,
+            Self::A3031 => a3031::AMBIENT_NOISE_CANCELING_MODES,
+            _ => &[],
+        }
+    }
+
+    /// Whether the legacy driver offers the given noise-canceling sub-mode.
+    ///
+    /// The parser accepts the fourth wire value (`Custom`) as a state value, but
+    /// none of the models in this family registers it as a selectable setting.
+    pub fn supports_ambient_noise_canceling_mode(self, mode: AmbientNoiseCancelingMode) -> bool {
+        self.ambient_noise_canceling_modes().contains(&mode)
     }
 
     /// Whether the model can select the given ambient sound mode.
@@ -2466,6 +2492,9 @@ pub struct Capabilities {
     pub positioned_sound_mode_write: bool,
     /// The session can confirm writes of the ambient mode without a scale position.
     pub ambient_sound_mode_write: bool,
+    /// The session can confirm a noise-canceling sub-mode change of the shared
+    /// four-byte ambient block, including the legacy ordered workaround.
+    pub ambient_noise_canceling_mode_write: bool,
     /// The session can confirm writes of the equalizer curve.
     pub equalizer_write: bool,
     /// The session can confirm writes of the gaming-mode flag.
@@ -3545,6 +3574,55 @@ impl DeviceState {
             return Err(ModelError::InvalidSoundModeWrite);
         };
         a3028::sound_mode_write(mode, controls)
+    }
+
+    /// The four-byte ambient sound-mode block the legacy `SoundModes` encodes.
+    ///
+    /// The ported write paths echo this block or one field of it; a state that
+    /// does not carry the shared block reports nothing.
+    pub fn ambient_sound_mode_block(self) -> Option<[u8; 4]> {
+        let SoundModeControls::Ambient(controls) = self.sound_mode_controls? else {
+            return None;
+        };
+        let mode = self.sound_mode?;
+        Some([mode.wire(), controls[0], controls[1], controls[2]])
+    }
+
+    /// The reported noise-canceling sub-mode of the shared four-byte ambient
+    /// block, when the byte is one the legacy mode table offers.
+    ///
+    /// The legacy parser accepts the fourth wire value (`Custom`) as a state
+    /// value, but none of these models registers it as a selectable setting, so
+    /// it stays unknown and never admits or confirms a write.
+    pub fn ambient_noise_canceling_mode(self) -> Option<AmbientNoiseCancelingMode> {
+        let SoundModeControls::Ambient([noise_canceling, _, _]) = self.sound_mode_controls? else {
+            return None;
+        };
+        AmbientNoiseCancelingMode::decode(noise_canceling)
+    }
+
+    /// Builds the ordered `06 81` bodies for a noise-canceling sub-mode change.
+    ///
+    /// The legacy modifier temporarily switches the ambient mode to noise
+    /// canceling when the requested sub-mode differs from the reported one and
+    /// the device is not already in noise canceling; a request for the reported
+    /// sub-mode needs no frame because the legacy modifier returns before a
+    /// write. The transparency and custom bytes are echoed from the fresh state
+    /// (the unexposed custom level keeps the legacy clamp).
+    pub fn ambient_noise_canceling_write_steps(
+        self,
+        target: AmbientNoiseCancelingMode,
+    ) -> Result<Vec<[u8; 4]>, ModelError> {
+        if !self.model.supports_ambient_noise_canceling_mode(target) {
+            return Err(ModelError::InvalidNoiseCancelingModeWrite);
+        }
+        let Some(SoundModeControls::Ambient(controls)) = self.sound_mode_controls else {
+            return Err(ModelError::InvalidNoiseCancelingModeWrite);
+        };
+        let ambient = self
+            .sound_mode
+            .ok_or(ModelError::InvalidNoiseCancelingModeWrite)?;
+        a3028::ambient_noise_canceling_write_steps(ambient, controls, target)
     }
 
     /// Builds an ambient-mode write from the latest A3959 controls.
@@ -4831,6 +4909,52 @@ impl MultiSceneNoiseCanceling {
     }
 }
 
+/// Noise-canceling sub-mode of the shared four-byte ambient sound-mode block.
+///
+/// The values are the legacy `NoiseCancelingMode` byte order. The A3027, A3030,
+/// A3028, A3029 and A3031 register the `Transport`, `Indoor` and `Outdoor`
+/// entries; the fourth parser value (`Custom`) is not a selectable setting and
+/// is represented only as an unknown state byte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AmbientNoiseCancelingMode {
+    /// Transport scenario.
+    Transport,
+    /// Outdoor scenario.
+    Outdoor,
+    /// Indoor scenario.
+    Indoor,
+}
+
+impl AmbientNoiseCancelingMode {
+    /// The wire value of the sub-mode.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::Transport => 0,
+            Self::Outdoor => 1,
+            Self::Indoor => 2,
+        }
+    }
+
+    /// Returns the stable CLI identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Transport => "Transport",
+            Self::Outdoor => "Outdoor",
+            Self::Indoor => "Indoor",
+        }
+    }
+
+    /// Decodes a selectable mode; the parser's fourth value stays unknown.
+    fn decode(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Transport),
+            1 => Some(Self::Outdoor),
+            2 => Some(Self::Indoor),
+            _ => None,
+        }
+    }
+}
+
 /// One extended sound-mode field the session can write on its own step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExtendedSoundModeSetting {
@@ -5024,7 +5148,8 @@ impl SoundMode {
         }
     }
 
-    const fn wire(self) -> u8 {
+    /// The wire value of the ambient sound mode.
+    pub const fn wire(self) -> u8 {
         match self {
             Self::NoiseCanceling => 0,
             Self::Transparency => 1,
@@ -6723,6 +6848,10 @@ pub enum ModelError {
     /// The device does not report a writable wearing-detection flag.
     #[error("unsupported device wearing detection write")]
     InvalidWearingDetectionWrite,
+    /// The device does not register the requested noise-canceling sub-mode, or
+    /// the confirmed state does not carry the shared ambient block.
+    #[error("unsupported device noise-canceling sub-mode write")]
+    InvalidNoiseCancelingModeWrite,
     /// The device does not report a writable touch-tone flag.
     #[error("unsupported device touch tone write")]
     InvalidTouchToneWrite,

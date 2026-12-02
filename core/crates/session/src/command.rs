@@ -2,9 +2,9 @@ use openscl4_models::{
     A3062_LOW_BATTERY_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND,
     A3957_SOUND_LEAK_COMPENSATION_COMMAND, A3959MultiScene, A3959NoiseCancelingMode,
     A3959SoundModeSetting, AMBIENT_SOUND_PROMPT_COMMAND, ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND,
-    AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle,
-    AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, AutoStopTimer,
-    AutoStopTimerSetting, BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND,
+    AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AmbientNoiseCancelingMode,
+    AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting,
+    AutoStopTimer, AutoStopTimerSetting, BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND,
     BUTTON_ENABLED_COMMAND, BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND, Button, ButtonAction,
     ButtonExpectation, CALL_BUTTON_CONFIGURATION_COMMAND, CASE_FEATURES_COMMAND,
     CASE_LANGUAGE_COMMAND, Capabilities, CaseFeatures, CaseLanguage, ColorfulLightsSetting,
@@ -119,6 +119,16 @@ pub enum SessionCommand {
     SetSoundMode(SoundModeSetting),
     /// Set the ambient mode on a device without a position scale.
     SetAmbientSoundMode(SoundMode),
+    /// Change the noise-canceling sub-mode of the shared four-byte ambient block.
+    ///
+    /// The legacy modifier temporarily switches the ambient mode to noise
+    /// canceling when the requested sub-mode changes while the device reports
+    /// Normal or Transparency, so the resolved write is up to three `06 81`
+    /// frames. Each frame is acknowledged by the device, and the fresh state
+    /// read-back after the last frame confirms the requested sub-mode with the
+    /// reported ambient mode restored. A request for the reported sub-mode
+    /// resolves to no frame and is confirmed by the fresh pre-read.
+    SetAmbientNoiseCancelingMode(AmbientNoiseCancelingMode),
     /// Enable or disable gaming mode on a supported device.
     SetGamingMode(bool),
     /// Change one button gesture's action for the earbuds currently in use.
@@ -409,6 +419,12 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidSoundModeWrite)
             }
+            Self::SetAmbientNoiseCancelingMode(mode)
+                if !capabilities.ambient_noise_canceling_mode_write
+                    || !model.supports_ambient_noise_canceling_mode(mode) =>
+            {
+                Err(ModelError::InvalidNoiseCancelingModeWrite)
+            }
             Self::SetGamingMode(_) if !capabilities.gaming_mode_write => {
                 Err(ModelError::InvalidGamingModeWrite)
             }
@@ -691,6 +707,7 @@ impl SessionCommand {
             Self::PowerOff
             | Self::SetSoundMode(_)
             | Self::SetAmbientSoundMode(_)
+            | Self::SetAmbientNoiseCancelingMode(_)
             | Self::SetGamingMode(_)
             | Self::SetButtonAction { .. }
             | Self::SetButtonActionForTws { .. }
@@ -1034,12 +1051,29 @@ pub struct ExtendedSoundModeExpectation {
     a3957_controls: Option<[u8; 7]>,
 }
 
+/// The ambient mode and noise-canceling sub-mode a read-back must report.
+///
+/// The legacy workaround temporarily switches the ambient mode to noise
+/// canceling, so the confirmation requires the complete final four-byte block:
+/// the requested sub-mode, the restored ambient mode and the neighbouring
+/// transparency and custom bytes echoed from the fresh state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AmbientNoiseCancelingExpectation {
+    /// The ambient mode the state reported before the write.
+    pub(crate) ambient: SoundMode,
+    /// The complete final `[ambient, sub-mode, transparency, custom]` block.
+    pub(crate) block: [u8; 4],
+}
+
 /// A requested write resolved against a fresh state response.
 pub struct ResolvedWrite {
     /// The wire steps to transmit, in order.
     pub requests: Vec<WriteStep>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The ambient mode and sub-mode a read-back must report for a
+    /// noise-canceling sub-mode write.
+    pub expected_ambient_noise_canceling: Option<AmbientNoiseCancelingExpectation>,
     /// The extended sub-mode a read-back must report.
     pub expected_extended_sound_mode: Option<ExtendedSoundModeExpectation>,
     /// The ear-canal ANC flag a read-back must report.
@@ -1076,6 +1110,9 @@ pub struct ResolvedWrite {
 pub struct ExpectedValues {
     /// The auto power off value a read-back must report.
     pub auto_power_off: Option<AutoPowerOff>,
+    /// The ambient mode and sub-mode a read-back must report for a
+    /// noise-canceling sub-mode write.
+    pub ambient_noise_canceling: Option<AmbientNoiseCancelingExpectation>,
     /// The extended sub-mode a read-back must report.
     pub extended_sound_mode: Option<ExtendedSoundModeExpectation>,
     /// The ear-canal ANC flag a read-back must report.
@@ -1124,6 +1161,8 @@ pub enum WriteTarget {
     SoundMode(SoundModeSetting),
     /// An ambient-mode change without a scale.
     AmbientMode(SoundMode),
+    /// A noise-canceling sub-mode change of the shared four-byte ambient block.
+    AmbientNoiseCancelingMode(AmbientNoiseCancelingMode),
     /// A gaming-mode flag change.
     GamingMode(bool),
     /// An auto power off value change.
@@ -1264,6 +1303,7 @@ impl WriteTarget {
             Self::VoicePrompt(_) if model == ModelDriver::A3116 => A3116_VOICE_PROMPT_READ_COMMAND,
             Self::SoundMode(_)
             | Self::AmbientMode(_)
+            | Self::AmbientNoiseCancelingMode(_)
             | Self::GamingMode(_)
             | Self::AutoPowerOff(_)
             | Self::CaseFeatures(_)
@@ -1366,6 +1406,7 @@ impl WriteTarget {
         let mut resolved = ResolvedWrite {
             requests: Vec::new(),
             expected_auto_power_off: None,
+            expected_ambient_noise_canceling: None,
             expected_spatial_audio: None,
             expected_equalizer: None,
             expected_button: None,
@@ -1431,6 +1472,26 @@ impl WriteTarget {
             }
             Self::AmbientMode(mode) => {
                 request(SOUND_MODE_COMMAND, state.ambient_sound_mode_write(mode)?)
+            }
+            Self::AmbientNoiseCancelingMode(mode) => {
+                let current_block = state
+                    .ambient_sound_mode_block()
+                    .ok_or(ModelError::InvalidNoiseCancelingModeWrite)?;
+                let bodies = state.ambient_noise_canceling_write_steps(mode)?;
+                // A request for the reported sub-mode sends no frame; the fresh
+                // pre-read already reports the target block.
+                let block = bodies.last().copied().unwrap_or(current_block);
+                resolved.expected_ambient_noise_canceling =
+                    Some(AmbientNoiseCancelingExpectation {
+                        ambient: state
+                            .sound_mode
+                            .ok_or(ModelError::InvalidNoiseCancelingModeWrite)?,
+                        block,
+                    });
+                bodies
+                    .into_iter()
+                    .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
+                    .collect()
             }
             Self::GamingMode(enabled) => request(
                 state.model.gaming_mode_command(),
@@ -1770,6 +1831,9 @@ impl WriteTarget {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
             Self::AmbientMode(mode) => state.sound_mode == Some(mode),
+            Self::AmbientNoiseCancelingMode(_) => expected
+                .ambient_noise_canceling
+                .is_some_and(|expected| state.ambient_sound_mode_block() == Some(expected.block)),
             Self::GamingMode(enabled) => state.gaming_mode == Some(enabled),
             Self::AutoPowerOff(_) => expected
                 .auto_power_off
@@ -2426,6 +2490,21 @@ pub enum CommandError {
         requested: SoundMode,
         /// The mode reported by the device.
         observed: SoundMode,
+    },
+    /// The read-back did not match the requested noise-canceling sub-mode, or
+    /// did not restore the ambient mode the legacy workaround left.
+    #[error(
+        "noise-canceling sub-mode did not match the device read-back (requested {requested:?}, observed {observed:?}; ambient mode expected {ambient:?}, observed {observed_ambient:?})"
+    )]
+    AmbientNoiseCancelingMismatch {
+        /// The sub-mode requested by the command.
+        requested: AmbientNoiseCancelingMode,
+        /// The sub-mode reported by the device, if it is a selectable value.
+        observed: Option<AmbientNoiseCancelingMode>,
+        /// The ambient mode the write had to restore.
+        ambient: SoundMode,
+        /// The ambient mode reported by the device.
+        observed_ambient: Option<SoundMode>,
     },
     /// The read-back did not match the requested extended sub-mode value.
     #[error(

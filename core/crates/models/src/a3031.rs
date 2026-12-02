@@ -1,7 +1,8 @@
 use crate::{
-    AUTO_POWER_OFF_DURATION_COUNT, AutoPowerOff, BatteryLevels, Button, ButtonConfiguration,
-    ButtonStatus, DeviceState, EqualizerSetting, Gesture, HostDevice, ModelDriver, ModelError,
-    SettingsSnapshot, SoundMode, SoundModeControls, battery_percent, optional_bool,
+    AUTO_POWER_OFF_DURATION_COUNT, AmbientNoiseCancelingMode, AutoPowerOff, BatteryLevels, Button,
+    ButtonConfiguration, ButtonStatus, DeviceState, EqualizerSetting, Gesture, HostDevice,
+    ModelDriver, ModelError, SettingsSnapshot, SoundMode, SoundModeControls, battery_percent,
+    optional_bool,
 };
 
 /// Body length of the measured A3031 state.
@@ -28,6 +29,16 @@ pub const A3031_SIDE_TONE: usize = 40;
 pub const A3031_TOUCH_TONE: usize = 41;
 /// Body offsets of the auto power off value in the measured layout.
 pub const A3031_AUTO_POWER_OFF: std::ops::Range<usize> = 42..44;
+
+/// The noise-canceling sub-modes the legacy A3031 driver registers
+/// (`a3031.rs`, `AvailableSoundModes::noise_canceling_modes`).
+///
+/// The table order is the legacy build order, not the wire order.
+pub const AMBIENT_NOISE_CANCELING_MODES: &[AmbientNoiseCancelingMode] = &[
+    AmbientNoiseCancelingMode::Transport,
+    AmbientNoiseCancelingMode::Indoor,
+    AmbientNoiseCancelingMode::Outdoor,
+];
 
 /// The action ids the legacy `COMMON_SETTINGS` table offers for every gesture.
 ///
