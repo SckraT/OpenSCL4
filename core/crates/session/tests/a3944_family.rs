@@ -14,7 +14,10 @@ mod tests {
 
     use async_trait::async_trait;
     use bytes::Bytes;
-    use openscl4_models::{AutoPowerOff, AutoPowerOffSetting, EqualizerSetting, ModelError};
+    use openscl4_models::{
+        A3959_AMBIENT_SOUND_MODE_CYCLE, AmbientSoundModeCycle, AmbientSoundModeCycleState,
+        AutoPowerOff, AutoPowerOffSetting, EqualizerSetting, ModelError,
+    };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
         A3959MultiScene, A3959NoiseCancelingMode, CommandError, CommandOutcome, CommandResult,
@@ -45,6 +48,17 @@ mod tests {
     const A3945_FRAME: &[u8] = include_bytes!("../../../data/a3945-pilot-state.bin");
     const A3948_FRAME: &[u8] = include_bytes!("../../../data/a3948-pilot-state.bin");
     const A3959_FRAME: &[u8] = include_bytes!("../../../data/a3959-pilot-state.bin");
+
+    const SOUND_MODE_CYCLE_COMMAND: [u8; 2] = [0x06, 0x82];
+    /// The legacy `SetAmbientSoundModeCycle` body for noise canceling and normal:
+    /// the three low bits of the one-byte mask are the transferred setting.
+    const A3959_CYCLE_WRITE: [u8; 1] = [0x05];
+    /// The exact legacy-derived outbound `06 82` frame for [`A3959_CYCLE_WRITE`]:
+    /// header `08 EE`, command `06 82`, length `0B 00`, body `05`, checksum `8E`.
+    const A3959_CYCLE_FRAME: &[u8] = b"\x08\xee\x00\x00\x00\x06\x82\x0b\x00\x05\x8e";
+    /// The measured A3959 cycle byte: the three documented flags occupy its low
+    /// bits and the reserved upper bits are outside the transferred setting.
+    const A3959_MEASURED_CYCLE: u8 = 0x33;
 
     /// The A3944 legacy test's Acoustic-preset write body.
     const A3944_ACOUSTIC_WRITE: &[u8] = &[
@@ -539,6 +553,150 @@ mod tests {
         );
         assert_eq!(restored.sound_mode, Some(SoundMode::NoiseCanceling));
         handle.close().await.expect("close virtual link");
+    }
+
+    /// Applies the documented `06 82` effect to a measured state: only the three
+    /// documented low bits of the cycle byte change. Every other byte, including
+    /// the reserved upper bits of the cycle byte, stays as captured.
+    fn with_cycle(initial: &[u8], offset: usize, cycle: u8) -> Vec<u8> {
+        let mut body = initial.to_vec();
+        body[offset] = (body[offset] & 0xf8) | (cycle & 0x07);
+        body
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_a3959_ambient_sound_mode_cycle_from_a_fresh_state() {
+        let initial = body(A3959_FRAME).to_vec();
+        assert_eq!(
+            initial[A3959_AMBIENT_SOUND_MODE_CYCLE],
+            A3959_MEASURED_CYCLE
+        );
+        // The confirming reply is the measured body with only the documented
+        // low cycle bits patched: every neighbouring byte stays as captured.
+        let applied_body = with_cycle(
+            &initial,
+            A3959_AMBIENT_SOUND_MODE_CYCLE,
+            A3959_CYCLE_WRITE[0],
+        );
+        assert_eq!(
+            applied_body[..A3959_AMBIENT_SOUND_MODE_CYCLE],
+            initial[..A3959_AMBIENT_SOUND_MODE_CYCLE]
+        );
+        assert_eq!(
+            applied_body[A3959_AMBIENT_SOUND_MODE_CYCLE + 1..],
+            initial[A3959_AMBIENT_SOUND_MODE_CYCLE + 1..]
+        );
+        let (handle, frames) = start_scripted(
+            ModelDriver::A3959,
+            vec![initial.clone(), initial, applied_body],
+        );
+        assert_eq!(
+            ready(&handle).await.ambient_sound_mode_cycle,
+            Some(AmbientSoundModeCycleState::Shared(AmbientSoundModeCycle {
+                noise_canceling: true,
+                transparency: true,
+                normal: false,
+            }))
+        );
+
+        let cycle = AmbientSoundModeCycle {
+            noise_canceling: true,
+            transparency: false,
+            normal: true,
+        };
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetAmbientSoundModeCycle(cycle))
+                .expect("queue the ambient cycle"),
+        )
+        .await
+        .expect("confirm the ambient cycle from its fresh state") else {
+            panic!("a cycle write is confirmed by a fresh read-back")
+        };
+        assert_eq!(
+            state.ambient_sound_mode_cycle,
+            Some(AmbientSoundModeCycleState::Shared(cycle))
+        );
+        // Neighbouring measured fields are preserved, not re-derived.
+        assert_eq!(state.battery.left, Some(50));
+        assert_eq!(state.battery.right, Some(60));
+        assert_eq!(
+            state.firmware_left.map(|version| version.to_string()),
+            Some("01.64".to_owned())
+        );
+        assert_eq!(state.sound_mode, Some(SoundMode::NoiseCanceling));
+        assert_eq!(state.touch_tone, Some(true));
+        assert_eq!(state.gaming_mode, Some(false));
+        assert_eq!(
+            state.auto_power_off,
+            Some(AutoPowerOff {
+                enabled: true,
+                duration: 0,
+            })
+        );
+        assert_eq!(state.dual_connections, Some(true));
+        assert!(
+            sent_requests(&frames).contains(&Bytes::from_static(A3959_CYCLE_FRAME)),
+            "the fixed legacy-derived 06 82 frame reached the device"
+        );
+        handle.close().await.expect("close scripted link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_a3959_cycle_reply_that_keeps_the_old_cycle_is_a_typed_mismatch() {
+        let initial = body(A3959_FRAME).to_vec();
+        let (handle, _frames) = start_scripted(
+            ModelDriver::A3959,
+            vec![initial.clone(), initial.clone(), initial],
+        );
+        ready(&handle).await;
+
+        let cycle = AmbientSoundModeCycle {
+            noise_canceling: true,
+            transparency: false,
+            normal: true,
+        };
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetAmbientSoundModeCycle(cycle))
+                    .expect("queue the ambient cycle"),
+            )
+            .await,
+            Err(CommandError::AmbientSoundModeCycleMismatch {
+                requested: cycle,
+                observed: Some(AmbientSoundModeCycleState::Shared(AmbientSoundModeCycle {
+                    noise_canceling: true,
+                    transparency: true,
+                    normal: false,
+                },)),
+            }),
+            "a reply that keeps the old cycle must not confirm the write"
+        );
+        handle.close().await.expect("close scripted link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_family_model_without_the_cycle_registration_refuses_it_before_any_frame() {
+        // The A3944 driver registers no ambient sound mode cycle, so the session
+        // refuses the command before any `06 82` frame.
+        let initial = body(A3944_FRAME).to_vec();
+        let (handle, frames) = start_scripted(ModelDriver::A3944, vec![initial]);
+        ready(&handle).await;
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetAmbientSoundModeCycle(
+                    AmbientSoundModeCycle {
+                        noise_canceling: true,
+                        transparency: false,
+                        normal: true,
+                    },
+                ))
+                .err(),
+            Some(DispatchError::AmbientSoundModeCycleUnavailable)
+        );
+        assert!(!sent_commands(&frames).contains(&SOUND_MODE_CYCLE_COMMAND));
+        handle.close().await.expect("close scripted link");
     }
 
     #[tokio::test(start_paused = true)]

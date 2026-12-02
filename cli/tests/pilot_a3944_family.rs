@@ -58,6 +58,11 @@ mod tests {
                 "gamingMode": false,
                 "dualConnections": true,
                 "dualConnectionsPeers": [true, true, false, false],
+                "ambientCycle": {"shared": {
+                    "noiseCanceling": true,
+                    "transparency": true,
+                    "normal": false,
+                }},
             })
         );
     }

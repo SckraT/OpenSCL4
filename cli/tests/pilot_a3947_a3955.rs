@@ -39,6 +39,11 @@ mod tests {
                 "soundMode": "NoiseCanceling",
                 "dualConnections": true,
                 "dualConnectionsPeers": [true, true, false, false],
+                "ambientCycle": {"shared": {
+                    "noiseCanceling": true,
+                    "transparency": false,
+                    "normal": true,
+                }},
             })
         );
     }

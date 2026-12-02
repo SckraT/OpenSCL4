@@ -1238,7 +1238,9 @@ offset 68 and A3959 offset 78. A3959 sound modes are at 64–70, auto power off 
 01.59 body has no flag and the captured 01.64 body does. The button entries are
 two bytes each at 55–66 for A3944 and A3948, two bytes each at 54–65 for A3945
 and one action byte each at 55–62 for A3959. Touch tone is the byte at 72 for
-A3944, A3948 and A3959 and at 66 for A3945.
+A3944, A3948 and A3959 and at 66 for A3945. The A3959 ambient sound mode cycle
+byte is at 63: the measured `0x33` keeps the three legacy mode flags in bits
+0–2, and its reserved upper bits are outside the transferred setting.
 
 The A3944 and A3948 writes use `02 83`, the A3959 write uses `02 83`, and the
 A3945 two-channel write uses `02 81`. The DRC writes append the legacy
@@ -2016,7 +2018,10 @@ two batteries at 2–3, both firmware versions at 6–15, the serial at 16–31,
 case battery at 37, the equalizer preset at 38–39 and its two channels at 40–59,
 the hear-id status and block at 60–108, the eight button action bytes at 110–117,
 the seven extended sound-mode fields at 119–125, the ear-canal ANC flag at 132,
-auto power off at 139–140 and the remaining flags through 142. Neither device
+auto power off at 139–140 and the remaining flags through 142. The P40i ambient
+sound mode cycle byte is at 118: the measured `0x35` keeps the three legacy mode
+flags in bits 0–2, and its reserved upper bits are outside the transferred
+setting. Neither device
 has a recorded `01 05` identity response, so the session selects both drivers
 from the measured state length and serial, like the A3028 family. A body with
 the TWS status byte at offset 1 set to zero is a test-only variant of the same

@@ -853,8 +853,8 @@
                 "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs"
             ],
             "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "Read-back evidence is recorded for A3035, A3040, A3062, A3933, A3936, A3939, A3952, A3953, A3954 and A3957. A3959 registers the legacy cycle module but the session has no transferred cycle write (the capability is false, and the residual-wave section names this cycle write as a real evidence gap); A3955 registers the module with the same false capability. Both models therefore have neither a confirming record nor a documented typed refusal. Keep pending until the A3959/A3955 writes are transferred or explicitly refused."
+            "result": "confirmedReadBack",
+            "missing": "Every registering model now has a confirming exchange. A3955 and A3959 share the one-byte `06 82` mask: noise canceling, transparency and normal occupy the three low bits, and the reserved upper bits of their measured state bytes are outside the transferred setting. Their confirming replies are the measured states with only those low bits patched (protocol fixtures), because no hardware after-write capture exists for either model."
         },
         "ambient_sound_mode_cycle_tws": {
             "registration": "lib/src/devices/soundcore/common/device.rs::ambient_sound_mode_cycle_tws",
@@ -9124,6 +9124,16 @@
                     "test": "core/crates/session/tests/a3947_a3955.rs::confirms_p40i_sound_mode_and_equalizer_from_preset_replies"
                 },
                 {
+                    "operation": "writeAmbientSoundModeCycle",
+                    "core": "protocolFixture",
+                    "firmware": "01.61",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs::SetAmbientSoundModeCycle",
+                    "inbound": "core/crates/session/tests/a3947_a3955.rs",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3947_a3955.rs::confirms_the_p40i_ambient_sound_mode_cycle_from_a_fresh_state",
+                    "missing": "The legacy `06 82` body is the one-byte cycle mask: noise canceling, transparency and normal occupy bits 0, 1 and 2. The measured P40i state byte at body offset 118 is `0x35`; its reserved upper bits are outside the transferred setting. The confirming reply is the measured `a3955-pilot-state.bin` body with only those documented low bits patched, so no hardware after-write capture exists."
+                },
+                {
                     "operation": "writeEqualizer",
                     "core": "legacyFixture",
                     "firmware": "01.61",
@@ -9524,6 +9534,16 @@
                     "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3959_ambient_mode_cycle_from_preset_replies"
+                },
+                {
+                    "operation": "writeAmbientSoundModeCycle",
+                    "core": "protocolFixture",
+                    "firmware": "01.64",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_ambient_sound_mode_cycle.rs::SetAmbientSoundModeCycle",
+                    "inbound": "core/data/a3944-a3945-a3948-a3959-state-reference.json",
+                    "result": "confirmedReadBack",
+                    "test": "core/crates/session/tests/a3944_family.rs::confirms_the_a3959_ambient_sound_mode_cycle_from_a_fresh_state",
+                    "missing": "The legacy `06 82` body is the one-byte cycle mask: noise canceling, transparency and normal occupy bits 0, 1 and 2. The measured A3959 state byte at body offset 63 is `0x33`; its reserved upper bits are outside the transferred setting. The confirming reply is the measured `a3959-pilot-state.bin` body with only those documented low bits patched, so no hardware after-write capture exists."
                 },
                 {
                     "operation": "writeEqualizer",
