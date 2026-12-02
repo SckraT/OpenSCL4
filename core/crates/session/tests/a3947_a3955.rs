@@ -17,9 +17,11 @@ mod tests {
     use bytes::Bytes;
     use openscl4_models::{
         A3947_BUTTONS, A3947_EQUALIZER_BANDS, A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND,
-        A3947_SOUND_MODE_FIELDS, A3955_BUTTONS, A3955_EQUALIZER_BANDS, A3955_SOUND_MODE_FIELDS,
-        AutoPowerOff, AutoPowerOffSetting, EqualizerSetting, ExtendedSoundModeSetting,
-        FamilyButton, ImmersiveExperience, LimitHighVolume, ModelError, MultiSceneNoiseCanceling,
+        A3947_SOUND_MODE_FIELDS, A3955_AMBIENT_SOUND_MODE_CYCLE, A3955_BUTTONS,
+        A3955_EQUALIZER_BANDS, A3955_SOUND_MODE_FIELDS, AmbientSoundModeCycle,
+        AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, EqualizerSetting,
+        ExtendedSoundModeSetting, FamilyButton, ImmersiveExperience, LimitHighVolume,
+        ModelError, MultiSceneNoiseCanceling,
         NoiseCancelingMode, SoundMode, TransparencyMode, TransportationMode,
         VolumeLimitRefreshRate,
     };
@@ -37,8 +39,19 @@ mod tests {
     const IDENTITY_COMMAND: [u8; 2] = [0x01, 0x05];
     const STATE_COMMAND: [u8; 2] = [0x01, 0x01];
     const SOUND_MODE_COMMAND: [u8; 2] = [0x06, 0x81];
+    const SOUND_MODE_CYCLE_COMMAND: [u8; 2] = [0x06, 0x82];
     const EQUALIZER_COMMAND: [u8; 2] = [0x03, 0x87];
     const IMMERSIVE_EXPERIENCE_COMMAND: [u8; 2] = [0x12, 0x81];
+
+    /// The legacy `SetAmbientSoundModeCycle` body for transparency and normal:
+    /// the three low bits of the one-byte mask are the transferred setting.
+    const A3955_CYCLE_WRITE: [u8; 1] = [0x06];
+    /// The exact legacy-derived outbound `06 82` frame for [`A3955_CYCLE_WRITE`]:
+    /// header `08 EE`, command `06 82`, length `0B 00`, body `06`, checksum `8F`.
+    const A3955_CYCLE_FRAME: &[u8] = b"\x08\xee\x00\x00\x00\x06\x82\x0b\x00\x06\x8f";
+    /// The measured P40i cycle byte: the three documented flags occupy its low
+    /// bits and the reserved upper bits are outside the transferred setting.
+    const A3955_MEASURED_CYCLE: u8 = 0x35;
 
     /// The masked `01 01` state responses from `core/data` and the measured
     /// equalizer write bodies from the legacy golden tests.
@@ -858,6 +871,173 @@ mod tests {
                 .expect("extended fields")
                 .transparency_mode,
             Some(TransparencyMode::FullyTransparent)
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// Applies the documented `06 82` effect to a measured state: only the three
+    /// documented low bits of the cycle byte change. Every other byte, including
+    /// the reserved upper bits of the cycle byte, stays as captured.
+    fn with_cycle(initial: &[u8], offset: usize, cycle: u8) -> Vec<u8> {
+        let mut body = initial.to_vec();
+        body[offset] = (body[offset] & 0xf8) | (cycle & 0x07);
+        body
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_p40i_ambient_sound_mode_cycle_from_a_fresh_state() {
+        let initial = fixture_body(A3955_STATE);
+        assert_eq!(
+            initial[A3955_AMBIENT_SOUND_MODE_CYCLE],
+            A3955_MEASURED_CYCLE
+        );
+        // The confirming reply is the measured body with only the documented
+        // low cycle bits patched: every neighbouring field stays as captured.
+        let applied_body = with_cycle(
+            &initial,
+            A3955_AMBIENT_SOUND_MODE_CYCLE,
+            A3955_CYCLE_WRITE[0],
+        );
+        assert_eq!(
+            applied_body[..A3955_AMBIENT_SOUND_MODE_CYCLE],
+            initial[..A3955_AMBIENT_SOUND_MODE_CYCLE]
+        );
+        assert_eq!(
+            applied_body[A3955_AMBIENT_SOUND_MODE_CYCLE + 1..],
+            initial[A3955_AMBIENT_SOUND_MODE_CYCLE + 1..]
+        );
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            // The outbound frame is the fixed legacy-derived constant, not a
+            // frame produced by the codec under test.
+            (Bytes::from_static(A3955_CYCLE_FRAME), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &applied_body)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        let cycle = AmbientSoundModeCycle {
+            noise_canceling: false,
+            transparency: true,
+            normal: true,
+        };
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetAmbientSoundModeCycle(cycle))
+                .expect("queue the ambient cycle"),
+        )
+        .await
+        .expect("confirm the ambient cycle from its fresh state") else {
+            panic!("a cycle write is confirmed by a fresh read-back")
+        };
+        assert_eq!(
+            state.ambient_sound_mode_cycle,
+            Some(AmbientSoundModeCycleState::Shared(cycle))
+        );
+        // Neighbouring measured fields are preserved, not re-derived.
+        assert_eq!(state.battery.left, Some(100));
+        assert_eq!(state.battery.right, Some(100));
+        assert_eq!(state.battery.case, Some(60));
+        assert_eq!(
+            state.firmware_left.map(|version| version.to_string()),
+            Some("01.61".to_owned())
+        );
+        assert_eq!(state.sound_mode, Some(SoundMode::NoiseCanceling));
+        assert_eq!(state.touch_tone, Some(false));
+        assert_eq!(state.dual_connections, Some(true));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_p40i_cycle_reply_that_keeps_the_old_cycle_is_a_typed_mismatch() {
+        let initial = fixture_body(A3955_STATE);
+        let mut exchanges = VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+            (Bytes::from_static(A3955_CYCLE_FRAME), None),
+        ]);
+        // Every read-back up to the deadline still reports the old cycle byte.
+        for _ in 0..15 {
+            exchanges.push_back((
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ));
+        }
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        ready(&handle).await;
+
+        let cycle = AmbientSoundModeCycle {
+            noise_canceling: false,
+            transparency: true,
+            normal: true,
+        };
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetAmbientSoundModeCycle(cycle))
+                .expect("queue the ambient cycle"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::AmbientSoundModeCycleMismatch {
+                requested: cycle,
+                observed: Some(AmbientSoundModeCycleState::Shared(AmbientSoundModeCycle {
+                    noise_canceling: true,
+                    transparency: false,
+                    normal: true,
+                },)),
+            }),
+            "a reply that keeps the old cycle must not confirm the write"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_driver_without_the_cycle_registration_refuses_it_before_any_frame() {
+        // The A3947 driver registers no ambient sound mode cycle, so the
+        // session refuses the command before any `06 82` frame; the replay
+        // would fail on an unexpected request and its `close` asserts that
+        // every scripted exchange ran.
+        let initial = fixture_body(A3947_STATE);
+        let replay = Replay(VecDeque::from([
+            (request(IDENTITY_COMMAND, &[]), None),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &initial)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        ready(&handle).await;
+
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetAmbientSoundModeCycle(
+                    AmbientSoundModeCycle {
+                        noise_canceling: false,
+                        transparency: true,
+                        normal: true,
+                    },
+                ))
+                .err(),
+            Some(DispatchError::AmbientSoundModeCycleUnavailable)
         );
         handle.close().await.expect("close virtual link");
     }
