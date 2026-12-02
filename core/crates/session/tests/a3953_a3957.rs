@@ -1707,12 +1707,14 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn an_unknown_a3957_submode_field_never_counts_as_applied() {
+        // The manual strength nibble is zero, which is not one of the legacy
+        // values. The transition is refused before a frame; it is never
+        // normalized to a known strength and reported as applied.
         let mut initial = body(A3957_STATE);
         initial[120] = 0;
         let handle = SessionRunner::start(
             liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3957_IDENTITY))),
-                (state_request(), Some(state_reply(&initial))),
                 (state_request(), Some(state_reply(&initial))),
             ])),
             target(),
@@ -1723,11 +1725,44 @@ mod tests {
             .expect("queue the A3957 manual strength")
             .wait()
             .await;
-        assert!(matches!(
+        assert_eq!(
             result,
-            Err(CommandError::ExtendedSoundModeMismatch { .. })
-        ));
-        handle.close().await.expect("release the link");
+            Err(CommandError::Model(ModelError::UnknownSoundModeField(
+                "manual noise canceling strength"
+            )))
+        );
+        handle.close().await.expect("no frame was sent");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_a3957_control_byte_refuses_the_transition_before_any_frame() {
+        // The requested manual strength is valid, but the measured control
+        // block carries an unknown transparency value. Echoing the block would
+        // write the legacy default back over a setting the caller never
+        // changed, so the transition must be refused with a typed error and no
+        // `06 81` frame.
+        let mut initial = body(A3957_STATE);
+        initial[119..126].copy_from_slice(&[0, 0x50, 5, 0, 0, 0, 0]);
+        let handle = SessionRunner::start(
+            liberty_replay(VecDeque::from([
+                (identity_request(), Some(hex(A3957_IDENTITY))),
+                (state_request(), Some(state_reply(&initial))),
+            ])),
+            target(),
+        );
+        ready(&handle.confirmed_view().await.expect("pilot state"));
+        let result = handle
+            .dispatch(SessionCommand::SetExtendedManualNoiseCanceling(3))
+            .expect("queue the A3957 manual strength")
+            .wait()
+            .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::UnknownSoundModeField(
+                "transparency mode"
+            )))
+        );
+        handle.close().await.expect("no frame was sent");
     }
 
     #[tokio::test(start_paused = true)]

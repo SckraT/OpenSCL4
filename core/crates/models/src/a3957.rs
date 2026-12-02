@@ -203,49 +203,66 @@ fn equalizer_channel(
 
 /// Builds the legacy `06 81` step for an ambient-mode transition.
 ///
-/// The seven-byte body is re-encoded from the confirmed state the way the
-/// legacy `SoundModes` structure serializes: the acoustic controls keep their
-/// measured values (with the model's documented clamps) and only the ambient
-/// byte changes. The legacy migration planner treats this as a root transition,
-/// so one step reaches the target.
+/// The seven-byte body echoes the confirmed measured controls and only the
+/// ambient byte changes. The legacy migration planner treats this as a root
+/// transition, so one step reaches the target.
+///
+/// A control byte the legacy structures cannot re-encode unchanged is refused
+/// instead of being replaced by its documented default: writing the default
+/// would silently change a setting the caller did not ask to change.
 pub fn ambient_sound_mode_write(mode: SoundMode, controls: [u8; 7]) -> Result<[u8; 7], ModelError> {
     if mode == SoundMode::AirplaneMode {
         return Err(ModelError::InvalidSoundModeWrite);
     }
+    let mut body = validated_controls(controls)?;
+    body[0] = mode.wire();
+    Ok(body)
+}
+
+/// Validates the measured seven-byte sound-mode control block of a write.
+///
+/// The legacy structures decode each field into its documented set before
+/// serializing it again. An out-of-range byte would therefore be written back
+/// as a different, known value; the write is refused instead so neighbouring
+/// settings keep their measured bytes.
+fn validated_controls(controls: [u8; 7]) -> Result<[u8; 7], ModelError> {
     let [
-        _,
+        ambient,
         manual_adaptive,
         transparency,
         noise_canceling,
         wind,
-        sensitivity,
+        // The adaptive sensitivity byte is raw: the legacy structures carry it
+        // without interpreting it, so every value is echoed unchanged.
+        _sensitivity,
         transportation,
     ] = controls;
-    // The legacy structures clamp every decoded control back to a documented
-    // value when they serialize, so an unknown byte is written as its default.
-    let manual = ((manual_adaptive >> 4).clamp(1, 5)) << 4;
-    let adaptive = match manual_adaptive & 0x0f {
-        0..=2 => manual_adaptive & 0x0f,
-        _ => 0,
-    };
-    Ok([
-        mode.wire(),
-        manual | adaptive,
-        match transparency {
-            0 | 1 => transparency,
-            _ => 0,
-        },
-        match noise_canceling {
-            0..=2 => noise_canceling,
-            _ => 0,
-        },
-        wind & 0b11,
-        sensitivity,
-        match transportation {
-            0 | 3 => transportation,
-            _ => 0,
-        },
-    ])
+    if ambient > 2 {
+        return Err(ModelError::UnknownSoundModeField("ambient sound mode"));
+    }
+    if !(1..=5).contains(&(manual_adaptive >> 4)) {
+        return Err(ModelError::UnknownSoundModeField(
+            "manual noise canceling strength",
+        ));
+    }
+    if manual_adaptive & 0x0f > 2 {
+        return Err(ModelError::UnknownSoundModeField(
+            "adaptive noise canceling strength",
+        ));
+    }
+    if transparency > 1 {
+        return Err(ModelError::UnknownSoundModeField("transparency mode"));
+    }
+    if noise_canceling > 2 {
+        return Err(ModelError::UnknownSoundModeField("noise canceling mode"));
+    }
+    if wind > 0b11 {
+        return Err(ModelError::UnknownSoundModeField("wind noise"));
+    }
+    if !matches!(transportation, 0 | 3) {
+        return Err(ModelError::UnknownSoundModeField("transportation mode"));
+    }
+    Ok(controls)
 }
 
 /// The legacy migration fields in declaration order.
@@ -258,7 +275,11 @@ pub fn ambient_sound_mode_write(mode: SoundMode, controls: [u8; 7]) -> Result<[u
 struct MigrationState([u8; 8]);
 
 impl MigrationState {
-    fn from_controls(controls: [u8; 7]) -> Self {
+    /// Reads the measured control block the migration starts from.
+    ///
+    /// The migration echoes every field it does not change, so a block with an
+    /// unknown byte is refused before any step is planned.
+    fn from_controls(controls: [u8; 7]) -> Result<Self, ModelError> {
         let [
             ambient,
             strength,
@@ -267,29 +288,17 @@ impl MigrationState {
             wind,
             sensitivity,
             transportation,
-        ] = controls;
-        Self([
+        ] = validated_controls(controls)?;
+        Ok(Self([
             ambient,
-            match transparency {
-                0 | 1 => transparency,
-                _ => 0,
-            },
-            match noise_canceling {
-                0..=2 => noise_canceling,
-                _ => 0,
-            },
-            match strength & 0x0f {
-                0..=2 => strength & 0x0f,
-                _ => 0,
-            },
-            (strength >> 4).clamp(1, 5),
-            match transportation {
-                0 | 3 => transportation,
-                _ => 0,
-            },
-            wind & 0b11,
+            transparency,
+            noise_canceling,
+            strength & 0x0f,
+            strength >> 4,
+            transportation,
+            wind,
             sensitivity,
-        ])
+        ]))
     }
 
     fn controls(self) -> [u8; 7] {
@@ -418,7 +427,7 @@ pub fn submode_write_target(
     setting: crate::ExtendedSoundModeSetting,
     controls: [u8; 7],
 ) -> Result<[u8; 7], ModelError> {
-    MigrationState::from_controls(controls)
+    MigrationState::from_controls(controls)?
         .with_change(setting)
         .map(MigrationState::controls)
 }
@@ -428,7 +437,7 @@ pub fn submode_write_steps(
     setting: crate::ExtendedSoundModeSetting,
     controls: [u8; 7],
 ) -> Result<Vec<[u8; 7]>, ModelError> {
-    let from = MigrationState::from_controls(controls);
+    let from = MigrationState::from_controls(controls)?;
     let to = from.with_change(setting)?;
     if from == to {
         return Ok(Vec::new());
@@ -628,15 +637,87 @@ mod tests {
             ambient_sound_mode_write(SoundMode::AirplaneMode, controls),
             Err(ModelError::InvalidSoundModeWrite)
         );
-        // The legacy serializer clamps every control it decoded back to a
-        // documented value; only the ambient byte is the requested one.
+        // Every other measured control is echoed exactly as it was read.
         assert_eq!(
-            ambient_sound_mode_write(SoundMode::Transparency, [0, 0x07, 5, 4, u8::MAX, 3, 7]),
-            Ok([1, 0x10, 0, 0, 0b11, 3, 0])
+            ambient_sound_mode_write(SoundMode::Transparency, [0, 0x52, 1, 2, 1, 3, 3]),
+            Ok([1, 0x52, 1, 2, 1, 3, 3])
+        );
+        // An unknown control byte is not rewritten as its documented default:
+        // the write is refused before any frame can change a setting.
+        for (controls, field) in [
+            ([3, 0x50, 0, 0, 0, 0, 0], "ambient sound mode"),
+            ([0, 0x07, 0, 0, 0, 0, 0], "manual noise canceling strength"),
+            (
+                [0, 0x53, 0, 0, 0, 0, 0],
+                "adaptive noise canceling strength",
+            ),
+            ([0, 0x50, 2, 0, 0, 0, 0], "transparency mode"),
+            ([0, 0x50, 0, 3, 0, 0, 0], "noise canceling mode"),
+            ([0, 0x50, 0, 0, 4, 0, 0], "wind noise"),
+            ([0, 0x50, 0, 0, 0, 0, 1], "transportation mode"),
+        ] {
+            assert_eq!(
+                ambient_sound_mode_write(SoundMode::Transparency, controls),
+                Err(ModelError::UnknownSoundModeField(field)),
+                "{controls:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn submode_migration_echoes_measured_controls_and_refuses_unknown_ones() {
+        use crate::{ExtendedSoundModeSetting, NoiseCancelingMode, TransportationMode};
+
+        let manual_controls = [0, 0x50, 1, 0, 2, 4, 0];
+        // The current noise-canceling mode already admits a manual strength, so
+        // one step reaches it and every other measured byte stays untouched.
+        assert_eq!(
+            submode_write_steps(
+                ExtendedSoundModeSetting::ManualNoiseCanceling(3),
+                manual_controls
+            ),
+            Ok(vec![[0, 0x30, 1, 0, 2, 4, 0]])
+        );
+        let transportation_controls = [0, 0x50, 1, 2, 2, 4, 0];
+        assert_eq!(
+            submode_write_steps(
+                ExtendedSoundModeSetting::Transportation(TransportationMode::Car),
+                transportation_controls
+            ),
+            Ok(vec![[0, 0x50, 1, 2, 2, 4, 3]])
         );
         assert_eq!(
-            ambient_sound_mode_write(SoundMode::Transparency, [0, 0x53, 1, 2, 1, 3, 3]),
-            Ok([1, 0x50, 1, 2, 1, 3, 3])
+            submode_write_target(
+                ExtendedSoundModeSetting::Transportation(TransportationMode::Car),
+                transportation_controls
+            ),
+            Ok([0, 0x50, 1, 2, 2, 4, 3])
+        );
+        // An unknown neighbour byte refuses the whole transition before any
+        // step is planned, so the migration cannot rewrite it as a known value.
+        assert_eq!(
+            submode_write_steps(
+                ExtendedSoundModeSetting::ManualNoiseCanceling(3),
+                [0, 0x50, 1, 3, 2, 4, 0]
+            ),
+            Err(ModelError::UnknownSoundModeField("noise canceling mode"))
+        );
+        assert_eq!(
+            submode_write_target(
+                ExtendedSoundModeSetting::NoiseCanceling(NoiseCancelingMode::Manual),
+                [0, 0x00, 1, 0, 2, 4, 0]
+            ),
+            Err(ModelError::UnknownSoundModeField(
+                "manual noise canceling strength"
+            ))
+        );
+        // The wind detector bit is read-only but documented and stays allowed.
+        assert_eq!(
+            submode_write_steps(
+                ExtendedSoundModeSetting::ManualNoiseCanceling(3),
+                [0, 0x50, 1, 0, 3, 4, 0]
+            ),
+            Ok(vec![[0, 0x30, 1, 0, 3, 4, 0]])
         );
     }
 
