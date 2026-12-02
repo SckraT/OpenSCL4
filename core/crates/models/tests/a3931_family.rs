@@ -3,8 +3,9 @@
 #[cfg(test)]
 mod tests {
     use openscl4_models::{
-        AutoPowerOff, AutoPowerOffSetting, Button, EqualizerSetting, Gesture, ModelDriver,
-        ModelError, SoundMode, StereoEqualizer, decode_identity_firmware, registry,
+        AmbientNoiseCancelingMode, AutoPowerOff, AutoPowerOffSetting, Button, EqualizerSetting,
+        Gesture, ModelDriver, ModelError, SoundMode, StereoEqualizer, TransparencyMode,
+        decode_identity_firmware, registry,
     };
 
     /// The A3931 faker state body from `core/data/a3931-a3935-state-reference.json`.
@@ -171,6 +172,148 @@ mod tests {
             state.sound_modes_write(SoundMode::AirplaneMode),
             Err(ModelError::InvalidSoundModeWrite)
         );
+    }
+
+    /// The A3027 reference state used to prove that the shared four-byte block
+    /// alone does not register transparency sub-modes.
+    const A3027_FRAME: &[u8] = include_bytes!("../../../data/a3027-state.bin");
+    /// The reference sound-mode block: noise canceling, Transport, Vocal, 0.
+    const REFERENCE_SOUND_MODES: [u8; 4] = [0x00, 0x00, 0x01, 0x00];
+
+    #[test]
+    fn registers_the_legacy_sub_mode_tables() {
+        for model in [ModelDriver::A3931, ModelDriver::A3935] {
+            assert_eq!(
+                model.ambient_noise_canceling_modes(),
+                &[
+                    AmbientNoiseCancelingMode::Transport,
+                    AmbientNoiseCancelingMode::Outdoor,
+                    AmbientNoiseCancelingMode::Indoor,
+                ],
+                "the legacy A3931/A3935 build order"
+            );
+            assert_eq!(
+                model.ambient_transparency_modes(),
+                &[
+                    TransparencyMode::FullyTransparent,
+                    TransparencyMode::VocalMode
+                ],
+                "the legacy A3931/A3935 registration"
+            );
+            assert!(model.capabilities().ambient_noise_canceling_mode_write);
+            assert!(model.capabilities().ambient_transparency_mode_write);
+            for mode in [
+                AmbientNoiseCancelingMode::Transport,
+                AmbientNoiseCancelingMode::Outdoor,
+                AmbientNoiseCancelingMode::Indoor,
+            ] {
+                assert!(model.supports_ambient_noise_canceling_mode(mode));
+            }
+            for mode in [
+                TransparencyMode::FullyTransparent,
+                TransparencyMode::VocalMode,
+            ] {
+                assert!(model.supports_ambient_transparency_mode(mode));
+            }
+        }
+    }
+
+    #[test]
+    fn refuses_a_sub_mode_the_model_does_not_register() {
+        // The A3027 family writes the same four-byte block but registers no
+        // transparency sub-modes, so a selection is refused before a frame.
+        assert!(ModelDriver::A3027.ambient_transparency_modes().is_empty());
+        assert!(
+            !ModelDriver::A3027
+                .capabilities()
+                .ambient_transparency_mode_write
+        );
+        assert!(
+            !ModelDriver::A3027.supports_ambient_transparency_mode(TransparencyMode::VocalMode)
+        );
+        let a3027 = a3027_reference_state();
+        assert_eq!(
+            a3027.ambient_transparency_write_steps(TransparencyMode::FullyTransparent),
+            Err(ModelError::InvalidTransparencyModeWrite)
+        );
+        // The A3951 driver registers the sub-modes, but the new session records
+        // its echo-only carve-out: the selection stays a typed refusal.
+        assert!(
+            !ModelDriver::A3951
+                .capabilities()
+                .ambient_noise_canceling_mode_write
+        );
+        assert!(
+            !ModelDriver::A3951
+                .capabilities()
+                .ambient_transparency_mode_write
+        );
+    }
+
+    #[test]
+    fn builds_the_legacy_ordered_noise_canceling_sequence() {
+        let normal = state_with_sound_modes([0x02, 0x00, 0x01, 0x00]);
+        assert_eq!(
+            normal.ambient_noise_canceling_write_steps(AmbientNoiseCancelingMode::Indoor),
+            Ok(vec![
+                [0x00, 0x00, 0x01, 0x00],
+                [0x00, 0x02, 0x01, 0x00],
+                [0x02, 0x02, 0x01, 0x00],
+            ]),
+            "the legacy temporary-ANC sequence restores the reported ambient mode"
+        );
+        let noise_canceling = state_with_sound_modes(REFERENCE_SOUND_MODES);
+        assert_eq!(
+            noise_canceling.ambient_noise_canceling_write_steps(AmbientNoiseCancelingMode::Outdoor),
+            Ok(vec![[0x00, 0x01, 0x01, 0x00]])
+        );
+        assert_eq!(
+            noise_canceling
+                .ambient_noise_canceling_write_steps(AmbientNoiseCancelingMode::Transport),
+            Ok(Vec::new()),
+            "the legacy modifier returns before a frame for the reported sub-mode"
+        );
+    }
+
+    #[test]
+    fn builds_the_single_transparency_body_and_preserves_the_neighbours() {
+        let reference = state_with_sound_modes(REFERENCE_SOUND_MODES);
+        assert_eq!(
+            reference.ambient_transparency_mode(),
+            Some(TransparencyMode::VocalMode)
+        );
+        assert_eq!(
+            reference.ambient_transparency_write_steps(TransparencyMode::FullyTransparent),
+            Ok(vec![[0x00, 0x00, 0x00, 0x00]]),
+            "a transparency change is one write that keeps the ambient mode"
+        );
+        assert_eq!(
+            reference.ambient_transparency_write_steps(TransparencyMode::VocalMode),
+            Ok(Vec::new())
+        );
+
+        // A Normal ambient state echoes its mode and the neighbouring
+        // noise-canceling byte unchanged.
+        let normal = state_with_sound_modes([0x02, 0x01, 0x01, 0x00]);
+        assert_eq!(
+            normal.ambient_transparency_write_steps(TransparencyMode::FullyTransparent),
+            Ok(vec![[0x02, 0x01, 0x00, 0x00]])
+        );
+    }
+
+    #[test]
+    fn keeps_the_legacy_custom_clamp_in_both_sub_mode_writes() {
+        for (value, expected) in [(0x14, 0x0a), (u8::MAX, u8::MAX)] {
+            let state = state_with_sound_modes([0x00, 0x00, 0x01, value]);
+            assert_eq!(
+                state.ambient_transparency_write_steps(TransparencyMode::FullyTransparent),
+                Ok(vec![[0x00, 0x00, 0x00, expected]])
+            );
+            assert_eq!(
+                state.ambient_noise_canceling_write_steps(AmbientNoiseCancelingMode::Outdoor),
+                Ok(vec![[0x00, 0x01, 0x01, expected]])
+            );
+        }
     }
 
     #[test]
@@ -646,6 +789,24 @@ mod tests {
         let mut body = A3931_BODY.to_vec();
         body[42..44].copy_from_slice(&[u8::from(enabled), duration]);
         body
+    }
+
+    /// The reference state with the four sound-mode bytes replaced.
+    fn state_with_sound_modes(sound_modes: [u8; 4]) -> openscl4_models::DeviceState {
+        let mut body = A3931_BODY.to_vec();
+        body[36..40].copy_from_slice(&sound_modes);
+        ModelDriver::A3931
+            .decode_confirmed_state(&body)
+            .expect("confirmed state")
+    }
+
+    /// The A3027 reference body without its frame header and checksum.
+    fn a3027_reference_state() -> openscl4_models::DeviceState {
+        let frame = A3027_FRAME;
+        assert_eq!(frame[5..7], [0x01, 0x01]);
+        ModelDriver::A3027
+            .decode_confirmed_state(&frame[9..frame.len() - 1])
+            .expect("the A3027 reference state")
     }
 
     fn body_with_buttons(entries: [[u8; 2]; 6]) -> Vec<u8> {

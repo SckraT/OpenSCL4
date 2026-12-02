@@ -2,8 +2,9 @@ use std::ops::Range;
 
 use crate::separate_identity::{decode_tws_status, decode_value_buttons};
 use crate::{
-    AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting, ModelDriver, ModelError, SoundMode,
-    SoundModeControls, ambient_sound_mode_controls, battery_percent, decode_flag,
+    AmbientNoiseCancelingMode, AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting,
+    ModelDriver, ModelError, SoundMode, SoundModeControls, TransparencyMode,
+    ambient_sound_mode_controls, battery_percent, decode_flag,
 };
 
 /// Body length of the A3931/A3935 state response.
@@ -25,6 +26,23 @@ pub const AUTO_POWER_OFF: Range<usize> = 42..44;
 pub const BUTTON_CONFIGURATION: Range<usize> = 24..36;
 /// Body offset of the touch-tone flag.
 pub const TOUCH_TONE: usize = 41;
+
+/// The noise-canceling sub-modes the legacy A3931/A3935 driver registers
+/// (`a3931.rs`, `AvailableSoundModes::noise_canceling_modes`).
+///
+/// The table order is the legacy build order, not the wire order.
+pub const AMBIENT_NOISE_CANCELING_MODES: &[AmbientNoiseCancelingMode] = &[
+    AmbientNoiseCancelingMode::Transport,
+    AmbientNoiseCancelingMode::Outdoor,
+    AmbientNoiseCancelingMode::Indoor,
+];
+
+/// The transparency sub-modes the legacy A3931/A3935 driver registers
+/// (`a3931.rs`, `AvailableSoundModes::transparency_modes`).
+pub const AMBIENT_TRANSPARENCY_MODES: &[TransparencyMode] = &[
+    TransparencyMode::FullyTransparent,
+    TransparencyMode::VocalMode,
+];
 
 const SOUND_MODE: usize = SOUND_MODE_FIELDS.start;
 const SOUND_MODE_CONTROLS: Range<usize> = 37..40;
