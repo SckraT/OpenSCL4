@@ -1,8 +1,8 @@
 # Приёмка паритета 40 моделей в модульном ядре 1.2.x
 
-Ревизия проверок: `6835c0cc6d8052b399aac01b84c3dbff2eae77bb` (`master`, merge PR #238 после #237).
+Ревизия проверок: `3ec494635555b95d7280aedf751bb33bd2de6873` (`master`, остаточная волна PR #240–#246 после #237/#238).
 Дата: 2026-12-02. Задача: [#203](https://github.com/SckraT/OpenSCL4/issues/203) · методика: [#183](https://github.com/SckraT/OpenSCL4/issues/183) · контракт сессии: [#137](https://github.com/SckraT/OpenSCL4/issues/137).
-Матрица: [снимок на ревизии проверок](https://github.com/SckraT/OpenSCL4/blob/6835c0cc6d8052b399aac01b84c3dbff2eae77bb/docs/model-parity-1.2.json) · [JSON с уточнениями](model-parity-1.2.json) · [описание](model-parity-1.2.md).
+Матрица: [снимок на ревизии проверок](https://github.com/SckraT/OpenSCL4/blob/3ec494635555b95d7280aedf751bb33bd2de6873/docs/model-parity-1.2.json) · [JSON с уточнениями](model-parity-1.2.json) · [описание](model-parity-1.2.md).
 
 ## Итог
 
@@ -19,19 +19,19 @@
 кодов из `pub enum DeviceModel` (`lib/src/devices/device_model.rs`) с `models[]` матрицы: 40 кодов, без
 дублей. Демонстрационная модель в публичный реестр не входит и проверяется отдельными тестами.
 
-Матрица на этой ревизии: 40 моделей, **467** записей `coreCoverage` (у каждой модели ≥1), 180
-`operationVariants` (**0** `parityPending`), 103 `moduleOperations` (85 `confirmedReadBack`, 11
-`confirmedState`, 3 `acceptedAck`, **4** `parityPending` с явной причиной). Словарь `result` проверяется
+Матрица на этой ревизии: 40 моделей, **476** записей `coreCoverage` (у каждой модели ≥1), 180
+`operationVariants` (**0** `parityPending`), 103 `moduleOperations` (87 `confirmedReadBack`, 12
+`confirmedState`, 3 `acceptedAck`, **1** `parityPending` с явной причиной). Словарь `result` проверяется
 `scripts/tests/test_parity_vocabulary.py`; происхождение эталонов — `core/data/README.md`.
 
 ## 2. Доказательная база
 
-Подсчёт по полю `core` всех 467 записей `coreCoverage`.
+Подсчёт по полю `core` всех 476 записей `coreCoverage`.
 
 | Вид доказательства | Снимок `6835c0cc6` | После уточнения | Смысл                                                              |
 | ------------------ | -----------------: | --------------: | ------------------------------------------------------------------ |
-| `captureReplay`    |                 19 |              14 | воспроизведение аппаратного захвата                                |
-| `protocolFixture`  |                278 |             293 | синтетический кадр или изменение байтов по известному формату      |
+| `captureReplay`    |                 19 |              17 | воспроизведение аппаратного захвата                                |
+| `protocolFixture`  |                278 |             299 | синтетический кадр или изменение байтов по известному формату      |
 | `legacyFixture`    |                129 |             129 | эталон из теста или сборщика действующего драйвера                 |
 | `legacy`           |                 19 |              19 | формат действующего драйвера без отдельного кадра                  |
 | `acknowledgement`  |                 11 |              12 | проверка подтверждения приёма для действия без читаемого состояния |
@@ -62,109 +62,103 @@
 
 Виды доказательств приведены по матрице с уточнённым происхождением кадров.
 
-| Модель | Семейство        | Записей | Виды доказательств                                                      |
-| ------ | ---------------- | ------: | ----------------------------------------------------------------------- |
-| A3004  | singleState      |       4 | captureReplay×2, protocolFixture×2                                      |
-| A3005  | singleWithPeers  |       9 | captureReplay×2, protocolFixture×7                                      |
-| A3027  | singleState      |       6 | protocolFixture×6                                                       |
-| A3028  | singleState      |       6 | legacyFixture×3, protocolFixture×3                                      |
-| A3029  | singleState      |       6 | legacyFixture×3, protocolFixture×3                                      |
-| A3030  | singleState      |       6 | protocolFixture×6                                                       |
-| A3031  | separateIdentity |      11 | legacy×2, protocolFixture×9                                             |
-| A3033  | singleState      |       4 | legacyFixture×1, protocolFixture×3                                      |
-| A3035  | singleWithPeers  |      15 | legacyFixture×3, protocolFixture×12                                     |
-| A3040  | singleWithPeers  |      15 | legacyFixture×3, protocolFixture×12                                     |
-| A3062  | singleWithPeers  |      19 | captureReplay×5, protocolFixture×14                                     |
-| A3116  | specialized      |       8 | legacyFixture×2, protocolFixture×6                                      |
-| A3330  | dualWithPeers    |      16 | legacyFixture×4, protocolFixture×12                                     |
-| A3388  | dualWithPeers    |      15 | legacyFixture×4, protocolFixture×11                                     |
-| A3876  | dualWithPeers    |      18 | legacyFixture×5, protocolFixture×13                                     |
-| A3909  | separateIdentity |       4 | legacyFixture×4                                                         |
-| A3926  | separateIdentity |       5 | acknowledgement×1, protocolFixture×4                                    |
-| A3930  | separateIdentity |       7 | acknowledgement×1, protocolFixture×6                                    |
-| A3931  | separateIdentity |       6 | legacyFixture×1, protocolFixture×5                                      |
-| A3933  | dualState        |       5 | legacyFixture×1, protocolFixture×4                                      |
-| A3935  | separateIdentity |       6 | legacyFixture×1, protocolFixture×5                                      |
-| A3936  | dualWithPeers    |      20 | acknowledgement×1, legacy×3, legacyFixture×2, protocolFixture×14        |
-| A3939  | dualState        |       5 | legacyFixture×1, protocolFixture×4                                      |
-| A3944  | dualState        |       6 | legacyFixture×6                                                         |
-| A3945  | dualState        |       8 | legacy×1, legacyFixture×6, protocolFixture×1                            |
-| A3947  | dualState        |      16 | acknowledgement×1, legacyFixture×5, protocolFixture×10                  |
-| A3948  | dualState        |       6 | legacy×1, legacyFixture×4, protocolFixture×1                            |
-| A3949  | dualState        |       9 | acknowledgement×1, captureReplay×4, protocolFixture×4                   |
-| A3951  | separateIdentity |      11 | acknowledgement×1, protocolFixture×10                                   |
-| A3952  | dualState        |      16 | acknowledgement×1, legacy×2, legacyFixture×2, protocolFixture×11        |
-| A3953  | dualWithPeers    |       7 | legacyFixture×1, protocolFixture×6                                      |
-| A3954  | dualWithPeers    |      27 | acknowledgement×1, captureReplay×1, legacyFixture×16, protocolFixture×9 |
-| A3955  | dualWithPeers    |      19 | legacy×3, legacyFixture×4, protocolFixture×12                           |
-| A3957  | dualWithPeers    |       6 | legacyFixture×2, protocolFixture×4                                      |
-| A3959  | dualWithPeers    |      22 | legacy×1, legacyFixture×12, protocolFixture×9                           |
-| A3968  | dualWithPeers    |      19 | legacy×5, legacyFixture×2, protocolFixture×12                           |
-| D1101  | dualWithPeers    |      16 | legacy×1, legacyFixture×4, protocolFixture×11                           |
-| D1202  | dualWithPeers    |      21 | acknowledgement×1, legacyFixture×10, protocolFixture×10                 |
-| D1202C | dualWithPeers    |      21 | acknowledgement×1, legacyFixture×10, protocolFixture×10                 |
-| D1301  | specialized      |      21 | acknowledgement×1, legacyFixture×7, protocolFixture×13                  |
+| Модель | Семейство        | Записей | Виды доказательств                                                       |
+| ------ | ---------------- | ------: | ------------------------------------------------------------------------ |
+| A3004  | singleState      |       4 | captureReplay×2, protocolFixture×2                                       |
+| A3005  | singleWithPeers  |       9 | captureReplay×2, protocolFixture×7                                       |
+| A3027  | singleState      |       6 | protocolFixture×6                                                        |
+| A3028  | singleState      |       6 | protocolFixture×3, legacyFixture×3                                       |
+| A3029  | singleState      |       6 | protocolFixture×3, legacyFixture×3                                       |
+| A3030  | singleState      |       6 | protocolFixture×6                                                        |
+| A3031  | separateIdentity |      11 | protocolFixture×9, legacy×2                                              |
+| A3033  | singleState      |       4 | protocolFixture×3, legacyFixture×1                                       |
+| A3035  | singleWithPeers  |      15 | protocolFixture×12, legacyFixture×3                                      |
+| A3040  | singleWithPeers  |      15 | protocolFixture×12, legacyFixture×3                                      |
+| A3062  | singleWithPeers  |      19 | captureReplay×5, protocolFixture×14                                      |
+| A3116  | specialized      |       8 | protocolFixture×6, legacyFixture×2                                       |
+| A3330  | dualWithPeers    |      16 | protocolFixture×12, legacyFixture×4                                      |
+| A3388  | dualWithPeers    |      15 | protocolFixture×11, legacyFixture×4                                      |
+| A3876  | dualWithPeers    |      18 | protocolFixture×13, legacyFixture×5                                      |
+| A3909  | separateIdentity |       4 | legacyFixture×4                                                          |
+| A3926  | separateIdentity |       5 | protocolFixture×4, acknowledgement×1                                     |
+| A3930  | separateIdentity |       7 | protocolFixture×6, acknowledgement×1                                     |
+| A3931  | separateIdentity |       6 | protocolFixture×5, legacyFixture×1                                       |
+| A3933  | dualState        |       5 | protocolFixture×4, legacyFixture×1                                       |
+| A3935  | separateIdentity |       6 | protocolFixture×5, legacyFixture×1                                       |
+| A3936  | dualWithPeers    |      20 | protocolFixture×14, legacyFixture×2, legacy×3, acknowledgement×1         |
+| A3939  | dualState        |       5 | protocolFixture×4, legacyFixture×1                                       |
+| A3944  | dualState        |       6 | legacyFixture×6                                                          |
+| A3945  | dualState        |       8 | protocolFixture×1, legacyFixture×6, legacy×1                             |
+| A3947  | dualState        |      16 | protocolFixture×10, legacyFixture×5, acknowledgement×1                   |
+| A3948  | dualState        |       6 | protocolFixture×1, legacyFixture×4, legacy×1                             |
+| A3949  | dualState        |       9 | captureReplay×4, protocolFixture×4, acknowledgement×1                    |
+| A3951  | separateIdentity |      11 | protocolFixture×10, acknowledgement×1                                    |
+| A3952  | dualState        |      16 | protocolFixture×11, legacyFixture×2, legacy×2, acknowledgement×1         |
+| A3953  | dualWithPeers    |       8 | protocolFixture×7, legacyFixture×1                                       |
+| A3954  | dualWithPeers    |      33 | captureReplay×4, protocolFixture×12, legacyFixture×16, acknowledgement×1 |
+| A3955  | dualWithPeers    |      20 | protocolFixture×12, legacyFixture×4, legacy×3, acknowledgement×1         |
+| A3957  | dualWithPeers    |       6 | protocolFixture×4, legacyFixture×2                                       |
+| A3959  | dualWithPeers    |      23 | protocolFixture×10, legacyFixture×12, legacy×1                           |
+| A3968  | dualWithPeers    |      19 | protocolFixture×12, legacyFixture×2, legacy×5                            |
+| D1101  | dualWithPeers    |      16 | protocolFixture×11, legacyFixture×4, legacy×1                            |
+| D1202  | dualWithPeers    |      21 | protocolFixture×10, legacyFixture×10, acknowledgement×1                  |
+| D1202C | dualWithPeers    |      21 | protocolFixture×10, legacyFixture×10, acknowledgement×1                  |
+| D1301  | specialized      |      21 | protocolFixture×13, legacyFixture×7, acknowledgement×1                   |
 
 ## 4. Проверки на одной ревизии
 
-Локальный гейт на `6835c0cc6` (Windows) и CI для этого SHA:
+Локальный гейт на `3ec494635` (Windows) и CI для этого SHA:
 
 | Проверка                                                                                                                                                                                                                | Результат                                             |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | `cargo fmt --all --check`                                                                                                                                                                                               | ok                                                    |
 | `cargo check --locked --workspace --all-targets`                                                                                                                                                                        | ok                                                    |
 | `cargo clippy --locked -p openscl4-models -p openscl4-session -p openscl4-protocol -p openscl4-diagnostics -p openscl4-transport-mock -p openscl4-transport -p openscl4-transport-windows --all-targets -- -D warnings` | ok                                                    |
-| `cargo test -p openscl4-models -p openscl4-session -p openscl4-protocol -p openscl4-diagnostics -p openscl4-transport-mock`                                                                                             | 1310 passed, 0 failed; корпус 503 кадра (conformance) |
-| `cargo test -p openscl4-models --no-default-features`                                                                                                                                                                   | 491 passed                                            |
+| `cargo test -p openscl4-models -p openscl4-session -p openscl4-protocol -p openscl4-diagnostics -p openscl4-transport-mock`                                                                                             | 1373 passed, 0 failed; корпус 503 кадра (conformance) |
+| `cargo test -p openscl4-models --no-default-features`                                                                                                                                                                   | 510 passed                                            |
 | `cargo test -p openscl4-profiles` (миграция)                                                                                                                                                                            | 4 passed                                              |
 | CLI-пилоты, 18 целей                                                                                                                                                                                                    | 101 passed                                            |
 | `python -m unittest discover -s scripts/tests`                                                                                                                                                                          | 58 tests, OK                                          |
-| Prettier-эквивалент по LF-блобам                                                                                                                                                                                        | 21 файл, ok                                           |
+| Prettier-эквивалент по LF-блобам                                                                                                                                                                                        | 22 файла, ok                                          |
 
 CI на этой ревизии:
 
-- Linux `test`: <https://github.com/SckraT/OpenSCL4/actions/runs/46897331542>
-- Windows `test windows`: <https://github.com/SckraT/OpenSCL4/actions/runs/46897338294>
-- `lint`: <https://github.com/SckraT/OpenSCL4/actions/runs/46897170862>
+- Linux `test`: <https://github.com/SckraT/OpenSCL4/actions/runs/46934812966>
+- Windows `test windows`: <https://github.com/SckraT/OpenSCL4/actions/runs/46934812856>
+- `lint`: <https://github.com/SckraT/OpenSCL4/actions/runs/46934812872>
 
 В обоих CI-прогонах набор CLI включал также `pilot_a3028` и составил 19 целей и 106 тестов.
 
-История ревью и интеграции: PR [#237](https://github.com/SckraT/OpenSCL4/pull/237) (остаточная волна после
-независимого ревью Standards × Spec), PR [#238](https://github.com/SckraT/OpenSCL4/pull/238) (агрегаты
-модулей), PR [#228](https://github.com/SckraT/OpenSCL4/pull/228) (донорский стек A3062/A3954/A3949/A3953/A3957).
+История ревью и интеграции: PR [#228](https://github.com/SckraT/OpenSCL4/pull/228) (донорский стек
+A3062/A3954/A3949/A3953/A3957), PR [#237](https://github.com/SckraT/OpenSCL4/pull/237) (остаточная волна
+после независимого ревью Standards × Spec), PR [#238](https://github.com/SckraT/OpenSCL4/pull/238) (агрегаты
+модулей), PR [#240](https://github.com/SckraT/OpenSCL4/pull/240) (сверка доказательств),
+PR [#241](https://github.com/SckraT/OpenSCL4/pull/241) (закреплённые проверки A3947/A3955),
+PR [#242](https://github.com/SckraT/OpenSCL4/pull/242) (цикл A3955/A3959),
+PR [#243](https://github.com/SckraT/OpenSCL4/pull/243) (подрежимы A3931/A3933/A3935/A3939),
+PR [#244](https://github.com/SckraT/OpenSCL4/pull/244) (A3954 Easy Chat/давление/серийник),
+PR [#245](https://github.com/SckraT/OpenSCL4/pull/245) (A3953 wind-noise и сверка отказов),
+PR [#246](https://github.com/SckraT/OpenSCL4/pull/246) (разбор A3062 peer-cycle).
 
 ## 5. Что осталось за рамками приёмки
 
-Пять `moduleOperations` оставались `parityPending` с точной причиной (см. матрицу):
-A3954 `air_pressure`, `easy_chat`, `case_serial_number_and_firmware_version` (нет подтверждённого формата
-или маскирования); `ambient_sound_mode_cycle` (A3955/A3959 регистрируют модуль, но записи нет);
-`sound_modes` (A3931/A3933/A3935/A3939 — legacy регистрирует NC/transparency подрежимы, новая сессия
-поддерживала только ambient).
+В матрице остаётся один `moduleOperations` с `parityPending` — серийный номер кейса A3954: legacy его
+разбирает (6 байт, 38–44), но согласованного публичного контракта маскирования нет, поэтому сырые байты не
+публикуются, а пункт описан точной причиной. Всё остальное, что закрывала волна, переведено в
+`confirmedReadBack`/`confirmedState`/`acceptedAck`: автоотключение A3947/A3955 и сброс A3955
+(`a3947_a3955.rs`), цикл ambient-режимов A3955/A3959 (`06 82`, `a3944_family.rs`), Easy Chat и давление
+A3954 (`a3954_parity.rs`), подрежимы ANC/прозрачности A3931/A3933/A3935/A3939 (Refs #193), отдельная
+запись wind-noise A3953 (Refs #197).
 
-Последний пункт закрыт пакетом подрежимов (Refs #193): для всех четырёх моделей перенесены выбор
-ANC-подрежима (`SetAmbientNoiseCancelingMode`, упорядоченная legacy-последовательность `06 81` с ACK на
-кадр) и выбор подрежима прозрачности (`SetTransparencyMode`, один кадр с сохранением ambient-режима и
-соседних байтов); каждый результат подтверждается свежим `01 01`, а неподтверждённый промежуточный кадр
-или изменённое соседнее поле дают типизированную ошибку. У каждого кода появились записи
-`writeNoiseCancelingSubmode` и `writeTransparencySubmode` с точным тестом, регистрации пар записаны в
-`operationVariants`, агрегат `sound_modes` стал `confirmedReadBack`. В текущей матрице `parityPending`
-остаётся у четырёх ключей: `air_pressure`, `easy_chat`, `case_serial_number_and_firmware_version` и
-`ambient_sound_mode_cycle`.
+Намеренно не перенесённые настройки описаны в `missing`: пользовательская кривая EQ A3909 — единственный
+оставшийся пробел доказательств (legacy владеет форматом `02 81`, но парсер состояния не несёт блок полос,
+поэтому нужен захват `01 01` после custom-записи); подрежимы A3957 Adaptive/Train/Bus/MultiScene/
+EnvironmentDetection/manual вне `1..=5` — паритетные типизированные отказы, потому что legacy не
+регистрирует их как выбираемые настройки; выбор прозрачности у A3027/A3028/A3030/A3031 — тот же отказ
+(legacy держит `transparency_modes` пустым). Для моделей, где драйвер не предоставляет настройку, итог
+приёмки — проверенный типизированный отказ до отправки кадра, а не пробел.
 
-Проверки автоотключения A3947/A3955 (60 минут, тело `01 86 [1, 3]`, подтверждение свежим `01 01`
-в 154..156 и 139..141) и сброса кнопок A3955 (ACK-only `04 82`) закреплены в
-`core/crates/session/tests/a3947_a3955.rs`; агрегаты `auto_power_off` и
-`reset_button_configuration` переведены в `confirmedReadBack` и `acceptedAck`.
-
-Отдельные настройки намеренно не перенесены и описаны в `missing`: отдельная запись wind-noise A3953;
-подрежимы A3957 Adaptive/Train/Bus/MultiScene/EnvironmentDetection/manual вне `1..=5`; запись ambient-цикла
-A3959; пользовательская кривая EQ A3909. Для моделей, где legacy-драйвер не предоставляет настройку,
-итог приёмки — проверенный типизированный отказ до отправки кадра (`rejectedBeforeTransmission` /
-`confirmedUnavailable`), а не пробел. Выбор прозрачности у A3027/A3028/A3030/A3031 — тот же типизированный
-отказ: legacy-регистрация держит `transparency_modes` пустым.
-
-Аппаратная приёмка новых записей (реальные устройства, firmware-специфичные ответы) остаётся открытой и
-должна выполняться отдельным прогоном; текущая сводка этого не заявляет.
+Аппаратная приёмка новых записей остаётся открытой; для A3062 multipoint она отдельно зафиксирована ниже.
 
 ### Аппаратный прогон A3062: multipoint-цикл (открыт)
 
