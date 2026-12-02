@@ -17,7 +17,7 @@ mod tests {
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
         CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, DispatchError,
-        IoStage, ModelDriver, PendingCommand, PresetFieldMismatch, QuickPresetValues,
+        IoStage, ModelDriver, PeerId, PendingCommand, PresetFieldMismatch, QuickPresetValues,
         SessionCommand, SessionError, SessionHandle, SessionRunner, UnidentifiedReason,
     };
     use openscl4_transport::{
@@ -34,17 +34,40 @@ mod tests {
     const BUTTONS_ENABLED_COMMAND: [u8; 2] = [0x10, 0x94];
     const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
     const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
+    const CALL_BUTTON_COMMAND: [u8; 2] = [0x04, 0x87];
     const LIGHTS_ENABLED_COMMAND: [u8; 2] = [0x0E, 0x87];
     const LIGHTS_BRIGHTNESS_COMMAND: [u8; 2] = [0x0E, 0x82];
     const LIGHTS_AUTO_OFF_COMMAND: [u8; 2] = [0x0E, 0x84];
     const LIGHTS_COLOR_COMMAND: [u8; 2] = [0x0E, 0x85];
     const LIGHTS_MODE_COMMAND: [u8; 2] = [0x0E, 0x86];
     const VOLUME_BALANCE_COMMAND: [u8; 2] = [0x10, 0x8C];
+    const TOUCH_TONE_COMMAND: [u8; 2] = [0x01, 0x83];
+    const LOW_BATTERY_PROMPT_COMMAND: [u8; 2] = [0x10, 0x82];
+    const VOICE_PROMPT_COMMAND: [u8; 2] = [0x01, 0x90];
+    const DUAL_CONNECTIONS_COMMAND: [u8; 2] = [0x0B, 0x84];
+    const DUAL_CONNECTIONS_PEERS_COMMAND: [u8; 2] = [0x0B, 0x01];
+    const DUAL_CONNECTIONS_CONNECT_COMMAND: [u8; 2] = [0x0B, 0x82];
+    const DUAL_CONNECTIONS_DISCONNECT_COMMAND: [u8; 2] = [0x0B, 0x81];
+    const DUAL_CONNECTIONS_FORGET_COMMAND: [u8; 2] = [0x0B, 0x83];
 
     const A3330_STATE: &[u8] = include_bytes!("../../../../core/data/a3330-paired-state.bin");
     const A3388_STATE: &[u8] = include_bytes!("../../../../core/data/a3388-paired-state.bin");
     const A3876_STATE: &[u8] = include_bytes!("../../../../core/data/a3876-paired-state.bin");
     const D1101_STATE: &[u8] = include_bytes!("../../../../core/data/d1101-paired-state.bin");
+    /// Fixed derived `0B 01` pages for the family's conditional multipoint read.
+    /// The record layout is the common legacy `DualConnectionsDevice` parser;
+    /// the two synthetic sources are the same masked `02 11 22 33 44 55` /
+    /// `02 11 22 33 44 66` placeholders the A3954 test container uses, with the
+    /// first source connected and the second remembered only. No physical
+    /// capture exists for the four models; see `core/data/README.md`.
+    const FAMILY_PEERS_PAGE_1: &[u8] =
+        include_bytes!("../../../../core/data/a3330-a3388-a3876-d1101-peers-page-1.bin");
+    const FAMILY_PEERS_PAGE_2: &[u8] =
+        include_bytes!("../../../../core/data/a3330-a3388-a3876-d1101-peers-page-2.bin");
+    const FAMILY_PEERS_AFTER_FORGET: &[u8] =
+        include_bytes!("../../../../core/data/a3330-a3388-a3876-d1101-peers-after-forget.bin");
+    /// The synthetic address of the second remembered peer of the fixed page.
+    const SECOND_PEER_ADDRESS: [u8; 6] = [0x02, 0x11, 0x22, 0x33, 0x44, 0x66];
 
     /// The curve used by the legacy DRC example, extended with the invisible
     /// bands' defaults.
@@ -99,9 +122,13 @@ mod tests {
             let state = ready(&handle).await;
             assert_eq!(state.model, model);
             handle.close().await.expect("close virtual link");
+            let mut expected = vec![(IDENTITY_COMMAND, Vec::new()), (STATE_COMMAND, Vec::new())];
+            if state.dual_connections_enabled() == Some(true) {
+                expected.push((DUAL_CONNECTIONS_PEERS_COMMAND, Vec::new()));
+            }
             assert_eq!(
                 sent(&frames),
-                vec![(IDENTITY_COMMAND, Vec::new()), (STATE_COMMAND, Vec::new())],
+                expected,
                 "state-only discovery for {}",
                 model.code()
             );
@@ -1096,10 +1123,11 @@ mod tests {
             }
             assert_eq!(ready(&handle).await, initial, "{model:?} state unchanged");
             handle.close().await.expect("close virtual link");
+            let startup_reads = 2 + usize::from(initial.dual_connections_enabled() == Some(true));
             assert_eq!(
                 sent(&frames).len(),
-                2,
-                "{model:?} only sends the two startup reads"
+                startup_reads,
+                "{model:?} only sends the startup reads"
             );
         }
     }
@@ -1838,6 +1866,838 @@ mod tests {
         assert!(writes.contains(&(VOLUME_BALANCE_COMMAND, vec![97])));
     }
 
+    /// Concatenates fixed inbound peer-list frames into one transport reply.
+    fn peer_pages(pages: &[&[u8]]) -> Bytes {
+        let mut bytes = Vec::new();
+        for page in pages {
+            bytes.extend_from_slice(page);
+        }
+        Bytes::from(bytes)
+    }
+
+    /// The fixed two-page derived list of the family: source one connected,
+    /// source two remembered only.
+    fn family_peer_pages() -> Bytes {
+        peer_pages(&[FAMILY_PEERS_PAGE_1, FAMILY_PEERS_PAGE_2])
+    }
+
+    /// The published connection flags of the current confirmed peer list.
+    fn peer_flags(handle: &SessionHandle) -> Option<Vec<bool>> {
+        handle
+            .dual_connections_peers()
+            .map(|peers| peers.iter().map(|peer| peer.connected).collect())
+    }
+
+    /// The opaque identity of the peer at `slot` of the confirmed list.
+    fn peer_id(handle: &SessionHandle, slot: usize) -> PeerId {
+        handle
+            .dual_connections_peers()
+            .expect("the confirmed peer list")
+            .get(slot)
+            .expect("the requested position")
+            .id
+    }
+
+    /// Builds one inbound `0B 01` page reporting the given connection flags.
+    ///
+    /// The record layout and synthetic addresses come from the fixed family
+    /// fixture: one `0x28`-length record per source, a flag byte, six
+    /// placeholder address bytes and a 32-byte padded name. The expected
+    /// frames never depend on what the session sends.
+    fn peers_reply(connected: &[bool]) -> Bytes {
+        const ADDRESSES: [[u8; 6]; 3] = [
+            [0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
+            [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
+            [0x02, 0x11, 0x22, 0x33, 0x44, 0x77],
+        ];
+        let mut body = vec![1, 1];
+        for (slot, flag) in connected.iter().enumerate() {
+            body.push(0x28);
+            body.push(u8::from(*flag));
+            body.extend_from_slice(&ADDRESSES[slot]);
+            let name = format!("Synthetic Peer {}", slot + 1);
+            body.extend_from_slice(name.as_bytes());
+            body.resize(2 + 40 * (slot + 1), 0);
+        }
+        encode_frame(Direction::Inbound, DUAL_CONNECTIONS_PEERS_COMMAND, &body)
+            .expect("the synthetic peer page")
+    }
+
+    /// The identity of a peer that the family lists never contain.
+    fn unlisted_peer_id() -> PeerId {
+        let page = openscl4_models::decode_dual_connections_page(&[
+            1, 1, 0x28, 1, 0x02, 0x00, 0x00, 0x00, 0x00, 0x09,
+        ])
+        .expect("a synthetic page with an unlisted peer");
+        page.peers()[0].id
+    }
+
+    /// Every peer identifier the session publishes must stay opaque.
+    fn assert_peer_identifiers_absent(rendered: &str) {
+        for needle in [
+            "Synthetic Peer",
+            "02 11 22 33 44 55",
+            "02 11 22 33 44 66",
+            "2, 17, 34, 51, 68",
+        ] {
+            assert!(
+                !rendered.contains(needle),
+                "peer identifier {needle:?} leaked into {rendered}"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn publishes_the_derived_peer_list_of_each_enabled_paired_model() {
+        for (provider, model) in [
+            (PairedProvider::A3388(VirtualA3388), ModelDriver::A3388),
+            (PairedProvider::A3876(VirtualA3876), ModelDriver::A3876),
+            (PairedProvider::D1101(VirtualD1101), ModelDriver::D1101),
+        ] {
+            let (handle, frames) = start(provider);
+            ready(&handle).await;
+            assert_eq!(
+                peer_flags(&handle),
+                Some(vec![true, false]),
+                "{model:?} publishes the derived two-source list"
+            );
+            let view = handle.confirmed_view().await.expect("confirmed view");
+            assert_peer_identifiers_absent(&format!("{view:?}"));
+            assert!(
+                sent(&frames)
+                    .iter()
+                    .any(|(command, body)| *command == DUAL_CONNECTIONS_PEERS_COMMAND
+                        && body.is_empty()),
+                "{model:?} reads the list after the enabling state"
+            );
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_c30i_reads_and_publishes_peers_only_through_its_own_flag() {
+        let mut disabled = body(A3330_STATE).to_vec();
+        disabled[47] = 0;
+        let mut enabled = disabled.clone();
+        enabled[47] = 1;
+        let mut disabled_again = enabled.clone();
+        disabled_again[47] = 0;
+        let (handle, frames) = start_fixture_states_with_peers(
+            ModelDriver::A3330,
+            vec![
+                disabled.clone(),
+                disabled,
+                enabled.clone(),
+                enabled,
+                disabled_again,
+            ],
+            vec![family_peer_pages()],
+        );
+        ready(&handle).await;
+        assert_eq!(
+            handle.dual_connections_peers(),
+            None,
+            "a disabled flag never starts the peer read"
+        );
+        assert!(
+            !sent(&frames)
+                .iter()
+                .any(|(command, _)| *command == DUAL_CONNECTIONS_PEERS_COMMAND)
+        );
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetDualConnections(true))
+                .expect("queue the multipoint enable"),
+        )
+        .await
+        .expect("confirm the multipoint enable") else {
+            panic!("expected an applied outcome")
+        };
+        assert_eq!(state.dual_connections_enabled(), Some(true));
+        assert_eq!(peer_flags(&handle), Some(vec![true, false]));
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetDualConnections(false))
+                .expect("queue the multipoint disable"),
+        )
+        .await
+        .expect("confirm the multipoint disable") else {
+            panic!("expected an applied outcome")
+        };
+        assert_eq!(state.dual_connections_enabled(), Some(false));
+        assert_eq!(
+            handle.dual_connections_peers(),
+            None,
+            "a confirmed disable drops the list of the ended multipoint session"
+        );
+        handle.close().await.expect("close scripted link");
+
+        let writes = sent(&frames);
+        assert!(writes.contains(&(DUAL_CONNECTIONS_COMMAND, vec![1])));
+        assert!(writes.contains(&(DUAL_CONNECTIONS_COMMAND, vec![0])));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_aeroclip_forgets_a_peer_by_its_opaque_identity() {
+        let initial = body(A3388_STATE).to_vec();
+        let (handle, frames) = start_fixture_states_with_peers(
+            ModelDriver::A3388,
+            vec![initial],
+            vec![
+                family_peer_pages(),
+                Bytes::from_static(FAMILY_PEERS_AFTER_FORGET),
+            ],
+        );
+        ready(&handle).await;
+        assert_eq!(peer_flags(&handle), Some(vec![true, false]));
+        let second = peer_id(&handle, 1);
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { id: second })
+                .expect("queue the forget"),
+        )
+        .await
+        .expect("confirm the forget from the fresh list") else {
+            panic!("expected an applied outcome")
+        };
+        assert_eq!(state.model, ModelDriver::A3388);
+        assert_eq!(peer_flags(&handle), Some(vec![true]));
+        assert_peer_identifiers_absent(&format!("{:?}", handle.dual_connections_peers()));
+        handle.close().await.expect("close scripted link");
+
+        let writes = sent(&frames);
+        assert!(
+            writes.contains(&(
+                DUAL_CONNECTIONS_FORGET_COMMAND,
+                SECOND_PEER_ADDRESS.to_vec()
+            )),
+            "the forget addresses the peer by its recorded bytes"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_v20i_connects_and_disconnects_the_addressed_peer() {
+        let initial = body(A3876_STATE).to_vec();
+        let (handle, frames) = start_fixture_states_with_peers(
+            ModelDriver::A3876,
+            vec![initial],
+            vec![
+                family_peer_pages(),
+                family_peer_pages(),
+                peers_reply(&[true, true]),
+                peers_reply(&[true, true]),
+                family_peer_pages(),
+            ],
+        );
+        ready(&handle).await;
+        let second = peer_id(&handle, 1);
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::ConnectPeer { id: second })
+                .expect("queue the connect"),
+        )
+        .await
+        .expect("confirm the connect from the fresh lists") else {
+            panic!("expected an applied outcome")
+        };
+        assert_eq!(state.model, ModelDriver::A3876);
+        assert_eq!(peer_flags(&handle), Some(vec![true, true]));
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::DisconnectPeer { id: second })
+                .expect("queue the disconnect"),
+        )
+        .await
+        .expect("confirm the disconnect from the fresh lists") else {
+            panic!("expected an applied outcome")
+        };
+        assert_eq!(state.model, ModelDriver::A3876);
+        assert_eq!(peer_flags(&handle), Some(vec![true, false]));
+        handle.close().await.expect("close scripted link");
+
+        let writes = sent(&frames);
+        assert!(writes.contains(&(
+            DUAL_CONNECTIONS_CONNECT_COMMAND,
+            SECOND_PEER_ADDRESS.to_vec()
+        )));
+        assert!(writes.contains(&(
+            DUAL_CONNECTIONS_DISCONNECT_COMMAND,
+            SECOND_PEER_ADDRESS.to_vec()
+        )));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_connect_with_two_active_sources_is_refused_before_the_frame() {
+        let initial = body(A3388_STATE).to_vec();
+        let (handle, frames) = start_fixture_states_with_peers(
+            ModelDriver::A3388,
+            vec![initial],
+            vec![
+                peers_reply(&[true, true, false]),
+                peers_reply(&[true, true, false]),
+            ],
+        );
+        ready(&handle).await;
+        assert_eq!(peer_flags(&handle), Some(vec![true, true, false]));
+        let third = peer_id(&handle, 2);
+
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ConnectPeer { id: third })
+                .expect("queue the connect"),
+        )
+        .await;
+        assert_eq!(result, Err(CommandError::TooManyConnectedPeers));
+        handle.close().await.expect("close scripted link");
+        assert!(
+            !sent(&frames)
+                .iter()
+                .any(|(command, _)| *command == DUAL_CONNECTIONS_CONNECT_COMMAND),
+            "the two-active-source limit refuses the connect before the frame"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn each_enabled_paired_model_toggles_its_own_multipoint_flag() {
+        for (provider, model) in [
+            (PairedProvider::A3388(VirtualA3388), ModelDriver::A3388),
+            (PairedProvider::A3876(VirtualA3876), ModelDriver::A3876),
+            (PairedProvider::D1101(VirtualD1101), ModelDriver::D1101),
+        ] {
+            let (handle, frames) = start(provider);
+            ready(&handle).await;
+            assert_eq!(peer_flags(&handle), Some(vec![true, false]), "{model:?}");
+
+            let CommandOutcome::Applied(state) = wait(
+                handle
+                    .dispatch(SessionCommand::SetDualConnections(false))
+                    .expect("queue the multipoint disable"),
+            )
+            .await
+            .expect("confirm the multipoint disable") else {
+                panic!("expected an applied outcome")
+            };
+            assert_eq!(state.dual_connections_enabled(), Some(false), "{model:?}");
+            assert_eq!(handle.dual_connections_peers(), None, "{model:?}");
+
+            let CommandOutcome::Applied(state) = wait(
+                handle
+                    .dispatch(SessionCommand::SetDualConnections(true))
+                    .expect("queue the multipoint enable"),
+            )
+            .await
+            .expect("confirm the multipoint enable") else {
+                panic!("expected an applied outcome")
+            };
+            assert_eq!(state.dual_connections_enabled(), Some(true), "{model:?}");
+            assert_eq!(
+                peer_flags(&handle),
+                Some(vec![true, false]),
+                "{model:?} refreshes the list after enabling"
+            );
+            handle.close().await.expect("close virtual link");
+
+            let writes = sent(&frames);
+            assert!(
+                writes.contains(&(DUAL_CONNECTIONS_COMMAND, vec![0])),
+                "{model:?}"
+            );
+            assert!(
+                writes.contains(&(DUAL_CONNECTIONS_COMMAND, vec![1])),
+                "{model:?}"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_virtual_c50i_forgets_a_peer_from_the_confirmed_list() {
+        let (handle, frames) = start(VirtualD1101);
+        ready(&handle).await;
+        assert_eq!(peer_flags(&handle), Some(vec![true, false]));
+        let second = peer_id(&handle, 1);
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::ForgetPeer { id: second })
+                .expect("queue the forget"),
+        )
+        .await
+        .expect("confirm the forget from the fresh list") else {
+            panic!("expected an applied outcome")
+        };
+        assert_eq!(state.model, ModelDriver::D1101);
+        assert_eq!(peer_flags(&handle), Some(vec![true]));
+        handle.close().await.expect("close virtual link");
+        assert!(sent(&frames).iter().any(|(command, body)| *command
+            == DUAL_CONNECTIONS_FORGET_COMMAND
+            && body == &SECOND_PEER_ADDRESS));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_incomplete_peer_page_leaves_peer_reads_unavailable() {
+        let initial = body(A3876_STATE).to_vec();
+        let (handle, frames) = start_fixture_states_with_peers(
+            ModelDriver::A3876,
+            vec![initial],
+            // The first page declares two pages, but only one ever arrives.
+            vec![peer_pages(&[FAMILY_PEERS_PAGE_1])],
+        );
+        let view = tokio::time::timeout(Duration::from_secs(10), handle.confirmed_view())
+            .await
+            .expect("the incomplete page's shared deadline")
+            .expect("confirmed view");
+        assert!(
+            matches!(view.connection, ConnectionState::Ready(_)),
+            "the confirmed state stays writable without a peer list"
+        );
+        assert_eq!(
+            handle.dual_connections_peers(),
+            None,
+            "an incomplete page set is never published as a partial list"
+        );
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::ConnectPeer {
+                    id: unlisted_peer_id(),
+                })
+                .err(),
+            Some(DispatchError::PeerListUnavailable),
+            "the abandoned read keeps peer actions unavailable"
+        );
+        handle.close().await.expect("close scripted link");
+        assert_eq!(
+            sent(&frames)
+                .iter()
+                .filter(|(command, _)| *command == DUAL_CONNECTIONS_PEERS_COMMAND)
+                .count(),
+            1,
+            "the abandoned read is not repeated in the same connection"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_c30i_call_button_table_writes_its_own_command() {
+        let initial = body(A3330_STATE).to_vec();
+        let mut applied = initial.clone();
+        // Left double press connects the pair: the connected half is 0x1. A
+        // requested action 0 keeps the disconnected half and writes 0x00.
+        applied[63] = 0x00;
+        let (handle, frames) =
+            start_fixture_states(ModelDriver::A3330, vec![initial.clone(), initial, applied]);
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetCallButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: Some(0),
+                })
+                .expect("queue the call-button action"),
+        )
+        .await
+        .expect("confirm the call-button action") else {
+            panic!("expected an applied outcome")
+        };
+        assert_eq!(
+            state
+                .paired
+                .and_then(|paired| paired.call_buttons)
+                .and_then(|buttons| buttons.status(Button::Left, Gesture::Double))
+                .and_then(|status| status.action(true)),
+            Some(0)
+        );
+        handle.close().await.expect("close scripted link");
+
+        let writes: Vec<_> = sent(&frames)
+            .into_iter()
+            .filter(|(command, _)| *command == CALL_BUTTON_COMMAND)
+            .collect();
+        assert_eq!(
+            writes,
+            vec![(CALL_BUTTON_COMMAND, vec![0, 0, 0x00])],
+            "the legacy side, call button id and packed TWS action byte"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_c30i_call_button_write_keeps_the_other_tws_half() {
+        let mut initial = body(A3330_STATE).to_vec();
+        // The pair reports that it is not connected to its host: the write must
+        // select the high half and keep the low half.
+        initial[1] = 0;
+        let mut applied = initial.clone();
+        applied[65] = 0x10;
+        let (handle, frames) =
+            start_fixture_states(ModelDriver::A3330, vec![initial.clone(), initial, applied]);
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetCallButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Long,
+                    action: Some(1),
+                })
+                .expect("queue the call-button action"),
+        )
+        .await
+        .expect("confirm the call-button action") else {
+            panic!("expected an applied outcome")
+        };
+        assert_eq!(
+            state
+                .paired
+                .and_then(|paired| paired.call_buttons)
+                .and_then(|buttons| buttons.status(Button::Left, Gesture::Long))
+                .and_then(|status| status.action(false)),
+            Some(1)
+        );
+        handle.close().await.expect("close scripted link");
+        assert!(
+            sent(&frames).contains(&(CALL_BUTTON_COMMAND, vec![0, 1, 0x10])),
+            "the disconnected half is written and the connected half kept"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_call_button_action_outside_the_table_is_refused_before_the_frame() {
+        let initial = body(A3330_STATE).to_vec();
+        let (handle, frames) = start_fixture_states(ModelDriver::A3330, vec![initial.clone()]);
+        ready(&handle).await;
+
+        for (button, gesture, action) in [
+            // Only the double and long presses are registered.
+            (Button::Left, Gesture::Single, Some(0)),
+            (Button::Right, Gesture::Triple, Some(1)),
+            // The call table offers only the DeclineCall and AnswerCall ids.
+            (Button::Left, Gesture::Double, Some(2)),
+        ] {
+            assert_eq!(
+                handle
+                    .dispatch(SessionCommand::SetCallButtonAction {
+                        button,
+                        gesture,
+                        action,
+                    })
+                    .err(),
+                Some(DispatchError::ButtonsUnavailable),
+                "{button:?} {gesture:?} {action:?}"
+            );
+        }
+        assert!(
+            !sent(&frames)
+                .iter()
+                .any(|(command, _)| *command == CALL_BUTTON_COMMAND),
+            "no call-button frame is sent for an entry outside the table"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_call_button_byte_is_refused_at_submission() {
+        let mut unknown = body(A3330_STATE).to_vec();
+        // The connected half carries action id 2, which the call table does
+        // not offer.
+        unknown[63] = 0x02;
+        let (handle, frames) = start_fixture_states(ModelDriver::A3330, vec![unknown]);
+        ready(&handle).await;
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetCallButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: Some(0),
+                })
+                .err(),
+            Some(DispatchError::ButtonsUnavailable)
+        );
+        handle.close().await.expect("close scripted link");
+        assert!(
+            !sent(&frames)
+                .iter()
+                .any(|(command, _)| *command == CALL_BUTTON_COMMAND)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_call_button_table_is_writable_only_on_the_c30i() {
+        let (handle, frames) =
+            start_fixture_states(ModelDriver::A3388, vec![body(A3388_STATE).to_vec()]);
+        ready(&handle).await;
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetCallButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: Some(0),
+                })
+                .err(),
+            Some(DispatchError::ButtonsUnavailable)
+        );
+        handle.close().await.expect("close scripted link");
+        assert!(
+            !sent(&frames)
+                .iter()
+                .any(|(command, _)| *command == CALL_BUTTON_COMMAND)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_call_button_read_back_with_the_old_action_is_a_typed_mismatch() {
+        let initial = body(A3330_STATE).to_vec();
+        let (handle, _frames) = start_fixture_states(
+            ModelDriver::A3330,
+            vec![initial.clone(), initial.clone(), initial],
+        );
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetCallButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: Some(0),
+                })
+                .expect("queue the call-button action"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::ButtonActionMismatch {
+                button: Button::Left,
+                gesture: Gesture::Double,
+                requested: Some(0),
+                observed: Some(1),
+            })
+        );
+        handle.close().await.expect("close scripted link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_virtual_c30i_reset_restores_the_call_button_defaults() {
+        let (handle, _frames) = start(VirtualA3330);
+        ready(&handle).await;
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetCallButtonAction {
+                    button: Button::Left,
+                    gesture: Gesture::Double,
+                    action: Some(0),
+                })
+                .expect("queue the call-button action"),
+        )
+        .await
+        .expect("the virtual device applies the call-button action") else {
+            panic!("expected an applied outcome")
+        };
+        assert_eq!(
+            state
+                .paired
+                .and_then(|paired| paired.call_buttons)
+                .and_then(|buttons| buttons.status(Button::Left, Gesture::Double))
+                .and_then(|status| status.action(true)),
+            Some(0)
+        );
+        let CommandOutcome::Accepted(state) = wait(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue the reset"),
+        )
+        .await
+        .expect("the virtual device acknowledges the reset") else {
+            panic!("only a device acknowledgement accepts a reset")
+        };
+        assert_eq!(
+            state
+                .paired
+                .and_then(|paired| paired.call_buttons)
+                .and_then(|buttons| buttons.status(Button::Left, Gesture::Double))
+                .and_then(|status| status.action(true)),
+            Some(0),
+            "the legacy reset restores the first call-table action"
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_touch_tone_and_prompt_flags_from_fresh_states() {
+        // The A3330 and A3388 register the touch tone and low battery prompt,
+        // the D1101 registers the prompt; each write is confirmed by the state
+        // byte its own layout reports.
+        for (model, fixture, touch_offset, prompt_offset) in [
+            (ModelDriver::A3330, A3330_STATE, Some(45), Some(46)),
+            (ModelDriver::A3388, A3388_STATE, Some(45), Some(46)),
+            (ModelDriver::D1101, D1101_STATE, None, Some(52)),
+        ] {
+            let initial = body(fixture).to_vec();
+            if let Some(offset) = touch_offset {
+                let mut applied = initial.clone();
+                applied[offset] = 0;
+                let (handle, frames) =
+                    start_fixture_states(model, vec![initial.clone(), initial.clone(), applied]);
+                ready(&handle).await;
+                let CommandOutcome::Applied(state) = wait(
+                    handle
+                        .dispatch(SessionCommand::SetTouchTone(false))
+                        .expect("queue the touch-tone write"),
+                )
+                .await
+                .expect("confirm the touch-tone write") else {
+                    panic!("expected an applied outcome")
+                };
+                assert_eq!(state.touch_tone_enabled(), Some(false), "{model:?}");
+                handle.close().await.expect("close scripted link");
+                assert!(
+                    sent(&frames).contains(&(TOUCH_TONE_COMMAND, vec![0])),
+                    "{model:?}"
+                );
+            }
+            if let Some(offset) = prompt_offset {
+                let mut applied = initial.clone();
+                applied[offset] = 0;
+                let (handle, frames) =
+                    start_fixture_states(model, vec![initial.clone(), initial.clone(), applied]);
+                ready(&handle).await;
+                let CommandOutcome::Applied(state) = wait(
+                    handle
+                        .dispatch(SessionCommand::SetLowBatteryPrompt(false))
+                        .expect("queue the prompt write"),
+                )
+                .await
+                .expect("confirm the prompt write") else {
+                    panic!("expected an applied outcome")
+                };
+                assert_eq!(state.low_battery_prompt_enabled(), Some(false), "{model:?}");
+                handle.close().await.expect("close scripted link");
+                assert!(
+                    sent(&frames).contains(&(LOW_BATTERY_PROMPT_COMMAND, vec![0])),
+                    "{model:?}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_v20i_voice_prompt_is_confirmed_by_a_fresh_state() {
+        let initial = body(A3876_STATE).to_vec();
+        let mut applied = initial.clone();
+        applied[75] = 0;
+        let (handle, frames) =
+            start_fixture_states(ModelDriver::A3876, vec![initial.clone(), initial, applied]);
+        ready(&handle).await;
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetVoicePrompt(false))
+                .expect("queue the voice prompt"),
+        )
+        .await
+        .expect("confirm the voice prompt") else {
+            panic!("expected an applied outcome")
+        };
+        assert_eq!(state.voice_prompt_enabled(), Some(false));
+        handle.close().await.expect("close scripted link");
+        assert_eq!(
+            sent(&frames)
+                .into_iter()
+                .filter(|(command, _)| *command == VOICE_PROMPT_COMMAND)
+                .collect::<Vec<_>>(),
+            vec![(VOICE_PROMPT_COMMAND, vec![0])],
+            "the legacy voice-prompt write is the flag byte on 01 90"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unknown_flag_bytes_are_refused_before_the_family_frames() {
+        // Touch tone: a model that registers it refuses at submission.
+        let mut unknown_touch = body(A3330_STATE).to_vec();
+        unknown_touch[45] = 0xFE;
+        let (handle, frames) = start_fixture_states(ModelDriver::A3330, vec![unknown_touch]);
+        ready(&handle).await;
+        assert_eq!(
+            handle.dispatch(SessionCommand::SetTouchTone(true)).err(),
+            Some(DispatchError::TouchToneUnavailable)
+        );
+        handle.close().await.expect("close scripted link");
+        assert!(
+            !sent(&frames)
+                .iter()
+                .any(|(command, _)| *command == TOUCH_TONE_COMMAND)
+        );
+
+        // Low battery prompt: the confirmed snapshot does not report the flag,
+        // so the queued write is refused at the fresh-state admission.
+        let mut unknown_prompt = body(A3388_STATE).to_vec();
+        unknown_prompt[46] = 0xFE;
+        let (handle, frames) = start_fixture_states(ModelDriver::A3388, vec![unknown_prompt]);
+        ready(&handle).await;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetLowBatteryPrompt(true))
+                    .expect("queue the prompt write"),
+            )
+            .await,
+            Err(CommandError::Model(
+                ModelError::InvalidLowBatteryPromptWrite
+            ))
+        );
+        handle.close().await.expect("close scripted link");
+        assert!(
+            !sent(&frames)
+                .iter()
+                .any(|(command, _)| *command == LOW_BATTERY_PROMPT_COMMAND)
+        );
+
+        // Voice prompt: the V20i bulk state does not report a recognized flag.
+        let mut unknown_voice = body(A3876_STATE).to_vec();
+        unknown_voice[75] = 0xFE;
+        let (handle, frames) = start_fixture_states(ModelDriver::A3876, vec![unknown_voice]);
+        ready(&handle).await;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetVoicePrompt(false))
+                    .expect("queue the voice prompt"),
+            )
+            .await,
+            Err(CommandError::Model(ModelError::InvalidVoicePromptWrite))
+        );
+        handle.close().await.expect("close scripted link");
+        assert!(
+            !sent(&frames)
+                .iter()
+                .any(|(command, _)| *command == VOICE_PROMPT_COMMAND)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_voice_prompt_read_back_that_keeps_the_old_value_is_a_typed_mismatch() {
+        let initial = body(A3876_STATE).to_vec();
+        let (handle, _frames) = start_fixture_states(
+            ModelDriver::A3876,
+            vec![initial.clone(), initial.clone(), initial],
+        );
+        ready(&handle).await;
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::SetVoicePrompt(false))
+                .expect("queue the voice prompt"),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(CommandError::FlagMismatch {
+                flag: "voice prompt",
+                requested: false,
+                observed: Some(true),
+            })
+        );
+        handle.close().await.expect("close scripted link");
+    }
+
     /// One of the four paired virtual devices, selected at runtime.
     enum PairedProvider {
         A3330(VirtualA3330),
@@ -2010,10 +2870,31 @@ mod tests {
         states: Vec<Vec<u8>>,
         withheld_acks: Vec<[u8; 2]>,
     ) -> (SessionHandle, Arc<Mutex<Vec<Vec<u8>>>>) {
-        start(ScriptedDevice::with_withheld_acks(
+        start(ScriptedDevice::with_peer_frames_and_acks(
             model,
             states,
+            Vec::new(),
             withheld_acks,
+        ))
+    }
+
+    /// Starts a session whose device replays the given fixed `0B 01` frames for
+    /// each peer-list read, falling back to one empty page.
+    fn start_fixture_states_with_peers(
+        model: ModelDriver,
+        states: Vec<Vec<u8>>,
+        peers: Vec<Bytes>,
+    ) -> (SessionHandle, Arc<Mutex<Vec<Vec<u8>>>>) {
+        // The legacy driver sends the connect and disconnect frames without
+        // waiting for a response, so the scripted device does not answer them.
+        start(ScriptedDevice::with_peer_frames_and_acks(
+            model,
+            states,
+            peers,
+            vec![
+                DUAL_CONNECTIONS_CONNECT_COMMAND,
+                DUAL_CONNECTIONS_DISCONNECT_COMMAND,
+            ],
         ))
     }
 
@@ -2021,6 +2902,8 @@ mod tests {
         identity: Vec<u8>,
         states: Arc<Mutex<VecDeque<Vec<u8>>>>,
         fallback: Vec<u8>,
+        peers: Arc<Mutex<VecDeque<Bytes>>>,
+        peer_fallback: Bytes,
         withheld_acks: Vec<[u8; 2]>,
     }
 
@@ -2034,6 +2917,15 @@ mod tests {
             states: Vec<Vec<u8>>,
             withheld_acks: Vec<[u8; 2]>,
         ) -> Self {
+            Self::with_peer_frames_and_acks(model, states, Vec::new(), withheld_acks)
+        }
+
+        fn with_peer_frames_and_acks(
+            model: ModelDriver,
+            states: Vec<Vec<u8>>,
+            peers: Vec<Bytes>,
+            withheld_acks: Vec<[u8; 2]>,
+        ) -> Self {
             let fallback = states.last().cloned().expect("at least one fixed state");
             // The identity reply is the fixed firmware prefix and serial of the
             // reference state, the same layout the measured device answers.
@@ -2045,10 +2937,15 @@ mod tests {
                 Ok(model),
                 "the fixed identity names the model"
             );
+            let peer_fallback =
+                encode_frame(Direction::Inbound, DUAL_CONNECTIONS_PEERS_COMMAND, &[1, 1])
+                    .expect("the empty peer-list page");
             Self {
                 identity,
                 states: Arc::new(Mutex::new(states.into())),
                 fallback,
+                peers: Arc::new(Mutex::new(peers.into())),
+                peer_fallback,
                 withheld_acks,
             }
         }
@@ -2065,6 +2962,8 @@ mod tests {
                 identity: self.identity.clone(),
                 states: Arc::clone(&self.states),
                 fallback: self.fallback.clone(),
+                peers: Arc::clone(&self.peers),
+                peer_fallback: self.peer_fallback.clone(),
                 withheld_acks: self.withheld_acks.clone(),
             }))
         }
@@ -2075,6 +2974,8 @@ mod tests {
         identity: Vec<u8>,
         states: Arc<Mutex<VecDeque<Vec<u8>>>>,
         fallback: Vec<u8>,
+        peers: Arc<Mutex<VecDeque<Bytes>>>,
+        peer_fallback: Bytes,
         withheld_acks: Vec<[u8; 2]>,
     }
 
@@ -2087,6 +2988,8 @@ mod tests {
                     identity: self.identity,
                     states: self.states,
                     fallback: self.fallback,
+                    peers: self.peers,
+                    peer_fallback: self.peer_fallback,
                     withheld_acks: self.withheld_acks,
                     replies: tx,
                 }),
@@ -2100,6 +3003,8 @@ mod tests {
         identity: Vec<u8>,
         states: Arc<Mutex<VecDeque<Vec<u8>>>>,
         fallback: Vec<u8>,
+        peers: Arc<Mutex<VecDeque<Bytes>>>,
+        peer_fallback: Bytes,
         withheld_acks: Vec<[u8; 2]>,
         replies: tokio::sync::mpsc::UnboundedSender<Bytes>,
     }
@@ -2118,6 +3023,17 @@ mod tests {
                     let mut states = self.states.lock().expect("scripted state frames");
                     let state = states.pop_front().unwrap_or_else(|| self.fallback.clone());
                     encode_frame(Direction::Inbound, STATE_COMMAND, &state)
+                } else if frame.command == DUAL_CONNECTIONS_PEERS_COMMAND && frame.body.is_empty() {
+                    let frame = self
+                        .peers
+                        .lock()
+                        .expect("scripted peer frames")
+                        .pop_front()
+                        .unwrap_or_else(|| self.peer_fallback.clone());
+                    self.replies
+                        .send(frame)
+                        .map_err(|_| TransportError::Closed)?;
+                    continue;
                 } else if self.withheld_acks.contains(&frame.command) {
                     continue;
                 } else {
@@ -2277,6 +3193,17 @@ mod tests {
         async fn send(&mut self, request: Bytes) -> Result<(), TransportError> {
             self.decoder.push(&request);
             while let Ok(Some(frame)) = self.decoder.next_frame() {
+                if frame.command == DUAL_CONNECTIONS_PEERS_COMMAND && frame.body.is_empty() {
+                    // An empty-list page keeps the conditional multipoint read
+                    // from a state-only link bounded; the test only checks that
+                    // the read was requested.
+                    let reply = encode_frame(Direction::Inbound, frame.command, &[1, 1])
+                        .map_err(|_| TransportError::Closed)?;
+                    self.replies
+                        .send(reply)
+                        .map_err(|_| TransportError::Closed)?;
+                    continue;
+                }
                 if frame.command != STATE_COMMAND || !frame.body.is_empty() {
                     continue;
                 }

@@ -1,5 +1,18 @@
 #![forbid(unsafe_code)]
 
+//! Evidence notes for the A3031 (Vortex) pilot.
+//!
+//! The already-implemented operations keep their existing tests and fixed
+//! legacy bodies: ambient mode `06 81`, the stereo equalizer `02 81`, auto power
+//! off `01 86` and touch tone `01 83`. The legacy driver also parses the six
+//! button statuses and the side-tone byte but registers neither a button
+//! setting, nor a reset module, nor a side-tone write body; the button commands
+//! stay typed refusals before a frame and the side tone stays read-only. This
+//! file adds the ordered noise-canceling sub-mode sequence from the legacy
+//! `SoundModesStateModifier`; the fixed `06 81` bodies are derived from the
+//! shared `set_sound_modes.rs` builder and `core/data/a3031-state.bin`, and no
+//! physical capture of the intermediate frames exists.
+
 #[cfg(test)]
 #[path = "support/recording.rs"]
 mod recording;
@@ -9,8 +22,8 @@ mod tests {
     use std::time::Duration;
 
     use openscl4_models::{
-        AutoPowerOff, AutoPowerOffSetting, Button, EqualizerSetting, Gesture, HostDevice,
-        ModelDriver, ModelError, SoundMode, WEARING_DETECTION_COMMAND,
+        AmbientNoiseCancelingMode, AutoPowerOff, AutoPowerOffSetting, Button, EqualizerSetting,
+        Gesture, HostDevice, ModelDriver, ModelError, SoundMode, WEARING_DETECTION_COMMAND,
     };
     use openscl4_session::{
         CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, DispatchError,
@@ -123,6 +136,136 @@ mod tests {
         assert_eq!(
             recorder.count(&request(SOUND_MODE_COMMAND, &[0x02, 0x00, 0x01, 0x00])),
             1
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_legacy_noise_canceling_submode_sequence() {
+        let recorder = Recorder::new();
+        let handle = recorder.start(VirtualA3031);
+        let initial = ready(&handle).await;
+        assert_eq!(
+            initial.ambient_noise_canceling_mode(),
+            Some(AmbientNoiseCancelingMode::Transport)
+        );
+
+        let CommandOutcome::Applied(applied) = wait(
+            handle
+                .dispatch(SessionCommand::SetAmbientNoiseCancelingMode(
+                    AmbientNoiseCancelingMode::Indoor,
+                ))
+                .expect("queue the sub-mode change"),
+        )
+        .await
+        .expect("confirm the sub-mode change") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(applied.sound_mode, Some(SoundMode::Normal));
+        assert_eq!(
+            applied.ambient_noise_canceling_mode(),
+            Some(AmbientNoiseCancelingMode::Indoor)
+        );
+        // The identity firmware, the stereo curve and the read-only TWS fields
+        // keep their reference values.
+        assert_eq!(applied.firmware_left, initial.firmware_left);
+        assert_eq!(applied.firmware_right, initial.firmware_right);
+        assert_eq!(applied.equalizer_left, initial.equalizer_left);
+        assert_eq!(applied.equalizer_right, initial.equalizer_right);
+        assert_eq!(applied.host_device, initial.host_device);
+        assert_eq!(
+            recorder.bodies(SOUND_MODE_COMMAND),
+            vec![
+                vec![0x00, 0x00, 0x01, 0x00],
+                vec![0x00, 0x02, 0x01, 0x00],
+                vec![0x02, 0x02, 0x01, 0x00],
+            ],
+            "the legacy temporary-ANC sequence"
+        );
+        assert_eq!(ready(&handle).await, applied);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_transparency_state_restores_the_reported_mode_after_the_submode_change() {
+        let recorder = Recorder::new();
+        let handle = recorder.start(VirtualA3031::with_ambient_mode(SoundMode::Transparency));
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(applied) = wait(
+            handle
+                .dispatch(SessionCommand::SetAmbientNoiseCancelingMode(
+                    AmbientNoiseCancelingMode::Outdoor,
+                ))
+                .expect("queue the sub-mode change"),
+        )
+        .await
+        .expect("confirm the sub-mode change") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(applied.sound_mode, Some(SoundMode::Transparency));
+        assert_eq!(
+            applied.ambient_noise_canceling_mode(),
+            Some(AmbientNoiseCancelingMode::Outdoor)
+        );
+        assert_eq!(
+            recorder.bodies(SOUND_MODE_COMMAND),
+            vec![
+                vec![0x00, 0x00, 0x01, 0x00],
+                vec![0x00, 0x01, 0x01, 0x00],
+                vec![0x01, 0x01, 0x01, 0x00],
+            ]
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn requesting_the_reported_submode_sends_no_frame() {
+        let recorder = Recorder::new();
+        let handle = recorder.start(VirtualA3031::with_ambient_mode(SoundMode::NoiseCanceling));
+        let initial = ready(&handle).await;
+        assert_eq!(
+            initial.ambient_noise_canceling_mode(),
+            Some(AmbientNoiseCancelingMode::Transport)
+        );
+
+        let CommandOutcome::Applied(applied) = wait(
+            handle
+                .dispatch(SessionCommand::SetAmbientNoiseCancelingMode(
+                    AmbientNoiseCancelingMode::Transport,
+                ))
+                .expect("queue the reported sub-mode"),
+        )
+        .await
+        .expect("confirm the reported sub-mode") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(applied, initial);
+        assert!(recorder.bodies(SOUND_MODE_COMMAND).is_empty());
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_noise_canceling_state_needs_one_frame() {
+        let recorder = Recorder::new();
+        let handle = recorder.start(VirtualA3031::with_ambient_mode(SoundMode::NoiseCanceling));
+        ready(&handle).await;
+
+        let CommandOutcome::Applied(applied) = wait(
+            handle
+                .dispatch(SessionCommand::SetAmbientNoiseCancelingMode(
+                    AmbientNoiseCancelingMode::Indoor,
+                ))
+                .expect("queue the sub-mode change"),
+        )
+        .await
+        .expect("confirm the sub-mode change") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(applied.sound_mode, Some(SoundMode::NoiseCanceling));
+        assert_eq!(
+            recorder.bodies(SOUND_MODE_COMMAND),
+            vec![vec![0x00, 0x02, 0x01, 0x00]]
         );
         handle.close().await.expect("close virtual link");
     }

@@ -36,6 +36,7 @@ mod tests {
                 "touchTone": true,
                 "lowBatteryPrompt": true,
                 "dualConnections": true,
+                "dualConnectionsPeers": [true, false],
             })
         );
     }
@@ -61,6 +62,7 @@ mod tests {
                 "volumeBalance": 0,
                 "voicePrompt": true,
                 "dualConnections": true,
+                "dualConnectionsPeers": [true, false],
             })
         );
     }
@@ -78,6 +80,7 @@ mod tests {
                 "ldac": false,
                 "lowBatteryPrompt": true,
                 "dualConnections": true,
+                "dualConnectionsPeers": [true, false],
                 "autoPowerOff": {"enabled": true, "durationIndex": 0},
             })
         );
@@ -94,6 +97,16 @@ mod tests {
         assert_ne!(snapshot["tws"]["connected"], json!(false));
         assert_eq!(snapshot["tws"]["hostDevice"], json!("Right"));
         assert_eq!(snapshot["battery"]["leftPercent"], 100);
+    }
+
+    #[test]
+    fn pilot_skips_the_peer_list_while_the_c30i_disables_multipoint() {
+        let snapshot = pilot("A3330", &[]);
+        assert_eq!(snapshot["dualConnections"], json!(false));
+        assert!(
+            snapshot.get("dualConnectionsPeers").is_none(),
+            "a disabled flag never starts the conditional peer read"
+        );
     }
 
     #[test]

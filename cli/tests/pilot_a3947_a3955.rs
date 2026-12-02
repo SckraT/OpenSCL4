@@ -37,6 +37,8 @@ mod tests {
                     "casePercent": 60,
                 },
                 "soundMode": "NoiseCanceling",
+                "dualConnections": true,
+                "dualConnectionsPeers": [true, true, false, false],
             })
         );
     }

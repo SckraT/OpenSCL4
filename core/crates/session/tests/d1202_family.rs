@@ -13,13 +13,13 @@ mod tests {
     use async_trait::async_trait;
     use bytes::Bytes;
     use openscl4_models::{
-        D1202_SERVICE_ID, D1202C_SERVICE_ID, EqualizerSetting, ModelDriver, ModelError,
-        SpatialAudioMode, SpatialAudioState, SpatialAudioWrite,
+        D1202_SERVICE_ID, D1202C_SERVICE_ID, EqualizerSetting, FamilyButton, ModelDriver,
+        ModelError, SpatialAudioMode, SpatialAudioState, SpatialAudioWrite,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, PeerId,
-        PresetFieldMismatch, SessionCommand, SessionHandle, SessionRunner, SoundMode,
+        CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, IoStage, PeerId,
+        PresetFieldMismatch, SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode,
         UnidentifiedReason, UnidentifiedState,
     };
     use openscl4_transport::{
@@ -43,6 +43,11 @@ mod tests {
     const DUAL_CONNECTIONS_WRITE_COMMAND: [u8; 2] = [0x0b, 0x84];
     const PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
     const FORGET_COMMAND: [u8; 2] = [0x0b, 0x83];
+    const CONNECT_COMMAND: [u8; 2] = [0x0b, 0x82];
+    const DISCONNECT_COMMAND: [u8; 2] = [0x0b, 0x81];
+    const BUTTON_CONFIGURATION_COMMAND: [u8; 2] = [0x04, 0x81];
+    const BUTTON_RESET_COMMAND: [u8; 2] = [0x04, 0x82];
+    const BUTTON_ENABLED_COMMAND: [u8; 2] = [0x04, 0x83];
     const LDAC_COMMAND: [u8; 2] = [0x01, 0xff];
     const LDAC_STATE_COMMAND: [u8; 2] = [0x01, 0x7f];
     const TOUCH_TONE_COMMAND: [u8; 2] = [0x01, 0x83];
@@ -69,6 +74,8 @@ mod tests {
     ];
     /// The synthetic address the second position keeps inside the session.
     const SECOND_PEER_ADDRESS: [u8; 6] = [2, 17, 34, 51, 68, 102];
+    /// The synthetic address the first position keeps inside the session.
+    const FIRST_PEER_ADDRESS: [u8; 6] = [2, 17, 34, 51, 68, 85];
 
     /// The legacy `set_preset_eq` state body from
     /// `lib/src/devices/soundcore/d1202.rs`, with the serial replaced by the
@@ -554,16 +561,49 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn rejects_a_composite_spatial_transition_as_a_typed_error() {
-        // The legacy path changes the mode with a separate enabling frame before
-        // the equalizer reset, so the one-frame disable cannot express both. The
-        // session reports the typed model error and sends no write frame; the
-        // two-step transition is recorded as a parity blocker.
-        let before = LEGACY_EQ_STATE.to_vec();
-        let script = Script::new(None, vec![before], true);
+    async fn applies_a_spatial_audio_mode_change_and_disable_as_two_confirmed_writes() {
+        // The legacy state modifier changes the mode with an enabling frame and
+        // then disables spatial audio by resending the equalizer configuration.
+        // The second frame is built from the state the device reports after the
+        // enable step, not from the state that predates it.
+        let initial = LEGACY_EQ_STATE.to_vec();
+        let mut mode_applied = initial.clone();
+        mode_applied[137] = 1;
+        mode_applied[138] = 2;
+        // The confirming state also reports a different equalizer curve, an
+        // enabled HearID and distinct hear-id fields, so a resend built from the
+        // pre-write snapshot cannot match the frame asserted here.
+        mode_applied[61] = 1;
+        let hear_id_volume: [u8; 20] = std::array::from_fn(|index| 121 + index as u8);
+        let hear_id_time: [u8; 4] = [1, 2, 3, 4];
+        let hear_id_genre: [u8; 2] = [7, 0];
+        mode_applied[62..82].copy_from_slice(&hear_id_volume);
+        mode_applied[82..86].copy_from_slice(&hear_id_time);
+        mode_applied[86] = 1;
+        mode_applied[107..109].copy_from_slice(&hear_id_genre);
+        let refreshed_curve: [u8; 10] = [140, 130, 125, 120, 115, 110, 105, 100, 95, 90];
+        mode_applied[40..50].copy_from_slice(&refreshed_curve);
+        let mut disabled = mode_applied.clone();
+        disabled[137] = 0;
+
+        // The independent re-derivation of the legacy disable body is checked
+        // against the checked-in legacy `disable_spatial_audio` golden first.
+        assert_eq!(
+            spatial_audio_disable_resend(&initial),
+            LEGACY_SPATIAL_DISABLE_WRITE
+        );
+        let resend = spatial_audio_disable_resend(&mode_applied);
+        assert_ne!(resend, LEGACY_SPATIAL_DISABLE_WRITE);
+
+        let script = Script::new(
+            None,
+            vec![initial.clone(), initial, mode_applied, disabled],
+            true,
+        );
         let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
         ready(&handle).await;
-        let result = wait(
+
+        let CommandOutcome::Applied(state) = wait(
             handle
                 .dispatch(SessionCommand::SetSpatialAudio(SpatialAudioWrite {
                     enabled: false,
@@ -572,13 +612,144 @@ mod tests {
                 }))
                 .expect("queue the composite transition"),
         )
-        .await;
+        .await
+        .expect("confirm the composite transition") else {
+            panic!("expected an applied outcome");
+        };
         assert_eq!(
-            result,
-            Err(CommandError::Model(ModelError::InvalidSpatialAudioWrite))
+            state.spatial_audio,
+            Some(SpatialAudioState {
+                enabled: false,
+                mode: SpatialAudioMode::Movie,
+                music_mode: None,
+            })
         );
-        assert!(script.outbound_bodies(&EQUALIZER_COMMAND).is_empty());
-        assert!(script.outbound_bodies(&SPATIAL_AUDIO_COMMAND).is_empty());
+        assert_eq!(
+            script.outbound_bodies(&SPATIAL_AUDIO_COMMAND),
+            vec![vec![1, 0, 2]],
+            "the enabling frame carries the requested mode"
+        );
+        assert_eq!(
+            script.outbound_bodies(&EQUALIZER_COMMAND),
+            vec![resend],
+            "the disable frame is rebuilt from the confirming state"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stale_composite_enable_confirmation_is_a_typed_mismatch() {
+        // The confirming state response still reports the pre-write controls.
+        // The session reports the request instead of building the disable frame
+        // from the stale answer and silently disabling spatial audio.
+        let initial = LEGACY_EQ_STATE.to_vec();
+        let script = Script::new(None, vec![initial.clone(), initial.clone(), initial], true);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        let requested = SpatialAudioWrite {
+            enabled: false,
+            mode: Some(SpatialAudioMode::Movie),
+            music_mode: None,
+        };
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetSpatialAudio(requested))
+                    .expect("queue the composite transition"),
+            )
+            .await,
+            Err(CommandError::SpatialAudioMismatch {
+                requested,
+                observed: Some(SpatialAudioState {
+                    enabled: true,
+                    mode: SpatialAudioMode::Gaming,
+                    music_mode: None,
+                }),
+            })
+        );
+        assert_eq!(script.outbound_bodies(&SPATIAL_AUDIO_COMMAND).len(), 1);
+        assert!(
+            script.outbound_bodies(&EQUALIZER_COMMAND).is_empty(),
+            "a stale confirmation must not produce the disable frame"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_contradictory_composite_enable_confirmation_is_a_typed_mismatch() {
+        // The confirming state reports the requested mode but not the enable
+        // flag of the enable step. Building the disable frame from it would
+        // silently disable spatial audio without the mode taking effect.
+        let initial = LEGACY_EQ_STATE.to_vec();
+        let contradictory = edited(&initial, &[(137, 0), (138, 2)]);
+        let script = Script::new(None, vec![initial.clone(), initial, contradictory], true);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        let requested = SpatialAudioWrite {
+            enabled: false,
+            mode: Some(SpatialAudioMode::Movie),
+            music_mode: None,
+        };
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetSpatialAudio(requested))
+                    .expect("queue the composite transition"),
+            )
+            .await,
+            Err(CommandError::SpatialAudioMismatch {
+                requested,
+                observed: Some(SpatialAudioState {
+                    enabled: false,
+                    mode: SpatialAudioMode::Movie,
+                    music_mode: None,
+                }),
+            })
+        );
+        assert_eq!(script.outbound_bodies(&SPATIAL_AUDIO_COMMAND).len(), 1);
+        assert!(
+            script.outbound_bodies(&EQUALIZER_COMMAND).is_empty(),
+            "a contradictory confirmation must not produce the disable frame"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_composite_transition_with_a_missed_enable_acknowledgement_is_a_typed_mismatch() {
+        // The first step's response never arrives. The state read that follows
+        // still reports the pre-write controls, so the session reports the
+        // request instead of claiming the transition and sends no reset frame.
+        let initial = LEGACY_EQ_STATE.to_vec();
+        let script = Script::new(None, vec![initial.clone(), initial], false);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        let requested = SpatialAudioWrite {
+            enabled: false,
+            mode: Some(SpatialAudioMode::Movie),
+            music_mode: None,
+        };
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetSpatialAudio(requested))
+                    .expect("queue the composite transition"),
+            )
+            .await,
+            Err(CommandError::SpatialAudioMismatch {
+                requested,
+                observed: Some(SpatialAudioState {
+                    enabled: true,
+                    mode: SpatialAudioMode::Gaming,
+                    music_mode: None,
+                }),
+            }),
+            "an unconfirmed intermediate step stays a typed error"
+        );
+        assert_eq!(script.outbound_bodies(&SPATIAL_AUDIO_COMMAND).len(), 1);
+        assert!(
+            script.outbound_bodies(&EQUALIZER_COMMAND).is_empty(),
+            "the disable frame is only built after the enable step is confirmed"
+        );
         handle.close().await.expect("close the session");
     }
 
@@ -1462,17 +1633,10 @@ mod tests {
         let script = Script::new(None, vec![disabled], false);
         let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
         ready(&handle).await;
-        assert_eq!(
-            handle
-                .dispatch(SessionCommand::ForgetPeer {
-                    id: unlisted_peer_id(),
-                })
-                .err(),
-            Some(DispatchError::PeerListUnavailable)
-        );
-        // Legacy sends connect and disconnect without a response and no
-        // measured acknowledgement contract exists, so the session refuses.
         for command in [
+            SessionCommand::ForgetPeer {
+                id: unlisted_peer_id(),
+            },
             SessionCommand::ConnectPeer {
                 id: unlisted_peer_id(),
             },
@@ -1482,7 +1646,8 @@ mod tests {
         ] {
             assert_eq!(
                 handle.dispatch(command).err(),
-                Some(DispatchError::UnconfirmedPeerAction)
+                Some(DispatchError::PeerListUnavailable),
+                "a disabled multipoint session has no confirmed list"
             );
         }
         assert!(
@@ -1509,6 +1674,302 @@ mod tests {
             Some(DispatchError::PeerNotFound)
         );
         assert!(!script.commands().contains(&FORGET_COMMAND));
+        handle.close().await.expect("close the session");
+    }
+
+    /// The fixed second peer page with its connection flag edited.
+    fn page_with_flag(page: &[u8], connected: bool) -> Vec<u8> {
+        let mut page = page.to_vec();
+        page[3] = u8::from(connected);
+        page
+    }
+
+    /// One record per page in the legacy `0B 01` page container.
+    fn peer_record_pages(records: &[&[u8]]) -> Vec<Vec<u8>> {
+        let total = records.len() as u8;
+        records
+            .iter()
+            .enumerate()
+            .map(|(index, record)| {
+                let mut page = vec![total, index as u8 + 1];
+                page.extend_from_slice(record);
+                page
+            })
+            .collect()
+    }
+
+    /// Three synthetic remembered peers: two connected and one disconnected.
+    fn three_peer_pages() -> Vec<Vec<u8>> {
+        let first = &PEER_PAGE_ONE[2..];
+        let mut second = PEER_PAGE_TWO[2..].to_vec();
+        second[1] = 1;
+        // The third record keeps the fixed layout with its own synthetic
+        // address tail and a cleared connection flag.
+        let mut third = PEER_PAGE_TWO[2..].to_vec();
+        third[7] = 0x67;
+        peer_record_pages(&[first, &second, &third])
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_connect_from_a_fresh_list_with_two_connected_peers_is_rejected() {
+        // The published snapshot may predate a connection change; only the
+        // fresh pre-read can settle the legacy two-connected limit.
+        let pages = three_peer_pages();
+        let refs: Vec<&[u8]> = pages.iter().map(Vec::as_slice).collect();
+        let script = Script::new(None, vec![frame_body(D1202_STATE).to_vec()], false)
+            .with_peer_pages(&refs)
+            .with_peer_pages(&refs);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        let third = peer_id(&handle, 2);
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::ConnectPeer { id: third })
+                    .expect("queue the limited connect"),
+            )
+            .await,
+            Err(CommandError::TooManyConnectedPeers)
+        );
+        assert!(script.outbound_bodies(&CONNECT_COMMAND).is_empty());
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn connects_a_peer_and_confirms_the_same_identity_from_a_fresh_list() {
+        // The legacy driver sends `0B 82` without waiting for a response. The
+        // fresh complete list before the action decides the no-op and the
+        // two-connected limit; the next list confirms the same PeerId.
+        let connected_second = page_with_flag(&PEER_PAGE_TWO, true);
+        let script = Script::new(None, vec![frame_body(D1202_STATE).to_vec()], false)
+            .with_peer_pages(&[&PEER_PAGE_ONE, &PEER_PAGE_TWO])
+            .with_peer_pages(&[&PEER_PAGE_ONE, &PEER_PAGE_TWO])
+            .with_peer_pages(&[&PEER_PAGE_ONE, &connected_second]);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        assert_eq!(peer_flags(&handle), Some(vec![true, false]));
+        let second = peer_id(&handle, 1);
+        let CommandOutcome::Applied(_) = wait(
+            handle
+                .dispatch(SessionCommand::ConnectPeer { id: second })
+                .expect("queue the connect"),
+        )
+        .await
+        .expect("confirm the connect from a fresh list") else {
+            panic!("expected an applied peer connect");
+        };
+        assert_eq!(peer_flags(&handle), Some(vec![true, true]));
+        assert_eq!(
+            script.outbound_bodies(&CONNECT_COMMAND),
+            vec![SECOND_PEER_ADDRESS.to_vec()],
+            "0B 82 addresses the confirmed opaque identity"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn disconnects_a_peer_and_confirms_the_cleared_flag_from_a_fresh_list() {
+        let disconnected_first = page_with_flag(&PEER_PAGE_ONE, false);
+        let script = Script::new(None, vec![frame_body(D1202_STATE).to_vec()], false)
+            .with_peer_pages(&[&PEER_PAGE_ONE, &PEER_PAGE_TWO])
+            .with_peer_pages(&[&PEER_PAGE_ONE, &PEER_PAGE_TWO])
+            .with_peer_pages(&[&disconnected_first, &PEER_PAGE_TWO]);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        let first = peer_id(&handle, 0);
+        let CommandOutcome::Applied(_) = wait(
+            handle
+                .dispatch(SessionCommand::DisconnectPeer { id: first })
+                .expect("queue the disconnect"),
+        )
+        .await
+        .expect("confirm the disconnect from a fresh list") else {
+            panic!("expected an applied peer disconnect");
+        };
+        assert_eq!(peer_flags(&handle), Some(vec![false, false]));
+        assert_eq!(
+            script.outbound_bodies(&DISCONNECT_COMMAND),
+            vec![FIRST_PEER_ADDRESS.to_vec()],
+            "0B 81 addresses the confirmed opaque identity"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn confirms_the_family_button_action_from_the_changed_tws_half() {
+        // The measured R60i NC state reports LeftDoublePress as `0x66`: action 6
+        // while connected and 6 while separated. The legacy `04 81` body is the
+        // side, the press button id and the packed action byte, and the write
+        // replaces only the half the fresh TWS status selects.
+        let before = frame_body(D1202C_STATE).to_vec();
+        let applied = edited(&before, &[(112, 0x60)]);
+        let script = Script::new(None, vec![before.clone(), before, applied], true);
+        let (handle, script) = start(script, Some(D1202C_SERVICE_ID)).await;
+        ready(&handle).await;
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetFamilyButtonAction {
+                    button: FamilyButton::LeftDoublePress,
+                    action: Some(0),
+                })
+                .expect("queue the button write"),
+        )
+        .await
+        .expect("confirm the button write") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(state.button_action(FamilyButton::LeftDoublePress), Some(0));
+        assert_eq!(
+            script.outbound_bodies(&BUTTON_CONFIGURATION_COMMAND),
+            vec![vec![0, 0, 0x60]],
+            "04 81 carries the side, the button id and the packed action byte"
+        );
+        assert!(
+            !script.commands().contains(&BUTTON_ENABLED_COMMAND),
+            "the registration has no separate 04 83 enabled frame"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_family_button_action_follows_the_fresh_tws_half() {
+        // The confirmed snapshot reports both earbuds connected, but the fresh
+        // read before the write reports them separated. The write must replace
+        // the separated half of the packed action byte and confirm that half.
+        let before = frame_body(D1202C_STATE).to_vec();
+        let separated = edited(&before, &[(1, 0)]);
+        // LeftDoublePress is `0x66`; writing action 0 on the separated half
+        // keeps the connected action 6 and packs 0 into the high nibble.
+        let applied = edited(&separated, &[(112, 0x06)]);
+        let script = Script::new(None, vec![before.clone(), separated, applied], true);
+        let (handle, script) = start(script, Some(D1202C_SERVICE_ID)).await;
+        ready(&handle).await;
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetFamilyButtonAction {
+                    button: FamilyButton::LeftDoublePress,
+                    action: Some(0),
+                })
+                .expect("queue the button write"),
+        )
+        .await
+        .expect("confirm the button write on the fresh half") else {
+            panic!("expected an applied outcome");
+        };
+        assert_eq!(state.tws_connected, Some(false));
+        assert_eq!(state.button_action(FamilyButton::LeftDoublePress), Some(0));
+        assert_eq!(
+            script.outbound_bodies(&BUTTON_CONFIGURATION_COMMAND),
+            vec![vec![0, 0, 0x06]],
+            "04 81 replaces the separated half the fresh state selected"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn does_not_confirm_the_family_button_write_from_the_other_half() {
+        let before = frame_body(D1202C_STATE).to_vec();
+        // The reply changed the separated half instead of the connected one.
+        let other_half = edited(&before, &[(112, 0x06)]);
+        let script = Script::new(None, vec![before.clone(), before, other_half], true);
+        let (handle, _) = start(script, Some(D1202C_SERVICE_ID)).await;
+        ready(&handle).await;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::SetFamilyButtonAction {
+                        button: FamilyButton::LeftDoublePress,
+                        action: Some(0),
+                    })
+                    .expect("queue the button write"),
+            )
+            .await,
+            Err(CommandError::FamilyButtonMismatch {
+                button: FamilyButton::LeftDoublePress,
+                requested: Some(0),
+                observed: Some(6),
+            })
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refuses_a_family_button_action_outside_the_legacy_table_before_a_frame() {
+        for (service, fixture) in family_fixtures() {
+            let script = Script::new(None, vec![frame_body(fixture).to_vec()], true);
+            let (handle, script) = start(script, Some(service)).await;
+            ready(&handle).await;
+            // Single presses offer the minimal table only: the ambient-sound
+            // action (4) is not part of it.
+            assert_eq!(
+                wait(
+                    handle
+                        .dispatch(SessionCommand::SetFamilyButtonAction {
+                            button: FamilyButton::LeftSinglePress,
+                            action: Some(4),
+                        })
+                        .expect("queue the unsupported action"),
+                )
+                .await,
+                Err(CommandError::Model(ModelError::InvalidButtonWrite))
+            );
+            assert!(
+                script
+                    .outbound_bodies(&BUTTON_CONFIGURATION_COMMAND)
+                    .is_empty()
+            );
+            handle.close().await.expect("close the session");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn accepts_the_button_reset_only_from_the_acknowledgement() {
+        // The reset has no readable result: a matching `04 82` acknowledgement
+        // accepts it, and the following state read does not confirm it.
+        let before = frame_body(D1202_STATE).to_vec();
+        let script = Script::new(None, vec![before.clone(), before.clone(), before], true);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        let outcome = wait(
+            handle
+                .dispatch(SessionCommand::ResetButtons)
+                .expect("queue the button reset"),
+        )
+        .await
+        .expect("device acknowledgement");
+        assert!(
+            matches!(outcome, CommandOutcome::Accepted(_)),
+            "the reset must not claim a read-back Applied: {outcome:?}"
+        );
+        assert_eq!(
+            script.outbound_bodies(&BUTTON_RESET_COMMAND),
+            vec![Vec::<u8>::new()],
+            "the reset frame is the empty 04 82 body"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_missed_button_reset_acknowledgement_stays_unconfirmed() {
+        let before = frame_body(D1202_STATE).to_vec();
+        let script = Script::new(None, vec![before.clone(), before], false);
+        let (handle, script) = start(script, Some(D1202_SERVICE_ID)).await;
+        ready(&handle).await;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(SessionCommand::ResetButtons)
+                    .expect("queue the button reset"),
+            )
+            .await,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive
+            )))
+        );
+        assert_eq!(
+            script.outbound_bodies(&BUTTON_RESET_COMMAND),
+            vec![Vec::<u8>::new()]
+        );
         handle.close().await.expect("close the session");
     }
 
@@ -1575,6 +2036,89 @@ mod tests {
             _ => byte,
         })
         .collect()
+    }
+
+    /// Independent re-derivation of the family's `03 87` spatial-disable body.
+    ///
+    /// The legacy `handle_spatial_audio` rebuilds the equalizer configuration
+    /// from the first reported channel: it keeps the reported preset and genre,
+    /// forces the two invisible bands to their fixed values, duplicates that
+    /// curve to both channel blocks, and echoes the reported hear-id block with
+    /// its enable flag. The effective curve follows the hear-id type when
+    /// HearID is enabled and the duplicated curve otherwise. The offsets follow
+    /// the documented measured layout; the checked-in legacy
+    /// `disable_spatial_audio` golden validates the helper separately.
+    fn spatial_audio_disable_resend(state: &[u8]) -> Vec<u8> {
+        const HEAR_ID_ENABLED: usize = 61;
+        const HEAR_ID_VOLUME: std::ops::Range<usize> = 62..82;
+        const HEAR_ID_TIME: std::ops::Range<usize> = 82..86;
+        const HEAR_ID_TYPE: usize = 86;
+        const HEAR_ID_CUSTOM: std::ops::Range<usize> = 87..107;
+        const HEAR_ID_GENRE: std::ops::Range<usize> = 107..109;
+        const HEAR_ID_TYPE_CUSTOM: u8 = 1;
+        const BAND_MIN_GAIN: i16 = -120;
+        const BAND_MAX_GAIN: i16 = 134;
+        // The legacy parser clamps every present band byte to the measured
+        // range, so a present hear-id byte re-encodes through that clamp.
+        fn hear_id_block(block: &[u8]) -> [u8; 10] {
+            if block[0] == u8::MAX {
+                return [u8::MAX; 10];
+            }
+            std::array::from_fn(|index| {
+                let gain = i16::from(block[index]) + BAND_MIN_GAIN;
+                (gain.clamp(BAND_MIN_GAIN, BAND_MAX_GAIN) - BAND_MIN_GAIN) as u8
+            })
+        }
+        let mut bands = [0_u8; 10];
+        bands.copy_from_slice(&state[40..50]);
+        // The legacy state modifier forces the two invisible bands: 0 dB and
+        // the family minimum.
+        bands[8] = 120;
+        bands[9] = 0;
+        let volume = [
+            hear_id_block(&state[HEAR_ID_VOLUME.start..HEAR_ID_VOLUME.start + 10]),
+            hear_id_block(&state[HEAR_ID_VOLUME.start + 10..HEAR_ID_VOLUME.end]),
+        ];
+        let custom = [
+            hear_id_block(&state[HEAR_ID_CUSTOM.start..HEAR_ID_CUSTOM.start + 10]),
+            hear_id_block(&state[HEAR_ID_CUSTOM.start + 10..HEAR_ID_CUSTOM.end]),
+        ];
+        let hear_id_enabled = state[HEAR_ID_ENABLED] == 1;
+        let hear_id_type = match state[HEAR_ID_TYPE] {
+            0 | HEAR_ID_TYPE_CUSTOM | 2 => state[HEAR_ID_TYPE],
+            _ => 0,
+        };
+        let active = if hear_id_enabled {
+            if hear_id_type == HEAR_ID_TYPE_CUSTOM {
+                custom
+            } else {
+                volume
+            }
+        } else {
+            [bands, bands]
+        };
+        let mut body = Vec::with_capacity(114);
+        body.extend_from_slice(&state[38..40]);
+        body.extend_from_slice(&state[HEAR_ID_GENRE]);
+        body.extend_from_slice(&bands);
+        body.extend_from_slice(&bands);
+        body.extend_from_slice(&[0, 0]);
+        body.push(u8::from(hear_id_enabled));
+        body.extend_from_slice(&volume[0]);
+        body.extend_from_slice(&volume[1]);
+        body.extend_from_slice(&state[HEAR_ID_TIME]);
+        body.push(hear_id_type);
+        body.extend_from_slice(&custom[0]);
+        body.extend_from_slice(&custom[1]);
+        for channel in active {
+            for band in channel {
+                body.push(band);
+                body.push(0);
+            }
+        }
+        body.extend_from_slice(&[0, 0]);
+        assert_eq!(body.len(), 114);
+        body
     }
 
     async fn start(script: Script, service: Option<[u8; 16]>) -> (SessionHandle, Script) {

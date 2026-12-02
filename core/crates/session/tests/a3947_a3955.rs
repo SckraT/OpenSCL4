@@ -19,8 +19,9 @@ mod tests {
         A3947_BUTTONS, A3947_EQUALIZER_BANDS, A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND,
         A3947_SOUND_MODE_FIELDS, A3955_BUTTONS, A3955_EQUALIZER_BANDS, A3955_SOUND_MODE_FIELDS,
         AutoPowerOff, EqualizerSetting, ExtendedSoundModeSetting, FamilyButton,
-        ImmersiveExperience, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode, SoundMode,
-        TransparencyMode, TransportationMode,
+        ImmersiveExperience, LimitHighVolume, ModelError, MultiSceneNoiseCanceling,
+        NoiseCancelingMode, SoundMode, TransparencyMode, TransportationMode,
+        VolumeLimitRefreshRate,
     };
     use openscl4_protocol::{Direction, FrameDecoder, encode_frame};
     use openscl4_session::{
@@ -28,6 +29,7 @@ mod tests {
         PresetFieldMismatch, SessionCommand, SessionHandle, SessionRunner,
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
+    use openscl4_transport_mock::{VirtualA3947, VirtualA3955};
 
     use super::capture_replay::Replay;
 
@@ -1209,44 +1211,68 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn submode_changes_that_need_the_legacy_migration_are_refused_before_the_frame() {
+    async fn submode_changes_run_the_ordered_legacy_migration_steps() {
+        // The measured Liberty state is in Manual noise canceling with a low
+        // ambient mode of NoiseCanceling. Each case needs a parent change, the
+        // requested field and the parent restored to the requested target.
         let cases = [
             (
                 SessionCommand::SetTransparencyMode(TransparencyMode::FullyTransparent),
-                "transparency mode",
+                vec![
+                    [0x01, 0x50, 0x01, 0x00, 0x01, 0x01, 0x03],
+                    [0x01, 0x50, 0x00, 0x00, 0x01, 0x01, 0x03],
+                    [0x00, 0x50, 0x00, 0x00, 0x01, 0x01, 0x03],
+                ],
             ),
             (
                 SessionCommand::SetTransportationMode(TransportationMode::Bus),
-                "transportation mode",
+                vec![
+                    [0x00, 0x50, 0x01, 0x02, 0x01, 0x01, 0x03],
+                    [0x00, 0x50, 0x01, 0x02, 0x01, 0x01, 0x02],
+                    [0x00, 0x50, 0x01, 0x00, 0x01, 0x01, 0x02],
+                ],
             ),
             (
                 SessionCommand::SetEnvironmentDetection(false),
-                "environment detection",
+                vec![
+                    [0x00, 0x50, 0x01, 0x01, 0x01, 0x01, 0x03],
+                    [0x00, 0x50, 0x01, 0x01, 0x01, 0x00, 0x03],
+                    [0x00, 0x50, 0x01, 0x00, 0x01, 0x00, 0x03],
+                ],
             ),
         ];
-        // The measured Liberty state is in Manual noise canceling with a low
-        // ambient mode of NoiseCanceling; every case here needs a parent step the
-        // session cannot express.
-        for (command, field) in cases {
+        for (command, steps) in cases {
             let initial = fixture_body(A3947_STATE);
-            let replay = Replay(VecDeque::from([
+            let mut exchanges = VecDeque::from([
                 (request(IDENTITY_COMMAND, &[]), None),
                 (
                     request(STATE_COMMAND, &[]),
                     Some(inbound(STATE_COMMAND, &initial)),
                 ),
-            ]));
-            let handle = SessionRunner::start(replay, target());
+                // The write is resolved from a fresh state read.
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(inbound(STATE_COMMAND, &initial)),
+                ),
+            ]);
+            for step in &steps {
+                exchanges.push_back((
+                    request(SOUND_MODE_COMMAND, step),
+                    Some(ack(SOUND_MODE_COMMAND)),
+                ));
+            }
+            let last = *steps.last().expect("a migration has steps");
+            exchanges.push_back((
+                request(STATE_COMMAND, &[]),
+                Some(inbound(STATE_COMMAND, &with_block(&initial, last))),
+            ));
+            let handle = SessionRunner::start(Replay(exchanges), target());
             ready(&handle).await;
-            let result = wait(handle.dispatch(command).expect("queue the refused command")).await;
+            let outcome = wait(handle.dispatch(command).expect("queue the migration")).await;
+            applied(outcome.expect("applied migration"));
             handle.close().await.expect("close virtual link");
-            assert_eq!(
-                result,
-                Err(CommandError::Model(ModelError::AncSubmodeMigration(field)))
-            );
         }
     }
-
     #[tokio::test(start_paused = true)]
     async fn unknown_button_and_level_values_are_refused_before_the_frame() {
         let initial = fixture_body(A3947_STATE);
@@ -1744,6 +1770,171 @@ mod tests {
         handle.close().await.expect("close virtual link");
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a3947_residual_flag_writes_are_confirmed_from_a_fresh_state() {
+        let handle = SessionRunner::start(VirtualA3947, target());
+        ready(&handle).await;
+        for command in [
+            SessionCommand::SetTouchTone(false),
+            SessionCommand::SetAutoPlayPause(true),
+            SessionCommand::SetWearingTone(true),
+            SessionCommand::SetSoundLeakCompensation(false),
+            SessionCommand::SetTouchLock(false),
+            SessionCommand::SetLowBatteryPrompt(false),
+            SessionCommand::SetSurroundSound(true),
+        ] {
+            let outcome = wait(handle.dispatch(command).expect("queue the flag write")).await;
+            applied(outcome.expect("flag write applied"));
+        }
+        let view = handle.confirmed_view().await.expect("confirmed view");
+        let ConnectionState::Ready(state) = view.connection else {
+            panic!("expected a confirmed state");
+        };
+        assert_eq!(state.touch_tone, Some(false));
+        assert_eq!(state.settings.auto_play_pause, Some(true));
+        assert_eq!(state.settings.wearing_tone, Some(true));
+        assert_eq!(state.sound_leak_compensation, Some(false));
+        assert_eq!(state.touch_lock, Some(false));
+        assert_eq!(state.settings.low_battery_prompt, Some(false));
+        assert_eq!(state.surround_sound, Some(true));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a3947_limiter_commands_are_confirmed_from_a_fresh_state() {
+        let handle = SessionRunner::start(VirtualA3947, target());
+        ready(&handle).await;
+        for command in [
+            SessionCommand::SetLimitHighVolume {
+                enabled: false,
+                db_limit: 85,
+            },
+            SessionCommand::SetLimitHighVolumeRefreshRate(VolumeLimitRefreshRate::OneMinute),
+        ] {
+            let outcome = wait(handle.dispatch(command).expect("queue the limiter write")).await;
+            applied(outcome.expect("limiter write applied"));
+        }
+        let view = handle.confirmed_view().await.expect("confirmed view");
+        let ConnectionState::Ready(state) = view.connection else {
+            panic!("expected a confirmed state");
+        };
+        assert_eq!(
+            state.settings.limit_high_volume,
+            Some(LimitHighVolume {
+                enabled: false,
+                db_limit: 85,
+                refresh_rate: VolumeLimitRefreshRate::OneMinute,
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a3955_touch_tone_low_battery_and_limiter_are_confirmed_from_the_state() {
+        let handle = SessionRunner::start(VirtualA3955, target());
+        ready(&handle).await;
+        for command in [
+            SessionCommand::SetTouchTone(true),
+            SessionCommand::SetLowBatteryPrompt(false),
+            SessionCommand::SetLimitHighVolume {
+                enabled: true,
+                db_limit: 80,
+            },
+            SessionCommand::SetLimitHighVolumeRefreshRate(VolumeLimitRefreshRate::OneMinute),
+        ] {
+            let outcome = wait(handle.dispatch(command).expect("queue the flag write")).await;
+            applied(outcome.expect("flag write applied"));
+        }
+        let view = handle.confirmed_view().await.expect("confirmed view");
+        let ConnectionState::Ready(state) = view.connection else {
+            panic!("expected a confirmed state");
+        };
+        assert_eq!(state.touch_tone, Some(true));
+        assert_eq!(state.settings.low_battery_prompt, Some(false));
+        assert_eq!(
+            state.settings.limit_high_volume,
+            Some(LimitHighVolume {
+                enabled: true,
+                db_limit: 80,
+                refresh_rate: VolumeLimitRefreshRate::OneMinute,
+            })
+        );
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a3947_only_flags_its_driver_registers_are_writable() {
+        let handle = SessionRunner::start(VirtualA3955, target());
+        ready(&handle).await;
+        for (command, error) in [
+            (
+                SessionCommand::SetSurroundSound(true),
+                ModelError::InvalidSurroundSoundWrite,
+            ),
+            (
+                SessionCommand::SetTouchLock(true),
+                ModelError::InvalidTouchLockWrite,
+            ),
+        ] {
+            let result = wait(handle.dispatch(command).expect("queue the refused write")).await;
+            assert_eq!(result, Err(CommandError::Model(error)));
+        }
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a3955_multipoint_actions_are_confirmed_by_a_fresh_complete_list() {
+        let handle = SessionRunner::start(VirtualA3955, target());
+        ready(&handle).await;
+        let view = handle.confirmed_view().await.expect("confirmed view");
+        let peers = view.peers.clone().expect("the enabled multipoint list");
+        assert!(peers.len() >= 2);
+        let connected = peers
+            .iter()
+            .find(|peer| peer.connected)
+            .expect("a connected peer");
+        let disconnected = peers
+            .iter()
+            .find(|peer| !peer.connected)
+            .expect("a remembered disconnected peer");
+        for command in [
+            SessionCommand::DisconnectPeer { id: connected.id },
+            SessionCommand::ConnectPeer { id: connected.id },
+            SessionCommand::ForgetPeer {
+                id: disconnected.id,
+            },
+        ] {
+            let outcome = wait(handle.dispatch(command).expect("queue the peer action")).await;
+            applied(outcome.expect("peer action applied"));
+        }
+        handle.close().await.expect("close virtual link");
+    }
+    #[tokio::test(start_paused = true)]
+    async fn a3955_connect_is_limited_by_the_two_active_sources() {
+        let handle = SessionRunner::start(VirtualA3955, target());
+        ready(&handle).await;
+        let view = handle.confirmed_view().await.expect("confirmed view");
+        let peers = view.peers.clone().expect("the enabled multipoint list");
+        assert_eq!(
+            peers.iter().filter(|peer| peer.connected).count(),
+            2,
+            "the measured virtual list starts with two active sources"
+        );
+        let disconnected = peers
+            .iter()
+            .find(|peer| !peer.connected)
+            .expect("a remembered disconnected peer");
+        let result = wait(
+            handle
+                .dispatch(SessionCommand::ConnectPeer {
+                    id: disconnected.id,
+                })
+                .expect("queue the limited connect"),
+        )
+        .await;
+        assert_eq!(result, Err(CommandError::TooManyConnectedPeers));
+        handle.close().await.expect("close virtual link");
+    }
     fn applied(outcome: CommandOutcome) -> DeviceState {
         match outcome {
             CommandOutcome::Applied(state) => state,
@@ -1798,6 +1989,13 @@ mod tests {
             .expect("valid fixture frame")
             .expect("complete fixture frame");
         frame.body.to_vec()
+    }
+
+    /// The measured A3947 state with its seven-byte sound-mode block replaced.
+    fn with_block(initial: &[u8], block: [u8; 7]) -> Vec<u8> {
+        let mut body = initial.to_vec();
+        body[126..133].copy_from_slice(&block);
+        body
     }
 
     fn with_byte(initial: &[u8], offset: usize, value: u8) -> Vec<u8> {

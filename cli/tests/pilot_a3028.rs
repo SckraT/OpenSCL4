@@ -15,6 +15,7 @@ mod tests {
                 "firmware": {"device": "02.30"},
                 "battery": {"devicePercent": 100},
                 "soundMode": "Normal",
+                "noiseCancelingSubmode": "Transport",
             })
         );
     }
@@ -28,6 +29,35 @@ mod tests {
                 "firmware": {"device": "02.30"},
                 "battery": {"devicePercent": 100},
                 "soundMode": "Normal",
+                "noiseCancelingSubmode": "Transport",
+            })
+        );
+    }
+
+    #[test]
+    fn pilot_cycles_the_a3028_noise_canceling_submode_and_restores_it() {
+        let snapshot = pilot("A3028", &["--cycle-settings"]);
+        assert_eq!(snapshot["soundMode"], "Normal");
+        assert_eq!(snapshot["noiseCancelingSubmode"], "Transport");
+        assert_eq!(
+            snapshot["settingsCycle"]["noiseCancelingSubmode"],
+            json!({
+                "changed": {"result": "Applied", "noiseCancelingSubmode": "Indoor"},
+                "restored": {"result": "Applied", "noiseCancelingSubmode": "Transport"},
+            })
+        );
+    }
+
+    #[test]
+    fn pilot_cycles_the_a3029_noise_canceling_submode_and_restores_it() {
+        let snapshot = pilot("A3029", &["--cycle-settings"]);
+        assert_eq!(snapshot["soundMode"], "Normal");
+        assert_eq!(snapshot["noiseCancelingSubmode"], "Transport");
+        assert_eq!(
+            snapshot["settingsCycle"]["noiseCancelingSubmode"],
+            json!({
+                "changed": {"result": "Applied", "noiseCancelingSubmode": "Indoor"},
+                "restored": {"result": "Applied", "noiseCancelingSubmode": "Transport"},
             })
         );
     }

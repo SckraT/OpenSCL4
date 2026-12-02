@@ -12,9 +12,10 @@
 use std::ops::Range;
 
 use crate::{
-    AutoPowerOff, BatteryLevels, DeviceState, EqualizerSetting, FirmwareVersion, HostDevice,
-    LimitHighVolume, ModelDriver, ModelError, RedactedSerial, SettingsSnapshot, SoundMode,
-    SoundModeControls, SpatialAudioCommand, SpatialAudioMode, SpatialAudioState, SpatialAudioWrite,
+    AutoPowerOff, BatteryLevels, DISABLED_ACTION, DeviceState, EqualizerSetting, FamilyButton,
+    FamilyButtonConfiguration, FamilyButtonStatus, FirmwareVersion, HostDevice, LimitHighVolume,
+    ModelDriver, ModelError, RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls,
+    SpatialAudioCommand, SpatialAudioMode, SpatialAudioState, SpatialAudioWrite,
     VolumeLimitRefreshRate, battery_percent, decode_flag,
 };
 
@@ -67,6 +68,25 @@ const BATTERY_LEVELS: Range<usize> = 2..4;
 const FIRMWARE_LEFT: Range<usize> = 6..11;
 const FIRMWARE_RIGHT: Range<usize> = 11..16;
 const CASE_BATTERY: usize = 37;
+/// Body offsets of the eight one-byte button action entries.
+///
+/// This is the legacy `ButtonStatusCollection<8>` block: each byte packs the
+/// action used while both earbuds are connected into the low nibble and the
+/// action used while they are separated into the high nibble. The legacy
+/// registration has no separate enabled-flag byte, so the disabled sentinel
+/// `0xF` in the selected nibble is the disabled state.
+pub const BUTTONS: Range<usize> = 110..118;
+/// The eight press buttons in the legacy registration order.
+pub const BUTTON_ORDER: [FamilyButton; 8] = [
+    FamilyButton::LeftSinglePress,
+    FamilyButton::RightSinglePress,
+    FamilyButton::LeftDoublePress,
+    FamilyButton::RightDoublePress,
+    FamilyButton::LeftTriplePress,
+    FamilyButton::RightTriplePress,
+    FamilyButton::LeftLongPress,
+    FamilyButton::RightLongPress,
+];
 /// Body offset of the touch-tone flag.
 pub const TOUCH_TONE: usize = 128;
 /// Body offset of the low battery prompt flag.
@@ -201,7 +221,7 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         tws_connected,
         host_device: Some(host_device),
         buttons: None,
-        family_buttons: None,
+        family_buttons: family_buttons(model, body),
         touch_tone,
         side_tone: None,
         tws_status: None,
@@ -212,6 +232,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         case_features: None,
         spatial_audio: spatial_audio(body),
         sound_leak_compensation: None,
+        surround_sound: None,
+        touch_lock: None,
         case_language: None,
         press_sensitivity: None,
         ldac,
@@ -250,6 +272,32 @@ fn equalizer_setting(body: &[u8], bands: Range<usize>) -> Option<EqualizerSettin
         preset_id: u16::from_le_bytes(preset_id),
         volume_adjustments: bands.map(EqualizerSetting::band_gain),
     })
+}
+
+/// Reads the eight one-byte button action entries.
+///
+/// The legacy registration uses `EnabledFlagKind::None` with a
+/// `TwsLowBits` action byte, so an entry has no separate enabled flag and the
+/// disabled state is the `0xF` sentinel in the selected half. A half that is
+/// neither the sentinel nor an action of that button's legacy table cannot
+/// confirm a write, so only that button is reported as unknown: the other
+/// buttons stay readable and writable.
+fn family_buttons(model: ModelDriver, body: &[u8]) -> Option<FamilyButtonConfiguration> {
+    let bytes = body.get(BUTTONS)?;
+    let mut buttons = FamilyButtonConfiguration::new();
+    for (button, byte) in BUTTON_ORDER.into_iter().zip(bytes) {
+        let status = FamilyButtonStatus::tws_low_bits(None, *byte);
+        let known = |action: u8| {
+            action == DISABLED_ACTION
+                || model
+                    .family_button_actions(button)
+                    .is_some_and(|actions| actions.contains(&action))
+        };
+        if known(status.connected_action) && known(status.disconnected_action) {
+            buttons.set(button, status);
+        }
+    }
+    Some(buttons)
 }
 
 /// Reads the spatial audio setting.
@@ -481,20 +529,23 @@ fn legacy_hear_id_byte(byte: u8) -> u8 {
     )
 }
 
-/// Builds a spatial audio change from a fresh state response.
+/// Builds the spatial-audio requests for a fresh state response.
 ///
 /// Enabling uses the family's `10 81` command. Disabling follows the legacy
 /// state modifier and the official app: it sends the current equalizer
 /// configuration with the spatial setting cleared rather than a `10 81` with
 /// the enable flag unset. The legacy path keeps the reported hear-id fields,
 /// including an enabled HearID, and forces the two invisible equalizer bands to
-/// their fixed values, so the same body is built here. The family has no stage
-/// variant, so a request that names one is refused instead of ignored.
-pub fn spatial_audio_write(
+/// their fixed values, so the same body is built here. The equalizer reset
+/// carries no mode, so the legacy path first applies a changed mode with the
+/// enabling frame; the second frame is rebuilt by the session from the state
+/// that confirms the first one. The family has no stage variant, so a request
+/// that names one is refused instead of ignored.
+pub fn spatial_audio_commands(
     write: SpatialAudioWrite,
     state: &DeviceState,
     raw_state: &[u8],
-) -> Result<SpatialAudioCommand, ModelError> {
+) -> Result<Vec<SpatialAudioCommand>, ModelError> {
     let current = state
         .spatial_audio
         .ok_or(ModelError::InvalidSpatialAudioWrite)?;
@@ -503,27 +554,7 @@ pub fn spatial_audio_write(
     }
     let mode = write.mode.unwrap_or(current.mode);
     if write.enabled {
-        let mut body = Vec::with_capacity(3);
-        body.extend_from_slice(&[
-            1,
-            0,
-            spatial_audio_mode_wire(mode).ok_or(ModelError::InvalidSpatialAudioWrite)?,
-        ]);
-        return Ok(SpatialAudioCommand::new(
-            SPATIAL_AUDIO_COMMAND,
-            body,
-            SpatialAudioState {
-                enabled: true,
-                mode,
-                music_mode: None,
-            },
-        ));
-    }
-    if mode != current.mode {
-        // The legacy path can only keep or change the mode with a second
-        // enabling frame, which this one-frame write cannot express. The
-        // two-step transition is a recorded parity blocker.
-        return Err(ModelError::InvalidSpatialAudioWrite);
+        return Ok(vec![spatial_audio_enable_command(mode)?]);
     }
     let mut equalizer = state
         .equalizer
@@ -532,11 +563,31 @@ pub fn spatial_audio_write(
     // the equalizer configuration that disables spatial audio.
     equalizer.volume_adjustments[8] = 0;
     equalizer.volume_adjustments[9] = crate::EQUALIZER_MIN_GAIN;
-    Ok(SpatialAudioCommand::new(
+    let disable = SpatialAudioCommand::new(
         EQUALIZER_COMMAND,
         equalizer_write_body_with_hear_id(equalizer, raw_state, true)?,
         SpatialAudioState {
             enabled: false,
+            mode,
+            music_mode: None,
+        },
+    );
+    if mode == current.mode {
+        return Ok(vec![disable]);
+    }
+    // The second frame is a placeholder built from this state: the session
+    // rebuilds it from the state response that confirms the enabling frame.
+    Ok(vec![spatial_audio_enable_command(mode)?, disable])
+}
+
+/// The family's `10 81` enabling frame for one mode.
+fn spatial_audio_enable_command(mode: SpatialAudioMode) -> Result<SpatialAudioCommand, ModelError> {
+    let mode_byte = spatial_audio_mode_wire(mode).ok_or(ModelError::InvalidSpatialAudioWrite)?;
+    Ok(SpatialAudioCommand::new(
+        SPATIAL_AUDIO_COMMAND,
+        vec![1, 0, mode_byte],
+        SpatialAudioState {
+            enabled: true,
             mode,
             music_mode: None,
         },

@@ -106,7 +106,8 @@ pub use a3933::{
 };
 pub use a3936::{
     A3936_AMBIENT_SOUND_MODE_CYCLE, A3936_AUTO_POWER_OFF, A3936_BUTTONS, A3936_CASE_BATTERY,
-    A3936_GAMING_MODE, A3936_SOUND_MODE_FIELDS,
+    A3936_DUAL_CONNECTIONS, A3936_GAMING_MODE, A3936_LDAC, A3936_SOUND_MODE_FIELDS,
+    A3936_TOUCH_TONE,
 };
 pub use a3944::{
     A3944_BUTTON_COUNT, A3944_BUTTONS, A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET,
@@ -117,8 +118,11 @@ pub use a3945::{
     A3945_GAMING_MODE, A3945_TOUCH_TONE, A3945_WEARING_DETECTION,
 };
 pub use a3947::{
-    A3947_AUTO_POWER_OFF, A3947_BUTTONS, A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET,
-    A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND, A3947_SOUND_MODE_FIELDS,
+    A3947_AUTO_PLAY_PAUSE, A3947_AUTO_POWER_OFF, A3947_BUTTONS, A3947_EQUALIZER_BANDS,
+    A3947_EQUALIZER_PRESET, A3947_GAMING_MODE, A3947_GAMING_MODE_COMMAND, A3947_LIMIT_HIGH_VOLUME,
+    A3947_LOW_BATTERY_PROMPT, A3947_SOUND_LEAK_COMPENSATION, A3947_SOUND_LEAK_COMPENSATION_COMMAND,
+    A3947_SOUND_MODE_FIELDS, A3947_SURROUND_SOUND, A3947_TOUCH_LOCK, A3947_TOUCH_LOCK_COMMAND,
+    A3947_TOUCH_TONE, A3947_WEARING_TONE,
 };
 pub use a3948::{A3948_BUTTONS, A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3948_TOUCH_TONE};
 pub use a3949::{
@@ -129,9 +133,15 @@ pub use a3949::{
     PRESETS as A3949_PRESETS, RESET_BUTTONS_COMMAND as A3949_RESET_BUTTONS_COMMAND,
     TOUCH_TONE_COMMAND as A3949_TOUCH_TONE_COMMAND,
 };
+pub use a3951::{
+    NOISE_CANCELING_MODES as A3951_NOISE_CANCELING_MODES, SIDE_TONE as A3951_SIDE_TONE,
+    TOUCH_TONE as A3951_TOUCH_TONE, TRANSPARENCY_MODES as A3951_TRANSPARENCY_MODES,
+    WEARING_DETECTION as A3951_WEARING_DETECTION,
+};
 pub use a3952::{
-    A3952_AMBIENT_SOUND_MODE_CYCLE, A3952_AUTO_POWER_OFF, A3952_BUTTONS, A3952_CASE_BATTERY,
-    A3952_SOUND_MODE_FIELDS,
+    A3952_AGE_RANGE, A3952_AMBIENT_SOUND_MODE_CYCLE, A3952_AUTO_POWER_OFF, A3952_BUTTONS,
+    A3952_CASE_BATTERY, A3952_LDAC, A3952_SOUND_MODE_FIELDS, A3952_TOUCH_TONE,
+    A3952_WEARING_DETECTION, A3952_WEARING_TONE,
 };
 pub use a3953::{
     A3953_AMBIENT_SOUND_MODE_CYCLE, A3953_AMBIENT_SOUND_PROMPT, A3953_AUTO_POWER_OFF,
@@ -142,7 +152,8 @@ pub use a3953::{
 };
 pub use a3955::{
     A3955_ANC_PERSONALIZED_TO_EAR_CANAL, A3955_AUTO_POWER_OFF, A3955_BUTTONS,
-    A3955_EQUALIZER_BANDS, A3955_EQUALIZER_PRESET, A3955_SOUND_MODE_FIELDS,
+    A3955_DUAL_CONNECTIONS, A3955_EQUALIZER_BANDS, A3955_EQUALIZER_PRESET, A3955_LIMIT_HIGH_VOLUME,
+    A3955_LOW_BATTERY_PROMPT, A3955_SOUND_MODE_FIELDS, A3955_TOUCH_TONE,
     IMMERSIVE_EXPERIENCE_COMMAND,
 };
 pub use a3957::{
@@ -152,16 +163,18 @@ pub use a3957::{
     A3957_SOUND_MODE_FIELDS, A3957_TOUCH_TONE, A3957_WEARING_DETECTION, A3957_WEARING_TONE,
 };
 pub use a3959::{
-    A3959_AUTO_POWER_OFF, A3959_BUTTONS, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET,
-    A3959_GAMING_MODE, A3959_SOUND_MODE_FIELDS, A3959_TOUCH_TONE, A3959MultiScene,
-    A3959NoiseCancelingMode, A3959SoundModeSetting, A3959SoundModes,
+    A3959_AUTO_POWER_OFF, A3959_BUTTONS, A3959_DUAL_CONNECTIONS, A3959_EQUALIZER_BANDS,
+    A3959_EQUALIZER_PRESET, A3959_GAMING_MODE, A3959_LOW_BATTERY_PROMPT, A3959_SOUND_MODE_FIELDS,
+    A3959_SURROUND_SOUND, A3959_TOUCH_TONE, A3959MultiScene, A3959NoiseCancelingMode,
+    A3959SoundModeSetting, A3959SoundModes,
 };
 pub use a3968::{
     A3968_AMBIENT_SOUND_MODE_CYCLE, A3968_AUTO_POWER_OFF, A3968_BUTTONS, A3968_CASE_BATTERY,
-    A3968_SOUND_MODE_FIELDS,
+    A3968_DUAL_CONNECTIONS, A3968_SOUND_MODE_FIELDS, A3968_SURROUND_SOUND, A3968_TOUCH_TONE,
 };
 pub use d1202::{
-    AUTO_POWER_OFF as D1202_AUTO_POWER_OFF, D1202_SERVICE_ID, D1202C_SERVICE_ID,
+    AUTO_POWER_OFF as D1202_AUTO_POWER_OFF, BUTTON_ORDER as D1202_BUTTONS,
+    BUTTONS as D1202_BUTTONS_OFFSETS, D1202_SERVICE_ID, D1202C_SERVICE_ID,
     DUAL_CONNECTIONS as D1202_DUAL_CONNECTIONS, EQUALIZER_BANDS as D1202_EQUALIZER_BANDS,
     EQUALIZER_COMMAND as D1202_EQUALIZER_COMMAND, EQUALIZER_PRESET as D1202_EQUALIZER_PRESET,
     EQUALIZER_RIGHT_BANDS as D1202_EQUALIZER_RIGHT_BANDS, LDAC as D1202_LDAC,
@@ -179,14 +192,16 @@ pub use dual_connections::{
     decode_dual_connections_page,
 };
 pub use dual_with_peers::{
-    ButtonEntry, ButtonLayout, ColorfulLightsOffsets, PairedLayout, button_entries,
-    button_table_action_supported, layout as paired_layout,
+    A3330_CALL_BUTTON_ACTIONS, ButtonEntry, ButtonLayout, CALL_BUTTON_CONFIGURATION_COMMAND,
+    ColorfulLightsOffsets, PairedLayout, button_entries, button_table_action_supported,
+    call_button_entries, call_button_table_action_supported, call_button_table_entry_supported,
+    layout as paired_layout,
 };
 pub use separate_identity::{
-    AGE_RANGE, BATTERY, CUSTOM_HEAR_ID, EQUALIZER_BAND_COUNT,
-    EQUALIZER_BANDS as SEPARATE_IDENTITY_EQUALIZER_BANDS, EQUALIZER_PRESET, GENDER, HEAR_ID_CUSTOM,
-    HEAR_ID_GENRE, HEAR_ID_TIME, HEAR_ID_TYPE, HEAR_ID_VOLUME, IDENTITY_LENGTH, SOUND_MODES,
-    TWS_STATUS, decode_identity_firmware, decode_ldac_state,
+    A3909_BUTTONS, A3926_BUTTONS, A3930_A3951_BUTTONS, AGE_RANGE, BATTERY, CUSTOM_HEAR_ID,
+    EQUALIZER_BAND_COUNT, EQUALIZER_BANDS as SEPARATE_IDENTITY_EQUALIZER_BANDS, EQUALIZER_PRESET,
+    GENDER, HEAR_ID_CUSTOM, HEAR_ID_GENRE, HEAR_ID_TIME, HEAR_ID_TYPE, HEAR_ID_VOLUME,
+    IDENTITY_LENGTH, SOUND_MODES, TWS_STATUS, decode_identity_firmware, decode_ldac_state,
 };
 
 /// Probe for the firmware versions and the device identifier.
@@ -288,6 +303,9 @@ const A3909_BUTTON_ACTIONS: [u8; 5] = [0, 1, 2, 3, 5];
 const COMMON_BUTTON_ACTIONS: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
 /// `COMMON_ACTIONS_WITHOUT_SOUND_MODES`, the table of the A3930 registration.
 const COMMON_BUTTON_ACTIONS_WITHOUT_SOUND_MODES: [u8; 6] = [0, 1, 2, 3, 5, 6];
+/// `COMMON_ACTIONS_MINIMAL` of the shared button module, the table the D1202
+/// registration offers for single presses.
+const D1202_SINGLE_BUTTON_ACTIONS: [u8; 5] = [0, 1, 2, 3, 6];
 
 /// Write the ambient sound mode cycle flags.
 pub const SOUND_MODE_CYCLE_COMMAND: [u8; 2] = [0x06, 0x82];
@@ -313,6 +331,9 @@ pub const DUAL_CONNECTIONS_CONNECT_COMMAND: [u8; 2] = [0x0b, 0x82];
 /// Forget the peer whose address is carried in the body.
 pub const DUAL_CONNECTIONS_FORGET_COMMAND: [u8; 2] = [0x0b, 0x83];
 
+/// Write the surround-sound flag shared by the A3947, A3959 and A3968.
+pub const SURROUND_SOUND_COMMAND: [u8; 2] = [0x02, 0x86];
+
 /// Write the LDAC flag.
 pub const LDAC_COMMAND: [u8; 2] = [0x01, 0xff];
 
@@ -321,6 +342,12 @@ pub const AUTO_PLAY_PAUSE_COMMAND: [u8; 2] = [0x01, 0x81];
 
 /// Write the voice prompt flag.
 pub const VOICE_PROMPT_COMMAND: [u8; 2] = [0x01, 0xae];
+
+/// Write the voice prompt flag of a model that reports the flag in its bulk
+/// state. The A3876 and the A3116 write the same `01 90` command; the A3116
+/// confirms the result with the targeted `01 10` read and the A3876 with a
+/// fresh state response.
+pub const VOICE_PROMPT_FLAG_COMMAND: [u8; 2] = [0x01, 0x90];
 
 /// Write the battery notice flag (A3035 power-on notice, A3040 low battery).
 pub const BATTERY_PROMPT_COMMAND: [u8; 2] = [0x01, 0xaf];
@@ -580,6 +607,10 @@ impl ModelDriver {
                     | Self::D1202
                     | Self::D1202C
             ),
+            ambient_noise_canceling_mode_write: matches!(
+                self,
+                Self::A3027 | Self::A3030 | Self::A3031 | Self::A3028 | Self::A3029
+            ),
             equalizer_write: matches!(
                 self,
                 Self::A3004
@@ -674,7 +705,7 @@ impl ModelDriver {
             volume_write: matches!(self, Self::A3116),
             voice_prompt_write: matches!(
                 self,
-                Self::A3035 | Self::A3040 | Self::A3062 | Self::A3116
+                Self::A3035 | Self::A3040 | Self::A3062 | Self::A3116 | Self::A3876
             ),
             power_off: matches!(self, Self::A3116),
             button_configuration_write: matches!(
@@ -693,6 +724,7 @@ impl ModelDriver {
                     | Self::A3936
                     | Self::A3939
                     | Self::A3944
+                    | Self::A3945
                     | Self::A3947
                     | Self::A3948
                     | Self::A3949
@@ -705,8 +737,17 @@ impl ModelDriver {
                     | Self::A3959
                     | Self::A3968
                     | Self::D1101
+                    | Self::D1202
+                    | Self::D1202C
+                    | Self::D1301
             ),
-            buttons_enabled_write: matches!(self, Self::A3330 | Self::A3388 | Self::D1101),
+            buttons_enabled_write: matches!(
+                self,
+                Self::A3330 | Self::A3388 | Self::D1101 | Self::D1301
+            ),
+            // The A3330 registers a second button table for the buttons pressed
+            // during a call, written with its own `04 87` command.
+            call_button_configuration_write: matches!(self, Self::A3330),
             // The A3909 driver registers the per-button setting but not the
             // reset module.
             button_reset: matches!(
@@ -719,6 +760,7 @@ impl ModelDriver {
                     | Self::A3931
                     | Self::A3933
                     | Self::A3935
+                    | Self::A3936
                     | Self::A3939
                     | Self::A3945
                     | Self::A3947
@@ -726,10 +768,14 @@ impl ModelDriver {
                     | Self::A3949
                     | Self::A3955
                     | Self::A3951
+                    | Self::A3952
                     | Self::A3953
                     | Self::A3954
                     | Self::A3957
                     | Self::A3959
+                    | Self::D1202
+                    | Self::D1202C
+                    | Self::D1301
             ),
             // Only the A3035/A3040 family and the A3062 report the single
             // double-press configuration byte; the other button models have
@@ -758,7 +804,9 @@ impl ModelDriver {
                 Self::A3035
                     | Self::A3040
                     | Self::A3062
+                    | Self::A3947
                     | Self::A3954
+                    | Self::A3955
                     | Self::A3957
                     | Self::D1202
                     | Self::D1202C
@@ -771,6 +819,8 @@ impl ModelDriver {
                     | Self::A3933
                     | Self::A3939
                     | Self::A3945
+                    | Self::A3951
+                    | Self::A3952
                     | Self::A3953
                     | Self::A3954
                     | Self::A3957
@@ -779,16 +829,24 @@ impl ModelDriver {
             touch_tone_write: matches!(
                 self,
                 Self::A3031
+                    | Self::A3330
+                    | Self::A3388
                     | Self::A3931
                     | Self::A3933
                     | Self::A3935
+                    | Self::A3936
                     | Self::A3939
                     | Self::A3944
                     | Self::A3945
+                    | Self::A3947
                     | Self::A3948
                     | Self::A3949
+                    | Self::A3951
+                    | Self::A3952
+                    | Self::A3955
                     | Self::A3957
                     | Self::A3959
+                    | Self::A3968
                     | Self::D1202
                     | Self::D1202C
             ),
@@ -798,9 +856,17 @@ impl ModelDriver {
                     | Self::A3035
                     | Self::A3040
                     | Self::A3062
+                    | Self::A3330
+                    | Self::A3388
+                    | Self::A3876
+                    | Self::A3936
                     | Self::A3953
                     | Self::A3954
+                    | Self::A3955
                     | Self::A3957
+                    | Self::A3959
+                    | Self::A3968
+                    | Self::D1101
                     | Self::D1202
                     | Self::D1202C
             ),
@@ -810,9 +876,17 @@ impl ModelDriver {
                     | Self::A3035
                     | Self::A3040
                     | Self::A3062
+                    | Self::A3330
+                    | Self::A3388
+                    | Self::A3876
+                    | Self::A3936
                     | Self::A3953
                     | Self::A3954
+                    | Self::A3955
                     | Self::A3957
+                    | Self::A3959
+                    | Self::A3968
+                    | Self::D1101
                     | Self::D1202
                     | Self::D1202C
             ),
@@ -822,24 +896,53 @@ impl ModelDriver {
                     | Self::A3035
                     | Self::A3040
                     | Self::A3062
+                    | Self::A3330
+                    | Self::A3388
+                    | Self::A3876
+                    | Self::A3936
                     | Self::A3953
                     | Self::A3954
+                    | Self::A3955
                     | Self::A3957
+                    | Self::A3959
+                    | Self::A3968
+                    | Self::D1101
                     | Self::D1202
                     | Self::D1202C
             ),
-            // These models' legacy drivers send 0B 81/0B 82 without waiting for
-            // a response. The session confirms the addressed PeerId from a
-            // fresh complete list; other models keep the typed rejection.
+            // The legacy drivers that register the shared dual-connections
+            // module (the donor models and the paired family) send 0B 81/0B 82
+            // without waiting for a response. The session confirms the addressed
+            // PeerId from a fresh complete list; models without the module keep
+            // the typed rejection.
             dual_connections_peer_connect: matches!(
                 self,
-                Self::A3062 | Self::A3953 | Self::A3954 | Self::A3957
+                Self::A3005
+                    | Self::A3035
+                    | Self::A3040
+                    | Self::A3062
+                    | Self::A3330
+                    | Self::A3388
+                    | Self::A3876
+                    | Self::A3936
+                    | Self::A3953
+                    | Self::A3954
+                    | Self::A3955
+                    | Self::A3957
+                    | Self::A3959
+                    | Self::A3968
+                    | Self::D1101
+                    | Self::D1202
+                    | Self::D1202C
             ),
             ldac_write: matches!(
                 self,
                 Self::A3035
                     | Self::A3040
                     | Self::A3062
+                    | Self::A3936
+                    | Self::A3951
+                    | Self::A3952
                     | Self::A3953
                     | Self::A3954
                     | Self::A3957
@@ -847,19 +950,29 @@ impl ModelDriver {
                     | Self::D1202
                     | Self::D1202C
             ),
-            auto_play_pause_write: matches!(self, Self::A3035),
+            auto_play_pause_write: matches!(self, Self::A3035 | Self::A3947),
             battery_alert_write: matches!(self, Self::A3035),
             low_battery_prompt_write: matches!(
                 self,
                 Self::A3040
                     | Self::A3062
+                    | Self::A3330
+                    | Self::A3388
+                    | Self::A3947
                     | Self::A3953
                     | Self::A3954
+                    | Self::A3955
                     | Self::A3957
+                    | Self::A3959
+                    | Self::D1101
                     | Self::D1202
                     | Self::D1202C
+                    | Self::D1301
             ),
-            wearing_tone_write: matches!(self, Self::A3953 | Self::A3957),
+            wearing_tone_write: matches!(
+                self,
+                Self::A3947 | Self::A3952 | Self::A3953 | Self::A3957
+            ),
             ambient_sound_prompt_write: matches!(self, Self::A3953),
             // The A3062 registers its own Dolby Audio and side tone flags.
             dolby_audio_write: matches!(self, Self::A3062),
@@ -873,8 +986,15 @@ impl ModelDriver {
             spatial_audio_content_write: matches!(self, Self::A3953 | Self::A3954),
             // The session can confirm writes of the A3954 case toggles.
             case_features_write: matches!(self, Self::A3954),
-            // A3954 and A3957 share the state flag but use model-specific opcodes.
-            sound_leak_compensation_write: matches!(self, Self::A3954 | Self::A3957),
+            // The A3947, A3954 and A3957 report the flag; the A3947 and A3957 use
+            // the same 10 86 opcode while the A3954 uses 10 9A.
+            sound_leak_compensation_write: matches!(self, Self::A3947 | Self::A3954 | Self::A3957),
+            // The A3947 and A3959 report the top-level flag and the A3968 the
+            // shared flag in its settings snapshot; all three use the same
+            // legacy `02 86` command.
+            surround_sound_write: matches!(self, Self::A3947 | Self::A3959 | Self::A3968),
+            // Only the Liberty 4 NC registers the legacy touch-lock flag.
+            touch_lock_write: matches!(self, Self::A3947),
             // The session can confirm writes of the A3954 case language.
             case_language_write: matches!(self, Self::A3954),
             // The session can confirm writes of the earbud press sensitivity.
@@ -882,7 +1002,10 @@ impl ModelDriver {
             // The session can accept writes of a value the state does not report.
             immersive_experience_write: matches!(self, Self::A3955),
             // The session can confirm writes of the extended sound-mode sub-modes.
-            extended_sound_mode_write: matches!(self, Self::A3947 | Self::A3955 | Self::A3957),
+            extended_sound_mode_write: matches!(
+                self,
+                Self::A3936 | Self::A3947 | Self::A3952 | Self::A3955 | Self::A3957 | Self::A3968
+            ),
             // The session can confirm the P40i ear-canal ANC write from the state.
             anc_personalized_to_ear_canal_write: matches!(self, Self::A3955),
             // The state reports a per-button enabled flag before the action byte.
@@ -892,6 +1015,12 @@ impl ModelDriver {
             noise_canceling_write: matches!(self, Self::D1301),
             post_sleep_audio_write: matches!(self, Self::D1301),
             auto_switch_once_asleep_write: matches!(self, Self::D1301),
+            // The legacy flag registration sends these prompt writes without
+            // waiting for a response and confirms them from the bulk state.
+            listening_mode_prompt_write: matches!(self, Self::D1301),
+            noise_canceling_prompt_write: matches!(self, Self::D1301),
+            incoming_calls_during_bluetooth_mode_write: matches!(self, Self::D1301),
+            auto_power_off_prompt_write: matches!(self, Self::D1301),
             auto_stop_timer: matches!(self, Self::D1301),
             alarms: matches!(self, Self::D1301),
         }
@@ -937,6 +1066,18 @@ impl ModelDriver {
                     | ExtendedSoundModeSetting::WindNoiseSuppression(_)
             ),
             Self::A3957 => a3957::supports_submode(setting),
+            // The shared six-byte block of the A3936, A3952 and A3968 offers the
+            // transparency and noise-canceling sub-modes, the named manual
+            // strength (weak/moderate/strong) and the wind-suppression flag.
+            Self::A3936 | Self::A3952 | Self::A3968 => matches!(
+                setting,
+                ExtendedSoundModeSetting::Transparency(_)
+                    | ExtendedSoundModeSetting::NoiseCanceling(
+                        NoiseCancelingMode::Manual | NoiseCancelingMode::Adaptive
+                    )
+                    | ExtendedSoundModeSetting::ManualNoiseCanceling(1..=3)
+                    | ExtendedSoundModeSetting::WindNoiseSuppression(_)
+            ),
             _ => false,
         }
     }
@@ -1060,6 +1201,44 @@ impl ModelDriver {
     /// [`dual_with_peers`].
     pub const fn has_paired_layout(self) -> bool {
         matches!(self, Self::A3330 | Self::A3388 | Self::A3876 | Self::D1101)
+    }
+
+    /// The noise-canceling sub-modes the legacy driver registers for the shared
+    /// four-byte ambient block.
+    ///
+    /// The build order is the legacy `AvailableSoundModes` table, not the wire
+    /// order: `Transport` (0), `Indoor` (2) and `Outdoor` (1).
+    pub const fn ambient_noise_canceling_modes(self) -> &'static [AmbientNoiseCancelingMode] {
+        match self {
+            Self::A3027 | Self::A3030 => a3027::AMBIENT_NOISE_CANCELING_MODES,
+            Self::A3028 | Self::A3029 => a3028::AMBIENT_NOISE_CANCELING_MODES,
+            Self::A3031 => a3031::AMBIENT_NOISE_CANCELING_MODES,
+            _ => &[],
+        }
+    }
+
+    /// Whether the legacy driver offers the given noise-canceling sub-mode.
+    ///
+    /// The parser accepts the fourth wire value (`Custom`) as a state value, but
+    /// none of the models in this family registers it as a selectable setting.
+    pub fn supports_ambient_noise_canceling_mode(self, mode: AmbientNoiseCancelingMode) -> bool {
+        self.ambient_noise_canceling_modes().contains(&mode)
+    }
+
+    /// The shared six-byte sound-mode layout of a dual-battery model, if the
+    /// model decodes one.
+    pub const fn dual_sound_mode_layout(self) -> Option<&'static dual::DualLayout> {
+        match self {
+            Self::A3936 => Some(&a3936::LAYOUT),
+            Self::A3952 => Some(&a3952::LAYOUT),
+            Self::A3968 => Some(&a3968::LAYOUT),
+            _ => None,
+        }
+    }
+
+    /// Whether the model reports the six-byte dual-battery sound-mode block.
+    pub const fn is_dual_sound_mode_layout(self) -> bool {
+        matches!(self, Self::A3936 | Self::A3952 | Self::A3968)
     }
 
     /// Whether the model can select the given ambient sound mode.
@@ -1581,6 +1760,9 @@ impl ModelDriver {
             Self::A3953 => button.index() < 6,
             // Liberty 5 reports all eight press gestures and no slide gestures.
             Self::A3957 => button.index() < 8,
+            // The D1202 family registers the eight press gestures and no slide
+            // gestures.
+            Self::D1202 | Self::D1202C => button.index() < 8,
             Self::A3944 | Self::A3945 | Self::A3948 => matches!(
                 button,
                 FamilyButton::LeftSinglePress
@@ -1591,6 +1773,15 @@ impl ModelDriver {
                     | FamilyButton::RightLongPress
             ),
             Self::A3947 | Self::A3955 | Self::A3959 => true,
+            // The D1301 registration configures double and triple presses; it
+            // has no single or long press entries.
+            Self::D1301 => matches!(
+                button,
+                FamilyButton::LeftDoublePress
+                    | FamilyButton::RightDoublePress
+                    | FamilyButton::LeftTriplePress
+                    | FamilyButton::RightTriplePress
+            ),
             _ => false,
         }
     }
@@ -1612,8 +1803,9 @@ impl ModelDriver {
 
     /// The action ids the model's legacy registration offers for this button.
     ///
-    /// The A3944 and A3948 register `COMMON_ACTIONS_WITHOUT_SOUND_MODES`; the
-    /// A3959 registers `COMMON_ACTIONS`, which also offers the ambient mode.
+    /// The A3944, A3945 and A3948 register
+    /// `COMMON_ACTIONS_WITHOUT_SOUND_MODES`; the A3959 registers
+    /// `COMMON_ACTIONS`, which also offers the ambient mode.
     pub fn family_button_actions(self, button: FamilyButton) -> Option<&'static [u8]> {
         if !self.button_supported(button) {
             return None;
@@ -1631,8 +1823,19 @@ impl ModelDriver {
             Self::A3947 | Self::A3953 | Self::A3955 | Self::A3957 => {
                 Some(&COMMON_BUTTON_ACTIONS[..])
             }
+            // The D1202 registration offers the minimal table for single presses
+            // and the shared table for the other gestures.
+            Self::D1202 | Self::D1202C => match button {
+                FamilyButton::LeftSinglePress | FamilyButton::RightSinglePress => {
+                    Some(&D1202_SINGLE_BUTTON_ACTIONS[..])
+                }
+                _ => Some(&COMMON_BUTTON_ACTIONS[..]),
+            },
             Self::A3959 => Some(&[0, 1, 2, 3, 4, 5, 6]),
-            Self::A3944 | Self::A3948 => Some(&[0, 1, 2, 3, 5, 6]),
+            Self::A3944 | Self::A3945 | Self::A3948 => Some(&[0, 1, 2, 3, 5, 6]),
+            // The D1301 registration has its own table without the ambient
+            // sound mode or the voice-assistant action.
+            Self::D1301 => Some(&d1301::BUTTON_ACTION_IDS[..]),
             _ => None,
         }
     }
@@ -1640,7 +1843,14 @@ impl ModelDriver {
     /// Whether the legacy registration derives availability from the action
     /// nibble instead of trusting the reported enabled flag.
     pub const fn family_button_ignores_enabled_flag(self) -> bool {
-        matches!(self, Self::A3953 | Self::A3954)
+        // The D1301 registration has no enabled byte (`EnabledFlagKind::None`);
+        // a disabled button is encoded as the sentinel action, like A3953/A3954.
+        // The D1202 family registers the shared button module with
+        // `EnabledFlagKind::None` too, so its disabled state is the sentinel.
+        matches!(
+            self,
+            Self::A3953 | Self::A3954 | Self::D1202 | Self::D1202C | Self::D1301
+        )
     }
 
     /// The legacy action ids the model's button registration offers.
@@ -1716,6 +1926,27 @@ impl ModelDriver {
     ) -> bool {
         self.capabilities().button_configuration_write
             && dual_with_peers::button_table_action_supported(self, button, gesture, action)
+    }
+
+    /// Whether the model registers the call-button table entry of one gesture.
+    ///
+    /// The A3330 legacy driver registers a second action table for the buttons
+    /// pressed during a call: double and long presses of each side, written with
+    /// the separate `04 87` command.
+    pub fn call_button_supported(self, button: Button, gesture: Gesture) -> bool {
+        self.capabilities().call_button_configuration_write
+            && dual_with_peers::call_button_table_entry_supported(self, button, gesture)
+    }
+
+    /// Whether the call-button table offers an action id for one gesture.
+    pub fn call_button_action_supported(
+        self,
+        button: Button,
+        gesture: Gesture,
+        action: u8,
+    ) -> bool {
+        self.call_button_supported(button, gesture)
+            && dual_with_peers::call_button_table_action_supported(self, button, gesture, action)
     }
 
     /// Whether the model's legacy registration carries this press gesture.
@@ -2190,6 +2421,8 @@ impl ModelDriver {
             case_features: CaseFeatures::decode(&body[A3954_CASE_FEATURES]),
             spatial_audio: a3954_spatial_audio(body),
             sound_leak_compensation: optional_bool(body[A3954_SOUND_LEAK_COMPENSATION]),
+            surround_sound: None,
+            touch_lock: None,
             case_language: CaseLanguage::decode(body[A3954_CASE_LANGUAGE]),
             press_sensitivity: None,
             ldac: None,
@@ -2267,10 +2500,7 @@ impl ModelDriver {
                 a3933::EQUALIZER_COMMAND,
                 a3933::equalizer_write_body(setting, state)?,
             )),
-            Self::A3936 => Ok(EqualizerWrite::new(
-                EQUALIZER_COMMAND,
-                dual::equalizer_write_body(setting, state, &a3936::LAYOUT, true)?,
-            )),
+            Self::A3936 => dual::equalizer_write(setting, state, &a3936::LAYOUT, true),
             Self::A3951 => a3951::equalizer_write(setting, state),
             Self::A3953 => Ok(EqualizerWrite::new(
                 EQUALIZER_COMMAND,
@@ -2280,14 +2510,10 @@ impl ModelDriver {
                 EQUALIZER_COMMAND,
                 a3957::equalizer_write_body(setting, state)?,
             )),
-            Self::A3952 => Ok(EqualizerWrite::new(
-                EQUALIZER_COMMAND,
-                dual::equalizer_write_body(setting, state, &a3952::LAYOUT, false)?,
-            )),
-            Self::A3968 => Ok(EqualizerWrite::new(
-                EQUALIZER_COMMAND,
-                dual::equalizer_write_body(setting, state, &a3968::LAYOUT, true)?,
-            )),
+            // The A3952 legacy registration does not force hear-id support, so a
+            // state whose age-range byte is absent selects the `03 86` format.
+            Self::A3952 => dual::equalizer_write(setting, state, &a3952::LAYOUT, false),
+            Self::A3968 => dual::equalizer_write(setting, state, &a3968::LAYOUT, true),
             Self::A3944 => Ok(EqualizerWrite::new(
                 EQUALIZER_WITH_DRC_COMMAND,
                 a3944::equalizer_write_body(setting, state)?,
@@ -2353,6 +2579,9 @@ pub struct Capabilities {
     pub positioned_sound_mode_write: bool,
     /// The session can confirm writes of the ambient mode without a scale position.
     pub ambient_sound_mode_write: bool,
+    /// The session can confirm a noise-canceling sub-mode change of the shared
+    /// four-byte ambient block, including the legacy ordered workaround.
+    pub ambient_noise_canceling_mode_write: bool,
     /// The session can confirm writes of the equalizer curve.
     pub equalizer_write: bool,
     /// The session can confirm writes of the gaming-mode flag.
@@ -2369,6 +2598,9 @@ pub struct Capabilities {
     pub power_off: bool,
     /// The session can confirm a per-button action write.
     pub button_configuration_write: bool,
+    /// The session can confirm a call-button action write of the A3330's
+    /// second action table (`04 87`).
+    pub call_button_configuration_write: bool,
     /// The session can confirm writes of the buttons-enabled flag.
     pub buttons_enabled_write: bool,
     /// The session can confirm the single double-press configuration byte the
@@ -2431,6 +2663,10 @@ pub struct Capabilities {
     pub case_features_write: bool,
     /// The session can confirm writes of the sound leak compensation flag.
     pub sound_leak_compensation_write: bool,
+    /// The session can confirm writes of the surround sound flag.
+    pub surround_sound_write: bool,
+    /// The session can confirm writes of the touch lock flag.
+    pub touch_lock_write: bool,
     /// The session can confirm writes of the case language.
     pub case_language_write: bool,
     /// The session can confirm writes of the earbud press sensitivity.
@@ -2453,6 +2689,14 @@ pub struct Capabilities {
     pub post_sleep_audio_write: bool,
     /// The session can confirm writes of the auto-switch-once-asleep flag.
     pub auto_switch_once_asleep_write: bool,
+    /// The session can confirm writes of the D1301 listening-mode prompt flag.
+    pub listening_mode_prompt_write: bool,
+    /// The session can confirm writes of the D1301 noise-canceling prompt flag.
+    pub noise_canceling_prompt_write: bool,
+    /// The session can confirm writes of the D1301 incoming-calls flag.
+    pub incoming_calls_during_bluetooth_mode_write: bool,
+    /// The session can confirm writes of the D1301 auto-power-off prompt flag.
+    pub auto_power_off_prompt_write: bool,
     /// The session can read and rewrite the auto-stop timer report.
     pub auto_stop_timer: bool,
     /// The session can read and rewrite the alarm list.
@@ -2733,7 +2977,10 @@ pub struct PairedButtonWrite {
 }
 
 impl PairedButtonWrite {
-    /// The `04 81` body: the side, the button id and the packed action byte.
+    /// The write body: the side, the button id and the packed action byte.
+    ///
+    /// The command is the model's own: `04 81` for the main table and `04 87`
+    /// for the A3330 call-button table.
     pub const fn body(self) -> [u8; 3] {
         self.body
     }
@@ -2744,6 +2991,24 @@ impl PairedButtonWrite {
     }
 }
 
+/// Which legacy button table of a paired state a write addresses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PairedButtonTable {
+    /// The `04 81` table every paired model registers.
+    Standard,
+    /// The A3330 `04 87` call-button table.
+    Call,
+}
+
+impl PairedButtonTable {
+    fn configuration(self, paired: PairedState) -> Option<PairedButtonConfiguration> {
+        match self {
+            Self::Standard => paired.buttons,
+            Self::Call => paired.call_buttons,
+        }
+    }
+}
+
 /// The action half of a paired-layout button write a fresh read-back must
 /// report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2751,7 +3016,8 @@ pub struct PairedButtonExpectation {
     button: Button,
     gesture: Gesture,
     tws_connected: bool,
-    action: u8,
+    action: Option<u8>,
+    table: PairedButtonTable,
 }
 
 impl PairedButtonExpectation {
@@ -2760,16 +3026,22 @@ impl PairedButtonExpectation {
         self.tws_connected
     }
 
+    /// The action reported by the changed half of a fresh state, if any.
+    pub fn observed(self, state: DeviceState) -> Option<Option<u8>> {
+        let paired = state.paired?;
+        let status = self
+            .table
+            .configuration(paired)?
+            .status(self.button, self.gesture)?;
+        Some(status.action(self.tws_connected))
+    }
+
     /// Whether the state reports the requested action in the changed half.
     ///
     /// Only the half selected when the write was built is compared, so a TWS
     /// change between the write and its read-back cannot confirm another half.
     pub fn matches(self, state: DeviceState) -> bool {
-        state
-            .paired
-            .and_then(|paired| paired.buttons)
-            .and_then(|buttons| buttons.status(self.button, self.gesture))
-            .is_some_and(|status| status.action(self.tws_connected) == Some(self.action))
+        self.observed(state) == Some(self.action)
     }
 }
 
@@ -2888,6 +3160,10 @@ pub struct PairedState {
     pub buttons_enabled: Option<bool>,
     /// Per-gesture button actions, when the model reports its action block.
     pub buttons: Option<PairedButtonConfiguration>,
+    /// Per-gesture call-button actions, when the model registers a second table
+    /// (the A3330). The entries are the same side and gesture pair as the main
+    /// table, so they are kept in a separate configuration.
+    pub call_buttons: Option<PairedButtonConfiguration>,
     /// Whether LDAC is enabled, when the model reports the flag.
     pub ldac: Option<bool>,
     /// Colorful-light settings, when the model reports them.
@@ -3029,6 +3305,10 @@ pub struct DeviceState {
     pub spatial_audio: Option<SpatialAudioState>,
     /// Whether sound leak compensation is on, if the state reports the flag.
     pub sound_leak_compensation: Option<bool>,
+    /// Whether surround sound is on, if the state reports the shared flag.
+    pub surround_sound: Option<bool>,
+    /// Whether the touch controls are locked, if the state reports the flag.
+    pub touch_lock: Option<bool>,
     /// The reported case language, if the state carries it.
     pub case_language: Option<CaseLanguage>,
     /// The reported earbud press sensitivity, when the state carries a
@@ -3135,12 +3415,7 @@ impl DeviceState {
                 if requested.music_mode.is_some() {
                     return Err(ModelError::InvalidSpatialAudioWrite);
                 }
-                let frame = d1202::spatial_audio_write(write, &self, raw_state)?;
-                Ok(vec![SpatialAudioCommand::new(
-                    frame.command(),
-                    frame.body().to_vec(),
-                    frame.expected(),
-                )])
+                d1202::spatial_audio_commands(write, &self, raw_state)
             }
             _ => Err(ModelError::InvalidSpatialAudioWrite),
         }
@@ -3226,6 +3501,33 @@ impl DeviceState {
             || self.sound_leak_compensation.is_none()
         {
             return Err(ModelError::InvalidSoundLeakCompensationWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// The surround-sound flag the state reports, whichever layout carries it.
+    ///
+    /// The A3947 and A3959 report the flag at the top level and the A3968 in
+    /// its settings snapshot, so a write and its read-back compare the same
+    /// value.
+    pub fn reported_surround_sound(self) -> Option<bool> {
+        self.surround_sound.or(self.settings.surround_sound)
+    }
+
+    /// Builds a surround sound write for a device that reports the shared flag.
+    pub fn surround_sound_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().surround_sound_write
+            || self.reported_surround_sound().is_none()
+        {
+            return Err(ModelError::InvalidSurroundSoundWrite);
+        }
+        Ok([u8::from(enabled)])
+    }
+
+    /// Builds a touch lock write for a device that reports the flag.
+    pub fn touch_lock_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
+        if !self.model.capabilities().touch_lock_write || self.touch_lock.is_none() {
+            return Err(ModelError::InvalidTouchLockWrite);
         }
         Ok([u8::from(enabled)])
     }
@@ -3380,9 +3682,12 @@ impl DeviceState {
             Some(SoundModeControls::A3957(controls)) => {
                 a3957::ambient_sound_mode_write(mode, controls).map(|body| body.to_vec())
             }
-            Some(SoundModeControls::SeparateIdentity(controls)) => {
-                separate_identity::ambient_sound_mode_write(self.model, mode, controls)
-            }
+            Some(SoundModeControls::SeparateIdentity(controls)) => match self.model {
+                // The A3951 registration exposes its own noise-canceling and
+                // transparency sub-modes; the write echoes them unchanged.
+                ModelDriver::A3951 => a3951::sound_mode_write(mode, controls),
+                _ => separate_identity::ambient_sound_mode_write(self.model, mode, controls),
+            },
             _ => Err(ModelError::InvalidSoundModeWrite),
         }
     }
@@ -3394,6 +3699,55 @@ impl DeviceState {
             return Err(ModelError::InvalidSoundModeWrite);
         };
         a3028::sound_mode_write(mode, controls)
+    }
+
+    /// The four-byte ambient sound-mode block the legacy `SoundModes` encodes.
+    ///
+    /// The ported write paths echo this block or one field of it; a state that
+    /// does not carry the shared block reports nothing.
+    pub fn ambient_sound_mode_block(self) -> Option<[u8; 4]> {
+        let SoundModeControls::Ambient(controls) = self.sound_mode_controls? else {
+            return None;
+        };
+        let mode = self.sound_mode?;
+        Some([mode.wire(), controls[0], controls[1], controls[2]])
+    }
+
+    /// The reported noise-canceling sub-mode of the shared four-byte ambient
+    /// block, when the byte is one the legacy mode table offers.
+    ///
+    /// The legacy parser accepts the fourth wire value (`Custom`) as a state
+    /// value, but none of these models registers it as a selectable setting, so
+    /// it stays unknown and never admits or confirms a write.
+    pub fn ambient_noise_canceling_mode(self) -> Option<AmbientNoiseCancelingMode> {
+        let SoundModeControls::Ambient([noise_canceling, _, _]) = self.sound_mode_controls? else {
+            return None;
+        };
+        AmbientNoiseCancelingMode::decode(noise_canceling)
+    }
+
+    /// Builds the ordered `06 81` bodies for a noise-canceling sub-mode change.
+    ///
+    /// The legacy modifier temporarily switches the ambient mode to noise
+    /// canceling when the requested sub-mode differs from the reported one and
+    /// the device is not already in noise canceling; a request for the reported
+    /// sub-mode needs no frame because the legacy modifier returns before a
+    /// write. The transparency and custom bytes are echoed from the fresh state
+    /// (the unexposed custom level keeps the legacy clamp).
+    pub fn ambient_noise_canceling_write_steps(
+        self,
+        target: AmbientNoiseCancelingMode,
+    ) -> Result<Vec<[u8; 4]>, ModelError> {
+        if !self.model.supports_ambient_noise_canceling_mode(target) {
+            return Err(ModelError::InvalidNoiseCancelingModeWrite);
+        }
+        let Some(SoundModeControls::Ambient(controls)) = self.sound_mode_controls else {
+            return Err(ModelError::InvalidNoiseCancelingModeWrite);
+        };
+        let ambient = self
+            .sound_mode
+            .ok_or(ModelError::InvalidNoiseCancelingModeWrite)?;
+        a3028::ambient_noise_canceling_write_steps(ambient, controls, target)
     }
 
     /// Builds an ambient-mode write from the latest A3959 controls.
@@ -3420,18 +3774,59 @@ impl DeviceState {
     /// field that needs a parent change first is refused with the named missing
     /// step instead of imitating a multi-step sequence. Fields the write does
     /// not change are echoed from the fresh state.
-    pub fn a3959_submode_write(
+    pub fn a3959_submode_writes(
         self,
         setting: A3959SoundModeSetting,
-    ) -> Result<[u8; 7], ModelError> {
+    ) -> Result<Vec<[u8; 7]>, ModelError> {
         if self.model != ModelDriver::A3959 {
             return Err(ModelError::InvalidSoundModeWrite);
         }
         let modes = self
             .a3959_sound_modes()
             .ok_or(ModelError::InvalidSoundModeWrite)?;
-        let ambient = self.sound_mode.ok_or(ModelError::InvalidSoundModeWrite)?;
-        modes.with_change(setting, ambient)
+        modes.write_steps(setting)
+    }
+
+    /// Builds the last `06 81` step of an A3959 sub-field change.
+    ///
+    /// This is the frame a migration ends with; the session transmits the whole
+    /// ordered sequence through [`Self::a3959_submode_writes`].
+    pub fn a3959_submode_write(
+        self,
+        setting: A3959SoundModeSetting,
+    ) -> Result<[u8; 7], ModelError> {
+        let mut steps = self.a3959_submode_writes(setting)?;
+        match steps.pop() {
+            Some(last) => Ok(last),
+            None => self
+                .a3959_submode_write_target(setting)?
+                .ok_or(ModelError::InvalidSoundModeWrite),
+        }
+    }
+
+    /// Returns the complete final block of an A3959 sub-mode migration.
+    pub fn a3959_submode_write_target(
+        self,
+        setting: A3959SoundModeSetting,
+    ) -> Result<Option<[u8; 7]>, ModelError> {
+        if self.model != ModelDriver::A3959 {
+            return Ok(None);
+        }
+        let modes = self
+            .a3959_sound_modes()
+            .ok_or(ModelError::InvalidSoundModeWrite)?;
+        modes.write_target(setting).map(Some)
+    }
+
+    /// Whether a fresh A3959 state reports the expected writable block.
+    pub fn a3959_submode_controls_match(
+        self,
+        setting: A3959SoundModeSetting,
+        expected: [u8; 7],
+    ) -> bool {
+        self.a3959_sound_modes().is_some_and(|modes| {
+            modes.matches(setting) && a3959::writable_controls_match(modes.raw(), expected)
+        })
     }
 
     /// Whether a fresh state reports the requested A3959 sub-field value.
@@ -3468,9 +3863,45 @@ impl DeviceState {
         Ok([u8::from(enabled)])
     }
 
+    /// The touch-tone flag the state reports, whichever layout carries it.
+    pub const fn touch_tone_enabled(&self) -> Option<bool> {
+        match self.touch_tone {
+            Some(enabled) => Some(enabled),
+            None => match self.paired {
+                Some(paired) => paired.touch_tone,
+                None => None,
+            },
+        }
+    }
+
+    /// The low-battery-prompt flag the state reports, whichever layout carries it.
+    pub const fn low_battery_prompt_enabled(&self) -> Option<bool> {
+        match self.settings.low_battery_prompt {
+            Some(enabled) => Some(enabled),
+            None => match self.paired {
+                Some(paired) => paired.low_battery_prompt,
+                None => None,
+            },
+        }
+    }
+
+    /// The voice-prompt flag the state reports, whichever layout carries it.
+    pub const fn voice_prompt_enabled(&self) -> Option<bool> {
+        match self.voice_prompt {
+            Some(enabled) => Some(enabled),
+            None => match self.settings.voice_prompt {
+                Some(enabled) => Some(enabled),
+                None => match self.paired {
+                    Some(paired) => paired.voice_prompt,
+                    None => None,
+                },
+            },
+        }
+    }
+
     /// Builds a touch-tone write for a device that reports the measured flag.
     pub fn touch_tone_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
-        if !self.model.capabilities().touch_tone_write || self.touch_tone.is_none() {
+        if !self.model.capabilities().touch_tone_write || self.touch_tone_enabled().is_none() {
             return Err(ModelError::InvalidTouchToneWrite);
         }
         Ok([u8::from(enabled)])
@@ -3482,7 +3913,7 @@ impl DeviceState {
     /// admit a write.
     pub fn low_battery_prompt_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
         if !self.model.capabilities().low_battery_prompt_write
-            || self.settings.low_battery_prompt.is_none()
+            || self.low_battery_prompt_enabled().is_none()
         {
             return Err(ModelError::InvalidLowBatteryPromptWrite);
         }
@@ -3539,15 +3970,18 @@ impl DeviceState {
 
     /// Builds one extended sound-mode sub-mode write from a fresh state.
     ///
-    /// The legacy drivers change these fields through the ordered sound-mode
-    /// migration. A field whose migration requirement is already met is a
-    /// single `06 81` step, which is the write built here; a field that needs a
-    /// parent change first is refused with the named missing step instead of
-    /// imitating a multi-step sequence.
+    /// This is the single-frame path for a sub-mode the migration requirement
+    /// already reaches in one step; the session uses
+    /// [`Self::extended_submode_writes`] for the ordered sequence. The
+    /// dual-battery models report a six-byte block, so their writes are served
+    /// by [`Self::extended_submode_writes`] instead.
     pub fn extended_submode_write(
         self,
         setting: ExtendedSoundModeSetting,
     ) -> Result<[u8; 7], ModelError> {
+        if self.model.is_dual_sound_mode_layout() {
+            return Err(ModelError::InvalidSoundModeWrite);
+        }
         if !self.model.supports_extended_sound_mode(setting) {
             return Err(ModelError::InvalidSoundModeWrite);
         }
@@ -3559,75 +3993,147 @@ impl DeviceState {
     }
 
     /// Builds every ordered extended sound-mode step from a fresh state.
+    ///
+    /// Each model contributes its own migration tree and control-block mapping
+    /// from its legacy `SoundModes` structure; a control byte the plan would
+    /// have to rewrite without a documented value is a typed refusal before any
+    /// frame is transmitted.
     pub fn extended_submode_writes(
         self,
         setting: ExtendedSoundModeSetting,
-    ) -> Result<Vec<[u8; 7]>, ModelError> {
-        if self.model == ModelDriver::A3957 {
-            let Some(SoundModeControls::A3957(controls)) = self.sound_mode_controls else {
-                return Err(ModelError::InvalidSoundModeWrite);
-            };
-            return a3957::submode_write_steps(setting, controls);
+    ) -> Result<Vec<Vec<u8>>, ModelError> {
+        match self.model {
+            ModelDriver::A3947 => {
+                let modes = self
+                    .extended_sound_modes
+                    .ok_or(ModelError::InvalidSoundModeWrite)?;
+                a3947::submode_write_steps(setting, modes.block)
+                    .map(|steps| steps.into_iter().map(|step| step.to_vec()).collect())
+            }
+            ModelDriver::A3955 => {
+                let modes = self
+                    .extended_sound_modes
+                    .ok_or(ModelError::InvalidSoundModeWrite)?;
+                a3955::submode_write_steps(setting, modes.block)
+                    .map(|steps| steps.into_iter().map(|step| step.to_vec()).collect())
+            }
+            ModelDriver::A3957 => {
+                let Some(SoundModeControls::A3957(controls)) = self.sound_mode_controls else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                a3957::submode_write_steps(setting, controls)
+                    .map(|steps| steps.into_iter().map(|step| step.to_vec()).collect())
+            }
+            // The six-byte dual-battery block goes through the same ordered
+            // pipeline: the model's layout selects the single measured frame or
+            // the A3952 requirement-tree migration.
+            ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968 => {
+                let Some(layout) = self.model.dual_sound_mode_layout() else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                let Some(block) = self.dual_submode_block() else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                dual::submode_write_steps(setting, block, layout)
+                    .map(|steps| steps.into_iter().map(|step| step.to_vec()).collect())
+            }
+            _ => Err(ModelError::InvalidSoundModeWrite),
         }
-        self.extended_submode_write(setting)
-            .map(|write| vec![write])
     }
 
-    /// Returns the complete final control block of an A3957 sub-mode migration.
-    pub fn a3957_submode_write_target(
+    /// The measured six-byte sound-mode block, when the state carries one.
+    pub const fn dual_submode_block(self) -> Option<[u8; 6]> {
+        match self.sound_mode_controls {
+            Some(SoundModeControls::Dual(block)) => Some(block),
+            _ => None,
+        }
+    }
+
+    /// Returns the complete final control block of a sub-mode migration.
+    pub fn extended_submode_write_target(
         self,
         setting: ExtendedSoundModeSetting,
-    ) -> Result<Option<[u8; 7]>, ModelError> {
-        if self.model != ModelDriver::A3957 {
-            return Ok(None);
+    ) -> Result<Option<ExtendedSubmodeControls>, ModelError> {
+        match self.model {
+            ModelDriver::A3947 => {
+                let modes = self
+                    .extended_sound_modes
+                    .ok_or(ModelError::InvalidSoundModeWrite)?;
+                a3947::submode_write_target(setting, modes.block)
+                    .map(|target| Some(ExtendedSubmodeControls::Seven(target)))
+            }
+            ModelDriver::A3955 => {
+                let modes = self
+                    .extended_sound_modes
+                    .ok_or(ModelError::InvalidSoundModeWrite)?;
+                a3955::submode_write_target(setting, modes.block)
+                    .map(|target| Some(ExtendedSubmodeControls::Seven(target)))
+            }
+            ModelDriver::A3957 => {
+                let Some(SoundModeControls::A3957(controls)) = self.sound_mode_controls else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                a3957::submode_write_target(setting, controls)
+                    .map(|target| Some(ExtendedSubmodeControls::Seven(target)))
+            }
+            ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968 => {
+                let Some(layout) = self.model.dual_sound_mode_layout() else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                let Some(block) = self.dual_submode_block() else {
+                    return Err(ModelError::InvalidSoundModeWrite);
+                };
+                dual::submode_write_target(setting, block, layout)
+                    .map(|target| target.map(ExtendedSubmodeControls::Six))
+            }
+            _ => Ok(None),
         }
-        let Some(SoundModeControls::A3957(controls)) = self.sound_mode_controls else {
-            return Err(ModelError::InvalidSoundModeWrite);
-        };
-        a3957::submode_write_target(setting, controls).map(Some)
     }
 
-    /// Whether a fresh A3957 state reports the expected writable controls.
-    pub fn a3957_submode_controls_match(self, expected: [u8; 7]) -> bool {
-        self.model == ModelDriver::A3957
-            && matches!(
+    /// Whether a fresh state reports the expected writable controls.
+    pub fn extended_submode_controls_match(self, expected: ExtendedSubmodeControls) -> bool {
+        match (self.model, expected) {
+            (ModelDriver::A3947, ExtendedSubmodeControls::Seven(expected)) => self
+                .extended_sound_modes
+                .is_some_and(|modes| a3947::writable_controls_match(modes.block, expected)),
+            (ModelDriver::A3955, ExtendedSubmodeControls::Seven(expected)) => self
+                .extended_sound_modes
+                .is_some_and(|modes| a3955::writable_controls_match(modes.block, expected)),
+            (ModelDriver::A3957, ExtendedSubmodeControls::Seven(expected)) => matches!(
                 self.sound_mode_controls,
                 Some(SoundModeControls::A3957(controls))
                     if a3957::writable_controls_match(controls, expected)
-            )
+            ),
+            (
+                ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968,
+                ExtendedSubmodeControls::Six(expected),
+            ) => self
+                .dual_submode_block()
+                .is_some_and(|block| dual::submode_controls_match(block, expected)),
+            _ => false,
+        }
     }
 
     /// Whether a fresh state reports the requested extended sub-mode value.
     pub fn extended_submode_matches(self, setting: ExtendedSoundModeSetting) -> bool {
-        if self.model == ModelDriver::A3957 {
-            return matches!(self.sound_mode_controls, Some(SoundModeControls::A3957(controls)) if a3957::submode_matches(setting, controls));
-        }
-        let Some(modes) = self.extended_sound_modes else {
-            return false;
-        };
-        match setting {
-            ExtendedSoundModeSetting::Transparency(value) => modes.transparency_mode == Some(value),
-            ExtendedSoundModeSetting::NoiseCanceling(value) => {
-                modes.noise_canceling_mode == Some(value)
-            }
-            ExtendedSoundModeSetting::ManualNoiseCanceling(level) => {
-                modes.manual_noise_canceling == Some(level)
-            }
-            ExtendedSoundModeSetting::Transportation(value) => {
-                modes.transportation_mode == Some(value)
-            }
-            ExtendedSoundModeSetting::MultiScene(value) => {
-                modes.multi_scene_noise_canceling == Some(value)
-            }
-            ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
-                modes.wind_noise_suppression == Some(enabled)
-            }
-            ExtendedSoundModeSetting::EnvironmentDetection(enabled) => {
-                modes.environment_detection == Some(enabled)
-            }
+        match self.model {
+            ModelDriver::A3947 => self
+                .extended_sound_modes
+                .is_some_and(|modes| a3947::submode_matches(setting, modes.block)),
+            ModelDriver::A3955 => self
+                .extended_sound_modes
+                .is_some_and(|modes| a3955::submode_matches(setting, modes.block)),
+            ModelDriver::A3957 => matches!(
+                self.sound_mode_controls,
+                Some(SoundModeControls::A3957(controls))
+                    if a3957::submode_matches(setting, controls)
+            ),
+            ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968 => self
+                .dual_submode_block()
+                .is_some_and(|block| dual::submode_matches(setting, block)),
+            _ => false,
         }
     }
-
     /// The value a fresh state reports for the requested extended sub-mode.
     pub fn extended_submode_observed(
         self,
@@ -3712,12 +4218,23 @@ impl DeviceState {
         Ok((A3116_VOLUME_COMMAND, a3116::volume_write_body(volume)?))
     }
 
-    /// Builds a voice prompt write for a model that exposes the targeted flag.
+    /// Builds a voice prompt write for a model that reports the flag.
     ///
-    /// The flag is only writable when the current state reports it, which
-    /// requires firmware that answers the targeted read.
+    /// The A3116 exposes the flag only through the targeted `01 10` read, so
+    /// its write needs the firmware-gated state value. The A3876 reports the
+    /// flag in its bulk state (body offset 75) and writes the same `01 90`
+    /// command; its result is confirmed by a fresh state response.
     pub fn voice_prompt_write(self, enabled: bool) -> Result<([u8; 2], Vec<u8>), ModelError> {
-        if !self.model.capabilities().voice_prompt_write || self.voice_prompt.is_none() {
+        if !self.model.capabilities().voice_prompt_write {
+            return Err(ModelError::InvalidVoicePromptWrite);
+        }
+        if self.model == ModelDriver::A3876 {
+            if self.paired.and_then(|paired| paired.voice_prompt).is_none() {
+                return Err(ModelError::InvalidVoicePromptWrite);
+            }
+            return Ok((VOICE_PROMPT_FLAG_COMMAND, vec![u8::from(enabled)]));
+        }
+        if self.voice_prompt.is_none() {
             return Err(ModelError::InvalidVoicePromptWrite);
         }
         Ok((
@@ -3791,15 +4308,19 @@ impl DeviceState {
     /// The legacy `04 81` body is the side, the press button id and the action
     /// byte. The six-entry registrations pack two action ids into that byte: the
     /// write replaces the half the reported TWS status selects and keeps the
-    /// neighbouring half as the state reported it. A button the state reports
-    /// disabled is refused: enabling it also changes the enabled flag, which the
-    /// legacy driver sends as the separate `04 83` frame that a single write
-    /// does not express.
+    /// neighbouring half as the state reported it.
+    ///
+    /// A button the state reports disabled is enabled by the legacy
+    /// two-frame sequence: the action frame above, then the separate `04 83`
+    /// enabled-flag frame. Both frames are one operation and the fresh read-back
+    /// must report the new action and the enabled flag.
     ///
     /// `action` is `None` to disable the button: the write carries the legacy
     /// disabled sentinel for the selected half. Only a model whose registration
     /// encodes disabling in the action byte itself accepts it; a model with a
-    /// separate enabled flag needs the `04 83` frame and is refused.
+    /// separate enabled flag goes through the legacy
+    /// `DisablingOneSideDisablesOther` registration, which changes the other
+    /// side in the same user action and is refused as a one-command write.
     pub fn button_write(
         self,
         button: Button,
@@ -3817,17 +4338,25 @@ impl DeviceState {
         let status = buttons
             .status(button, gesture)
             .ok_or(ModelError::InvalidButtonWrite)?;
-        if self.model.button_reports_enabled_flag() {
-            if status.enabled() != Some(true) {
-                // The enabled flag would have to change too, which needs `04 83`.
-                return Err(ModelError::ButtonUnavailable);
+        let reports_enabled_flag = self.model.button_reports_enabled_flag();
+        let enable = if reports_enabled_flag {
+            match (status.enabled(), action) {
+                // The legacy state modifier sends `04 81` when the action
+                // changes and then `04 83` when the enabled flag changes, so
+                // enabling a disabled button is the documented two-frame
+                // sequence of one write.
+                (Some(false), Some(_)) => true,
+                // A registration that reports the enabled flag disables through
+                // the same frame, but the legacy setting also changes the other
+                // side of the press kind, which one command cannot express.
+                (_, None) => return Err(ModelError::ButtonUnavailable),
+                // An unrecognized flag cannot be confirmed by a read-back.
+                (None, _) => return Err(ModelError::ButtonUnavailable),
+                (Some(true), Some(_)) => false,
             }
-            if action.is_none() {
-                // Disabling also changes the enabled flag, which is the separate
-                // `04 83` frame a single action write does not express.
-                return Err(ModelError::ButtonUnavailable);
-            }
-        }
+        } else {
+            false
+        };
         let requested = action.unwrap_or(DISABLED_ACTION);
         let tws_connected = if self.model.button_packs_action_halves(gesture) {
             Some(self.tws_connected.ok_or(ModelError::ButtonUnavailable)?)
@@ -3841,11 +4370,14 @@ impl DeviceState {
         };
         Ok(ButtonWrite {
             body: [button.side(), gesture.button_id(), packed],
+            // The family's enabled flag is one byte (`EnabledFlagKind::Single`).
+            enabled: enable.then(|| [button.side(), gesture.button_id(), 1]),
             expected: ButtonExpectation {
                 button,
                 gesture,
                 tws_connected,
                 action: requested,
+                enabled: reports_enabled_flag.then_some(true),
             },
         })
     }
@@ -3855,9 +4387,9 @@ impl DeviceState {
     /// The write selected the changed action half from the TWS status of the
     /// state it was built from, so the read-back compares that saved half rather
     /// than re-selecting one from its own status. A state where the button is
-    /// unknown or disabled does not confirm the write. The enabled flag is only
-    /// compared for a registration that reports one: the A3949 ignores its
-    /// measured flag and reads the action alone.
+    /// unknown or reports an unrecognized enabled flag does not confirm the
+    /// write. The enabled flag is compared only when the write had to change or
+    /// keep it: the A3949 ignores its measured flag and reads the action alone.
     pub fn button_write_matches(self, expected: ButtonExpectation) -> bool {
         if !self.model.capabilities().button_configuration_write {
             return false;
@@ -3868,7 +4400,10 @@ impl DeviceState {
         else {
             return false;
         };
-        if self.model.button_reports_enabled_flag() && status.enabled() != Some(true) {
+        if expected
+            .enabled
+            .is_some_and(|enabled| status.enabled() != Some(enabled))
+        {
             return false;
         }
         match (status.packed(), expected.tws_connected) {
@@ -3881,12 +4416,19 @@ impl DeviceState {
     /// Builds one button write for the family's shared layout.
     ///
     /// The legacy state modifier updates the half of the action byte that the
-    /// current TWS status selects and keeps the other half. A disabled button
-    /// also changes its enabled state, which the legacy writes with a second
-    /// `04 83` frame; the one-write session contract cannot confirm that, so the
-    /// case stays typed. The enabled state comes from the reported flag or, for
-    /// a layout whose registration ignores the flag, from the disabled action
-    /// nibble.
+    /// current TWS status selects and keeps the other half. A button the fresh
+    /// state reports disabled also changes its enabled flag, which the legacy
+    /// sends with a second `04 83` frame; the session sends both frames as one
+    /// operation and the fresh read-back confirms the action and the flag. The
+    /// enabled state comes from the reported flag or, for a layout whose
+    /// registration ignores the flag, from the disabled action nibble.
+    ///
+    /// `action` is `None` to disable the button: a layout whose registration
+    /// ignores the enabled flag writes the disabled action sentinel, and a
+    /// layout that reports the flag disables through it. The A3945 registration
+    /// has no individual disable — its double and long presses are not
+    /// disablable and a single press disables the other side in the same user
+    /// action — so its one-command disable is refused.
     pub fn family_button_write(
         self,
         button: FamilyButton,
@@ -3902,14 +4444,18 @@ impl DeviceState {
         if action.is_some_and(|action| !actions.contains(&action)) {
             return Err(ModelError::InvalidButtonWrite);
         }
+        if action.is_none() && self.model == ModelDriver::A3945 {
+            return Err(ModelError::ButtonUnavailable);
+        }
         let status = self
             .family_buttons
             .and_then(|buttons| buttons.status(button))
             .ok_or(ModelError::InvalidButtonWrite)?;
         // A3953/A3954 ignore the reported enabled flag and use the action
-        // nibble `0xF` as the disabled value. A3957 has no enabled byte at all,
-        // so its action write likewise enables or disables the gesture without
-        // a second frame. Other layouts retain the legacy `04 83` enable write.
+        // nibble `0xF` as the disabled value. A3957 and the D1202 family have no
+        // enabled byte at all, so their action write likewise enables or
+        // disables the gesture without a second frame. Other layouts retain the
+        // legacy `04 83` enable write.
         let ignores_enabled_flag = self.model.family_button_ignores_enabled_flag();
         let disabled = if ignores_enabled_flag {
             status.action(tws_connected) == DISABLED_ACTION
@@ -3937,7 +4483,13 @@ impl DeviceState {
                     enabled = Some([button.side(), wire_id, byte]);
                 }
                 Some(true) => {}
-                None if self.model == ModelDriver::A3957 => {}
+                // The A3957 and the D1202 family report no enabled flag at all,
+                // so the one action frame enables or disables the gesture and no
+                // `04 83` follow-up exists.
+                None if matches!(
+                    self.model,
+                    ModelDriver::A3957 | ModelDriver::D1202 | ModelDriver::D1202C
+                ) => {}
                 None => return Err(ModelError::ButtonUnavailable),
             }
         }
@@ -4003,6 +4555,7 @@ impl DeviceState {
         }
         let reports_buttons = self.buttons.is_some()
             || self.family_buttons.is_some()
+            || self.dual_buttons.is_some()
             || self.paired.and_then(|paired| paired.buttons).is_some();
         if !reports_buttons {
             return Err(ModelError::InvalidButtonReset);
@@ -4012,27 +4565,40 @@ impl DeviceState {
 
     /// Builds the inverted buttons-enabled write of a paired model.
     ///
-    /// The legacy setting is inverted: the wire flag disables all buttons.
+    /// The legacy setting is inverted: the wire flag disables all buttons. A
+    /// model that reports the flag in its bulk state, such as the D1301, keeps
+    /// the same wire body.
     pub fn buttons_enabled_write(self, enabled: bool) -> Result<[u8; 1], ModelError> {
-        if !self.model.capabilities().buttons_enabled_write
-            || self
-                .paired
-                .and_then(|paired| paired.buttons_enabled)
-                .is_none()
-        {
+        if !self.model.capabilities().buttons_enabled_write || self.buttons_enabled().is_none() {
             return Err(ModelError::InvalidButtonsEnabledWrite);
         }
         Ok([u8::from(!enabled)])
     }
 
+    /// The buttons-enabled flag the state reports, whichever layout carries it.
+    ///
+    /// The paired layouts report it with the read-only paired settings; the
+    /// D1301 reports it in its bulk-state settings snapshot.
+    pub fn buttons_enabled(self) -> Option<bool> {
+        self.paired
+            .and_then(|paired| paired.buttons_enabled)
+            .or(self.settings.buttons_enabled)
+    }
+
     /// The LDAC flag the state reports, whichever layout carries it.
     ///
     /// The A3035/A3040 family reports the flag in its settings snapshot and the
-    /// paired layouts report it with the paired read-only settings.
+    /// paired layouts report it with the paired read-only settings; those stay
+    /// the source of truth so a contradicting snapshot cannot be overridden.
+    /// The A3930/A3951 read the flag with the separate `01 7F` request and keep
+    /// it in [`Self::ldac`].
     pub const fn ldac_enabled(&self) -> Option<bool> {
         match self.paired {
             Some(paired) => paired.ldac,
-            None => self.settings.ldac,
+            None => match self.settings.ldac {
+                Some(ldac) => Some(ldac),
+                None => self.ldac,
+            },
         }
     }
 
@@ -4053,9 +4619,13 @@ impl DeviceState {
     pub fn ldac_write_available(self) -> bool {
         self.model.capabilities().ldac_write
             && match self.model {
-                ModelDriver::A3953 | ModelDriver::A3954 | ModelDriver::A3957 => {
-                    self.tws_connected == Some(true)
-                }
+                // The dual-battery models report TWS status as a host byte and a
+                // connected byte; the write needs a confirmed connected pair.
+                ModelDriver::A3936
+                | ModelDriver::A3952
+                | ModelDriver::A3953
+                | ModelDriver::A3954
+                | ModelDriver::A3957 => self.tws_connected == Some(true),
                 _ => self.tws_connected != Some(false),
             }
     }
@@ -4081,16 +4651,52 @@ impl DeviceState {
         {
             return Err(ModelError::InvalidButtonWrite);
         }
+        self.paired_button_write_in(PairedButtonTable::Standard, button, gesture, Some(action))
+    }
+
+    /// Builds one call-button action write of the A3330.
+    ///
+    /// The second legacy table lives in the same state response but is written
+    /// with its own `04 87` command. The body has the same side, button id and
+    /// packed TWS action byte as the main table; the action id must come from
+    /// the table, and `None` writes the known `0xF` disabled marker.
+    pub fn call_button_write(
+        self,
+        button: Button,
+        gesture: Gesture,
+        action: Option<u8>,
+    ) -> Result<PairedButtonWrite, ModelError> {
+        if !self.model.call_button_supported(button, gesture)
+            || action.is_some_and(|action| {
+                !self
+                    .model
+                    .call_button_action_supported(button, gesture, action)
+            })
+        {
+            return Err(ModelError::InvalidButtonWrite);
+        }
+        self.paired_button_write_in(PairedButtonTable::Call, button, gesture, action)
+    }
+
+    /// Builds a paired-layout button write from the reported action byte.
+    fn paired_button_write_in(
+        self,
+        table: PairedButtonTable,
+        button: Button,
+        gesture: Gesture,
+        action: Option<u8>,
+    ) -> Result<PairedButtonWrite, ModelError> {
         let status = self
             .paired
-            .and_then(|paired| paired.buttons)
+            .and_then(|paired| table.configuration(paired))
             .and_then(|buttons| buttons.status(button, gesture))
             .ok_or(ModelError::InvalidButtonWrite)?;
         let tws_connected = self.tws_connected.ok_or(ModelError::InvalidButtonWrite)?;
+        let action_byte = action.unwrap_or(DISABLED_ACTION);
         let packed = if tws_connected {
-            (status.raw() & 0xF0) | action
+            (status.raw() & 0xF0) | action_byte
         } else {
-            (action << 4) | (status.raw() & 0x0F)
+            (action_byte << 4) | (status.raw() & 0x0F)
         };
         Ok(PairedButtonWrite {
             body: [button.side(), gesture.button_id(), packed],
@@ -4099,6 +4705,7 @@ impl DeviceState {
                 gesture,
                 tws_connected,
                 action,
+                table,
             },
         })
     }
@@ -4582,6 +5189,52 @@ impl MultiSceneNoiseCanceling {
     }
 }
 
+/// Noise-canceling sub-mode of the shared four-byte ambient sound-mode block.
+///
+/// The values are the legacy `NoiseCancelingMode` byte order. The A3027, A3030,
+/// A3028, A3029 and A3031 register the `Transport`, `Indoor` and `Outdoor`
+/// entries; the fourth parser value (`Custom`) is not a selectable setting and
+/// is represented only as an unknown state byte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AmbientNoiseCancelingMode {
+    /// Transport scenario.
+    Transport,
+    /// Outdoor scenario.
+    Outdoor,
+    /// Indoor scenario.
+    Indoor,
+}
+
+impl AmbientNoiseCancelingMode {
+    /// The wire value of the sub-mode.
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::Transport => 0,
+            Self::Outdoor => 1,
+            Self::Indoor => 2,
+        }
+    }
+
+    /// Returns the stable CLI identifier.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Transport => "Transport",
+            Self::Outdoor => "Outdoor",
+            Self::Indoor => "Indoor",
+        }
+    }
+
+    /// Decodes a selectable mode; the parser's fourth value stays unknown.
+    fn decode(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Transport),
+            1 => Some(Self::Outdoor),
+            2 => Some(Self::Indoor),
+            _ => None,
+        }
+    }
+}
+
 /// One extended sound-mode field the session can write on its own step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExtendedSoundModeSetting {
@@ -4614,6 +5267,19 @@ impl ExtendedSoundModeSetting {
             Self::EnvironmentDetection(_) => "environment detection",
         }
     }
+}
+
+/// The complete final control block a read-back must report for a sub-mode write.
+///
+/// The Liberty models report a seven-byte block and the six-button dual-battery
+/// models the shared six-byte block; the session keeps one expectation and one
+/// dispatch path for both widths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtendedSubmodeControls {
+    /// The seven-byte control block of the A3947, A3955 and A3957.
+    Seven([u8; 7]),
+    /// The shared six-byte block of the A3936, A3952 and A3968.
+    Six([u8; 6]),
 }
 
 /// The decoded seven-byte extended sound-mode block of the Liberty 4 NC and P40i.
@@ -4775,7 +5441,8 @@ impl SoundMode {
         }
     }
 
-    const fn wire(self) -> u8 {
+    /// The wire value of the ambient sound mode.
+    pub const fn wire(self) -> u8 {
         match self {
             Self::NoiseCanceling => 0,
             Self::Transparency => 1,
@@ -5237,6 +5904,7 @@ impl Gesture {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ButtonWrite {
     body: [u8; 3],
+    enabled: Option<[u8; 3]>,
     expected: ButtonExpectation,
 }
 
@@ -5244,6 +5912,15 @@ impl ButtonWrite {
     /// The `04 81` body: the side, the button id and the action byte.
     pub const fn body(self) -> [u8; 3] {
         self.body
+    }
+
+    /// The `04 83` body that enables a disabled button after the action frame.
+    ///
+    /// The legacy state modifier sends the enabled flag as its own frame only
+    /// when the reported flag has to change, so enabling a disabled button is
+    /// this second frame and a write of an enabled button has none.
+    pub const fn enabled(self) -> Option<[u8; 3]> {
+        self.enabled
     }
 
     /// The value a fresh state response must report for this write.
@@ -5262,6 +5939,7 @@ pub struct ButtonExpectation {
     gesture: Gesture,
     tws_connected: Option<bool>,
     action: u8,
+    enabled: Option<bool>,
 }
 
 impl ButtonExpectation {
@@ -5283,6 +5961,14 @@ impl ButtonExpectation {
     /// The action id the changed half must report.
     pub const fn action(self) -> u8 {
         self.action
+    }
+
+    /// The enabled flag the read-back must report, when the write depends on it.
+    ///
+    /// `None` for a registration whose entries carry no enabled flag; the
+    /// action byte alone then confirms the write.
+    pub const fn enabled(self) -> Option<bool> {
+        self.enabled
     }
 
     /// The action id a state reports in the changed half, if it reports it.
@@ -6064,6 +6750,19 @@ pub struct SettingsSnapshot {
     pub ambient_sound_prompt: Option<bool>,
     /// Whether the Dolby Audio flag is enabled.
     pub dolby_audio: Option<bool>,
+    /// Whether every button is enabled, when the model reports the flag in its
+    /// bulk state. The D1301 wire flag is inverted: one disables the controls.
+    pub buttons_enabled: Option<bool>,
+    /// Whether the D1301 listening-mode prompt is enabled.
+    pub listening_mode_prompt: Option<bool>,
+    /// Whether the D1301 noise-canceling prompt is enabled.
+    pub noise_canceling_prompt: Option<bool>,
+    /// Whether the D1301 incoming-calls-during-Bluetooth-mode prompt is enabled.
+    pub incoming_calls_during_bluetooth_mode: Option<bool>,
+    /// Whether the D1301 auto-power-off prompt is enabled.
+    pub auto_power_off_prompt: Option<bool>,
+    /// Whether the shared surround-sound flag is enabled.
+    pub surround_sound: Option<bool>,
 }
 
 /// Re-encodes raw band bytes through the measured gain scale.
@@ -6463,6 +7162,10 @@ pub enum ModelError {
     /// The device does not report a writable wearing-detection flag.
     #[error("unsupported device wearing detection write")]
     InvalidWearingDetectionWrite,
+    /// The device does not register the requested noise-canceling sub-mode, or
+    /// the confirmed state does not carry the shared ambient block.
+    #[error("unsupported device noise-canceling sub-mode write")]
+    InvalidNoiseCancelingModeWrite,
     /// The device does not report a writable touch-tone flag.
     #[error("unsupported device touch tone write")]
     InvalidTouchToneWrite,
@@ -6527,6 +7230,12 @@ pub enum ModelError {
     /// The device does not report a writable side tone flag.
     #[error("unsupported device side tone write")]
     InvalidSideToneWrite,
+    /// The device does not report a writable surround sound flag.
+    #[error("unsupported device surround sound write")]
+    InvalidSurroundSoundWrite,
+    /// The device does not report a writable touch lock flag.
+    #[error("unsupported device touch lock write")]
+    InvalidTouchLockWrite,
     /// The device does not report a writable buttons-enabled flag.
     #[error("unsupported device buttons write")]
     InvalidButtonsEnabledWrite,

@@ -62,6 +62,8 @@ mod tests {
         123, 114, 120, 0,
     ];
     const BUTTON_COMMAND: [u8; 2] = [0x04, 0x81];
+    /// The legacy `04 83` second frame that enables a disabled family button.
+    const BUTTON_ENABLED_COMMAND: [u8; 2] = [0x04, 0x83];
     const TOUCH_TONE_COMMAND: [u8; 2] = [0x01, 0x83];
     const WEARING_DETECTION_COMMAND: [u8; 2] = [0x01, 0x81];
 
@@ -886,6 +888,47 @@ mod tests {
         assert!(requests.contains(&request(BUTTON_COMMAND, &[0, 2, 0xFF])));
     }
 
+    /// The A3945 legacy registration is the enabled-flag variant: enabling a
+    /// disabled button sends the `04 81` action frame and then the `04 83`
+    /// enabled flag as one session command, confirmed by a fresh read-back.
+    #[tokio::test(start_paused = true)]
+    async fn enables_a_disabled_a3945_button_with_the_two_frame_sequence() {
+        let initial = body(A3945_FRAME).to_vec();
+        assert_eq!(initial[54], 0, "LeftDoublePress starts disabled");
+        let mut applied = initial.clone();
+        // The entry order is left double, left long, right double, right long,
+        // left single, right single; each entry is the enabled byte and the
+        // packed action byte.
+        applied[54] = 1;
+        applied[55] = 0x03;
+        let (handle, frames) =
+            start_scripted(ModelDriver::A3945, vec![initial.clone(), initial, applied]);
+        ready(&handle).await;
+        let CommandOutcome::Applied(state) = wait(
+            handle
+                .dispatch(SessionCommand::SetFamilyButtonAction {
+                    button: FamilyButton::LeftDoublePress,
+                    action: Some(3),
+                })
+                .expect("queue the enabled button action"),
+        )
+        .await
+        .expect("both frames and the read-back confirm the write") else {
+            panic!("a button write is confirmed by a read-back")
+        };
+        let status = state
+            .family_buttons
+            .and_then(|buttons| buttons.status(FamilyButton::LeftDoublePress))
+            .expect("left double-press entry");
+        assert_eq!(status.enabled(true), Some(true));
+        assert_eq!(status.connected_action, 3);
+        handle.close().await.expect("close scripted link");
+
+        let requests = sent_requests(&frames);
+        assert!(requests.contains(&request(BUTTON_COMMAND, &[0, 0, 0x03])));
+        assert!(requests.contains(&request(BUTTON_ENABLED_COMMAND, &[0, 0, 1])));
+    }
+
     /// The A3944 layout shares the A3948 button format; the fixed body keeps the
     /// disconnected action half the legacy registration reports.
     #[tokio::test(start_paused = true)]
@@ -1101,10 +1144,13 @@ mod tests {
         }
     }
 
-    /// The A3945 legacy registration is the enabled-flag variant that can need a
-    /// second `04 83` frame; the one-write contract refuses it before sending.
+    /// The A3945 legacy registration is the enabled-flag variant: its button
+    /// actions are admitted and a disabled button's write is the two-frame
+    /// sequence. An action outside `COMMON_ACTIONS_WITHOUT_SOUND_MODES` is
+    /// refused before any frame, as is a one-command disable the registration
+    /// does not express.
     #[tokio::test(start_paused = true)]
-    async fn a3945_button_actions_stay_out_of_the_one_write_contract() {
+    async fn a3945_button_actions_use_the_two_frame_contract() {
         let initial = body(A3945_FRAME).to_vec();
         let (handle, frames) = start_scripted(ModelDriver::A3945, vec![initial]);
         ready(&handle).await;
@@ -1113,17 +1159,27 @@ mod tests {
                 handle
                     .dispatch(SessionCommand::SetFamilyButtonAction {
                         button: FamilyButton::LeftSinglePress,
-                        action: Some(0),
+                        action: Some(4),
                     })
-                    .expect("queue the rejected button action"),
+                    .expect("queue the action outside the registration"),
             )
             .await,
             Err(CommandError::Model(ModelError::InvalidButtonWrite))
         );
+        assert_eq!(
+            handle
+                .dispatch(SessionCommand::SetFamilyButtonAction {
+                    button: FamilyButton::LeftSinglePress,
+                    action: None,
+                })
+                .err(),
+            Some(DispatchError::ButtonsUnavailable),
+            "the A3945 registration has no one-command disable"
+        );
         handle.close().await.expect("close scripted link");
         assert!(
             !sent_commands(&frames).contains(&BUTTON_COMMAND),
-            "the rejected button write reached the link"
+            "the refused button write reached the link"
         );
     }
 
@@ -1737,40 +1793,21 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a3959_submodes_that_need_the_ordered_migration_are_refused_before_the_frame() {
-        let mut normal = body(A3959_FRAME);
-        normal[64] = 2;
-        normal[66] = 2;
-        for (command, field) in [
-            (
-                SessionCommand::SetNoiseCancelingMode(A3959NoiseCancelingMode::Adaptive),
-                "noise canceling mode",
-            ),
-            (
-                SessionCommand::SetWindNoiseSuppression(true),
-                "wind noise suppression",
-            ),
+    async fn a3959_submodes_run_the_ordered_legacy_migration_steps() {
+        // The virtual device applies every step of the ordered `06 81` plan, so
+        // the fresh read-back confirms the final block of the migration.
+        for command in [
+            SessionCommand::SetNoiseCancelingMode(A3959NoiseCancelingMode::Adaptive),
+            SessionCommand::SetWindNoiseSuppression(false),
+            SessionCommand::SetMultiSceneNoiseCanceling(A3959MultiScene::Indoor),
         ] {
-            let replay = Replay(VecDeque::from([
-                (request(IDENTITY_COMMAND, &[]), None),
-                (request(STATE_COMMAND, &[]), Some(inbound(&normal))),
-            ]));
-            let handle = SessionRunner::start(replay, target());
+            let handle = SessionRunner::start(VirtualA3959, target());
             ready(&handle).await;
-            let result = wait(
-                handle
-                    .dispatch(command)
-                    .expect("queue the refused sub-mode"),
-            )
-            .await;
+            let outcome = wait(handle.dispatch(command).expect("queue the migration")).await;
+            applied(outcome.expect("applied migration"));
             handle.close().await.expect("close virtual link");
-            assert_eq!(
-                result,
-                Err(CommandError::Model(ModelError::AncSubmodeMigration(field)))
-            );
         }
     }
-
     #[tokio::test(start_paused = true)]
     async fn a3959_submode_values_outside_the_legacy_range_are_refused() {
         let initial = body(A3959_FRAME);
@@ -2029,6 +2066,53 @@ mod tests {
 
     /// The snapshot of a command confirmed by a read-back. A reset-style
     /// acknowledgement is not a read-back confirmation and must not pass here.
+    #[tokio::test(start_paused = true)]
+    async fn a3959_surround_sound_and_low_battery_are_confirmed_from_the_state() {
+        let handle = SessionRunner::start(VirtualA3959, target());
+        ready(&handle).await;
+        for command in [
+            SessionCommand::SetSurroundSound(true),
+            SessionCommand::SetLowBatteryPrompt(false),
+        ] {
+            let outcome = wait(handle.dispatch(command).expect("queue the flag write")).await;
+            applied(outcome.expect("flag write applied"));
+        }
+        let view = handle.confirmed_view().await.expect("confirmed view");
+        let ConnectionState::Ready(state) = view.connection else {
+            panic!("expected a confirmed state");
+        };
+        assert_eq!(state.surround_sound, Some(true));
+        assert_eq!(state.settings.low_battery_prompt, Some(false));
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a3959_multipoint_actions_are_confirmed_by_a_fresh_complete_list() {
+        let handle = SessionRunner::start(VirtualA3959, target());
+        ready(&handle).await;
+        let view = handle.confirmed_view().await.expect("confirmed view");
+        let peers = view.peers.clone().expect("the enabled multipoint list");
+        assert!(peers.len() >= 2);
+        let connected = peers
+            .iter()
+            .find(|peer| peer.connected)
+            .expect("a connected peer");
+        let disconnected = peers
+            .iter()
+            .find(|peer| !peer.connected)
+            .expect("a remembered disconnected peer");
+        for command in [
+            SessionCommand::DisconnectPeer { id: connected.id },
+            SessionCommand::ConnectPeer { id: connected.id },
+            SessionCommand::ForgetPeer {
+                id: disconnected.id,
+            },
+        ] {
+            let outcome = wait(handle.dispatch(command).expect("queue the peer action")).await;
+            applied(outcome.expect("peer action applied"));
+        }
+        handle.close().await.expect("close virtual link");
+    }
     fn applied(outcome: CommandOutcome) -> DeviceState {
         match outcome {
             CommandOutcome::Applied(state) => state,

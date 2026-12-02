@@ -1,10 +1,10 @@
 use openscl4_session::{
-    A3954_BUTTONS, AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff,
-    AutoPowerOffSetting, Button, CaseFeatures, CaseLanguage, CommandOutcome, ConnectionState,
-    DISABLED_ACTION, DeviceState, EqualizerSetting, FamilyButton, Gesture, ModelDriver,
-    PostSleepAudio, QuickPresetValues, SessionCommand, SessionError, SessionHandle, SessionRunner,
-    SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioWrite,
-    UnidentifiedReason, UnidentifiedState, VolumeLimitRefreshRate, registry,
+    A3954_BUTTONS, AmbientNoiseCancelingMode, AmbientSoundModeCycle, AmbientSoundModeCycleState,
+    AutoPowerOff, AutoPowerOffSetting, Button, CaseFeatures, CaseLanguage, CommandOutcome,
+    ConnectionState, DISABLED_ACTION, DeviceState, EqualizerSetting, FamilyButton, Gesture,
+    ModelDriver, PostSleepAudio, QuickPresetValues, SessionCommand, SessionError, SessionHandle,
+    SessionRunner, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
+    SpatialAudioWrite, UnidentifiedReason, UnidentifiedState, VolumeLimitRefreshRate, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
 use openscl4_transport_mock::{
@@ -371,8 +371,9 @@ fn ensure_cycle_step_completed(setting: &str, result: &Value) -> anyhow::Result<
 /// dual-connections flag, the sound leak compensation flag, the auto power off
 /// value and the case language are each written to a different value and
 /// restored. The A3953 and A3957 use their own reversible Liberty blocks; the
-/// remaining models confirm their registered touch tone and button action.
-/// Every result comes from a fresh state response; LDAC also needs a targeted read.
+/// remaining models confirm their registered touch tone and button action, and
+/// the A3951 also cycles its wearing-detection and LDAC flags. Every result
+/// comes from a fresh state response; LDAC also needs a targeted read.
 async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     let snapshot = handle.confirmed_view().await?;
     let ConnectionState::Ready(state) = snapshot.connection else {
@@ -400,12 +401,84 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
         })
         .await);
     }
+    if matches!(state.model, ModelDriver::D1202 | ModelDriver::D1202C) {
+        let commands = d1202_settings_cycle_commands(state)?;
+        let tws_connected = state.tws_connected == Some(true);
+        let mut cycle = run_settings_cycle(handle, commands, |setting, confirmed| {
+            applied_json_named(setting, confirmed, tws_connected)
+        })
+        .await;
+        // The reset has no readable result: only a matching acknowledgement
+        // accepts it, so it is reported separately from the read-back steps.
+        match handle
+            .dispatch(SessionCommand::ResetButtons)?
+            .wait()
+            .await?
+        {
+            CommandOutcome::Accepted(_) => {
+                if let Value::Object(cycle) = &mut cycle {
+                    cycle.insert("resetButtons".into(), json!({"result": "Accepted"}));
+                }
+            }
+            CommandOutcome::Applied(_) => {
+                anyhow::bail!("the reset action must not be confirmed by a state read-back");
+            }
+            other => anyhow::bail!("the reset action returned an unexpected outcome: {other:?}"),
+        }
+        return Ok(cycle);
+    }
+    // The six-button dual-battery models address their buttons with the
+    // TWS-aware `04 81` half-byte write, which the generic cycle below cannot
+    // express; the pilot keeps the clean refusal instead of a partial write.
+    if matches!(
+        state.model,
+        ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968
+    ) {
+        anyhow::bail!(
+            "the pilot settings cycle is not implemented for the six-button dual-battery models"
+        );
+    }
     if !state.model.capabilities().touch_tone_write
         && !state.model.capabilities().button_configuration_write
+        && !state
+            .model
+            .capabilities()
+            .ambient_noise_canceling_mode_write
     {
         anyhow::bail!("the pilot model has no touch-tone, button or A3954 settings");
     }
     let mut cycle = serde_json::Map::new();
+
+    // The legacy temporary-ANC workaround changes the shared ambient block, so
+    // the cycle needs a model whose legacy driver registers the sub-mode table.
+    if state
+        .model
+        .capabilities()
+        .ambient_noise_canceling_mode_write
+        && let Some(original) = state.ambient_noise_canceling_mode()
+    {
+        let target = state
+            .model
+            .ambient_noise_canceling_modes()
+            .iter()
+            .copied()
+            .find(|mode| *mode != original)
+            .ok_or_else(|| anyhow::anyhow!("the device reports no alternative sub-mode"))?;
+        let changed =
+            apply_mode(handle, SessionCommand::SetAmbientNoiseCancelingMode(target)).await?;
+        let restored = apply_mode(
+            handle,
+            SessionCommand::SetAmbientNoiseCancelingMode(original),
+        )
+        .await?;
+        cycle.insert(
+            "noiseCancelingSubmode".into(),
+            json!({
+                "changed": ambient_noise_canceling_json(changed, target),
+                "restored": ambient_noise_canceling_json(restored, original),
+            }),
+        );
+    }
 
     if state.model.capabilities().touch_tone_write
         && let Some(original) = state.touch_tone
@@ -421,44 +494,83 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
         );
     }
 
+    if state.model == ModelDriver::A3951 {
+        // The A3951 registers the wearing-detection flag and the LDAC flag; the
+        // latter is confirmed by the dedicated `01 7F` read plus the fresh state.
+        if let Some(original) = state.wearing_detection {
+            let changed =
+                apply_mode(handle, SessionCommand::SetWearingDetection(!original)).await?;
+            let restored =
+                apply_mode(handle, SessionCommand::SetWearingDetection(original)).await?;
+            cycle.insert(
+                "wearingDetection".into(),
+                json!({
+                    "changed": bool_json("wearingDetection", changed.wearing_detection, !original),
+                    "restored": bool_json("wearingDetection", restored.wearing_detection, original),
+                }),
+            );
+        }
+        if let Some(original) = state.ldac {
+            let changed = apply_mode(handle, SessionCommand::SetLdac(!original)).await?;
+            let restored = apply_mode(handle, SessionCommand::SetLdac(original)).await?;
+            cycle.insert(
+                "ldac".into(),
+                json!({
+                    "changed": bool_json("ldac", changed.ldac, !original),
+                    "restored": bool_json("ldac", restored.ldac, original),
+                }),
+            );
+        }
+    }
+
     if state.model.capabilities().button_configuration_write {
         let button = Button::Left;
         let gesture = Gesture::Double;
         let tws_connected = state
             .tws_connected
             .ok_or_else(|| anyhow::anyhow!("the device reports no known TWS state"))?;
-        let original = state
+        if let Some(original) = state
             .buttons
             .and_then(|buttons| buttons.action(button, gesture, tws_connected))
-            .ok_or_else(|| {
-                anyhow::anyhow!("the device reports no known left double-press action")
-            })?;
-        let target = if original == 2 { 1 } else { 2 };
-        let changed = apply_mode(
-            handle,
-            SessionCommand::SetButtonAction {
-                button,
-                gesture,
-                action: Some(target),
-            },
-        )
-        .await?;
-        let restored = apply_mode(
-            handle,
-            SessionCommand::SetButtonAction {
-                button,
-                gesture,
-                action: Some(original),
-            },
-        )
-        .await?;
-        cycle.insert(
-            "buttonAction".into(),
-            json!({
-                "changed": button_json(changed, button, gesture, target),
-                "restored": button_json(restored, button, gesture, original),
-            }),
-        );
+        {
+            let target = if original == 2 { 1 } else { 2 };
+            let changed = apply_mode(
+                handle,
+                SessionCommand::SetButtonAction {
+                    button,
+                    gesture,
+                    action: Some(target),
+                },
+            )
+            .await?;
+            let restored = apply_mode(
+                handle,
+                SessionCommand::SetButtonAction {
+                    button,
+                    gesture,
+                    action: Some(original),
+                },
+            )
+            .await?;
+            cycle.insert(
+                "buttonAction".into(),
+                json!({
+                    "changed": button_json(changed, button, gesture, target),
+                    "restored": button_json(restored, button, gesture, original),
+                }),
+            );
+        } else {
+            // Enabling a disabled button is the legacy two-frame sequence, and
+            // the registration has no reversible one-command disable: the cycle
+            // leaves the button untouched instead of changing it one way.
+            cycle.insert(
+                "buttonAction".into(),
+                json!({
+                    "result": "Unavailable",
+                    "reason": "the reported button is disabled and enabling it is not reversible with one session command",
+                }),
+            );
+        }
     }
 
     Ok(Value::Object(cycle))
@@ -866,6 +978,165 @@ fn a3954_settings_cycle_commands(initial: DeviceState) -> anyhow::Result<Vec<Set
     Ok(commands)
 }
 
+/// Every reversible D1202 family setting, using only values its state reports.
+///
+/// The button write is the family's `04 81` frame for the fresh TWS half; the
+/// reset is the acknowledgement-only action reported separately by
+/// [`settings_cycle`]. A spatial-audio mode change while the setting is off is
+/// the family's two confirmed writes: the enabling `10 81` frame and the
+/// equalizer reset.
+fn d1202_settings_cycle_commands(initial: DeviceState) -> anyhow::Result<Vec<SettingsCycleStep>> {
+    let mut commands = Vec::new();
+
+    if let Some(touch_tone) = initial.touch_tone {
+        commands.push((
+            "touchTone",
+            SessionCommand::SetTouchTone(!touch_tone),
+            SessionCommand::SetTouchTone(touch_tone),
+        ));
+    }
+
+    let tws_connected = initial
+        .tws_connected
+        .ok_or_else(|| anyhow::anyhow!("the device reports no known TWS state"))?;
+    let buttons = initial
+        .family_buttons
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its button configuration"))?;
+    let button = FamilyButton::LeftDoublePress;
+    let status = buttons
+        .status(button)
+        .ok_or_else(|| anyhow::anyhow!("the device reported no {} action", button.code()))?;
+    let original_action = status.action(tws_connected);
+    if original_action != DISABLED_ACTION {
+        commands.push((
+            "buttonAction",
+            SessionCommand::SetFamilyButtonActionForTws {
+                button,
+                action: Some(if original_action == 0 { 1 } else { 0 }),
+                tws_connected,
+            },
+            SessionCommand::SetFamilyButtonActionForTws {
+                button,
+                action: Some(original_action),
+                tws_connected,
+            },
+        ));
+    }
+
+    let spatial_audio = initial
+        .spatial_audio
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its spatial audio"))?;
+    commands.push((
+        "spatialAudio",
+        SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+            enabled: !spatial_audio.enabled,
+            mode: None,
+            music_mode: None,
+        }),
+        SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+            enabled: spatial_audio.enabled,
+            mode: None,
+            music_mode: None,
+        }),
+    ));
+    let changed_mode = match spatial_audio.mode {
+        SpatialAudioMode::Music => SpatialAudioMode::Movie,
+        _ => SpatialAudioMode::Music,
+    };
+    commands.push((
+        "spatialAudioMode",
+        SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+            enabled: spatial_audio.enabled,
+            mode: Some(changed_mode),
+            music_mode: None,
+        }),
+        SessionCommand::SetSpatialAudio(SpatialAudioWrite {
+            enabled: spatial_audio.enabled,
+            mode: Some(spatial_audio.mode),
+            music_mode: None,
+        }),
+    ));
+
+    let dual_connections = initial
+        .dual_connections
+        .ok_or_else(|| anyhow::anyhow!("the device did not report dual connections"))?;
+    commands.push((
+        "dualConnections",
+        SessionCommand::SetDualConnections(!dual_connections),
+        SessionCommand::SetDualConnections(dual_connections),
+    ));
+
+    let low_battery_prompt = initial
+        .settings
+        .low_battery_prompt
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its low-battery prompt"))?;
+    commands.push((
+        "lowBatteryPrompt",
+        SessionCommand::SetLowBatteryPrompt(!low_battery_prompt),
+        SessionCommand::SetLowBatteryPrompt(low_battery_prompt),
+    ));
+
+    let ldac = initial
+        .ldac_enabled()
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its LDAC flag"))?;
+    commands.push((
+        "ldac",
+        SessionCommand::SetLdac(!ldac),
+        SessionCommand::SetLdac(ldac),
+    ));
+
+    let auto_power_off = initial
+        .auto_power_off
+        .ok_or_else(|| anyhow::anyhow!("the device did not report auto power off"))?;
+    let test_duration = if auto_power_off.enabled {
+        (auto_power_off.duration + 1) % 4
+    } else {
+        auto_power_off.duration
+    };
+    commands.push((
+        "autoPowerOff",
+        SessionCommand::SetAutoPowerOff(AutoPowerOffSetting::Enabled(test_duration)),
+        SessionCommand::SetAutoPowerOff(restore_auto_power_off(auto_power_off)),
+    ));
+
+    let limiter = initial
+        .settings
+        .limit_high_volume
+        .ok_or_else(|| anyhow::anyhow!("the device did not report its high-volume limiter"))?;
+    if !initial
+        .model
+        .high_volume_limit_is_writable(limiter.db_limit)
+    {
+        anyhow::bail!(
+            "the reported high-volume limit cannot be restored: {} dB",
+            limiter.db_limit
+        );
+    }
+    commands.push((
+        "limitHighVolume",
+        SessionCommand::SetLimitHighVolume {
+            enabled: !limiter.enabled,
+            db_limit: if limiter.db_limit == 90 { 85 } else { 90 },
+        },
+        SessionCommand::SetLimitHighVolume {
+            enabled: limiter.enabled,
+            db_limit: limiter.db_limit,
+        },
+    ));
+    commands.push((
+        "limitHighVolumeRefreshRate",
+        SessionCommand::SetLimitHighVolumeRefreshRate(match limiter.refresh_rate {
+            VolumeLimitRefreshRate::RealTime => VolumeLimitRefreshRate::TenSeconds,
+            VolumeLimitRefreshRate::TenSeconds | VolumeLimitRefreshRate::OneMinute => {
+                VolumeLimitRefreshRate::RealTime
+            }
+        }),
+        SessionCommand::SetLimitHighVolumeRefreshRate(limiter.refresh_rate),
+    ));
+
+    Ok(commands)
+}
+
 /// Every reversible Liberty setting, using only values reported by its own state.
 fn liberty_settings_cycle_commands(initial: DeviceState) -> anyhow::Result<Vec<SettingsCycleStep>> {
     let mut commands = Vec::new();
@@ -1088,6 +1359,9 @@ fn applied_json_named(setting: &str, state: DeviceState, tws_connected: bool) ->
                 applied["spatialAudio"] = spatial_audio_json(spatial_audio);
             }
         }
+        "spatialAudioMode" => {
+            applied["spatialAudioMode"] = json!(state.spatial_audio.map(|audio| audio.mode.code()));
+        }
         "spatialAudioTracking" => {
             if let Some(spatial_audio) = state.spatial_audio {
                 applied["spatialAudioTracking"] =
@@ -1179,6 +1453,14 @@ fn bool_json(field: &str, observed: Option<bool>, requested: bool) -> Value {
     json!({
         "result": if observed == Some(requested) { "Applied" } else { "Unconfirmed" },
         field: observed,
+    })
+}
+
+fn ambient_noise_canceling_json(state: DeviceState, requested: AmbientNoiseCancelingMode) -> Value {
+    let observed = state.ambient_noise_canceling_mode();
+    json!({
+        "result": if observed == Some(requested) { "Applied" } else { "Unconfirmed" },
+        "noiseCancelingSubmode": observed.map(AmbientNoiseCancelingMode::code),
     })
 }
 
@@ -1494,6 +1776,17 @@ fn snapshot_json(device: DeviceState) -> Value {
     }
     if let Some(mode) = device.sound_mode {
         snapshot["soundMode"] = json!(mode.code());
+    }
+    // Only the families that register the shared ambient sub-mode expose it as
+    // a setting; the other ambient-block models report a fixed byte the legacy
+    // registration does not offer.
+    if device
+        .model
+        .capabilities()
+        .ambient_noise_canceling_mode_write
+        && let Some(mode) = device.ambient_noise_canceling_mode()
+    {
+        snapshot["noiseCancelingSubmode"] = json!(mode.code());
     }
     if let Some(enabled) = device.gaming_mode {
         snapshot["gamingMode"] = json!(enabled);

@@ -1,6 +1,7 @@
 use crate::{
-    BatteryLevels, DeviceState, FirmwareVersion, ModelDriver, ModelError, RedactedSerial,
-    SettingsSnapshot, SoundMode, SoundModeControls, a3028, battery_percent, optional_bool,
+    AmbientNoiseCancelingMode, BatteryLevels, DeviceState, FirmwareVersion, ModelDriver,
+    ModelError, RedactedSerial, SettingsSnapshot, SoundMode, SoundModeControls, a3028,
+    battery_percent, optional_bool,
 };
 
 /// Body length of the measured A3027/A3030 state without the optional touch flag.
@@ -9,6 +10,16 @@ pub const STATE_LENGTH: usize = 61;
 pub const STATE_LENGTH_WITH_TOUCH: usize = 62;
 /// Body offset of the wearing-detection flag in the measured layout.
 pub const A3027_WEARING_DETECTION: usize = 60;
+
+/// The noise-canceling sub-modes the legacy A3027/A3030 driver registers
+/// (`a3027.rs`, `AvailableSoundModes::noise_canceling_modes`).
+///
+/// The table order is the legacy build order, not the wire order.
+pub const AMBIENT_NOISE_CANCELING_MODES: &[AmbientNoiseCancelingMode] = &[
+    AmbientNoiseCancelingMode::Transport,
+    AmbientNoiseCancelingMode::Indoor,
+    AmbientNoiseCancelingMode::Outdoor,
+];
 
 const SOUND_MODE: usize = a3028::A3028_SOUND_MODE_FIELDS.start;
 const SOUND_MODE_CONTROLS: std::ops::Range<usize> = 36..39;
@@ -99,6 +110,8 @@ pub fn decode_state(model: ModelDriver, body: &[u8]) -> Result<DeviceState, Mode
         dual_connections: None,
         spatial_audio: None,
         sound_leak_compensation: None,
+        surround_sound: None,
+        touch_lock: None,
         case_language: None,
         press_sensitivity: None,
         listening_mode: None,

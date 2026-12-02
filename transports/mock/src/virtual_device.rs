@@ -22,20 +22,25 @@ use openscl4_models::{
     A3116_AUTO_POWER_OFF_COMMAND, A3116_AUTO_POWER_OFF_FIELD, A3116_EQUALIZER_BANDS,
     A3116_EQUALIZER_BANDS_COMMAND, A3116_EQUALIZER_PRESET, A3116_EQUALIZER_PRESET_COMMAND,
     A3116_POWER_OFF_COMMAND, A3116_VOICE_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND,
-    A3116_VOLUME_COMMAND, A3116_VOLUME_FIELD, A3931_AUTO_POWER_OFF, A3931_BUTTON_CONFIGURATION,
-    A3931_EQUALIZER_CHANNEL_1, A3931_EQUALIZER_CHANNEL_2, A3931_EQUALIZER_COMMAND,
-    A3931_EQUALIZER_PRESET, A3931_SOUND_MODE_FIELDS, A3931_STATE_LENGTH,
-    A3933_BUTTON_CONFIGURATION, A3933_EQUALIZER_CHANNEL_1, A3933_EQUALIZER_CHANNEL_2,
-    A3933_EQUALIZER_COMMAND, A3933_EQUALIZER_PRESET, A3933_GAMING_MODE, A3933_SOUND_MODE_FIELDS,
-    A3933_STATE_LENGTH, A3936_AUTO_POWER_OFF, A3936_GAMING_MODE, A3936_SOUND_MODE_FIELDS,
-    A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET, A3945_EQUALIZER_LEFT_BANDS,
-    A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE,
-    A3945_WEARING_DETECTION, A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET, A3947_GAMING_MODE,
-    A3947_SOUND_MODE_FIELDS, A3948_EQUALIZER_BANDS, A3948_EQUALIZER_PRESET, A3949_BUTTON_COMMAND,
-    A3949_BUTTONS, A3949_EQUALIZER_BANDS, A3949_EQUALIZER_COMMAND, A3949_EQUALIZER_PRESET,
-    A3949_EQUALIZER_WRITE_BANDS, A3949_EQUALIZER_WRITE_PRESET, A3949_GAMING_MODE,
-    A3949_RESET_BUTTONS_COMMAND, A3949_TOUCH_TONE, A3949_TOUCH_TONE_COMMAND, A3952_AUTO_POWER_OFF,
-    A3952_SOUND_MODE_FIELDS, A3953_AMBIENT_SOUND_MODE_CYCLE, A3953_AMBIENT_SOUND_PROMPT,
+    A3116_VOLUME_COMMAND, A3116_VOLUME_FIELD, A3926_BUTTONS, A3930_A3951_BUTTONS,
+    A3931_AUTO_POWER_OFF, A3931_BUTTON_CONFIGURATION, A3931_EQUALIZER_CHANNEL_1,
+    A3931_EQUALIZER_CHANNEL_2, A3931_EQUALIZER_COMMAND, A3931_EQUALIZER_PRESET,
+    A3931_SOUND_MODE_FIELDS, A3931_STATE_LENGTH, A3931_TOUCH_TONE, A3933_BUTTON_CONFIGURATION,
+    A3933_EQUALIZER_CHANNEL_1, A3933_EQUALIZER_CHANNEL_2, A3933_EQUALIZER_COMMAND,
+    A3933_EQUALIZER_PRESET, A3933_GAMING_MODE, A3933_SOUND_MODE_FIELDS, A3933_STATE_LENGTH,
+    A3933_TOUCH_TONE, A3936_AUTO_POWER_OFF, A3936_DUAL_CONNECTIONS, A3936_GAMING_MODE, A3936_LDAC,
+    A3936_SOUND_MODE_FIELDS, A3936_TOUCH_TONE, A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET,
+    A3945_EQUALIZER_LEFT_BANDS, A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS,
+    A3945_GAMING_MODE, A3945_WEARING_DETECTION, A3947_AUTO_PLAY_PAUSE, A3947_EQUALIZER_BANDS,
+    A3947_EQUALIZER_PRESET, A3947_GAMING_MODE, A3947_LIMIT_HIGH_VOLUME, A3947_LOW_BATTERY_PROMPT,
+    A3947_SOUND_LEAK_COMPENSATION_COMMAND, A3947_SOUND_MODE_FIELDS, A3947_SURROUND_SOUND,
+    A3947_TOUCH_LOCK_COMMAND, A3947_TOUCH_TONE, A3947_WEARING_TONE, A3948_EQUALIZER_BANDS,
+    A3948_EQUALIZER_PRESET, A3949_BUTTON_COMMAND, A3949_BUTTONS, A3949_EQUALIZER_BANDS,
+    A3949_EQUALIZER_COMMAND, A3949_EQUALIZER_PRESET, A3949_EQUALIZER_WRITE_BANDS,
+    A3949_EQUALIZER_WRITE_PRESET, A3949_GAMING_MODE, A3949_RESET_BUTTONS_COMMAND, A3949_TOUCH_TONE,
+    A3949_TOUCH_TONE_COMMAND, A3951_TOUCH_TONE, A3951_WEARING_DETECTION, A3952_AUTO_POWER_OFF,
+    A3952_LDAC, A3952_SOUND_MODE_FIELDS, A3952_TOUCH_TONE, A3952_WEARING_DETECTION,
+    A3952_WEARING_TONE, A3953_AMBIENT_SOUND_MODE_CYCLE, A3953_AMBIENT_SOUND_PROMPT,
     A3953_AUTO_POWER_OFF, A3953_DUAL_CONNECTIONS, A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET,
     A3953_EQUALIZER_RIGHT_BANDS, A3953_LDAC, A3953_LOW_BATTERY_PROMPT, A3953_PRESS_SENSITIVITY,
     A3953_SOUND_MODE_FIELDS, A3953_SPATIAL_AUDIO, A3953_WEARING_DETECTION, A3953_WEARING_TONE,
@@ -45,32 +50,37 @@ use openscl4_models::{
     A3954_EQUALIZER_WRITE_BANDS, A3954_EQUALIZER_WRITE_HEAR_ID_ENABLED,
     A3954_EQUALIZER_WRITE_PRESET, A3954_HEAR_ID_ENABLED, A3954_LDAC, A3954_LIMIT_HIGH_VOLUME,
     A3954_LOW_BATTERY_PROMPT, A3954_SOUND_LEAK_COMPENSATION, A3954_SPATIAL_AUDIO,
-    A3954_WEARING_DETECTION, A3955_ANC_PERSONALIZED_TO_EAR_CANAL, A3955_EQUALIZER_BANDS,
-    A3955_EQUALIZER_PRESET, A3955_SOUND_MODE_FIELDS, A3957_AMBIENT_SOUND_MODE_CYCLE,
-    A3957_AUTO_POWER_OFF, A3957_DUAL_CONNECTIONS, A3957_EQUALIZER_BANDS, A3957_EQUALIZER_PRESET,
-    A3957_EQUALIZER_RIGHT_BANDS, A3957_GAMING_MODE, A3957_LDAC, A3957_LIMIT_HIGH_VOLUME,
-    A3957_LOW_BATTERY_PROMPT, A3957_SOUND_LEAK_COMPENSATION, A3957_SOUND_LEAK_COMPENSATION_COMMAND,
-    A3957_SOUND_MODE_FIELDS, A3957_TOUCH_TONE, A3957_WEARING_DETECTION, A3957_WEARING_TONE,
-    A3959_AUTO_POWER_OFF, A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET, A3959_GAMING_MODE,
-    A3959_SOUND_MODE_FIELDS, A3968_AUTO_POWER_OFF, A3968_SOUND_MODE_FIELDS,
-    AMBIENT_SOUND_PROMPT_COMMAND, ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND, AUTO_PLAY_PAUSE_COMMAND,
-    AUTO_POWER_OFF_COMMAND, BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND,
-    BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND, CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND,
-    COLORFUL_LIGHTS_AUTO_OFF_COMMAND, COLORFUL_LIGHTS_BRIGHTNESS_COMMAND,
-    COLORFUL_LIGHTS_COLOR_COMMAND, COLORFUL_LIGHTS_ENABLED_COMMAND, COLORFUL_LIGHTS_MODE_COMMAND,
-    D1202_AUTO_POWER_OFF, D1202_DUAL_CONNECTIONS, D1202_EQUALIZER_BANDS, D1202_EQUALIZER_COMMAND,
-    D1202_EQUALIZER_PRESET, D1202_EQUALIZER_RIGHT_BANDS, D1202_LDAC, D1202_LIMIT_HIGH_VOLUME,
-    D1202_LOW_BATTERY_PROMPT, D1202_SOUND_MODE_FIELDS, D1202_SPATIAL_AUDIO, D1202_TOUCH_TONE,
-    DISABLED_ACTION, DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND,
-    DUAL_CONNECTIONS_CONNECT_COMMAND, DUAL_CONNECTIONS_DISCONNECT_COMMAND,
-    DUAL_CONNECTIONS_FORGET_COMMAND, EQUALIZER_COMMAND, EQUALIZER_PRESET,
-    EQUALIZER_WITH_DRC_COMMAND, FamilyButton, GAMING_MODE_COMMAND, IDENTITY_COMMAND,
-    IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
-    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, ModelDriver, PRESS_SENSITIVITY_COMMAND,
-    SEPARATE_IDENTITY_EQUALIZER_BANDS, SIDE_TONE_COMMAND, SOUND_LEAK_COMPENSATION_COMMAND,
-    SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SOUND_MODES, SPATIAL_AUDIO_COMMAND,
-    STATE_COMMAND, SoundModeWrite, TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND,
-    VOLUME_BALANCE_COMMAND, WEARING_DETECTION_COMMAND, button_entries, d1301, paired_layout,
+    A3954_WEARING_DETECTION, A3955_ANC_PERSONALIZED_TO_EAR_CANAL, A3955_DUAL_CONNECTIONS,
+    A3955_EQUALIZER_BANDS, A3955_EQUALIZER_PRESET, A3955_LIMIT_HIGH_VOLUME,
+    A3955_LOW_BATTERY_PROMPT, A3955_SOUND_MODE_FIELDS, A3955_TOUCH_TONE,
+    A3957_AMBIENT_SOUND_MODE_CYCLE, A3957_AUTO_POWER_OFF, A3957_DUAL_CONNECTIONS,
+    A3957_EQUALIZER_BANDS, A3957_EQUALIZER_PRESET, A3957_EQUALIZER_RIGHT_BANDS, A3957_GAMING_MODE,
+    A3957_LDAC, A3957_LIMIT_HIGH_VOLUME, A3957_LOW_BATTERY_PROMPT, A3957_SOUND_LEAK_COMPENSATION,
+    A3957_SOUND_LEAK_COMPENSATION_COMMAND, A3957_SOUND_MODE_FIELDS, A3957_TOUCH_TONE,
+    A3957_WEARING_DETECTION, A3957_WEARING_TONE, A3959_AUTO_POWER_OFF, A3959_DUAL_CONNECTIONS,
+    A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET, A3959_GAMING_MODE, A3959_LOW_BATTERY_PROMPT,
+    A3959_SOUND_MODE_FIELDS, A3959_SURROUND_SOUND, A3968_AUTO_POWER_OFF, A3968_DUAL_CONNECTIONS,
+    A3968_SOUND_MODE_FIELDS, A3968_SURROUND_SOUND, A3968_TOUCH_TONE, AMBIENT_SOUND_PROMPT_COMMAND,
+    ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND, AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_COMMAND,
+    BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND, BUTTON_ENABLED_COMMAND,
+    BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND, CALL_BUTTON_CONFIGURATION_COMMAND,
+    CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, COLORFUL_LIGHTS_AUTO_OFF_COMMAND,
+    COLORFUL_LIGHTS_BRIGHTNESS_COMMAND, COLORFUL_LIGHTS_COLOR_COMMAND,
+    COLORFUL_LIGHTS_ENABLED_COMMAND, COLORFUL_LIGHTS_MODE_COMMAND, D1202_AUTO_POWER_OFF,
+    D1202_BUTTONS, D1202_BUTTONS_OFFSETS, D1202_DUAL_CONNECTIONS, D1202_EQUALIZER_BANDS,
+    D1202_EQUALIZER_COMMAND, D1202_EQUALIZER_PRESET, D1202_EQUALIZER_RIGHT_BANDS, D1202_LDAC,
+    D1202_LIMIT_HIGH_VOLUME, D1202_LOW_BATTERY_PROMPT, D1202_SOUND_MODE_FIELDS,
+    D1202_SPATIAL_AUDIO, D1202_TOUCH_TONE, DISABLED_ACTION, DOLBY_AUDIO_COMMAND,
+    DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_CONNECT_COMMAND,
+    DUAL_CONNECTIONS_DISCONNECT_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND, EQUALIZER_COMMAND,
+    EQUALIZER_PRESET, EQUALIZER_WITH_DRC_COMMAND, FamilyButton, GAMING_MODE_COMMAND,
+    IDENTITY_COMMAND, IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND, LDAC_STATE_COMMAND,
+    LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, ModelDriver,
+    PRESS_SENSITIVITY_COMMAND, SEPARATE_IDENTITY_EQUALIZER_BANDS, SIDE_TONE_COMMAND,
+    SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SOUND_MODES,
+    SPATIAL_AUDIO_COMMAND, STATE_COMMAND, SURROUND_SOUND_COMMAND, SoundMode, SoundModeWrite,
+    TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND, VOICE_PROMPT_FLAG_COMMAND, VOLUME_BALANCE_COMMAND,
+    WEARING_DETECTION_COMMAND, button_entries, call_button_entries, d1301, paired_layout,
 };
 use openscl4_protocol::{Direction, Frame, FrameDecoder, encode_frame, encode_frame_with};
 use openscl4_transport::{ConnectTarget, TransportError, TransportLink, TransportProvider};
@@ -609,10 +619,34 @@ impl VirtualA3028 {
     pub fn with_auto_power_off() -> impl TransportProvider {
         FamilyWithAutoPowerOff(ModelDriver::A3028)
     }
+
+    /// Serves the reference state with the given confirmed ambient mode.
+    ///
+    /// The legacy temporary-ANC workaround for a noise-canceling sub-mode change
+    /// only runs when the device reports Normal or Transparency, so the
+    /// multi-frame session tests need a state in each starting mode. Only the
+    /// documented ambient-mode byte changes; every other state field keeps its
+    /// reference value.
+    pub fn with_ambient_mode(mode: SoundMode) -> impl TransportProvider {
+        AmbientModeVariant {
+            model: ModelDriver::A3028,
+            mode,
+        }
+    }
 }
 
 /// A virtual A3029 that answers state reads from the family reference.
 pub struct VirtualA3029;
+
+impl VirtualA3029 {
+    /// Serves the reference state with the given confirmed ambient mode.
+    pub fn with_ambient_mode(mode: SoundMode) -> impl TransportProvider {
+        AmbientModeVariant {
+            model: ModelDriver::A3029,
+            mode,
+        }
+    }
+}
 
 /// A virtual Liberty 2 Pro (A3909) that answers the separate identity and state
 /// reads from the legacy capture.
@@ -650,15 +684,57 @@ fn a3028_family_link_with_state(
 }
 
 fn separate_identity_link(model: ModelDriver) -> Box<dyn TransportLink> {
+    separate_identity_link_with_state(model, initial_state(model))
+}
+
+fn separate_identity_link_with_state(
+    model: ModelDriver,
+    state: Arc<Mutex<Vec<u8>>>,
+) -> Box<dyn TransportLink> {
     open_link(Some(Responder::with_state(
         model,
         ResponderOptions {
             acknowledge_writes: true,
             apply_equalizer: true,
         },
-        initial_state(model),
+        state,
     )))
     .0
+}
+
+/// Serves the family state with the reported ambient mode replaced.
+///
+/// The legacy temporary-ANC workaround for a noise-canceling sub-mode change
+/// only runs when the device reports Normal or Transparency, so the multi-frame
+/// session tests need a state in each starting mode. Every other state field
+/// keeps its reference value.
+struct AmbientModeVariant {
+    model: ModelDriver,
+    mode: SoundMode,
+}
+
+#[async_trait]
+impl TransportProvider for AmbientModeVariant {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let mut body = initial_state(self.model)
+            .lock()
+            .expect("virtual state lock")
+            .clone();
+        let sound_mode = match self.model {
+            ModelDriver::A3031 => A3031_SOUND_MODE_FIELDS.start,
+            _ => A3028_SOUND_MODE_FIELDS.start,
+        };
+        body[sound_mode] = self.mode.wire();
+        let state = Arc::new(Mutex::new(body));
+        Ok(if self.model == ModelDriver::A3031 {
+            separate_identity_link_with_state(self.model, state)
+        } else {
+            a3028_family_link_with_state(self.model, state)
+        })
+    }
 }
 
 #[async_trait]
@@ -684,8 +760,28 @@ impl TransportProvider for VirtualA3029 {
 /// A virtual A3027 that answers state reads from the synthetic legacy layout.
 pub struct VirtualA3027;
 
+impl VirtualA3027 {
+    /// Serves the reference state with the given confirmed ambient mode.
+    pub fn with_ambient_mode(mode: SoundMode) -> impl TransportProvider {
+        AmbientModeVariant {
+            model: ModelDriver::A3027,
+            mode,
+        }
+    }
+}
+
 /// A virtual A3030 that answers state reads from the synthetic legacy layout.
 pub struct VirtualA3030;
+
+impl VirtualA3030 {
+    /// Serves the reference state with the given confirmed ambient mode.
+    pub fn with_ambient_mode(mode: SoundMode) -> impl TransportProvider {
+        AmbientModeVariant {
+            model: ModelDriver::A3030,
+            mode,
+        }
+    }
+}
 
 /// A virtual A3031 that answers the separate identity read and its state read.
 pub struct VirtualA3031;
@@ -694,6 +790,14 @@ impl VirtualA3031 {
     /// Serves the same state with the TWS-connected flag cleared.
     pub fn with_disconnected_tws() -> impl TransportProvider {
         DisconnectedTws
+    }
+
+    /// Serves the reference state with the given confirmed ambient mode.
+    pub fn with_ambient_mode(mode: SoundMode) -> impl TransportProvider {
+        AmbientModeVariant {
+            model: ModelDriver::A3031,
+            mode,
+        }
     }
 }
 
@@ -1224,6 +1328,9 @@ impl D1301Aux {
     }
 }
 
+/// The side/button-id order and state range of one per-button family layout.
+type ButtonEntryLayout = (&'static [(u8, u8); 6], std::ops::Range<usize>);
+
 impl DeviceResponder {
     fn new(acknowledge_writes: bool) -> Self {
         let model = ModelDriver::A3954;
@@ -1247,7 +1354,15 @@ impl DeviceResponder {
         // other models reuse the A3954 pages unless their arm builds its own.
         // The Liberty 4/5 scenario reserves one active-source slot for its
         // explicit peer connection, so its synthetic list starts with one peer.
-        let mut peers = if matches!(model, ModelDriver::D1202 | ModelDriver::D1202C) {
+        let mut peers = if matches!(
+            model,
+            ModelDriver::A3330
+                | ModelDriver::A3388
+                | ModelDriver::A3876
+                | ModelDriver::D1101
+                | ModelDriver::D1202
+                | ModelDriver::D1202C
+        ) {
             d1202_peers()
         } else {
             initial_peers()
@@ -1336,10 +1451,13 @@ impl DeviceResponder {
                     self.model,
                     ModelDriver::A3953
                         | ModelDriver::A3954
+                        | ModelDriver::A3955
                         | ModelDriver::A3957
+                        | ModelDriver::A3959
                         | ModelDriver::D1202
                         | ModelDriver::D1202C
-                ) {
+                ) || (self.model.has_paired_layout() && self.dual_connections_enabled())
+                {
                     // The confirmed state enables multipoint, so serve the fixed
                     // masked pages. The first request of a connection always
                     // starts from the remembered list.
@@ -1381,6 +1499,13 @@ impl DeviceResponder {
                     {
                         replies.extend_from_slice(&empty);
                     }
+                } else if matches!(self.model, ModelDriver::A3936 | ModelDriver::A3968) {
+                    // The captured states enable multipoint, but no peer-list
+                    // capture exists for these models: the virtual device
+                    // remembers no peers and serves one empty page.
+                    if let Ok(empty) = encode_frame(Direction::Inbound, frame.command, &[1, 1]) {
+                        replies.extend_from_slice(&empty);
+                    }
                 }
             } else if self.model == ModelDriver::A3062
                 && frame.command == DUAL_CONNECTIONS_FORGET_COMMAND
@@ -1418,11 +1543,25 @@ impl DeviceResponder {
                             frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND;
                     }
                 }
-            } else if matches!(
+            } else if matches!(self.model, ModelDriver::D1202 | ModelDriver::D1202C)
+                && frame.command == BUTTON_CONFIGURATION_COMMAND
+                && self.d1202_button_applied(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_CONFIGURATION_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if (matches!(
                 self.model,
-                ModelDriver::A3953 | ModelDriver::A3954 | ModelDriver::A3957
-            ) && (frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND
-                || frame.command == DUAL_CONNECTIONS_DISCONNECT_COMMAND)
+                ModelDriver::A3953
+                    | ModelDriver::A3954
+                    | ModelDriver::A3955
+                    | ModelDriver::A3957
+                    | ModelDriver::A3959
+                    | ModelDriver::D1202
+                    | ModelDriver::D1202C
+            ) || self.model.has_paired_layout())
+                && (frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND
+                    || frame.command == DUAL_CONNECTIONS_DISCONNECT_COMMAND)
                 && frame.body.len() == 6
             {
                 // The legacy write has no response of its own. Change only the
@@ -1434,14 +1573,17 @@ impl DeviceResponder {
                 {
                     record[1] = u8::from(frame.command == DUAL_CONNECTIONS_CONNECT_COMMAND);
                 }
-            } else if matches!(
+            } else if (matches!(
                 self.model,
                 ModelDriver::A3953
                     | ModelDriver::A3954
+                    | ModelDriver::A3955
                     | ModelDriver::A3957
+                    | ModelDriver::A3959
                     | ModelDriver::D1202
                     | ModelDriver::D1202C
-            ) && frame.command == DUAL_CONNECTIONS_FORGET_COMMAND
+            ) || self.model.has_paired_layout())
+                && frame.command == DUAL_CONNECTIONS_FORGET_COMMAND
                 && frame.body.len() == 6
             {
                 // A forget removes the addressed record; the response is only
@@ -1614,6 +1756,21 @@ impl DeviceResponder {
             {
                 // These shared writes are fire-and-forget. A targeted LDAC read
                 // or a fresh state response is the operation's confirmation.
+            } else if matches!(self.model, ModelDriver::A3947 | ModelDriver::A3955)
+                && (frame.command == LIMIT_HIGH_VOLUME_COMMAND
+                    || frame.command == LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND)
+                && self.liberty_flag_write_applied(frame.command, &frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, frame.command, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if matches!(
+                self.model,
+                ModelDriver::A3947 | ModelDriver::A3955 | ModelDriver::A3959
+            ) && self.liberty_flag_write_applied(frame.command, &frame.body)
+            {
+                // The legacy flag modules are fire-and-forget; the next state
+                // read is the confirmation.
             } else if self.model == ModelDriver::A3955
                 && frame.command == IMMERSIVE_EXPERIENCE_COMMAND
                 && self.immersive_experience_applied(&frame.body)
@@ -1756,12 +1913,35 @@ impl DeviceResponder {
                 replies.extend_from_slice(&ack);
             } else if matches!(
                 self.model,
-                ModelDriver::A3931 | ModelDriver::A3933 | ModelDriver::A3935 | ModelDriver::A3939
+                ModelDriver::A3926
+                    | ModelDriver::A3930
+                    | ModelDriver::A3931
+                    | ModelDriver::A3933
+                    | ModelDriver::A3935
+                    | ModelDriver::A3939
+                    | ModelDriver::A3951
             ) && frame.command == BUTTON_CONFIGURATION_COMMAND
                 && self.apply_button_action(&frame.body)
                 && self.options.acknowledge_writes
                 && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_CONFIGURATION_COMMAND, &[])
             {
+                replies.extend_from_slice(&ack);
+            } else if matches!(
+                self.model,
+                ModelDriver::A3926
+                    | ModelDriver::A3930
+                    | ModelDriver::A3931
+                    | ModelDriver::A3933
+                    | ModelDriver::A3935
+                    | ModelDriver::A3939
+                    | ModelDriver::A3951
+            ) && frame.command == BUTTON_ENABLED_COMMAND
+                && self.apply_button_enabled(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_ENABLED_COMMAND, &[])
+            {
+                // The `04 83` frame enables or disables one button; the next
+                // state read confirms both halves of the two-frame sequence.
                 replies.extend_from_slice(&ack);
             } else if matches!(
                 self.model,
@@ -1796,8 +1976,19 @@ impl DeviceResponder {
                 replies.extend_from_slice(&ack);
             } else if matches!(
                 self.model,
-                ModelDriver::A3035 | ModelDriver::A3040 | ModelDriver::A3062
+                ModelDriver::A3035
+                    | ModelDriver::A3040
+                    | ModelDriver::A3062
+                    | ModelDriver::A3955
+                    | ModelDriver::A3959
             ) && frame.command == DUAL_CONNECTIONS_COMMAND
+                && self.apply_dual_connections(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, DUAL_CONNECTIONS_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if matches!(self.model, ModelDriver::A3936 | ModelDriver::A3968)
+                && frame.command == DUAL_CONNECTIONS_COMMAND
                 && self.apply_dual_connections(&frame.body)
                 && self.options.acknowledge_writes
                 && let Ok(ack) = encode_frame(Direction::Inbound, DUAL_CONNECTIONS_COMMAND, &[])
@@ -1809,6 +2000,49 @@ impl DeviceResponder {
             {
                 // The legacy touch-tone flag write waits for no response; the
                 // next state read confirms it.
+            } else if matches!(
+                self.model,
+                ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968
+            ) && frame.command == TOUCH_TONE_COMMAND
+                && self.apply_touch_tone(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, TOUCH_TONE_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::A3952
+                && frame.command == openscl4_models::WEARING_TONE_COMMAND
+                && self.dual_battery_flag_applied(A3952_WEARING_TONE, &frame.body)
+            {
+                // The legacy wearing-tone write waits for no response; the next
+                // state read confirms it.
+            } else if self.model == ModelDriver::A3968
+                && frame.command == SURROUND_SOUND_COMMAND
+                && self.dual_battery_flag_applied(A3968_SURROUND_SOUND, &frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, SURROUND_SOUND_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if matches!(
+                self.model,
+                ModelDriver::A3931
+                    | ModelDriver::A3933
+                    | ModelDriver::A3935
+                    | ModelDriver::A3939
+                    | ModelDriver::A3951
+            ) && frame.command == TOUCH_TONE_COMMAND
+                && self.apply_touch_tone(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, TOUCH_TONE_COMMAND, &[])
+            {
+                // The next state read confirms the flag from its documented
+                // offset.
+                replies.extend_from_slice(&ack);
+            } else if self.model == ModelDriver::A3951
+                && frame.command == LDAC_COMMAND
+                && self.apply_separate_ldac(&frame.body)
+            {
+                // The legacy flag write waits for no response; the dedicated
+                // `01 7F` read and the fresh `01 01` snapshot confirm it.
             } else if self.model.capabilities().wearing_detection_write
                 && frame.command == WEARING_DETECTION_COMMAND
                 && self.wearing_detection_applied(&frame.body)
@@ -1851,6 +2085,12 @@ impl DeviceResponder {
                 && self.apply_ldac(&frame.body)
             {
                 // The legacy driver sets this flag without waiting for a response.
+            } else if matches!(self.model, ModelDriver::A3936 | ModelDriver::A3952)
+                && frame.command == LDAC_COMMAND
+                && self.apply_ldac(&frame.body)
+            {
+                // The dual-battery models set the flag without a response and
+                // confirm it with the dedicated `01 7F` read.
             } else if matches!(
                 self.model,
                 ModelDriver::A3035 | ModelDriver::A3040 | ModelDriver::A3062
@@ -1941,6 +2181,28 @@ impl DeviceResponder {
         let start = D1202_SPATIAL_AUDIO.start;
         state[start] = *enabled;
         state[start + 1] = *mode;
+        true
+    }
+
+    /// Applies one `04 81` action byte to the family's one-byte button block.
+    ///
+    /// The body's third byte is the packed TWS action: the session keeps the
+    /// half it does not change from the fresh state, so the device applies the
+    /// byte as reported.
+    fn d1202_button_applied(&self, body: &[u8]) -> bool {
+        let [side, button_id, action] = body else {
+            return false;
+        };
+        let Some(index) = D1202_BUTTONS.into_iter().position(|button| {
+            button.side() == *side && self.model.button_wire_id(button) == Some(*button_id)
+        }) else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(byte) = state.get_mut(D1202_BUTTONS_OFFSETS.start + index) else {
+            return false;
+        };
+        *byte = *action;
         true
     }
 
@@ -2282,6 +2544,17 @@ impl DeviceResponder {
                 state[entry.state_offset] = *action;
                 true
             }
+            CALL_BUTTON_CONFIGURATION_COMMAND => {
+                let [side, button_id, action] = frame.body.as_ref() else {
+                    return None;
+                };
+                let entries = call_button_entries(self.model)?;
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.button.side() == *side && entry.button_id == *button_id)?;
+                state[entry.state_offset] = *action;
+                true
+            }
             BUTTON_RESET_COMMAND => {
                 if !self.model.capabilities().button_reset || !frame.body.is_empty() {
                     return None;
@@ -2292,6 +2565,43 @@ impl DeviceResponder {
                     let default = entry.default_action();
                     state[entry.state_offset] = (default << 4) | default;
                 }
+                // The A3330 reset also refreshes the call-button table, because
+                // the legacy reset rereads the whole state packet.
+                for entry in call_button_entries(self.model).into_iter().flatten() {
+                    let default = entry.default_action();
+                    state[entry.state_offset] = (default << 4) | default;
+                }
+                true
+            }
+            TOUCH_TONE_COMMAND => {
+                let offset = layout.touch_tone?;
+                let [enabled @ 0..=1] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offset] = *enabled;
+                true
+            }
+            A3062_LOW_BATTERY_PROMPT_COMMAND => {
+                let offset = layout.low_battery_prompt?;
+                let [enabled @ 0..=1] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offset] = *enabled;
+                true
+            }
+            VOICE_PROMPT_FLAG_COMMAND => {
+                let offset = layout.voice_prompt?;
+                let [enabled @ 0..=1] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[offset] = *enabled;
+                true
+            }
+            DUAL_CONNECTIONS_COMMAND => {
+                let [enabled @ 0..=1] = frame.body.as_ref() else {
+                    return None;
+                };
+                state[layout.dual_connections_enabled] = *enabled;
                 true
             }
             command if command == COLORFUL_LIGHTS_ENABLED_COMMAND => {
@@ -2414,6 +2724,48 @@ impl DeviceResponder {
         matches!(body, [_experience @ 0..=2])
     }
 
+    /// Applies one measured flag write of the A3947, A3955 or A3959.
+    ///
+    /// These models register the legacy shared flag modules, whose writes carry
+    /// one on/off byte (or the limiter`s three fields) and are confirmed by a
+    /// fresh state read.
+    fn liberty_flag_write_applied(&self, command: [u8; 2], body: &[u8]) -> bool {
+        let offset = match (self.model, command) {
+            (ModelDriver::A3947, A3947_SOUND_LEAK_COMPENSATION_COMMAND) => {
+                openscl4_models::A3947_SOUND_LEAK_COMPENSATION
+            }
+            (ModelDriver::A3947, TOUCH_TONE_COMMAND) => A3947_TOUCH_TONE,
+            (ModelDriver::A3947, SURROUND_SOUND_COMMAND) => A3947_SURROUND_SOUND,
+            (ModelDriver::A3947, AUTO_PLAY_PAUSE_COMMAND) => A3947_AUTO_PLAY_PAUSE,
+            (ModelDriver::A3947, openscl4_models::WEARING_TONE_COMMAND) => A3947_WEARING_TONE,
+            (ModelDriver::A3947, A3947_TOUCH_LOCK_COMMAND) => openscl4_models::A3947_TOUCH_LOCK,
+            (ModelDriver::A3947, A3062_LOW_BATTERY_PROMPT_COMMAND) => A3947_LOW_BATTERY_PROMPT,
+            (ModelDriver::A3955, TOUCH_TONE_COMMAND) => A3955_TOUCH_TONE,
+            (ModelDriver::A3955, A3062_LOW_BATTERY_PROMPT_COMMAND) => A3955_LOW_BATTERY_PROMPT,
+            (ModelDriver::A3959, TOUCH_TONE_COMMAND) => openscl4_models::A3959_TOUCH_TONE,
+            (ModelDriver::A3959, SURROUND_SOUND_COMMAND) => A3959_SURROUND_SOUND,
+            (ModelDriver::A3959, A3062_LOW_BATTERY_PROMPT_COMMAND) => A3959_LOW_BATTERY_PROMPT,
+            (ModelDriver::A3947, LIMIT_HIGH_VOLUME_COMMAND)
+            | (ModelDriver::A3955, LIMIT_HIGH_VOLUME_COMMAND) => {
+                return self.apply_limit_high_volume(body);
+            }
+            (ModelDriver::A3947, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND)
+            | (ModelDriver::A3955, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND) => {
+                return self.apply_limit_high_volume_refresh_rate(body);
+            }
+            _ => return false,
+        };
+        let [enabled @ 0..=1] = body else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(value) = state.get_mut(offset) else {
+            return false;
+        };
+        *value = *enabled;
+        true
+    }
+
     fn apply_sound_mode(&self, body: &[u8]) -> bool {
         let mut state = self.state.lock().expect("virtual state lock");
         match self.model {
@@ -2433,23 +2785,41 @@ impl DeviceResponder {
             | ModelDriver::A3030
             | ModelDriver::A3028
             | ModelDriver::A3029
-            | ModelDriver::A3004 => {
-                let [_mode @ 0..=2, _nc, _transparency, _custom] = body else {
+            | ModelDriver::A3031 => {
+                let [
+                    mode @ 0..=2,
+                    noise_canceling @ 0..=3,
+                    _transparency,
+                    _custom,
+                ] = body
+                else {
                     return false;
                 };
-                let fields = if self.model == ModelDriver::A3004 {
-                    A3004_SOUND_MODE_FIELDS
+                let fields = if self.model == ModelDriver::A3031 {
+                    A3031_SOUND_MODE_FIELDS
                 } else {
                     A3028_SOUND_MODE_FIELDS
                 };
+                // The legacy `SoundModesStateModifier` documents that changing
+                // the noise-canceling sub-mode while the device reports Normal
+                // or Transparency applies the change without changing the
+                // reported ambient-mode id. The virtual device acknowledges
+                // such a frame but keeps the reported block, so only the legacy
+                // ordered workaround (noise canceling, requested sub-mode,
+                // restored ambient mode) reaches the requested state.
+                if *mode != SoundMode::NoiseCanceling.wire()
+                    && *noise_canceling != state[fields.start + 1]
+                {
+                    return true;
+                }
                 state[fields].copy_from_slice(body);
                 true
             }
-            ModelDriver::A3031 => {
-                let [_mode @ 0..=2, _nc @ 0..=3, _transparency @ 0..=1, _custom] = body else {
+            ModelDriver::A3004 => {
+                let [_mode @ 0..=2, _nc, _transparency, _custom] = body else {
                     return false;
                 };
-                state[A3031_SOUND_MODE_FIELDS].copy_from_slice(body);
+                state[A3004_SOUND_MODE_FIELDS].copy_from_slice(body);
                 true
             }
             ModelDriver::D1202 | ModelDriver::D1202C => {
@@ -2901,36 +3271,74 @@ impl DeviceResponder {
         true
     }
 
-    /// Applies one `04 81` action write to the model's twelve-byte button block.
+    /// The button entry order and state range of a per-button family layout.
     ///
-    /// The family entry order is the legacy registration order: left double,
+    /// The six-entry order is the legacy registration order: left double,
     /// left long, right double, right long, left single and right single. Each
     /// entry is the enabled flag byte followed by the raw action byte. The
     /// A3949 measured layout uses its own order: left and right single presses,
     /// double presses, then long presses.
+    fn button_entry_layout(&self) -> Option<ButtonEntryLayout> {
+        const FAMILY_ORDER: [(u8, u8); 6] = [(0, 0), (0, 1), (1, 0), (1, 1), (0, 2), (1, 2)];
+        const A3949_ORDER: [(u8, u8); 6] = [(0, 2), (1, 2), (0, 0), (1, 0), (0, 1), (1, 1)];
+        match self.model {
+            ModelDriver::A3926 => Some((&FAMILY_ORDER, A3926_BUTTONS)),
+            ModelDriver::A3930 | ModelDriver::A3951 => Some((&FAMILY_ORDER, A3930_A3951_BUTTONS)),
+            ModelDriver::A3931 | ModelDriver::A3935 => {
+                Some((&FAMILY_ORDER, A3931_BUTTON_CONFIGURATION))
+            }
+            ModelDriver::A3933 | ModelDriver::A3939 => {
+                Some((&FAMILY_ORDER, A3933_BUTTON_CONFIGURATION))
+            }
+            ModelDriver::A3949 => Some((&A3949_ORDER, A3949_BUTTONS)),
+            _ => None,
+        }
+    }
+
+    /// Returns the state offset of one button entry's selected byte.
+    ///
+    /// `field` is `0` for the enabled flag byte and `1` for the action byte.
+    fn button_entry_offset(&self, side: u8, button_id: u8, field: usize) -> Option<usize> {
+        let (order, range) = self.button_entry_layout()?;
+        let index = order
+            .iter()
+            .position(|(entry_side, entry_id)| *entry_side == side && *entry_id == button_id)?;
+        Some(range.start + 2 * index + field)
+    }
+
+    /// Applies one `04 81` action write to the model's twelve-byte button block.
     fn apply_button_action(&self, body: &[u8]) -> bool {
         let [side @ 0..=1, button_id, action] = body else {
             return false;
         };
-        const FAMILY_ORDER: [(u8, u8); 6] = [(0, 0), (0, 1), (1, 0), (1, 1), (0, 2), (1, 2)];
-        const A3949_ORDER: [(u8, u8); 6] = [(0, 2), (1, 2), (0, 0), (1, 0), (0, 1), (1, 1)];
-        let (order, range) = match self.model {
-            ModelDriver::A3931 | ModelDriver::A3935 => (&FAMILY_ORDER, A3931_BUTTON_CONFIGURATION),
-            ModelDriver::A3933 | ModelDriver::A3939 => (&FAMILY_ORDER, A3933_BUTTON_CONFIGURATION),
-            ModelDriver::A3949 => (&A3949_ORDER, A3949_BUTTONS),
-            _ => return false,
-        };
-        let Some(index) = order
-            .iter()
-            .position(|(entry_side, entry_id)| entry_side == side && entry_id == button_id)
-        else {
+        let Some(offset) = self.button_entry_offset(*side, *button_id, 1) else {
             return false;
         };
         let mut state = self.state.lock().expect("virtual state lock");
-        let Some(value) = state.get_mut(range.start + 2 * index + 1) else {
+        let Some(value) = state.get_mut(offset) else {
             return false;
         };
         *value = *action;
+        true
+    }
+
+    /// Applies one `04 83` enabled-flag write to the model's button block.
+    ///
+    /// The write enables or disables the button at the entry's enabled byte; the
+    /// action byte is left as the device reported it, matching the legacy
+    /// two-frame sequence.
+    fn apply_button_enabled(&self, body: &[u8]) -> bool {
+        let [side @ 0..=1, button_id, enabled @ 0..=1] = body else {
+            return false;
+        };
+        let Some(offset) = self.button_entry_offset(*side, *button_id, 0) else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(value) = state.get_mut(offset) else {
+            return false;
+        };
+        *value = *enabled;
         true
     }
 
@@ -3038,6 +3446,18 @@ impl DeviceResponder {
         true
     }
 
+    /// Applies the A3951 LDAC flag, which the state body does not carry.
+    ///
+    /// The virtual device serves the stored flag from the next dedicated
+    /// `01 7F` read, matching the separate read the driver performs.
+    fn apply_separate_ldac(&mut self, body: &[u8]) -> bool {
+        let [enabled @ 0..=1] = body else {
+            return false;
+        };
+        self.ldac = *enabled == 1;
+        true
+    }
+
     /// Applies the A3062 flag writes the legacy driver sends without a reply.
     ///
     /// The state read that follows every such write is the confirmation, so the
@@ -3061,11 +3481,10 @@ impl DeviceResponder {
 
     /// Whether the virtual A3062 state reports multipoint as enabled.
     fn dual_connections_enabled(&self) -> bool {
-        self.state
-            .lock()
-            .expect("virtual state lock")
-            .get(A3062_DUAL_CONNECTIONS)
-            == Some(&1)
+        let offset = paired_layout(self.model).map_or(A3062_DUAL_CONNECTIONS, |layout| {
+            layout.dual_connections_enabled
+        });
+        self.state.lock().expect("virtual state lock").get(offset) == Some(&1)
     }
 
     /// The masked `0B 01` capture with its two flag bytes replaced by the
@@ -3095,6 +3514,19 @@ impl DeviceResponder {
         encode_frame(Direction::Inbound, DUAL_CONNECTIONS_READ_COMMAND, &body)
     }
 
+    /// Applies one one-byte on/off flag of the dual-battery models.
+    fn dual_battery_flag_applied(&self, offset: usize, body: &[u8]) -> bool {
+        let [enabled @ 0..=1] = body else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(value) = state.get_mut(offset) else {
+            return false;
+        };
+        *value = *enabled;
+        true
+    }
+
     /// Applies a one-byte prompt flag at the offset its command targets.
     fn apply_prompt_flag(&self, command: [u8; 2], body: &[u8]) -> bool {
         let [enabled @ 0..=1] = body else {
@@ -3122,6 +3554,8 @@ impl DeviceResponder {
             ModelDriver::A3027 | ModelDriver::A3030 => A3027_WEARING_DETECTION,
             ModelDriver::A3033 => A3033_WEARING_DETECTION,
             ModelDriver::A3945 => A3945_WEARING_DETECTION,
+            ModelDriver::A3951 => A3951_WEARING_DETECTION,
+            ModelDriver::A3952 => A3952_WEARING_DETECTION,
             _ => return false,
         };
         let mut state = self.state.lock().expect("virtual state lock");
@@ -3140,7 +3574,13 @@ impl DeviceResponder {
         let offset = match self.model {
             ModelDriver::D1202 | ModelDriver::D1202C => D1202_TOUCH_TONE,
             ModelDriver::A3031 => A3031_TOUCH_TONE,
+            ModelDriver::A3931 | ModelDriver::A3935 => A3931_TOUCH_TONE,
+            ModelDriver::A3933 | ModelDriver::A3939 => A3933_TOUCH_TONE,
+            ModelDriver::A3936 => A3936_TOUCH_TONE,
             ModelDriver::A3949 => A3949_TOUCH_TONE,
+            ModelDriver::A3951 => A3951_TOUCH_TONE,
+            ModelDriver::A3952 => A3952_TOUCH_TONE,
+            ModelDriver::A3968 => A3968_TOUCH_TONE,
             _ => return false,
         };
         let mut state = self.state.lock().expect("virtual state lock");
@@ -3298,6 +3738,8 @@ const fn limit_high_volume_offset(model: ModelDriver) -> Option<usize> {
         ModelDriver::A3035 => Some(A3035_LIMIT_HIGH_VOLUME.start),
         ModelDriver::A3040 => Some(A3040_LIMIT_HIGH_VOLUME.start),
         ModelDriver::A3062 => Some(A3062_LIMIT_HIGH_VOLUME.start),
+        ModelDriver::A3947 => Some(A3947_LIMIT_HIGH_VOLUME.start),
+        ModelDriver::A3955 => Some(A3955_LIMIT_HIGH_VOLUME.start),
         _ => None,
     }
 }
@@ -3309,6 +3751,10 @@ const fn dual_connections_offset(model: ModelDriver) -> Option<usize> {
         ModelDriver::A3040 => Some(A3040_DUAL_CONNECTIONS),
         ModelDriver::A3005 => Some(A3005_DUAL_CONNECTIONS),
         ModelDriver::A3062 => Some(A3062_DUAL_CONNECTIONS),
+        ModelDriver::A3936 => Some(A3936_DUAL_CONNECTIONS),
+        ModelDriver::A3955 => Some(A3955_DUAL_CONNECTIONS),
+        ModelDriver::A3959 => Some(A3959_DUAL_CONNECTIONS),
+        ModelDriver::A3968 => Some(A3968_DUAL_CONNECTIONS),
         _ => None,
     }
 }
@@ -3319,6 +3765,8 @@ const fn ldac_offset(model: ModelDriver) -> Option<usize> {
         ModelDriver::A3035 => Some(A3035_LDAC),
         ModelDriver::A3040 => Some(A3040_LDAC),
         ModelDriver::A3062 => Some(A3062_LDAC),
+        ModelDriver::A3936 => Some(A3936_LDAC),
+        ModelDriver::A3952 => Some(A3952_LDAC),
         ModelDriver::A3953 => Some(A3953_LDAC),
         ModelDriver::A3954 => Some(A3954_LDAC),
         ModelDriver::A3957 => Some(A3957_LDAC),

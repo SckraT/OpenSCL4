@@ -392,6 +392,8 @@ mod tests {
             .button_write(Button::Left, Gesture::Double, 4)
             .expect("supported action");
         assert_eq!(write.body(), [0, 0, 0x04]);
+        assert_eq!(write.enabled(), None);
+        assert_eq!(write.expected().enabled(), Some(true));
         let write = state
             .button_write(Button::Right, Gesture::Single, 3)
             .expect("supported action");
@@ -401,6 +403,39 @@ mod tests {
             Err(ModelError::InvalidButtonWrite)
         );
         assert_eq!(state.button_reset(), Ok(()));
+
+        // Enabling a disabled button is the `04 81` action frame followed by the
+        // `04 83` enabled flag; a read-back must report both.
+        let mut disabled = A3933_BODY.to_vec();
+        disabled[103] = 0; // left double-press enabled flag
+        let state = ModelDriver::A3933
+            .decode_confirmed_state(&disabled)
+            .expect("state with a disabled button");
+        let write = state
+            .button_write(Button::Left, Gesture::Double, 4)
+            .expect("the enabled frame completes the write");
+        assert_eq!(write.body(), [0, 0, 0x04]);
+        assert_eq!(write.enabled(), Some([0, 0, 1]));
+        let expected = write.expected();
+        assert_eq!(expected.enabled(), Some(true));
+        assert_eq!(
+            state.button_write(Button::Left, Gesture::Double, None),
+            Err(ModelError::ButtonUnavailable)
+        );
+
+        let mut applied = disabled.clone();
+        applied[103] = 1;
+        applied[104] = 0x04;
+        let applied = ModelDriver::A3933
+            .decode_confirmed_state(&applied)
+            .expect("applied state");
+        assert!(applied.button_write_matches(expected));
+        let mut action_only = disabled.clone();
+        action_only[104] = 0x04;
+        let action_only = ModelDriver::A3933
+            .decode_confirmed_state(&action_only)
+            .expect("action-only state");
+        assert!(!action_only.button_write_matches(expected));
     }
 
     #[test]

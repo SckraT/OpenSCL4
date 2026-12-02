@@ -23,6 +23,12 @@ pub const A3968_AUTO_POWER_OFF: Range<usize> = 128..130;
 pub const A3968_CASE_BATTERY: usize = 37;
 /// Body offset of the six-button status block.
 pub const A3968_BUTTONS: usize = 110;
+/// Body offset of the surround-sound flag.
+pub const A3968_SURROUND_SOUND: usize = 124;
+/// Body offset of the multipoint enabled flag.
+pub const A3968_DUAL_CONNECTIONS: usize = 126;
+/// Body offset of the touch-tone flag.
+pub const A3968_TOUCH_TONE: usize = 127;
 
 pub const LAYOUT: DualLayout = DualLayout {
     state_length: STATE_LENGTH,
@@ -49,6 +55,15 @@ pub const LAYOUT: DualLayout = DualLayout {
     gaming_mode: None,
     // The legacy writer replaces the unexposed last byte with 0xFF.
     sound_mode_tail: Some(0xff),
+    // The legacy registration writes the whole measured block in one frame.
+    submode: dual::SubmodeLayout::Single,
+    // The legacy registration has no LDAC or wearing module.
+    ldac: None,
+    touch_tone: Some(A3968_TOUCH_TONE),
+    wearing_detection: None,
+    wearing_tone: None,
+    dual_connections: Some(A3968_DUAL_CONNECTIONS),
+    surround_sound: Some(A3968_SURROUND_SOUND),
 };
 
 pub fn state_serial(body: &[u8]) -> Result<crate::RedactedSerial<'_>, ModelError> {

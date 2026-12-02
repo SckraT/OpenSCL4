@@ -1,23 +1,24 @@
 use openscl4_models::{
     A3062_LOW_BATTERY_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND,
+    A3947_SOUND_LEAK_COMPENSATION_COMMAND, A3947_TOUCH_LOCK_COMMAND,
     A3957_SOUND_LEAK_COMPENSATION_COMMAND, A3959MultiScene, A3959NoiseCancelingMode,
     A3959SoundModeSetting, AMBIENT_SOUND_PROMPT_COMMAND, ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND,
-    AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle,
-    AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting, AutoStopTimer,
-    AutoStopTimerSetting, BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND,
+    AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_DURATION_COUNT, AmbientNoiseCancelingMode,
+    AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting,
+    AutoStopTimer, AutoStopTimerSetting, BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND,
     BUTTON_ENABLED_COMMAND, BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND, Button, ButtonAction,
-    ButtonExpectation, CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, Capabilities, CaseFeatures,
-    CaseLanguage, ColorfulLightsSetting, ColorfulLightsWrite, DOLBY_AUDIO_COMMAND,
-    DUAL_CONNECTIONS_COMMAND, DoublePressConfiguration, DualButton, DualButtonStatus,
-    EqualizerSetting, ExtendedSoundModeSetting, ExtendedSoundModes, FamilyButton,
-    FamilyButtonExpectation, Gesture, IMMERSIVE_EXPERIENCE_COMMAND, ImmersiveExperience,
-    LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
-    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND, LimitHighVolume,
-    ListeningMode, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode,
+    ButtonExpectation, CALL_BUTTON_CONFIGURATION_COMMAND, CASE_FEATURES_COMMAND,
+    CASE_LANGUAGE_COMMAND, Capabilities, CaseFeatures, CaseLanguage, ColorfulLightsSetting,
+    ColorfulLightsWrite, DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND, DoublePressConfiguration,
+    DualButton, DualButtonStatus, EqualizerSetting, ExtendedSoundModeSetting, ExtendedSoundModes,
+    ExtendedSubmodeControls, FamilyButton, FamilyButtonExpectation, Gesture,
+    IMMERSIVE_EXPERIENCE_COMMAND, ImmersiveExperience, LDAC_COMMAND, LDAC_STATE_COMMAND,
+    LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, LOW_BATTERY_PROMPT_COMMAND,
+    LimitHighVolume, ListeningMode, ModelError, MultiSceneNoiseCanceling, NoiseCancelingMode,
     PRESS_SENSITIVITY_COMMAND, PairedButtonExpectation, PeerId, PostSleepAudio, SIDE_TONE_COMMAND,
     SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND,
-    SpatialAudioCommand, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
-    SpatialAudioWrite, TOUCH_TONE_COMMAND, TransparencyMode, TransportationMode,
+    SURROUND_SOUND_COMMAND, SpatialAudioCommand, SpatialAudioMode, SpatialAudioMusicMode,
+    SpatialAudioState, SpatialAudioWrite, TOUCH_TONE_COMMAND, TransparencyMode, TransportationMode,
     VOICE_PROMPT_COMMAND, VOLUME_BALANCE_COMMAND, VolumeBalanceWrite, VolumeLimitRefreshRate,
     WEARING_DETECTION_COMMAND, WEARING_TONE_COMMAND, WireRequest,
     d1301::{self, Alarm, D1301Setting},
@@ -119,6 +120,16 @@ pub enum SessionCommand {
     SetSoundMode(SoundModeSetting),
     /// Set the ambient mode on a device without a position scale.
     SetAmbientSoundMode(SoundMode),
+    /// Change the noise-canceling sub-mode of the shared four-byte ambient block.
+    ///
+    /// The legacy modifier temporarily switches the ambient mode to noise
+    /// canceling when the requested sub-mode changes while the device reports
+    /// Normal or Transparency, so the resolved write is up to three `06 81`
+    /// frames. Each frame is acknowledged by the device, and the fresh state
+    /// read-back after the last frame confirms the requested sub-mode with the
+    /// reported ambient mode restored. A request for the reported sub-mode
+    /// resolves to no frame and is confirmed by the fresh pre-read.
+    SetAmbientNoiseCancelingMode(AmbientNoiseCancelingMode),
     /// Enable or disable gaming mode on a supported device.
     SetGamingMode(bool),
     /// Change one button gesture's action for the earbuds currently in use.
@@ -126,8 +137,12 @@ pub enum SessionCommand {
     /// The action id must be one the model's legacy action table offers. The
     /// write replaces the half of the action byte the reported TWS status
     /// selects and keeps the neighbouring half as the device reported it.
-    /// `None` disables the button: the model's legacy registration encodes the
-    /// disabled action in that same half.
+    /// A button the state reports disabled is enabled by the legacy two-frame
+    /// sequence as one command: the `04 81` action frame, then the `04 83`
+    /// enabled flag. `None` disables the button: a registration without an
+    /// enabled flag encodes the disabled action in that same half, while the
+    /// enabled-flag registration changes the other side of the press kind in
+    /// the same user action and refuses the one-command write.
     SetButtonAction {
         /// The earbud whose button changes.
         button: Button,
@@ -146,6 +161,22 @@ pub enum SessionCommand {
         action: Option<u8>,
         /// The TWS state that selects the intended action half.
         tws_connected: bool,
+    },
+    /// Change one call-button action of the A3330's second legacy table.
+    ///
+    /// The table carries the double and long press of each side, written with
+    /// the separate `04 87` command. `None` disables the entry with the legacy
+    /// `0xF` marker. The write replaces the half the reported TWS status selects
+    /// and keeps the neighbouring half as the device reported it. A gesture
+    /// outside the table or an action id the table does not offer is refused
+    /// before any frame.
+    SetCallButtonAction {
+        /// The earbud whose call button changes.
+        button: Button,
+        /// The press gesture of that button.
+        gesture: Gesture,
+        /// The action id from the call table, or none to disable the entry.
+        action: Option<u8>,
     },
     /// Reset every button action to the device defaults.
     ///
@@ -255,6 +286,12 @@ pub enum SessionCommand {
     SetSoundLeakCompensation(bool),
     /// Set the charging-case language on a model that reports it.
     SetCaseLanguage(CaseLanguage),
+    /// Enable or disable the shared surround-sound flag.
+    ///
+    /// The flag is part of the state response, so a fresh read-back confirms the
+    /// write. A model whose legacy registration has no surround-sound module is
+    /// rejected before any frame.
+    SetSurroundSound(bool),
     /// Forget the remembered peer with this opaque identity.
     ///
     /// The identity comes from the confirmed list published in
@@ -325,6 +362,8 @@ pub enum SessionCommand {
     SetAmbientSoundPrompt(bool),
     /// Enable or disable the Dolby Audio flag on a model that reports it.
     SetDolbyAudio(bool),
+    /// Enable or disable the Liberty 4 NC touch lock.
+    SetTouchLock(bool),
     /// Enable or disable the side tone flag on a model that reports it.
     SetSideTone(bool),
     /// Set the write-only immersive-experience value of the P40i.
@@ -357,6 +396,15 @@ pub enum SessionCommand {
     SetPostSleepAudio(PostSleepAudio),
     /// Enable or disable the post-sleep audio switch of a D1301.
     SetAutoSwitchOnceAsleep(bool),
+    /// Enable or disable the D1301 listening-mode prompt.
+    SetListeningModePrompt(bool),
+    /// Enable or disable the D1301 noise-canceling prompt.
+    SetNoiseCancelingPrompt(bool),
+    /// Enable or disable the D1301 incoming-calls alert while listening over
+    /// Bluetooth.
+    SetIncomingCallsDuringBluetoothMode(bool),
+    /// Enable or disable the D1301 auto-power-off prompt.
+    SetAutoPowerOffPrompt(bool),
     /// Read the auto-stop timer report of a D1301 (`15 03`).
     ReadAutoStopTimer,
     /// Read the alarm list of a D1301 (`14 01`).
@@ -384,6 +432,12 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidSoundModeWrite)
             }
+            Self::SetAmbientNoiseCancelingMode(mode)
+                if !capabilities.ambient_noise_canceling_mode_write
+                    || !model.supports_ambient_noise_canceling_mode(mode) =>
+            {
+                Err(ModelError::InvalidNoiseCancelingModeWrite)
+            }
             Self::SetGamingMode(_) if !capabilities.gaming_mode_write => {
                 Err(ModelError::InvalidGamingModeWrite)
             }
@@ -409,6 +463,27 @@ impl SessionCommand {
             {
                 Err(ModelError::InvalidButtonWrite)
             }
+            // The call-button table of the A3330 is a second registration with
+            // its own command; an entry or action outside it is refused before
+            // any frame.
+            Self::SetCallButtonAction {
+                button,
+                gesture,
+                action,
+            } if !model.call_button_supported(button, gesture)
+                || action.is_some_and(|action| {
+                    !model.call_button_action_supported(button, gesture, action)
+                }) =>
+            {
+                Err(ModelError::InvalidButtonWrite)
+            }
+            Self::SetCallButtonAction {
+                button,
+                gesture,
+                action,
+            } => device
+                .call_button_write(button, gesture, action)
+                .map(|_| ()),
             Self::SetDualButtonAction { button, action }
                 if !capabilities.button_configuration_write
                     || action.is_some_and(|action| {
@@ -444,7 +519,7 @@ impl SessionCommand {
                 let setting = self
                     .a3959_submode()
                     .expect("the arm lists every sub-mode command");
-                device.a3959_submode_write(setting).map(|_| ())
+                device.a3959_submode_writes(setting).map(|_| ())
             }
             Self::ResetButtons if !capabilities.button_reset => Err(ModelError::InvalidButtonReset),
             Self::SetButtonsEnabled(_) if !capabilities.buttons_enabled_write => {
@@ -469,6 +544,20 @@ impl SessionCommand {
                 Err(ModelError::InvalidSleepSettingWrite)
             }
             Self::SetAutoSwitchOnceAsleep(_) if !capabilities.auto_switch_once_asleep_write => {
+                Err(ModelError::InvalidSleepSettingWrite)
+            }
+            Self::SetListeningModePrompt(_) if !capabilities.listening_mode_prompt_write => {
+                Err(ModelError::InvalidSleepSettingWrite)
+            }
+            Self::SetNoiseCancelingPrompt(_) if !capabilities.noise_canceling_prompt_write => {
+                Err(ModelError::InvalidSleepSettingWrite)
+            }
+            Self::SetIncomingCallsDuringBluetoothMode(_)
+                if !capabilities.incoming_calls_during_bluetooth_mode_write =>
+            {
+                Err(ModelError::InvalidSleepSettingWrite)
+            }
+            Self::SetAutoPowerOffPrompt(_) if !capabilities.auto_power_off_prompt_write => {
                 Err(ModelError::InvalidSleepSettingWrite)
             }
             Self::ReadAutoStopTimer | Self::SetAutoStopTimer(_)
@@ -523,6 +612,12 @@ impl SessionCommand {
             }
             Self::SetCaseLanguage(_) if !capabilities.case_language_write => {
                 Err(ModelError::InvalidCaseLanguageWrite)
+            }
+            Self::SetSurroundSound(_) if !capabilities.surround_sound_write => {
+                Err(ModelError::InvalidSurroundSoundWrite)
+            }
+            Self::SetTouchLock(_) if !capabilities.touch_lock_write => {
+                Err(ModelError::InvalidTouchLockWrite)
             }
             Self::SetPressSensitivity(value)
                 if !capabilities.press_sensitivity_write
@@ -631,6 +726,7 @@ impl SessionCommand {
             Self::PowerOff
             | Self::SetSoundMode(_)
             | Self::SetAmbientSoundMode(_)
+            | Self::SetAmbientNoiseCancelingMode(_)
             | Self::SetGamingMode(_)
             | Self::SetButtonAction { .. }
             | Self::SetButtonActionForTws { .. }
@@ -647,6 +743,7 @@ impl SessionCommand {
             | Self::SetSpatialAudioTracking(_)
             | Self::SetSoundLeakCompensation(_)
             | Self::SetCaseLanguage(_)
+            | Self::SetSurroundSound(_)
             | Self::SetPressSensitivity(_)
             | Self::SetButtonDoublePress(_)
             | Self::SetAmbientSoundModeCycle(_)
@@ -664,6 +761,7 @@ impl SessionCommand {
             | Self::SetWearingTone(_)
             | Self::SetAmbientSoundPrompt(_)
             | Self::SetDolbyAudio(_)
+            | Self::SetTouchLock(_)
             | Self::SetSideTone(_)
             | Self::SetImmersiveExperience(_)
             | Self::SetListeningMode(_)
@@ -671,6 +769,10 @@ impl SessionCommand {
             | Self::SetNoiseCanceling(_)
             | Self::SetPostSleepAudio(_)
             | Self::SetAutoSwitchOnceAsleep(_)
+            | Self::SetListeningModePrompt(_)
+            | Self::SetNoiseCancelingPrompt(_)
+            | Self::SetIncomingCallsDuringBluetoothMode(_)
+            | Self::SetAutoPowerOffPrompt(_)
             | Self::ReadAutoStopTimer
             | Self::ReadAlarms
             | Self::DeleteAlarm(_)
@@ -726,16 +828,15 @@ impl SessionCommand {
 
     /// Rejects a command the current confirmed state cannot confirm.
     ///
-    /// The equalizer is unavailable with one earbud, and a button whose action
-    /// would need the separate `04 83` enabled frame cannot be expressed by the
-    /// one-write contract. The button and equalizer checks run again on the
-    /// fresh state read before the write, because the state can change between
-    /// the dispatch and the transmission. The double-press configuration is
-    /// also admitted by model: only the A3035/A3040 family reports the single
-    /// configuration byte, so the command is rejected before it enters the
-    /// queue on every other button model. An unrecognized wearing-detection
-    /// byte refuses the write before the frame; the family layouts report an
-    /// unknown byte as `None`.
+    /// The equalizer is unavailable with one earbud, and a button write needs a
+    /// state that reports the changed half (and the enabled flag it enables).
+    /// The button and equalizer checks run again on the fresh state read before
+    /// the write, because the state can change between the dispatch and the
+    /// transmission. The double-press configuration is also admitted by model:
+    /// only the A3035/A3040 family reports the single configuration byte, so the
+    /// command is rejected before it enters the queue on every other button
+    /// model. An unrecognized wearing-detection byte refuses the write before
+    /// the frame; the family layouts report an unknown byte as `None`.
     pub(crate) fn check_state(self, state: DeviceState) -> Result<(), DispatchError> {
         if self.requested_equalizer().is_some() && !state.equalizer_write_available() {
             return Err(DispatchError::EqualizerUnavailable);
@@ -802,6 +903,14 @@ impl SessionCommand {
                     Err(_) => Ok(()),
                 }
             }
+            Self::SetCallButtonAction {
+                button,
+                gesture,
+                action,
+            } => state
+                .call_button_write(button, gesture, action)
+                .map(|_| ())
+                .map_err(|_| DispatchError::ButtonsUnavailable),
             Self::ResetButtons if state.model.has_paired_layout() => state
                 .button_reset()
                 .map_err(|_| DispatchError::ButtonsUnavailable),
@@ -958,8 +1067,32 @@ fn spatial_audio_steps(
 pub struct ExtendedSoundModeExpectation {
     /// The requested sub-mode.
     setting: ExtendedSoundModeSetting,
-    /// The complete final Liberty 5 block, including restored parent modes.
-    a3957_controls: Option<[u8; 7]>,
+    /// The complete final control block of the sub-mode migration, whichever
+    /// width the model reports.
+    writable_controls: Option<ExtendedSubmodeControls>,
+}
+
+/// The ambient mode and noise-canceling sub-mode a read-back must report.
+///
+/// The legacy workaround temporarily switches the ambient mode to noise
+/// canceling, so the confirmation requires the complete final four-byte block:
+/// the requested sub-mode, the restored ambient mode and the neighbouring
+/// transparency and custom bytes echoed from the fresh state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AmbientNoiseCancelingExpectation {
+    /// The ambient mode the state reported before the write.
+    pub(crate) ambient: SoundMode,
+    /// The complete final `[ambient, sub-mode, transparency, custom]` block.
+    pub(crate) block: [u8; 4],
+}
+
+/// The A3959 sub-field and final block a read-back must report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct A3959SubmodeExpectation {
+    /// The requested sub-field.
+    setting: A3959SoundModeSetting,
+    /// The complete final seven-byte block.
+    controls: [u8; 7],
 }
 
 /// A requested write resolved against a fresh state response.
@@ -968,8 +1101,13 @@ pub struct ResolvedWrite {
     pub requests: Vec<WriteStep>,
     /// The value a read-back must report for an auto power off write.
     pub expected_auto_power_off: Option<AutoPowerOff>,
+    /// The ambient mode and sub-mode a read-back must report for a
+    /// noise-canceling sub-mode write.
+    pub expected_ambient_noise_canceling: Option<AmbientNoiseCancelingExpectation>,
     /// The extended sub-mode a read-back must report.
     pub expected_extended_sound_mode: Option<ExtendedSoundModeExpectation>,
+    /// The A3959 sub-field and final block a read-back must report.
+    pub expected_a3959_submode: Option<A3959SubmodeExpectation>,
     /// The ear-canal ANC flag a read-back must report.
     pub expected_anc_personalized: Option<bool>,
     /// The spatial-audio controls a read-back must report.
@@ -1004,8 +1142,13 @@ pub struct ResolvedWrite {
 pub struct ExpectedValues {
     /// The auto power off value a read-back must report.
     pub auto_power_off: Option<AutoPowerOff>,
+    /// The ambient mode and sub-mode a read-back must report for a
+    /// noise-canceling sub-mode write.
+    pub ambient_noise_canceling: Option<AmbientNoiseCancelingExpectation>,
     /// The extended sub-mode a read-back must report.
     pub extended_sound_mode: Option<ExtendedSoundModeExpectation>,
+    /// The A3959 sub-field and final block a read-back must report.
+    pub a3959_submode: Option<A3959SubmodeExpectation>,
     /// The ear-canal ANC flag a read-back must report.
     pub anc_personalized: Option<bool>,
     /// The spatial-audio controls a read-back must report.
@@ -1052,6 +1195,8 @@ pub enum WriteTarget {
     SoundMode(SoundModeSetting),
     /// An ambient-mode change without a scale.
     AmbientMode(SoundMode),
+    /// A noise-canceling sub-mode change of the shared four-byte ambient block.
+    AmbientNoiseCancelingMode(AmbientNoiseCancelingMode),
     /// A gaming-mode flag change.
     GamingMode(bool),
     /// An auto power off value change.
@@ -1066,6 +1211,8 @@ pub enum WriteTarget {
     SpatialAudioTracking(SpatialAudioMusicMode),
     /// A sound leak compensation flag change.
     SoundLeakCompensation(bool),
+    /// The shared surround-sound flag change.
+    SurroundSound(bool),
     /// A charging-case language change.
     CaseLanguage(CaseLanguage),
     /// A press sensitivity change.
@@ -1120,6 +1267,8 @@ pub enum WriteTarget {
     DolbyAudio(bool),
     /// A side tone flag change.
     SideTone(bool),
+    /// A touch lock flag change.
+    TouchLock(bool),
     /// The power off action.
     PowerOff,
     /// A D1301 sleep setting change.
@@ -1142,6 +1291,15 @@ pub enum WriteTarget {
         /// The button whose action changes.
         button: DualButton,
         /// The requested action id, or none to disable the button.
+        action: Option<u8>,
+    },
+    /// One call-button action change of the A3330's second table.
+    CallButtonAction {
+        /// The button whose call action changes.
+        button: Button,
+        /// The press gesture of that button.
+        gesture: Gesture,
+        /// The requested action id, or none to disable the entry.
         action: Option<u8>,
     },
     /// The reset-buttons action, accepted by the device acknowledgement only.
@@ -1183,6 +1341,7 @@ impl WriteTarget {
             Self::VoicePrompt(_) if model == ModelDriver::A3116 => A3116_VOICE_PROMPT_READ_COMMAND,
             Self::SoundMode(_)
             | Self::AmbientMode(_)
+            | Self::AmbientNoiseCancelingMode(_)
             | Self::GamingMode(_)
             | Self::AutoPowerOff(_)
             | Self::CaseFeatures(_)
@@ -1191,11 +1350,13 @@ impl WriteTarget {
             | Self::SpatialAudioTracking(_)
             | Self::SoundLeakCompensation(_)
             | Self::CaseLanguage(_)
+            | Self::SurroundSound(_)
             | Self::PressSensitivity(_)
             | Self::Volume(_)
             | Self::PowerOff
             | Self::Equalizer(_)
             | Self::ButtonAction { .. }
+            | Self::CallButtonAction { .. }
             | Self::DualButtonAction { .. }
             | Self::FamilyButtonAction { .. }
             | Self::TouchTone(_)
@@ -1215,6 +1376,7 @@ impl WriteTarget {
             | Self::WearingTone(_)
             | Self::AmbientSoundPrompt(_)
             | Self::DolbyAudio(_)
+            | Self::TouchLock(_)
             | Self::SideTone(_)
             | Self::ButtonsEnabled(_)
             | Self::ColorfulLights(_)
@@ -1243,6 +1405,14 @@ impl WriteTarget {
                 Confirmation::Targeted(LDAC_STATE_COMMAND)
             }
             Self::VoicePrompt(_) if model == ModelDriver::A3116 => Confirmation::Acknowledged,
+            Self::TouchTone(_) if model.has_paired_layout() => Confirmation::StateRead,
+            // The A3947 touch tone and sound leak compensation are written by
+            // the legacy flag module, which sends without waiting for a reply.
+            Self::TouchTone(_) | Self::SoundLeakCompensation(_)
+                if matches!(model, ModelDriver::A3947 | ModelDriver::A3955) =>
+            {
+                Confirmation::StateRead
+            }
             Self::AutoPlayPause(_)
             | Self::BatteryAlert(_)
             | Self::VoicePrompt(_)
@@ -1250,7 +1420,15 @@ impl WriteTarget {
             | Self::WearingTone(_)
             | Self::AmbientSoundPrompt(_)
             | Self::DolbyAudio(_)
+            | Self::SurroundSound(_)
+            | Self::TouchLock(_)
             | Self::SideTone(_) => Confirmation::StateRead,
+            // The D1301 legacy flag registration sends the prompt and
+            // buttons-enabled writes without waiting for a response and
+            // confirms them from the bulk state, so a missing acknowledgement
+            // must not turn an applied write into a failure.
+            Self::D1301(setting) if setting.confirms_with_state_read() => Confirmation::StateRead,
+            Self::ButtonsEnabled(_) if model == ModelDriver::D1301 => Confirmation::StateRead,
             _ => Confirmation::Acknowledged,
         }
     }
@@ -1277,6 +1455,7 @@ impl WriteTarget {
         let mut resolved = ResolvedWrite {
             requests: Vec::new(),
             expected_auto_power_off: None,
+            expected_ambient_noise_canceling: None,
             expected_spatial_audio: None,
             expected_equalizer: None,
             expected_button: None,
@@ -1288,6 +1467,7 @@ impl WriteTarget {
             expected_cycle: None,
             expected_limit_high_volume: None,
             expected_extended_sound_mode: None,
+            expected_a3959_submode: None,
             expected_anc_personalized: None,
         };
         let request = |command: [u8; 2], body: Vec<u8>| vec![WriteStep::frame(command, body)];
@@ -1343,6 +1523,26 @@ impl WriteTarget {
             Self::AmbientMode(mode) => {
                 request(SOUND_MODE_COMMAND, state.ambient_sound_mode_write(mode)?)
             }
+            Self::AmbientNoiseCancelingMode(mode) => {
+                let current_block = state
+                    .ambient_sound_mode_block()
+                    .ok_or(ModelError::InvalidNoiseCancelingModeWrite)?;
+                let bodies = state.ambient_noise_canceling_write_steps(mode)?;
+                // A request for the reported sub-mode sends no frame; the fresh
+                // pre-read already reports the target block.
+                let block = bodies.last().copied().unwrap_or(current_block);
+                resolved.expected_ambient_noise_canceling =
+                    Some(AmbientNoiseCancelingExpectation {
+                        ambient: state
+                            .sound_mode
+                            .ok_or(ModelError::InvalidNoiseCancelingModeWrite)?,
+                        block,
+                    });
+                bodies
+                    .into_iter()
+                    .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
+                    .collect()
+            }
             Self::GamingMode(enabled) => request(
                 state.model.gaming_mode_command(),
                 state.gaming_mode_write(enabled)?.to_vec(),
@@ -1388,6 +1588,7 @@ impl WriteTarget {
             }
             Self::SoundLeakCompensation(enabled) => {
                 let command = match state.model {
+                    ModelDriver::A3947 => A3947_SOUND_LEAK_COMPENSATION_COMMAND,
                     ModelDriver::A3954 => SOUND_LEAK_COMPENSATION_COMMAND,
                     ModelDriver::A3957 => A3957_SOUND_LEAK_COMPENSATION_COMMAND,
                     _ => return Err(ModelError::InvalidSoundLeakCompensationWrite),
@@ -1397,6 +1598,14 @@ impl WriteTarget {
                     state.sound_leak_compensation_write(enabled)?.to_vec(),
                 )
             }
+            Self::SurroundSound(enabled) => request(
+                SURROUND_SOUND_COMMAND,
+                state.surround_sound_write(enabled)?.to_vec(),
+            ),
+            Self::TouchLock(enabled) => request(
+                A3947_TOUCH_LOCK_COMMAND,
+                state.touch_lock_write(enabled)?.to_vec(),
+            ),
             Self::CaseLanguage(language) => request(
                 CASE_LANGUAGE_COMMAND,
                 state.case_language_write(language)?.to_vec(),
@@ -1410,6 +1619,12 @@ impl WriteTarget {
                 request(command, body)
             }
             Self::VoicePrompt(enabled) if state.model == ModelDriver::A3116 => {
+                let (command, body) = state.voice_prompt_write(enabled)?;
+                request(command, body)
+            }
+            Self::VoicePrompt(enabled) if state.model == ModelDriver::A3876 => {
+                // The V20i reports the flag in its bulk state and writes the
+                // same `01 90` command; a fresh state response confirms it.
                 let (command, body) = state.voice_prompt_write(enabled)?;
                 request(command, body)
             }
@@ -1449,8 +1664,29 @@ impl WriteTarget {
                 } else {
                     let write = state.button_write(button, gesture, action)?;
                     resolved.expected_button = Some(write.expected());
-                    request(BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
+                    let mut requests = vec![WriteStep::frame(
+                        BUTTON_CONFIGURATION_COMMAND,
+                        write.body().to_vec(),
+                    )];
+                    // Enabling a disabled button is the legacy two-frame sequence:
+                    // the action frame, then the `04 83` enabled-flag frame. Both
+                    // frames are one operation, each waits for its own
+                    // acknowledgement and the fresh read-back confirms the result;
+                    // a missed acknowledgement stops the sequence.
+                    if let Some(enabled) = write.enabled() {
+                        requests.push(WriteStep::frame(BUTTON_ENABLED_COMMAND, enabled.to_vec()));
+                    }
+                    requests
                 }
+            }
+            Self::CallButtonAction {
+                button,
+                gesture,
+                action,
+            } => {
+                let write = state.call_button_write(button, gesture, action)?;
+                resolved.expected_paired_button = Some(write.expected());
+                request(CALL_BUTTON_CONFIGURATION_COMMAND, write.body().to_vec())
             }
             Self::DualButtonAction { button, action } => {
                 let write = state.dual_button_write(button, action)?;
@@ -1551,11 +1787,18 @@ impl WriteTarget {
                 let command = if matches!(
                     state.model,
                     ModelDriver::A3062
+                        | ModelDriver::A3330
+                        | ModelDriver::A3388
+                        | ModelDriver::A3947
                         | ModelDriver::A3953
                         | ModelDriver::A3954
+                        | ModelDriver::A3955
                         | ModelDriver::A3957
+                        | ModelDriver::A3959
+                        | ModelDriver::D1101
                         | ModelDriver::D1202
                         | ModelDriver::D1202C
+                        | ModelDriver::D1301
                 ) {
                     A3062_LOW_BATTERY_PROMPT_COMMAND
                 } else {
@@ -1593,8 +1836,17 @@ impl WriteTarget {
                 request(TOUCH_TONE_COMMAND, body.to_vec())
             }
             Self::A3959Submode(setting) => {
-                let body = state.a3959_submode_write(setting)?;
-                request(SOUND_MODE_COMMAND, body.to_vec())
+                resolved.expected_a3959_submode = Some(A3959SubmodeExpectation {
+                    setting,
+                    controls: state
+                        .a3959_submode_write_target(setting)?
+                        .ok_or(ModelError::InvalidSoundModeWrite)?,
+                });
+                state
+                    .a3959_submode_writes(setting)?
+                    .into_iter()
+                    .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
+                    .collect()
             }
             Self::FamilyButtonAction { button, action, .. } => {
                 let write = state.family_button_write(button, action)?;
@@ -1632,12 +1884,12 @@ impl WriteTarget {
             Self::ExtendedSoundMode(setting) => {
                 resolved.expected_extended_sound_mode = Some(ExtendedSoundModeExpectation {
                     setting,
-                    a3957_controls: state.a3957_submode_write_target(setting)?,
+                    writable_controls: state.extended_submode_write_target(setting)?,
                 });
                 state
                     .extended_submode_writes(setting)?
                     .into_iter()
-                    .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body.to_vec()))
+                    .map(|body| WriteStep::frame(SOUND_MODE_COMMAND, body))
                     .collect()
             }
             Self::AncPersonalized(enabled) => {
@@ -1662,6 +1914,9 @@ impl WriteTarget {
         match self {
             Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
             Self::AmbientMode(mode) => state.sound_mode == Some(mode),
+            Self::AmbientNoiseCancelingMode(_) => expected
+                .ambient_noise_canceling
+                .is_some_and(|expected| state.ambient_sound_mode_block() == Some(expected.block)),
             Self::GamingMode(enabled) => state.gaming_mode == Some(enabled),
             Self::AutoPowerOff(_) => expected
                 .auto_power_off
@@ -1674,15 +1929,17 @@ impl WriteTarget {
                 .spatial_audio
                 .is_some_and(|expected| state.spatial_audio == Some(expected)),
             Self::SoundLeakCompensation(enabled) => state.sound_leak_compensation == Some(enabled),
+            Self::SurroundSound(enabled) => state.reported_surround_sound() == Some(enabled),
+            Self::TouchLock(enabled) => state.touch_lock == Some(enabled),
             Self::CaseLanguage(language) => state.case_language == Some(language),
             Self::PressSensitivity(value) => state.press_sensitivity == Some(value),
             Self::Volume(volume) => state.volume == Some(volume),
-            Self::VoicePrompt(enabled) => {
-                state.voice_prompt.or(state.settings.voice_prompt) == Some(enabled)
-            }
+            Self::VoicePrompt(enabled) => state.voice_prompt_enabled() == Some(enabled),
             Self::WearingDetection(enabled) => state.wearing_detection == Some(enabled),
-            Self::TouchTone(enabled) => state.touch_tone == Some(enabled),
-            Self::A3959Submode(setting) => state.a3959_submode_matches(setting),
+            Self::TouchTone(enabled) => state.touch_tone_enabled() == Some(enabled),
+            Self::A3959Submode(_setting) => expected.a3959_submode.is_some_and(|expected| {
+                state.a3959_submode_controls_match(expected.setting, expected.controls)
+            }),
             Self::FamilyButtonAction { .. } => expected
                 .family_button
                 .is_some_and(|expected| state.family_button_write_matches(expected)),
@@ -1698,6 +1955,9 @@ impl WriteTarget {
                         .is_some_and(|expected| state.button_write_matches(expected))
                 }
             }
+            Self::CallButtonAction { .. } => expected
+                .paired_button
+                .is_some_and(|expected| state.paired_button_write_matches(expected)),
             Self::DualButtonAction { button, .. } => expected.dual_button.is_some_and(|expected| {
                 state.dual_button_write_matches(button, expected) == Some(true)
             }),
@@ -1721,16 +1981,14 @@ impl WriteTarget {
             Self::Ldac(enabled) => state.ldac_enabled() == Some(enabled),
             Self::AutoPlayPause(enabled) => state.settings.auto_play_pause == Some(enabled),
             Self::BatteryAlert(enabled) => state.settings.battery_alert == Some(enabled),
-            Self::LowBatteryPrompt(enabled) => state.settings.low_battery_prompt == Some(enabled),
+            Self::LowBatteryPrompt(enabled) => state.low_battery_prompt_enabled() == Some(enabled),
             Self::WearingTone(enabled) => state.settings.wearing_tone == Some(enabled),
             Self::AmbientSoundPrompt(enabled) => {
                 state.settings.ambient_sound_prompt == Some(enabled)
             }
             Self::DolbyAudio(enabled) => state.settings.dolby_audio == Some(enabled),
             Self::SideTone(enabled) => state.side_tone == Some(enabled),
-            Self::ButtonsEnabled(enabled) => {
-                state.paired.and_then(|paired| paired.buttons_enabled) == Some(enabled)
-            }
+            Self::ButtonsEnabled(enabled) => state.buttons_enabled() == Some(enabled),
             Self::ColorfulLights(_) => expected
                 .colorful_lights
                 .is_some_and(|expected| expected.matches(state)),
@@ -1741,8 +1999,8 @@ impl WriteTarget {
             Self::ImmersiveExperience(_) => false,
             Self::ExtendedSoundMode(_) => expected.extended_sound_mode.is_some_and(|expected| {
                 expected
-                    .a3957_controls
-                    .is_none_or(|controls| state.a3957_submode_controls_match(controls))
+                    .writable_controls
+                    .is_none_or(|controls| state.extended_submode_controls_match(controls))
                     && state.extended_submode_matches(expected.setting)
             }),
             Self::AncPersonalized(enabled) => state.anc_personalized_to_ear_canal_matches(enabled),
@@ -2258,9 +2516,9 @@ pub enum CommandError {
         /// The value reported by the device, if it reported a recognized one.
         observed: Option<u8>,
     },
-    /// The read-back did not match the requested D1301 sleep setting.
+    /// The read-back did not match the requested D1301 setting.
     #[error(
-        "sleep setting did not match the device read-back (requested {requested:?}, observed {observed:?})"
+        "D1301 setting did not match the device read-back (requested {requested:?}, observed {observed:?})"
     )]
     SleepSettingMismatch {
         /// The setting requested by the command.
@@ -2319,6 +2577,21 @@ pub enum CommandError {
         requested: SoundMode,
         /// The mode reported by the device.
         observed: SoundMode,
+    },
+    /// The read-back did not match the requested noise-canceling sub-mode, or
+    /// did not restore the ambient mode the legacy workaround left.
+    #[error(
+        "noise-canceling sub-mode did not match the device read-back (requested {requested:?}, observed {observed:?}; ambient mode expected {ambient:?}, observed {observed_ambient:?})"
+    )]
+    AmbientNoiseCancelingMismatch {
+        /// The sub-mode requested by the command.
+        requested: AmbientNoiseCancelingMode,
+        /// The sub-mode reported by the device, if it is a selectable value.
+        observed: Option<AmbientNoiseCancelingMode>,
+        /// The ambient mode the write had to restore.
+        ambient: SoundMode,
+        /// The ambient mode reported by the device.
+        observed_ambient: Option<SoundMode>,
     },
     /// The read-back did not match the requested extended sub-mode value.
     #[error(

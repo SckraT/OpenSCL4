@@ -26,7 +26,7 @@ mod tests {
     };
     use openscl4_transport::{ConnectTarget, RedactedMac};
 
-    use super::capture_replay::Replay;
+    use super::capture_replay::ReplayWithEmptyPeerPages as Replay;
 
     // Reference wire opcodes from the legacy fixtures and packet builders.
     const IDENTITY_COMMAND: [u8; 2] = [0x01, 0x05];
@@ -34,6 +34,8 @@ mod tests {
     const SOUND_MODE_COMMAND: [u8; 2] = [0x06, 0x81];
     const AUTO_POWER_OFF_COMMAND: [u8; 2] = [0x01, 0x86];
     const GAMING_MODE_COMMAND: [u8; 2] = [0x01, 0x87];
+    /// The conditional multipoint peer-list read.
+    const PEERS_COMMAND: [u8; 2] = [0x0b, 0x01];
 
     // Golden sound-mode bodies from the legacy sound-mode block layout. The
     // recorded state carries the block reported by the legacy test vectors; a
@@ -1236,6 +1238,12 @@ mod tests {
                     IDENTITY_COMMAND => continue,
                     STATE_COMMAND if frame.body.is_empty() => {
                         encode_frame(Direction::Inbound, STATE_COMMAND, &self.body)
+                    }
+                    // The captured states enable multipoint and no peer-list
+                    // capture exists for these models: answer the conditional
+                    // startup read with one empty page.
+                    PEERS_COMMAND if frame.body.is_empty() => {
+                        encode_frame(Direction::Inbound, PEERS_COMMAND, &[1, 1])
                     }
                     _ => encode_frame(Direction::Inbound, frame.command, &[]),
                 }

@@ -339,6 +339,22 @@ mod tests {
         assert_eq!(state.equalizer_right, curve);
         assert_eq!(state.tws_connected, Some(true));
         assert!(state.equalizer_write_available());
+        // Body offsets 81-83 of the derived 84-byte layout: the side tone is
+        // read-only while wearing detection and touch tone are the write
+        // confirmation sources of `01 81` and `01 83`.
+        assert_eq!(state.side_tone, Some(true));
+        assert_eq!(state.wearing_detection, Some(true));
+        assert_eq!(state.touch_tone, Some(false));
+        assert_eq!(state.touch_tone_write(true), Ok([1]));
+        assert_eq!(state.wearing_detection_write(false), Ok([0]));
+        // The LDAC flag is saved from the separate `01 7F` read, not the bulk
+        // state; once merged the state admits and confirms the `01 FF` write.
+        assert_eq!(state.ldac_enabled(), None);
+        let with_ldac = state.with_ldac(true);
+        assert_eq!(with_ldac.ldac_enabled(), Some(true));
+        assert_eq!(with_ldac.ldac_write(true), Ok([1]));
+        assert_eq!(with_ldac.ldac_write(false), Ok([0]));
+        assert!(with_ldac.ldac_write_available());
         assert_eq!(
             state.ambient_sound_mode_write(SoundMode::NoiseCanceling),
             Ok(vec![0, 0, 1, 0])
@@ -370,6 +386,125 @@ mod tests {
                 "accepted a {length}-byte body"
             );
         }
+    }
+
+    /// The A3951's own sound-mode registration offers noise canceling
+    /// transport/outdoor/indoor/custom and transparency fully transparent/vocal.
+    /// The `06 81` write echoes the sub-modes it does not change, so their bytes
+    /// are never replaced by another model's encoding.
+    #[test]
+    fn keeps_the_a3951_sound_mode_sub_modes_from_its_own_registration() {
+        let body = inbound_body(A3951_STATE, STATE_COMMAND);
+        // The derived body reports noise canceling transport (0) and
+        // transparency vocal mode (1).
+        for (offset, value, expected_noise_canceling) in
+            [(78usize, 1u8, 1u8), (78, 2, 2), (78, 3, 3)]
+        {
+            let mut body = body.to_vec();
+            body[offset] = value;
+            let state = ModelDriver::A3951
+                .decode_confirmed_state(&body)
+                .expect("derived A3951 state with a documented sub-mode");
+            assert_eq!(
+                state.ambient_sound_mode_write(SoundMode::NoiseCanceling),
+                Ok(vec![0, expected_noise_canceling, 1, 0]),
+                "noise canceling sub-mode {value}"
+            );
+        }
+        let mut transparent = body.to_vec();
+        transparent[79] = 0;
+        let state = ModelDriver::A3951
+            .decode_confirmed_state(&transparent)
+            .expect("derived A3951 state with fully transparent mode");
+        assert_eq!(
+            state.ambient_sound_mode_write(SoundMode::Transparency),
+            Ok(vec![1, 0, 0, 0])
+        );
+
+        // Values outside the A3951 registration are never mapped to a known
+        // sub-mode; the state is refused instead of confirming a write with it.
+        for (offset, value) in [(77, 3), (77, u8::MAX), (78, 4), (79, 2)] {
+            let mut body = body.to_vec();
+            body[offset] = value;
+            assert_eq!(
+                ModelDriver::A3951.decode_state(&body),
+                Err(ModelError::UnknownSoundMode),
+                "byte {value} at {offset}"
+            );
+            assert!(ModelDriver::A3951.decode_confirmed_state(&body).is_none());
+        }
+
+        let state = ModelDriver::A3951
+            .decode_confirmed_state(body)
+            .expect("derived A3951 state");
+        assert_eq!(
+            state.ambient_sound_mode_write(SoundMode::AirplaneMode),
+            Err(ModelError::InvalidSoundModeWrite)
+        );
+
+        // An unrecognized flag byte is not a confirmed value, so the flag write
+        // is refused instead of confirming a value the state never reported.
+        for offset in [82usize, 83] {
+            let mut body = body.to_vec();
+            body[offset] = 2;
+            let state = ModelDriver::A3951
+                .decode_confirmed_state(&body)
+                .expect("the rest of the derived state is readable");
+            assert_eq!(state.touch_tone_write(true), {
+                if offset == 83 {
+                    Err(ModelError::InvalidTouchToneWrite)
+                } else {
+                    Ok([1])
+                }
+            });
+            assert_eq!(state.wearing_detection_write(true), {
+                if offset == 82 {
+                    Err(ModelError::InvalidWearingDetectionWrite)
+                } else {
+                    Ok([1])
+                }
+            });
+            if offset == 83 {
+                assert_eq!(state.touch_tone, None);
+            } else {
+                assert_eq!(state.wearing_detection, None);
+            }
+        }
+    }
+
+    /// The A3951 writes LDAC with `01 FF` and confirms it with the dedicated
+    /// `01 7F` read; the TWS gate makes the flag read-only with one earbud.
+    #[test]
+    fn writes_the_a3951_ldac_flag_with_the_targeted_confirmation() {
+        let body = inbound_body(A3951_STATE, STATE_COMMAND);
+        let state = ModelDriver::A3951
+            .decode_confirmed_state(body)
+            .expect("derived A3951 state")
+            .with_ldac(false);
+        assert_eq!(state.ldac_enabled(), Some(false));
+        assert!(state.ldac_write_available());
+        assert_eq!(state.ldac_write(true), Ok([1]));
+        assert_eq!(state.ldac_write(false), Ok([0]));
+
+        let mut disconnected = body.to_vec();
+        disconnected[1] = 0; // the documented TWS connected flag
+        let state = ModelDriver::A3951
+            .decode_confirmed_state(&disconnected)
+            .expect("derived disconnected A3951 state")
+            .with_ldac(false);
+        assert!(
+            !state.ldac_write_available(),
+            "LDAC is read-only with one earbud"
+        );
+        assert_eq!(
+            ModelDriver::A3930
+                .decode_confirmed_state(body)
+                .expect("derived A3930 state")
+                .with_ldac(true)
+                .ldac_write(true),
+            Err(ModelError::InvalidLdacWrite),
+            "the A3930 driver reads LDAC but registers no write"
+        );
     }
 
     #[test]
@@ -803,6 +938,10 @@ mod tests {
             assert_eq!(expected.gesture(), gesture);
             assert_eq!(expected.tws_connected(), None);
             assert_eq!(expected.action(), action);
+            // The A3909 entries carry no enabled flag; the action byte alone
+            // confirms the write.
+            assert_eq!(expected.enabled(), None);
+            assert_eq!(write.enabled(), None);
         }
         assert_eq!(
             state.button_write(Button::Left, Gesture::Single, 2),
@@ -840,6 +979,10 @@ mod tests {
                 let expected_tws = model.button_packs_action_halves(gesture).then_some(true);
                 assert_eq!(write.expected().tws_connected(), expected_tws);
                 assert_eq!(write.expected().action(), action);
+                // The fixture reports every button enabled, so the action frame
+                // is the whole write and the read-back must keep the flag on.
+                assert_eq!(write.enabled(), None, "{model:?} {button:?} {gesture:?}");
+                assert_eq!(write.expected().enabled(), Some(true));
             }
         }
 
@@ -940,10 +1083,10 @@ mod tests {
         assert!(!disabled.button_write_matches(expected));
     }
 
-    /// A button the state reports disabled, or a flag the state does not
-    /// recognize, would need the separate `04 83` frame.
+    /// Enabling a disabled button is the legacy two-frame sequence: the action
+    /// frame, then the `04 83` enabled flag. A read-back must report both.
     #[test]
-    fn refuses_button_writes_the_single_frame_contract_cannot_complete() {
+    fn enables_a_disabled_button_with_the_legacy_enabled_frame() {
         let body = inbound_body(A3926_STATE, STATE_COMMAND).to_vec();
         let mut disabled = body.clone();
         disabled[47] = 0; // the left double-press enabled flag
@@ -959,8 +1102,48 @@ mod tests {
                 .enabled(),
             Some(false)
         );
+        let write = state
+            .button_write(Button::Left, Gesture::Double, 2)
+            .expect("the enabled frame completes the write");
+        // The fixture reports a connected pair and action zero in both halves.
+        assert_eq!(write.body(), [0, 0, 2]);
+        let enabled = write.enabled().expect("the enabled flag changes");
+        assert_eq!(enabled, [0, 0, 1]);
+        let expected = write.expected();
+        assert_eq!(expected.enabled(), Some(true));
+        assert_eq!(expected.action(), 2);
+        assert_eq!(expected.tws_connected(), Some(true));
+
+        // The read-back after both frames reports the action and the flag.
+        let mut applied = disabled.clone();
+        applied[47] = 1;
+        applied[48] = 2;
+        let applied = ModelDriver::A3926
+            .decode_confirmed_state(&applied)
+            .expect("A3926 applied state");
+        assert!(applied.button_write_matches(expected));
+        // An action frame alone, or an action with the flag left off, does not.
+        let action_only = ModelDriver::A3926
+            .decode_confirmed_state(&{
+                let mut body = disabled.clone();
+                body[48] = 2;
+                body
+            })
+            .expect("A3926 action-only state");
+        assert!(!action_only.button_write_matches(expected));
+        let flag_only = ModelDriver::A3926
+            .decode_confirmed_state(&{
+                let mut body = disabled.clone();
+                body[47] = 1;
+                body
+            })
+            .expect("A3926 flag-only state");
+        assert!(!flag_only.button_write_matches(expected));
+
+        // Disabling through the enabled frame also changes the other side of the
+        // press kind in the legacy registration, so one command refuses it.
         assert_eq!(
-            state.button_write(Button::Left, Gesture::Double, 2),
+            state.button_write(Button::Left, Gesture::Double, None),
             Err(ModelError::ButtonUnavailable)
         );
 
@@ -988,16 +1171,19 @@ mod tests {
             Err(ModelError::ButtonUnavailable)
         );
 
-        // The A3909 entries store one action id, so they need no TWS status.
+        // The A3909 entries store one action id, so they need no TWS status and
+        // no separate enabled frame.
         let mut a3909 = inbound_body(A3909_STATE, STATE_COMMAND).to_vec();
         a3909[1] = 2;
         let state = ModelDriver::A3909
             .decode_confirmed_state(&a3909)
             .expect("A3909 state");
         assert!(state.tws_connected.is_none());
-        state
+        let write = state
             .button_write(Button::Left, Gesture::Double, 2)
             .expect("the one-byte entry needs no TWS status");
+        assert_eq!(write.body(), [0, 0, 2]);
+        assert_eq!(write.enabled(), None);
 
         // The A3909 encoded the disabled button as the sentinel action, and the
         // legacy handler re-enables it with the same one-byte write.
@@ -1015,13 +1201,11 @@ mod tests {
                 .enabled(),
             Some(false)
         );
-        assert_eq!(
-            state
-                .button_write(Button::Left, Gesture::Double, 2)
-                .expect("one-byte re-enable")
-                .body(),
-            [0, 0, 2]
-        );
+        let write = state
+            .button_write(Button::Left, Gesture::Double, 2)
+            .expect("one-byte re-enable");
+        assert_eq!(write.body(), [0, 0, 2]);
+        assert_eq!(write.enabled(), None);
     }
 
     /// Only the A3926, A3930 and A3951 registrations add the reset module.

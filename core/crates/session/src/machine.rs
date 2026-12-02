@@ -405,6 +405,8 @@ struct ActiveWrite {
     ack_received: bool,
     /// The value a read-back must report, resolved from the fresh state.
     expected_auto_power_off: Option<AutoPowerOff>,
+    /// The ambient mode and sub-mode a read-back must report.
+    expected_ambient_noise_canceling: Option<crate::command::AmbientNoiseCancelingExpectation>,
     /// The spatial-audio controls a read-back must report.
     expected_spatial_audio: Option<SpatialAudioState>,
     /// The wire steps of this write, in order.
@@ -433,6 +435,8 @@ struct ActiveWrite {
     expected_limit_high_volume: Option<LimitHighVolume>,
     /// The extended sub-mode and final controls a read-back must report.
     expected_extended_sound_mode: Option<crate::command::ExtendedSoundModeExpectation>,
+    /// The A3959 sub-field and final block a read-back must report.
+    expected_a3959_submode: Option<crate::command::A3959SubmodeExpectation>,
     /// The ear-canal ANC flag a read-back must report.
     expected_anc_personalized: Option<bool>,
     /// The last flag value a targeted request reported.
@@ -444,6 +448,7 @@ impl ActiveWrite {
     fn expectations(&self) -> ExpectedValues {
         ExpectedValues {
             auto_power_off: self.expected_auto_power_off,
+            ambient_noise_canceling: self.expected_ambient_noise_canceling,
             spatial_audio: self.expected_spatial_audio,
             equalizer: self.expected_equalizer,
             button: self.expected_button,
@@ -455,6 +460,7 @@ impl ActiveWrite {
             cycle: self.expected_cycle,
             limit_high_volume: self.expected_limit_high_volume,
             extended_sound_mode: self.expected_extended_sound_mode,
+            a3959_submode: self.expected_a3959_submode,
             anc_personalized: self.expected_anc_personalized,
         }
     }
@@ -1000,6 +1006,9 @@ impl SessionMachine {
             let (target, preset) = match command.command {
                 SessionCommand::SetSoundMode(setting) => (WriteTarget::SoundMode(setting), None),
                 SessionCommand::SetAmbientSoundMode(mode) => (WriteTarget::AmbientMode(mode), None),
+                SessionCommand::SetAmbientNoiseCancelingMode(mode) => {
+                    (WriteTarget::AmbientNoiseCancelingMode(mode), None)
+                }
                 SessionCommand::SetGamingMode(enabled) => (WriteTarget::GamingMode(enabled), None),
                 SessionCommand::SetButtonAction {
                     button,
@@ -1025,6 +1034,18 @@ impl SessionMachine {
                         gesture,
                         action,
                         expected_tws: Some(tws_connected),
+                    },
+                    None,
+                ),
+                SessionCommand::SetCallButtonAction {
+                    button,
+                    gesture,
+                    action,
+                } => (
+                    WriteTarget::CallButtonAction {
+                        button,
+                        gesture,
+                        action,
                     },
                     None,
                 ),
@@ -1134,6 +1155,9 @@ impl SessionMachine {
                 SessionCommand::SetCaseLanguage(language) => {
                     (WriteTarget::CaseLanguage(language), None)
                 }
+                SessionCommand::SetSurroundSound(enabled) => {
+                    (WriteTarget::SurroundSound(enabled), None)
+                }
                 SessionCommand::SetPressSensitivity(value) => {
                     (WriteTarget::PressSensitivity(value), None)
                 }
@@ -1176,6 +1200,7 @@ impl SessionMachine {
                     (WriteTarget::AmbientSoundPrompt(enabled), None)
                 }
                 SessionCommand::SetDolbyAudio(enabled) => (WriteTarget::DolbyAudio(enabled), None),
+                SessionCommand::SetTouchLock(enabled) => (WriteTarget::TouchLock(enabled), None),
                 SessionCommand::SetSideTone(enabled) => (WriteTarget::SideTone(enabled), None),
                 SessionCommand::PowerOff => (WriteTarget::PowerOff, None),
                 // Peer actions are handled before the write pipeline and never
@@ -1204,6 +1229,22 @@ impl SessionMachine {
                     WriteTarget::D1301(D1301Setting::AutoSwitchOnceAsleep(enabled)),
                     None,
                 ),
+                SessionCommand::SetListeningModePrompt(enabled) => (
+                    WriteTarget::D1301(D1301Setting::ListeningModePrompt(enabled)),
+                    None,
+                ),
+                SessionCommand::SetNoiseCancelingPrompt(enabled) => (
+                    WriteTarget::D1301(D1301Setting::NoiseCancelingPrompt(enabled)),
+                    None,
+                ),
+                SessionCommand::SetIncomingCallsDuringBluetoothMode(enabled) => (
+                    WriteTarget::D1301(D1301Setting::IncomingCallsDuringBluetoothMode(enabled)),
+                    None,
+                ),
+                SessionCommand::SetAutoPowerOffPrompt(enabled) => (
+                    WriteTarget::D1301(D1301Setting::AutoPowerOffPrompt(enabled)),
+                    None,
+                ),
                 SessionCommand::ReadAutoStopTimer
                 | SessionCommand::ReadAlarms
                 | SessionCommand::SetAutoStopTimer(_)
@@ -1229,6 +1270,7 @@ impl SessionMachine {
                 may_have_written: false,
                 ack_received: false,
                 expected_auto_power_off: None,
+                expected_ambient_noise_canceling: None,
                 expected_spatial_audio: None,
                 requests: Vec::new(),
                 next_request: 0,
@@ -1242,6 +1284,7 @@ impl SessionMachine {
                 expected_cycle: None,
                 expected_limit_high_volume: None,
                 expected_extended_sound_mode: None,
+                expected_a3959_submode: None,
                 expected_anc_personalized: None,
                 targeted_observed: None,
             });
@@ -1284,6 +1327,7 @@ impl SessionMachine {
                     may_have_written: false,
                     ack_received: false,
                     expected_auto_power_off: None,
+                    expected_ambient_noise_canceling: None,
                     expected_spatial_audio: None,
                     requests: Vec::new(),
                     next_request: 0,
@@ -1297,6 +1341,7 @@ impl SessionMachine {
                     expected_cycle: None,
                     expected_limit_high_volume: None,
                     expected_extended_sound_mode: None,
+                    expected_a3959_submode: None,
                     expected_anc_personalized: None,
                     targeted_observed: None,
                 });
@@ -2145,6 +2190,7 @@ impl SessionMachine {
                 let write = ActiveWrite {
                     stage: WriteStage::Ack,
                     expected_auto_power_off: resolved.expected_auto_power_off,
+                    expected_ambient_noise_canceling: resolved.expected_ambient_noise_canceling,
                     expected_spatial_audio: resolved.expected_spatial_audio,
                     expected_equalizer: resolved.expected_equalizer,
                     expected_button: resolved.expected_button,
@@ -2156,6 +2202,7 @@ impl SessionMachine {
                     expected_cycle: resolved.expected_cycle,
                     expected_limit_high_volume: resolved.expected_limit_high_volume,
                     expected_extended_sound_mode: resolved.expected_extended_sound_mode,
+                    expected_a3959_submode: resolved.expected_a3959_submode,
                     expected_anc_personalized: resolved.expected_anc_personalized,
                     requests: resolved.requests,
                     next_request: 0,
@@ -2473,6 +2520,7 @@ impl SessionMachine {
                 may_have_written: false,
                 ack_received: false,
                 expected_auto_power_off: None,
+                expected_ambient_noise_canceling: None,
                 expected_spatial_audio: None,
                 expected_equalizer: None,
                 expected_button: None,
@@ -2525,6 +2573,13 @@ impl SessionMachine {
             return self.next_effect(now);
         };
         if write.target.targeted_expected() == Some(observed) {
+            // The dedicated reply is this connection's LDAC evidence for a model
+            // whose bulk state carries no LDAC byte (the A3951); the fresh
+            // `01 01` snapshot that follows must agree with it. A model whose
+            // state reports the flag keeps the state as the source of truth.
+            if matches!(write.target, WriteTarget::Ldac(_)) && write.model.reads_ldac_state() {
+                self.ldac = Some(observed);
+            }
             let deadline = match write.stage {
                 WriteStage::TargetedRead {
                     deadline: Some(deadline),
@@ -2553,6 +2608,9 @@ impl SessionMachine {
     /// snapshot that contradicts the confirmed flag keeps the previous snapshot
     /// and is retried until the confirmation deadline; after that the write is
     /// reported as unconfirmed instead of applied with an opposite snapshot.
+    /// The separately read firmware and LDAC evidence are merged into the
+    /// decoded response, so a model whose bulk state carries no LDAC byte (the
+    /// A3951) still reports the flag the dedicated read just confirmed.
     fn finish_targeted(
         &mut self,
         now: Duration,
@@ -2565,6 +2623,7 @@ impl SessionMachine {
             self.reply_deadline = Some((now + READ_BACK_INTERVAL).min(deadline));
             return self.next_effect(now);
         };
+        let state = self.apply_evidence(state);
         if write.target.matches(state, write.expectations()) {
             self.transition(ConnectionState::Ready(state));
             return self.finish_confirmed(now, write, state);
@@ -3147,6 +3206,20 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 }
             }
         }
+        WriteTarget::AmbientNoiseCancelingMode(requested) => {
+            let Some(ambient) = write
+                .expected_ambient_noise_canceling
+                .map(|expected| expected.ambient)
+            else {
+                return CommandError::Model(ModelError::InvalidNoiseCancelingModeWrite);
+            };
+            CommandError::AmbientNoiseCancelingMismatch {
+                requested,
+                observed: state.ambient_noise_canceling_mode(),
+                ambient,
+                observed_ambient: state.sound_mode,
+            }
+        }
         WriteTarget::Equalizer(requested) => {
             let field = if state.model.equalizer_is_stereo() {
                 PresetFieldMismatch::StereoEqualizer {
@@ -3229,7 +3302,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 CommandError::FlagMismatch {
                     flag: "voice prompt",
                     requested,
-                    observed: state.settings.voice_prompt,
+                    observed: state.voice_prompt_enabled(),
                 }
             }
         }
@@ -3258,6 +3331,12 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                 .expected_button
                 .and_then(|expected| expected.observed_action(state))
                 .or_else(|| {
+                    write
+                        .expected_paired_button
+                        .and_then(|expected| expected.observed(state))
+                        .flatten()
+                })
+                .or_else(|| {
                     let tws_connected = state.tws_connected?;
                     state
                         .paired?
@@ -3266,6 +3345,19 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
                         .action(tws_connected)
                 }),
         },
+        WriteTarget::CallButtonAction {
+            button,
+            gesture,
+            action,
+        } => CommandError::ButtonActionMismatch {
+            button,
+            gesture,
+            requested: action,
+            observed: write
+                .expected_paired_button
+                .and_then(|expected| expected.observed(state))
+                .flatten(),
+        },
         WriteTarget::DualButtonAction { button, action } => CommandError::ButtonMismatch {
             button,
             requested: action,
@@ -3273,7 +3365,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         },
         WriteTarget::TouchTone(requested) => CommandError::TouchToneMismatch {
             requested,
-            observed: state.touch_tone,
+            observed: state.touch_tone_enabled(),
         },
         WriteTarget::A3959Submode(requested) => CommandError::SoundModeSettingMismatch {
             requested,
@@ -3338,7 +3430,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         },
         WriteTarget::ButtonsEnabled(requested) => CommandError::ButtonsEnabledMismatch {
             requested,
-            observed: state.paired.and_then(|paired| paired.buttons_enabled),
+            observed: state.buttons_enabled(),
         },
         WriteTarget::ColorfulLights(requested) => CommandError::ColorfulLightsMismatch {
             requested,
@@ -3365,12 +3457,22 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         WriteTarget::LowBatteryPrompt(requested) => CommandError::FlagMismatch {
             flag: "low battery prompt",
             requested,
-            observed: state.settings.low_battery_prompt,
+            observed: state.low_battery_prompt_enabled(),
         },
         WriteTarget::WearingTone(requested) => CommandError::FlagMismatch {
             flag: "wearing tone",
             requested,
             observed: state.settings.wearing_tone,
+        },
+        WriteTarget::SurroundSound(requested) => CommandError::FlagMismatch {
+            flag: "surround sound",
+            requested,
+            observed: state.reported_surround_sound(),
+        },
+        WriteTarget::TouchLock(requested) => CommandError::FlagMismatch {
+            flag: "touch lock",
+            requested,
+            observed: state.touch_lock,
         },
         WriteTarget::AmbientSoundPrompt(requested) => CommandError::FlagMismatch {
             flag: "ambient sound prompt",
@@ -3647,6 +3749,7 @@ mod tests {
             may_have_written: true,
             ack_received: false,
             expected_auto_power_off: None,
+            expected_ambient_noise_canceling: None,
             expected_spatial_audio: None,
             requests: Vec::new(),
             next_request: 0,
@@ -3660,6 +3763,7 @@ mod tests {
             expected_cycle: None,
             expected_limit_high_volume: None,
             expected_extended_sound_mode: None,
+            expected_a3959_submode: None,
             expected_anc_personalized: None,
             targeted_observed: None,
         });
@@ -4300,6 +4404,7 @@ mod tests {
                 may_have_written: false,
                 ack_received: false,
                 expected_auto_power_off: None,
+                expected_ambient_noise_canceling: None,
                 expected_spatial_audio: None,
                 requests: Vec::new(),
                 next_request: 0,
@@ -4313,6 +4418,7 @@ mod tests {
                 expected_cycle: None,
                 expected_limit_high_volume: None,
                 expected_extended_sound_mode: None,
+                expected_a3959_submode: None,
                 expected_anc_personalized: None,
                 targeted_observed: None,
             });

@@ -4,8 +4,8 @@
 mod tests {
     use openscl4_models::{
         AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff, AutoPowerOffSetting,
-        DualButton, EqualizerSetting, HostDevice, ModelDriver, ModelError, SoundMode, TwsStatus,
-        registry,
+        DualButton, EQUALIZER_COMMAND, EQUALIZER_WITHOUT_HEAR_ID_COMMAND, EqualizerSetting,
+        HostDevice, ModelDriver, ModelError, SoundMode, TwsStatus, registry,
     };
 
     fn body(fixture: &[u8]) -> &[u8] {
@@ -722,21 +722,53 @@ mod tests {
         }
     }
 
+    // Golden no-hear-id `03 86` body built independently from the legacy
+    // `SetEqualizerAndCustomHearId::body` no-hear-id branch: the requested curve
+    // for both channels, the absent marker in every hear-id field, a zero
+    // timestamp, the state's hear-id type and the same DRC block as `03 87`.
+    const A3952_EQUALIZER_WITHOUT_HEAR_ID: [u8; 90] = [
+        0x12, 0x00, 0xa0, 0x96, 0x82, 0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00, 0xa0, 0x96, 0x82,
+        0x78, 0x64, 0x5a, 0x50, 0x50, 0x78, 0x00, 0xff, 0xff, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7b, 0x7a, 0x78, 0x79, 0x76,
+        0x76, 0x75, 0x74, 0x78, 0x00, 0x7b, 0x7a, 0x78, 0x79, 0x76, 0x76, 0x75, 0x74, 0x78, 0x00,
+    ];
+
     #[test]
-    fn refuses_a_family_equalizer_write_the_legacy_command_cannot_carry() {
-        // A3952 uses `03 87` only while the state reports hear-id support; a state
-        // without it selects the untransferred `03 86` variant.
-        let mut candidate = body(fixture(ModelDriver::A3952)).to_vec();
-        candidate[54] = u8::MAX;
-        assert_eq!(
-            ModelDriver::A3952.equalizer_write_body(SMALL_SPEAKERS, &candidate),
-            Err(ModelError::InvalidEqualizerWrite)
-        );
+    fn selects_the_a3952_equalizer_command_from_the_state_age_range() {
+        // A3952 uses `03 87` while the state reports hear-id support and the
+        // legacy `03 86` format when the age-range byte is the absent marker.
+        let supported = ModelDriver::A3952
+            .equalizer_write(SMALL_SPEAKERS, body(fixture(ModelDriver::A3952)))
+            .expect("age range 2 selects the hear-id format");
+        assert_eq!(supported.command(), EQUALIZER_COMMAND);
+        assert_eq!(supported.body(), A3952_EQUALIZER_WRITE.as_slice());
+
+        let mut without = body(fixture(ModelDriver::A3952)).to_vec();
+        without[54] = u8::MAX;
+        let write = ModelDriver::A3952
+            .equalizer_write(SMALL_SPEAKERS, &without)
+            .expect("absent age range selects the 03 86 format");
+        assert_eq!(write.command(), EQUALIZER_WITHOUT_HEAR_ID_COMMAND);
+        assert_eq!(write.body(), A3952_EQUALIZER_WITHOUT_HEAR_ID.as_slice());
+
         // A3936 forces the hear-id form even though its recorded state reports no
         // age range.
-        ModelDriver::A3936
-            .equalizer_write_body(SMALL_SPEAKERS, body(fixture(ModelDriver::A3936)))
+        let forced = ModelDriver::A3936
+            .equalizer_write(SMALL_SPEAKERS, body(fixture(ModelDriver::A3936)))
             .expect("A3936 forces the hear-id form");
+        assert_eq!(forced.command(), EQUALIZER_COMMAND);
+        assert_eq!(forced.body(), A3936_EQUALIZER_WRITE.as_slice());
+        let mut absent = body(fixture(ModelDriver::A3936)).to_vec();
+        absent[54] = u8::MAX;
+        assert_eq!(
+            ModelDriver::A3936
+                .equalizer_write(SMALL_SPEAKERS, &absent)
+                .expect("the force flag overrides the absent age range")
+                .command(),
+            EQUALIZER_COMMAND
+        );
 
         // The legacy setting handler only writes the equalizer while both earbuds
         // are connected, and an unrecognized TWS byte is not a confirmed state.
@@ -803,5 +835,289 @@ mod tests {
             .decode_state(&candidate)
             .expect("state with an unrecognized flag");
         assert_eq!(state.auto_power_off, None);
+    }
+    #[test]
+    fn reads_the_shared_flag_bytes_of_each_dual_battery_model() {
+        use openscl4_models::{ExtendedSoundModeSetting, NoiseCancelingMode, TransparencyMode};
+
+        let a3936 = state(ModelDriver::A3936);
+        assert_eq!(a3936.tws_connected, Some(true));
+        assert_eq!(a3936.touch_tone, Some(false));
+        assert_eq!(a3936.settings.ldac, Some(false));
+        assert_eq!(a3936.dual_connections, Some(true));
+        assert_eq!(a3936.wearing_detection, None);
+        assert_eq!(a3936.settings.wearing_tone, None);
+        assert_eq!(a3936.settings.surround_sound, None);
+
+        let a3952 = state(ModelDriver::A3952);
+        assert_eq!(a3952.tws_connected, Some(true));
+        assert_eq!(a3952.touch_tone, Some(true));
+        assert_eq!(a3952.wearing_detection, Some(true));
+        assert_eq!(a3952.settings.ldac, Some(false));
+        assert_eq!(a3952.settings.wearing_tone, Some(false));
+        // The legacy A3952 registration has no dual-connections module.
+        assert_eq!(a3952.dual_connections, None);
+        assert_eq!(a3952.settings.surround_sound, None);
+
+        let a3968 = state(ModelDriver::A3968);
+        assert_eq!(a3968.tws_connected, Some(true));
+        assert_eq!(a3968.touch_tone, Some(false));
+        assert_eq!(a3968.dual_connections, Some(true));
+        assert_eq!(a3968.settings.surround_sound, Some(true));
+        // The legacy A3968 registration has no LDAC or wearing module.
+        assert_eq!(a3968.settings.ldac, None);
+        assert_eq!(a3968.wearing_detection, None);
+
+        // The sub-mode capabilities follow the same registrations.
+        for model in [ModelDriver::A3936, ModelDriver::A3952, ModelDriver::A3968] {
+            assert!(model.capabilities().extended_sound_mode_write, "{model:?}");
+            for setting in [
+                ExtendedSoundModeSetting::Transparency(TransparencyMode::VocalMode),
+                ExtendedSoundModeSetting::NoiseCanceling(NoiseCancelingMode::Manual),
+                ExtendedSoundModeSetting::NoiseCanceling(NoiseCancelingMode::Adaptive),
+                ExtendedSoundModeSetting::ManualNoiseCanceling(1),
+                ExtendedSoundModeSetting::ManualNoiseCanceling(3),
+                ExtendedSoundModeSetting::WindNoiseSuppression(true),
+            ] {
+                assert!(
+                    model.supports_extended_sound_mode(setting),
+                    "{model:?} {setting:?}"
+                );
+            }
+            for setting in [
+                ExtendedSoundModeSetting::NoiseCanceling(NoiseCancelingMode::Transportation),
+                ExtendedSoundModeSetting::ManualNoiseCanceling(0),
+                ExtendedSoundModeSetting::ManualNoiseCanceling(4),
+                ExtendedSoundModeSetting::EnvironmentDetection(true),
+            ] {
+                assert!(
+                    !model.supports_extended_sound_mode(setting),
+                    "{model:?} {setting:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_flag_bytes_stay_unknown_and_refuse_every_write() {
+        let flags = [
+            (ModelDriver::A3936, vec![123usize, 126, 127]),
+            (ModelDriver::A3952, vec![127, 128, 133, 136]),
+            (ModelDriver::A3968, vec![124, 126, 127]),
+        ];
+        for (model, offsets) in flags {
+            for offset in offsets {
+                let mut candidate = body(fixture(model)).to_vec();
+                candidate[offset] = 2;
+                let state = model
+                    .decode_state(&candidate)
+                    .expect("the other fields stay readable");
+                let unknown_flags = [
+                    state.touch_tone,
+                    state.wearing_detection,
+                    state.settings.ldac,
+                    state.settings.wearing_tone,
+                    state.dual_connections,
+                    state.settings.surround_sound,
+                ];
+                assert!(
+                    unknown_flags.contains(&None),
+                    "{model:?} offset {offset} must not decode as a known flag"
+                );
+            }
+        }
+
+        let mut a3936 = body(fixture(ModelDriver::A3936)).to_vec();
+        a3936[123] = 2;
+        a3936[126] = 2;
+        a3936[127] = 2;
+        let a3936 = ModelDriver::A3936
+            .decode_state(&a3936)
+            .expect("unknown flags keep the state readable");
+        assert_eq!(
+            a3936.touch_tone_write(false),
+            Err(ModelError::InvalidTouchToneWrite)
+        );
+        assert_eq!(a3936.ldac_write(true), Err(ModelError::InvalidLdacWrite));
+        assert_eq!(
+            a3936.dual_connections_write(true),
+            Err(ModelError::InvalidDualConnectionsWrite)
+        );
+
+        let mut a3952 = body(fixture(ModelDriver::A3952)).to_vec();
+        a3952[128] = 2;
+        a3952[133] = 2;
+        a3952[136] = 2;
+        let a3952 = ModelDriver::A3952
+            .decode_state(&a3952)
+            .expect("unknown flags keep the state readable");
+        assert_eq!(
+            a3952.wearing_detection_write(false),
+            Err(ModelError::InvalidWearingDetectionWrite)
+        );
+        assert_eq!(
+            a3952.wearing_tone_write(false),
+            Err(ModelError::InvalidWearingToneWrite)
+        );
+        assert_eq!(a3952.ldac_write(true), Err(ModelError::InvalidLdacWrite));
+
+        let mut a3968 = body(fixture(ModelDriver::A3968)).to_vec();
+        a3968[124] = 2;
+        a3968[126] = 2;
+        a3968[127] = 2;
+        let a3968 = ModelDriver::A3968
+            .decode_state(&a3968)
+            .expect("unknown flags keep the state readable");
+        assert_eq!(
+            a3968.surround_sound_write(false),
+            Err(ModelError::InvalidSurroundSoundWrite)
+        );
+        assert_eq!(
+            a3968.dual_connections_write(false),
+            Err(ModelError::InvalidDualConnectionsWrite)
+        );
+        assert_eq!(
+            a3968.touch_tone_write(false),
+            Err(ModelError::InvalidTouchToneWrite)
+        );
+    }
+
+    #[test]
+    fn the_dual_battery_models_read_tws_connected_from_their_status() {
+        for model in [ModelDriver::A3936, ModelDriver::A3952, ModelDriver::A3968] {
+            assert_eq!(state(model).tws_connected, Some(true), "{model:?}");
+            let mut disconnected = body(fixture(model)).to_vec();
+            disconnected[1] = 0;
+            assert_eq!(
+                model
+                    .decode_state(&disconnected)
+                    .expect("one-earbud state")
+                    .tws_connected,
+                Some(false),
+                "{model:?}"
+            );
+            disconnected[1] = 2;
+            assert_eq!(
+                model
+                    .decode_state(&disconnected)
+                    .expect("state with an unknown connected byte")
+                    .tws_connected,
+                None,
+                "{model:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_a3968_surround_sound_flag_is_writable() {
+        let a3968 = state(ModelDriver::A3968);
+        assert_eq!(a3968.surround_sound_write(false), Ok([0]));
+        assert_eq!(a3968.surround_sound_write(true), Ok([1]));
+        for model in [ModelDriver::A3936, ModelDriver::A3952] {
+            assert_eq!(
+                state(model).surround_sound_write(true),
+                Err(ModelError::InvalidSurroundSoundWrite),
+                "{model:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_dual_submode_writes_keep_every_neighbouring_byte() {
+        use openscl4_models::{
+            ExtendedSoundModeSetting, ExtendedSubmodeControls, NoiseCancelingMode, TransparencyMode,
+        };
+
+        let a3936 = state(ModelDriver::A3936);
+        assert_eq!(
+            a3936.extended_submode_writes(ExtendedSoundModeSetting::ManualNoiseCanceling(2)),
+            Ok(vec![vec![0x02, 0x20, 0x00, 0x01, 0x00, 0x00]])
+        );
+        assert_eq!(
+            a3936.extended_submode_write_target(ExtendedSoundModeSetting::WindNoiseSuppression(
+                true
+            )),
+            Ok(Some(ExtendedSubmodeControls::Six([
+                0x02, 0x30, 0x00, 0x01, 0x01, 0x00
+            ])))
+        );
+
+        let a3952 = state(ModelDriver::A3952);
+        assert_eq!(
+            a3952.extended_submode_write_target(ExtendedSoundModeSetting::NoiseCanceling(
+                NoiseCancelingMode::Adaptive
+            )),
+            Ok(Some(ExtendedSubmodeControls::Six([
+                0x02, 0x30, 0x00, 0x01, 0x01, 0x01
+            ])))
+        );
+
+        let a3968 = state(ModelDriver::A3968);
+        // The legacy writer of the A3968 replaces the unexposed tail with FF.
+        assert_eq!(
+            a3968.extended_submode_write_target(ExtendedSoundModeSetting::Transparency(
+                TransparencyMode::FullyTransparent
+            )),
+            Ok(Some(ExtendedSubmodeControls::Six([
+                0x00, 0x32, 0x00, 0x00, 0x00, 0xff
+            ])))
+        );
+
+        // An unknown neighbour of a single-frame model is preserved exactly.
+        let mut candidate = body(fixture(ModelDriver::A3936)).to_vec();
+        candidate[118] = 0x3f;
+        candidate[120] = 9;
+        candidate[122] = 0xaa;
+        let a3936 = ModelDriver::A3936
+            .decode_state(&candidate)
+            .expect("single-frame models do not refuse unknown neighbours");
+        assert_eq!(
+            a3936.extended_submode_writes(ExtendedSoundModeSetting::ManualNoiseCanceling(1)),
+            Ok(vec![vec![0x02, 0x1f, 0x00, 0x09, 0x00, 0xaa]])
+        );
+
+        // The A3952 ordered migration refuses an unknown control byte instead of
+        // normalizing it into a known value.
+        let mut candidate = body(fixture(ModelDriver::A3952)).to_vec();
+        candidate[123] = 5;
+        let a3952 = ModelDriver::A3952
+            .decode_state(&candidate)
+            .expect("the state itself stays readable");
+        assert_eq!(
+            a3952.extended_submode_writes(ExtendedSoundModeSetting::ManualNoiseCanceling(1)),
+            Err(ModelError::UnknownSoundModeField("transparency mode"))
+        );
+    }
+
+    #[test]
+    fn a_changed_read_only_wind_detected_bit_does_not_fail_the_controls_match() {
+        use openscl4_models::ExtendedSubmodeControls;
+
+        for model in [ModelDriver::A3936, ModelDriver::A3952, ModelDriver::A3968] {
+            let state = state(model);
+            let observed = state.dual_submode_block().expect("six-byte block");
+            let matches = |block: [u8; 6]| {
+                state.extended_submode_controls_match(ExtendedSubmodeControls::Six(block))
+            };
+            assert!(matches(observed), "{model:?} matches its unchanged block");
+
+            // The wind-detection bit is read-only and can change between the
+            // pre-read and the read-back, so it never fails an otherwise
+            // matching confirmation.
+            let mut detected = observed;
+            detected[4] ^= 0b10;
+            assert!(
+                matches(detected),
+                "{model:?} masks the read-only wind-detection bit"
+            );
+
+            // Every other byte still has to match.
+            let mut changed = observed;
+            changed[2] ^= 0x01;
+            assert!(
+                !matches(changed),
+                "{model:?} still refuses a changed writable byte"
+            );
+        }
     }
 }
