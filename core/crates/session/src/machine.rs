@@ -1204,6 +1204,22 @@ impl SessionMachine {
                     WriteTarget::D1301(D1301Setting::AutoSwitchOnceAsleep(enabled)),
                     None,
                 ),
+                SessionCommand::SetListeningModePrompt(enabled) => (
+                    WriteTarget::D1301(D1301Setting::ListeningModePrompt(enabled)),
+                    None,
+                ),
+                SessionCommand::SetNoiseCancelingPrompt(enabled) => (
+                    WriteTarget::D1301(D1301Setting::NoiseCancelingPrompt(enabled)),
+                    None,
+                ),
+                SessionCommand::SetIncomingCallsDuringBluetoothMode(enabled) => (
+                    WriteTarget::D1301(D1301Setting::IncomingCallsDuringBluetoothMode(enabled)),
+                    None,
+                ),
+                SessionCommand::SetAutoPowerOffPrompt(enabled) => (
+                    WriteTarget::D1301(D1301Setting::AutoPowerOffPrompt(enabled)),
+                    None,
+                ),
                 SessionCommand::ReadAutoStopTimer
                 | SessionCommand::ReadAlarms
                 | SessionCommand::SetAutoStopTimer(_)
@@ -3338,7 +3354,7 @@ fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
         },
         WriteTarget::ButtonsEnabled(requested) => CommandError::ButtonsEnabledMismatch {
             requested,
-            observed: state.paired.and_then(|paired| paired.buttons_enabled),
+            observed: state.buttons_enabled(),
         },
         WriteTarget::ColorfulLights(requested) => CommandError::ColorfulLightsMismatch {
             requested,

@@ -157,6 +157,7 @@ pub fn decode_state(body: &[u8]) -> Result<DeviceState, ModelError> {
             wearing_tone: None,
             ambient_sound_prompt: None,
             dolby_audio: None,
+            ..SettingsSnapshot::default()
         },
         paired: None,
     })
