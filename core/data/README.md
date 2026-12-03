@@ -806,8 +806,9 @@ returns `Accepted` with the last confirmed snapshot for a custom curve queued
 as a quick preset. An ACK timeout on that write returns `Unconfirmed`. After
 any A3909 EQ ACK timeout, the next custom quick preset requires a new
 connection. Live writes still use the normal interval and wait until their
-deadline when the ACK cannot be attributed. The two write bodies and the ACK
-are protocol references for the virtual test.
+deadline when the ACK cannot be attributed. A factory preset then starts
+read-back at its own ACK deadline. The two write bodies and the ACK are
+protocol references for the virtual test.
 [Session replay](../crates/session/tests/separate_identity_family.rs)
 
 The **HearID variants follow the legacy registrations.** The A3909 state parses

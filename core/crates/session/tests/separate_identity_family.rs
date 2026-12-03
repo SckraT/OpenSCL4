@@ -1016,6 +1016,65 @@ mod tests {
         handle.close().await.expect("close the scripted link");
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_late_a3909_eq_ack_preserves_the_next_factory_preset_deadline() {
+        let state = inbound_frame(A3909_STATE);
+        let provider = ScriptedDevice::new(vec![LinkScript::new(
+            Some(inbound_frame(A3909_IDENTITY)),
+            vec![
+                Reply::now(state.clone()),
+                Reply::now(state.clone()),
+                Reply::now(state),
+                Reply::now(a3909_state_with_preset(1)),
+            ],
+            vec![
+                Some(Reply::after(
+                    Duration::from_millis(1800),
+                    inbound_ack(A3909_EQUALIZER_COMMAND),
+                )),
+                None,
+            ],
+        )]);
+        let frames = provider.frames();
+        let handle = SessionRunner::start(provider, target());
+        ready(&handle).await;
+
+        let custom = handle
+            .dispatch(quick_equalizer(A3909_CUSTOM_CURVE))
+            .expect("queue the custom curve");
+        assert_eq!(
+            wait(custom).await,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive,
+            )))
+        );
+        let factory = handle
+            .dispatch(quick_equalizer(A3909_ACOUSTIC))
+            .expect("queue the factory preset");
+        assert!(matches!(
+            wait(factory).await,
+            Ok(CommandOutcome::Applied(_))
+        ));
+
+        let sends = equalizer_sends(&frames);
+        assert_eq!(sends.len(), 2);
+        assert_eq!(sends[1].1, A3909_ACOUSTIC_WRITE);
+        let read_back_at = frames
+            .lock()
+            .expect("recorded frames")
+            .iter()
+            .rev()
+            .find_map(|(command, _, sent_at)| (*command == STATE_COMMAND).then_some(*sent_at))
+            .expect("the factory preset requested a state read-back");
+        let elapsed = read_back_at - sends[1].2;
+        assert_eq!(
+            elapsed,
+            Duration::from_millis(1500),
+            "read-back must start at the factory preset's ACK deadline"
+        );
+        handle.close().await.expect("close the scripted link");
+    }
+
     /// A new connection cannot receive the acknowledgement of a request sent on
     /// the old one, so a fresh session accepts a custom curve with its own ACK.
     #[tokio::test(start_paused = true)]

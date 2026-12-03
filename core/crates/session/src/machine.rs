@@ -448,6 +448,10 @@ struct ActiveWrite {
 }
 
 impl ActiveWrite {
+    fn is_a3909_equalizer(&self) -> bool {
+        self.model == ModelDriver::A3909 && matches!(self.target, WriteTarget::Equalizer(_))
+    }
+
     /// The values the write's read-back must report.
     fn expectations(&self) -> ExpectedValues {
         ExpectedValues {
@@ -1372,10 +1376,7 @@ impl SessionMachine {
         }
 
         if let Some(write) = self.active.clone() {
-            if write.stage == WriteStage::Ack
-                && write.model == ModelDriver::A3909
-                && matches!(write.target, WriteTarget::Equalizer(_))
-            {
+            if write.stage == WriteStage::Ack && write.is_a3909_equalizer() {
                 self.a3909_eq_ack_ambiguous = true;
             }
             match write.stage {
@@ -1560,7 +1561,7 @@ impl SessionMachine {
                         .and_then(WriteStep::command)
                         == Some(frame.command)
                         && frame.body.is_empty()
-                        && !self.custom_eq_ack_is_ambiguous(&write) =>
+                        && !self.equalizer_ack_is_ambiguous(&write) =>
                 {
                     self.ack_write(now, write)
                 }
@@ -2257,7 +2258,8 @@ impl SessionMachine {
                 // A submitted A3909 custom EQ write needs an attributable ACK.
                 // A live value can still be sent and holds its slot until the
                 // deadline when matching ACKs are ambiguous.
-                if self.custom_eq_ack_is_ambiguous(&write)
+                if self.equalizer_ack_is_ambiguous(&write)
+                    && write.target.is_ack_only(write.model)
                     && let Some(id) = write.id
                 {
                     self.active = None;
@@ -2274,13 +2276,9 @@ impl SessionMachine {
         }
     }
 
-    /// Whether this write requires distinguishing two identical A3909 ACKs.
-    fn custom_eq_ack_is_ambiguous(&self, write: &ActiveWrite) -> bool {
-        self.a3909_eq_ack_ambiguous
-            && matches!(
-                write.target,
-                WriteTarget::Equalizer(setting) if write.model.equalizer_write_is_ack_only(setting)
-            )
+    /// Old A3909 EQ ACKs cannot advance any later EQ write on this connection.
+    fn equalizer_ack_is_ambiguous(&self, write: &ActiveWrite) -> bool {
+        self.a3909_eq_ack_ambiguous && write.is_a3909_equalizer()
     }
 
     /// Handles the acknowledgement of the request currently awaiting one.
