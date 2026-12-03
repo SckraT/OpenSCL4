@@ -4657,6 +4657,23 @@ impl DeviceState {
         } else {
             None
         };
+        // With one A3949 earbud the independent action lives in the disconnected
+        // half of the present earbud's entry. The host device is the present
+        // earbud: an absent host means the half cannot be confirmed, and a
+        // button on the other side would address the absent earbud.
+        let host_device = if self.model == ModelDriver::A3949 && tws_connected == Some(false) {
+            let host = self.host_device.ok_or(ModelError::ButtonUnavailable)?;
+            let side = match host {
+                HostDevice::Left => Button::Left,
+                HostDevice::Right => Button::Right,
+            };
+            if side != button {
+                return Err(ModelError::ButtonUnavailable);
+            }
+            Some(host)
+        } else {
+            None
+        };
         let packed = match tws_connected {
             Some(true) => (status.raw_action() & 0xF0) | requested,
             Some(false) => (requested << 4) | (status.raw_action() & 0x0F),
@@ -4672,6 +4689,7 @@ impl DeviceState {
                 tws_connected,
                 action: requested,
                 enabled: reports_enabled_flag.then_some(true),
+                host_device,
             },
         })
     }
@@ -4697,6 +4715,12 @@ impl DeviceState {
         if expected
             .enabled
             .is_some_and(|enabled| status.enabled() != Some(enabled))
+        {
+            return false;
+        }
+        if expected
+            .host_device
+            .is_some_and(|host| self.host_device != Some(host))
         {
             return false;
         }
@@ -6236,6 +6260,9 @@ pub struct ButtonExpectation {
     tws_connected: Option<bool>,
     action: u8,
     enabled: Option<bool>,
+    /// The present earbud whose disconnected half was written, when the
+    /// registration packs both halves and only one earbud is present.
+    host_device: Option<HostDevice>,
 }
 
 impl ButtonExpectation {

@@ -15,6 +15,20 @@ mod tests {
                 "firmware": {"left": "14.43", "right": "14.43"},
                 "battery": {"leftPercent": 100, "rightPercent": 80},
                 "gamingMode": false,
+                "twsStatus": {"connected": true, "host": "Right"},
+                "equalizer": {
+                    "presetId": 0,
+                    "bands": [0, 0, 0, 0, 0, 0, 0, 0, 0, -120],
+                },
+                "touchTone": false,
+                "buttonActions": [
+                    {"button": "Left", "gesture": "Single", "connected": 15, "disconnected": 15},
+                    {"button": "Right", "gesture": "Single", "connected": 15, "disconnected": 15},
+                    {"button": "Left", "gesture": "Double", "connected": 5, "disconnected": 6},
+                    {"button": "Right", "gesture": "Double", "connected": 6, "disconnected": 6},
+                    {"button": "Left", "gesture": "Long", "connected": 2, "disconnected": 3},
+                    {"button": "Right", "gesture": "Long", "connected": 3, "disconnected": 3},
+                ],
             })
         );
     }

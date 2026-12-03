@@ -349,13 +349,19 @@ cargo run --locked -p openscq30-cli -- pilot --mock-model D1202
 cargo run --locked -p openscq30-cli -- pilot --mock-model D1202C
 ```
 
-The P20i pilot reports both earbud batteries, firmware versions and gaming mode
-from a captured A3949 state response. Add `--cycle-mode` to switch gaming mode
-and restore its original value. Each result requires a fresh state response.
-Add `--cycle-settings` to switch and restore only the reversible settings: the
-equalizer preset when TWS permits it, the left single-press action and the touch
-tone. The pilot checks that it can write back the reported preset and curve
-before changing settings. With one earbud it skips the EQ step.
+The P20i pilot reports both earbud batteries, firmware versions, gaming mode and
+the settings that the acceptance run compares across sessions: `twsStatus`
+(`connected` and `host`), `equalizer` (`presetId` and `bands`), `touchTone` and
+both TWS halves of every button entry in `buttonActions`. Add `--cycle-mode` to
+switch gaming mode and restore its original value. Each result requires a fresh
+state response.
+Add `--cycle-settings` to switch and restore the equalizer preset when TWS
+permits it, the host earbud's single-press action and the touch tone. The pilot
+checks that it can write back the reported preset and curve before changing
+settings. With one earbud it skips the EQ step and targets the host's independent
+action in the disconnected TWS half. An unknown host leaves the gesture step
+unavailable, and the session refuses a one-earbud gesture whose fresh state
+reports a different host.
 The gesture change and restore both require the original TWS state in the
 fresh read. If a change fails, the pilot attempts restoration, prints both
 outcomes and stops before the next setting.

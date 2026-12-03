@@ -733,6 +733,9 @@ mod tests {
         );
 
         let mut split_body = body;
+        // The split half addresses the present earbud, which the state reports
+        // as the host; keep the left earbud as the host for the left button.
+        split_body[0] = 0;
         split_body[1] = 0;
         let split = decode_state(&split_body).expect("measured layout");
         assert_eq!(
