@@ -736,14 +736,14 @@ connected flag at body offsets 0 and 1. The A3909 capture reports the flag off
 `01 01` and `00 01`). The new session keeps the flag in the confirmed snapshot and
 gates the equalizer exactly like the legacy `*_tws` modules: with one earbud
 disconnected a write is rejected before a frame is transmitted. The A3909
-equalizer module has no TWS gate in legacy, so its preset writes stay available.
+equalizer module has no TWS gate in legacy, so its equalizer writes stay available.
 Because the A3926, A3930 and A3951 bodies are derived and not measured, their
 disconnected variants in the tests are produced by editing this documented flag
 byte; a physical capture of either TWS state would replace that derivation.
 
 The equalizer writes are derived from the legacy builders, not from a capture:
 
-- The A3909 writes a preset only: `02 81` carries the preset id and both
+- The A3909 writes factory presets and custom curves. The `02 81` body carries the preset id and both
   eight-band channels in the model's whole-decibel scale (`value + 12`), which is
   the legacy `set_equalizer` body for the A3909 `EqualizerConfiguration`
   bounds of -12 to 12 dB. The preset table is the legacy one. The A3909 capture
@@ -793,21 +793,17 @@ the one the device puts in effect; if the device reports that curve in the fresh
 not confirmed. A physical capture of the post-write `01 01` reply is required to
 lift this.
 
-The **A3909 custom curve stays a documented blocker.** The legacy registration
-does have the custom path: `EqualizerModuleSettings.custom_preset_id` is
-`Some(0xFEFE)` in `lib/src/devices/soundcore/a3909/modules/equalizer.rs`, and
-`EqualizerStateModifier` sends the custom profile through the same `02 81`
-builder as a preset, with the two eight-band channels after the `FE FE` marker.
-The state cannot confirm it: the captured `01 01` body carries the preset id at
-6–7 and no band block at all, and the legacy parser derives the curve from
-`guess_volume_adjustments(preset_id)`, which falls back to the zero curve for
-`0xFEFE`. Any custom write therefore reads back as `FE FE` plus the zero curve,
-so two different custom curves report the same snapshot and a read-back can never
-confirm the requested bands. The session refuses the write before a frame
-(`InvalidEqualizerWrite`). To lift the blocker, a capture of the A3909 `01 01`
-reply after a custom `02 81` write must show where the sixteen band bytes appear;
-no such capture exists. The matrix records the preset write as `confirmedReadBack`
-and names the missing state bytes for the custom curve.
+The A3909 custom replay pins two `02 81` bodies from the legacy builder at
+`7e90bb787a6f7a4f925f1c10a98f48f4b5006413`. Both have the `FE FE` marker and
+two copies of the eight whole-decibel bands. The first channel of the non-flat
+curve is `06 09 0C 0F 12 0B 0D 0E`. The flat channel is eight `0C` bytes.
+The virtual reply is the empty `02 81` acknowledgement from the legacy
+`SET_EQUALIZER_OK` contract. The masked A3909 state fixture for firmware 01.28
+supplies the pre-write state. Its `01 01` body carries the preset id at offsets
+6–7, and the legacy parser derives a zero curve for `FE FE`. A matching ACK
+returns `Accepted` with the last confirmed snapshot. A missing ACK returns
+`Unconfirmed`. The two write bodies and the ACK are protocol references for the
+virtual test. [Session replay](../crates/session/tests/separate_identity_family.rs)
 
 The **HearID variants follow the legacy registrations.** The A3909 state parses
 a HearId block, but the legacy driver registers no HearID setting and writes the

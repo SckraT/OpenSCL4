@@ -82,12 +82,26 @@ mod tests {
     /// The A3909 write command of the legacy `set_equalizer` builder.
     const A3909_EQUALIZER_COMMAND: [u8; 2] = [0x02, 0x81];
 
-    /// A custom A3909 curve: the state reports only the preset id, so it cannot
-    /// be confirmed and the write is rejected.
+    /// Two custom curves share the same preset id reported by the fixture.
     const A3909_CUSTOM_CURVE: EqualizerSetting = EqualizerSetting {
         preset_id: 0xfefe,
         volume_adjustments: [-60, -30, 0, 30, 60, -10, 10, 20, 0, 0],
     };
+    const A3909_FLAT_CUSTOM_CURVE: EqualizerSetting = EqualizerSetting {
+        preset_id: 0xfefe,
+        volume_adjustments: [0; 10],
+    };
+
+    // Independent wire bodies from the legacy A3909 whole-dB format. Each
+    // channel encodes the eight visible bands with a +12 offset.
+    const A3909_CUSTOM_WRITE: &[u8] = &[
+        0xfe, 0xfe, 0x06, 0x09, 0x0c, 0x0f, 0x12, 0x0b, 0x0d, 0x0e, 0x06, 0x09, 0x0c, 0x0f, 0x12,
+        0x0b, 0x0d, 0x0e,
+    ];
+    const A3909_FLAT_CUSTOM_WRITE: &[u8] = &[
+        0xfe, 0xfe, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c,
+        0x0c, 0x0c, 0x0c,
+    ];
 
     /// The legacy `SetEqualizerAndCustomHearId` `03 86` body for the signature
     /// curve when the state reports the absent age range.
@@ -763,6 +777,129 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn accepts_two_a3909_custom_curves_without_claiming_band_read_back() {
+        let state_read = || {
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound_frame(A3909_STATE)),
+            )
+        };
+        let replay = Replay(VecDeque::from([
+            (
+                request(IDENTITY_COMMAND, &[]),
+                Some(inbound_frame(A3909_IDENTITY)),
+            ),
+            state_read(),
+            state_read(),
+            (
+                request(A3909_EQUALIZER_COMMAND, A3909_CUSTOM_WRITE),
+                Some(inbound_ack(A3909_EQUALIZER_COMMAND)),
+            ),
+            state_read(),
+            (
+                request(A3909_EQUALIZER_COMMAND, A3909_FLAT_CUSTOM_WRITE),
+                Some(inbound_ack(A3909_EQUALIZER_COMMAND)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        let initial = ready(&handle).await;
+        assert_eq!(initial.equalizer, Some(A3909_FLAT_CUSTOM_CURVE));
+
+        for setting in [A3909_CUSTOM_CURVE, A3909_FLAT_CUSTOM_CURVE] {
+            let pending = handle
+                .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                    equalizer: Some(setting),
+                    ..QuickPresetValues::default()
+                }))
+                .expect("queue the A3909 custom curve");
+            assert_eq!(wait(pending).await, Ok(CommandOutcome::Accepted(initial)));
+            assert_eq!(ready(&handle).await, initial);
+        }
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a3909_custom_write_requires_a_matching_empty_acknowledgement() {
+        for reply in [
+            None,
+            Some(inbound_ack(BUTTON_CONFIGURATION_COMMAND)),
+            Some(inbound_flag(A3909_EQUALIZER_COMMAND, &[1])),
+            Some(inbound_frame(A3909_STATE)),
+        ] {
+            let replay = Replay(VecDeque::from([
+                (
+                    request(IDENTITY_COMMAND, &[]),
+                    Some(inbound_frame(A3909_IDENTITY)),
+                ),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(inbound_frame(A3909_STATE)),
+                ),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(inbound_frame(A3909_STATE)),
+                ),
+                (request(A3909_EQUALIZER_COMMAND, A3909_CUSTOM_WRITE), reply),
+            ]));
+            let handle = SessionRunner::start(replay, target());
+            let initial = ready(&handle).await;
+            let pending = handle
+                .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                    equalizer: Some(A3909_CUSTOM_CURVE),
+                    ..QuickPresetValues::default()
+                }))
+                .expect("queue the A3909 custom curve");
+
+            assert_eq!(
+                wait(pending).await,
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                )))
+            );
+            assert_eq!(ready(&handle).await, initial);
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sends_a_live_a3909_custom_curve_without_publishing_requested_gains() {
+        let replay = Replay(VecDeque::from([
+            (
+                request(IDENTITY_COMMAND, &[]),
+                Some(inbound_frame(A3909_IDENTITY)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound_frame(A3909_STATE)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound_frame(A3909_STATE)),
+            ),
+            (
+                request(A3909_EQUALIZER_COMMAND, A3909_CUSTOM_WRITE),
+                Some(inbound_ack(A3909_EQUALIZER_COMMAND)),
+            ),
+        ]));
+        let (handle, frames) = start(replay);
+        let initial = ready(&handle).await;
+        handle
+            .set_eq_live(A3909_CUSTOM_CURVE)
+            .expect("publish the A3909 custom curve");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        assert_eq!(
+            count(
+                &frames,
+                &request(A3909_EQUALIZER_COMMAND, A3909_CUSTOM_WRITE)
+            ),
+            1
+        );
+        assert_eq!(ready(&handle).await, initial);
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn writes_the_no_hear_id_variant_when_the_state_has_no_hear_id() {
         let mut state = family_state_body(A3926_STATE, true);
         state[6..8].copy_from_slice(&0u16.to_le_bytes());
@@ -903,8 +1040,9 @@ mod tests {
         );
         handle.close().await.expect("close virtual link");
 
-        // The A3909 state carries only the preset id, so a custom curve cannot be
-        // confirmed by read-back: both the live path and a preset reject it.
+        // The A3909 wire format has whole-decibel steps.
+        let mut fractional_curve = A3909_CUSTOM_CURVE;
+        fractional_curve.volume_adjustments[0] = 5;
         let replay = Replay(VecDeque::from([
             (
                 request(IDENTITY_COMMAND, &[]),
@@ -918,16 +1056,16 @@ mod tests {
         let handle = SessionRunner::start(replay, target());
         ready(&handle).await;
         assert_eq!(
-            handle.set_eq_live(A3909_CUSTOM_CURVE),
+            handle.set_eq_live(fractional_curve),
             Err(DispatchError::InvalidEqualizer)
         );
         let result = wait(
             handle
                 .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
-                    equalizer: Some(A3909_CUSTOM_CURVE),
+                    equalizer: Some(fractional_curve),
                     ..QuickPresetValues::default()
                 }))
-                .expect("queue the rejected curve"),
+                .expect("queue the fractional curve"),
         )
         .await;
         assert_eq!(

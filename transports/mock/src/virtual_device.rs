@@ -3232,8 +3232,8 @@ impl DeviceResponder {
                 true
             }
             ModelDriver::A3909 => {
-                // The state carries only the preset id; the legacy table supplies
-                // the curve, so applying the preset updates the whole snapshot.
+                // The state carries only the preset id. Custom gains are never
+                // returned by a state read.
                 let Some(preset) = body.get(0..2) else {
                     return false;
                 };

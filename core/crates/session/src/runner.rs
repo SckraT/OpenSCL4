@@ -246,7 +246,8 @@ impl SessionHandle {
     ///
     /// Rapid values coalesce into one pending curve. The latest position is
     /// scheduled after the write interval and any earlier accepted presets.
-    /// A live value has no completion handle; the confirmed state is its outcome.
+    /// A live value has no completion handle. Readable values are published
+    /// after confirmation from device state.
     /// Model support and gain bounds are checked before publication.
     pub fn set_eq_live(&self, setting: EqualizerSetting) -> Result<(), DispatchError> {
         let last_command = self.last_command.lock().expect("session submission order");

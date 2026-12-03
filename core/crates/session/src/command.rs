@@ -31,7 +31,7 @@ use crate::{DeviceState, ModelDriver, SessionError, SoundMode, SoundModeSetting}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandId(pub u64);
 
-/// Enabled fields of one quick preset, applied as one confirmed operation.
+/// Enabled fields of one quick preset, processed as one operation.
 ///
 /// A preset that changes the equalizer replaces earlier deferred live curves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1369,10 +1369,14 @@ impl WriteTarget {
 
     /// Whether a matching acknowledgement alone confirms this write.
     ///
-    /// The measured P40i state does not report the immersive experience, so the
-    /// legacy driver accepts the matching acknowledgement as the result.
-    pub(crate) fn is_ack_only(self) -> bool {
-        matches!(self, Self::ImmersiveExperience(_))
+    /// The P40i immersive experience and the A3909 custom EQ gains are
+    /// unavailable in the state response.
+    pub(crate) fn is_ack_only(self, model: ModelDriver) -> bool {
+        match self {
+            Self::ImmersiveExperience(_) => true,
+            Self::Equalizer(setting) => model.equalizer_write_is_ack_only(setting),
+            _ => false,
+        }
     }
 
     /// The command whose response confirms the write.
@@ -1695,8 +1699,10 @@ impl WriteTarget {
                 request(command, body)
             }
             Self::Equalizer(setting) => {
-                resolved.expected_equalizer =
-                    Some(state.model.equalizer_expected_channels(setting));
+                if !self.is_ack_only(state.model) {
+                    resolved.expected_equalizer =
+                        Some(state.model.equalizer_expected_channels(setting));
+                }
                 state
                     .model
                     .equalizer_write_requests(setting, raw_state)?
@@ -2165,8 +2171,8 @@ pub enum CommandOutcome {
     ///
     /// Only a received acknowledgement produces this outcome: a state read
     /// after a missed acknowledgement reports [`CommandError::Unconfirmed`].
-    /// The snapshot is the last state confirmed before the action (a power
-    /// off), or the fresh state read after the acknowledgement (a button reset).
+    /// The snapshot is the last confirmed state, or the fresh state read after
+    /// a button reset acknowledgement.
     Accepted(DeviceState),
     /// The device reported this auto-stop timer state from `15 03`.
     AutoStopTimer(AutoStopTimer),

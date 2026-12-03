@@ -1368,7 +1368,8 @@ impl SessionMachine {
                 // connection, so a lost acknowledgement surfaces as an
                 // unconfirmed action instead of a silent success.
                 WriteStage::Ack
-                    if write.target.is_ack_only() || write.target.confirms_with_ack() =>
+                    if write.target.is_ack_only(write.model)
+                        || write.target.confirms_with_ack() =>
                 {
                     self.active = None;
                     self.reply_deadline = None;
@@ -2268,7 +2269,7 @@ impl SessionMachine {
             };
         }
 
-        if write.target.is_ack_only() {
+        if write.target.is_ack_only(write.model) {
             // The value is not reported by the state, so the matching
             // acknowledgement is the confirmation. The last confirmed snapshot
             // is published unchanged.

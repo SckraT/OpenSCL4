@@ -1579,8 +1579,6 @@ impl ModelDriver {
             return false;
         }
         if self == Self::A3909 {
-            // The A3909 state carries only the preset id, so only a curve that
-            // the device can report as that preset can be confirmed.
             return a3909::equalizer_is_writable(setting);
         }
         setting.is_writable()
@@ -1718,6 +1716,13 @@ impl ModelDriver {
                 | Self::A3957
                 | Self::A3959
         )
+    }
+
+    /// Whether a matching acknowledgement is the only evidence for a write.
+    ///
+    /// A3909 reports the custom preset id without the requested band gains.
+    pub fn equalizer_write_is_ack_only(self, setting: EqualizerSetting) -> bool {
+        self == Self::A3909 && setting.preset_id == a3909::CUSTOM_PRESET_ID
     }
 
     /// The curve a fresh state must report on each equalizer channel.

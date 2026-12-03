@@ -430,7 +430,7 @@
             ],
             "evidence": "legacy",
             "result": "confirmedReadBack",
-            "missing": "Only a preset from the legacy table is writable: the state carries the preset id at body offsets 6-7 and derives the curve from that table, so a fresh response confirms the preset. The legacy registration does define the custom path (`custom_preset_id` is `Some(0xFEFE)` and the `02 81` builder repeats the two eight-band channels), so the outbound body is confirmed, but the measured state has no band block: the legacy parser derives the zero curve for `FEFE`, so two different custom curves report the same snapshot. The custom write stays a typed `InvalidEqualizerWrite` refusal before any frame. Missing evidence: a captured `01 01` reply after a custom `02 81` write that shows where the sixteen band bytes appear, or another confirmed read-back contract for them."
+            "missing": "Read-back confirms factory presets by id. Custom gains are write-only in the known state format; see the separate `writeCustomEqualizer` acknowledgement result for A3909."
         },
         "a3936_sound_modes": {
             "registration": "lib/src/devices/soundcore/a3936/modules.rs::a3936_sound_modes",
@@ -2108,7 +2108,7 @@
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/separate_identity_family.rs",
             "result": "confirmedReadBack",
-            "missing": "Only a preset from the legacy table is writable: the state carries the preset id at body offsets 6-7 and derives the curve from that table, so a fresh response confirms the preset. The legacy registration does define the custom path (`custom_preset_id` is `Some(0xFEFE)` and the `02 81` builder repeats both eight-band channels), so the outbound body is confirmed, but the A3909 state body has no band block and the legacy parser derives the zero curve for `0xFEFE`, so the requested bands can never be read back. Lifting it needs a capture of the A3909 `01 01` reply after a custom write showing where the sixteen band bytes appear, or another confirmed read-back contract for them."
+            "missing": "The fresh `01 01` reply confirms factory presets by id at body offsets 6–7. Custom gains have a separate acknowledgement result in `models[A3909].coreCoverage`."
         },
         {
             "models": [
@@ -6360,8 +6360,16 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
                     "inbound": "core/data/a3909-state.bin",
                     "result": "confirmedReadBack",
-                    "missing": "The preset write `02 81` repeats the preset id and both eight-band channels and is confirmed by the preset id in a fresh `01 01` reply. The legacy registration defines the custom `FEFE` path (`custom_preset_id` is `Some(0xFEFE)` with the same builder), but the state has only the preset id and no band block, and the legacy parser derives the zero curve for `FEFE`, so the requested bands cannot be read back. A capture of the `01 01` reply after a custom write, showing where the sixteen band bytes appear, or another confirmed read-back contract is required.",
                     "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_a3909_preset_equalizer_write"
+                },
+                {
+                    "operation": "writeCustomEqualizer",
+                    "core": "acknowledgement",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
+                    "inbound": "lib/src/devices/soundcore/common/structures/packet_type.rs::SET_EQUALIZER_OK",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::accepts_two_a3909_custom_curves_without_claiming_band_read_back",
+                    "missing": "The virtual test checks the legacy `02 81 FE FE` body and matching empty acknowledgement. The known `01 01` snapshot reports the preset id only; custom gains and hardware application are not verified."
                 },
                 {
                     "operation": "writeButtonAction",
