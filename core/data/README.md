@@ -694,8 +694,9 @@ the fixture keeps it and the session accepts both lengths. The body contains no
 serial, MAC or peer data that would need masking. Its layout is TwsStatus (2),
 DualBattery (4), the equalizer preset id (2), Gender (1), AgeRange (1), the HearId
 block (21) and four one-byte button entries (4). It carries **no equalizer band
-block**: the preset id is the only equalizer field, which is why the custom curve
-stays a blocker (below).
+block**: the preset id is the only equalizer field. A fresh state therefore
+confirms a factory preset by id; a custom `FE FE` curve is transferred by the same
+`02 81` body and confirmed only by the device acknowledgement (below).
 
 **No physical A3926, A3930 or A3951 capture exists.** Their identity and state
 frames are derived from the documented layout of the legacy parsers and
