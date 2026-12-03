@@ -7964,7 +7964,7 @@
                     "inbound": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3949_parity.rs::confirms_the_legacy_equalizer_with_drc_write_by_read_back",
-                    "note": "Body and DRC transform from the legacy driver; read-back replayed from the measured state. Only the 22 legacy preset-table curves are writable: the model has no custom preset, and a custom or unknown preset id is rejected before the frame. The 22 legacy preset curves were hardware-confirmed on P20i firmware 14.43 on 2026-12-03: the pilot changed SoundcoreSignature (0) to Piano (14) and restored it, each result from a fresh 01 01 read-back.",
+                    "note": "Body and DRC transform from the legacy driver; read-back replayed from the measured state. Only the 22 legacy preset-table curves are writable: the model has no custom preset, and a custom or unknown preset id is rejected before the frame. The hardware run on P20i firmware 14.43 on 2026-12-03 confirmed the preset change SoundcoreSignature (0) to Piano (14) and the restore from a fresh read-back; the other 20 presets are covered by model tests, and the state parser reads both the preset id and the ten band bytes.",
                     "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3949"
                 },
                 {
@@ -7994,7 +7994,7 @@
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3949_parity.rs::writes_the_connected_half_and_preserves_the_disconnected_half",
                     "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3949",
-                    "note": "With both earbuds connected the pilot changes and restores the connected TWS half. With one earbud it targets the present earbud (right when the left level is absent) and writes that earbud's independent action in the disconnected half; writing the absent earbud's half could not be confirmed on hardware, which is why the pilot selects the present side. Hardware-confirmed on P20i firmware 14.43 on 2026-12-03 in both states."
+                    "note": "With both earbuds connected the pilot changes and restores the connected TWS half. With one earbud it targets the host device (the present earbud) and writes that earbud's independent action in the disconnected half; unknown host or a fresh read reporting a different host is refused before a frame. Hardware-confirmed on P20i firmware 14.43 on 2026-12-03 in both states."
                 },
                 {
                     "operation": "resetButtons",
