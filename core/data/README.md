@@ -1204,9 +1204,11 @@ second position is the fixed
 reply is the same command with an empty body, and the session does not treat it
 as confirmation. It re-reads `0B 01` and confirms the expected removal from the
 after-forget page; a missing acknowledgement is handled by the same independent
-list check. The legacy driver sends `0B 81` and `0B 82` without a response and
-no measured acknowledgement contract exists for this family, so the session
-rejects those two actions instead of reporting an unconfirmed result.
+list check. The legacy driver sends `0B 81` and `0B 82` without waiting for a
+response. The session uses the same send path. A fresh complete `0B 01` pre-read
+settles the no-op and the two-source limit, and another complete list must
+confirm the same `PeerId` connected or disconnected; an incomplete list never
+confirms.
 
 The models test
 `core/crates/models/tests/a3004_a3005_a3033.rs::reads_the_a3005_dual_connections_peer_pages_without_publishing_identifiers`
@@ -1218,10 +1220,10 @@ frame hook returns. The session tests
 `forgets_the_a3005_peer_by_its_identity_and_confirms_it_from_a_fresh_list`,
 `forget_is_confirmed_when_the_device_acknowledgement_is_missing`,
 `forget_reports_a_mismatch_when_a_different_peer_is_listed`,
-`connect_and_disconnect_are_rejected_before_transmission_with_a_confirmed_list` and
+`connect_and_disconnect_confirm_from_fresh_lists` and
 `exports_the_a3005_forget_frame_with_a_masked_peer_address` cover the forget
-confirmation, the acknowledgement and re-read failure paths, the typed rejection
-of connect/disconnect and the diagnostic masking.
+confirmation, the acknowledgement and re-read failure paths, the fresh-list
+confirmation of connect/disconnect and the diagnostic masking.
 
 ## A3944, A3945, A3948 and A3959 state reference
 
