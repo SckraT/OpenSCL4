@@ -10802,7 +10802,9 @@
                     "operation": "identifyFromState",
                     "core": "legacyFixture",
                     "inbound": "core/data/d1301-post-sleep-pause.bin",
-                    "implementation": "core/crates/models/src/registry.rs"
+                    "implementation": "core/crates/models/src/registry.rs",
+                    "result": "confirmedState",
+                    "test": "core/crates/models/tests/d1301_reference.rs::identifies_the_model_from_the_masked_state_serial"
                 },
                 {
                     "operation": "readState",
