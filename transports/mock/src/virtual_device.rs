@@ -2402,9 +2402,20 @@ impl DeviceResponder {
             EQUALIZER_COMMAND => self.apply_a3954_equalizer(body),
             BUTTON_CONFIGURATION_COMMAND => self.apply_a3954_button(body),
             BUTTON_RESET_COMMAND => body.is_empty() && self.reset_a3954_buttons(),
-            CASE_FEATURES_COMMAND => self.apply_a3954_copy(A3954_CASE_FEATURES, body, |body| {
-                body.iter().all(|byte| *byte <= 1)
-            }),
+            CASE_FEATURES_COMMAND => {
+                let [remote_camera, find_device, case_spatial_audio, atmospheric] = body else {
+                    return false;
+                };
+                let state_fields = [
+                    *atmospheric,
+                    *remote_camera,
+                    *find_device,
+                    *case_spatial_audio,
+                ];
+                self.apply_a3954_copy(A3954_CASE_FEATURES, &state_fields, |fields| {
+                    fields.iter().all(|byte| *byte <= 1)
+                })
+            }
             SPATIAL_AUDIO_COMMAND => self.apply_a3954_copy(A3954_SPATIAL_AUDIO, body, |body| {
                 body[0] <= 1 && (1..=2).contains(&body[1]) && body[2] <= 3
             }),
