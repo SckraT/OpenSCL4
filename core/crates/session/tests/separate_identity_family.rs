@@ -10,6 +10,10 @@ mod capture_replay;
 mod fixed_device;
 
 #[cfg(test)]
+#[path = "support/scripted_device.rs"]
+mod scripted_device;
+
+#[cfg(test)]
 mod tests {
     use std::{
         collections::VecDeque,
@@ -28,8 +32,8 @@ mod tests {
     use openscl4_session::{
         CommandError, CommandOutcome, CommandResult, ConnectionState, DeviceState, DispatchError,
         IoStage, ModelDriver, PendingCommand, PresetFieldMismatch, QuickPresetValues,
-        SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode, UnidentifiedReason,
-        UnidentifiedState,
+        ReconnectPolicy, SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode,
+        UnidentifiedReason, UnidentifiedState,
     };
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
@@ -38,6 +42,7 @@ mod tests {
     use openscl4_transport_mock::{VirtualA3909, VirtualA3926, VirtualA3930, VirtualA3951};
 
     use super::capture_replay::Replay;
+    use super::scripted_device::{Frames, LinkScript, Reply, ScriptedDevice};
 
     // Reference wire opcodes from the legacy drivers and packet builders.
     const IDENTITY_COMMAND: [u8; 2] = [0x01, 0x05];
@@ -82,12 +87,26 @@ mod tests {
     /// The A3909 write command of the legacy `set_equalizer` builder.
     const A3909_EQUALIZER_COMMAND: [u8; 2] = [0x02, 0x81];
 
-    /// A custom A3909 curve: the state reports only the preset id, so it cannot
-    /// be confirmed and the write is rejected.
+    /// Two custom curves share the same preset id reported by the fixture.
     const A3909_CUSTOM_CURVE: EqualizerSetting = EqualizerSetting {
         preset_id: 0xfefe,
         volume_adjustments: [-60, -30, 0, 30, 60, -10, 10, 20, 0, 0],
     };
+    const A3909_FLAT_CUSTOM_CURVE: EqualizerSetting = EqualizerSetting {
+        preset_id: 0xfefe,
+        volume_adjustments: [0; 10],
+    };
+
+    // Independent wire bodies from the legacy A3909 whole-dB format. Each
+    // channel encodes the eight visible bands with a +12 offset.
+    const A3909_CUSTOM_WRITE: &[u8] = &[
+        0xfe, 0xfe, 0x06, 0x09, 0x0c, 0x0f, 0x12, 0x0b, 0x0d, 0x0e, 0x06, 0x09, 0x0c, 0x0f, 0x12,
+        0x0b, 0x0d, 0x0e,
+    ];
+    const A3909_FLAT_CUSTOM_WRITE: &[u8] = &[
+        0xfe, 0xfe, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c,
+        0x0c, 0x0c, 0x0c,
+    ];
 
     /// The legacy `SetEqualizerAndCustomHearId` `03 86` body for the signature
     /// curve when the state reports the absent age range.
@@ -763,6 +782,563 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn accepts_two_a3909_custom_curves_without_claiming_band_read_back() {
+        let state_read = || {
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound_frame(A3909_STATE)),
+            )
+        };
+        let replay = Replay(VecDeque::from([
+            (
+                request(IDENTITY_COMMAND, &[]),
+                Some(inbound_frame(A3909_IDENTITY)),
+            ),
+            state_read(),
+            state_read(),
+            (
+                request(A3909_EQUALIZER_COMMAND, A3909_CUSTOM_WRITE),
+                Some(inbound_ack(A3909_EQUALIZER_COMMAND)),
+            ),
+            state_read(),
+            (
+                request(A3909_EQUALIZER_COMMAND, A3909_FLAT_CUSTOM_WRITE),
+                Some(inbound_ack(A3909_EQUALIZER_COMMAND)),
+            ),
+        ]));
+        let handle = SessionRunner::start(replay, target());
+        let initial = ready(&handle).await;
+        assert_eq!(initial.equalizer, Some(A3909_FLAT_CUSTOM_CURVE));
+
+        for setting in [A3909_CUSTOM_CURVE, A3909_FLAT_CUSTOM_CURVE] {
+            let pending = handle
+                .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                    equalizer: Some(setting),
+                    ..QuickPresetValues::default()
+                }))
+                .expect("queue the A3909 custom curve");
+            assert_eq!(wait(pending).await, Ok(CommandOutcome::Accepted(initial)));
+            assert_eq!(ready(&handle).await, initial);
+        }
+        handle.close().await.expect("close virtual link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a3909_custom_write_requires_a_matching_empty_acknowledgement() {
+        for reply in [
+            None,
+            Some(inbound_ack(BUTTON_CONFIGURATION_COMMAND)),
+            Some(inbound_flag(A3909_EQUALIZER_COMMAND, &[1])),
+            Some(inbound_frame(A3909_STATE)),
+        ] {
+            let replay = Replay(VecDeque::from([
+                (
+                    request(IDENTITY_COMMAND, &[]),
+                    Some(inbound_frame(A3909_IDENTITY)),
+                ),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(inbound_frame(A3909_STATE)),
+                ),
+                (
+                    request(STATE_COMMAND, &[]),
+                    Some(inbound_frame(A3909_STATE)),
+                ),
+                (request(A3909_EQUALIZER_COMMAND, A3909_CUSTOM_WRITE), reply),
+            ]));
+            let handle = SessionRunner::start(replay, target());
+            let initial = ready(&handle).await;
+            let pending = handle
+                .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                    equalizer: Some(A3909_CUSTOM_CURVE),
+                    ..QuickPresetValues::default()
+                }))
+                .expect("queue the A3909 custom curve");
+
+            assert_eq!(
+                wait(pending).await,
+                Err(CommandError::Unconfirmed(SessionError::Timeout(
+                    IoStage::Receive,
+                )))
+            );
+            assert_eq!(ready(&handle).await, initial);
+            handle.close().await.expect("close virtual link");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sends_a_live_a3909_custom_curve_without_publishing_requested_gains() {
+        let replay = Replay(VecDeque::from([
+            (
+                request(IDENTITY_COMMAND, &[]),
+                Some(inbound_frame(A3909_IDENTITY)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound_frame(A3909_STATE)),
+            ),
+            (
+                request(STATE_COMMAND, &[]),
+                Some(inbound_frame(A3909_STATE)),
+            ),
+            (
+                request(A3909_EQUALIZER_COMMAND, A3909_CUSTOM_WRITE),
+                Some(inbound_ack(A3909_EQUALIZER_COMMAND)),
+            ),
+        ]));
+        let (handle, frames) = start(replay);
+        let initial = ready(&handle).await;
+        handle
+            .set_eq_live(A3909_CUSTOM_CURVE)
+            .expect("publish the A3909 custom curve");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        assert_eq!(
+            count(
+                &frames,
+                &request(A3909_EQUALIZER_COMMAND, A3909_CUSTOM_WRITE)
+            ),
+            1
+        );
+        assert_eq!(ready(&handle).await, initial);
+        handle.close().await.expect("close virtual link");
+    }
+
+    /// The empty `02 81` acknowledgement carries no request ID. An
+    /// acknowledgement that arrives after the first custom write timed out must
+    /// not confirm a later custom curve of the same command.
+    #[tokio::test(start_paused = true)]
+    async fn a_late_a3909_custom_eq_ack_does_not_confirm_the_next_curve() {
+        let state = inbound_frame(A3909_STATE);
+        let provider = ScriptedDevice::new(vec![LinkScript::new(
+            Some(inbound_frame(A3909_IDENTITY)),
+            vec![
+                Reply::now(state.clone()),
+                Reply::now(state.clone()),
+                Reply::now(state),
+            ],
+            vec![
+                Some(Reply::after(
+                    Duration::from_millis(1800),
+                    inbound_ack(A3909_EQUALIZER_COMMAND),
+                )),
+                None,
+            ],
+        )]);
+        let frames = provider.frames();
+        let handle = SessionRunner::start(provider, target());
+        ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(quick_equalizer(A3909_CUSTOM_CURVE))
+                    .expect("queue the first curve")
+            )
+            .await,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive
+            )))
+        );
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(quick_equalizer(A3909_FLAT_CUSTOM_CURVE))
+                    .expect("queue the second curve")
+            )
+            .await,
+            Err(CommandError::AcknowledgementAmbiguous {
+                command: A3909_EQUALIZER_COMMAND
+            })
+        );
+        assert_eq!(
+            equalizer_send_count(&frames),
+            1,
+            "the ambiguous write is refused before its frame"
+        );
+        handle.close().await.expect("close the scripted link");
+    }
+
+    /// A factory preset confirmed by read-back after its acknowledgement timed
+    /// out still leaves that acknowledgement outstanding; it must not confirm a
+    /// later custom curve that uses the same `02 81` command.
+    #[tokio::test(start_paused = true)]
+    async fn a_late_a3909_preset_ack_does_not_confirm_the_next_custom_curve() {
+        let state = inbound_frame(A3909_STATE);
+        let preset_state = a3909_state_with_preset(1);
+        let provider = ScriptedDevice::new(vec![LinkScript::new(
+            Some(inbound_frame(A3909_IDENTITY)),
+            vec![
+                Reply::now(state.clone()),
+                Reply::now(state),
+                Reply::now(preset_state.clone()),
+                Reply::now(preset_state),
+            ],
+            vec![
+                Some(Reply::after(
+                    Duration::from_millis(1800),
+                    inbound_ack(A3909_EQUALIZER_COMMAND),
+                )),
+                None,
+            ],
+        )]);
+        let frames = provider.frames();
+        let handle = SessionRunner::start(provider, target());
+        ready(&handle).await;
+
+        let preset = wait(
+            handle
+                .dispatch(quick_equalizer(A3909_ACOUSTIC))
+                .expect("queue the factory preset"),
+        )
+        .await;
+        let Ok(CommandOutcome::Applied(preset_state)) = preset else {
+            panic!("the preset read-back did not confirm: {preset:?}");
+        };
+        assert_eq!(preset_state.equalizer, Some(A3909_ACOUSTIC));
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(quick_equalizer(A3909_CUSTOM_CURVE))
+                    .expect("queue the custom curve")
+            )
+            .await,
+            Err(CommandError::AcknowledgementAmbiguous {
+                command: A3909_EQUALIZER_COMMAND
+            })
+        );
+        assert_eq!(
+            equalizer_send_count(&frames),
+            1,
+            "only the preset frame reached the device"
+        );
+        handle.close().await.expect("close the scripted link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_late_a3909_eq_ack_preserves_the_next_factory_preset_deadline() {
+        let state = inbound_frame(A3909_STATE);
+        let provider = ScriptedDevice::new(vec![LinkScript::new(
+            Some(inbound_frame(A3909_IDENTITY)),
+            vec![
+                Reply::now(state.clone()),
+                Reply::now(state.clone()),
+                Reply::now(state),
+                Reply::now(a3909_state_with_preset(1)),
+            ],
+            vec![
+                Some(Reply::after(
+                    Duration::from_millis(1800),
+                    inbound_ack(A3909_EQUALIZER_COMMAND),
+                )),
+                None,
+            ],
+        )]);
+        let frames = provider.frames();
+        let handle = SessionRunner::start(provider, target());
+        ready(&handle).await;
+
+        let custom = handle
+            .dispatch(quick_equalizer(A3909_CUSTOM_CURVE))
+            .expect("queue the custom curve");
+        assert_eq!(
+            wait(custom).await,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive,
+            )))
+        );
+        let factory = handle
+            .dispatch(quick_equalizer(A3909_ACOUSTIC))
+            .expect("queue the factory preset");
+        assert!(matches!(
+            wait(factory).await,
+            Ok(CommandOutcome::Applied(_))
+        ));
+
+        let sends = equalizer_sends(&frames);
+        assert_eq!(sends.len(), 2);
+        assert_eq!(sends[1].1, A3909_ACOUSTIC_WRITE);
+        let read_back_at = frames
+            .lock()
+            .expect("recorded frames")
+            .iter()
+            .rev()
+            .find_map(|(command, _, sent_at)| (*command == STATE_COMMAND).then_some(*sent_at))
+            .expect("the factory preset requested a state read-back");
+        let elapsed = read_back_at - sends[1].2;
+        assert_eq!(
+            elapsed,
+            Duration::from_millis(1500),
+            "read-back must start at the factory preset's ACK deadline"
+        );
+        handle.close().await.expect("close the scripted link");
+    }
+
+    /// A new connection cannot receive the acknowledgement of a request sent on
+    /// the old one, so a fresh session accepts a custom curve with its own ACK.
+    #[tokio::test(start_paused = true)]
+    async fn a_new_session_accepts_a_custom_curve_after_an_ambiguous_ack() {
+        let state = inbound_frame(A3909_STATE);
+        let first = ScriptedDevice::new(vec![LinkScript::new(
+            Some(inbound_frame(A3909_IDENTITY)),
+            vec![
+                Reply::now(state.clone()),
+                Reply::now(state.clone()),
+                Reply::now(state.clone()),
+            ],
+            vec![
+                Some(Reply::after(
+                    Duration::from_millis(1800),
+                    inbound_ack(A3909_EQUALIZER_COMMAND),
+                )),
+                None,
+            ],
+        )]);
+        let first_handle = SessionRunner::start(first, target());
+        ready(&first_handle).await;
+        assert_eq!(
+            wait(
+                first_handle
+                    .dispatch(quick_equalizer(A3909_CUSTOM_CURVE))
+                    .expect("queue the first curve")
+            )
+            .await,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive
+            )))
+        );
+        let second = ScriptedDevice::new(vec![LinkScript::new(
+            Some(inbound_frame(A3909_IDENTITY)),
+            vec![Reply::now(state.clone()), Reply::now(state.clone())],
+            vec![Some(Reply::now(inbound_ack(A3909_EQUALIZER_COMMAND)))],
+        )]);
+        let frames = second.frames();
+        let handle = SessionRunner::start(second, target());
+        let initial = ready(&handle).await;
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(quick_equalizer(A3909_FLAT_CUSTOM_CURVE))
+                    .expect("queue the curve on the new session")
+            )
+            .await,
+            Ok(CommandOutcome::Accepted(initial))
+        );
+        assert_eq!(equalizer_send_count(&frames), 1);
+        handle.close().await.expect("close the new session");
+        first_handle.close().await.expect("close the old session");
+    }
+
+    /// The internal policy reopens the link in the same session; a new
+    /// generation clears the ambiguity and its own acknowledgement is accepted.
+    #[tokio::test(start_paused = true)]
+    async fn an_internal_reconnect_clears_the_a3909_acknowledgement_ambiguity() {
+        let state = inbound_frame(A3909_STATE);
+        let provider = ScriptedDevice::new(vec![
+            LinkScript::new(
+                Some(inbound_frame(A3909_IDENTITY)),
+                vec![Reply::now(state.clone()), Reply::now(state.clone())],
+                vec![Some(Reply::after(
+                    Duration::from_millis(1800),
+                    inbound_ack(A3909_EQUALIZER_COMMAND),
+                ))],
+            ),
+            LinkScript::new(
+                Some(inbound_frame(A3909_IDENTITY)),
+                vec![Reply::now(state.clone()), Reply::now(state)],
+                vec![Some(Reply::now(inbound_ack(A3909_EQUALIZER_COMMAND)))],
+            ),
+        ]);
+        let frames = provider.frames();
+        let handle =
+            SessionRunner::start_with_policy(provider.clone(), target(), ReconnectPolicy::Internal);
+        let initial = ready(&handle).await;
+        let generation = handle.subscribe().borrow().generation;
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(quick_equalizer(A3909_CUSTOM_CURVE))
+                    .expect("queue the first curve")
+            )
+            .await,
+            Err(CommandError::Unconfirmed(SessionError::Timeout(
+                IoStage::Receive
+            )))
+        );
+        provider.fail_connection();
+
+        let mut view = handle.subscribe();
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            view.wait_for(|view| {
+                matches!(view.connection, ConnectionState::Ready(_)) && view.generation > generation
+            }),
+        )
+        .await
+        .expect("reconnect deadline")
+        .expect("reconnected view");
+        assert_eq!(provider.connections(), 2);
+
+        assert_eq!(
+            wait(
+                handle
+                    .dispatch(quick_equalizer(A3909_FLAT_CUSTOM_CURVE))
+                    .expect("queue the curve after the reconnect")
+            )
+            .await,
+            Ok(CommandOutcome::Accepted(initial))
+        );
+        assert_eq!(equalizer_send_count(&frames), 2);
+        handle.close().await.expect("close the reconnected session");
+    }
+
+    /// A live value queued while the first pre-read is delayed keeps a full
+    /// write interval after the first acknowledgement.
+    #[tokio::test(start_paused = true)]
+    async fn a3909_live_values_keep_the_interval_after_a_delayed_pre_read() {
+        for submit_after_ms in [100, 550] {
+            assert_live_equalizer_spacing_with_delayed_pre_read(submit_after_ms).await;
+        }
+    }
+
+    async fn assert_live_equalizer_spacing_with_delayed_pre_read(submit_after_ms: u64) {
+        let state = inbound_frame(A3909_STATE);
+        let provider = ScriptedDevice::new(vec![LinkScript::new(
+            Some(inbound_frame(A3909_IDENTITY)),
+            vec![
+                Reply::now(state.clone()),
+                Reply::after(Duration::from_millis(500), state.clone()),
+                Reply::now(state.clone()),
+            ],
+            vec![
+                Some(Reply::now(inbound_ack(A3909_EQUALIZER_COMMAND))),
+                Some(Reply::now(inbound_ack(A3909_EQUALIZER_COMMAND))),
+            ],
+        )]);
+        let frames = provider.frames();
+        let handle = SessionRunner::start(provider, target());
+        ready(&handle).await;
+
+        handle
+            .set_eq_live(A3909_CUSTOM_CURVE)
+            .expect("publish the first live value");
+        tokio::time::sleep(Duration::from_millis(submit_after_ms)).await;
+        handle
+            .set_eq_live(A3909_FLAT_CUSTOM_CURVE)
+            .expect("publish the second live value");
+        tokio::time::sleep(Duration::from_millis(2000)).await;
+
+        let sends = equalizer_sends(&frames);
+        assert_eq!(sends.len(), 2, "both live values were written");
+        assert_eq!(sends[0].1, A3909_CUSTOM_WRITE);
+        assert_eq!(sends[1].1, A3909_FLAT_CUSTOM_WRITE);
+        let gap = sends[1].2 - sends[0].2;
+        assert!(
+            gap >= Duration::from_millis(80),
+            "live writes keep at least one write interval when the second value arrives at {submit_after_ms}ms, got {gap:?}"
+        );
+        handle.close().await.expect("close the scripted link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ambiguous_a3909_live_acknowledgements_keep_the_preset_queued() {
+        let state = inbound_frame(A3909_STATE);
+        let provider = ScriptedDevice::new(vec![LinkScript::new(
+            Some(inbound_frame(A3909_IDENTITY)),
+            vec![
+                Reply::now(state.clone()),
+                Reply::now(state.clone()),
+                Reply::now(state.clone()),
+                Reply::now(state),
+                Reply::now(a3909_state_with_preset(1)),
+            ],
+            vec![
+                Some(Reply::after(
+                    Duration::from_millis(1800),
+                    inbound_ack(A3909_EQUALIZER_COMMAND),
+                )),
+                Some(Reply::after(
+                    Duration::from_millis(400),
+                    inbound_ack(A3909_EQUALIZER_COMMAND),
+                )),
+                Some(Reply::now(inbound_ack(A3909_EQUALIZER_COMMAND))),
+            ],
+        )]);
+        let frames = provider.frames();
+        let handle = SessionRunner::start(provider, target());
+        ready(&handle).await;
+        handle
+            .set_eq_live(A3909_CUSTOM_CURVE)
+            .expect("publish the first live value");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        handle
+            .set_eq_live(A3909_FLAT_CUSTOM_CURVE)
+            .expect("publish the second live value");
+        tokio::time::sleep(Duration::from_millis(1650)).await;
+        assert_eq!(equalizer_send_count(&frames), 2);
+
+        let pending = handle
+            .dispatch(quick_equalizer(A3909_ACOUSTIC))
+            .expect("queue a factory preset behind the second live write");
+        assert!(matches!(
+            wait(pending).await,
+            Ok(CommandOutcome::Applied(_))
+        ));
+        let sends = equalizer_sends(&frames);
+        assert_eq!(sends.len(), 3);
+        assert_eq!(sends[2].1, A3909_ACOUSTIC_WRITE);
+        let gap = sends[2].2 - sends[1].2;
+        assert!(
+            gap >= Duration::from_millis(1500),
+            "the ambiguous reply must leave the live write active until its deadline, got {gap:?}"
+        );
+        handle.close().await.expect("close the scripted link");
+    }
+
+    /// The same interval holds when the first live write's acknowledgement is
+    /// lost: the next value waits a full interval after the failed write.
+    #[tokio::test(start_paused = true)]
+    async fn a3909_live_values_keep_the_interval_after_a_lost_ack() {
+        let state = inbound_frame(A3909_STATE);
+        let provider = ScriptedDevice::new(vec![LinkScript::new(
+            Some(inbound_frame(A3909_IDENTITY)),
+            vec![
+                Reply::now(state.clone()),
+                Reply::after(Duration::from_millis(500), state.clone()),
+                Reply::now(state.clone()),
+            ],
+            vec![None, Some(Reply::now(inbound_ack(A3909_EQUALIZER_COMMAND)))],
+        )]);
+        let frames = provider.frames();
+        let handle = SessionRunner::start(provider, target());
+        ready(&handle).await;
+
+        handle
+            .set_eq_live(A3909_CUSTOM_CURVE)
+            .expect("publish the first live value");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        handle
+            .set_eq_live(A3909_FLAT_CUSTOM_CURVE)
+            .expect("publish the second live value");
+        tokio::time::sleep(Duration::from_millis(3500)).await;
+
+        let sends = equalizer_sends(&frames);
+        assert_eq!(
+            sends.len(),
+            2,
+            "the queued live value continues after the timeout"
+        );
+        let gap = sends[1].2 - sends[0].2;
+        assert!(
+            gap >= Duration::from_millis(1580),
+            "the next value waits the timeout and one write interval, got {gap:?}"
+        );
+        handle.close().await.expect("close the scripted link");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn writes_the_no_hear_id_variant_when_the_state_has_no_hear_id() {
         let mut state = family_state_body(A3926_STATE, true);
         state[6..8].copy_from_slice(&0u16.to_le_bytes());
@@ -903,8 +1479,9 @@ mod tests {
         );
         handle.close().await.expect("close virtual link");
 
-        // The A3909 state carries only the preset id, so a custom curve cannot be
-        // confirmed by read-back: both the live path and a preset reject it.
+        // The A3909 wire format has whole-decibel steps.
+        let mut fractional_curve = A3909_CUSTOM_CURVE;
+        fractional_curve.volume_adjustments[0] = 5;
         let replay = Replay(VecDeque::from([
             (
                 request(IDENTITY_COMMAND, &[]),
@@ -918,16 +1495,16 @@ mod tests {
         let handle = SessionRunner::start(replay, target());
         ready(&handle).await;
         assert_eq!(
-            handle.set_eq_live(A3909_CUSTOM_CURVE),
+            handle.set_eq_live(fractional_curve),
             Err(DispatchError::InvalidEqualizer)
         );
         let result = wait(
             handle
                 .dispatch(SessionCommand::ApplyQuickPreset(QuickPresetValues {
-                    equalizer: Some(A3909_CUSTOM_CURVE),
+                    equalizer: Some(fractional_curve),
                     ..QuickPresetValues::default()
                 }))
-                .expect("queue the rejected curve"),
+                .expect("queue the fractional curve"),
         )
         .await;
         assert_eq!(
@@ -2003,6 +2580,41 @@ mod tests {
 
     fn inbound_flag(command: [u8; 2], body: &[u8]) -> Bytes {
         encode_frame(Direction::Inbound, command, body).expect("inbound flag frame")
+    }
+
+    /// The measured A3909 state with the factory preset id patched in.
+    fn a3909_state_with_preset(preset: u16) -> Bytes {
+        let mut decoder = FrameDecoder::default();
+        decoder.push(A3909_STATE);
+        let frame = decoder
+            .next_frame()
+            .expect("valid A3909 fixture")
+            .expect("complete A3909 fixture");
+        let mut body = frame.body.to_vec();
+        body[6..8].copy_from_slice(&preset.to_le_bytes());
+        encode_frame(Direction::Inbound, STATE_COMMAND, &body).expect("patched A3909 state")
+    }
+
+    fn quick_equalizer(setting: EqualizerSetting) -> SessionCommand {
+        SessionCommand::ApplyQuickPreset(QuickPresetValues {
+            equalizer: Some(setting),
+            ..QuickPresetValues::default()
+        })
+    }
+
+    /// Every equalizer frame the session sent, with its virtual send instant.
+    fn equalizer_sends(frames: &Frames) -> Vec<([u8; 2], Vec<u8>, tokio::time::Instant)> {
+        frames
+            .lock()
+            .expect("frames")
+            .iter()
+            .filter(|(command, _, _)| *command == A3909_EQUALIZER_COMMAND)
+            .cloned()
+            .collect()
+    }
+
+    fn equalizer_send_count(frames: &Frames) -> usize {
+        equalizer_sends(frames).len()
     }
 
     fn target() -> ConnectTarget {

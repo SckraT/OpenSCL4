@@ -3,10 +3,9 @@
 //! The state carries the shared family battery prefix, the equalizer preset id
 //! and the button configuration. It has no equalizer band gains and no sound
 //! modes: the legacy driver derives the curve from a fixed preset table, so the
-//! new core reads the preset curve through that table and addresses the
-//! equalizer by preset only. A preset write is confirmed by the preset id in a
-//! fresh state response; a custom curve cannot be confirmed because the state
-//! never reports its bands.
+//! new core reads the preset curve through that table. A preset write is
+//! confirmed by a fresh state response. The legacy custom write uses the same
+//! command and can only be acknowledged.
 
 use crate::{
     DeviceState, EqualizerSetting, EqualizerWrite, ModelDriver, ModelError, separate_identity,
@@ -20,6 +19,8 @@ pub const STATE_LENGTH: usize = 36;
 pub const PARSED_STATE_LENGTH: usize = 35;
 /// The A3909 equalizer write command of the legacy `set_equalizer` builder.
 pub const A3909_EQUALIZER_COMMAND: [u8; 2] = [0x02, 0x81];
+/// Legacy preset id for user-defined gains.
+pub const CUSTOM_PRESET_ID: u16 = 0xfefe;
 
 /// First and last band adjustment of the legacy A3909 preset table, in dB.
 const PRESET_MIN_DECIBELS: i16 = -12;
@@ -105,16 +106,19 @@ pub fn preset_setting(preset_id: u16) -> Option<EqualizerSetting> {
     })
 }
 
-/// Whether a write addresses a preset whose curve the state can confirm.
-///
-/// The A3909 state reports only the preset id, so a custom curve (the legacy
-/// `0xFEFE` custom profile) cannot be confirmed by a fresh state response and is
-/// rejected instead of being reported as applied.
+/// Whether the setting is a factory preset or a custom eight-band curve.
 pub fn equalizer_is_writable(setting: EqualizerSetting) -> bool {
-    preset_setting(setting.preset_id).is_some_and(|expected| expected == setting)
+    if setting.preset_id != CUSTOM_PRESET_ID {
+        return preset_setting(setting.preset_id).is_some_and(|expected| expected == setting);
+    }
+
+    let (visible, hidden) = setting
+        .volume_adjustments
+        .split_at(separate_identity::EQUALIZER_BAND_COUNT);
+    visible.iter().all(|gain| band_byte(*gain).is_ok()) && hidden.iter().all(|gain| *gain == 0)
 }
 
-/// Builds the preset equalizer write.
+/// Builds the factory preset or custom equalizer write.
 ///
 /// The legacy `set_equalizer` builder writes the preset id and both eight-band
 /// channels with the A3909 whole-decibel scale (`value + 12`), which is why the
@@ -127,14 +131,14 @@ pub fn equalizer_write(setting: EqualizerSetting) -> Result<EqualizerWrite, Mode
     body.extend_from_slice(&setting.preset_id.to_le_bytes());
     for _channel in 0..2 {
         for gain in &setting.volume_adjustments[..separate_identity::EQUALIZER_BAND_COUNT] {
-            body.push(preset_band_byte(*gain)?);
+            body.push(band_byte(*gain)?);
         }
     }
     Ok(EqualizerWrite::new(A3909_EQUALIZER_COMMAND, body))
 }
 
-/// Encodes one preset gain as the A3909 whole-decibel band byte.
-fn preset_band_byte(gain: i16) -> Result<u8, ModelError> {
+/// Encodes one gain as the A3909 whole-decibel band byte.
+fn band_byte(gain: i16) -> Result<u8, ModelError> {
     let decibels = gain / 10;
     if gain % 10 != 0 || !(PRESET_MIN_DECIBELS..=PRESET_MAX_DECIBELS).contains(&decibels) {
         return Err(ModelError::InvalidEqualizerWrite);

@@ -498,7 +498,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn reports_the_reset_buttons_action_unconfirmed_without_an_acknowledgement() {
+    async fn a_missed_acknowledgement_keeps_an_explicit_reset_retry_available() {
         let request = state_request();
         let baseline = pilot_body();
         let mut exchanges = VecDeque::from([
@@ -510,6 +510,12 @@ mod tests {
         // readable value, so the missed acknowledgement completes unconfirmed
         // without a fallback read-back.
         exchanges.push_back((Bytes::from_static(RESET_BUTTONS_WRITE), None));
+        exchanges.push_back((request.clone(), Some(inbound(&baseline))));
+        exchanges.push_back((
+            Bytes::from_static(RESET_BUTTONS_WRITE),
+            Some(Bytes::from_static(RESET_BUTTONS_ACK)),
+        ));
+        exchanges.push_back((request, Some(inbound(&baseline))));
 
         let handle = SessionRunner::start(Replay(exchanges), target());
         let initial = ready(&handle).await;
@@ -528,6 +534,12 @@ mod tests {
         // stays the unchanged measured state.
         let view = handle.confirmed_view().await.expect("confirmed view");
         assert_eq!(view.connection, ConnectionState::Ready(initial));
+        let retried = handle
+            .dispatch(SessionCommand::ResetButtons)
+            .expect("queue an explicit reset retry")
+            .wait()
+            .await;
+        assert_eq!(retried, Ok(CommandOutcome::Accepted(initial)));
         handle.close().await.expect("release the link");
     }
 
