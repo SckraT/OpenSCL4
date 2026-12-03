@@ -1186,9 +1186,8 @@ second position is the fixed
 reply is the same command with an empty body, and the session does not treat it
 as confirmation. It re-reads `0B 01` and confirms the expected removal from the
 after-forget page; a missing acknowledgement is handled by the same independent
-list check. The legacy driver sends `0B 81` and `0B 82` without a response and
-no measured acknowledgement contract exists for this family, so the session
-sends the frame without waiting for one. A fresh complete `0B 01` pre-read
+list check. The legacy driver sends `0B 81` and `0B 82` without waiting for a
+response. The session uses the same send path. A fresh complete `0B 01` pre-read
 settles the no-op and the two-source limit, and another complete list must
 confirm the same `PeerId` connected or disconnected; an incomplete list never
 confirms.
