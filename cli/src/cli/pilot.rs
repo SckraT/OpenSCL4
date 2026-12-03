@@ -397,8 +397,9 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
     }
     if state.model == ModelDriver::A3949 {
         let commands = a3949_settings_cycle_commands(state)?;
+        let gesture_button = a3949_gesture_button(&state);
         return Ok(run_settings_cycle(handle, commands, |setting, after| {
-            a3949_settings_step_json(setting, after, state.tws_connected)
+            a3949_settings_step_json(setting, after, state.tws_connected, gesture_button)
         })
         .await);
     }
@@ -663,6 +664,20 @@ const SIGNATURE_PRESET: EqualizerSetting = EqualizerSetting {
     volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, -120],
 };
 
+/// The A3949 gesture step targets the earbud that is actually present.
+///
+/// With both earbuds connected the `connected` TWS half is read back. With a
+/// single connected earbud the independent action lives in the `disconnected`
+/// half of that earbud's button entry; the absent earbud's half cannot be
+/// confirmed from a fresh state and the device keeps reporting it disabled.
+/// The measured state reports the absent earbud as no battery level.
+fn a3949_gesture_button(state: &DeviceState) -> Button {
+    match (state.battery.left, state.battery.right) {
+        (None, Some(_)) => Button::Right,
+        _ => Button::Left,
+    }
+}
+
 /// The legacy Piano preset body from `r50i_set_eq_matches_soundcore_app`.
 const PIANO_PRESET: EqualizerSetting = EqualizerSetting {
     preset_id: 0x000e,
@@ -712,7 +727,7 @@ fn a3949_settings_cycle_commands(state: DeviceState) -> anyhow::Result<Vec<Setti
     if state.model.capabilities().button_configuration_write
         && let Some(buttons) = state.buttons
     {
-        let button = Button::Left;
+        let button = a3949_gesture_button(&state);
         let gesture = Gesture::Single;
         let tws_connected = state
             .tws_connected
@@ -771,7 +786,12 @@ async fn reset_buttons(handle: &SessionHandle, state: DeviceState) -> anyhow::Re
     }
 }
 
-fn a3949_settings_step_json(setting: &str, state: DeviceState, planned_tws: Option<bool>) -> Value {
+fn a3949_settings_step_json(
+    setting: &str,
+    state: DeviceState,
+    planned_tws: Option<bool>,
+    button: Button,
+) -> Value {
     match setting {
         "equalizer" => json!({
             "result": "Applied",
@@ -780,7 +800,6 @@ fn a3949_settings_step_json(setting: &str, state: DeviceState, planned_tws: Opti
         }),
         "touchTone" => json!({"result": "Applied", "touchTone": state.touch_tone}),
         "buttonAction" => {
-            let button = Button::Left;
             let gesture = Gesture::Single;
             let action = state
                 .buttons
@@ -2260,7 +2279,7 @@ mod tests {
                     },
                 ),
             ],
-            |setting, after| a3949_settings_step_json(setting, after, Some(true)),
+            |setting, after| a3949_settings_step_json(setting, after, Some(true), Button::Left),
         )
         .await;
 
@@ -2287,6 +2306,45 @@ mod tests {
                 .to_string()
                 .contains("preset 0 and curve cannot be restored")
         );
+    }
+
+    #[test]
+    fn a3949_one_earbud_cycle_targets_the_present_earbud_gesture() {
+        let captured = include_bytes!("../../../core/data/a3949-pilot-state.bin");
+        let mut body = captured[9..captured.len() - 1].to_vec();
+        // One earbud: the left level is absent and the pair reports disconnected.
+        body[1] = 0;
+        body[2] = u8::MAX;
+        let state = ModelDriver::A3949
+            .decode_state(&body)
+            .expect("one-earbud A3949 state");
+        assert_eq!(state.battery.left, None);
+        assert_eq!(state.battery.right, Some(80));
+        assert_eq!(state.tws_connected, Some(false));
+
+        let commands = a3949_settings_cycle_commands(state).expect("one-earbud plan");
+        assert!(
+            !commands.iter().any(|(setting, ..)| *setting == "equalizer"),
+            "EQ is unavailable with one earbud"
+        );
+        let (_, change, restore) = commands
+            .iter()
+            .find(|(setting, ..)| *setting == "buttonAction")
+            .expect("the present earbud gesture step");
+        for command in [change, restore] {
+            let SessionCommand::SetButtonActionForTws {
+                button, gesture, ..
+            } = command
+            else {
+                panic!("the A3949 gesture step must address a TWS half");
+            };
+            assert_eq!(
+                *button,
+                Button::Right,
+                "the present earbud is the right one"
+            );
+            assert_eq!(*gesture, Gesture::Single);
+        }
     }
 
     #[tokio::test]
