@@ -1538,12 +1538,14 @@ double and long action bytes pack the connected action in the low nibble and the
 disconnected action in the high one. The block is read-only information in this
 pilot: the legacy A3031 driver parses it but registers no button setting and no
 reset module, and no `04 81` or `04 82` capture exists. The session therefore
-refuses `SetButtonAction` and `ResetButtons` before a frame, and both operations
-stay `parityPending` in the parity matrix rather than an invented write.
+refuses `SetButtonAction` and `ResetButtons` before a frame with typed
+`InvalidButtonWrite` and `InvalidButtonReset` errors; the parity matrix records
+both as `rejectedBeforeTransmission`, not `parityPending`
+(`core/crates/session/tests/a3031.rs::rejects_the_unregistered_button_operations_before_a_frame`).
 
 The side tone at body offset 40 stays read-only: the legacy A3031 driver parses
-the byte but registers no side-tone setting and has no write body, so the
-operation is a documented gap in the parity matrix instead of an invented write.
+the byte but registers no side-tone setting and has no write body, so the parity
+matrix records only its read as `confirmedState` instead of an invented write.
 
 ## A3949 pilot state
 
