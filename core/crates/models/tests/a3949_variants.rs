@@ -209,9 +209,6 @@ mod tests {
         assert!(!ModelDriver::A3949.equalizer_is_writable(unknown));
     }
 
-    /// The legacy parser reads the band block through
-    /// `VolumeAdjustments::take_optional`: a first byte of `FF` means the block
-    /// is absent, so the state reports no curve and the write is refused.
     #[test]
     fn one_earbud_gesture_requires_the_present_host_side() {
         let state = ModelDriver::A3949.decode_state(P20I).expect("P20i state");
@@ -228,15 +225,15 @@ mod tests {
         // Right single press: the disconnected half becomes action 2 while the
         // connected half keeps the measured disabled sentinel.
         written[58] = 0x2f;
-        let written = ModelDriver::A3949
+        let changed = ModelDriver::A3949
             .decode_state(&written)
             .expect("the changed state");
-        assert!(written.button_write_matches(write.expected()));
+        assert!(changed.button_write_matches(write.expected()));
 
-        let mut left_host = P20I.to_vec();
-        left_host[0] = 0;
+        // The requested action still matches. Only the host side changed.
+        written[0] = 0;
         let left_host = ModelDriver::A3949
-            .decode_state(&left_host)
+            .decode_state(&written)
             .expect("left host");
         assert_eq!(left_host.host_device, Some(HostDevice::Left));
         assert!(!left_host.button_write_matches(write.expected()));
@@ -253,6 +250,9 @@ mod tests {
         ));
     }
 
+    /// The legacy parser reads the band block through
+    /// `VolumeAdjustments::take_optional`: a first byte of `FF` means the block
+    /// is absent, so the state reports no curve and the write is refused.
     #[test]
     fn absent_band_block_reports_no_curve_and_refuses_writes() {
         let mut body = P25I.to_vec();
