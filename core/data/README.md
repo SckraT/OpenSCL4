@@ -1366,14 +1366,17 @@ disconnected id in the high nibble. A write changes the half the fresh state's
 TWS flag selects and keeps the other half as reported; the read-back compares
 that half only. The reference state reports every button disabled, so the
 positive tests derive an enabled variant by editing the documented enabled byte.
-A button the confirmed state reports disabled is refused before the frame with a
-typed `ButtonUnavailable`: enabling it takes the separate `04 83` frame, a
-multi-write sequence the single-write session contract does not express, so the
-matrix keeps that blocker. Touch tone is the one-byte `01 83` body; an
-unrecognized flag byte decodes as unavailable and refuses the write before the
-frame. The reset has no readable setting: only an actual `04 82`
-acknowledgement accepts it, and a missed acknowledgement is a typed
-`Unconfirmed` even when a state read follows.
+A button the confirmed state reports disabled is enabled by one command that
+sends both legacy frames, the `04 81` action frame followed by the `04 83`
+enabled frame; both frames wait for their empty acknowledgement and the fresh
+read-back confirms the changed action half and the enabled flag. A one-command
+disable stays a typed refusal because the legacy registration either has no
+individual disable or changes the other side of the press kind in the same
+action. This is a confirmed operation, not a blocker. Touch tone is
+the one-byte `01 83` body; an unrecognized flag byte decodes as unavailable and
+refuses the write before the frame. The reset has no readable setting: only an
+actual `04 82` acknowledgement accepts it, and a missed acknowledgement is a
+typed `Unconfirmed` even when a state read follows.
 
 The outbound `04 81`, `04 82` and `01 83` frames and the empty
 acknowledgements in [the reference file](a3931-a3935-state-reference.json) are
@@ -1444,11 +1447,16 @@ extra fields at 122 and 123: the 122-byte layout reports them as unavailable and
 refuses the writes before the frame, while the cycle remains readable and
 writable at 115 in both layouts. An unrecognized flag or cycle byte decodes as
 unavailable and refuses the write before the frame. A button the confirmed state
-reports disabled is refused with a typed `ButtonUnavailable` because enabling it
-needs the separate `04 83` frame, which the single-write session contract does
-not express; the matrix records that blocker. The outbound frames and empty
-acknowledgements in [the reference file](a3933-a3939-state-reference.json) are
-derived from the legacy builders and `Outbound::ack()`.
+reports disabled is enabled by one command that sends both legacy frames, the
+`04 81` action frame followed by the `04 83` enabled frame; both frames wait for
+their empty acknowledgement and the fresh read-back confirms the changed action
+half and the enabled flag. A one-command disable stays a typed refusal because
+the legacy registration either has no individual disable or changes the other
+side of the press kind in the same action; the matrix records the action write
+as `confirmedReadBack`, not a blocker. The outbound
+frames and empty acknowledgements in
+[the reference file](a3933-a3939-state-reference.json) are derived from the
+legacy builders and `Outbound::ack()`.
 
 ## A3027 and A3030 state reference
 
