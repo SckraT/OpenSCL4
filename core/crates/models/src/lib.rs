@@ -2789,17 +2789,17 @@ pub struct CaseFeatures {
 }
 
 impl CaseFeatures {
-    /// Encodes the four toggles in the measured wire order.
+    /// Encodes a `07 87` write, whose barometer flag follows the other three.
     pub const fn bytes(self) -> [u8; 4] {
         [
-            self.atmospheric as u8,
             self.remote_camera as u8,
             self.find_device as u8,
             self.case_spatial_audio as u8,
+            self.atmospheric as u8,
         ]
     }
 
-    /// Reads the four toggles; a non-boolean byte makes the field unknown.
+    /// Reads the state reply, which carries the barometer flag first.
     fn decode(body: &[u8]) -> Option<Self> {
         let [
             atmospheric @ 0..=1,
@@ -8539,7 +8539,7 @@ mod tests {
                     ..CaseFeatures::default()
                 })
                 .expect("case feature write"),
-            [0x00, 0x00, 0x00, 0x01]
+            [0x00, 0x00, 0x01, 0x00]
         );
         assert_eq!(
             state

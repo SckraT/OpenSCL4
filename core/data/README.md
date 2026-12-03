@@ -108,13 +108,13 @@ a second measured layout next to the pilot capture:
 | Case language                               | 157          |
 | Wearing detection                           | 159          |
 
-The transferred A3954 writes take their wire bodies from the legacy driver and
-its tests, and the session replays an independent reply for each operation:
+The session tests compare each A3954 wire body with its reference and check
+a separate reply. The case-feature write uses the Soundcore command order:
 
 | Operation                                | Command               | Wire body reference                                                                                                                                                                                                                                                                                                                                                                  | Read-back                                                                                                                                                                                                                            |
 | ---------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Equalizer                                | `03 87`               | 114-byte body asserted by the legacy `set_eq_packet` test: preset `FE FE`, the requested curve on both channels, the state's hear-id block with hear id disabled, and the active curve interleaved with zeroes                                                                                                                                                                       | Both measured channels at 44–65; a reply carrying only the first channel is not confirmed                                                                                                                                            |
-| Case features                            | `07 87`               | `00 00 00 01` from the legacy `case_spatial_audio_is_separate_from_the_earbuds_spatial_audio` test                                                                                                                                                                                                                                                                                   | Case features at 132–135                                                                                                                                                                                                             |
+| Case features                            | `07 87`               | `00 00 01 00` enables case spatial audio. [Case-feature write order](#a3954-case-feature-write-order)                                                                                                                                                                                                                                                                                | Case features at 132–135                                                                                                                                                                                                             |
 | Spatial audio enable                     | `10 81`               | `01 01 00` from the same legacy test                                                                                                                                                                                                                                                                                                                                                 | Spatial audio at 148–150                                                                                                                                                                                                             |
 | Spatial audio disable                    | `03 87`               | The legacy `equalizer/state_modifier.rs::handle_spatial_audio` resends the current equalizer configuration instead of `10 81` with the enable flag unset. The resend keeps the state's preset and genre, both measured channel curves (an absent channel stays `FF`), and the hear-id block including its enable flag, and interleaves the curve the enabled hear id makes effective | Spatial audio disabled at 148; the hear-id flag at 67 and both curves at 44–65 stay unchanged                                                                                                                                        |
 | Spatial audio disable with a mode change | `10 81`, then `03 87` | The same legacy handler first sends the enable command with the requested mode (`is_enabled` set, the current music mode kept) and then the equalizer resend above. The session confirms the enable step with a fresh state read and builds the resend from that response; a stale or contradictory confirmation is a typed mismatch                                                 | Spatial audio disabled in the requested mode at 148–150                                                                                                                                                                              |
@@ -147,6 +147,19 @@ it does not use that writer, because the legacy resend must keep the hear-id
 flag and both measured curves unchanged.
 [Legacy driver](../lib/src/devices/soundcore/a3954.rs) ·
 [Session parity tests](../core/crates/session/tests/a3954_parity.rs)
+
+### A3954 case-feature write order
+
+Soundcore's `CmmBtCmdService.M5(ChargingBoxDisplayInfo)` writes `07 87` in
+remote camera, find device, case spatial audio and barometer order.
+`A3954AnalysisService` reads the corresponding state block at 132–135 with
+the barometer first, followed by remote camera, find device and case spatial audio.
+
+On Windows, A3954 firmware 04.29 and case firmware 01.58 confirmed the mismatch.
+With the old body, attempting to restore the barometer enabled the remote camera.
+With the corrected body, the pilot restored the barometer and disabled the
+remote camera. A new session confirmed the original flags. The repeated settings
+cycle confirmed both disabling and restoring the barometer from fresh reads.
 
 ## A3954 dual-connections peer list
 
@@ -210,8 +223,9 @@ no-op and checks the two-connected limit from that list rather than a cached
 snapshot. After the write, another complete list must report the requested flag
 for that identity. The pre-read, write and read-back share one four-second
 budget; pages left by a timed-out ambiguous read cannot complete a retry. No
-physical A3954 peer-list or after-write capture exists, so these actions remain
-`protocolFixture` results pending hardware acceptance.
+physical peer-list packet is included in these fixtures. The Windows pilot
+confirmed the connect and disconnect cycle on A3954 firmware 04.29.
+[Hardware acceptance](../../docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3954)
 
 The ordinary `0B 01` synchronization read is a multi-page response, so the
 session uses the legacy `send_with_multi_response` deadlines instead of the

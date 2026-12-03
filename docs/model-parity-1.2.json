@@ -644,8 +644,8 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "Case firmware is published and confirmed by the measured-reference read (`core/crates/session/tests/a3954_parity.rs::reads_the_legacy_reference_state`). The legacy driver decodes the six-byte case serial at body offset 38 and formats it as `3954` plus twelve uppercase hex digits, but it is not published here: the existing `RedactedSerial` convention is a private identification wrapper that suppresses a serial entirely, and the diagnostics sanitizer zeroes the six bytes before export. The diagnostics protection is covered by `core/crates/session/tests/diagnostics.rs::a3954_case_serial_is_redacted_from_the_exported_capture_and_view`; neither the exported archive nor the public state carries the raw bytes. A public case-serial representation needs an agreed masking contract: which bytes or which derived form (prefix, suffix or full suppression) may be published, on which surfaces (session snapshot, CLI pilot, diagnostics export), and whether the legacy `3954`-prefixed format may appear at all. No confirmed serial read is recorded; keep pending until that contract exists."
+            "result": "confirmedState",
+            "reference": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3954"
         },
         "a3954_easy_chat": {
             "registration": "lib/src/devices/soundcore/a3954/modules.rs::a3954_easy_chat",
@@ -1248,7 +1248,7 @@
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/dual_connections/packet_handler.rs"
             ],
-            "missing": "Every registering model confirms the `0B 84` enable from a fresh state flag; the conditional `0B 01` list, `0B 83` forget and `0B 82`/`0B 81` peer actions use fresh complete lists and opaque `PeerId`s. Most peer pages are derived protocol fixtures with synthetic identifiers. A3062 has a masked list capture and a measured connect/disconnect cycle on Windows with firmware 04.39. Physical peer actions for the other models remain pending."
+            "missing": "Every registering model confirms the `0B 84` enable from a fresh state flag; the conditional `0B 01` list, `0B 83` forget and `0B 82`/`0B 81` peer actions use fresh complete lists and opaque `PeerId`s. Most peer pages are derived protocol fixtures with synthetic identifiers. A3062 has a masked list capture and a measured connect/disconnect cycle on Windows with firmware 04.39. The same pilot cycle passed on A3954 firmware 04.29. The other models use protocol fixtures for peer actions."
         },
         "equalizer": {
             "registration": "lib/src/devices/soundcore/common/device.rs::equalizer",
@@ -3747,7 +3747,7 @@
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/a3954_parity.rs",
             "result": "confirmedReadBack",
-            "missing": "The enable write 0B 84 and peer actions are confirmed from fresh state or complete 0B 01 read-backs. No physical A3954 peer-list or after-write capture exists: the published pages use synthetic identifiers, so hardware acceptance remains required."
+            "missing": "The enable write 0B 84 and peer actions are confirmed from fresh state or complete 0B 01 read-backs. The Windows A3954 pilot on firmware 04.29 confirmed the enable toggle and the connect/disconnect cycle. The published test pages use synthetic identifiers."
         },
         {
             "models": [
@@ -8742,12 +8742,13 @@
                 },
                 {
                     "operation": "writeCaseFeatures",
-                    "core": "legacyFixture",
+                    "core": "protocolFixture",
                     "firmware": "03.29",
-                    "outbound": "core/data/README.md#a3954-legacy-reference-state",
+                    "outbound": "core/data/README.md#a3954-case-feature-write-order",
                     "inbound": "core/crates/session/tests/a3954_parity.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_case_feature_writes_from_reference_replies"
+                    "test": "core/crates/session/tests/a3954_parity.rs::case_feature_write_uses_a_different_order_from_the_state_reply",
+                    "hardware": "core/data/README.md#a3954-case-feature-write-order"
                 },
                 {
                     "operation": "writeSpatialAudio",
@@ -8802,7 +8803,8 @@
                     "outbound": "core/data/README.md#a3954-legacy-reference-state",
                     "inbound": "core/crates/session/tests/a3954_parity.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_case_language_writes_from_reference_replies"
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_case_language_writes_from_reference_replies",
+                    "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3954"
                 },
                 {
                     "operation": "writeAutoPowerOff",
@@ -8951,7 +8953,8 @@
                     "inbound": "core/data/a3954-peers-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3954_parity.rs::confirms_a3954_connect_from_an_independent_fresh_peer_list",
-                    "missing": "A fresh complete 0B 01 list admits the opaque PeerId and checks the two-connected limit before 0B 82; another complete list confirms that same identity connected within one four-second budget. The test independently re-encodes the fixture records with new flags. No physical A3954 peer-list or after-write capture exists."
+                    "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3954",
+                    "missing": "A fresh complete 0B 01 list admits the opaque PeerId and checks the two-connected limit before 0B 82; another complete list confirms that same identity connected within one four-second budget. The test independently re-encodes the fixture records with new flags. The Windows pilot on firmware 04.29 confirmed the connection."
                 },
                 {
                     "operation": "disconnectDualConnectionsPeer",
@@ -8961,7 +8964,8 @@
                     "inbound": "core/data/a3954-peers-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3954_parity.rs::confirms_a3954_disconnect_from_an_independent_fresh_peer_list",
-                    "missing": "A fresh complete 0B 01 list precedes 0B 81 and another complete list confirms the same opaque PeerId disconnected. No acknowledgement is treated as proof. The fixture independently re-encodes connection flags; no physical A3954 peer-list or after-write capture exists."
+                    "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3954",
+                    "missing": "A fresh complete 0B 01 list precedes 0B 81 and another complete list confirms the same opaque PeerId disconnected. No acknowledgement is treated as proof. The fixture independently re-encodes connection flags. The first hardware attempt timed out confirming the disconnect. A second Windows attempt confirmed the disconnect and restore on firmware 04.29."
                 },
                 {
                     "operation": "readAirPressure",
