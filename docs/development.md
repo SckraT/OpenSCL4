@@ -355,7 +355,8 @@ and restore its original value. Each result requires a fresh state response.
 Add `--cycle-settings` to switch and restore only the reversible settings: the
 equalizer preset when TWS permits it, the left single-press action and the touch
 tone. The pilot checks that it can write back the reported preset and curve
-before changing settings. With one earbud it skips the EQ step.
+before changing settings. With one earbud it skips the EQ step and targets the present earbud's independent action in the disconnected
+TWS half; the absent earbud's half cannot be confirmed from a fresh state.
 The gesture change and restore both require the original TWS state in the
 fresh read. If a change fails, the pilot attempts restoration, prints both
 outcomes and stops before the next setting.

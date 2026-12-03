@@ -7964,7 +7964,8 @@
                     "inbound": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3949_parity.rs::confirms_the_legacy_equalizer_with_drc_write_by_read_back",
-                    "note": "Body and DRC transform from the legacy driver; read-back replayed from the measured state. Only the 22 legacy preset-table curves are writable: the model has no custom preset, and a custom or unknown preset id is rejected before the frame."
+                    "note": "Body and DRC transform from the legacy driver; read-back replayed from the measured state. Only the 22 legacy preset-table curves are writable: the model has no custom preset, and a custom or unknown preset id is rejected before the frame. The 22 legacy preset curves were hardware-confirmed on P20i firmware 14.43 on 2026-12-03: the pilot changed SoundcoreSignature (0) to Piano (14) and restored it, each result from a fresh 01 01 read-back.",
+                    "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3949"
                 },
                 {
                     "operation": "rejectCustomEqualizer",
@@ -7981,7 +7982,9 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
                     "inbound": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3949_parity.rs::confirms_the_legacy_touch_tone_write_by_read_back"
+                    "test": "core/crates/session/tests/a3949_parity.rs::confirms_the_legacy_touch_tone_write_by_read_back",
+                    "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3949",
+                    "missing": "The one-byte flag write was hardware-confirmed on P20i firmware 14.43 on 2026-12-03: the pilot toggled the flag and confirmed the restore from a fresh 01 01 read-back. No outbound frame capture is retained; the protocol evidence is the fixed fixture replay."
                 },
                 {
                     "operation": "writeButtonAction",
@@ -7989,14 +7992,18 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
                     "inbound": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3949_parity.rs::writes_the_connected_half_and_preserves_the_disconnected_half"
+                    "test": "core/crates/session/tests/a3949_parity.rs::writes_the_connected_half_and_preserves_the_disconnected_half",
+                    "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3949",
+                    "note": "With both earbuds connected the pilot changes and restores the connected TWS half. With one earbud it targets the present earbud (right when the left level is absent) and writes that earbud's independent action in the disconnected half; writing the absent earbud's half could not be confirmed on hardware, which is why the pilot selects the present side. Hardware-confirmed on P20i firmware 14.43 on 2026-12-03 in both states."
                 },
                 {
                     "operation": "resetButtons",
                     "core": "acknowledgement",
                     "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration.rs",
                     "result": "acceptedAck",
-                    "test": "core/crates/session/tests/a3949_parity.rs::accepts_the_reset_buttons_action_after_the_device_acknowledgement"
+                    "test": "core/crates/session/tests/a3949_parity.rs::accepts_the_reset_buttons_action_after_the_device_acknowledgement",
+                    "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3949",
+                    "missing": "The empty 04 82 command is accepted only by the matching acknowledgement. The owner explicitly consented to one hardware reset on P20i firmware 14.43 on 2026-12-03 and the pilot reported Accepted; no post-reset button value is measured, so Applied is never claimed and a missed acknowledgement stays Unconfirmed."
                 }
             ],
             "stateParserSource": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
