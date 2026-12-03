@@ -802,14 +802,18 @@ The virtual reply is the empty `02 81` acknowledgement from the legacy
 `SET_EQUALIZER_OK` contract. The masked A3909 state fixture for firmware 01.28
 supplies the pre-write state. Its `01 01` body carries the preset id at offsets
 6–7, and the legacy parser derives a zero curve for `FE FE`. A matching ACK
-returns `Accepted` with the last confirmed snapshot. A missing ACK returns
-`Unconfirmed`. The two write bodies and the ACK are protocol references for the
-virtual test. [Session replay](../crates/session/tests/separate_identity_family.rs)
+returns `Accepted` with the last confirmed snapshot for a custom curve queued
+as a quick preset. An ACK timeout on that write returns `Unconfirmed`. After
+any A3909 EQ ACK timeout, the next custom quick preset requires a new
+connection. Live writes still use the normal interval and wait until their
+deadline when the ACK cannot be attributed. The two write bodies and the ACK
+are protocol references for the virtual test.
+[Session replay](../crates/session/tests/separate_identity_family.rs)
 
 The **HearID variants follow the legacy registrations.** The A3909 state parses
 a HearId block, but the legacy driver registers no HearID setting and writes the
-equalizer with `set_equalizer`, not `SetEqualizerAndCustomHearId`; the A3909
-write is therefore preset-only and does not consume the captured HearID fields.
+equalizer with `set_equalizer`. Both factory and custom writes use that body,
+which has no HearID fields.
 The A3926 registers the basic HearID modifier: its `03 87` body repeats the
 state's volume and time with the default genre and type and an absent custom
 channel. The A3930 and A3951 register the custom HearID modifier: their `03 87`

@@ -2306,7 +2306,7 @@ pub enum CommandError {
     /// The command expired before it could be sent.
     #[error("session command expired in the queue")]
     QueueTimeout,
-    /// A previous acknowledgement of the same command is still outstanding.
+    /// An earlier A3909 equalizer write timed out waiting for its acknowledgement.
     ///
     /// An empty acknowledgement carries no request ID, so after one timed out
     /// on this connection a later acknowledgement for the same command cannot

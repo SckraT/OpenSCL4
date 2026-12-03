@@ -172,9 +172,11 @@ pilots are read-only. The family
 equalizer writes use the basic hear-id variant for the A3926 and the custom
 hear-id variant for the A3930 and A3951; both are gated on the TWS status, as in
 the legacy `*_tws` modules, and confirmed only when both state channels match.
-The A3909 equalizer is preset-only: the state exposes only the preset id and the
-legacy table supplies the curve, so a preset write is confirmed by a fresh state
-response while a custom curve stays unavailable until a capture shows its bands.
+The A3909 session confirms a factory EQ preset by ID from a fresh state
+response. A custom eight-band curve queued as a quick preset uses the legacy
+`02 81 FE FE` body and returns `Accepted` on an attributable ACK. The known
+state format reports only the preset ID. The session tests cover both writes
+through virtual transport. [A3909 references](../core/data/README.md#separate-identity-tws-reference)
 
 The Space One and Space Q45 pilots are also discovered from their state
 response because no identity response is recorded for the single-peer family.

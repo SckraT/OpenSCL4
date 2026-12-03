@@ -1139,6 +1139,12 @@ mod tests {
     /// write interval after the first acknowledgement.
     #[tokio::test(start_paused = true)]
     async fn a3909_live_values_keep_the_interval_after_a_delayed_pre_read() {
+        for submit_after_ms in [100, 550] {
+            assert_live_equalizer_spacing_with_delayed_pre_read(submit_after_ms).await;
+        }
+    }
+
+    async fn assert_live_equalizer_spacing_with_delayed_pre_read(submit_after_ms: u64) {
         let state = inbound_frame(A3909_STATE);
         let provider = ScriptedDevice::new(vec![LinkScript::new(
             Some(inbound_frame(A3909_IDENTITY)),
@@ -1159,7 +1165,7 @@ mod tests {
         handle
             .set_eq_live(A3909_CUSTOM_CURVE)
             .expect("publish the first live value");
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(submit_after_ms)).await;
         handle
             .set_eq_live(A3909_FLAT_CUSTOM_CURVE)
             .expect("publish the second live value");
@@ -1172,7 +1178,62 @@ mod tests {
         let gap = sends[1].2 - sends[0].2;
         assert!(
             gap >= Duration::from_millis(80),
-            "live writes keep at least one write interval, got {gap:?}"
+            "live writes keep at least one write interval when the second value arrives at {submit_after_ms}ms, got {gap:?}"
+        );
+        handle.close().await.expect("close the scripted link");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ambiguous_a3909_live_acknowledgements_keep_the_preset_queued() {
+        let state = inbound_frame(A3909_STATE);
+        let provider = ScriptedDevice::new(vec![LinkScript::new(
+            Some(inbound_frame(A3909_IDENTITY)),
+            vec![
+                Reply::now(state.clone()),
+                Reply::now(state.clone()),
+                Reply::now(state.clone()),
+                Reply::now(state),
+                Reply::now(a3909_state_with_preset(1)),
+            ],
+            vec![
+                Some(Reply::after(
+                    Duration::from_millis(1800),
+                    inbound_ack(A3909_EQUALIZER_COMMAND),
+                )),
+                Some(Reply::after(
+                    Duration::from_millis(400),
+                    inbound_ack(A3909_EQUALIZER_COMMAND),
+                )),
+                Some(Reply::now(inbound_ack(A3909_EQUALIZER_COMMAND))),
+            ],
+        )]);
+        let frames = provider.frames();
+        let handle = SessionRunner::start(provider, target());
+        ready(&handle).await;
+        handle
+            .set_eq_live(A3909_CUSTOM_CURVE)
+            .expect("publish the first live value");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        handle
+            .set_eq_live(A3909_FLAT_CUSTOM_CURVE)
+            .expect("publish the second live value");
+        tokio::time::sleep(Duration::from_millis(1650)).await;
+        assert_eq!(equalizer_send_count(&frames), 2);
+
+        let pending = handle
+            .dispatch(quick_equalizer(A3909_ACOUSTIC))
+            .expect("queue a factory preset behind the second live write");
+        assert!(matches!(
+            wait(pending).await,
+            Ok(CommandOutcome::Applied(_))
+        ));
+        let sends = equalizer_sends(&frames);
+        assert_eq!(sends.len(), 3);
+        assert_eq!(sends[2].1, A3909_ACOUSTIC_WRITE);
+        let gap = sends[2].2 - sends[1].2;
+        assert!(
+            gap >= Duration::from_millis(1500),
+            "the ambiguous reply must leave the live write active until its deadline, got {gap:?}"
         );
         handle.close().await.expect("close the scripted link");
     }
