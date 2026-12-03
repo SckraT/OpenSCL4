@@ -1579,8 +1579,6 @@ impl ModelDriver {
             return false;
         }
         if self == Self::A3909 {
-            // The A3909 state carries only the preset id, so only a curve that
-            // the device can report as that preset can be confirmed.
             return a3909::equalizer_is_writable(setting);
         }
         setting.is_writable()
@@ -1718,6 +1716,13 @@ impl ModelDriver {
                 | Self::A3957
                 | Self::A3959
         )
+    }
+
+    /// Whether a matching acknowledgement is the only evidence for a write.
+    ///
+    /// A3909 reports the custom preset id without the requested band gains.
+    pub fn equalizer_write_is_ack_only(self, setting: EqualizerSetting) -> bool {
+        self == Self::A3909 && setting.preset_id == a3909::CUSTOM_PRESET_ID
     }
 
     /// The curve a fresh state must report on each equalizer channel.
@@ -2789,17 +2794,17 @@ pub struct CaseFeatures {
 }
 
 impl CaseFeatures {
-    /// Encodes the four toggles in the measured wire order.
+    /// Encodes a `07 87` write, whose barometer flag follows the other three.
     pub const fn bytes(self) -> [u8; 4] {
         [
-            self.atmospheric as u8,
             self.remote_camera as u8,
             self.find_device as u8,
             self.case_spatial_audio as u8,
+            self.atmospheric as u8,
         ]
     }
 
-    /// Reads the four toggles; a non-boolean byte makes the field unknown.
+    /// Reads the state reply, which carries the barometer flag first.
     fn decode(body: &[u8]) -> Option<Self> {
         let [
             atmospheric @ 0..=1,
@@ -4657,6 +4662,23 @@ impl DeviceState {
         } else {
             None
         };
+        // With one A3949 earbud the independent action lives in the disconnected
+        // half of the present earbud's entry. The host device is the present
+        // earbud: an absent host means the half cannot be confirmed, and a
+        // button on the other side would address the absent earbud.
+        let host_device = if self.model == ModelDriver::A3949 && tws_connected == Some(false) {
+            let host = self.host_device.ok_or(ModelError::ButtonUnavailable)?;
+            let side = match host {
+                HostDevice::Left => Button::Left,
+                HostDevice::Right => Button::Right,
+            };
+            if side != button {
+                return Err(ModelError::ButtonUnavailable);
+            }
+            Some(host)
+        } else {
+            None
+        };
         let packed = match tws_connected {
             Some(true) => (status.raw_action() & 0xF0) | requested,
             Some(false) => (requested << 4) | (status.raw_action() & 0x0F),
@@ -4672,6 +4694,7 @@ impl DeviceState {
                 tws_connected,
                 action: requested,
                 enabled: reports_enabled_flag.then_some(true),
+                host_device,
             },
         })
     }
@@ -4697,6 +4720,12 @@ impl DeviceState {
         if expected
             .enabled
             .is_some_and(|enabled| status.enabled() != Some(enabled))
+        {
+            return false;
+        }
+        if expected
+            .host_device
+            .is_some_and(|host| self.host_device != Some(host))
         {
             return false;
         }
@@ -6236,6 +6265,9 @@ pub struct ButtonExpectation {
     tws_connected: Option<bool>,
     action: u8,
     enabled: Option<bool>,
+    /// The present earbud whose disconnected half was written, when the
+    /// registration packs both halves and only one earbud is present.
+    host_device: Option<HostDevice>,
 }
 
 impl ButtonExpectation {
@@ -8539,7 +8571,7 @@ mod tests {
                     ..CaseFeatures::default()
                 })
                 .expect("case feature write"),
-            [0x00, 0x00, 0x00, 0x01]
+            [0x00, 0x00, 0x01, 0x00]
         );
         assert_eq!(
             state

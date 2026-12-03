@@ -2,9 +2,9 @@ use openscl4_session::{
     A3954_BUTTONS, AmbientNoiseCancelingMode, AmbientSoundModeCycle, AmbientSoundModeCycleState,
     AutoPowerOff, AutoPowerOffSetting, Button, CaseFeatures, CaseLanguage, CommandOutcome,
     ConnectionState, DISABLED_ACTION, DeviceState, EasyChatSetting, EasyChatWaitTime,
-    EqualizerSetting, FamilyButton, Gesture, ModelDriver, PostSleepAudio, QuickPresetValues,
-    SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode, SoundModeSetting,
-    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioWrite, TransparencyMode,
+    EqualizerSetting, FamilyButton, Gesture, HostDevice, ModelDriver, PostSleepAudio,
+    QuickPresetValues, SessionCommand, SessionError, SessionHandle, SessionRunner, SoundMode,
+    SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioWrite, TransparencyMode,
     UnidentifiedReason, UnidentifiedState, VolumeLimitRefreshRate, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac};
@@ -396,11 +396,29 @@ async fn settings_cycle(handle: &SessionHandle) -> anyhow::Result<Value> {
         .await);
     }
     if state.model == ModelDriver::A3949 {
+        let gesture_button = a3949_gesture_button(&state);
         let commands = a3949_settings_cycle_commands(state)?;
-        return Ok(run_settings_cycle(handle, commands, |setting, after| {
-            a3949_settings_step_json(setting, after, state.tws_connected)
+        let mut cycle = run_settings_cycle(handle, commands, |setting, after| {
+            a3949_settings_step_json(
+                setting,
+                after,
+                state.tws_connected,
+                gesture_button.unwrap_or(Button::Left),
+            )
         })
-        .await);
+        .await;
+        if gesture_button.is_none()
+            && let Value::Object(map) = &mut cycle
+        {
+            map.insert(
+                "buttonAction".into(),
+                json!({
+                    "result": "Unavailable",
+                    "reason": "the device reports no known host earbud for the gesture step",
+                }),
+            );
+        }
+        return Ok(cycle);
     }
     if matches!(state.model, ModelDriver::D1202 | ModelDriver::D1202C) {
         let commands = d1202_settings_cycle_commands(state)?;
@@ -663,6 +681,21 @@ const SIGNATURE_PRESET: EqualizerSetting = EqualizerSetting {
     volume_adjustments: [0, 0, 0, 0, 0, 0, 0, 0, 0, -120],
 };
 
+/// The A3949 gesture step addresses the present earbud.
+///
+/// With both earbuds connected the write targets the connected half of the
+/// host entry. With one earbud the independent action lives in the
+/// disconnected half of the present earbud, which the state reports as the
+/// host device. An unknown host leaves the gesture step unavailable instead of
+/// writing a half that cannot be confirmed from a fresh state.
+fn a3949_gesture_button(state: &DeviceState) -> Option<Button> {
+    match state.host_device {
+        Some(HostDevice::Left) => Some(Button::Left),
+        Some(HostDevice::Right) => Some(Button::Right),
+        None => None,
+    }
+}
+
 /// The legacy Piano preset body from `r50i_set_eq_matches_soundcore_app`.
 const PIANO_PRESET: EqualizerSetting = EqualizerSetting {
     preset_id: 0x000e,
@@ -711,8 +744,8 @@ fn a3949_settings_cycle_commands(state: DeviceState) -> anyhow::Result<Vec<Setti
 
     if state.model.capabilities().button_configuration_write
         && let Some(buttons) = state.buttons
+        && let Some(button) = a3949_gesture_button(&state)
     {
-        let button = Button::Left;
         let gesture = Gesture::Single;
         let tws_connected = state
             .tws_connected
@@ -771,7 +804,12 @@ async fn reset_buttons(handle: &SessionHandle, state: DeviceState) -> anyhow::Re
     }
 }
 
-fn a3949_settings_step_json(setting: &str, state: DeviceState, planned_tws: Option<bool>) -> Value {
+fn a3949_settings_step_json(
+    setting: &str,
+    state: DeviceState,
+    planned_tws: Option<bool>,
+    button: Button,
+) -> Value {
     match setting {
         "equalizer" => json!({
             "result": "Applied",
@@ -780,7 +818,6 @@ fn a3949_settings_step_json(setting: &str, state: DeviceState, planned_tws: Opti
         }),
         "touchTone" => json!({"result": "Applied", "touchTone": state.touch_tone}),
         "buttonAction" => {
-            let button = Button::Left;
             let gesture = Gesture::Single;
             let action = state
                 .buttons
@@ -1914,6 +1951,8 @@ fn snapshot_json(device: DeviceState) -> Value {
     }
     if device.model == ModelDriver::A3954 {
         a3954_settings_json(&mut snapshot, device);
+    } else if device.model == ModelDriver::A3949 {
+        a3949_settings_json(&mut snapshot, device);
     } else if matches!(device.model, ModelDriver::A3953 | ModelDriver::A3957) {
         liberty_settings_json(&mut snapshot, device);
     } else if let Some(enabled) = device.dual_connections {
@@ -2102,6 +2141,53 @@ fn a3954_settings_json(snapshot: &mut Value, device: DeviceState) {
     }
 }
 
+/// The legacy A3949 button order: left and right single, double, then long.
+const A3949_BUTTON_GESTURES: [(Button, Gesture); 6] = [
+    (Button::Left, Gesture::Single),
+    (Button::Right, Gesture::Single),
+    (Button::Left, Gesture::Double),
+    (Button::Right, Gesture::Double),
+    (Button::Left, Gesture::Long),
+    (Button::Right, Gesture::Long),
+];
+
+/// Reports the A3949 settings that the read-only snapshot compares across
+/// sessions: TWS state, the EQ preset and its bands, touch tone and both gesture
+/// halves of every button entry. No serial or address is exposed.
+fn a3949_settings_json(snapshot: &mut Value, device: DeviceState) {
+    if let Some(connected) = device.tws_connected {
+        let mut tws = json!({"connected": connected});
+        if let Some(host) = device.host_device {
+            tws["host"] = json!(host.code());
+        }
+        snapshot["twsStatus"] = tws;
+    }
+    if let Some(equalizer) = device.equalizer {
+        snapshot["equalizer"] = json!({
+            "presetId": equalizer.preset_id,
+            "bands": equalizer.volume_adjustments,
+        });
+    }
+    if let Some(enabled) = device.touch_tone {
+        snapshot["touchTone"] = json!(enabled);
+    }
+    if let Some(buttons) = device.buttons {
+        let actions: Vec<Value> = A3949_BUTTON_GESTURES
+            .into_iter()
+            .map(|(button, gesture)| {
+                let status = buttons.status(button, gesture);
+                json!({
+                    "button": button.code(),
+                    "gesture": gesture.code(),
+                    "connected": status.map(|status| status.action(true)),
+                    "disconnected": status.map(|status| status.action(false)),
+                })
+            })
+            .collect();
+        snapshot["buttonActions"] = json!(actions);
+    }
+}
+
 fn family_buttons_json(snapshot: &mut Value, device: DeviceState) {
     if let Some(buttons) = device.family_buttons {
         let mut actions = serde_json::Map::new();
@@ -2260,7 +2346,7 @@ mod tests {
                     },
                 ),
             ],
-            |setting, after| a3949_settings_step_json(setting, after, Some(true)),
+            |setting, after| a3949_settings_step_json(setting, after, Some(true), Button::Left),
         )
         .await;
 
@@ -2286,6 +2372,88 @@ mod tests {
             error
                 .to_string()
                 .contains("preset 0 and curve cannot be restored")
+        );
+    }
+
+    #[test]
+    fn a3949_one_earbud_cycle_targets_the_present_earbud_gesture() {
+        let captured = include_bytes!("../../../core/data/a3949-pilot-state.bin");
+        let mut body = captured[9..captured.len() - 1].to_vec();
+        // One earbud: the left level is absent and the pair reports disconnected.
+        body[1] = 0;
+        body[2] = u8::MAX;
+        let state = ModelDriver::A3949
+            .decode_state(&body)
+            .expect("one-earbud A3949 state");
+        assert_eq!(state.battery.left, None);
+        assert_eq!(state.battery.right, Some(80));
+        assert_eq!(state.tws_connected, Some(false));
+
+        let commands = a3949_settings_cycle_commands(state).expect("one-earbud plan");
+        assert!(
+            !commands.iter().any(|(setting, ..)| *setting == "equalizer"),
+            "EQ is unavailable with one earbud"
+        );
+        let (_, change, restore) = commands
+            .iter()
+            .find(|(setting, ..)| *setting == "buttonAction")
+            .expect("the present earbud gesture step");
+        for command in [change, restore] {
+            let SessionCommand::SetButtonActionForTws {
+                button, gesture, ..
+            } = command
+            else {
+                panic!("the A3949 gesture step must address a TWS half");
+            };
+            assert_eq!(
+                *button,
+                Button::Right,
+                "the present earbud is the right one"
+            );
+            assert_eq!(*gesture, Gesture::Single);
+        }
+    }
+
+    #[test]
+    fn a3949_gesture_side_follows_the_host_when_both_levels_are_reported() {
+        let captured = include_bytes!("../../../core/data/a3949-pilot-state.bin");
+        let mut body = captured[9..captured.len() - 1].to_vec();
+        body[1] = 0;
+        let state = ModelDriver::A3949
+            .decode_state(&body)
+            .expect("disconnected A3949 state");
+        assert_eq!(state.host_device, Some(HostDevice::Right));
+        assert_eq!(state.tws_connected, Some(false));
+        assert_eq!(state.battery.left, Some(100));
+        assert_eq!(state.battery.right, Some(80));
+
+        let commands = a3949_settings_cycle_commands(state).expect("disconnected plan");
+        let (_, change, _) = commands
+            .iter()
+            .find(|(setting, ..)| *setting == "buttonAction")
+            .expect("the host earbud gesture step");
+        let SessionCommand::SetButtonActionForTws { button, .. } = change else {
+            panic!("the A3949 gesture step must address a TWS half");
+        };
+        assert_eq!(*button, Button::Right, "the host earbud is the right one");
+    }
+
+    #[test]
+    fn a3949_unknown_host_skips_the_gesture_step() {
+        let captured = include_bytes!("../../../core/data/a3949-pilot-state.bin");
+        let mut body = captured[9..captured.len() - 1].to_vec();
+        body[0] = 7;
+        body[1] = 0;
+        let state = ModelDriver::A3949
+            .decode_state(&body)
+            .expect("unknown-host A3949 state");
+        assert_eq!(state.host_device, None);
+        let commands = a3949_settings_cycle_commands(state).expect("plan without a gesture");
+        assert!(
+            !commands
+                .iter()
+                .any(|(setting, ..)| *setting == "buttonAction"),
+            "an unknown host leaves the gesture step unavailable"
         );
     }
 

@@ -209,6 +209,47 @@ mod tests {
         assert!(!ModelDriver::A3949.equalizer_is_writable(unknown));
     }
 
+    #[test]
+    fn one_earbud_gesture_requires_the_present_host_side() {
+        let state = ModelDriver::A3949.decode_state(P20I).expect("P20i state");
+        assert_eq!(state.host_device, Some(HostDevice::Right));
+        assert_eq!(state.tws_connected, Some(false));
+        assert!(matches!(
+            state.button_write(Button::Left, Gesture::Single, Some(2)),
+            Err(ModelError::ButtonUnavailable)
+        ));
+        let write = state
+            .button_write(Button::Right, Gesture::Single, Some(2))
+            .expect("the present earbud is writable");
+        let mut written = P20I.to_vec();
+        // Right single press: the disconnected half becomes action 2 while the
+        // connected half keeps the measured disabled sentinel.
+        written[58] = 0x2f;
+        let changed = ModelDriver::A3949
+            .decode_state(&written)
+            .expect("the changed state");
+        assert!(changed.button_write_matches(write.expected()));
+
+        // The requested action still matches. Only the host side changed.
+        written[0] = 0;
+        let left_host = ModelDriver::A3949
+            .decode_state(&written)
+            .expect("left host");
+        assert_eq!(left_host.host_device, Some(HostDevice::Left));
+        assert!(!left_host.button_write_matches(write.expected()));
+
+        let mut unknown = P20I.to_vec();
+        unknown[0] = 7;
+        let unknown = ModelDriver::A3949
+            .decode_state(&unknown)
+            .expect("unknown host");
+        assert_eq!(unknown.host_device, None);
+        assert!(matches!(
+            unknown.button_write(Button::Right, Gesture::Single, Some(2)),
+            Err(ModelError::ButtonUnavailable)
+        ));
+    }
+
     /// The legacy parser reads the band block through
     /// `VolumeAdjustments::take_optional`: a first byte of `FF` means the block
     /// is absent, so the state reports no curve and the write is refused.

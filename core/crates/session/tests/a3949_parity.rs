@@ -19,7 +19,8 @@ mod tests {
     use bytes::Bytes;
     use openscl4_models::{
         A3949_EQUALIZER_BANDS, A3949_EQUALIZER_PRESET, A3949_TOUCH_TONE, Button, DISABLED_ACTION,
-        DeviceState, EqualizerSetting, Gesture, IDENTITY_COMMAND, ModelError, STATE_COMMAND,
+        DeviceState, EqualizerSetting, Gesture, HostDevice, IDENTITY_COMMAND, ModelError,
+        STATE_COMMAND,
     };
     use openscl4_protocol::{Direction, encode_frame};
     use openscl4_session::{
@@ -356,6 +357,44 @@ mod tests {
         handle.close().await.expect("release the link");
     }
 
+    /// A one-earbud write is built from the fresh pre-read state. The present
+    /// earbud is the host device, so a fresh read that reports the other host
+    /// must refuse the write before any frame instead of addressing the
+    /// absent earbud's half.
+    #[tokio::test(start_paused = true)]
+    async fn refuses_a_one_earbud_button_write_when_the_fresh_host_side_changed() {
+        let request = state_request();
+        let baseline = disconnected_body();
+        let mut changed = baseline.clone();
+        changed[0] = 1;
+        let exchanges = VecDeque::from([
+            (identity_request(), None),
+            (request.clone(), Some(inbound(&baseline))),
+            (request.clone(), Some(inbound(&changed))),
+        ]);
+
+        let handle = SessionRunner::start(Replay(exchanges), target());
+        let initial = ready(&handle).await;
+        assert_eq!(initial.host_device, Some(HostDevice::Left));
+        let result = handle
+            .dispatch(SessionCommand::SetButtonAction {
+                button: LEFT_SINGLE.0,
+                gesture: LEFT_SINGLE.1,
+                action: Some(2),
+            })
+            .expect("accept the button command")
+            .wait()
+            .await;
+        assert_eq!(
+            result,
+            Err(CommandError::Model(ModelError::ButtonUnavailable))
+        );
+        handle
+            .close()
+            .await
+            .expect("release the link without a frame");
+    }
+
     /// A write the device ignores keeps the previous actions while the earbuds
     /// split. Re-selecting the action half from the response's TWS status would
     /// read the already-requested disconnected action and claim `Applied`; the
@@ -459,7 +498,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn reports_the_reset_buttons_action_unconfirmed_without_an_acknowledgement() {
+    async fn a_missed_acknowledgement_keeps_an_explicit_reset_retry_available() {
         let request = state_request();
         let baseline = pilot_body();
         let mut exchanges = VecDeque::from([
@@ -471,6 +510,12 @@ mod tests {
         // readable value, so the missed acknowledgement completes unconfirmed
         // without a fallback read-back.
         exchanges.push_back((Bytes::from_static(RESET_BUTTONS_WRITE), None));
+        exchanges.push_back((request.clone(), Some(inbound(&baseline))));
+        exchanges.push_back((
+            Bytes::from_static(RESET_BUTTONS_WRITE),
+            Some(Bytes::from_static(RESET_BUTTONS_ACK)),
+        ));
+        exchanges.push_back((request, Some(inbound(&baseline))));
 
         let handle = SessionRunner::start(Replay(exchanges), target());
         let initial = ready(&handle).await;
@@ -489,6 +534,12 @@ mod tests {
         // stays the unchanged measured state.
         let view = handle.confirmed_view().await.expect("confirmed view");
         assert_eq!(view.connection, ConnectionState::Ready(initial));
+        let retried = handle
+            .dispatch(SessionCommand::ResetButtons)
+            .expect("queue an explicit reset retry")
+            .wait()
+            .await;
+        assert_eq!(retried, Ok(CommandOutcome::Accepted(initial)));
         handle.close().await.expect("release the link");
     }
 
@@ -626,10 +677,13 @@ mod tests {
         PILOT_STATE[9..PILOT_STATE.len() - 1].to_vec()
     }
 
-    /// The measured body with the left earbud disconnected and only the
-    /// disconnected action nibble set on the left single press.
+    /// The measured body with the earbuds disconnected, the left earbud as the
+    /// host and only the disconnected action nibble set on the left single
+    /// press. The measured one-earbud P20i variant has the right earbud as the
+    /// host; the model tests cover that side's validation.
     fn disconnected_body() -> Vec<u8> {
         let mut body = pilot_body();
+        body[0] = 0;
         body[1] = 0;
         body[BUTTON_LEFT_SINGLE + 1] = 0x0f;
         body

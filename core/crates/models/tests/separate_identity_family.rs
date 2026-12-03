@@ -170,13 +170,27 @@ mod tests {
             ModelDriver::A3909.decode_state(&body[..34]),
             Err(ModelError::IncompleteState)
         );
-        // A custom curve cannot be confirmed: the state does not carry the
-        // curve, so only a preset from the legacy table is writable.
-        assert_eq!(
-            ModelDriver::A3909.equalizer_write(REQUESTED_CURVE, body),
-            Err(ModelError::InvalidEqualizerWrite)
-        );
-        assert!(!ModelDriver::A3909.equalizer_is_writable(REQUESTED_CURVE));
+    }
+
+    #[test]
+    fn a3909_custom_equalizer_accepts_only_visible_whole_decibel_gains() {
+        let model = ModelDriver::A3909;
+        let body = inbound_body(A3909_STATE, STATE_COMMAND);
+        let limits = EqualizerSetting {
+            volume_adjustments: [-120, 120, 0, 0, 0, 0, 0, 0, 0, 0],
+            ..REQUESTED_CURVE
+        };
+        assert!(model.equalizer_is_writable(limits));
+
+        for (index, gain) in [(0, -130), (1, 130), (2, 5), (8, 10), (9, -10)] {
+            let mut invalid = limits;
+            invalid.volume_adjustments[index] = gain;
+            assert!(!model.equalizer_is_writable(invalid));
+            assert_eq!(
+                model.equalizer_write(invalid, body),
+                Err(ModelError::InvalidEqualizerWrite)
+            );
+        }
     }
 
     /// Preset 1 (`Acoustic`) of the legacy A3909 table, in tenths of a decibel.
@@ -1301,42 +1315,6 @@ mod tests {
                 .body(),
             write.body()
         );
-    }
-
-    /// The custom A3909 curve stays a blocker: the state carries only the preset
-    /// id, so different custom curves report the same snapshot and a read-back
-    /// cannot confirm either write.
-    #[test]
-    fn the_a3909_custom_curve_stays_a_documented_blocker() {
-        let body = inbound_body(A3909_STATE, STATE_COMMAND);
-        // The captured body is 36 bytes: 35 parsed bytes plus one unread trailing
-        // byte. There is no sixteen-byte band block a custom curve could echo.
-        assert_eq!(body.len(), 36);
-        let state = ModelDriver::A3909
-            .decode_confirmed_state(body)
-            .expect("captured A3909 state");
-        assert_eq!(
-            state.equalizer,
-            Some(EqualizerSetting {
-                preset_id: 0xfefe,
-                volume_adjustments: [0; 10],
-            })
-        );
-        let first = EqualizerSetting {
-            preset_id: 0xfefe,
-            volume_adjustments: [-60, -30, 0, 30, 60, -10, 10, 20, 0, 0],
-        };
-        let second = EqualizerSetting {
-            preset_id: 0xfefe,
-            volume_adjustments: [60, 30, 0, -30, -60, 10, -10, -20, 0, 0],
-        };
-        for setting in [first, second] {
-            assert_eq!(
-                ModelDriver::A3909.equalizer_write(setting, body),
-                Err(ModelError::InvalidEqualizerWrite)
-            );
-            assert!(!ModelDriver::A3909.equalizer_is_writable(setting));
-        }
     }
 
     #[test]

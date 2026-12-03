@@ -108,13 +108,13 @@ a second measured layout next to the pilot capture:
 | Case language                               | 157          |
 | Wearing detection                           | 159          |
 
-The transferred A3954 writes take their wire bodies from the legacy driver and
-its tests, and the session replays an independent reply for each operation:
+The session tests compare each A3954 wire body with its reference and check
+a separate reply. The case-feature write uses the Soundcore command order:
 
 | Operation                                | Command               | Wire body reference                                                                                                                                                                                                                                                                                                                                                                  | Read-back                                                                                                                                                                                                                            |
 | ---------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Equalizer                                | `03 87`               | 114-byte body asserted by the legacy `set_eq_packet` test: preset `FE FE`, the requested curve on both channels, the state's hear-id block with hear id disabled, and the active curve interleaved with zeroes                                                                                                                                                                       | Both measured channels at 44–65; a reply carrying only the first channel is not confirmed                                                                                                                                            |
-| Case features                            | `07 87`               | `00 00 00 01` from the legacy `case_spatial_audio_is_separate_from_the_earbuds_spatial_audio` test                                                                                                                                                                                                                                                                                   | Case features at 132–135                                                                                                                                                                                                             |
+| Case features                            | `07 87`               | `00 00 01 00` enables case spatial audio. [Case-feature write order](#a3954-case-feature-write-order)                                                                                                                                                                                                                                                                                | Case features at 132–135                                                                                                                                                                                                             |
 | Spatial audio enable                     | `10 81`               | `01 01 00` from the same legacy test                                                                                                                                                                                                                                                                                                                                                 | Spatial audio at 148–150                                                                                                                                                                                                             |
 | Spatial audio disable                    | `03 87`               | The legacy `equalizer/state_modifier.rs::handle_spatial_audio` resends the current equalizer configuration instead of `10 81` with the enable flag unset. The resend keeps the state's preset and genre, both measured channel curves (an absent channel stays `FF`), and the hear-id block including its enable flag, and interleaves the curve the enabled hear id makes effective | Spatial audio disabled at 148; the hear-id flag at 67 and both curves at 44–65 stay unchanged                                                                                                                                        |
 | Spatial audio disable with a mode change | `10 81`, then `03 87` | The same legacy handler first sends the enable command with the requested mode (`is_enabled` set, the current music mode kept) and then the equalizer resend above. The session confirms the enable step with a fresh state read and builds the resend from that response; a stale or contradictory confirmation is a typed mismatch                                                 | Spatial audio disabled in the requested mode at 148–150                                                                                                                                                                              |
@@ -147,6 +147,19 @@ it does not use that writer, because the legacy resend must keep the hear-id
 flag and both measured curves unchanged.
 [Legacy driver](../lib/src/devices/soundcore/a3954.rs) ·
 [Session parity tests](../core/crates/session/tests/a3954_parity.rs)
+
+### A3954 case-feature write order
+
+Soundcore's `CmmBtCmdService.M5(ChargingBoxDisplayInfo)` writes `07 87` in
+remote camera, find device, case spatial audio and barometer order.
+`A3954AnalysisService` reads the corresponding state block at 132–135 with
+the barometer first, followed by remote camera, find device and case spatial audio.
+
+On Windows, A3954 firmware 04.29 and case firmware 01.58 confirmed the mismatch.
+With the old body, attempting to restore the barometer enabled the remote camera.
+With the corrected body, the pilot restored the barometer and disabled the
+remote camera. A new session confirmed the original flags. The repeated settings
+cycle confirmed both disabling and restoring the barometer from fresh reads.
 
 ## A3954 dual-connections peer list
 
@@ -210,8 +223,9 @@ no-op and checks the two-connected limit from that list rather than a cached
 snapshot. After the write, another complete list must report the requested flag
 for that identity. The pre-read, write and read-back share one four-second
 budget; pages left by a timed-out ambiguous read cannot complete a retry. No
-physical A3954 peer-list or after-write capture exists, so these actions remain
-`protocolFixture` results pending hardware acceptance.
+physical peer-list packet is included in these fixtures. The Windows pilot
+confirmed the connect and disconnect cycle on A3954 firmware 04.29.
+[Hardware acceptance](../../docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3954)
 
 The ordinary `0B 01` synchronization read is a multi-page response, so the
 session uses the legacy `send_with_multi_response` deadlines instead of the
@@ -680,8 +694,9 @@ the fixture keeps it and the session accepts both lengths. The body contains no
 serial, MAC or peer data that would need masking. Its layout is TwsStatus (2),
 DualBattery (4), the equalizer preset id (2), Gender (1), AgeRange (1), the HearId
 block (21) and four one-byte button entries (4). It carries **no equalizer band
-block**: the preset id is the only equalizer field, which is why the custom curve
-stays a blocker (below).
+block**: the preset id is the only equalizer field. A fresh state therefore
+confirms a factory preset by id; a custom `FE FE` curve is transferred by the same
+`02 81` body and confirmed only by the device acknowledgement (below).
 
 **No physical A3926, A3930 or A3951 capture exists.** Their identity and state
 frames are derived from the documented layout of the legacy parsers and
@@ -722,14 +737,14 @@ connected flag at body offsets 0 and 1. The A3909 capture reports the flag off
 `01 01` and `00 01`). The new session keeps the flag in the confirmed snapshot and
 gates the equalizer exactly like the legacy `*_tws` modules: with one earbud
 disconnected a write is rejected before a frame is transmitted. The A3909
-equalizer module has no TWS gate in legacy, so its preset writes stay available.
+equalizer module has no TWS gate in legacy, so its equalizer writes stay available.
 Because the A3926, A3930 and A3951 bodies are derived and not measured, their
 disconnected variants in the tests are produced by editing this documented flag
 byte; a physical capture of either TWS state would replace that derivation.
 
 The equalizer writes are derived from the legacy builders, not from a capture:
 
-- The A3909 writes a preset only: `02 81` carries the preset id and both
+- The A3909 writes factory presets and custom curves. The `02 81` body carries the preset id and both
   eight-band channels in the model's whole-decibel scale (`value + 12`), which is
   the legacy `set_equalizer` body for the A3909 `EqualizerConfiguration`
   bounds of -12 to 12 dB. The preset table is the legacy one. The A3909 capture
@@ -779,26 +794,27 @@ the one the device puts in effect; if the device reports that curve in the fresh
 not confirmed. A physical capture of the post-write `01 01` reply is required to
 lift this.
 
-The **A3909 custom curve stays a documented blocker.** The legacy registration
-does have the custom path: `EqualizerModuleSettings.custom_preset_id` is
-`Some(0xFEFE)` in `lib/src/devices/soundcore/a3909/modules/equalizer.rs`, and
-`EqualizerStateModifier` sends the custom profile through the same `02 81`
-builder as a preset, with the two eight-band channels after the `FE FE` marker.
-The state cannot confirm it: the captured `01 01` body carries the preset id at
-6–7 and no band block at all, and the legacy parser derives the curve from
-`guess_volume_adjustments(preset_id)`, which falls back to the zero curve for
-`0xFEFE`. Any custom write therefore reads back as `FE FE` plus the zero curve,
-so two different custom curves report the same snapshot and a read-back can never
-confirm the requested bands. The session refuses the write before a frame
-(`InvalidEqualizerWrite`). To lift the blocker, a capture of the A3909 `01 01`
-reply after a custom `02 81` write must show where the sixteen band bytes appear;
-no such capture exists. The matrix records the preset write as `confirmedReadBack`
-and names the missing state bytes for the custom curve.
+The A3909 custom replay pins two `02 81` bodies from the legacy builder at
+`7e90bb787a6f7a4f925f1c10a98f48f4b5006413`. Both have the `FE FE` marker and
+two copies of the eight whole-decibel bands. The first channel of the non-flat
+curve is `06 09 0C 0F 12 0B 0D 0E`. The flat channel is eight `0C` bytes.
+The virtual reply is the empty `02 81` acknowledgement from the legacy
+`SET_EQUALIZER_OK` contract. The masked A3909 state fixture for firmware 01.28
+supplies the pre-write state. Its `01 01` body carries the preset id at offsets
+6–7, and the legacy parser derives a zero curve for `FE FE`. A matching ACK
+returns `Accepted` with the last confirmed snapshot for a custom curve queued
+as a quick preset. An ACK timeout on that write returns `Unconfirmed`. After
+any A3909 EQ ACK timeout, the next custom quick preset requires a new
+connection. Live writes still use the normal interval and wait until their
+deadline when the ACK cannot be attributed. A factory preset then starts
+read-back at its own ACK deadline. The two write bodies and the ACK are
+protocol references for the virtual test.
+[Session replay](../crates/session/tests/separate_identity_family.rs)
 
 The **HearID variants follow the legacy registrations.** The A3909 state parses
 a HearId block, but the legacy driver registers no HearID setting and writes the
-equalizer with `set_equalizer`, not `SetEqualizerAndCustomHearId`; the A3909
-write is therefore preset-only and does not consume the captured HearID fields.
+equalizer with `set_equalizer`. Both factory and custom writes use that body,
+which has no HearID fields.
 The A3926 registers the basic HearID modifier: its `03 87` body repeats the
 state's volume and time with the default genre and type and an absent custom
 channel. The A3930 and A3951 register the custom HearID modifier: their `03 87`
@@ -1044,9 +1060,11 @@ body. The outbound forget frame for the second position is the fixed
 No captured `0B 83` response body exists; the fixture reply is the same command
 with an empty body, and the session does not treat it as confirmation. It
 re-reads `0B 01` and confirms the expected removal from the after-forget page.
-The legacy driver sends `0B 81` and `0B 82` without a response and no measured
-acknowledgement contract exists for this family, so the session rejects those
-two actions instead of reporting an unconfirmed result.
+The legacy driver sends `0B 81` and `0B 82` without waiting for a response.
+The session uses the same send path. A fresh complete `0B 01` pre-read settles the no-op and
+the two-source limit, and another complete list must confirm the same `PeerId`
+connected or disconnected; an incomplete list never confirms
+(`core/crates/session/tests/a3005_a3035_a3040_peers.rs::connect_and_disconnect_confirm_from_fresh_lists`).
 
 The models tests
 `core/crates/models/tests/a3035_a3040.rs::reads_the_dual_connections_peer_pages_without_publishing_identifiers`
@@ -1186,9 +1204,11 @@ second position is the fixed
 reply is the same command with an empty body, and the session does not treat it
 as confirmation. It re-reads `0B 01` and confirms the expected removal from the
 after-forget page; a missing acknowledgement is handled by the same independent
-list check. The legacy driver sends `0B 81` and `0B 82` without a response and
-no measured acknowledgement contract exists for this family, so the session
-rejects those two actions instead of reporting an unconfirmed result.
+list check. The legacy driver sends `0B 81` and `0B 82` without waiting for a
+response. The session uses the same send path. A fresh complete `0B 01` pre-read
+settles the no-op and the two-source limit, and another complete list must
+confirm the same `PeerId` connected or disconnected; an incomplete list never
+confirms.
 
 The models test
 `core/crates/models/tests/a3004_a3005_a3033.rs::reads_the_a3005_dual_connections_peer_pages_without_publishing_identifiers`
@@ -1200,10 +1220,10 @@ frame hook returns. The session tests
 `forgets_the_a3005_peer_by_its_identity_and_confirms_it_from_a_fresh_list`,
 `forget_is_confirmed_when_the_device_acknowledgement_is_missing`,
 `forget_reports_a_mismatch_when_a_different_peer_is_listed`,
-`connect_and_disconnect_are_rejected_before_transmission_with_a_confirmed_list` and
+`connect_and_disconnect_confirm_from_fresh_lists` and
 `exports_the_a3005_forget_frame_with_a_masked_peer_address` cover the forget
-confirmation, the acknowledgement and re-read failure paths, the typed rejection
-of connect/disconnect and the diagnostic masking.
+confirmation, the acknowledgement and re-read failure paths, the fresh-list
+confirmation of connect/disconnect and the diagnostic masking.
 
 ## A3944, A3945, A3948 and A3959 state reference
 
@@ -1350,14 +1370,17 @@ disconnected id in the high nibble. A write changes the half the fresh state's
 TWS flag selects and keeps the other half as reported; the read-back compares
 that half only. The reference state reports every button disabled, so the
 positive tests derive an enabled variant by editing the documented enabled byte.
-A button the confirmed state reports disabled is refused before the frame with a
-typed `ButtonUnavailable`: enabling it takes the separate `04 83` frame, a
-multi-write sequence the single-write session contract does not express, so the
-matrix keeps that blocker. Touch tone is the one-byte `01 83` body; an
-unrecognized flag byte decodes as unavailable and refuses the write before the
-frame. The reset has no readable setting: only an actual `04 82`
-acknowledgement accepts it, and a missed acknowledgement is a typed
-`Unconfirmed` even when a state read follows.
+A button the confirmed state reports disabled is enabled by one command that
+sends both legacy frames, the `04 81` action frame followed by the `04 83`
+enabled frame; both frames wait for their empty acknowledgement and the fresh
+read-back confirms the changed action half and the enabled flag. A one-command
+disable stays a typed refusal because the legacy registration either has no
+individual disable or changes the other side of the press kind in the same
+action. This is a confirmed operation, not a blocker. Touch tone is
+the one-byte `01 83` body; an unrecognized flag byte decodes as unavailable and
+refuses the write before the frame. The reset has no readable setting: only an
+actual `04 82` acknowledgement accepts it, and a missed acknowledgement is a
+typed `Unconfirmed` even when a state read follows.
 
 The outbound `04 81`, `04 82` and `01 83` frames and the empty
 acknowledgements in [the reference file](a3931-a3935-state-reference.json) are
@@ -1428,11 +1451,16 @@ extra fields at 122 and 123: the 122-byte layout reports them as unavailable and
 refuses the writes before the frame, while the cycle remains readable and
 writable at 115 in both layouts. An unrecognized flag or cycle byte decodes as
 unavailable and refuses the write before the frame. A button the confirmed state
-reports disabled is refused with a typed `ButtonUnavailable` because enabling it
-needs the separate `04 83` frame, which the single-write session contract does
-not express; the matrix records that blocker. The outbound frames and empty
-acknowledgements in [the reference file](a3933-a3939-state-reference.json) are
-derived from the legacy builders and `Outbound::ack()`.
+reports disabled is enabled by one command that sends both legacy frames, the
+`04 81` action frame followed by the `04 83` enabled frame; both frames wait for
+their empty acknowledgement and the fresh read-back confirms the changed action
+half and the enabled flag. A one-command disable stays a typed refusal because
+the legacy registration either has no individual disable or changes the other
+side of the press kind in the same action; the matrix records the action write
+as `confirmedReadBack`, not a blocker. The outbound
+frames and empty acknowledgements in
+[the reference file](a3933-a3939-state-reference.json) are derived from the
+legacy builders and `Outbound::ack()`.
 
 ## A3027 and A3030 state reference
 
@@ -1522,12 +1550,14 @@ double and long action bytes pack the connected action in the low nibble and the
 disconnected action in the high one. The block is read-only information in this
 pilot: the legacy A3031 driver parses it but registers no button setting and no
 reset module, and no `04 81` or `04 82` capture exists. The session therefore
-refuses `SetButtonAction` and `ResetButtons` before a frame, and both operations
-stay `parityPending` in the parity matrix rather than an invented write.
+refuses `SetButtonAction` and `ResetButtons` before a frame with typed
+`InvalidButtonWrite` and `InvalidButtonReset` errors; the parity matrix records
+both as `rejectedBeforeTransmission`, not `parityPending`
+(`core/crates/session/tests/a3031.rs::rejects_the_unregistered_button_operations_before_a_frame`).
 
 The side tone at body offset 40 stays read-only: the legacy A3031 driver parses
-the byte but registers no side-tone setting and has no write body, so the
-operation is a documented gap in the parity matrix instead of an invented write.
+the byte but registers no side-tone setting and has no write body, so the parity
+matrix records only its read as `confirmedState` instead of an invented write.
 
 ## A3949 pilot state
 
@@ -1748,10 +1778,18 @@ The `03 87` equalizer write carries the preset id, the favourite music genre, th
 for both channels, the gender and age-range bytes the legacy state keeps, the state's hear-id block
 with hear-id disabled, and the DRC-adjusted curve the legacy encoder appends. The body is 92 bytes.
 The session builds it from the fresh state, writes both channels with the requested curve, and
-confirms the read-back only when both channel blocks report that curve; a state that reports no
-hear-id support would select the untransferred `03 86` variant and is refused before a frame. The
-golden bodies are the legacy `SetEqualizerAndCustomHearId` encoder's output for the recorded states
-and a fixed curve; they are not a physical capture. They are pinned as literals in
+confirms the read-back only when both channel blocks report that curve. The legacy builder selects
+the 90-byte `03 86` variant instead when the state's age-range byte (body 54) is the absent marker
+`FF` and the registration does not force hear-id support: A3952 uses that non-force registration,
+so a fresh `FF` at body 54 selects the `03 86` body and confirms it from a fresh `01 01`
+(`core/crates/models/tests/dual_battery_family.rs::selects_the_a3952_equalizer_command_from_the_state_age_range`,
+`core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3952_no_hear_id_equalizer_write`).
+A3936 forces hear-id support and A3968 does not parse an age range, so both always send `03 87`.
+The `03 86` replay derives its pre-read by setting byte 54 to `FF` and its read-back by replacing
+the preset id and both channel blocks with the requested values.
+
+The `03 87` golden bodies are the legacy `SetEqualizerAndCustomHearId` encoder's output for the
+recorded states and a fixed curve. They are pinned as literals in
 `core/crates/models/tests/dual_battery_family.rs` and
 `core/crates/session/tests/dual_battery_family.rs`.
 
@@ -1768,8 +1806,8 @@ An unrecognized TWS status byte is reported as no TWS status: the state stays re
 TWS-dependent button, cycle and equalizer writes are refused instead of choosing a half by
 guesswork. The equalizer write is also refused while the earbuds report a disconnected pair,
 matching the legacy setting handler. The bypass acknowledgement shape for `04 81`, `04 83`,
-`06 82` and `03 87` is the same borrowed empty reply; the outcome is always confirmed by the fresh
-`01 01` read-back.
+`06 82`, `03 86` and `03 87` is the same borrowed empty reply; the outcome is always confirmed by
+the fresh `01 01` read-back.
 
 ## A3953 pilot state
 

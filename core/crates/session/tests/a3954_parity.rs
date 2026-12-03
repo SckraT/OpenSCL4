@@ -347,16 +347,19 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn confirms_case_feature_writes_from_reference_replies() {
-        let initial = reference_body();
+    async fn case_feature_write_uses_a_different_order_from_the_state_reply() {
+        let mut initial = reference_body();
+        initial[A3954_CASE_FEATURES].copy_from_slice(&[0x00, 0x01, 0x00, 0x00]);
         let target = CaseFeatures {
-            atmospheric: false,
+            atmospheric: true,
             remote_camera: false,
             find_device: false,
-            case_spatial_audio: true,
+            case_spatial_audio: false,
         };
         let mut enabled = initial.clone();
-        enabled[A3954_CASE_FEATURES].copy_from_slice(&target.bytes());
+        // The hardware state reports the barometer first. Soundcore's
+        // ChargingBoxDisplayInfo command places it last in 07 87.
+        enabled[A3954_CASE_FEATURES].copy_from_slice(&[0x01, 0x00, 0x00, 0x00]);
         let handle = start_replay(VecDeque::from([
             (request(IDENTITY_COMMAND, &[]), Some(identity())),
             (request(STATE_COMMAND, &[]), Some(inbound(&initial))),

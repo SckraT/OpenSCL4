@@ -448,6 +448,10 @@ struct ActiveWrite {
 }
 
 impl ActiveWrite {
+    fn is_a3909_equalizer(&self) -> bool {
+        self.model == ModelDriver::A3909 && matches!(self.target, WriteTarget::Equalizer(_))
+    }
+
     /// The values the write's read-back must report.
     fn expectations(&self) -> ExpectedValues {
         ExpectedValues {
@@ -641,6 +645,12 @@ pub struct SessionMachine {
     peer_read_abandoned: bool,
     /// A forget command whose device response is still awaited.
     peer_action: Option<PeerAction>,
+    /// An A3909 equalizer write timed out waiting for an acknowledgement.
+    ///
+    /// The acknowledgement carries no request ID, so a matching frame that
+    /// arrives after the timeout could belong to an earlier `02 81` write.
+    /// Factory presets share the command with custom curves.
+    a3909_eq_ack_ambiguous: bool,
 }
 
 impl SessionMachine {
@@ -673,6 +683,7 @@ impl SessionMachine {
             peer_sync: None,
             peer_read_abandoned: false,
             peer_action: None,
+            a3909_eq_ack_ambiguous: false,
         }
     }
 
@@ -753,6 +764,9 @@ impl SessionMachine {
         let effect = match input {
             Input::Opened => {
                 self.peer_read_abandoned = false;
+                // A new connection cannot receive the acknowledgement of a
+                // request sent on the previous one.
+                self.a3909_eq_ack_ambiguous = false;
                 // After an identity probe failed in the first framing, the
                 // retried connection starts from the measured state read in the
                 // alternate framing: the identity is already known unavailable.
@@ -1362,13 +1376,17 @@ impl SessionMachine {
         }
 
         if let Some(write) = self.active.clone() {
+            if write.stage == WriteStage::Ack && write.is_a3909_equalizer() {
+                self.a3909_eq_ack_ambiguous = true;
+            }
             match write.stage {
                 // An action has no readable state to reconcile a missing
                 // acknowledgement with; the state read still proves the
                 // connection, so a lost acknowledgement surfaces as an
                 // unconfirmed action instead of a silent success.
                 WriteStage::Ack
-                    if write.target.is_ack_only() || write.target.confirms_with_ack() =>
+                    if write.target.is_ack_only(write.model)
+                        || write.target.confirms_with_ack() =>
                 {
                     self.active = None;
                     self.reply_deadline = None;
@@ -1385,8 +1403,8 @@ impl SessionMachine {
                             ))),
                         ),
                         // A coalesced live-equalizer write has no submitter to
-                        // publish.
-                        None => self.next_effect(now),
+                        // publish. The next value still keeps the write interval.
+                        None => self.continue_live_eq(now),
                     };
                 }
                 WriteStage::Ack => return self.read_back(now, write, None, None),
@@ -1542,7 +1560,8 @@ impl SessionMachine {
                         .get(write.next_request)
                         .and_then(WriteStep::command)
                         == Some(frame.command)
-                        && frame.body.is_empty() =>
+                        && frame.body.is_empty()
+                        && !self.equalizer_ack_is_ambiguous(&write) =>
                 {
                     self.ack_write(now, write)
                 }
@@ -2236,11 +2255,30 @@ impl SessionMachine {
                     debug_assert!(false, "a resolved write must start with a frame");
                     return self.reject_write(now, write, ModelError::InvalidSpatialAudioWrite);
                 };
+                // A submitted A3909 custom EQ write needs an attributable ACK.
+                // A live value can still be sent and holds its slot until the
+                // deadline when matching ACKs are ambiguous.
+                if self.equalizer_ack_is_ambiguous(&write)
+                    && write.target.is_ack_only(write.model)
+                    && let Some(id) = write.id
+                {
+                    self.active = None;
+                    self.reply_deadline = None;
+                    return Effect::Complete(
+                        id,
+                        Err(CommandError::AcknowledgementAmbiguous { command }),
+                    );
+                }
                 self.active = Some(write);
                 Effect::request(now, command, request_body)
             }
             Err(error) => self.reject_write(now, write, error),
         }
+    }
+
+    /// Old A3909 EQ ACKs cannot advance any later EQ write on this connection.
+    fn equalizer_ack_is_ambiguous(&self, write: &ActiveWrite) -> bool {
+        self.a3909_eq_ack_ambiguous && write.is_a3909_equalizer()
     }
 
     /// Handles the acknowledgement of the request currently awaiting one.
@@ -2268,7 +2306,7 @@ impl SessionMachine {
             };
         }
 
-        if write.target.is_ack_only() {
+        if write.target.is_ack_only(write.model) {
             // The value is not reported by the state, so the matching
             // acknowledgement is the confirmation. The last confirmed snapshot
             // is published unchanged.
@@ -2280,7 +2318,7 @@ impl SessionMachine {
             };
             return match write.id {
                 Some(id) => Effect::Complete(id, Ok(CommandOutcome::Accepted(state))),
-                None => self.next_effect(now),
+                None => self.continue_live_eq(now),
             };
         }
 
@@ -2680,15 +2718,12 @@ impl SessionMachine {
         }
     }
 
-    /// Continues after a live-equalizer write reconciled with the confirmed state.
+    /// Continues after a live-equalizer write finishes.
     ///
-    /// A value that became ready while the write was in flight waits a full
-    /// interval after this write, keeping the interval between live writes.
+    /// A pending value waits at least one full interval after this write.
     fn continue_live_eq(&mut self, now: Duration) -> Effect {
-        if let Some(pending) = &mut self.pending_eq
-            && pending.ready_at <= now
-        {
-            pending.ready_at = now + EQ_WRITE_INTERVAL;
+        if let Some(pending) = &mut self.pending_eq {
+            pending.ready_at = pending.ready_at.max(now + EQ_WRITE_INTERVAL);
         }
         self.next_effect(now)
     }

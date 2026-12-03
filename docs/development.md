@@ -172,9 +172,11 @@ pilots are read-only. The family
 equalizer writes use the basic hear-id variant for the A3926 and the custom
 hear-id variant for the A3930 and A3951; both are gated on the TWS status, as in
 the legacy `*_tws` modules, and confirmed only when both state channels match.
-The A3909 equalizer is preset-only: the state exposes only the preset id and the
-legacy table supplies the curve, so a preset write is confirmed by a fresh state
-response while a custom curve stays unavailable until a capture shows its bands.
+The A3909 session confirms a factory EQ preset by ID from a fresh state
+response. A custom eight-band curve queued as a quick preset uses the legacy
+`02 81 FE FE` body and returns `Accepted` on an attributable ACK. The known
+state format reports only the preset ID. The session tests cover both writes
+through virtual transport. [A3909 references](../core/data/README.md#separate-identity-tws-reference)
 
 The Space One and Space Q45 pilots are also discovered from their state
 response because no identity response is recorded for the single-peer family.
@@ -349,13 +351,19 @@ cargo run --locked -p openscq30-cli -- pilot --mock-model D1202
 cargo run --locked -p openscq30-cli -- pilot --mock-model D1202C
 ```
 
-The P20i pilot reports both earbud batteries, firmware versions and gaming mode
-from a captured A3949 state response. Add `--cycle-mode` to switch gaming mode
-and restore its original value. Each result requires a fresh state response.
-Add `--cycle-settings` to switch and restore only the reversible settings: the
-equalizer preset when TWS permits it, the left single-press action and the touch
-tone. The pilot checks that it can write back the reported preset and curve
-before changing settings. With one earbud it skips the EQ step.
+The P20i pilot reports both earbud batteries, firmware versions, gaming mode and
+the settings that the acceptance run compares across sessions: `twsStatus`
+(`connected` and `host`), `equalizer` (`presetId` and `bands`), `touchTone` and
+both TWS halves of every button entry in `buttonActions`. Add `--cycle-mode` to
+switch gaming mode and restore its original value. Each result requires a fresh
+state response.
+Add `--cycle-settings` to switch and restore the equalizer preset when TWS
+permits it, the host earbud's single-press action and the touch tone. The pilot
+checks that it can write back the reported preset and curve before changing
+settings. With one earbud it skips the EQ step and targets the host's independent
+action in the disconnected TWS half. An unknown host leaves the gesture step
+unavailable, and the session refuses a one-earbud gesture whose fresh state
+reports a different host.
 The gesture change and restore both require the original TWS state in the
 fresh read. If a change fails, the pilot attempts restoration, prints both
 outcomes and stops before the next setting.

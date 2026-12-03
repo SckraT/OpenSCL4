@@ -430,7 +430,7 @@
             ],
             "evidence": "legacy",
             "result": "confirmedReadBack",
-            "missing": "Only a preset from the legacy table is writable: the state carries the preset id at body offsets 6-7 and derives the curve from that table, so a fresh response confirms the preset. The legacy registration does define the custom path (`custom_preset_id` is `Some(0xFEFE)` and the `02 81` builder repeats the two eight-band channels), so the outbound body is confirmed, but the measured state has no band block: the legacy parser derives the zero curve for `FEFE`, so two different custom curves report the same snapshot. The custom write stays a typed `InvalidEqualizerWrite` refusal before any frame. Missing evidence: a captured `01 01` reply after a custom `02 81` write that shows where the sixteen band bytes appear, or another confirmed read-back contract for them."
+            "missing": "Read-back confirms factory presets by id. Custom gains are write-only in the known state format; see the separate `writeCustomEqualizer` acknowledgement result for A3909."
         },
         "a3936_sound_modes": {
             "registration": "lib/src/devices/soundcore/a3936/modules.rs::a3936_sound_modes",
@@ -644,8 +644,8 @@
             ],
             "outboundWrite": [],
             "evidence": "legacy",
-            "result": "parityPending",
-            "missing": "Case firmware is published and confirmed by the measured-reference read (`core/crates/session/tests/a3954_parity.rs::reads_the_legacy_reference_state`). The legacy driver decodes the six-byte case serial at body offset 38 and formats it as `3954` plus twelve uppercase hex digits, but it is not published here: the existing `RedactedSerial` convention is a private identification wrapper that suppresses a serial entirely, and the diagnostics sanitizer zeroes the six bytes before export. The diagnostics protection is covered by `core/crates/session/tests/diagnostics.rs::a3954_case_serial_is_redacted_from_the_exported_capture_and_view`; neither the exported archive nor the public state carries the raw bytes. A public case-serial representation needs an agreed masking contract: which bytes or which derived form (prefix, suffix or full suppression) may be published, on which surfaces (session snapshot, CLI pilot, diagnostics export), and whether the legacy `3954`-prefixed format may appear at all. No confirmed serial read is recorded; keep pending until that contract exists."
+            "result": "confirmedState",
+            "reference": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3954"
         },
         "a3954_easy_chat": {
             "registration": "lib/src/devices/soundcore/a3954/modules.rs::a3954_easy_chat",
@@ -1248,7 +1248,7 @@
             "inboundUpdates": [
                 "lib/src/devices/soundcore/common/modules/dual_connections/packet_handler.rs"
             ],
-            "missing": "Every registering model confirms the `0B 84` enable from a fresh state flag; the conditional `0B 01` list, `0B 83` forget and `0B 82`/`0B 81` peer actions use fresh complete lists and opaque `PeerId`s. Most peer pages are derived protocol fixtures with synthetic identifiers. A3062 has a masked list capture and a measured connect/disconnect cycle on Windows with firmware 04.39. Physical peer actions for the other models remain pending."
+            "missing": "Every registering model confirms the `0B 84` enable from a fresh state flag; the conditional `0B 01` list, `0B 83` forget and `0B 82`/`0B 81` peer actions use fresh complete lists and opaque `PeerId`s. Most peer pages are derived protocol fixtures with synthetic identifiers. A3062 has a masked list capture and a measured connect/disconnect cycle on Windows with firmware 04.39. The same pilot cycle passed on A3954 firmware 04.29. The other models use protocol fixtures for peer actions."
         },
         "equalizer": {
             "registration": "lib/src/devices/soundcore/common/device.rs::equalizer",
@@ -2108,7 +2108,7 @@
             "evidence": "legacyFixture",
             "reference": "core/crates/session/tests/separate_identity_family.rs",
             "result": "confirmedReadBack",
-            "missing": "Only a preset from the legacy table is writable: the state carries the preset id at body offsets 6-7 and derives the curve from that table, so a fresh response confirms the preset. The legacy registration does define the custom path (`custom_preset_id` is `Some(0xFEFE)` and the `02 81` builder repeats both eight-band channels), so the outbound body is confirmed, but the A3909 state body has no band block and the legacy parser derives the zero curve for `0xFEFE`, so the requested bands can never be read back. Lifting it needs a capture of the A3909 `01 01` reply after a custom write showing where the sixteen band bytes appear, or another confirmed read-back contract for them."
+            "missing": "The fresh `01 01` reply confirms factory presets by id at body offsets 6–7. Custom gains have a separate acknowledgement result in `models[A3909].coreCoverage`."
         },
         {
             "models": [
@@ -3747,7 +3747,7 @@
             "evidence": "protocolFixture",
             "reference": "core/crates/session/tests/a3954_parity.rs",
             "result": "confirmedReadBack",
-            "missing": "The enable write 0B 84 and peer actions are confirmed from fresh state or complete 0B 01 read-backs. No physical A3954 peer-list or after-write capture exists: the published pages use synthetic identifiers, so hardware acceptance remains required."
+            "missing": "The enable write 0B 84 and peer actions are confirmed from fresh state or complete 0B 01 read-backs. The Windows A3954 pilot on firmware 04.29 confirmed the enable toggle and the connect/disconnect cycle. The published test pages use synthetic identifiers."
         },
         {
             "models": [
@@ -4202,7 +4202,6 @@
             "variants": [
                 "a3004-a3005-a3033-reference",
                 "capturedAutoPowerOffExtras",
-                "dualConnectionsConnectDisconnectPending",
                 "unparsedStateTail"
             ],
             "reference": "core/data/a3004-a3005-a3033-reference.json",
@@ -6360,8 +6359,16 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
                     "inbound": "core/data/a3909-state.bin",
                     "result": "confirmedReadBack",
-                    "missing": "The preset write `02 81` repeats the preset id and both eight-band channels and is confirmed by the preset id in a fresh `01 01` reply. The legacy registration defines the custom `FEFE` path (`custom_preset_id` is `Some(0xFEFE)` with the same builder), but the state has only the preset id and no band block, and the legacy parser derives the zero curve for `FEFE`, so the requested bands cannot be read back. A capture of the `01 01` reply after a custom write, showing where the sixteen band bytes appear, or another confirmed read-back contract is required.",
                     "test": "core/crates/session/tests/separate_identity_family.rs::confirms_the_a3909_preset_equalizer_write"
+                },
+                {
+                    "operation": "writeCustomEqualizer",
+                    "core": "acknowledgement",
+                    "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_equalizer.rs",
+                    "inbound": "lib/src/devices/soundcore/common/structures/packet_type.rs::SET_EQUALIZER_OK",
+                    "result": "acceptedAck",
+                    "test": "core/crates/session/tests/separate_identity_family.rs::accepts_two_a3909_custom_curves_without_claiming_band_read_back",
+                    "missing": "The virtual test checks the legacy `02 81 FE FE` body and matching empty acknowledgement. The known `01 01` snapshot reports the preset id only; custom gains and hardware application are not verified."
                 },
                 {
                     "operation": "writeButtonAction",
@@ -7094,7 +7101,7 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
-                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
+                    "missing": "The legacy `03 86` variant for a state without HearID support is unreachable for this registration: A3936 forces hear-id support, so every equalizer write selects `03 87`. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
                 },
                 {
                     "operation": "writeLdac",
@@ -7964,7 +7971,8 @@
                     "inbound": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3949_parity.rs::confirms_the_legacy_equalizer_with_drc_write_by_read_back",
-                    "note": "Body and DRC transform from the legacy driver; read-back replayed from the measured state. Only the 22 legacy preset-table curves are writable: the model has no custom preset, and a custom or unknown preset id is rejected before the frame."
+                    "note": "Body and DRC transform from the legacy driver; read-back replayed from the measured state. Only the 22 legacy preset-table curves are writable: the model has no custom preset, and a custom or unknown preset id is rejected before the frame. The hardware run on P20i firmware 14.43 on 2026-12-03 confirmed the preset change SoundcoreSignature (0) to Piano (14) and the restore from a fresh read-back; the other 20 presets are covered by model tests, and the state parser reads both the preset id and the ten band bytes.",
+                    "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3949"
                 },
                 {
                     "operation": "rejectCustomEqualizer",
@@ -7981,7 +7989,9 @@
                     "outbound": "lib/src/devices/soundcore/common/modules/flag.rs",
                     "inbound": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3949_parity.rs::confirms_the_legacy_touch_tone_write_by_read_back"
+                    "test": "core/crates/session/tests/a3949_parity.rs::confirms_the_legacy_touch_tone_write_by_read_back",
+                    "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3949",
+                    "missing": "The one-byte flag write was hardware-confirmed on P20i firmware 14.43 on 2026-12-03: the pilot toggled the flag and confirmed the restore from a fresh 01 01 read-back. No outbound frame capture is retained; the protocol evidence is the fixed fixture replay."
                 },
                 {
                     "operation": "writeButtonAction",
@@ -7989,14 +7999,18 @@
                     "outbound": "lib/src/devices/soundcore/common/packet/outbound/set_button_configuration.rs",
                     "inbound": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3949_parity.rs::writes_the_connected_half_and_preserves_the_disconnected_half"
+                    "test": "core/crates/session/tests/a3949_parity.rs::writes_the_connected_half_and_preserves_the_disconnected_half",
+                    "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3949",
+                    "note": "With both earbuds connected the pilot changes and restores the connected TWS half. With one earbud it targets the host device (the present earbud) and writes that earbud's independent action in the disconnected half; unknown host or a fresh read reporting a different host is refused before a frame. Hardware-confirmed on P20i firmware 14.43 on 2026-12-03 in both states."
                 },
                 {
                     "operation": "resetButtons",
                     "core": "acknowledgement",
                     "outbound": "lib/src/devices/soundcore/common/modules/reset_button_configuration.rs",
                     "result": "acceptedAck",
-                    "test": "core/crates/session/tests/a3949_parity.rs::accepts_the_reset_buttons_action_after_the_device_acknowledgement"
+                    "test": "core/crates/session/tests/a3949_parity.rs::accepts_the_reset_buttons_action_after_the_device_acknowledgement",
+                    "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3949",
+                    "missing": "The empty 04 82 command is accepted only by the matching acknowledgement. The owner explicitly consented to one hardware reset on P20i firmware 14.43 on 2026-12-03 and the pilot reported Accepted; no post-reset button value is measured, so Applied is never claimed and a missed acknowledgement stays Unconfirmed."
                 }
             ],
             "stateParserSource": "lib/src/devices/soundcore/a3949/packets/inbound/state_update.rs::A3949StateUpdatePacket",
@@ -8742,12 +8756,13 @@
                 },
                 {
                     "operation": "writeCaseFeatures",
-                    "core": "legacyFixture",
+                    "core": "protocolFixture",
                     "firmware": "03.29",
-                    "outbound": "core/data/README.md#a3954-legacy-reference-state",
+                    "outbound": "core/data/README.md#a3954-case-feature-write-order",
                     "inbound": "core/crates/session/tests/a3954_parity.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_case_feature_writes_from_reference_replies"
+                    "test": "core/crates/session/tests/a3954_parity.rs::case_feature_write_uses_a_different_order_from_the_state_reply",
+                    "hardware": "core/data/README.md#a3954-case-feature-write-order"
                 },
                 {
                     "operation": "writeSpatialAudio",
@@ -8802,7 +8817,8 @@
                     "outbound": "core/data/README.md#a3954-legacy-reference-state",
                     "inbound": "core/crates/session/tests/a3954_parity.rs",
                     "result": "confirmedReadBack",
-                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_case_language_writes_from_reference_replies"
+                    "test": "core/crates/session/tests/a3954_parity.rs::confirms_case_language_writes_from_reference_replies",
+                    "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3954"
                 },
                 {
                     "operation": "writeAutoPowerOff",
@@ -8951,7 +8967,8 @@
                     "inbound": "core/data/a3954-peers-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3954_parity.rs::confirms_a3954_connect_from_an_independent_fresh_peer_list",
-                    "missing": "A fresh complete 0B 01 list admits the opaque PeerId and checks the two-connected limit before 0B 82; another complete list confirms that same identity connected within one four-second budget. The test independently re-encodes the fixture records with new flags. No physical A3954 peer-list or after-write capture exists."
+                    "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3954",
+                    "missing": "A fresh complete 0B 01 list admits the opaque PeerId and checks the two-connected limit before 0B 82; another complete list confirms that same identity connected within one four-second budget. The test independently re-encodes the fixture records with new flags. The Windows pilot on firmware 04.29 confirmed the connection."
                 },
                 {
                     "operation": "disconnectDualConnectionsPeer",
@@ -8961,7 +8978,8 @@
                     "inbound": "core/data/a3954-peers-reference.json",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/a3954_parity.rs::confirms_a3954_disconnect_from_an_independent_fresh_peer_list",
-                    "missing": "A fresh complete 0B 01 list precedes 0B 81 and another complete list confirms the same opaque PeerId disconnected. No acknowledgement is treated as proof. The fixture independently re-encodes connection flags; no physical A3954 peer-list or after-write capture exists."
+                    "hardware": "docs/model-parity-1.2-acceptance.md#аппаратный-прогон-a3954",
+                    "missing": "A fresh complete 0B 01 list precedes 0B 81 and another complete list confirms the same opaque PeerId disconnected. No acknowledgement is treated as proof. The fixture independently re-encodes connection flags. The first hardware attempt timed out confirming the disconnect. A second Windows attempt confirmed the disconnect and restore on firmware 04.29."
                 },
                 {
                     "operation": "readAirPressure",
@@ -9850,7 +9868,7 @@
                     "inbound": "core/crates/session/tests/dual_battery_family.rs",
                     "result": "confirmedReadBack",
                     "test": "core/crates/session/tests/dual_battery_family.rs::writes_the_family_equalizer_and_confirms_both_channels",
-                    "missing": "The legacy `03 86` variant for a state without HearID support is not transferred; only `03 87` is covered. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
+                    "missing": "The legacy `03 86` variant for a state without HearID support is unreachable for this registration: the A3968 state parser does not read an age range, so every equalizer write selects `03 87`. No hardware `01 01` reply after `03 87` was captured, so the second equalizer channel and the curve the device actually applies after the write are not measured: the confirmation test's after-state is the recorded state with both channel blocks replaced by the requested curve, which proves the codec round-trip, not the device. Confirmation assumes the device reports the requested curve on both channels; if the device reports the DRC-adjusted curve the write also carries, the write will not be confirmed. A hardware `01 01` capture after `03 87` is needed."
                 },
                 {
                     "operation": "writeTouchTone",
@@ -10798,7 +10816,9 @@
                     "operation": "identifyFromState",
                     "core": "legacyFixture",
                     "inbound": "core/data/d1301-post-sleep-pause.bin",
-                    "implementation": "core/crates/models/src/registry.rs"
+                    "implementation": "core/crates/models/src/registry.rs",
+                    "result": "confirmedState",
+                    "test": "core/crates/models/tests/d1301_reference.rs::identifies_the_model_from_the_masked_state_serial"
                 },
                 {
                     "operation": "readState",
