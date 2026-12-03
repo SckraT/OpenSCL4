@@ -1754,9 +1754,12 @@ the 90-byte `03 86` variant instead when the state's age-range byte (body 54) is
 so a fresh `FF` at body 54 selects the `03 86` body and confirms it from a fresh `01 01`
 (`core/crates/models/tests/dual_battery_family.rs::selects_the_a3952_equalizer_command_from_the_state_age_range`,
 `core/crates/session/tests/a3936_a3952_a3968.rs::confirms_the_a3952_no_hear_id_equalizer_write`).
-A3936 forces hear-id support and A3968 does not parse an age range, so both always send `03 87`. The
-golden bodies are the legacy `SetEqualizerAndCustomHearId` encoder's output for the recorded states
-and a fixed curve; they are not a physical capture. They are pinned as literals in
+A3936 forces hear-id support and A3968 does not parse an age range, so both always send `03 87`.
+The `03 86` replay derives its pre-read by setting byte 54 to `FF` and its read-back by replacing
+the preset id and both channel blocks with the requested values.
+
+The `03 87` golden bodies are the legacy `SetEqualizerAndCustomHearId` encoder's output for the
+recorded states and a fixed curve. They are pinned as literals in
 `core/crates/models/tests/dual_battery_family.rs` and
 `core/crates/session/tests/dual_battery_family.rs`.
 
