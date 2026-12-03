@@ -2306,6 +2306,19 @@ pub enum CommandError {
     /// The command expired before it could be sent.
     #[error("session command expired in the queue")]
     QueueTimeout,
+    /// A previous acknowledgement of the same command is still outstanding.
+    ///
+    /// An empty acknowledgement carries no request ID, so after one timed out
+    /// on this connection a later acknowledgement for the same command cannot
+    /// be attributed safely. The write is refused before its frame; reconnect
+    /// to get a connection where no earlier acknowledgement can arrive.
+    #[error(
+        "the previous acknowledgement for command {command:02X?} is ambiguous; reconnect before writing again"
+    )]
+    AcknowledgementAmbiguous {
+        /// The command whose acknowledgement is ambiguous.
+        command: [u8; 2],
+    },
     /// The requested device value could not be encoded.
     #[error(transparent)]
     Model(#[from] ModelError),
