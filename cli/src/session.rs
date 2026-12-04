@@ -8,6 +8,7 @@
 
 pub mod catalog;
 pub mod execute;
+pub mod profiles;
 
 use macaddr::MacAddr6;
 use openscl4_session::{
@@ -18,6 +19,8 @@ use openscl4_transport::{ConnectTarget, RedactedMac, TransportError};
 use openscq30_lib::{DeviceModel, OpenSCQ30Session, storage::PairedDevice};
 
 use crate::virtual_device;
+
+pub use profiles::LocalProfiles;
 
 /// One saved device selected by its address.
 #[derive(Clone, Copy)]
@@ -42,6 +45,11 @@ impl SavedDevice {
         self.model.into()
     }
 
+    /// The saved model, used as the key of the client-side profile storage.
+    pub fn model(&self) -> DeviceModel {
+        self.model
+    }
+
     /// Maps the saved model to a modular driver.
     ///
     /// A model with no modular driver cannot be opened through the session, so
@@ -59,6 +67,20 @@ impl SavedDevice {
         ConnectTarget {
             mac: RedactedMac::from_octets(self.mac.into_array()),
             service: registry::service_id(driver),
+        }
+    }
+
+    /// The session target of a physical link.
+    ///
+    /// Only the RFCOMM service UUID discovered on the connected device may set
+    /// the model hint. The saved record's code stays a selection: the D1202
+    /// family reports one serial for both public codes and must stay read-only
+    /// when discovery finds no distinguishing UUID, even when the record names
+    /// one of them.
+    pub fn physical_target(self, discovered_service: Option<[u8; 16]>) -> ConnectTarget {
+        ConnectTarget {
+            mac: RedactedMac::from_octets(self.mac.into_array()),
+            service: discovered_service,
         }
     }
 }
@@ -167,31 +189,35 @@ pub async fn saved_device(
 /// Opens a session for a saved device.
 pub async fn start(device: SavedDevice) -> Result<SessionHandle, SessionOpenError> {
     let driver = device.driver()?;
-    let target = device.target(driver);
     if device.is_demo {
-        Ok(virtual_device::start(driver, target))
+        Ok(virtual_device::start(driver, device.target(driver)))
     } else {
-        start_bluetooth(target).await
+        start_bluetooth(device).await
     }
 }
 
 #[cfg(windows)]
-async fn start_bluetooth(target: ConnectTarget) -> Result<SessionHandle, SessionOpenError> {
-    use openscl4_transport_windows::WindowsRfcommTransport;
+async fn start_bluetooth(device: SavedDevice) -> Result<SessionHandle, SessionOpenError> {
+    use openscl4_transport_windows::{WindowsRfcommTransport, connected_target_by_address};
 
+    let discovered = connected_target_by_address(device.physical_target(None).mac).await?;
+    // The UUID of the RFCOMM profile actually found selects the public code;
+    // the saved model code never overrides the discovered metadata.
+    let target = device.physical_target(discovered.service);
     Ok(SessionRunner::start(WindowsRfcommTransport, target))
 }
 
 #[cfg(target_os = "linux")]
-async fn start_bluetooth(target: ConnectTarget) -> Result<SessionHandle, SessionOpenError> {
+async fn start_bluetooth(device: SavedDevice) -> Result<SessionHandle, SessionOpenError> {
     use openscl4_transport_bluez::BluezRfcommTransport;
 
-    let (provider, target) = BluezRfcommTransport::for_connected_address(target.mac).await?;
+    let (provider, target) =
+        BluezRfcommTransport::for_connected_address(device.physical_target(None).mac).await?;
     Ok(SessionRunner::start(provider, target))
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-async fn start_bluetooth(_target: ConnectTarget) -> Result<SessionHandle, SessionOpenError> {
+async fn start_bluetooth(_device: SavedDevice) -> Result<SessionHandle, SessionOpenError> {
     Err(SessionOpenError::PlatformUnsupported)
 }
 
@@ -207,5 +233,65 @@ pub async fn confirmed_state(handle: &SessionHandle) -> Result<DeviceState, Sess
             Err(SessionOpenError::ReadOnly(UnidentifiedStateError(state)))
         }
         _ => Err(SessionOpenError::Session(SessionError::Closed)),
+    }
+}
+
+/// Opens the saved equalizer profiles of the selected model.
+pub async fn local_profiles(device: SavedDevice) -> anyhow::Result<LocalProfiles> {
+    LocalProfiles::open(device.model()).await
+}
+
+#[cfg(test)]
+mod tests {
+    use macaddr::MacAddr6;
+    use openscl4_models::{D1202_SERVICE_ID, D1202C_SERVICE_ID};
+
+    use super::*;
+
+    fn saved(model: DeviceModel) -> SavedDevice {
+        SavedDevice::new(MacAddr6::new(0, 0, 0, 0, 0, 1), model, false)
+    }
+
+    #[test]
+    fn a_discovered_d1202c_uuid_selects_the_family_code_over_the_saved_record() {
+        // The record names the P31i but discovery found the R60i NC profile:
+        // the session must be told the code the profile actually names.
+        let target = saved(DeviceModel::SoundcoreD1202).physical_target(Some(D1202C_SERVICE_ID));
+        assert_eq!(target.service, Some(D1202C_SERVICE_ID));
+        assert_eq!(
+            target.service.as_ref().and_then(registry::identify_service),
+            Some(ModelDriver::D1202C)
+        );
+        assert_ne!(
+            target.service.as_ref().and_then(registry::identify_service),
+            registry::identify_service(&D1202_SERVICE_ID)
+        );
+    }
+
+    #[test]
+    fn a_family_record_without_discovered_metadata_stays_ambiguous() {
+        let target = saved(DeviceModel::SoundcoreD1202).physical_target(None);
+        assert_eq!(target.service, None);
+        // Without a distinguishing UUID the session cannot select a public code
+        // and keeps the D1202 family read-only.
+        assert_eq!(
+            target.service.as_ref().and_then(registry::identify_service),
+            None
+        );
+    }
+
+    #[test]
+    fn the_saved_record_alone_does_not_select_a_family_code() {
+        let record_only = saved(DeviceModel::SoundcoreD1202);
+        assert_eq!(
+            registry::identify_service(&D1202_SERVICE_ID),
+            Some(ModelDriver::D1202)
+        );
+        // The record's own service id is never handed to the session as a hint:
+        // the physical target starts from discovery.
+        assert_ne!(
+            record_only.physical_target(None).service,
+            Some(D1202_SERVICE_ID)
+        );
     }
 }

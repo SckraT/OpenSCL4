@@ -36,14 +36,20 @@ async fn main() -> ExitCode {
 }
 
 pub async fn openscq30_session() -> anyhow::Result<OpenSCQ30Session> {
-    let db_path = match std::env::var_os("OPENSCQ30_DATABASE_PATH") {
-        Some(path) => PathBuf::from(path),
-        None => config_dir()
+    OpenSCQ30Session::new(database_path()?)
+        .await
+        .map_err(Into::into)
+}
+
+/// The sqlite database the CLI keeps its saved devices and profiles in.
+pub fn database_path() -> anyhow::Result<PathBuf> {
+    match std::env::var_os("OPENSCQ30_DATABASE_PATH") {
+        Some(path) => Ok(PathBuf::from(path)),
+        None => Ok(config_dir()
             .ok_or_else(|| anyhow!("failed to find config dir"))?
             .join("openscq30")
-            .join("database.sqlite"),
-    };
-    OpenSCQ30Session::new(db_path).await.map_err(Into::into)
+            .join("database.sqlite")),
+    }
 }
 
 fn initialize_logging(matches: &ArgMatches) -> anyhow::Result<()> {

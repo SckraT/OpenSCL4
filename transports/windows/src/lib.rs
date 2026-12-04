@@ -88,6 +88,45 @@ async fn soundcore_service_uuid(address: u64) -> Option<[u8; 16]> {
     Some(uuid.to_u128().to_be_bytes())
 }
 
+/// Resolves an explicitly selected, connected Classic Bluetooth device by its
+/// saved address.
+///
+/// The returned target carries the Soundcore RFCOMM service UUID seen during
+/// discovery, so the session selects a public code from the profile it actually
+/// found. The D1202 family reports one state serial for both public codes and
+/// is selected by that UUID; when no Soundcore service UUID is available, the
+/// hint stays absent and the session keeps the family read-only instead of
+/// guessing from the saved record.
+pub async fn connected_target_by_address(
+    mac: RedactedMac,
+) -> Result<ConnectTarget, TransportError> {
+    let mut address = [0; 8];
+    address[2..].copy_from_slice(&mac.octets());
+    let device = BluetoothDevice::FromBluetoothAddressAsync(u64::from_be_bytes(address))
+        .map_err(classify_error)?
+        .await
+        .map_err(classify_error)?;
+    if device.ConnectionStatus().map_err(classify_error)? != BluetoothConnectionStatus::Connected {
+        return Err(TransportError::Disconnected);
+    }
+    let service = soundcore_service(&device)
+        .await
+        .ok()
+        .and_then(|service| service.ServiceId().map_err(classify_error).ok())
+        .and_then(|id| id.Uuid().map_err(classify_error).ok())
+        .and_then(|uuid| soundcore_service_id(uuid.to_u128()));
+    Ok(ConnectTarget { mac, service })
+}
+
+/// The session hint a discovered RFCOMM service UUID carries.
+///
+/// Only the Soundcore vendor-prefixed service distinguishes the public model
+/// codes; the serial-port fallback is shared with unrelated devices and leaves
+/// the hint absent.
+fn soundcore_service_id(uuid: u128) -> Option<[u8; 16]> {
+    (uuid & SOUNDCORE_UUID_MASK == SOUNDCORE_UUID).then(|| uuid.to_be_bytes())
+}
+
 /// Opens and owns a Windows socket without exposing device identifiers or raw packet data.
 pub struct WindowsRfcommTransport;
 
@@ -272,6 +311,34 @@ mod tests {
     use windows::{Networking::HostName, core::HRESULT};
 
     use super::*;
+
+    #[test]
+    fn distinguishes_the_d1202_family_uuid_and_leaves_other_services_ambiguous() {
+        // The P31i (`D1202`) and R60i NC (`D1202C`) vendor UUIDs from
+        // `core/crates/models/src/d1202.rs`.
+        let p31i = 0x0cf1_2d31_fac3_4553_bd80_d683_2e7d_1202u128;
+        let r60i_nc = 0x0cf1_2d31_fac3_4553_bd80_d683_2e71_202cu128;
+        assert_eq!(
+            soundcore_service_id(p31i),
+            Some(p31i.to_be_bytes()),
+            "the P31i UUID selects the D1202 code"
+        );
+        assert_eq!(
+            soundcore_service_id(r60i_nc),
+            Some(r60i_nc.to_be_bytes()),
+            "the R60i NC UUID selects the D1202C code"
+        );
+        assert_eq!(
+            soundcore_service_id(SERIAL_PORT_UUID),
+            None,
+            "the serial-port fallback does not distinguish the family codes"
+        );
+        assert_eq!(
+            soundcore_service_id(0x0000_110b_0000_1000_8000_0080_5f9b_34fb),
+            None,
+            "an unrelated audio service does not distinguish the family codes"
+        );
+    }
 
     #[test]
     fn classifies_closed_disconnect_and_access_failures_without_native_details() {

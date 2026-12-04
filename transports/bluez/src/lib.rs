@@ -79,8 +79,11 @@ impl BluezRfcommTransport {
     ///
     /// A saved device is selected by the address kept with it, so this mirrors
     /// [`Self::for_connected_device`] without needing the name shown in the
-    /// Bluetooth settings. A device that is not connected is reported as
-    /// [`TransportError::DeviceNotFound`].
+    /// Bluetooth settings. The address may live on any adapter: BlueZ exports
+    /// one object path per adapter, and a device the first adapter does not
+    /// know reports no properties. That case continues the search on the next
+    /// adapter instead of ending it. A device that is not connected anywhere is
+    /// reported as [`TransportError::DeviceNotFound`].
     pub async fn for_connected_address(
         mac: RedactedMac,
     ) -> Result<(Self, ConnectTarget), TransportError> {
@@ -92,6 +95,13 @@ impl BluezRfcommTransport {
 
         for name_of_adapter in names {
             let adapter = session.adapter(&name_of_adapter).map_err(classify_bluez)?;
+            // Listing the adapter's device objects first keeps an address the
+            // adapter does not know from becoming a property-read error: that
+            // adapter is simply skipped.
+            let addresses = adapter.device_addresses().await.map_err(classify_bluez)?;
+            if !addresses.contains(&Address(mac.octets())) {
+                continue;
+            }
             let device = adapter
                 .device(Address(mac.octets()))
                 .map_err(classify_bluez)?;
