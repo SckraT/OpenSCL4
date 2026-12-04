@@ -19,11 +19,12 @@ Trace the issue to its client or pilot entry point before editing, and verify th
 
 - **Release clients.** Desktop and Android still control devices through `OpenSCQ30Device` in `lib`. Follow the release path for changes intended to reach those clients.
 - **Modular pilot.** `openscq30 pilot` starts a `SessionHandle` through `SessionRunner` from the modular core. Follow that path for pilot and session changes.
+- **CLI device settings.** `openscq30 device` selects a saved device and reads or writes its settings through the same `SessionHandle`. A saved demonstration device is served by that model's virtual responder, so the flow runs without Bluetooth; a real saved device opens through the Windows RFCOMM or Linux BlueZ transport. [CLI settings contract](#cli-settings-contract)
 - **Profile migration.** `lib` exposes `migrate_legacy_profiles` in `lib/src/storage/profile_migration.rs` to import legacy SQLite data into `openscl4-profiles`. Verify compatibility through the migration API and its integration tests.
 
 Use the epic decisions to identify the intended migration stage and required evidence. [Migration roadmap](https://github.com/SckraT/OpenSCL4/issues/134) · [Session contract](https://github.com/SckraT/OpenSCL4/issues/137#issuecomment-7133425212) · [Model parity criteria](https://github.com/SckraT/OpenSCL4/issues/141#issuecomment-7134509776)
 
-The `openscq30` CLI remains useful for protocol work. Its default database is still in the legacy `openscq30` configuration directory; set `OPENSCQ30_DATABASE_PATH` to an isolated database when testing. It does not manage the current desktop client's data directory by default.
+The `openscq30` CLI still stores its saved devices in the legacy `openscq30` sqlite database; set `OPENSCQ30_DATABASE_PATH` to an isolated database when testing. The device-selection and settings commands no longer read settings through the former protocol layer: a saved model is mapped to its modular driver, and the session reports an unrecognized identity or state as a read-only error instead of falling back. The desktop client keeps its own data directory.
 
 Run the read-only CLI pilot to start a virtual Liberty 4 Pro through the new core.
 
@@ -476,6 +477,26 @@ A hardware run uses a separate connection to the device. Close any other app tha
 
 The Linux CI job also uploads `openscl4-a3954-pilot-linux-x86_64`, built on Ubuntu 24.04. Extract its archive and run `./openscq30 pilot --bluetooth "soundcore Liberty 4 Pro"`. Add `--cycle-mode` for the write check.
 
+### CLI settings contract
+
+`openscq30 device` reads and writes one saved device through the modular session. The saved sqlite record provides the model, the address and whether the device is a demonstration device; the connection, the confirmed state and every write come from `SessionHandle`, the same session the pilot uses. A demonstration device is served by that model's virtual responder, so the whole flow runs headless on Windows and Linux.
+
+```sh
+cargo run --locked -p openscq30-cli -- paired-devices add --mac-address 00:00:00:00:00:00 --model SoundcoreA3954 --demo
+cargo run --locked -p openscq30-cli -- device --mac-address 00:00:00:00:00:00 list-settings --json
+cargo run --locked -p openscq30-cli -- device --mac-address 00:00:00:00:00:00 setting \
+  --set wearingDetection=true --get wearingDetection \
+  --set wearingDetection=false --get wearingDetection
+```
+
+- `list-settings --json` keeps the category and setting envelope: a `categoryId` and, per setting, a `settingId` with its `type` and `setting` parameters. `--no-categories` and `--no-extended-info` keep their shapes. A setting is listed only while the confirmed state reports it and the session exposes a command for it, so the list follows the measured device instead of a cached client copy. A TWS state that does not permit a write (for example an equalizer with one earbud disconnected) removes that setting.
+- `setting --json` keeps the array of `{settingId, value: {type, value}}` entries. Write results go to stderr, so stdout remains valid JSON. Text mode keeps the outcome lines followed by the value table.
+- Exit code 0 means every requested write applied and every read succeeded; a failed operation exits 1. An unsupported setting is refused before any frame and reported as unsupported. A write the device did not confirm carries the session's typed error, including `Unconfirmed` after a link is lost between the write and its read-back. The two results are distinguishable both by the typed variant and by the reported text.
+- Against the former contract examples the envelope, option codes, value types, table columns and exit codes are unchanged. The content now comes from the confirmed session state: settings the session does not expose (serial numbers, local equalizer profiles, import/export, per-button actions) are refused as unsupported instead of being served by the former settings layer. A read-only identity or state is a typed error, not a partially filled list.
+- The session and its transport are closed on every path, including read-only and failed ones. A new invocation opens a new connection and starts from a fresh confirmed read; a write interrupted by a disconnect is never replayed.
+- Only the model and firmware are published. Serial numbers and Bluetooth addresses have no catalog entry, so they are refused like any other unsupported setting. Local equalizer profiles, import/export and the per-button action layouts are not exposed yet and are reported as unsupported; the remaining settings follow the parity matrix in later work.
+- `cargo test --locked -p openscq30-cli --bin openscq30 --test device` covers the virtual A3954 write and restore, the family setting differences, the contract envelopes and the typed write results (including a lost link through the executor tests).
+
 ## Checks
 
 With the relevant host prerequisites installed, the current Rust-client suite is:
@@ -489,7 +510,7 @@ python3 -m unittest discover -s scripts/tests -v
 
 For modular core, transport, protocol fixture and CLI pilot changes, follow the core checks on Windows and Linux. For device writes and vendored skills, use the repository review rules. [Core and pilot checks](../.agents/skills/openscl4-checks/SKILL.md#2-full-core-and-pilot-gate) · [Review standards](agents/review-standards.md)
 
-The lint workflow runs the Python checks for documentation, protocol fixtures, workflow rules and release tooling. The release workflow also runs them before packaging. The Linux test workflow runs the Rust and CLI pilot suites.
+The lint workflow runs the Python checks for documentation, protocol fixtures, workflow rules and release tooling. The release workflow also runs them before packaging. The Linux test workflow runs the Rust, CLI pilot and CLI settings-command suites.
 
 Install the pre-commit hook once per clone with `bash scripts/git-hooks/install.sh` (or `just install-hooks`); it serves every worktree of the clone and leaves other hooks in place. Before each commit it checks only the staged files: rustfmt for Rust, ktlint for Kotlin, Prettier for the Markdown that `just format-check` covers, shellcheck for shell scripts, and the Python suite when its inputs change. A tool that is not installed is reported and skipped, and CI still runs the full gate. Skip the hook once with `git commit --no-verify`.
 
