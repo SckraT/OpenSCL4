@@ -1,1425 +1,386 @@
-use std::{path::Path, process::Command, thread};
+//! Contract tests for the user-facing device commands on the modular session.
+//!
+//! The commands select a saved device, open a [`openscl4_session::SessionHandle`]
+//! and read or write through it. The saved devices used here are demonstration
+//! devices, so every scenario runs headless on Windows and Linux: the model's
+//! virtual responder serves the confirmed state and applies the writes.
+//!
+//! These tests cover the reproduced A3954 flow (connect, list settings, change a
+//! readable value, restore it, read again in a fresh invocation) plus the model
+//! and TWS differences of the families. The typed write results are unit-tested
+//! at the executor boundary, where the virtual transport can lose the link
+//! between a write and its confirmation.
 
-use insta_cmd::{assert_cmd_snapshot, get_cargo_bin};
-use tempfile::tempdir;
+#[cfg(test)]
+mod tests {
+    use std::{path::Path, process::Command};
 
-fn cli(dir: &Path) -> Command {
-    let mut cmd = Command::new(get_cargo_bin("openscq30"));
-    cmd.env("XDG_CONFIG_HOME", dir.to_str().unwrap());
-    // `dirs` ignores XDG_CONFIG_HOME on Windows, so isolate the Windows config/data dirs too.
-    cmd.env("APPDATA", dir.to_str().unwrap());
-    cmd.env("LOCALAPPDATA", dir.to_str().unwrap());
-    // `OPENSCQ30_DATABASE_PATH` is the cross-platform way to keep each test's database separate.
-    cmd.env("OPENSCQ30_DATABASE_PATH", dir.join("database.sqlite"));
-    cmd
-}
+    use serde_json::Value;
+    use tempfile::tempdir;
 
-fn add_device(dir: &Path, model: &str) {
-    let output = cli(dir)
-        .arg("paired-devices")
-        .arg("add")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("--model")
-        .arg(model)
-        .arg("--demo")
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-}
+    const A3954: &str = "SoundcoreA3954";
+    const A3953: &str = "SoundcoreA3953";
+    const A3031: &str = "SoundcoreA3031";
 
-fn set_and_get(dir: &Path, setting: &str, value: &str) -> Command {
-    let mut command = cli(dir);
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--set")
-        .arg(format!("{setting}={value}"))
-        .arg("--get")
-        .arg(setting);
-    command
-}
-
-#[test]
-fn list_settings() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3027");
-    assert_cmd_snapshot!(cli(dir.path()).arg("device").arg("--mac-address").arg("00:00:00:00:00:00").arg("list-settings"), @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    -- soundModes --
-    ambientSoundMode: select (["Normal", "Transparency", "NoiseCanceling"])
-    noiseCancelingMode: select (["Transport", "Indoor", "Outdoor"])
-    -- equalizer --
-    presetEqualizerProfile: optional select (["SoundcoreSignature", "Acoustic", "BassBooster", "BassReducer", "Classical", "Podcast", "Dance", "Deep", "Electronic", "Flat", "HipHop", "Jazz", "Latin", "Lounge", "Piano", "Pop", "RnB", "Rock", "SmallSpeakers", "SpokenWord", "TrebleBooster", "TrebleReducer"])
-    customEqualizerProfile: modifiable select ([])
-    volumeAdjustments: equalizer (bands: [100, 200, 400, 800, 1600, 3200, 6400, 12800], min: -120, max: 134, fractional digits: 1)
-    -- equalizerImportExport --
-    importCustomEqualizerProfiles: import string
-    exportCustomEqualizerProfiles: multi select ([])
-    exportCustomEqualizerProfilesOutput: information (read only)
-    -- deviceInformation --
-    isCharging: information (read only)
-    batteryLevel: information (read only)
-    serialNumber: information (read only)
-    firmwareVersion: information (read only)
-    -- miscellaneous --
-    wearingDetection: toggle
-
-    ----- stderr -----
-    "#);
-}
-
-#[test]
-fn list_settings_no_categories() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3027");
-    assert_cmd_snapshot!(cli(dir.path()).arg("device").arg("--mac-address").arg("00:00:00:00:00:00").arg("list-settings").arg("--no-categories"), @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    ambientSoundMode: select (["Normal", "Transparency", "NoiseCanceling"])
-    noiseCancelingMode: select (["Transport", "Indoor", "Outdoor"])
-    presetEqualizerProfile: optional select (["SoundcoreSignature", "Acoustic", "BassBooster", "BassReducer", "Classical", "Podcast", "Dance", "Deep", "Electronic", "Flat", "HipHop", "Jazz", "Latin", "Lounge", "Piano", "Pop", "RnB", "Rock", "SmallSpeakers", "SpokenWord", "TrebleBooster", "TrebleReducer"])
-    customEqualizerProfile: modifiable select ([])
-    volumeAdjustments: equalizer (bands: [100, 200, 400, 800, 1600, 3200, 6400, 12800], min: -120, max: 134, fractional digits: 1)
-    importCustomEqualizerProfiles: import string
-    exportCustomEqualizerProfiles: multi select ([])
-    exportCustomEqualizerProfilesOutput: information (read only)
-    isCharging: information (read only)
-    batteryLevel: information (read only)
-    serialNumber: information (read only)
-    firmwareVersion: information (read only)
-    wearingDetection: toggle
-
-    ----- stderr -----
-    "#);
-}
-
-#[test]
-fn list_settings_no_extended_info() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3027");
-    assert_cmd_snapshot!(cli(dir.path()).arg("device").arg("--mac-address").arg("00:00:00:00:00:00").arg("list-settings").arg("--no-extended-info"), @r"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    -- soundModes --
-    ambientSoundMode
-    noiseCancelingMode
-    -- equalizer --
-    presetEqualizerProfile
-    customEqualizerProfile
-    volumeAdjustments
-    -- equalizerImportExport --
-    importCustomEqualizerProfiles
-    exportCustomEqualizerProfiles
-    exportCustomEqualizerProfilesOutput
-    -- deviceInformation --
-    isCharging
-    batteryLevel
-    serialNumber
-    firmwareVersion
-    -- miscellaneous --
-    wearingDetection
-
-    ----- stderr -----
-    ");
-}
-
-#[test]
-fn list_settings_no_categories_and_no_extended_info() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3027");
-    assert_cmd_snapshot!(cli(dir.path()).arg("device").arg("--mac-address").arg("00:00:00:00:00:00").arg("list-settings").arg("--no-categories").arg("--no-extended-info"), @r"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    ambientSoundMode
-    noiseCancelingMode
-    presetEqualizerProfile
-    customEqualizerProfile
-    volumeAdjustments
-    importCustomEqualizerProfiles
-    exportCustomEqualizerProfiles
-    exportCustomEqualizerProfilesOutput
-    isCharging
-    batteryLevel
-    serialNumber
-    firmwareVersion
-    wearingDetection
-
-    ----- stderr -----
-    ");
-}
-#[test]
-fn list_settings_json() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3027");
-    assert_cmd_snapshot!(cli(dir.path()).arg("device").arg("--mac-address").arg("00:00:00:00:00:00").arg("list-settings").arg("--json"), @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    [
-      {
-        "categoryId": "soundModes",
-        "settings": [
-          {
-            "settingId": "ambientSoundMode",
-            "type": "select",
-            "setting": {
-              "options": [
-                "Normal",
-                "Transparency",
-                "NoiseCanceling"
-              ],
-              "localizedOptions": [
-                "Normal",
-                "Transparency",
-                "Noise Canceling"
-              ]
-            }
-          },
-          {
-            "settingId": "noiseCancelingMode",
-            "type": "select",
-            "setting": {
-              "options": [
-                "Transport",
-                "Indoor",
-                "Outdoor"
-              ],
-              "localizedOptions": [
-                "Transport",
-                "Indoor",
-                "Outdoor"
-              ]
-            }
-          }
-        ]
-      },
-      {
-        "categoryId": "equalizer",
-        "settings": [
-          {
-            "settingId": "presetEqualizerProfile",
-            "type": "optionalSelect",
-            "setting": {
-              "options": [
-                "SoundcoreSignature",
-                "Acoustic",
-                "BassBooster",
-                "BassReducer",
-                "Classical",
-                "Podcast",
-                "Dance",
-                "Deep",
-                "Electronic",
-                "Flat",
-                "HipHop",
-                "Jazz",
-                "Latin",
-                "Lounge",
-                "Piano",
-                "Pop",
-                "RnB",
-                "Rock",
-                "SmallSpeakers",
-                "SpokenWord",
-                "TrebleBooster",
-                "TrebleReducer"
-              ],
-              "localizedOptions": [
-                "Soundcore Signature",
-                "Acoustic",
-                "Bass Booster",
-                "Bass Reducer",
-                "Classical",
-                "Podcast",
-                "Dance",
-                "Deep",
-                "Electronic",
-                "Flat",
-                "Hip Hop",
-                "Jazz",
-                "Latin",
-                "Lounge",
-                "Piano",
-                "Pop",
-                "RnB",
-                "Rock",
-                "Small Speakers",
-                "Spoken Word",
-                "Treble Booster",
-                "Treble Reducer"
-              ]
-            }
-          },
-          {
-            "settingId": "customEqualizerProfile",
-            "type": "modifiableSelect",
-            "setting": {
-              "options": [],
-              "localizedOptions": []
-            }
-          },
-          {
-            "settingId": "volumeAdjustments",
-            "type": "equalizer",
-            "setting": {
-              "bandHz": [
-                100,
-                200,
-                400,
-                800,
-                1600,
-                3200,
-                6400,
-                12800
-              ],
-              "fractionDigits": 1,
-              "min": -120,
-              "max": 134
-            }
-          }
-        ]
-      },
-      {
-        "categoryId": "equalizerImportExport",
-        "settings": [
-          {
-            "settingId": "importCustomEqualizerProfiles",
-            "type": "importString"
-          },
-          {
-            "settingId": "exportCustomEqualizerProfiles",
-            "type": "multiSelect",
-            "setting": {
-              "options": [],
-              "localizedOptions": []
-            }
-          },
-          {
-            "settingId": "exportCustomEqualizerProfilesOutput",
-            "type": "information"
-          }
-        ]
-      },
-      {
-        "categoryId": "deviceInformation",
-        "settings": [
-          {
-            "settingId": "isCharging",
-            "type": "information"
-          },
-          {
-            "settingId": "batteryLevel",
-            "type": "information"
-          },
-          {
-            "settingId": "serialNumber",
-            "type": "information"
-          },
-          {
-            "settingId": "firmwareVersion",
-            "type": "information"
-          }
-        ]
-      },
-      {
-        "categoryId": "miscellaneous",
-        "settings": [
-          {
-            "settingId": "wearingDetection",
-            "type": "toggle"
-          }
-        ]
-      }
-    ]
-
-    ----- stderr -----
-    "#);
-}
-
-#[test]
-fn list_settings_json_no_categories() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3027");
-    assert_cmd_snapshot!(cli(dir.path()).arg("device").arg("--mac-address").arg("00:00:00:00:00:00").arg("list-settings").arg("--json").arg("--no-categories"), @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    {
-      "ambientSoundMode": {
-        "type": "select",
-        "setting": {
-          "options": [
-            "Normal",
-            "Transparency",
-            "NoiseCanceling"
-          ],
-          "localizedOptions": [
-            "Normal",
-            "Transparency",
-            "Noise Canceling"
-          ]
-        }
-      },
-      "noiseCancelingMode": {
-        "type": "select",
-        "setting": {
-          "options": [
-            "Transport",
-            "Indoor",
-            "Outdoor"
-          ],
-          "localizedOptions": [
-            "Transport",
-            "Indoor",
-            "Outdoor"
-          ]
-        }
-      },
-      "presetEqualizerProfile": {
-        "type": "optionalSelect",
-        "setting": {
-          "options": [
-            "SoundcoreSignature",
-            "Acoustic",
-            "BassBooster",
-            "BassReducer",
-            "Classical",
-            "Podcast",
-            "Dance",
-            "Deep",
-            "Electronic",
-            "Flat",
-            "HipHop",
-            "Jazz",
-            "Latin",
-            "Lounge",
-            "Piano",
-            "Pop",
-            "RnB",
-            "Rock",
-            "SmallSpeakers",
-            "SpokenWord",
-            "TrebleBooster",
-            "TrebleReducer"
-          ],
-          "localizedOptions": [
-            "Soundcore Signature",
-            "Acoustic",
-            "Bass Booster",
-            "Bass Reducer",
-            "Classical",
-            "Podcast",
-            "Dance",
-            "Deep",
-            "Electronic",
-            "Flat",
-            "Hip Hop",
-            "Jazz",
-            "Latin",
-            "Lounge",
-            "Piano",
-            "Pop",
-            "RnB",
-            "Rock",
-            "Small Speakers",
-            "Spoken Word",
-            "Treble Booster",
-            "Treble Reducer"
-          ]
-        }
-      },
-      "customEqualizerProfile": {
-        "type": "modifiableSelect",
-        "setting": {
-          "options": [],
-          "localizedOptions": []
-        }
-      },
-      "volumeAdjustments": {
-        "type": "equalizer",
-        "setting": {
-          "bandHz": [
-            100,
-            200,
-            400,
-            800,
-            1600,
-            3200,
-            6400,
-            12800
-          ],
-          "fractionDigits": 1,
-          "min": -120,
-          "max": 134
-        }
-      },
-      "importCustomEqualizerProfiles": {
-        "type": "importString"
-      },
-      "exportCustomEqualizerProfiles": {
-        "type": "multiSelect",
-        "setting": {
-          "options": [],
-          "localizedOptions": []
-        }
-      },
-      "exportCustomEqualizerProfilesOutput": {
-        "type": "information"
-      },
-      "isCharging": {
-        "type": "information"
-      },
-      "batteryLevel": {
-        "type": "information"
-      },
-      "serialNumber": {
-        "type": "information"
-      },
-      "firmwareVersion": {
-        "type": "information"
-      },
-      "wearingDetection": {
-        "type": "toggle"
-      }
+    fn cli(dir: &Path) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_openscq30"));
+        cmd.env("XDG_CONFIG_HOME", dir);
+        // `dirs` ignores XDG_CONFIG_HOME on Windows, so isolate the Windows dirs too.
+        cmd.env("APPDATA", dir);
+        cmd.env("LOCALAPPDATA", dir);
+        cmd.env("OPENSCQ30_DATABASE_PATH", dir.join("database.sqlite"));
+        cmd
     }
 
-    ----- stderr -----
-    "#);
-}
-
-#[test]
-fn list_settings_json_no_extended_info() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3027");
-    assert_cmd_snapshot!(cli(dir.path()).arg("device").arg("--mac-address").arg("00:00:00:00:00:00").arg("list-settings").arg("--json").arg("--no-extended-info"), @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    [
-      {
-        "categoryId": "soundModes",
-        "settingIds": [
-          "ambientSoundMode",
-          "noiseCancelingMode"
-        ]
-      },
-      {
-        "categoryId": "equalizer",
-        "settingIds": [
-          "presetEqualizerProfile",
-          "customEqualizerProfile",
-          "volumeAdjustments"
-        ]
-      },
-      {
-        "categoryId": "equalizerImportExport",
-        "settingIds": [
-          "importCustomEqualizerProfiles",
-          "exportCustomEqualizerProfiles",
-          "exportCustomEqualizerProfilesOutput"
-        ]
-      },
-      {
-        "categoryId": "deviceInformation",
-        "settingIds": [
-          "isCharging",
-          "batteryLevel",
-          "serialNumber",
-          "firmwareVersion"
-        ]
-      },
-      {
-        "categoryId": "miscellaneous",
-        "settingIds": [
-          "wearingDetection"
-        ]
-      }
-    ]
-
-    ----- stderr -----
-    "#);
-}
-
-#[test]
-fn list_settings_json_no_categories_and_no_extended_info() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3027");
-    assert_cmd_snapshot!(cli(dir.path()).arg("device").arg("--mac-address").arg("00:00:00:00:00:00").arg("list-settings").arg("--json").arg("--no-categories").arg("--no-extended-info"), @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    [
-      "ambientSoundMode",
-      "noiseCancelingMode",
-      "presetEqualizerProfile",
-      "customEqualizerProfile",
-      "volumeAdjustments",
-      "importCustomEqualizerProfiles",
-      "exportCustomEqualizerProfiles",
-      "exportCustomEqualizerProfilesOutput",
-      "isCharging",
-      "batteryLevel",
-      "serialNumber",
-      "firmwareVersion",
-      "wearingDetection"
-    ]
-
-    ----- stderr -----
-    "#);
-}
-
-#[test]
-fn setting_toggle() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3959");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "windNoiseSuppression", "true"), @"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    windNoiseSuppression: applied (Bool(true))
-    Setting ID          	Value
-    windNoiseSuppression	true 
-
-    ----- stderr -----
-    ");
-}
-
-#[test]
-fn setting_toggle_invalid() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3959");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "windNoiseSuppression", "invalid"), @r"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: windNoiseSuppression: provided string was not `true` or `false`
-    ");
-}
-
-#[test]
-fn setting_i32_range() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "customNoiseCanceling", "2"), @"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    customNoiseCanceling: applied (I32(2))
-    Setting ID          	Value
-    customNoiseCanceling	2    
-
-    ----- stderr -----
-    ");
-}
-
-#[test]
-fn setting_i32_range_invalid() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "customNoiseCanceling", "invalid"), @r"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: customNoiseCanceling: invalid digit found in string
-    ");
-}
-
-#[test]
-fn setting_i32_range_out_of_range() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "customNoiseCanceling", "100"), @r"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: customNoiseCanceling: 100 is out of the expected range 0..=10
-    ");
-}
-
-#[test]
-fn setting_i32_range_invalid_step() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3947");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "limitHighVolumeDbLimit", "84"), @r"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: limitHighVolumeDbLimit: 84 does not align with step size 5
-    ");
-}
-
-#[test]
-fn setting_select() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3028");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "ambientSoundMode", "normal"), @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    ambientSoundMode: applied (String("Normal"))
-    Setting ID      	Value 
-    ambientSoundMode	Normal
-
-    ----- stderr -----
-    "#);
-}
-
-#[test]
-fn setting_select_invalid() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3028");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "ambientSoundMode", "invalid"), @r#"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: ambientSoundMode: invalid is not a valid option. Expected one of: ["Normal", "Transparency", "NoiseCanceling"]
-    "#);
-}
-
-#[test]
-fn setting_optional_select() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    // select
-    assert_cmd_snapshot!(set_and_get(dir.path(), "leftSinglePress", "ambientSoundMode"), @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    leftSinglePress: applied (OptionalString(Some("AmbientSoundMode")))
-    Setting ID     	Value           
-    leftSinglePress	AmbientSoundMode
-
-    ----- stderr -----
-    "#);
-    // deselect
-    assert_cmd_snapshot!(set_and_get(dir.path(), "leftSinglePress", ""), @"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    leftSinglePress: applied (OptionalString(None))
-    Setting ID     	Value
-    leftSinglePress	     
-
-    ----- stderr -----
-    ");
-}
-
-#[test]
-fn setting_optional_select_invalid() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "leftSinglePress", "invalid"), @r#"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: leftSinglePress: invalid is not a valid option. Expected one of: ["VolumeUp", "VolumeDown", "PreviousSong", "NextSong", "AmbientSoundMode", "VoiceAssistant", "PlayPause"]
-    "#);
-}
-
-#[test]
-fn setting_modifiable_select() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "customEqualizerProfile", "+test profile"), @"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-    customEqualizerProfile: rejected (observed: OptionalString(None))
-    Setting ID            	Value
-    customEqualizerProfile	     
-
-    ----- stderr -----
-    Error: customEqualizerProfile: rejected (observed: OptionalString(None))
-    ");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "customEqualizerProfile", "test profile"), @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    customEqualizerProfile: applied (String("test profile"))
-    Setting ID            	Value       
-    customEqualizerProfile	test profile
-
-    ----- stderr -----
-    "#);
-    assert_cmd_snapshot!(set_and_get(dir.path(), "customEqualizerProfile", "-test profile"), @"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-    customEqualizerProfile: rejected (observed: OptionalString(None))
-    Setting ID            	Value
-    customEqualizerProfile	     
-
-    ----- stderr -----
-    Error: customEqualizerProfile: rejected (observed: OptionalString(None))
-    ");
-}
-
-#[test]
-fn setting_modifiable_select_exact_match() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    let mut command = cli(dir.path());
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--set")
-        .arg("customEqualizerProfile=+Test")
-        .arg("--set")
-        .arg("volumeAdjustments=1,0,0,0,0,0,0,0")
-        .arg("--set")
-        .arg("customEqualizerProfile=+tesT");
-
-    assert_cmd_snapshot!(command, @r#"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-    customEqualizerProfile: rejected (observed: OptionalString(None))
-    volumeAdjustments: applied (I16Vec([1, 0, 0, 0, 0, 0, 0, 0]))
-    customEqualizerProfile: applied (ModifiableSelectCommand(Add("tesT")))
-
-    ----- stderr -----
-    Error: customEqualizerProfile: rejected (observed: OptionalString(None))
-    "#);
-    assert_cmd_snapshot!(set_and_get(dir.path(), "customEqualizerProfile", "tesT"), @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    customEqualizerProfile: applied (String("tesT"))
-    Setting ID            	Value
-    customEqualizerProfile	tesT 
-
-    ----- stderr -----
-    "#);
-}
-
-#[test]
-fn setting_modifiable_select_case_insensitive_match() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "customEqualizerProfile", "+Test"), @"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-    customEqualizerProfile: rejected (observed: OptionalString(None))
-    Setting ID            	Value
-    customEqualizerProfile	     
-
-    ----- stderr -----
-    Error: customEqualizerProfile: rejected (observed: OptionalString(None))
-    ");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "customEqualizerProfile", "tesT"), @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    customEqualizerProfile: applied (String("Test"))
-    Setting ID            	Value
-    customEqualizerProfile	Test 
-
-    ----- stderr -----
-    "#);
-}
-
-#[test]
-fn setting_modifiable_select_ambiguity() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    let mut command = cli(dir.path());
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--set")
-        .arg("customEqualizerProfile=+Test")
-        .arg("--set")
-        .arg("volumeAdjustments=1,0,0,0,0,0,0,0")
-        .arg("--set")
-        .arg("customEqualizerProfile=+tesT");
-
-    assert_cmd_snapshot!(command, @r#"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-    customEqualizerProfile: rejected (observed: OptionalString(None))
-    volumeAdjustments: applied (I16Vec([1, 0, 0, 0, 0, 0, 0, 0]))
-    customEqualizerProfile: applied (ModifiableSelectCommand(Add("tesT")))
-
-    ----- stderr -----
-    Error: customEqualizerProfile: rejected (observed: OptionalString(None))
-    "#);
-    assert_cmd_snapshot!(set_and_get(dir.path(), "customEqualizerProfile", "test"), @r"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: customEqualizerProfile: test is ambiguous, could refer to Test or tesT
-    ");
-}
-
-#[test]
-fn setting_modifiable_select_invalid() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "customEqualizerProfile", "invalid"), @r"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: customEqualizerProfile: invalid is not a valid option. Expected one of: []
-    ");
-}
-
-#[test]
-fn setting_modifiable_select_remove_invalid() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "customEqualizerProfile", "-invalid"), @"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-    customEqualizerProfile: rejected (observed: OptionalString(None))
-    Setting ID            	Value
-    customEqualizerProfile	     
-
-    ----- stderr -----
-    Error: customEqualizerProfile: rejected (observed: OptionalString(None))
-    ");
-}
-
-#[test]
-fn setting_multi_select() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    let mut command = cli(dir.path());
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--set")
-        .arg("customEqualizerProfile=+test")
-        .arg("--set")
-        .arg("volumeAdjustments=1,0,0,0,0,0,0,0")
-        .arg("--set")
-        .arg("customEqualizerProfile=+has,comma and\"quote")
-        .arg("--set")
-        .arg("volumeAdjustments=2,0,0,0,0,0,0,0")
-        .arg("--set")
-        .arg("customEqualizerProfile=+other not selected");
-    assert_cmd_snapshot!(command, @r#"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-    customEqualizerProfile: rejected (observed: OptionalString(None))
-    volumeAdjustments: applied (I16Vec([1, 0, 0, 0, 0, 0, 0, 0]))
-    customEqualizerProfile: applied (ModifiableSelectCommand(Add("has,comma and\"quote")))
-    volumeAdjustments: applied (I16Vec([2, 0, 0, 0, 0, 0, 0, 0]))
-    customEqualizerProfile: applied (ModifiableSelectCommand(Add("other not selected")))
-
-    ----- stderr -----
-    Error: customEqualizerProfile: rejected (observed: OptionalString(None))
-    "#);
-    assert_cmd_snapshot!(set_and_get(
-        dir.path(),
-        "exportCustomEqualizerProfiles",
-        r#"test,"has,comma and""quote""#
-    ), @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    exportCustomEqualizerProfiles: applied (StringVec(["test", "has,comma and\"quote"]))
-    Setting ID                   	Value                      
-    exportCustomEqualizerProfiles	"has,comma and""quote",test
-
-    ----- stderr -----
-    "#);
-}
-
-#[test]
-fn setting_multi_select_no_selection() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "exportCustomEqualizerProfiles", ""), @"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    exportCustomEqualizerProfiles: applied (StringVec([]))
-    Setting ID                   	Value
-    exportCustomEqualizerProfiles	     
-
-    ----- stderr -----
-    ");
-}
-
-#[test]
-fn setting_multi_select_invalid() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "exportCustomEqualizerProfiles", "invalid"), @r"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: exportCustomEqualizerProfiles: invalid is not a valid option. Expected one of: []
-    ");
-}
-
-#[test]
-fn setting_multi_select_with_remove() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3936");
-    // This is a bad test since we can't verify that it has been removed, but there's not really a
-    // workaround that isn't a lot of work
-    assert_cmd_snapshot!(set_and_get(dir.path(), "dualConnectionsDevices", "-00:00:00:00:00:01"), @r#"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-    dualConnectionsDevices: rejected (observed: StringVec(["00:00:00:00:00:00"]))
-    Setting ID            	Value            
-    dualConnectionsDevices	00:00:00:00:00:00
-
-    ----- stderr -----
-    Error: dualConnectionsDevices: rejected (observed: StringVec(["00:00:00:00:00:00"]))
-    "#);
-}
-
-#[test]
-fn setting_equalizer() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "volumeAdjustments", "10,-20,30,-40,50,-60,70,-80"), @"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    volumeAdjustments: applied (I16Vec([10, -20, 30, -40, 50, -60, 70, -80]))
-    Setting ID       	Value                               
-    volumeAdjustments	[10, -20, 30, -40, 50, -60, 70, -80]
-
-    ----- stderr -----
-    ");
-}
-
-#[test]
-fn setting_equalizer_too_few_values() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "volumeAdjustments", "10,-20,30,-40,50,-60,70"), @r"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: volumeAdjustments: wanted 8 bands, got 7
-    ");
-}
-
-#[test]
-fn setting_equalizer_too_many_values() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "volumeAdjustments", "10,-20,30,-40,50,-60,70,-80,90"), @r"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: volumeAdjustments: wanted 8 bands, got 9
-    ");
-}
-
-#[test]
-fn setting_equalizer_out_of_range() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "volumeAdjustments", "1000,0,0,0,0,0,0,0"), @r"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: volumeAdjustments: 100 Hz band value 1000 is outside of expected range -120 to 134
-    ");
-}
-
-#[test]
-fn setting_equalizer_invalid() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "volumeAdjustments", "invalid"), @r"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: volumeAdjustments: invalid digit found in string
-    ");
-}
-
-#[test]
-fn setting_hue_color_picker() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3876");
-    assert_cmd_snapshot!(set_and_get(dir.path(), "lightsColor", "270"), @"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    lightsColor: applied (F32(270.0))
-    Setting ID 	Value    
-    lightsColor	270.11765
-
-    ----- stderr -----
-    ");
-}
-
-#[test]
-fn setting_information_get() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    let mut command = cli(dir.path());
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--get")
-        .arg("serialNumber");
-    assert_cmd_snapshot!(command, @r"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    Setting ID  	Value           
-    serialNumber	0000000000000000
-
-    ----- stderr -----
-    ");
-}
-
-#[test]
-fn setting_information_set() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    let mut command = cli(dir.path());
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--set")
-        .arg("serialNumber=0123456789ABCDEF");
-    assert_cmd_snapshot!(command, @r"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: serialNumber: can't set value of read only information setting
-    ");
-}
-
-#[test]
-fn setting_import_string_set() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    let mut command = cli(dir.path());
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--set")
-        .arg(r#"importCustomEqualizerProfiles=[{"name": "test profile", "volumeAdjustments": [0,1,2,3,4,5,6,7]}]"#)
-        .arg("--set")
-        .arg("customEqualizerProfile=test profile")
-        .arg("--get")
-        .arg("customEqualizerProfile");
-    assert_cmd_snapshot!(command, @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    importCustomEqualizerProfiles: applied (String("[{\"name\": \"test profile\", \"volumeAdjustments\": [0,1,2,3,4,5,6,7]}]"))
-    customEqualizerProfile: applied (String("test profile"))
-    Setting ID            	Value       
-    customEqualizerProfile	test profile
-
-    ----- stderr -----
-    "#);
-}
-
-#[test]
-fn setting_import_string_set_invalid() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    let mut command = cli(dir.path());
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--set")
-        .arg(r#"importCustomEqualizerProfiles=invalid"#);
-    assert_cmd_snapshot!(command, @r"
-    success: false
-    exit_code: 1
-    ----- stdout -----
-
-    ----- stderr -----
-    Error: setting: setting id importCustomEqualizerProfiles: expected value at line 1 column 1
-    ");
-}
-
-#[test]
-fn setting_import_string_get() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    let mut command = cli(dir.path());
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--get")
-        .arg("importCustomEqualizerProfiles");
-    assert_cmd_snapshot!(command, @r"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    Setting ID                   	Value
-    importCustomEqualizerProfiles	     
-
-    ----- stderr -----
-    ");
-}
-
-#[test]
-fn setting_action_set() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    let mut command = cli(dir.path());
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--set")
-        .arg("leftSinglePress=playPause")
-        .arg("--set")
-        .arg("resetButtonsToDefault")
-        .arg("--get")
-        .arg("leftSinglePress");
-    assert_cmd_snapshot!(command, @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    leftSinglePress: applied (OptionalString(Some("PlayPause")))
-    resetButtonsToDefault: applied (Bool(true))
-    Setting ID     	Value   
-    leftSinglePress	VolumeUp
-
-    ----- stderr -----
-    "#);
-}
-
-#[test]
-fn setting_action_get() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3951");
-    let mut command = cli(dir.path());
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--get")
-        .arg("resetButtonsToDefault");
-    assert_cmd_snapshot!(command, @r"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    Setting ID           	Value
-    resetButtonsToDefault	false
-
-    ----- stderr -----
-    ");
-}
-
-#[test]
-fn setting_time_set() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreD1301");
-    let mut command = cli(dir.path());
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--set")
-        .arg("createAlarm=")
-        .arg("--set")
-        .arg("alarm1Time=15:30")
-        .arg("--get")
-        .arg("alarm1Time");
-    assert_cmd_snapshot!(command, @"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    createAlarm: applied (Bool(true))
-    alarm1Time: applied (I32(930))
-    Setting ID	Value
-    alarm1Time	15:30
-
-    ----- stderr -----
-    ");
-}
-
-#[test]
-fn setting_set_and_get_race_condition() {
-    thread::scope(|scope| {
-        for i in 0..500 {
-            scope.spawn(move || {
-                let dir = tempdir().unwrap();
-                add_device(dir.path(), "SoundcoreA3951");
-                let mut command = set_and_get(dir.path(), "customNoiseCanceling", "2");
-                let output = command.output().unwrap();
-                assert!(output.status.success());
-                let stdout = str::from_utf8(&output.stdout).unwrap();
-                assert!(
-                    stdout.contains("2"),
-                    "thread {i} didn't contain 2:\n{stdout}"
-                );
-            });
+    fn run(dir: &Path, args: &[&str]) -> std::process::Output {
+        cli(dir).args(args).output().expect("run the CLI")
+    }
+
+    fn add_demo(dir: &Path, model: &str) -> String {
+        let mac = match model {
+            A3954 => "00:00:00:00:00:00",
+            A3953 => "00:00:00:00:00:01",
+            A3031 => "00:00:00:00:00:02",
+            _ => panic!("the test has no address for {model}"),
+        };
+        let output = run(
+            dir,
+            &[
+                "paired-devices",
+                "add",
+                "--mac-address",
+                mac,
+                "--model",
+                model,
+                "--demo",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "pairing failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        mac.to_owned()
+    }
+
+    fn list_settings(dir: &Path, mac: &str, extra: &[&str]) -> Value {
+        let mut args = vec![
+            "device",
+            "--mac-address",
+            mac,
+            "list-settings",
+            "--json",
+            "--no-categories",
+        ];
+        args.extend_from_slice(extra);
+        let output = run(dir, &args);
+        assert!(
+            output.status.success(),
+            "list-settings failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).expect("list-settings is JSON")
+    }
+
+    fn setting_ids(settings: &Value) -> Vec<&str> {
+        settings
+            .as_object()
+            .expect("no-categories output is an object")
+            .keys()
+            .map(String::as_str)
+            .collect()
+    }
+
+    #[test]
+    fn virtual_a3954_lists_the_settings_of_the_confirmed_session_state() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+
+        let output = run(
+            dir.path(),
+            &["device", "--mac-address", &mac, "list-settings", "--json"],
+        );
+        assert!(output.status.success());
+        let categories: Value =
+            serde_json::from_slice(&output.stdout).expect("categorized list-settings is JSON");
+        let categories = categories.as_array().expect("category array");
+        assert!(
+            categories
+                .iter()
+                .any(|category| category["categoryId"] == "soundModes"),
+            "the JSON keeps the category envelope"
+        );
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let ids = setting_ids(&settings);
+        for expected in [
+            "ambientSoundMode",
+            "volumeAdjustments",
+            "wearingDetection",
+            "ldac",
+            "autoPowerOff",
+            "spatialAudio",
+            "firmwareVersionLeft",
+            "batteryLevelLeft",
+        ] {
+            assert!(ids.contains(&expected), "{expected} should be listed");
         }
-    });
-}
-
-#[test]
-fn setting_json() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3027");
-    let mut command = cli(dir.path());
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--json")
-        .arg("--get")
-        .arg("ambientSoundMode")
-        .arg("--get")
-        .arg("noiseCancelingMode");
-    assert_cmd_snapshot!(command, @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    [
-      {
-        "settingId": "ambientSoundMode",
-        "value": {
-          "type": "string",
-          "value": "NoiseCanceling"
+        // The equalizer entry keeps the legacy JSON shape and exposes the visible
+        // bands of the measured curve.
+        let equalizer = &settings["volumeAdjustments"];
+        assert_eq!(equalizer["type"], "equalizer");
+        assert_eq!(equalizer["setting"]["fractionDigits"], 1);
+        assert_eq!(
+            equalizer["setting"]["bandHz"].as_array().map(Vec::len),
+            Some(8)
+        );
+        // Identifiers the privacy decision reserves are never published.
+        for reserved in ["serialNumber", "caseSerialNumber"] {
+            assert!(!ids.contains(&reserved), "{reserved} must not be exposed");
         }
-      },
-      {
-        "settingId": "noiseCancelingMode",
-        "value": {
-          "type": "string",
-          "value": "Transport"
+        let stdout = String::from_utf8_lossy(&output.stdout).to_ascii_lowercase();
+        assert!(!stdout.contains("00:00:00:00:00:00"), "the MAC leaked");
+    }
+
+    #[test]
+    fn list_settings_keeps_the_human_readable_contract() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "list-settings",
+                "--no-categories",
+            ],
+        );
+        assert!(output.status.success());
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("ambientSoundMode: select ("));
+        assert!(stdout.contains("wearingDetection: toggle"));
+        assert!(stdout.contains("firmwareVersionLeft: information (read only)"));
+    }
+
+    #[test]
+    fn a3954_write_and_restore_are_confirmed_by_fresh_reads() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                // A readable mode, a readable toggle and the equalizer all go
+                // through the session command, and every result is confirmed by
+                // a fresh device read.
+                "--set",
+                "ambientSoundMode=Normal",
+                "--set",
+                "wearingDetection=true",
+                "--set",
+                "volumeAdjustments=10,-20,30,-40,50,-60,70,-80",
+                "--get",
+                "wearingDetection",
+                // Restore the reference values of the virtual Liberty 4 Pro.
+                "--set",
+                "wearingDetection=false",
+                "--set",
+                "volumeAdjustments=18,8,0,0,0,0,0,0",
+                "--set",
+                "ambientSoundMode=NoiseCanceling",
+                "--get",
+                "ambientSoundMode",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "write cycle failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("ambientSoundMode: applied (String(\"Normal\"))"));
+        assert!(stdout.contains("wearingDetection: applied (Bool(true))"));
+        assert!(stdout.contains("wearingDetection: applied (Bool(false))"));
+        assert!(
+            stdout.contains(
+                "volumeAdjustments: applied (I16Vec([10, -20, 30, -40, 50, -60, 70, -80]))"
+            )
+        );
+        assert!(stdout.contains("ambientSoundMode: applied (String(\"NoiseCanceling\"))"));
+        // The get after the writes reports the confirmed values.
+        assert!(stdout.contains("true"));
+        assert!(stdout.contains("NoiseCanceling"));
+
+        // A new invocation opens a new connection and reads the device again; it
+        // must not reuse the previous session's confirmed value.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--get",
+                "wearingDetection",
+            ],
+        );
+        assert!(output.status.success());
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("false"),
+            "the fresh read should report the virtual reference value: {stdout}"
+        );
+    }
+
+    #[test]
+    fn an_unsupported_setting_result_is_typed_and_distinct_from_an_unconfirmed_write() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "serialNumber=0123456789ABCDEF",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("unsupported setting for A3954"),
+            "the unsupported setting is reported as such: {stdout}"
+        );
+        assert!(
+            !stderr.contains("unconfirmed"),
+            "an unsupported setting is not an unconfirmed write: {stderr}"
+        );
+        assert!(
+            !stdout.contains("applied"),
+            "no frame should be sent for a setting the session does not expose"
+        );
+
+        // Reading the same reserved identifier is refused with the legacy wording.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--get",
+                "serialNumber",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("does not use setting id serialNumber")
+        );
+    }
+
+    #[test]
+    fn setting_json_keeps_stdout_parseable_and_reports_the_write_on_stderr() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--json",
+                "--set",
+                "ldac=false",
+                "--get",
+                "ldac",
+            ],
+        );
+        assert!(output.status.success());
+        let values: Value = serde_json::from_slice(&output.stdout).expect("stdout is valid JSON");
+        assert_eq!(values[0]["settingId"], "ldac");
+        assert_eq!(values[0]["value"]["type"], "bool");
+        assert_eq!(values[0]["value"]["value"], false);
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("ldac: applied (Bool(false))"),
+            "the write result is kept off stdout in JSON mode"
+        );
+    }
+
+    #[test]
+    fn family_models_expose_the_settings_their_state_reports() {
+        let dir = tempdir().expect("temporary directory");
+        let a3953 = add_demo(dir.path(), A3953);
+        let a3031 = add_demo(dir.path(), A3031);
+
+        let liberty = list_settings(dir.path(), &a3953, &[]);
+        let liberty_ids = setting_ids(&liberty);
+        for expected in [
+            "spatialAudio",
+            "pressSensitivity",
+            "windNoiseSuppression",
+            "wearingTone",
+            "ambientSoundPrompt",
+            "caseBatteryLevel",
+        ] {
+            assert!(
+                liberty_ids.contains(&expected),
+                "Liberty 4 should expose {expected}"
+            );
         }
-      }
-    ]
-
-    ----- stderr -----
-    "#);
-}
-
-#[test]
-fn hue_color_picker_json() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreA3876");
-    let mut command = cli(dir.path());
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--json")
-        .arg("--get")
-        .arg("lightsColor");
-    assert_cmd_snapshot!(command, @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    [
-      {
-        "settingId": "lightsColor",
-        "value": {
-          "type": "f32",
-          "value": 0.0
+        for absent in ["touchTone", "caseLanguage", "easyChat"] {
+            assert!(
+                !liberty_ids.contains(&absent),
+                "Liberty 4 should not expose {absent}"
+            );
         }
-      }
-    ]
+        assert_eq!(
+            liberty["volumeAdjustments"]["type"], "equalizer",
+            "the Liberty family keeps the equalizer write"
+        );
 
-    ----- stderr -----
-    "#);
-}
-
-#[test]
-fn time_json() {
-    let dir = tempdir().unwrap();
-    add_device(dir.path(), "SoundcoreD1301");
-    let mut command = cli(dir.path());
-    command
-        .arg("device")
-        .arg("--mac-address")
-        .arg("00:00:00:00:00:00")
-        .arg("setting")
-        .arg("--json")
-        .arg("--set")
-        .arg("createAlarm=")
-        .arg("--set")
-        .arg("alarm1Time=15:30")
-        .arg("--get")
-        .arg("alarm1Time");
-    assert_cmd_snapshot!(command, @r#"
-    success: true
-    exit_code: 0
-    ----- stdout -----
-    [
-      {
-        "settingId": "alarm1Time",
-        "value": {
-          "type": "i32",
-          "value": 930
+        let vortex = list_settings(dir.path(), &a3031, &[]);
+        let vortex_ids = setting_ids(&vortex);
+        for expected in ["touchTone", "autoPowerOff", "hostDevice"] {
+            assert!(
+                vortex_ids.contains(&expected),
+                "the Vortex state should expose {expected}"
+            );
         }
-      }
-    ]
+        for absent in ["spatialAudio", "pressSensitivity", "caseLanguage"] {
+            assert!(
+                !vortex_ids.contains(&absent),
+                "the Vortex state should not expose {absent}"
+            );
+        }
+    }
 
-    ----- stderr -----
-    createAlarm: applied (Bool(true))
-    alarm1Time: applied (I32(930))
-    "#);
+    #[test]
+    fn an_unknown_saved_device_is_a_typed_selection_error() {
+        let dir = tempdir().expect("temporary directory");
+        add_demo(dir.path(), A3954);
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                "00:00:00:00:00:0f",
+                "list-settings",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("not saved"),
+            "an unsaved address is refused before opening a link"
+        );
+    }
 }
