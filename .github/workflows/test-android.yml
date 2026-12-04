@@ -9,6 +9,8 @@ on:
       - rust-toolchain.toml
       - .build-tool-versions
       - lib/**
+      - core/**
+      - transports/mock/**
       - i18n/**
       - i18n-macros/**
       - uniffi-bindgen/**
