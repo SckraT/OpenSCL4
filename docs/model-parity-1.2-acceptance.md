@@ -1,27 +1,29 @@
 # Приёмка паритета 40 моделей в модульном ядре 1.2.x
 
-Ревизия проверок: `3ec494635555b95d7280aedf751bb33bd2de6873` (`master`, остаточная волна PR #240–#246 после #237/#238).
-Дата: 2026-12-02. Задача: [#203](https://github.com/SckraT/OpenSCL4/issues/203) · методика: [#183](https://github.com/SckraT/OpenSCL4/issues/183) · контракт сессии: [#137](https://github.com/SckraT/OpenSCL4/issues/137).
-Матрица: [снимок на ревизии проверок](https://github.com/SckraT/OpenSCL4/blob/3ec494635555b95d7280aedf751bb33bd2de6873/docs/model-parity-1.2.json) · [JSON с уточнениями](model-parity-1.2.json) · [описание](model-parity-1.2.md).
+Ревизия проверок в `master` — `14ceb9a4e5eefecc406f73932116343ca7d8d65c`. Итоговый CI завершился 2026-12-04 по московскому времени.
+[Задача #203](https://github.com/SckraT/OpenSCL4/issues/203) · [Методика #183](https://github.com/SckraT/OpenSCL4/issues/183) · [Контракт сессии #137](https://github.com/SckraT/OpenSCL4/issues/137)
+
+[Матрица на проверенной ревизии](https://github.com/SckraT/OpenSCL4/blob/14ceb9a4e5eefecc406f73932116343ca7d8d65c/docs/model-parity-1.2.json) · [Текущий JSON](model-parity-1.2.json) · [Описание](model-parity-1.2.md)
 
 ## Итог
 
 - 40 из 40 публичных `DeviceModel` сопоставлены с действующими legacy-драйверами, парсетами состояния,
-  запросами подключения, модулями настроек и демонабором; список реестра сошёлся с матрицей.
-- На одной ревизии прошли: корпус **503** исходящих кадров, модельные и семейные тесты, виртуальные
-  CLI-пилоты (18 целей), диагностика с маскированием, миграция профилей; Windows и Linux CI.
-- Приёмочные запуски на этой ревизии использовали эталоны действующих драйверов и виртуальный транспорт.
-  Ранее сохранённые аппаратные захваты отмечены в `core/data`.
+  запросами подключения и модулями настроек. Список модульного реестра совпадает с матрицей.
+- На одной ревизии в CI Windows и Linux прошли корпус **503** исходящих кадров, модельные и семейные
+  тесты, виртуальные CLI-пилоты, диагностика с маскированием и миграция профилей.
+- Виртуальная приёмка охватывает все 40 моделей на уровне моделей, семейств и сессии. Аппаратные
+  прогоны A3062, A3949 и A3954 зафиксированы отдельно. [Происхождение эталонов](../core/data/README.md)
 
 ## 1. Реестр и матрица
 
-`scripts/tests/test_model_parity.py::test_every_public_model_resolves_its_operations` сравнивает множество
-кодов из `pub enum DeviceModel` (`lib/src/devices/device_model.rs`) с `models[]` матрицы: 40 кодов, без
-дублей. Демонстрационная модель в публичный реестр не входит и проверяется отдельными тестами.
+Сверены три набора из 40 уникальных кодов: публичные модели `DeviceModel`, `models[]` матрицы и
+`DRIVERS` модульного реестра. Тест `test_every_public_model_resolves_its_operations` проверяет состав
+матрицы и её ссылки на операции. Демонстрационная модель проверяется отдельно.
+[Модульный реестр](../core/crates/models/src/registry.rs) · [Проверка матрицы](../scripts/tests/test_model_parity.py)
 
 В уточнённой матрице 40 моделей, **477** записей `coreCoverage` (у каждой модели ≥1), 180
-`operationVariants` (**0** `parityPending`), 103 `moduleOperations` (87 `confirmedReadBack`, 12
-`confirmedState`, 3 `acceptedAck`, **1** `parityPending` с явной причиной). Словарь `result` проверяется
+`operationVariants` и 103 `moduleOperations` (87 `confirmedReadBack`, 13
+`confirmedState`, 3 `acceptedAck`). В вариантах и модулях нет записей `parityPending`. Словарь `result` проверяется
 `scripts/tests/test_parity_vocabulary.py`; происхождение эталонов — `core/data/README.md`.
 
 ## 2. Доказательная база
@@ -39,8 +41,8 @@
 У пяти записей A3004/A3005 уточнён вид доказательства. Исходные состояния взяты из маскированного
 захвата Q20i и примера состояния Q11i в действующем драйвере. Ответы после записи режима и EQ у A3004,
 а также EQ, таймера и флага multipoint у A3005 подготовлены для тестов по документированным полям
-этих состояний. Такие записи отмечены как `protocolFixture`. Результаты протокольных тестов и SHA проверок
-сохраняются. [Эталоны и происхождение кадров](../core/data/README.md#a3004-a3005-and-a3033-state-references)
+этих состояний. Такие записи отмечены как `protocolFixture`.
+[Эталоны и происхождение кадров](../core/data/README.md#a3004-a3005-and-a3033-state-references)
 
 В уточнённой матрице 422 записи `coreCoverage` явно ссылаются на тест. У остальных 55 указан источник
 кадра или формата, в отдельных случаях есть ссылка на аппаратный прогон. Наличие `missing` зависит
@@ -95,7 +97,7 @@
 | A3951  | separateIdentity |      11 | protocolFixture×10, acknowledgement×1                                    |
 | A3952  | dualState        |      16 | protocolFixture×11, legacyFixture×2, legacy×2, acknowledgement×1         |
 | A3953  | dualWithPeers    |       8 | protocolFixture×7, legacyFixture×1                                       |
-| A3954  | dualWithPeers    |      33 | captureReplay×4, protocolFixture×12, legacyFixture×16, acknowledgement×1 |
+| A3954  | dualWithPeers    |      33 | captureReplay×4, protocolFixture×13, legacyFixture×15, acknowledgement×1 |
 | A3955  | dualWithPeers    |      20 | protocolFixture×12, legacyFixture×4, legacy×3, acknowledgement×1         |
 | A3957  | dualWithPeers    |       6 | protocolFixture×4, legacyFixture×2                                       |
 | A3959  | dualWithPeers    |      23 | protocolFixture×10, legacyFixture×12, legacy×1                           |
@@ -107,28 +109,24 @@
 
 ## 4. Проверки на одной ревизии
 
-Локальный гейт на `3ec494635` (Windows) и CI для этого SHA:
+Все три прогона относятся к `14ceb9a4e5eefecc406f73932116343ca7d8d65c` и прошли с первой попытки.
 
-| Проверка                                                                                                                                                                                                                | Результат                                             |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `cargo fmt --all --check`                                                                                                                                                                                               | ok                                                    |
-| `cargo check --locked --workspace --all-targets`                                                                                                                                                                        | ok                                                    |
-| `cargo clippy --locked -p openscl4-models -p openscl4-session -p openscl4-protocol -p openscl4-diagnostics -p openscl4-transport-mock -p openscl4-transport -p openscl4-transport-windows --all-targets -- -D warnings` | ok                                                    |
-| `cargo test -p openscl4-models -p openscl4-session -p openscl4-protocol -p openscl4-diagnostics -p openscl4-transport-mock`                                                                                             | 1373 passed, 0 failed; корпус 503 кадра (conformance) |
-| `cargo test -p openscl4-models --no-default-features`                                                                                                                                                                   | 510 passed                                            |
-| `cargo test -p openscl4-profiles` (миграция)                                                                                                                                                                            | 4 passed                                              |
-| CLI-пилоты, 18 целей                                                                                                                                                                                                    | 101 passed                                            |
-| `python -m unittest discover -s scripts/tests`                                                                                                                                                                          | 58 tests, OK                                          |
-| Prettier-эквивалент по LF-блобам                                                                                                                                                                                        | 22 файла, ok                                          |
+| Гейт    | Покрытие                                                                         | Результат                                                              |
+| ------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Linux   | Модели и сессия, корпус, BlueZ, виртуальный транспорт, диагностика, профили, CLI | [Успешно](https://github.com/SckraT/OpenSCL4/actions/runs/47206556137) |
+| Windows | Модели и сессия, корпус, WinRT, виртуальный транспорт, диагностика, профили, CLI | [Успешно](https://github.com/SckraT/OpenSCL4/actions/runs/47206556161) |
+| Lint    | Clippy, форматирование, документация и ShellCheck                                | [Успешно](https://github.com/SckraT/OpenSCL4/actions/runs/47206556152) |
 
-CI на этой ревизии:
+На обеих ОС прошли 35 модульных тестов CLI и 106 тестов виртуальных пилотов в 19 целях,
+включая `pilot_a3028`. Интеграционный набор `profile_migration` дал 5 успешных тестов на каждой
+ОС. Тесты диагностики проверили маскирование идентификаторов в журнале и ZIP. Корпус проверен
+тестом `decodes_all_outbound_conformance_frames`.
+[Миграция профилей](../lib/tests/profile_migration.rs) ·
+[Экспорт диагностики](../core/crates/diagnostics/tests/export_zip.rs) ·
+[Проверка корпуса](../core/crates/protocol/tests/conformance.rs)
 
-- Linux `test`: <https://github.com/SckraT/OpenSCL4/actions/runs/46934812966>
-- Windows `test windows`: <https://github.com/SckraT/OpenSCL4/actions/runs/46934812856>
-- `lint`: <https://github.com/SckraT/OpenSCL4/actions/runs/46934812872>
-
-В обоих CI-прогонах интеграционный набор CLI включал также `pilot_a3028` и составил 19 целей и 106
-тестов. Команда для модульных тестов CLI приведена отдельно в разделе [«Воспроизведение»](#6-воспроизведение).
+На предыдущей ревизии `0ec9f5ab5` тест WinRT с ожидающим чтением истёк по пятисекундному
+таймауту. Повтор упавшего задания прошёл. [Предыдущий Windows CI](https://github.com/SckraT/OpenSCL4/actions/runs/46979243877)
 
 История ревью и интеграции: PR [#228](https://github.com/SckraT/OpenSCL4/pull/228) (донорский стек
 A3062/A3954/A3949/A3953/A3957), PR [#237](https://github.com/SckraT/OpenSCL4/pull/237) (остаточная волна
@@ -141,7 +139,7 @@ PR [#244](https://github.com/SckraT/OpenSCL4/pull/244) (A3954 Easy Chat/давл
 PR [#245](https://github.com/SckraT/OpenSCL4/pull/245) (A3953 wind-noise и сверка отказов),
 PR [#246](https://github.com/SckraT/OpenSCL4/pull/246) (разбор A3062 peer-cycle).
 
-## 5. Что осталось за рамками приёмки
+## 5. Границы доказательств
 
 После аппаратной приёмки A3954 серийный номер кейса полностью скрывается по решению о приватности.
 Прошивка кейса доступна в состоянии сессии, модуль отмечен `confirmedState`.
@@ -164,6 +162,8 @@ A3954 (`a3954_parity.rs`), подрежимы ANC/прозрачности A3931
 `Transparency`. Отдельный выбор подрежима прозрачности отклоняется до отправки кадра, поскольку список
 `transparency_modes` в legacy пуст. Для моделей, где драйвер не предоставляет настройку, итог приёмки
 фиксируется типизированным отказом до отправки кадра.
+
+## 6. Аппаратные прогоны
 
 ### Аппаратный прогон A3954
 
@@ -191,7 +191,8 @@ A3954 (`a3954_parity.rs`), подрежимы ANC/прозрачности A3931
 приватности проверяют сокрытие серийников устройства и кейса в состоянии и диагностическом ZIP.
 [Запись EQ](../core/crates/session/tests/a3954_parity.rs) ·
 [Проверка приватности](../core/crates/session/tests/diagnostics.rs) ·
-[Задача #202](https://github.com/SckraT/OpenSCL4/issues/202)
+[Задача #202](https://github.com/SckraT/OpenSCL4/issues/202) ·
+[Отчёт PR #258](https://github.com/SckraT/OpenSCL4/pull/258)
 
 ### Аппаратный прогон A3949
 
@@ -221,6 +222,9 @@ A3954 (`a3954_parity.rs`), подрежимы ANC/прозрачности A3931
 - Пользовательская кривая EQ недоступна (типизированный отказ до кадра). Сырые кадры, MAC и серийные
   номера не сохранялись: в отчёте только модель, прошивка, TWS-состояние, проценты заряда и результаты
   операций.
+
+[Задача #201](https://github.com/SckraT/OpenSCL4/issues/201) ·
+[Отчёт PR #259](https://github.com/SckraT/OpenSCL4/pull/259)
 
 ### Аппаратный прогон A3062 multipoint-цикла
 
@@ -267,19 +271,32 @@ confirmed: session timed out during Receive"`, `restoreError: "the confirmed pee
 и отказ от отправки кадра по неподтверждённому списку.
 [Тесты сессии](../core/crates/session/tests/a3062_parity.rs) · [Тесты пилота](../cli/src/cli/pilot.rs)
 
-## 6. Воспроизведение
+## 7. Воспроизведение
 
 ```bash
 cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-protocol \
   -p openscl4-diagnostics -p openscl4-transport-mock
 cargo test --locked -p openscl4-models --no-default-features
 cargo test --locked -p openscl4-profiles
+cargo test --locked -p openscq30-lib --test profile_migration
 cargo test --locked -p openscq30-cli --bin openscq30
 cargo test --locked -p openscq30-cli --test pilot_a3116 --test pilot_separate_identity \
   --test pilot_a3035 --test pilot_a3004_a3005_a3033 --test pilot_dual_battery \
   --test pilot_a3944_family --test pilot_dual_with_peers --test pilot_a3931 \
   --test pilot_a3933 --test pilot_a3027 --test pilot_a3953 --test pilot_a3957 \
-  --test pilot_a3954 --test pilot_a3062 --test pilot_a3949 --test pilot_a3947_a3955 \
-  --test pilot_d1301 --test pilot_d1202
+  --test pilot_a3954 --test pilot_a3062 --test pilot_a3949 --test pilot_a3028 \
+  --test pilot_a3947_a3955 --test pilot_d1301 --test pilot_d1202
 python -m unittest discover -s scripts/tests
 ```
+
+Для тестов платформенного транспорта на Windows используйте `cargo test --locked -p openscl4-transport-windows`.
+На Linux запускайте `dbus-run-session -- cargo test --locked -p openscl4-transport-bluez`.
+
+## 8. Переключение клиентов в 1.3.x
+
+Снимок матрицы на проверенной ревизии задаёт перечень подтверждённых операций для клиентских пилотов.
+Для Desktop первый сценарий Slint через `SessionHandle` охватывает подключение, состояние и подтверждённую
+запись на виртуальном A3954. На Android начальный пилот использует A3954 и мост UniFFI с
+`ReconnectPolicy::External`. Проверки допуска к переключению зафиксированы в решениях
+[Desktop #142](https://github.com/SckraT/OpenSCL4/issues/142) и
+[Android #143](https://github.com/SckraT/OpenSCL4/issues/143).
