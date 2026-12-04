@@ -21,9 +21,10 @@ use openscl4_models::{
     AmbientSoundModeCycleState, AutoPowerOffSetting, AutoStopTimer, AutoStopTimerSetting, Button,
     ButtonAction, CaseFeatures, CaseLanguage, ColorfulLightsMode, ColorfulLightsSetting,
     DeviceState, DoublePressConfiguration, DualButton, EasyChatSetting, EasyChatWaitTime,
-    EqualizerSetting, FamilyButton, Gesture, LimitHighVolume, ListeningMode, ModelDriver, RgbColor,
-    SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
-    SpatialAudioWrite, TransparencyMode, VolumeLimitRefreshRate, a3909_preset_setting,
+    EqualizerSetting, FamilyButton, Gesture, LimitHighVolume, ListeningMode, ModelDriver,
+    MultiSceneNoiseCanceling, NoiseCancelingMode, RgbColor, SoundMode, SoundModeSetting,
+    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
+    TransparencyMode, TransportationMode, VolumeLimitRefreshRate, a3909_preset_setting,
 };
 use openscl4_session::{QuickPresetValues, SessionCommand};
 use openscq30_lib::settings::{
@@ -88,6 +89,18 @@ const ACTION_NAMES: &[(u8, &str)] = &[
 
 /// The A3959 noise-canceling modes in the legacy enum order.
 const A3959_NOISE_CANCELING_MODES: [&str; 3] = ["Manual", "Adaptive", "MultiScene"];
+
+/// The Liberty 4 NC noise-canceling modes in the legacy enum order.
+const A3947_NOISE_CANCELING_MODES: [&str; 3] = ["Manual", "Adaptive", "Transportation"];
+
+/// The P40i noise-canceling modes in the legacy enum order.
+const A3955_NOISE_CANCELING_MODES: [&str; 3] = ["Manual", "Adaptive", "MultiScene"];
+
+/// The shared transparency sub-modes of the measured extended block.
+const TRANSPARENCY_MODES: [&str; 2] = ["FullyTransparent", "VocalMode"];
+
+/// The Liberty 4 NC transportation scenarios in the legacy enum order.
+const TRANSPORTATION_MODES: [&str; 4] = ["Plane", "Train", "Bus", "Car"];
 
 /// The A3959 multi-scene scenarios in the legacy option order.
 ///
@@ -302,10 +315,13 @@ const SOUND_MODE_SETTINGS: &[SettingId] = &[
     SettingId::AdaptiveNoiseCanceling,
     SettingId::TransparencyMode,
     SettingId::ManualNoiseCanceling,
+    SettingId::ManualTransparency,
     SettingId::WindNoiseSuppression,
     SettingId::WindNoiseDetected,
     SettingId::AdaptiveNoiseCancelingSensitivityLevel,
     SettingId::MultiSceneNoiseCanceling,
+    SettingId::TransportationMode,
+    SettingId::EnvironmentDetection,
     SettingId::GamingMode,
     SettingId::ListeningMode,
     SettingId::DefaultListeningMode,
@@ -385,6 +401,10 @@ const MISC_SETTINGS: &[SettingId] = &[
     SettingId::EasyChat,
     SettingId::EasyChatWaitTime,
     SettingId::AutoPowerOff,
+    SettingId::AutoPowerOffPrompt,
+    SettingId::ListeningModePrompt,
+    SettingId::NoiseCancelingPrompt,
+    SettingId::IncomingCallsDuringBluetoothMode,
     SettingId::AutoStopTimer,
     SettingId::AutoStopTimerDuration,
 ];
@@ -469,6 +489,11 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
             &A3959_NOISE_CANCELING_MODES,
             state.a3959_sound_modes()?.noise_canceling_mode.code(),
         ),
+        Id::NoiseCancelingMode if state.extended_sound_modes.is_some() => {
+            let modes = state.extended_sound_modes?;
+            let mode = modes.noise_canceling_mode?;
+            select(extended_noise_canceling_modes(state.model), mode.code())
+        }
         Id::NoiseCancelingMode => {
             let modes = state.model.ambient_noise_canceling_modes();
             if modes.is_empty()
@@ -483,13 +508,31 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
             select(&options, state.ambient_noise_canceling_mode()?.code())
         }
         Id::AdaptiveNoiseCanceling => {
-            let adaptive = state.a3959_sound_modes()?.adaptive_noise_canceling;
-            // The legacy registration reports the adaptive strength as the
-            // read-only information `"{strength}/5"`, in both value forms.
-            information(format!("{adaptive}/5"))
+            if let Some(modes) = state.a3959_sound_modes() {
+                // The legacy A3959 registration reports the adaptive strength as
+                // the read-only information `"{strength}/5"`, in both value forms.
+                return Some(information(format!("{}/5", modes.adaptive_noise_canceling)));
+            }
+            let extended = state.extended_sound_modes?;
+            let level = extended.adaptive_noise_canceling?;
+            // The Liberty 4 NC reports the same numeric read-only form; the P40i
+            // registration names the three adaptive levels instead.
+            match state.model {
+                ModelDriver::A3947 => information(format!("{level}/5")),
+                ModelDriver::A3955 => information(adaptive_noise_canceling_code(level)?),
+                _ => return None,
+            }
+        }
+        Id::MultiSceneNoiseCanceling if state.extended_sound_modes.is_some() => {
+            let scene = state.extended_sound_modes?.multi_scene_noise_canceling?;
+            select(&A3959_MULTI_SCENE_MODES, scene.code())
         }
         Id::MultiSceneNoiseCanceling => {
             select(&A3959_MULTI_SCENE_MODES, a3959_multi_scene_code(state)?)
+        }
+        Id::TransparencyMode if state.extended_sound_modes.is_some() => {
+            let modes = state.extended_sound_modes?;
+            select(&TRANSPARENCY_MODES, modes.transparency_mode?.code())
         }
         Id::TransparencyMode if state.model.capabilities().ambient_transparency_mode_write => {
             let options = state
@@ -500,7 +543,15 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
                 .collect::<Vec<_>>();
             select(&options, state.ambient_transparency_mode()?.code())
         }
+        Id::TransportationMode if state.extended_sound_modes.is_some() => {
+            let modes = state.extended_sound_modes?;
+            select(&TRANSPORTATION_MODES, modes.transportation_mode?.code())
+        }
+        Id::EnvironmentDetection if state.extended_sound_modes.is_some() => {
+            toggle(state.extended_sound_modes?.environment_detection?)
+        }
         Id::ManualNoiseCanceling => manual_noise_canceling_setting(state)?,
+        Id::ManualTransparency => manual_transparency_setting(state)?,
         Id::WindNoiseSuppression => toggle(wind_noise_suppression(state)?),
         Id::WindNoiseDetected => {
             let detected = wind_noise_detected(state)?;
@@ -684,6 +735,23 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         Id::AutoPowerOff if state.model.capabilities().auto_power_off_write => {
             auto_power_off_setting(state)?
         }
+        Id::AutoPowerOffPrompt if state.model.capabilities().auto_power_off_prompt_write => {
+            toggle(state.settings.auto_power_off_prompt?)
+        }
+        Id::ListeningModePrompt if state.model.capabilities().listening_mode_prompt_write => {
+            toggle(state.settings.listening_mode_prompt?)
+        }
+        Id::NoiseCancelingPrompt if state.model.capabilities().noise_canceling_prompt_write => {
+            toggle(state.settings.noise_canceling_prompt?)
+        }
+        Id::IncomingCallsDuringBluetoothMode
+            if state
+                .model
+                .capabilities()
+                .incoming_calls_during_bluetooth_mode_write =>
+        {
+            toggle(state.settings.incoming_calls_during_bluetooth_mode?)
+        }
         Id::FirmwareVersion => information(state.firmware_device?.to_string()),
         Id::FirmwareVersionLeft => information(state.firmware_left?.to_string()),
         Id::FirmwareVersionRight => information(state.firmware_right?.to_string()),
@@ -753,6 +821,10 @@ pub fn command(
                 SessionCommand::SetNoiseCancelingMode(parse_a3959_noise_canceling_mode(
                     &code_value()?,
                 )?)
+            } else if state.extended_sound_modes.is_some() {
+                SessionCommand::SetExtendedNoiseCancelingMode(parse_extended_noise_canceling_mode(
+                    &code_value()?,
+                )?)
             } else {
                 SessionCommand::SetAmbientNoiseCancelingMode(parse_ambient_noise_canceling_mode(
                     &code_value()?,
@@ -760,18 +832,58 @@ pub fn command(
             }
         }
         Id::MultiSceneNoiseCanceling => {
-            SessionCommand::SetMultiSceneNoiseCanceling(parse_a3959_multi_scene(&code_value()?)?)
+            if state.extended_sound_modes.is_some() {
+                SessionCommand::SetExtendedMultiSceneNoiseCanceling(parse_extended_multi_scene(
+                    &code_value()?,
+                )?)
+            } else {
+                SessionCommand::SetMultiSceneNoiseCanceling(
+                    parse_a3959_multi_scene(&code_value()?)?,
+                )
+            }
         }
         Id::TransparencyMode => {
             SessionCommand::SetTransparencyMode(parse_transparency_mode(&code_value()?)?)
         }
+        Id::TransportationMode => {
+            SessionCommand::SetTransportationMode(parse_transportation_mode(&code_value()?)?)
+        }
+        Id::EnvironmentDetection => SessionCommand::SetEnvironmentDetection(bool_value()?),
         Id::ManualNoiseCanceling => {
             let level = u8::try_from(i32_value()?).map_err(|_| CommandTranslationError)?;
-            if state.a3959_sound_modes().is_some() {
+            if let Some(current) = state.sound_mode_setting() {
+                // The A3954 slider keeps the mode and moves to the strength the
+                // legacy handler maps: noise canceling is 7..=11 for strengths
+                // 1..=5, so the position is six above the level.
+                if current.mode != SoundMode::NoiseCanceling {
+                    return Err(CommandTranslationError);
+                }
+                let position = 6 + level;
+                SessionCommand::SetSoundMode(SoundModeSetting {
+                    mode: SoundMode::NoiseCanceling,
+                    position,
+                })
+            } else if state.a3959_sound_modes().is_some() {
                 SessionCommand::SetManualNoiseCanceling(level)
             } else {
                 SessionCommand::SetExtendedManualNoiseCanceling(level)
             }
+        }
+        Id::ManualTransparency => {
+            let level = u8::try_from(i32_value()?).map_err(|_| CommandTranslationError)?;
+            let Some(current) = state.sound_mode_setting() else {
+                return Err(CommandTranslationError);
+            };
+            // The transparency half mirrors the noise-canceling one: the slider
+            // is six below the level, 1..=5 for strengths 5..=1.
+            if current.mode != SoundMode::Transparency {
+                return Err(CommandTranslationError);
+            }
+            let position = 6u8.checked_sub(level).ok_or(CommandTranslationError)?;
+            SessionCommand::SetSoundMode(SoundModeSetting {
+                mode: SoundMode::Transparency,
+                position,
+            })
         }
         Id::WindNoiseSuppression => {
             let enabled = bool_value()?;
@@ -929,6 +1041,12 @@ pub fn command(
             parse_easy_chat_wait_time(&code_value()?)?,
         )),
         Id::AutoPowerOff => auto_power_off_command(state, &code_value()?)?,
+        Id::AutoPowerOffPrompt => SessionCommand::SetAutoPowerOffPrompt(bool_value()?),
+        Id::ListeningModePrompt => SessionCommand::SetListeningModePrompt(bool_value()?),
+        Id::NoiseCancelingPrompt => SessionCommand::SetNoiseCancelingPrompt(bool_value()?),
+        Id::IncomingCallsDuringBluetoothMode => {
+            SessionCommand::SetIncomingCallsDuringBluetoothMode(bool_value()?)
+        }
         Id::DoublePress => double_press_command(state, value)?,
         Id::LightsEnabled
         | Id::LightsBrightness
@@ -2148,19 +2266,58 @@ fn wind_noise_detected(state: &DeviceState) -> Option<bool> {
 
 /// The manual ANC strength the state reports.
 ///
-/// The A3959 carries its own one-to-five level in the sound-mode block; the
-/// extended-sound-mode models report a level in their own block.
+/// The A3954 stores one slider position for the active mode, so its strength is
+/// listed only while the confirmed mode is noise canceling, with the legacy
+/// 1..=5 range and the position-six mapping. The A3959 carries its own level in
+/// the sound-mode block, and the extended-sound-mode models report a level in
+/// their own block.
 fn manual_noise_canceling_setting(state: &DeviceState) -> Option<Setting> {
+    if let Some(current) = state.sound_mode_setting() {
+        return (current.mode == SoundMode::NoiseCanceling && (7..=11).contains(&current.position))
+            .then(|| i32_range(1, 5, 1, i32::from(current.position - 6)));
+    }
     if let Some(modes) = state.a3959_sound_modes() {
         return Some(i32_range(1, 5, 1, i32::from(modes.manual_noise_canceling)));
     }
     let extended = state.extended_sound_modes?;
     Some(i32_range(
-        0,
+        1,
         5,
         1,
         i32::from(extended.manual_noise_canceling?),
     ))
+}
+
+/// The manual transparency strength the state reports.
+///
+/// Only the A3954 has a transparency half on its slider: the strength is
+/// listed while the confirmed mode is transparency, with the legacy 1..=5 range
+/// and the mirrored position mapping (`position = 6 - strength`).
+fn manual_transparency_setting(state: &DeviceState) -> Option<Setting> {
+    let current = state.sound_mode_setting()?;
+    (current.mode == SoundMode::Transparency && (1..=5).contains(&current.position))
+        .then(|| i32_range(1, 5, 1, i32::from(6 - current.position)))
+}
+
+/// The legacy name of one reported P40i adaptive noise-canceling level.
+fn adaptive_noise_canceling_code(level: u8) -> Option<String> {
+    Some(
+        match level {
+            1 => "Weak",
+            2 => "Moderate",
+            3 => "Strong",
+            _ => return None,
+        }
+        .to_owned(),
+    )
+}
+
+/// The noise-canceling sub-mode options the model's legacy registration offers.
+fn extended_noise_canceling_modes(model: ModelDriver) -> &'static [&'static str] {
+    match model {
+        ModelDriver::A3955 => &A3955_NOISE_CANCELING_MODES,
+        _ => &A3947_NOISE_CANCELING_MODES,
+    }
 }
 
 fn voice_prompt(state: &DeviceState) -> Option<bool> {
@@ -2339,6 +2496,52 @@ fn parse_transparency_mode(code: &str) -> Result<TransparencyMode, CommandTransl
     [
         TransparencyMode::FullyTransparent,
         TransparencyMode::VocalMode,
+    ]
+    .into_iter()
+    .find(|mode| mode.code().eq_ignore_ascii_case(code))
+    .ok_or(CommandTranslationError)
+}
+
+/// Parses one legacy noise-canceling sub-mode of the extended block.
+///
+/// The Liberty 4 NC spells its transportation scenario and the P40i its
+/// multi-scene selector; a value the connected model does not report is refused
+/// by the session's typed validation.
+fn parse_extended_noise_canceling_mode(
+    code: &str,
+) -> Result<NoiseCancelingMode, CommandTranslationError> {
+    [
+        NoiseCancelingMode::Manual,
+        NoiseCancelingMode::Adaptive,
+        NoiseCancelingMode::Transportation,
+        NoiseCancelingMode::MultiScene,
+    ]
+    .into_iter()
+    .find(|mode| mode.code().eq_ignore_ascii_case(code))
+    .ok_or(CommandTranslationError)
+}
+
+/// Parses one legacy P40i multi-scene scenario.
+fn parse_extended_multi_scene(
+    code: &str,
+) -> Result<MultiSceneNoiseCanceling, CommandTranslationError> {
+    [
+        MultiSceneNoiseCanceling::Transport,
+        MultiSceneNoiseCanceling::Outdoor,
+        MultiSceneNoiseCanceling::Indoor,
+    ]
+    .into_iter()
+    .find(|scene| scene.code().eq_ignore_ascii_case(code))
+    .ok_or(CommandTranslationError)
+}
+
+/// Parses one legacy Liberty 4 NC transportation scenario.
+fn parse_transportation_mode(code: &str) -> Result<TransportationMode, CommandTranslationError> {
+    [
+        TransportationMode::Plane,
+        TransportationMode::Train,
+        TransportationMode::Bus,
+        TransportationMode::Car,
     ]
     .into_iter()
     .find(|mode| mode.code().eq_ignore_ascii_case(code))

@@ -668,4 +668,210 @@ mod tests {
             }))
         );
     }
+
+    #[tokio::test]
+    async fn the_a3954_manual_strengths_follow_the_confirmed_mode() {
+        let handle = virtual_a3954();
+        let view = handle.confirmed_view().await.expect("confirmed state");
+        let ConnectionState::Ready(noise_canceling) = view.connection else {
+            panic!("expected a ready A3954");
+        };
+        let readout = Readout::default();
+        let manual = catalog::setting(&noise_canceling, &readout, SettingId::ManualNoiseCanceling)
+            .expect("the noise-canceling mode lists its strength");
+        assert!(
+            matches!(manual, Setting::I32Range { ref setting, value } if setting.range == (1..=5) && value == 5),
+            "{manual:?}"
+        );
+        assert!(
+            catalog::setting(&noise_canceling, &readout, SettingId::ManualTransparency).is_none(),
+            "the transparency strength is hidden while the confirmed mode differs"
+        );
+        assert_eq!(
+            catalog::command(
+                &noise_canceling,
+                &readout,
+                SettingId::ManualNoiseCanceling,
+                &settings::Value::I32(2),
+                &catalog::RememberedStrengths::from_state(&noise_canceling),
+            )
+            .expect("the noise-canceling strength command"),
+            catalog::Command::Session(SessionCommand::SetSoundMode(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 8,
+            }))
+        );
+
+        // The transparency half is listed only while transparency is the
+        // confirmed mode, with the mirrored strength mapping.
+        let outcome = handle
+            .dispatch(SessionCommand::SetSoundMode(SoundModeSetting {
+                mode: SoundMode::Transparency,
+                position: 2,
+            }))
+            .expect("queue the transparency mode")
+            .wait()
+            .await
+            .expect("confirm the transparency mode");
+        let openscl4_session::CommandOutcome::Applied(transparency) = outcome else {
+            panic!("the transparency mode was not applied");
+        };
+        let manual = catalog::setting(&transparency, &readout, SettingId::ManualTransparency)
+            .expect("the transparency mode lists its strength");
+        assert!(
+            matches!(manual, Setting::I32Range { ref setting, value } if setting.range == (1..=5) && value == 4),
+            "{manual:?}"
+        );
+        assert_eq!(
+            catalog::command(
+                &transparency,
+                &readout,
+                SettingId::ManualTransparency,
+                &settings::Value::I32(1),
+                &catalog::RememberedStrengths::from_state(&transparency),
+            )
+            .expect("the transparency strength command"),
+            catalog::Command::Session(SessionCommand::SetSoundMode(SoundModeSetting {
+                mode: SoundMode::Transparency,
+                position: 5,
+            }))
+        );
+        assert!(
+            catalog::setting(&transparency, &readout, SettingId::ManualNoiseCanceling).is_none()
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test]
+    async fn the_d1301_sleep_prompts_read_and_write_through_the_catalog() {
+        let state = confirmed_state(ModelDriver::D1301).await;
+        let readout = Readout::default();
+        for (setting_id, expected) in [
+            (SettingId::AutoPowerOffPrompt, false),
+            (SettingId::ListeningModePrompt, true),
+            (SettingId::NoiseCancelingPrompt, true),
+            (SettingId::IncomingCallsDuringBluetoothMode, false),
+        ] {
+            let setting = catalog::setting(&state, &readout, setting_id)
+                .unwrap_or_else(|| panic!("{setting_id:?} should be listed"));
+            assert!(
+                matches!(setting, Setting::Toggle { value } if value == expected),
+                "{setting_id:?}: {setting:?}"
+            );
+        }
+        assert_eq!(
+            catalog::command(
+                &state,
+                &readout,
+                SettingId::AutoPowerOffPrompt,
+                &settings::Value::Bool(true),
+                &catalog::RememberedStrengths::from_state(&state),
+            )
+            .expect("the auto-power-off prompt command"),
+            catalog::Command::Session(SessionCommand::SetAutoPowerOffPrompt(true))
+        );
+        assert_eq!(
+            catalog::command(
+                &state,
+                &readout,
+                SettingId::IncomingCallsDuringBluetoothMode,
+                &settings::Value::Bool(true),
+                &catalog::RememberedStrengths::from_state(&state),
+            )
+            .expect("the incoming-calls prompt command"),
+            catalog::Command::Session(SessionCommand::SetIncomingCallsDuringBluetoothMode(true))
+        );
+    }
+
+    #[tokio::test]
+    async fn the_extended_sound_modes_read_the_legacy_values() {
+        fn select_value(state: &DeviceState, setting_id: SettingId) -> (Vec<String>, String) {
+            let setting = catalog::setting(state, &Readout::default(), setting_id)
+                .unwrap_or_else(|| panic!("{setting_id:?} should be listed"));
+            match setting {
+                Setting::Select { setting, value } => (
+                    setting
+                        .options
+                        .iter()
+                        .map(|option| option.to_string())
+                        .collect(),
+                    value.to_string(),
+                ),
+                other => panic!("{setting_id:?} is not a select: {other:?}"),
+            }
+        }
+
+        let a3947 = confirmed_state(ModelDriver::A3947).await;
+        assert_eq!(
+            select_value(&a3947, SettingId::NoiseCancelingMode),
+            (
+                vec!["Manual".into(), "Adaptive".into(), "Transportation".into()],
+                "Manual".into()
+            )
+        );
+        assert_eq!(
+            select_value(&a3947, SettingId::TransparencyMode),
+            (
+                vec!["FullyTransparent".into(), "VocalMode".into()],
+                "VocalMode".into()
+            )
+        );
+        assert_eq!(
+            select_value(&a3947, SettingId::TransportationMode),
+            (
+                vec!["Plane".into(), "Train".into(), "Bus".into(), "Car".into()],
+                "Car".into()
+            )
+        );
+        assert!(matches!(
+            catalog::setting(&a3947, &Readout::default(), SettingId::EnvironmentDetection),
+            Some(Setting::Toggle { value: true })
+        ));
+        assert!(matches!(
+            catalog::setting(&a3947, &Readout::default(), SettingId::AdaptiveNoiseCanceling),
+            Some(Setting::Information { ref value, .. }) if value == "0/5"
+        ));
+        assert!(matches!(
+            catalog::setting(
+                &a3947,
+                &Readout::default(),
+                SettingId::ManualNoiseCanceling
+            ),
+            Some(Setting::I32Range { ref setting, value }) if setting.range == (1..=5) && value == 5
+        ));
+
+        let a3955 = confirmed_state(ModelDriver::A3955).await;
+        assert_eq!(
+            select_value(&a3955, SettingId::NoiseCancelingMode),
+            (
+                vec!["Manual".into(), "Adaptive".into(), "MultiScene".into()],
+                "MultiScene".into()
+            )
+        );
+        assert_eq!(
+            select_value(&a3955, SettingId::MultiSceneNoiseCanceling),
+            (
+                vec!["Transport".into(), "Outdoor".into(), "Indoor".into()],
+                "Outdoor".into()
+            )
+        );
+        assert!(matches!(
+            catalog::setting(&a3955, &Readout::default(), SettingId::AdaptiveNoiseCanceling),
+            Some(Setting::Information { ref value, ref translated_value })
+                if value == "Weak" && translated_value == "Weak"
+        ));
+        assert_eq!(
+            catalog::command(
+                &a3955,
+                &Readout::default(),
+                SettingId::MultiSceneNoiseCanceling,
+                &settings::Value::from("Indoor"),
+                &catalog::RememberedStrengths::from_state(&a3955),
+            )
+            .expect("the multi-scene command"),
+            catalog::Command::Session(SessionCommand::SetExtendedMultiSceneNoiseCanceling(
+                openscl4_models::MultiSceneNoiseCanceling::Indoor
+            ))
+        );
+    }
 }

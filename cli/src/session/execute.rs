@@ -13,7 +13,9 @@ use std::fmt;
 
 use anyhow::anyhow;
 use openscl4_models::{Alarm, AutoStopTimer};
-use openscl4_session::{CommandError, CommandOutcome, DeviceState, DispatchError, SessionHandle};
+use openscl4_session::{
+    CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, SessionHandle,
+};
 use openscq30_lib::settings::{Setting, SettingId, Value};
 
 use crate::{
@@ -98,7 +100,8 @@ pub struct Execution {
     pub reports: Vec<WriteReport>,
     /// A refusal or read failure that stops the remaining operations.
     pub error: Option<anyhow::Error>,
-    /// The latest confirmed state after the writes that applied.
+    /// The latest confirmed state the session published, refreshed after every
+    /// command, including a failed write.
     ///
     /// The CLI reports the outcome itself; the field keeps the executor
     /// observable at its test boundary.
@@ -127,11 +130,15 @@ pub async fn execute(
     local_profiles: Option<&LocalProfiles>,
 ) -> Execution {
     let mut state = initial;
+    // Only the current connection's confirmed snapshot may feed the run: a
+    // caller-supplied state is replaced by what the session publishes now.
+    refresh_state(handle, &mut state);
     // The legacy handler remembers the sound-mode strengths of the states it
     // reads and restores them when the mode is selected again. The run keeps the
     // same memory across its operations, seeded from the first confirmed state;
-    // only a confirmed outcome updates it, so a write the device did not confirm
-    // cannot move a remembered strength.
+    // every command refreshes the snapshot from the session, so the memory and
+    // the later translations follow what the device actually reports, not the
+    // value a write requested.
     let mut strengths = catalog::RememberedStrengths::from_state(&state);
     let mut table_items = Vec::new();
     let mut reports = Vec::new();
@@ -188,6 +195,8 @@ pub async fn execute(
                         let result = match handle.dispatch(command) {
                             Ok(pending) => pending.wait().await,
                             Err(dispatch_error) => {
+                                refresh_state(handle, &mut state);
+                                strengths.remember_state(&state);
                                 reports.push(WriteReport {
                                     setting_id,
                                     outcome: WriteOutcome::Rejected(dispatch_error),
@@ -203,10 +212,6 @@ pub async fn execute(
                                     setting_id,
                                     outcome,
                                 ));
-                                // Only the confirmed snapshot may move a
-                                // remembered strength; an unconfirmed write
-                                // leaves both the state and the memory alone.
-                                strengths.remember_state(&state);
                             }
                             Err(command_error) => {
                                 reports.push(WriteReport {
@@ -215,6 +220,13 @@ pub async fn execute(
                                 });
                             }
                         }
+                        // The session publishes a fresh confirmed snapshot before
+                        // it completes a command, including a write the device
+                        // reported differently. Only that snapshot feeds the later
+                        // translations and the remembered strengths; an
+                        // unconfirmed write therefore never speaks for the device.
+                        refresh_state(handle, &mut state);
+                        strengths.remember_state(&state);
                     }
                     Command::Local(local) => {
                         let Some(profiles) = local_profiles else {
@@ -231,10 +243,14 @@ pub async fn execute(
                             break;
                         };
                         match run_local(&state, &mut readout, profiles, local).await {
-                            Ok(outcome) => reports.push(WriteReport {
-                                setting_id,
-                                outcome,
-                            }),
+                            Ok(outcome) => {
+                                reports.push(WriteReport {
+                                    setting_id,
+                                    outcome,
+                                });
+                                refresh_state(handle, &mut state);
+                                strengths.remember_state(&state);
+                            }
                             Err(local_error) => {
                                 error = Some(local_error.context(setting_id));
                                 break;
@@ -253,6 +269,22 @@ pub async fn execute(
         readout,
     }
 }
+/// Replaces the run's snapshot with the current connection's confirmed one.
+///
+/// The session publishes the fresh confirmed state before it completes a
+/// command, so a write the device reported differently still feeds its actual
+/// value into the following operations. A connection that is not ready (a
+/// reconnect, an error or a close) has no new confirmed snapshot to offer: the
+/// last one of this connection stays, and a snapshot from another connection is
+/// never substituted.
+fn refresh_state(handle: &SessionHandle, state: &mut DeviceState) {
+    let view = handle.subscribe();
+    let view = view.borrow();
+    if let ConnectionState::Ready(confirmed) = view.connection {
+        *state = confirmed;
+    }
+}
+
 fn unavailable_read_message(
     state: &DeviceState,
     readout: &Readout,
@@ -463,13 +495,14 @@ mod tests {
         A3116_EQUALIZER_PRESET_COMMAND, AutoPowerOff, EqualizerSetting, ModelDriver,
         SOUND_MODE_COMMAND, SoundMode, SoundModeSetting,
     };
-    use openscl4_session::{ConnectionState, SessionCommand, SessionRunner};
+    use openscl4_session::{CommandError, ConnectionState, SessionCommand, SessionRunner};
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
         TransportProvider,
     };
     use openscl4_transport_mock::{
-        VirtualA3116, VirtualA3909, VirtualA3949, VirtualA3959, VirtualSoundcoreDevice,
+        VirtualA3116, VirtualA3909, VirtualA3947, VirtualA3949, VirtualA3955, VirtualA3959,
+        VirtualD1301, VirtualSoundcoreDevice,
     };
 
     async fn run(commands: Vec<ExecCommand>) -> Execution {
@@ -1226,60 +1259,354 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_unconfirmed_mode_write_does_not_replace_the_confirmed_strength() {
-        // The first run confirms noise canceling at position 10 on a link that
-        // applies the write.
-        let (acknowledging, _frames) = recording(VirtualSoundcoreDevice);
-        let (acknowledging, _) = ready_state(acknowledging).await;
-        let initial = confirmed_sound_mode(
-            &acknowledging,
+    async fn a_mode_write_acknowledged_without_application_publishes_the_fresh_read_back() {
+        // One connection: the device reports noise canceling at position 10 and
+        // answers the first sound-mode write with a device acknowledgement while
+        // its state response reports noise canceling at position 8 instead of
+        // applying the requested normal mode.
+        let (provider, frames) = recording(VirtualSoundcoreDevice::with_first_sound_mode_mismatch(
             SoundModeSetting {
                 mode: SoundMode::NoiseCanceling,
                 position: 10,
             },
-        )
-        .await;
-        acknowledging.close().await.expect("close the setup link");
+            SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 8,
+            },
+        ));
+        let (handle, initial) = ready_state(provider).await;
+        assert_eq!(
+            initial.sound_mode_setting(),
+            Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 10,
+            }),
+            "the setup link starts from the device's confirmed mode"
+        );
 
-        // The second device receives sound-mode writes but never applies them,
-        // so the first write gets no matching read-back and completes as
-        // unconfirmed while the link stays up.
-        let (provider, frames) =
-            recording(VirtualSoundcoreDevice::without_sound_mode_application());
-        let (handle, _) = ready_state(provider).await;
         let execution = execute(
             &handle,
             initial,
+            Readout::default(),
+            vec![ambient_mode("Normal")],
+            None,
+        )
+        .await;
+        // The device sent its acknowledgement: the write reached the wire, so
+        // the typed failure below is the read-back mismatch, not a missed ACK.
+        assert!(
+            received_commands(&frames, ModelDriver::A3954)
+                .contains(&(SOUND_MODE_COMMAND, Vec::new())),
+            "the virtual device must acknowledge the sound-mode write: {:x?}",
+            received_commands(&frames, ModelDriver::A3954)
+        );
+        match &execution.reports[0].outcome {
+            WriteOutcome::Unconfirmed(CommandError::ModeMismatch {
+                requested,
+                observed,
+            }) => {
+                assert_eq!(
+                    *requested,
+                    SoundModeSetting {
+                        mode: SoundMode::Normal,
+                        position: 6,
+                    }
+                );
+                assert_eq!(
+                    *observed,
+                    SoundModeSetting {
+                        mode: SoundMode::NoiseCanceling,
+                        position: 8,
+                    },
+                    "the mismatch carries the device's fresh confirmed mode"
+                );
+            }
+            other => {
+                panic!("a write the device reported differently is a confirmed mismatch: {other:?}")
+            }
+        }
+        // The session publishes the fresh read-back before it completes the
+        // failed command, and the run keeps that snapshot, never position 10.
+        assert_eq!(
+            execution.state.sound_mode_setting(),
+            Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 8,
+            }),
+            "the failed write must not leave the stale position in the run"
+        );
+        {
+            let view = handle.subscribe();
+            let view = view.borrow();
+            let ConnectionState::Ready(published) = view.connection else {
+                panic!("the failed write keeps the connection ready");
+            };
+            assert_eq!(
+                published.sound_mode_setting(),
+                Some(SoundModeSetting {
+                    mode: SoundMode::NoiseCanceling,
+                    position: 8,
+                }),
+                "the published snapshot is the fresh read-back"
+            );
+        }
+
+        // On the same connection a real mode change still restores the
+        // remembered strength, and the strength is the fresh 8 - not 10.
+        let execution = execute(
+            &handle,
+            execution.state,
             Readout::default(),
             vec![ambient_mode("Normal"), ambient_mode("NoiseCanceling")],
             None,
         )
         .await;
-        let first = execution.reports.first().expect("the first write result");
+        assert!(execution.error.is_none(), "{:?}", execution.error);
         assert!(
-            matches!(first.outcome, WriteOutcome::Unconfirmed(_)),
-            "a write without a matching read-back is unconfirmed: {first}"
+            execution
+                .reports
+                .iter()
+                .all(|report| matches!(report.outcome, WriteOutcome::Applied(_))),
+            "{:?}",
+            execution.reports
         );
-        // The second selection is built from the last confirmed snapshot, not
-        // from the unconfirmed write: the re-selection keeps position 10 even
-        // though the device's own state never showed the normal write.
-        let positions = sound_mode_positions(&frames, ModelDriver::A3954);
         assert_eq!(
-            positions.last(),
-            Some(&10),
-            "the confirmed strength must survive an unconfirmed write: {positions:?}"
-        );
-        assert!(
-            !positions.contains(&7),
-            "an unconfirmed write must not reset the remembered strength: {positions:?}"
+            sound_mode_positions(&frames, ModelDriver::A3954),
+            vec![6, 6, 8],
+            "the failed write sends the requested 6, then the real mode change \
+             restores the remembered 8 instead of the stale 10"
         );
         assert_eq!(
             execution.state.sound_mode_setting(),
             Some(SoundModeSetting {
                 mode: SoundMode::NoiseCanceling,
-                position: 10,
-            }),
-            "the executor keeps the last confirmed snapshot"
+                position: 8,
+            })
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test]
+    async fn a3954_manual_strengths_are_written_as_slider_positions() {
+        let (provider, frames) = recording(VirtualSoundcoreDevice);
+        let (handle, state) = ready_state(provider).await;
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![
+                ExecCommand::Set(SettingId::ManualNoiseCanceling, Some("2".to_owned())),
+                ExecCommand::Get(SettingId::ManualNoiseCanceling),
+                ExecCommand::Set(SettingId::AmbientSoundMode, Some("Transparency".to_owned())),
+                ExecCommand::Set(SettingId::ManualTransparency, Some("4".to_owned())),
+                ExecCommand::Get(SettingId::ManualTransparency),
+                ExecCommand::Set(SettingId::AmbientSoundMode, Some("Normal".to_owned())),
+            ],
+            None,
+        )
+        .await;
+        assert!(execution.error.is_none(), "{:?}", execution.error);
+        assert_eq!(execution.reports.len(), 4);
+        for report in &execution.reports {
+            assert!(
+                matches!(report.outcome, WriteOutcome::Applied(_)),
+                "{report}"
+            );
+        }
+        // The confirmed reads report the legacy strengths: the noise-canceling
+        // write moves the slider to 8 (strength 2) and the transparency write to
+        // 2 (strength 4), each confirmed by a fresh read.
+        let values = execution
+            .table_items
+            .iter()
+            .map(|(setting_id, setting)| (*setting_id, setting.clone().into()))
+            .collect::<Vec<_>>();
+        assert!(
+            matches!(
+                values.as_slice(),
+                [
+                    (SettingId::ManualNoiseCanceling, Value::I32(2)),
+                    (SettingId::ManualTransparency, Value::I32(4)),
+                ]
+            ),
+            "{values:?}"
+        );
+        assert_eq!(
+            sound_mode_positions(&frames, ModelDriver::A3954),
+            vec![8, 5, 2, 6],
+            "each manual strength is the legacy slider position of its mode"
+        );
+        assert_eq!(
+            execution.state.sound_mode_setting(),
+            Some(SoundModeSetting {
+                mode: SoundMode::Normal,
+                position: 6,
+            })
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test]
+    async fn d1301_prompt_flags_are_written_and_read_back() {
+        let (provider, _frames) = recording(VirtualD1301);
+        let (handle, state) = ready_state(provider).await;
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![
+                ExecCommand::Set(SettingId::AutoPowerOffPrompt, Some("true".to_owned())),
+                ExecCommand::Set(SettingId::ListeningModePrompt, Some("false".to_owned())),
+                ExecCommand::Set(SettingId::NoiseCancelingPrompt, Some("false".to_owned())),
+                ExecCommand::Set(
+                    SettingId::IncomingCallsDuringBluetoothMode,
+                    Some("true".to_owned()),
+                ),
+            ],
+            None,
+        )
+        .await;
+        assert!(execution.error.is_none(), "{:?}", execution.error);
+        assert_eq!(execution.reports.len(), 4);
+        for report in &execution.reports {
+            assert!(
+                matches!(report.outcome, WriteOutcome::Applied(_)),
+                "{report}"
+            );
+        }
+        assert_eq!(
+            (
+                execution.state.settings.auto_power_off_prompt,
+                execution.state.settings.listening_mode_prompt,
+                execution.state.settings.noise_canceling_prompt,
+                execution
+                    .state
+                    .settings
+                    .incoming_calls_during_bluetooth_mode,
+            ),
+            (Some(true), Some(false), Some(false), Some(true)),
+            "each prompt flag is confirmed by a fresh state read"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test]
+    async fn a3955_adaptive_noise_canceling_is_read_only_before_any_frame() {
+        let (provider, frames) = recording(VirtualA3955);
+        let (handle, state) = ready_state(provider).await;
+        let information = catalog::setting(
+            &state,
+            &Readout::default(),
+            SettingId::AdaptiveNoiseCanceling,
+        )
+        .expect("the P40i reports its adaptive level");
+        assert!(
+            matches!(
+                information,
+                Setting::Information {
+                    ref value,
+                    ref translated_value,
+                } if value == "Weak" && translated_value == "Weak"
+            ),
+            "{information:?}"
+        );
+        let before = frames.lock().expect("frame log").len();
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![
+                ExecCommand::Set(SettingId::AdaptiveNoiseCanceling, Some("3".to_owned())),
+                ExecCommand::Set(SettingId::TouchTone, Some("false".to_owned())),
+            ],
+            None,
+        )
+        .await;
+        let error = ensure_applied(&execution).expect_err("the information entry is read-only");
+        assert!(error.to_string().contains("read only"), "{error}");
+        assert_eq!(
+            frames.lock().expect("frame log").len(),
+            before,
+            "the read-only refusal and the following write must send no frame"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test]
+    async fn a3947_and_a3955_extended_submodes_are_written_and_read_back() {
+        // Liberty 4 NC: the noise-canceling automation mode is a single ordered
+        // step while the ambient mode already reports noise canceling.
+        let (provider, frames) = recording(VirtualA3947);
+        let (handle, state) = ready_state(provider).await;
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![ExecCommand::Set(
+                SettingId::NoiseCancelingMode,
+                Some("Adaptive".to_owned()),
+            )],
+            None,
+        )
+        .await;
+        assert!(execution.error.is_none(), "{:?}", execution.error);
+        assert!(matches!(
+            execution.reports[0].outcome,
+            WriteOutcome::Applied(_)
+        ));
+        assert_eq!(
+            execution
+                .state
+                .extended_sound_modes
+                .and_then(|modes| modes.noise_canceling_mode),
+            Some(openscl4_models::NoiseCancelingMode::Adaptive)
+        );
+        assert!(
+            !sound_mode_writes(&frames, ModelDriver::A3947).is_empty(),
+            "the sub-mode change sends its sound-mode block"
+        );
+        handle.close().await.expect("close the session");
+
+        // P40i: the multi-scene scenario and the noise-canceling automation mode
+        // are reported by the extended block and written through the session.
+        let (provider, frames) = recording(VirtualA3955);
+        let (handle, state) = ready_state(provider).await;
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![
+                ExecCommand::Set(
+                    SettingId::MultiSceneNoiseCanceling,
+                    Some("Indoor".to_owned()),
+                ),
+                ExecCommand::Set(SettingId::NoiseCancelingMode, Some("Adaptive".to_owned())),
+            ],
+            None,
+        )
+        .await;
+        assert!(execution.error.is_none(), "{:?}", execution.error);
+        for report in &execution.reports {
+            assert!(
+                matches!(report.outcome, WriteOutcome::Applied(_)),
+                "{report}"
+            );
+        }
+        let extended = execution
+            .state
+            .extended_sound_modes
+            .expect("the fresh P40i state reports the extended block");
+        assert_eq!(
+            extended.multi_scene_noise_canceling,
+            Some(openscl4_models::MultiSceneNoiseCanceling::Indoor)
+        );
+        assert_eq!(
+            extended.noise_canceling_mode,
+            Some(openscl4_models::NoiseCancelingMode::Adaptive)
+        );
+        assert!(
+            !sound_mode_writes(&frames, ModelDriver::A3955).is_empty(),
+            "the sub-mode changes send their sound-mode blocks"
         );
         handle.close().await.expect("close the session");
     }
@@ -1331,10 +1658,27 @@ mod tests {
             (
                 Box::new(RecordingTx {
                     inner: tx,
+                    frames: Arc::clone(&self.frames),
+                }),
+                Box::new(RecordingRx {
+                    inner: rx,
                     frames: self.frames,
                 }),
-                rx,
             )
+        }
+    }
+
+    struct RecordingRx {
+        inner: Box<dyn LinkRx>,
+        frames: FrameLog,
+    }
+
+    #[async_trait::async_trait]
+    impl LinkRx for RecordingRx {
+        async fn recv(&mut self) -> Result<Bytes, TransportError> {
+            let data = self.inner.recv().await?;
+            self.frames.lock().expect("frame log").push(data.to_vec());
+            Ok(data)
         }
     }
 
@@ -1373,13 +1717,28 @@ mod tests {
 
     /// Decodes the commands and bodies of the frames the session sent.
     fn sent_commands(frames: &FrameLog, model: ModelDriver) -> Vec<([u8; 2], Vec<u8>)> {
+        commands_in_direction(frames, model, openscl4_protocol::Direction::Outbound)
+    }
+
+    /// Decodes the commands and bodies of the frames the session received.
+    fn received_commands(frames: &FrameLog, model: ModelDriver) -> Vec<([u8; 2], Vec<u8>)> {
+        commands_in_direction(frames, model, openscl4_protocol::Direction::Inbound)
+    }
+
+    fn commands_in_direction(
+        frames: &FrameLog,
+        model: ModelDriver,
+        direction: openscl4_protocol::Direction,
+    ) -> Vec<([u8; 2], Vec<u8>)> {
         let mut decoder = openscl4_protocol::FrameDecoder::new(model.framing());
         for frame in frames.lock().expect("frame log").iter() {
             decoder.push(frame);
         }
         let mut commands = Vec::new();
-        while let Some(frame) = decoder.next_frame().expect("valid outbound frame") {
-            commands.push((frame.command, frame.body.to_vec()));
+        while let Some(frame) = decoder.next_frame().expect("valid recorded frame") {
+            if frame.direction == direction {
+                commands.push((frame.command, frame.body.to_vec()));
+            }
         }
         commands
     }

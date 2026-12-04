@@ -25,6 +25,7 @@ mod tests {
     const A3949: &str = "SoundcoreA3949";
     const A3909: &str = "SoundcoreA3909";
     const A3951: &str = "SoundcoreA3951";
+    const A3955: &str = "SoundcoreA3955";
     const A3959: &str = "SoundcoreA3959";
     const D1301: &str = "SoundcoreD1301";
     const A3035: &str = "SoundcoreA3035";
@@ -86,6 +87,7 @@ mod tests {
             A3876 => "00:00:00:00:00:0a",
             A3936 => "00:00:00:00:00:0b",
             A3959 => "00:00:00:00:00:0c",
+            A3955 => "00:00:00:00:00:0d",
             _ => panic!("the test has no address for {model}"),
         };
         let output = run(
@@ -1700,5 +1702,207 @@ mod tests {
             stdout.contains("leftSinglePress: applied (OptionalString(None))"),
             "{stdout}"
         );
+    }
+
+    #[test]
+    fn a3954_manual_mode_strengths_are_listed_read_and_written() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+
+        // The confirmed mode is noise canceling at slider position 11, so only
+        // the noise-canceling strength is listed.
+        let settings = list_settings(dir.path(), &mac, &[]);
+        let ids = setting_ids(&settings);
+        assert!(
+            ids.contains(&"manualNoiseCanceling"),
+            "the noise-canceling strength should be listed"
+        );
+        assert!(
+            !ids.contains(&"manualTransparency"),
+            "the transparency strength is listed only in transparency mode"
+        );
+        assert_eq!(settings["manualNoiseCanceling"]["type"], "i32Range");
+        assert_eq!(
+            settings["manualNoiseCanceling"]["setting"],
+            serde_json::json!({"start": 1, "end": 5, "step": 1}),
+            "the legacy one-to-five range"
+        );
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "manualNoiseCanceling"),
+            serde_json::json!({"type": "i32", "value": 5}),
+            "the confirmed position 11 is the legacy strength 5"
+        );
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--json",
+                "--set",
+                "manualNoiseCanceling=2",
+                "--get",
+                "manualNoiseCanceling",
+                "--set",
+                "ambientSoundMode=Transparency",
+                "--set",
+                "manualTransparency=4",
+                "--get",
+                "manualTransparency",
+                "--set",
+                "ambientSoundMode=Normal",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "the manual strengths failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let values: Value = serde_json::from_slice(&output.stdout).expect("--json is valid JSON");
+        assert_eq!(values[0]["settingId"], "manualNoiseCanceling");
+        assert_eq!(
+            values[0]["value"],
+            serde_json::json!({"type": "i32", "value": 2}),
+            "the fresh read-back reports the requested strength"
+        );
+        assert_eq!(values[1]["settingId"], "manualTransparency");
+        assert_eq!(
+            values[1]["value"],
+            serde_json::json!({"type": "i32", "value": 4}),
+            "the transparency strength keeps its mirrored mapping"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("manualNoiseCanceling: applied (I32(2))"),
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains("manualTransparency: applied (I32(4))"),
+            "{stderr}"
+        );
+
+        // A strength of the mode the device is not in is refused as unavailable.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "ambientSoundMode=Normal",
+                "--get",
+                "manualNoiseCanceling",
+            ],
+        );
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("does not use setting id manualNoiseCanceling"),
+            "{stderr}"
+        );
+    }
+
+    #[test]
+    fn d1301_auto_power_off_prompt_is_read_written_and_confirmed() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), D1301);
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        for expected in [
+            "autoPowerOffPrompt",
+            "listeningModePrompt",
+            "noiseCancelingPrompt",
+            "incomingCallsDuringBluetoothMode",
+        ] {
+            assert!(
+                setting_ids(&settings).contains(&expected),
+                "{expected} should be listed"
+            );
+            assert_eq!(settings[expected]["type"], "toggle");
+        }
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "autoPowerOffPrompt"),
+            serde_json::json!({"type": "bool", "value": false})
+        );
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--json",
+                "--set",
+                "autoPowerOffPrompt=true",
+                "--get",
+                "autoPowerOffPrompt",
+                "--set",
+                "listeningModePrompt=false",
+                "--get",
+                "listeningModePrompt",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "the D1301 prompt writes failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let values: Value = serde_json::from_slice(&output.stdout).expect("--json is valid JSON");
+        assert_eq!(values[0]["settingId"], "autoPowerOffPrompt");
+        assert_eq!(
+            values[0]["value"],
+            serde_json::json!({"type": "bool", "value": true}),
+            "the fresh read-back confirms the auto-power-off prompt"
+        );
+        assert_eq!(values[1]["settingId"], "listeningModePrompt");
+        assert_eq!(
+            values[1]["value"],
+            serde_json::json!({"type": "bool", "value": false})
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("autoPowerOffPrompt: applied (Bool(true))"),
+            "{stderr}"
+        );
+    }
+
+    #[test]
+    fn a3955_adaptive_noise_canceling_is_read_only_information() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3955);
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        assert!(
+            setting_ids(&settings).contains(&"adaptiveNoiseCanceling"),
+            "the P40i reports its adaptive level"
+        );
+        assert_eq!(settings["adaptiveNoiseCanceling"]["type"], "information");
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "adaptiveNoiseCanceling"),
+            serde_json::json!({"type": "string", "value": "Weak"}),
+            "the legacy adaptive-level value string"
+        );
+
+        // The information entry has no write: the request is refused before any
+        // frame and the process exits 1. The executor regression asserts the
+        // transport recorded no frame for the refusal.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "adaptiveNoiseCanceling=3",
+            ],
+        );
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("read only"), "{stderr}");
     }
 }
