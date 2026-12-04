@@ -295,6 +295,14 @@ impl VirtualSoundcoreDevice {
         WithoutSoundModeAck
     }
 
+    /// Acknowledges sound-mode writes but never applies them.
+    ///
+    /// The write gets no matching read-back, so the session reports it as
+    /// unconfirmed after its confirmation deadline while the link stays up.
+    pub fn without_sound_mode_application() -> impl TransportProvider {
+        WithoutSoundModeApplication
+    }
+
     /// Creates a virtual device that retains its settings across links.
     pub fn with_shared_state() -> SharedVirtualSoundcoreDevice {
         SharedVirtualSoundcoreDevice {
@@ -305,6 +313,23 @@ impl VirtualSoundcoreDevice {
     /// Serves the same masked remembered list with only its first peer active.
     pub fn with_one_connected_peer() -> impl TransportProvider {
         OneConnectedPeer
+    }
+}
+
+struct WithoutSoundModeApplication;
+
+#[async_trait]
+impl TransportProvider for WithoutSoundModeApplication {
+    async fn connect(
+        &self,
+        _target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let mut responder = Responder::new(true);
+        let ResponderKind::Device(device) = &mut responder.inner else {
+            unreachable!("the virtual A3954 always has a device responder")
+        };
+        device.apply_sound_mode_writes = false;
+        Ok(open_link(Some(responder)).0)
     }
 }
 
@@ -1384,6 +1409,12 @@ struct DeviceResponder {
     peers: Vec<Vec<u8>>,
     ldac: bool,
     options: ResponderOptions,
+    /// Whether a sound-mode write changes the virtual device's state.
+    ///
+    /// The session confirms these writes from the state response, so a device
+    /// that acknowledges but never applies one produces an unconfirmed result
+    /// with the link still up.
+    apply_sound_mode_writes: bool,
     /// The A3116 voice prompt flag, which is read by its own command.
     voice_prompt: bool,
     /// Whether the fixed multipoint list already lost its second peer.
@@ -1471,6 +1502,7 @@ impl DeviceResponder {
             peers,
             ldac: initial_ldac(model),
             options,
+            apply_sound_mode_writes: true,
             voice_prompt: true,
             peers_forgotten: false,
             a3062_peer_connected: [true, false],
@@ -2925,6 +2957,9 @@ impl DeviceResponder {
     }
 
     fn apply_sound_mode(&self, body: &[u8]) -> bool {
+        if !self.apply_sound_mode_writes {
+            return false;
+        }
         let mut state = self.state.lock().expect("virtual state lock");
         match self.model {
             ModelDriver::A3954 => SoundModeWrite::decode(body)

@@ -210,6 +210,12 @@ mod tests {
         for reserved in ["serialNumber", "caseSerialNumber"] {
             assert!(!ids.contains(&reserved), "{reserved} must not be exposed");
         }
+        // The alarm entries belong to the model whose session reads the alarm
+        // list; every other model has no alarms to create or edit.
+        assert!(
+            !ids.contains(&"createAlarm"),
+            "a model without an alarm report must not list createAlarm"
+        );
         let stdout = String::from_utf8_lossy(&output.stdout).to_ascii_lowercase();
         assert!(!stdout.contains("00:00:00:00:00:00"), "the MAC leaked");
     }
@@ -725,6 +731,127 @@ mod tests {
         assert_eq!(
             get_setting_json(dir.path(), &mac, "manualNoiseCanceling"),
             serde_json::json!({"type": "i32", "value": 5})
+        );
+    }
+
+    #[test]
+    fn a3959_exposes_the_noise_canceling_mode_multi_scene_and_adaptive_reads() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3959);
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        for expected in [
+            "noiseCancelingMode",
+            "multiSceneNoiseCanceling",
+            "adaptiveNoiseCanceling",
+        ] {
+            assert!(
+                setting_ids(&settings).contains(&expected),
+                "{expected} should be listed"
+            );
+        }
+        assert_eq!(settings["noiseCancelingMode"]["type"], "select");
+        assert_eq!(
+            settings["noiseCancelingMode"]["setting"]["options"],
+            serde_json::json!(["Manual", "Adaptive", "MultiScene"]),
+            "the legacy automation-mode names and order"
+        );
+        assert_eq!(
+            settings["multiSceneNoiseCanceling"]["setting"]["options"],
+            serde_json::json!(["Transport", "Outdoor", "Indoor"]),
+            "the legacy multi-scene names and order"
+        );
+        assert_eq!(settings["adaptiveNoiseCanceling"]["type"], "information");
+
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "noiseCancelingMode"),
+            serde_json::json!({"type": "string", "value": "Manual"})
+        );
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "multiSceneNoiseCanceling"),
+            serde_json::json!({"type": "string", "value": "Outdoor"})
+        );
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "adaptiveNoiseCanceling"),
+            serde_json::json!({"type": "string", "value": "5/5"}),
+            "the legacy `{{strength}}/5` information value"
+        );
+    }
+
+    #[test]
+    fn a3959_anc_mode_and_multi_scene_writes_are_confirmed_by_json_reads() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3959);
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--json",
+                "--set",
+                "noiseCancelingMode=Adaptive",
+                "--get",
+                "noiseCancelingMode",
+                "--set",
+                "multiSceneNoiseCanceling=Indoor",
+                "--get",
+                "multiSceneNoiseCanceling",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "A3959 ANC writes failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let values: Value = serde_json::from_slice(&output.stdout).expect("--json is valid JSON");
+        assert_eq!(values[0]["settingId"], "noiseCancelingMode");
+        assert_eq!(
+            values[0]["value"],
+            serde_json::json!({"type": "string", "value": "Adaptive"}),
+            "the confirmed read-back reports the requested automation mode"
+        );
+        assert_eq!(values[1]["settingId"], "multiSceneNoiseCanceling");
+        assert_eq!(
+            values[1]["value"],
+            serde_json::json!({"type": "string", "value": "Indoor"}),
+            "the confirmed read-back reports the requested scenario"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("noiseCancelingMode: applied (String(\"Adaptive\"))"),
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains("multiSceneNoiseCanceling: applied (String(\"Indoor\"))"),
+            "{stderr}"
+        );
+
+        // The adaptive strength is information only: the write is refused
+        // before any frame and the process exits 1.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "adaptiveNoiseCanceling=3",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("can't set value of read only information setting"),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            !String::from_utf8_lossy(&output.stdout).contains("applied"),
+            "the read-only value must be refused before transmission"
         );
     }
 

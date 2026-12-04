@@ -576,6 +576,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_a3959_anc_settings_read_the_legacy_values() {
+        let state = confirmed_state(ModelDriver::A3959).await;
+        let readout = Readout::default();
+
+        let noise_canceling_mode =
+            catalog::setting(&state, &readout, SettingId::NoiseCancelingMode)
+                .expect("the A3959 reports its noise-canceling automation mode");
+        assert!(
+            matches!(
+                &noise_canceling_mode,
+                Setting::Select { setting, value }
+                    if value == "Manual"
+                        && setting
+                            .options
+                            .iter()
+                            .map(|option| option.as_ref())
+                            .collect::<Vec<&str>>()
+                            == ["Manual", "Adaptive", "MultiScene"]
+            ),
+            "{noise_canceling_mode:?}"
+        );
+
+        let multi_scene = catalog::setting(&state, &readout, SettingId::MultiSceneNoiseCanceling)
+            .expect("the A3959 reports its multi-scene scenario");
+        assert!(
+            matches!(
+                &multi_scene,
+                Setting::Select { setting, value }
+                    if value == "Outdoor"
+                        && setting
+                            .options
+                            .iter()
+                            .map(|option| option.as_ref())
+                            .collect::<Vec<&str>>()
+                            == ["Transport", "Outdoor", "Indoor"]
+            ),
+            "{multi_scene:?}"
+        );
+
+        let adaptive = catalog::setting(&state, &readout, SettingId::AdaptiveNoiseCanceling)
+            .expect("the A3959 reports its adaptive strength");
+        assert!(
+            matches!(
+                adaptive,
+                Setting::Information {
+                    ref value,
+                    ref translated_value,
+                } if value == "5/5" && translated_value == "5/5"
+            ),
+            "{adaptive:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_family_slide_button_translates_to_its_command() {
         let state = a3954_state().await;
         let command = catalog::command(
@@ -583,6 +637,7 @@ mod tests {
             &Readout::default(),
             SettingId::LeftSlideUp,
             &settings::Value::OptionalString(Some("VolumeUp".into())),
+            &catalog::RememberedStrengths::from_state(&state),
         )
         .expect("slide-up command");
         assert_eq!(
@@ -602,6 +657,7 @@ mod tests {
             &Readout::default(),
             SettingId::AmbientSoundMode,
             &settings::Value::from("Normal"),
+            &catalog::RememberedStrengths::from_state(&state),
         )
         .expect("sound mode command");
         assert_eq!(

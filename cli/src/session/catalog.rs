@@ -16,14 +16,14 @@
 use std::borrow::Cow;
 
 use openscl4_models::{
-    A3116_CUSTOM_PRESET_ID, A3116_PRESETS, A3949_PRESETS, Alarm, AlarmRepeat, AlarmWakeUpTune,
-    AmbientNoiseCancelingMode, AmbientSoundModeCycle, AmbientSoundModeCycleState,
-    AutoPowerOffSetting, AutoStopTimer, AutoStopTimerSetting, Button, ButtonAction, CaseFeatures,
-    CaseLanguage, ColorfulLightsMode, ColorfulLightsSetting, DeviceState, DoublePressConfiguration,
-    DualButton, EasyChatSetting, EasyChatWaitTime, EqualizerSetting, FamilyButton, Gesture,
-    LimitHighVolume, ListeningMode, ModelDriver, RgbColor, SoundMode, SoundModeSetting,
-    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
-    TransparencyMode, VolumeLimitRefreshRate, a3909_preset_setting,
+    A3116_CUSTOM_PRESET_ID, A3116_PRESETS, A3949_PRESETS, A3959MultiScene, A3959NoiseCancelingMode,
+    Alarm, AlarmRepeat, AlarmWakeUpTune, AmbientNoiseCancelingMode, AmbientSoundModeCycle,
+    AmbientSoundModeCycleState, AutoPowerOffSetting, AutoStopTimer, AutoStopTimerSetting, Button,
+    ButtonAction, CaseFeatures, CaseLanguage, ColorfulLightsMode, ColorfulLightsSetting,
+    DeviceState, DoublePressConfiguration, DualButton, EasyChatSetting, EasyChatWaitTime,
+    EqualizerSetting, FamilyButton, Gesture, LimitHighVolume, ListeningMode, ModelDriver, RgbColor,
+    SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
+    SpatialAudioWrite, TransparencyMode, VolumeLimitRefreshRate, a3909_preset_setting,
 };
 use openscl4_session::{QuickPresetValues, SessionCommand};
 use openscq30_lib::settings::{
@@ -85,6 +85,19 @@ const ACTION_NAMES: &[(u8, &str)] = &[
     (9, "GamingMode"),
     (13, "ChangeMode"),
 ];
+
+/// The A3959 noise-canceling modes in the legacy enum order.
+const A3959_NOISE_CANCELING_MODES: [&str; 3] = ["Manual", "Adaptive", "MultiScene"];
+
+/// The A3959 multi-scene scenarios in the legacy option order.
+///
+/// The legacy setting reuses the shared noise-canceling enum, whose identifiers
+/// are `Transport`, `Outdoor` and `Indoor`; the core spelling of the first
+/// scenario is `Transportation`, so the catalog carries the legacy spellings.
+const A3959_MULTI_SCENE_MODES: [&str; 3] = ["Transport", "Outdoor", "Indoor"];
+
+/// The unoffered multi-scene value the legacy state parser still reports.
+const A3959_MULTI_SCENE_CUSTOM: &str = "Custom";
 
 /// The legacy call-button action identifiers of the A3330, by wire id.
 const CALL_ACTION_NAMES: &[(u8, &str)] = &[(0, "DeclineCall"), (1, "AnswerCall")];
@@ -192,6 +205,64 @@ impl Readout {
     }
 }
 
+/// The positions the legacy A3954 handler remembers across a run.
+///
+/// The device stores only the slider position of the active mode, so switching
+/// modes would otherwise lose the other modes' strengths. The legacy handler
+/// remembered the strength of every confirmed state it read and restored it when
+/// that mode was selected again, while a strength never reported started at the
+/// legacy minimum. The CLI run context keeps the same memory for the operations
+/// of one invocation, updated only from confirmed snapshots: a write the device
+/// did not confirm must not move a remembered strength.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RememberedStrengths {
+    /// The noise-canceling strength, 1..=5, from the confirmed state.
+    noise_canceling: Option<u8>,
+    /// The transparency strength, 1..=5, from the confirmed state.
+    transparency: Option<u8>,
+}
+
+impl RememberedStrengths {
+    /// Starts the memory from the first confirmed state of the run.
+    pub fn from_state(state: &DeviceState) -> Self {
+        let mut strengths = Self::default();
+        strengths.remember_state(state);
+        strengths
+    }
+
+    /// Remembers the mode strength the confirmed state reports.
+    ///
+    /// The state reports only the active mode's position, so a mode that was not
+    /// active keeps the value remembered from when it last was.
+    pub fn remember_state(&mut self, state: &DeviceState) {
+        if let Some(current) = state.sound_mode_setting() {
+            self.remember(current.position);
+        }
+    }
+
+    /// Remembers the strength represented by the slider's position, if it is
+    /// the strength of a mode (`6` is normal and is not remembered).
+    fn remember(&mut self, sound_mode_slider: u8) {
+        match sound_mode_slider {
+            // Strength is the slider's distance from the centre, so flip it
+            // around for transparency.
+            1..=5 => self.transparency = Some(6 - sound_mode_slider),
+            7..=11 => self.noise_canceling = Some(sound_mode_slider - 6),
+            _ => (),
+        }
+    }
+
+    /// The slider position the legacy handler selects for noise canceling.
+    fn noise_canceling_slider(self) -> u8 {
+        6 + self.noise_canceling.unwrap_or(1)
+    }
+
+    /// The slider position the legacy handler selects for transparency.
+    fn transparency_slider(self) -> u8 {
+        6 - self.transparency.unwrap_or(1)
+    }
+}
+
 /// The ordered categories and the settings they expose for one confirmed state.
 pub fn categories(state: &DeviceState, readout: &Readout) -> Vec<(CategoryId, Vec<SettingId>)> {
     let mut categories = Vec::new();
@@ -228,11 +299,13 @@ const GENERAL_SETTINGS: &[SettingId] = &[SettingId::ResetButtonsToDefault, Setti
 const SOUND_MODE_SETTINGS: &[SettingId] = &[
     SettingId::AmbientSoundMode,
     SettingId::NoiseCancelingMode,
+    SettingId::AdaptiveNoiseCanceling,
     SettingId::TransparencyMode,
     SettingId::ManualNoiseCanceling,
     SettingId::WindNoiseSuppression,
     SettingId::WindNoiseDetected,
     SettingId::AdaptiveNoiseCancelingSensitivityLevel,
+    SettingId::MultiSceneNoiseCanceling,
     SettingId::GamingMode,
     SettingId::ListeningMode,
     SettingId::DefaultListeningMode,
@@ -392,6 +465,10 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
             let options = sound_mode_options(state);
             select(&options, state.sound_mode?.code())
         }
+        Id::NoiseCancelingMode if state.a3959_sound_modes().is_some() => select(
+            &A3959_NOISE_CANCELING_MODES,
+            state.a3959_sound_modes()?.noise_canceling_mode.code(),
+        ),
         Id::NoiseCancelingMode => {
             let modes = state.model.ambient_noise_canceling_modes();
             if modes.is_empty()
@@ -404,6 +481,15 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
             }
             let options = modes.iter().map(|mode| mode.code()).collect::<Vec<_>>();
             select(&options, state.ambient_noise_canceling_mode()?.code())
+        }
+        Id::AdaptiveNoiseCanceling => {
+            let adaptive = state.a3959_sound_modes()?.adaptive_noise_canceling;
+            // The legacy registration reports the adaptive strength as the
+            // read-only information `"{strength}/5"`, in both value forms.
+            information(format!("{adaptive}/5"))
+        }
+        Id::MultiSceneNoiseCanceling => {
+            select(&A3959_MULTI_SCENE_MODES, a3959_multi_scene_code(state)?)
         }
         Id::TransparencyMode if state.model.capabilities().ambient_transparency_mode_write => {
             let options = state
@@ -641,6 +727,7 @@ pub fn command(
     readout: &Readout,
     setting_id: SettingId,
     value: &Value,
+    strengths: &RememberedStrengths,
 ) -> Result<Command, CommandTranslationError> {
     if let Some(command) = button_command(state, setting_id, value)? {
         return Ok(Command::Session(command));
@@ -660,10 +747,21 @@ pub fn command(
     Ok(Command::Session(match setting_id {
         Id::ResetButtonsToDefault => SessionCommand::ResetButtons,
         Id::PowerOff => SessionCommand::PowerOff,
-        Id::AmbientSoundMode => ambient_sound_mode_command(state, &code_value()?)?,
-        Id::NoiseCancelingMode => SessionCommand::SetAmbientNoiseCancelingMode(
-            parse_ambient_noise_canceling_mode(&code_value()?)?,
-        ),
+        Id::AmbientSoundMode => ambient_sound_mode_command(state, &code_value()?, strengths)?,
+        Id::NoiseCancelingMode => {
+            if state.a3959_sound_modes().is_some() {
+                SessionCommand::SetNoiseCancelingMode(parse_a3959_noise_canceling_mode(
+                    &code_value()?,
+                )?)
+            } else {
+                SessionCommand::SetAmbientNoiseCancelingMode(parse_ambient_noise_canceling_mode(
+                    &code_value()?,
+                )?)
+            }
+        }
+        Id::MultiSceneNoiseCanceling => {
+            SessionCommand::SetMultiSceneNoiseCanceling(parse_a3959_multi_scene(&code_value()?)?)
+        }
         Id::TransparencyMode => {
             SessionCommand::SetTransparencyMode(parse_transparency_mode(&code_value()?)?)
         }
@@ -1201,7 +1299,7 @@ fn targeted_setting(readout: &Readout, setting_id: SettingId) -> Option<Setting>
                 i32::from(timer.duration_minutes),
             ))
         }
-        Id::CreateAlarm => Some(Setting::Action),
+        Id::CreateAlarm => readout.alarms.as_ref().map(|_| Setting::Action),
         _ => {
             let (index, field) = alarm_field(setting_id)?;
             let alarms = readout.alarms.as_ref()?;
@@ -1939,22 +2037,24 @@ fn sound_mode_options(state: &DeviceState) -> Vec<&'static str> {
 fn ambient_sound_mode_command(
     state: &DeviceState,
     code: &str,
+    strengths: &RememberedStrengths,
 ) -> Result<SessionCommand, CommandTranslationError> {
     let mode = parse_sound_mode(code).ok_or(CommandTranslationError)?;
     let command = if let Some(current) = state.sound_mode_setting() {
         // Selecting the mode the device already reports is a no-op for the
         // legacy handler: it kept the slider position instead of moving it, so
-        // the strength survives a repeated selection. Changing the mode still
-        // uses the legacy default positions.
+        // the strength survives a repeated selection. A mode change restores
+        // the strength the legacy handler remembered for the target mode, which
+        // starts at the legacy minimum when the run has not seen it yet.
         let position = match mode {
             SoundMode::Normal if current.mode == SoundMode::Normal => current.position,
-            SoundMode::Normal => SoundModeSetting::NORMAL.position,
+            SoundMode::Normal => 6,
             SoundMode::NoiseCanceling if current.mode == SoundMode::NoiseCanceling => {
                 current.position
             }
-            SoundMode::NoiseCanceling => SoundModeSetting::NOISE_CANCELING.position,
+            SoundMode::NoiseCanceling => strengths.noise_canceling_slider(),
             SoundMode::Transparency if current.mode == SoundMode::Transparency => current.position,
-            SoundMode::Transparency => 5,
+            SoundMode::Transparency => strengths.transparency_slider(),
             SoundMode::AirplaneMode => return Err(CommandTranslationError),
         };
         SessionCommand::SetSoundMode(SoundModeSetting { mode, position })
@@ -1962,6 +2062,20 @@ fn ambient_sound_mode_command(
         SessionCommand::SetAmbientSoundMode(mode)
     };
     Ok(command)
+}
+
+/// The A3959 multi-scene value the confirmed sound-mode block reports.
+///
+/// The legacy enum spells the first scenario `Transport`; the unoffered custom
+/// value is still reported by the state parser, exactly as the legacy setting
+/// reported it next to its three options.
+fn a3959_multi_scene_code(state: &DeviceState) -> Option<&'static str> {
+    Some(match state.a3959_sound_modes()?.multi_scene {
+        Some(A3959MultiScene::Transportation) => A3959_MULTI_SCENE_MODES[0],
+        Some(A3959MultiScene::Outdoor) => A3959_MULTI_SCENE_MODES[1],
+        Some(A3959MultiScene::Indoor) => A3959_MULTI_SCENE_MODES[2],
+        None => A3959_MULTI_SCENE_CUSTOM,
+    })
 }
 
 fn ambient_cycle(state: &DeviceState) -> Option<AmbientSoundModeCycle> {
@@ -2193,6 +2307,31 @@ fn parse_ambient_noise_canceling_mode(
     ]
     .into_iter()
     .find(|mode| mode.code().eq_ignore_ascii_case(code))
+    .ok_or(CommandTranslationError)
+}
+
+fn parse_a3959_noise_canceling_mode(
+    code: &str,
+) -> Result<A3959NoiseCancelingMode, CommandTranslationError> {
+    [
+        A3959NoiseCancelingMode::Manual,
+        A3959NoiseCancelingMode::Adaptive,
+        A3959NoiseCancelingMode::MultiScene,
+    ]
+    .into_iter()
+    .find(|mode| mode.code().eq_ignore_ascii_case(code))
+    .ok_or(CommandTranslationError)
+}
+
+fn parse_a3959_multi_scene(code: &str) -> Result<A3959MultiScene, CommandTranslationError> {
+    [
+        (A3959MultiScene::Transportation, A3959_MULTI_SCENE_MODES[0]),
+        (A3959MultiScene::Outdoor, A3959_MULTI_SCENE_MODES[1]),
+        (A3959MultiScene::Indoor, A3959_MULTI_SCENE_MODES[2]),
+    ]
+    .into_iter()
+    .find(|(_, option)| option.eq_ignore_ascii_case(code))
+    .map(|(scene, _)| scene)
     .ok_or(CommandTranslationError)
 }
 
