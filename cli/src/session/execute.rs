@@ -330,15 +330,15 @@ async fn run_local(
             Ok(WriteOutcome::Applied(Value::OptionalString(None)))
         }
         LocalWrite::ImportProfiles(document) => {
-            let constraints =
+            let (band_count, fraction_digits, min, max) =
                 catalog::profile_constraints(state).ok_or_else(|| anyhow!("no equalizer"))?;
             let parsed = openscq30_lib::equalizer_profiles::parse_profiles(&document)
                 .map_err(|error| anyhow!("the profiles document is not valid JSON: {error}"))?;
             let profile_constraints = openscq30_lib::equalizer_profiles::ProfileConstraints {
-                band_count: constraints.0,
-                fraction_digits: 1,
-                min: constraints.1,
-                max: constraints.2,
+                band_count,
+                fraction_digits,
+                min,
+                max,
             };
             let mut validated = Vec::with_capacity(parsed.len());
             for profile in &parsed {
@@ -447,14 +447,18 @@ mod tests {
 
     use super::*;
     use bytes::Bytes;
-    use openscl4_models::{A3116_AUTO_POWER_OFF_COMMAND, AutoPowerOff, ModelDriver};
-    use openscl4_session::{ConnectionState, SessionRunner};
+    use openscl4_models::{
+        A3116_AUTO_POWER_OFF_COMMAND, A3116_EQUALIZER_BANDS_COMMAND,
+        A3116_EQUALIZER_PRESET_COMMAND, AutoPowerOff, EqualizerSetting, ModelDriver,
+        SOUND_MODE_COMMAND, SoundMode, SoundModeSetting,
+    };
+    use openscl4_session::{ConnectionState, SessionCommand, SessionRunner};
     use openscl4_transport::{
         ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
         TransportProvider,
     };
     use openscl4_transport_mock::{
-        VirtualA3116, VirtualA3909, VirtualA3949, VirtualSoundcoreDevice,
+        VirtualA3116, VirtualA3909, VirtualA3949, VirtualA3959, VirtualSoundcoreDevice,
     };
 
     async fn run(commands: Vec<ExecCommand>) -> Execution {
@@ -615,6 +619,143 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a3116_factory_preset_sends_the_one_byte_id_and_flat_curve() {
+        let (provider, frames) = recording(VirtualA3116);
+        let (handle, state) = ready_state(provider).await;
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![ExecCommand::Set(
+                SettingId::PresetEqualizerProfile,
+                Some("BassUp".to_owned()),
+            )],
+            None,
+        )
+        .await;
+        assert!(
+            matches!(
+                &execution.reports[0].outcome,
+                WriteOutcome::Applied(Value::OptionalString(Some(value))) if value == "BassUp"
+            ),
+            "{:?}",
+            execution.reports[0]
+        );
+        assert_eq!(
+            execution
+                .state
+                .equalizer
+                .map(|equalizer| equalizer.preset_id),
+            Some(0),
+            "the fresh state reports the BassUp preset id"
+        );
+        let commands = sent_commands(&frames, ModelDriver::A3116);
+        assert!(
+            commands.contains(&(A3116_EQUALIZER_PRESET_COMMAND, vec![0])),
+            "the preset id is one byte: {commands:x?}"
+        );
+        assert!(
+            commands.contains(&(A3116_EQUALIZER_BANDS_COMMAND, vec![6; 9])),
+            "the legacy presets also write their flat nine-band curve: {commands:x?}"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test]
+    async fn a3116_custom_curve_is_written_under_the_legacy_custom_marker() {
+        let (provider, frames) = recording(VirtualA3116);
+        let (handle, state) = ready_state(provider).await;
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![ExecCommand::Set(
+                SettingId::VolumeAdjustments,
+                Some("-6,-5,-4,-3,-2,-1,0,1,2".to_owned()),
+            )],
+            None,
+        )
+        .await;
+        assert!(
+            matches!(
+                &execution.reports[0].outcome,
+                WriteOutcome::Applied(Value::I16Vec(values))
+                    if values == &[-6, -5, -4, -3, -2, -1, 0, 1, 2]
+            ),
+            "{:?}",
+            execution.reports[0]
+        );
+        assert_eq!(
+            execution.state.equalizer,
+            Some(EqualizerSetting {
+                preset_id: 15,
+                volume_adjustments: [-60, -50, -40, -30, -20, -10, 0, 10, 20, 0],
+            }),
+            "the shared curve keeps tenths and the custom marker is 0x0f"
+        );
+        let commands = sent_commands(&frames, ModelDriver::A3116);
+        assert!(
+            commands.contains(&(A3116_EQUALIZER_PRESET_COMMAND, vec![0x0f])),
+            "the custom preset id is one byte: {commands:x?}"
+        );
+        assert!(
+            commands.contains(&(
+                A3116_EQUALIZER_BANDS_COMMAND,
+                vec![0, 1, 2, 3, 4, 5, 6, 7, 8]
+            )),
+            "the whole-decibel curve is sent as the legacy band bytes: {commands:x?}"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test]
+    async fn a3959_anc_subfields_are_written_as_sound_mode_blocks() {
+        let (provider, frames) = recording(VirtualA3959);
+        let (handle, state) = ready_state(provider).await;
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![
+                ExecCommand::Set(SettingId::ManualNoiseCanceling, Some("3".to_owned())),
+                ExecCommand::Set(
+                    SettingId::AdaptiveNoiseCancelingSensitivityLevel,
+                    Some("7".to_owned()),
+                ),
+                ExecCommand::Set(SettingId::WindNoiseSuppression, Some("false".to_owned())),
+            ],
+            None,
+        )
+        .await;
+        assert!(execution.error.is_none(), "{:?}", execution.error);
+        assert_eq!(execution.reports.len(), 3);
+        for report in &execution.reports {
+            assert!(
+                matches!(report.outcome, WriteOutcome::Applied(_)),
+                "{report}"
+            );
+        }
+        let modes = execution
+            .state
+            .a3959_sound_modes()
+            .expect("the fresh A3959 state reports its sound modes");
+        assert_eq!(modes.manual_noise_canceling, 3);
+        assert_eq!(modes.adaptive_sensitivity, 7);
+        assert!(!modes.wind_noise_suppression);
+        let commands = sent_commands(&frames, ModelDriver::A3959);
+        let writes = commands
+            .iter()
+            .filter(|(command, _)| *command == SOUND_MODE_COMMAND)
+            .map(|(_, body)| body)
+            .collect::<Vec<_>>();
+        assert_eq!(writes.len(), 3, "one sound-mode block per sub-field");
+        assert_eq!(writes[0][1], 0x35, "manual level 3 is the high nibble");
+        assert_eq!(writes[1][5], 7, "the sensitivity byte carries the level");
+        assert_eq!(writes[2][4] & 1, 0, "wind-noise suppression is disabled");
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test]
     async fn a3949_custom_curve_is_unavailable_before_any_frame() {
         let (provider, frames) = recording(VirtualA3949);
         let (handle, state) = ready_state(provider).await;
@@ -723,6 +864,84 @@ mod tests {
             &execution.table_items[0].1,
             Setting::Toggle { value: true }
         ));
+    }
+
+    #[tokio::test]
+    async fn a3954_reselecting_the_reported_mode_keeps_the_intensity_position() {
+        let (provider, frames) = recording(VirtualSoundcoreDevice);
+        let (handle, state) = ready_state(provider).await;
+        // Put the virtual Liberty 4 Pro at noise canceling position 8 first.
+        let outcome = handle
+            .dispatch(SessionCommand::SetSoundMode(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 8,
+            }))
+            .expect("queue the position write")
+            .wait()
+            .await
+            .expect("confirm the position write");
+        let CommandOutcome::Applied(state) = outcome else {
+            panic!("the position write was not applied");
+        };
+        assert_eq!(
+            state.sound_mode_setting().map(|setting| setting.position),
+            Some(8)
+        );
+
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![ExecCommand::Set(
+                SettingId::AmbientSoundMode,
+                Some("NoiseCanceling".to_owned()),
+            )],
+            None,
+        )
+        .await;
+        assert!(
+            matches!(execution.reports[0].outcome, WriteOutcome::Applied(_)),
+            "{:?}",
+            execution.reports[0]
+        );
+        assert_eq!(
+            execution
+                .state
+                .sound_mode_setting()
+                .map(|setting| setting.position),
+            Some(8),
+            "re-selecting the reported mode must keep the intensity position"
+        );
+        let commands = sent_commands(&frames, ModelDriver::A3954);
+        let last_mode = commands
+            .iter()
+            .rev()
+            .find(|(command, _)| *command == SOUND_MODE_COMMAND)
+            .expect("the mode write frame");
+        assert_eq!(last_mode.1[0], SoundMode::NoiseCanceling.wire());
+        assert_eq!(last_mode.1[1], 8, "position 8 is kept, not reset to 11");
+
+        // A real mode change still uses the legacy default position.
+        let execution = execute(
+            &handle,
+            execution.state,
+            Readout::default(),
+            vec![ExecCommand::Set(
+                SettingId::AmbientSoundMode,
+                Some("Normal".to_owned()),
+            )],
+            None,
+        )
+        .await;
+        assert_eq!(
+            execution
+                .state
+                .sound_mode_setting()
+                .map(|setting| setting.position),
+            Some(6),
+            "a mode change keeps the legacy default position"
+        );
+        handle.close().await.expect("close the session");
     }
 
     #[tokio::test]

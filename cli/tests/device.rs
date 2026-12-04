@@ -25,6 +25,7 @@ mod tests {
     const A3949: &str = "SoundcoreA3949";
     const A3909: &str = "SoundcoreA3909";
     const A3951: &str = "SoundcoreA3951";
+    const A3959: &str = "SoundcoreA3959";
     const D1301: &str = "SoundcoreD1301";
     const A3035: &str = "SoundcoreA3035";
     const A3330: &str = "SoundcoreA3330";
@@ -84,6 +85,7 @@ mod tests {
             A3330 => "00:00:00:00:00:09",
             A3876 => "00:00:00:00:00:0a",
             A3936 => "00:00:00:00:00:0b",
+            A3959 => "00:00:00:00:00:0c",
             _ => panic!("the test has no address for {model}"),
         };
         let output = run(
@@ -132,6 +134,33 @@ mod tests {
             .keys()
             .map(String::as_str)
             .collect()
+    }
+
+    /// The JSON `value` envelope one `--get` reports.
+    fn get_setting_json(dir: &Path, mac: &str, setting_id: &str) -> Value {
+        let output = run(
+            dir,
+            &[
+                "device",
+                "--mac-address",
+                mac,
+                "setting",
+                "--json",
+                "--get",
+                setting_id,
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "--get {setting_id} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let values: Value = serde_json::from_slice(&output.stdout).expect("--get --json is JSON");
+        values
+            .as_array()
+            .and_then(|values| values.first())
+            .map(|reported| reported["value"].clone())
+            .expect("one reported value")
     }
 
     #[test]
@@ -489,6 +518,116 @@ mod tests {
     }
 
     #[test]
+    fn a3116_equalizer_presets_and_the_custom_curve_keep_the_legacy_scale() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3116);
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        assert_eq!(
+            settings["presetEqualizerProfile"]["setting"]["options"],
+            serde_json::json!(["BassUp", "BassOff", "Voice", "Heavy", "Classic", "Original"]),
+            "the six legacy factory presets in their wire order"
+        );
+        assert_eq!(settings["presetEqualizerProfile"]["type"], "optionalSelect");
+        // The Motion+ keeps whole decibels from -6 to 6, not tenths.
+        assert_eq!(settings["volumeAdjustments"]["setting"]["min"], -6);
+        assert_eq!(settings["volumeAdjustments"]["setting"]["max"], 6);
+        assert_eq!(
+            settings["volumeAdjustments"]["setting"]["fractionDigits"],
+            0
+        );
+        assert_eq!(
+            settings["volumeAdjustments"]["setting"]["bandHz"]
+                .as_array()
+                .map(Vec::len),
+            Some(9)
+        );
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "volumeAdjustments"),
+            serde_json::json!({"type": "i16Vec", "value": [0, 1, 2, 3, 4, 0, -1, -2, -3]}),
+            "the reference curve is reported in whole decibels"
+        );
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "presetEqualizerProfile=BassUp",
+                "--get",
+                "presetEqualizerProfile",
+                "--set",
+                "volumeAdjustments=6,-6,5,-5,4,-4,3,-3,2",
+                "--get",
+                "volumeAdjustments",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "the Motion+ equalizer writes failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("presetEqualizerProfile: applied (OptionalString(Some(\"BassUp\")))"),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("volumeAdjustments: applied (I16Vec([6, -6, 5, -5, 4, -4, 3, -3, 2]))"),
+            "{stdout}"
+        );
+        assert!(stdout.contains("BassUp"), "{stdout}");
+        assert!(
+            stdout.contains("[6, -6, 5, -5, 4, -4, 3, -3, 2]"),
+            "{stdout}"
+        );
+
+        // Values outside the whole-decibel range are refused before transmission.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "volumeAdjustments=7,0,0,0,0,0,0,0,0",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("80 Hz band value 7 is outside of expected range -6 to 6"),
+            "an out-of-range band is a typed refusal"
+        );
+        assert!(
+            !String::from_utf8_lossy(&output.stdout).contains("applied"),
+            "a refused curve must not be applied"
+        );
+
+        // A preset name outside the six-entry table is refused as well.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "presetEqualizerProfile=SoundcoreSignature",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("not a valid option"),
+            "an unknown preset name is a parse refusal"
+        );
+    }
+
+    #[test]
     fn a3949_factory_preset_is_confirmed_and_the_custom_curve_is_unavailable() {
         let dir = tempdir().expect("temporary directory");
         let mac = add_demo(dir.path(), A3949);
@@ -546,6 +685,125 @@ mod tests {
         assert!(!stdout.contains("applied"), "{stdout}");
         assert!(stderr.contains("unsupported setting for A3949"), "{stderr}");
         assert!(!stderr.contains("unconfirmed"), "{stderr}");
+    }
+
+    #[test]
+    fn a3959_reports_the_wind_detection_and_adaptive_sensitivity_reads() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3959);
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        for expected in [
+            "manualNoiseCanceling",
+            "windNoiseSuppression",
+            "windNoiseDetected",
+            "adaptiveNoiseCancelingSensitivityLevel",
+        ] {
+            assert!(
+                setting_ids(&settings).contains(&expected),
+                "{expected} should be listed"
+            );
+        }
+        assert_eq!(settings["windNoiseDetected"]["type"], "information");
+        assert_eq!(
+            settings["adaptiveNoiseCancelingSensitivityLevel"]["setting"]["start"],
+            0
+        );
+        assert_eq!(
+            settings["adaptiveNoiseCancelingSensitivityLevel"]["setting"]["end"],
+            10
+        );
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "windNoiseDetected"),
+            serde_json::json!({"type": "string", "value": "false"})
+        );
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "adaptiveNoiseCancelingSensitivityLevel"),
+            serde_json::json!({"type": "i32", "value": 255}),
+            "the derived reference state reports its unmasked sensitivity byte"
+        );
+        assert_eq!(
+            get_setting_json(dir.path(), &mac, "manualNoiseCanceling"),
+            serde_json::json!({"type": "i32", "value": 5})
+        );
+    }
+
+    #[test]
+    fn a3959_anc_subfields_are_written_and_read_back() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3959);
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "manualNoiseCanceling=3",
+                "--get",
+                "manualNoiseCanceling",
+                "--set",
+                "adaptiveNoiseCancelingSensitivityLevel=7",
+                "--get",
+                "adaptiveNoiseCancelingSensitivityLevel",
+                "--set",
+                "windNoiseSuppression=false",
+                "--get",
+                "windNoiseSuppression",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "A3959 ANC writes failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("manualNoiseCanceling: applied (I32(3))"),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("adaptiveNoiseCancelingSensitivityLevel: applied (I32(7))"),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("windNoiseSuppression: applied (Bool(false))"),
+            "{stdout}"
+        );
+
+        // Both ranges are the legacy ones: the level is 1..=5 and the
+        // sensitivity 0..=10.
+        for (assignment, expected) in [
+            ("manualNoiseCanceling=6", "out of the expected range"),
+            (
+                "adaptiveNoiseCancelingSensitivityLevel=11",
+                "out of the expected range",
+            ),
+        ] {
+            let output = run(
+                dir.path(),
+                &[
+                    "device",
+                    "--mac-address",
+                    &mac,
+                    "setting",
+                    "--set",
+                    assignment,
+                ],
+            );
+            assert_eq!(output.status.code(), Some(1), "{assignment}");
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains(expected),
+                "{assignment}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(
+                !String::from_utf8_lossy(&output.stdout).contains("applied"),
+                "{assignment} must be refused before transmission"
+            );
+        }
     }
 
     #[test]

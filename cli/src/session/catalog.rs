@@ -16,14 +16,14 @@
 use std::borrow::Cow;
 
 use openscl4_models::{
-    A3949_PRESETS, Alarm, AlarmRepeat, AlarmWakeUpTune, AmbientNoiseCancelingMode,
-    AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOffSetting, AutoStopTimer,
-    AutoStopTimerSetting, Button, ButtonAction, CaseFeatures, CaseLanguage, ColorfulLightsMode,
-    ColorfulLightsSetting, DeviceState, DoublePressConfiguration, DualButton, EasyChatSetting,
-    EasyChatWaitTime, EqualizerSetting, FamilyButton, Gesture, LimitHighVolume, ListeningMode,
-    ModelDriver, RgbColor, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
-    SpatialAudioState, SpatialAudioWrite, TransparencyMode, VolumeLimitRefreshRate,
-    a3909_preset_setting,
+    A3116_CUSTOM_PRESET_ID, A3116_PRESETS, A3949_PRESETS, Alarm, AlarmRepeat, AlarmWakeUpTune,
+    AmbientNoiseCancelingMode, AmbientSoundModeCycle, AmbientSoundModeCycleState,
+    AutoPowerOffSetting, AutoStopTimer, AutoStopTimerSetting, Button, ButtonAction, CaseFeatures,
+    CaseLanguage, ColorfulLightsMode, ColorfulLightsSetting, DeviceState, DoublePressConfiguration,
+    DualButton, EasyChatSetting, EasyChatWaitTime, EqualizerSetting, FamilyButton, Gesture,
+    LimitHighVolume, ListeningMode, ModelDriver, RgbColor, SoundMode, SoundModeSetting,
+    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
+    TransparencyMode, VolumeLimitRefreshRate, a3909_preset_setting,
 };
 use openscl4_session::{QuickPresetValues, SessionCommand};
 use openscq30_lib::settings::{
@@ -231,6 +231,8 @@ const SOUND_MODE_SETTINGS: &[SettingId] = &[
     SettingId::TransparencyMode,
     SettingId::ManualNoiseCanceling,
     SettingId::WindNoiseSuppression,
+    SettingId::WindNoiseDetected,
+    SettingId::AdaptiveNoiseCancelingSensitivityLevel,
     SettingId::GamingMode,
     SettingId::ListeningMode,
     SettingId::DefaultListeningMode,
@@ -412,12 +414,16 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
                 .collect::<Vec<_>>();
             select(&options, state.ambient_transparency_mode()?.code())
         }
-        Id::ManualNoiseCanceling => {
-            let extended = state.extended_sound_modes?;
-            let value = i32::from(extended.manual_noise_canceling?);
-            i32_range(0, 5, 1, value)
-        }
+        Id::ManualNoiseCanceling => manual_noise_canceling_setting(state)?,
         Id::WindNoiseSuppression => toggle(wind_noise_suppression(state)?),
+        Id::WindNoiseDetected => {
+            let detected = wind_noise_detected(state)?;
+            information_with_translation(detected.to_string(), if detected { "Yes" } else { "No" })
+        }
+        Id::AdaptiveNoiseCancelingSensitivityLevel => {
+            let sensitivity = state.a3959_sound_modes()?.adaptive_sensitivity;
+            i32_range(0, 10, 1, i32::from(sensitivity))
+        }
         Id::GamingMode if state.model.capabilities().gaming_mode_write => {
             toggle(state.gaming_mode?)
         }
@@ -447,17 +453,18 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
             }
             let equalizer = state.equalizer?;
             let bands = equalizer_bands(state.model)?;
-            let value = equalizer.volume_adjustments[..bands.len()].to_vec();
+            let (fraction_digits, min, max) = equalizer_scale(state.model);
+            let value = user_curve(state.model, &equalizer.volume_adjustments[..bands.len()]);
             Setting::Equalizer {
                 setting: Equalizer {
                     band_hz: Cow::Borrowed(bands),
-                    fraction_digits: 1,
-                    min: -120,
-                    max: 134,
+                    fraction_digits,
+                    min,
+                    max,
                 },
                 // A model without a writable custom marker has no curve write:
-                // the A3949 keeps its preset table and the A3116 a one-byte
-                // preset id, so the visible curve stays readable but read-only.
+                // the A3949 keeps its preset table, so the visible curve stays
+                // readable but read-only.
                 read_only: !custom_curve_writable(state, &value),
                 value,
             }
@@ -491,7 +498,11 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         }
         Id::ExportCustomEqualizerProfilesOutput if local_profiles_available(state) => {
             let profiles = readout.profiles.as_ref()?;
-            information(export_profiles_json(profiles, &readout.export_selection))
+            information(export_profiles_json(
+                state,
+                profiles,
+                &readout.export_selection,
+            ))
         }
         Id::Atmospheric => toggle(case_features(state)?.atmospheric),
         Id::RemoteCamera => toggle(case_features(state)?.remote_camera),
@@ -656,9 +667,14 @@ pub fn command(
         Id::TransparencyMode => {
             SessionCommand::SetTransparencyMode(parse_transparency_mode(&code_value()?)?)
         }
-        Id::ManualNoiseCanceling => SessionCommand::SetExtendedManualNoiseCanceling(
-            u8::try_from(i32_value()?).map_err(|_| CommandTranslationError)?,
-        ),
+        Id::ManualNoiseCanceling => {
+            let level = u8::try_from(i32_value()?).map_err(|_| CommandTranslationError)?;
+            if state.a3959_sound_modes().is_some() {
+                SessionCommand::SetManualNoiseCanceling(level)
+            } else {
+                SessionCommand::SetExtendedManualNoiseCanceling(level)
+            }
+        }
         Id::WindNoiseSuppression => {
             let enabled = bool_value()?;
             if state.model == ModelDriver::A3959 {
@@ -666,6 +682,11 @@ pub fn command(
             } else {
                 SessionCommand::SetExtendedWindNoiseSuppression(enabled)
             }
+        }
+        Id::AdaptiveNoiseCancelingSensitivityLevel => {
+            SessionCommand::SetAdaptiveNoiseCancelingSensitivity(
+                u8::try_from(i32_value()?).map_err(|_| CommandTranslationError)?,
+            )
         }
         Id::GamingMode => SessionCommand::SetGamingMode(bool_value()?),
         Id::ListeningMode => {
@@ -910,33 +931,91 @@ pub fn equalizer_bands(model: ModelDriver) -> Option<&'static [u16]> {
     }
 }
 
+/// The user-facing equalizer scale of the model: fraction digits, minimum and
+/// maximum.
+///
+/// The A3116 legacy registration uses whole decibels from -6 to 6; the measured
+/// models expose the shared tenths-of-a-decibel curve.
+fn equalizer_scale(model: ModelDriver) -> (i16, i16, i16) {
+    match model {
+        ModelDriver::A3116 => (0, -6, 6),
+        _ => (1, -120, 134),
+    }
+}
+
+/// Converts the shared tenths-of-a-decibel curve to the model's legacy scale.
+fn user_curve(model: ModelDriver, gains: &[i16]) -> Vec<i16> {
+    match model {
+        ModelDriver::A3116 => gains.iter().map(|gain| gain / 10).collect(),
+        _ => gains.to_vec(),
+    }
+}
+
+/// Converts a curve in the model's legacy scale to the shared tenths-of-a-decibel
+/// curve.
+fn state_curve(model: ModelDriver, gains: &[i16]) -> Result<Vec<i16>, CommandTranslationError> {
+    gains
+        .iter()
+        .map(|gain| match model {
+            ModelDriver::A3116 => gain.checked_mul(10).ok_or(CommandTranslationError),
+            _ => Ok(*gain),
+        })
+        .collect()
+}
+
+/// The custom-curve preset id the model writes, or `None` without a custom curve.
+fn custom_preset_id(model: ModelDriver) -> Option<u16> {
+    match model {
+        // The A3949 registration has no custom preset.
+        ModelDriver::A3949 => None,
+        // The Motion+ presets are one byte, so its custom marker is `0x0f`.
+        ModelDriver::A3116 => Some(A3116_CUSTOM_PRESET_ID),
+        _ => Some(CUSTOM_PRESET_ID),
+    }
+}
+
 /// Whether the model exposes saved equalizer profiles and their import/export.
 pub fn local_profiles_available(state: &DeviceState) -> bool {
     state.model.capabilities().equalizer_write && state.equalizer.is_some()
 }
 
 /// The constraint list an imported profile document is validated against.
-pub fn profile_constraints(state: &DeviceState) -> Option<(usize, i16, i16)> {
+///
+/// The tuple is the band count, the fraction digits and the legacy-scale minimum
+/// and maximum the imported decibel values are scaled into.
+pub fn profile_constraints(state: &DeviceState) -> Option<(usize, i16, i16, i16)> {
     let bands = equalizer_bands(state.model)?;
-    Some((bands.len(), -120, 134))
+    let (fraction_digits, min, max) = equalizer_scale(state.model);
+    Some((bands.len(), fraction_digits, min, max))
 }
 
-/// The visible curve of the confirmed equalizer, when it is reported.
+/// The visible curve of the confirmed equalizer, in the model's legacy scale.
 pub fn visible_curve(state: &DeviceState) -> Option<Vec<i16>> {
     let equalizer = state.equalizer?;
     let bands = equalizer_bands(state.model)?;
-    Some(equalizer.volume_adjustments[..bands.len()].to_vec())
+    Some(user_curve(
+        state.model,
+        &equalizer.volume_adjustments[..bands.len()],
+    ))
 }
 
 /// The values an exported profile document reports for the selected profiles.
-fn export_profiles_json(profiles: &[(String, Vec<i16>)], selection: &[String]) -> String {
+fn export_profiles_json(
+    state: &DeviceState,
+    profiles: &[(String, Vec<i16>)],
+    selection: &[String],
+) -> String {
+    let (fraction_digits, _, _) = equalizer_scale(state.model);
     let transferred = profiles
         .iter()
         .filter(|(name, _)| selection.contains(name))
         .map(
             |(name, values)| openscq30_lib::equalizer_profiles::TransferProfile {
                 name: name.clone(),
-                volume_adjustments: openscq30_lib::equalizer_profiles::decibels(values, 1),
+                volume_adjustments: openscq30_lib::equalizer_profiles::decibels(
+                    values,
+                    fraction_digits,
+                ),
             },
         )
         .collect::<Vec<_>>();
@@ -946,7 +1025,7 @@ fn export_profiles_json(profiles: &[(String, Vec<i16>)], selection: &[String]) -
 /// The local profile selected when the reported curve matches a stored one.
 fn current_custom_profile(state: &DeviceState, profiles: &[(String, Vec<i16>)]) -> Option<String> {
     let equalizer = state.equalizer?;
-    if equalizer.preset_id != CUSTOM_PRESET_ID {
+    if Some(equalizer.preset_id) != custom_preset_id(state.model) {
         return None;
     }
     let curve = visible_curve(state)?;
@@ -1002,7 +1081,7 @@ fn custom_curve_writable(state: &DeviceState, visible: &[i16]) -> bool {
     custom_curve(state, visible).is_ok()
 }
 
-/// Builds the writable custom curve from the visible gains.
+/// Builds the writable custom curve from the curve in the model's legacy scale.
 fn custom_curve(
     state: &DeviceState,
     visible: &[i16],
@@ -1012,9 +1091,9 @@ fn custom_curve(
         return Err(CommandTranslationError);
     }
     let mut volume_adjustments = [0i16; 10];
-    volume_adjustments[..bands.len()].copy_from_slice(visible);
+    volume_adjustments[..bands.len()].copy_from_slice(&state_curve(state.model, visible)?);
     let setting = EqualizerSetting {
-        preset_id: CUSTOM_PRESET_ID,
+        preset_id: custom_preset_id(state.model).ok_or(CommandTranslationError)?,
         volume_adjustments,
     };
     if state.model.equalizer_is_writable(setting) {
@@ -1027,6 +1106,20 @@ fn custom_curve(
 /// The preset table the model exposes through `presetEqualizerProfile`.
 fn preset_table(model: ModelDriver) -> Option<Vec<(&'static str, EqualizerSetting)>> {
     match model {
+        ModelDriver::A3116 => Some(
+            A3116_PRESETS
+                .iter()
+                .map(|preset| {
+                    (
+                        preset.name,
+                        EqualizerSetting {
+                            preset_id: preset.id,
+                            volume_adjustments: preset.volume_adjustments,
+                        },
+                    )
+                })
+                .collect(),
+        ),
         ModelDriver::A3949 => Some(
             A3949_PRESETS
                 .iter()
@@ -1055,6 +1148,7 @@ fn preset_table(model: ModelDriver) -> Option<Vec<(&'static str, EqualizerSettin
 fn preset_equalizer_profile_setting(state: &DeviceState) -> Option<Setting> {
     let table = preset_table(state.model)?;
     let bands = equalizer_bands(state.model)?;
+    let (fraction_digits, min, max) = equalizer_scale(state.model);
     let equalizer = state.equalizer?;
     let current = table
         .iter()
@@ -1064,9 +1158,9 @@ fn preset_equalizer_profile_setting(state: &DeviceState) -> Option<Setting> {
     Some(Setting::PresetEqualizerProfileSelect {
         equalizer: Equalizer {
             band_hz: Cow::Borrowed(bands),
-            fraction_digits: 1,
-            min: -120,
-            max: 134,
+            fraction_digits,
+            min,
+            max,
         },
         select: Select {
             localized_options: options.iter().map(|name| (*name).to_owned()).collect(),
@@ -1077,7 +1171,7 @@ fn preset_equalizer_profile_setting(state: &DeviceState) -> Option<Setting> {
         },
         presets: table
             .iter()
-            .map(|(_, preset)| preset.volume_adjustments[..bands.len()].to_vec())
+            .map(|(_, preset)| user_curve(state.model, &preset.volume_adjustments[..bands.len()]))
             .collect(),
         value: current.map(Cow::Borrowed),
     })
@@ -1792,6 +1886,14 @@ fn information(value: String) -> Setting {
     }
 }
 
+/// A read-only information entry whose displayed form differs from its value.
+fn information_with_translation(value: String, translated_value: &str) -> Setting {
+    Setting::Information {
+        value,
+        translated_value: translated_value.to_owned(),
+    }
+}
+
 fn toggle(value: bool) -> Setting {
     Setting::Toggle { value }
 }
@@ -1840,9 +1942,17 @@ fn ambient_sound_mode_command(
 ) -> Result<SessionCommand, CommandTranslationError> {
     let mode = parse_sound_mode(code).ok_or(CommandTranslationError)?;
     let command = if let Some(current) = state.sound_mode_setting() {
+        // Selecting the mode the device already reports is a no-op for the
+        // legacy handler: it kept the slider position instead of moving it, so
+        // the strength survives a repeated selection. Changing the mode still
+        // uses the legacy default positions.
         let position = match mode {
-            SoundMode::Normal => 6,
-            SoundMode::NoiseCanceling => 11,
+            SoundMode::Normal if current.mode == SoundMode::Normal => current.position,
+            SoundMode::Normal => SoundModeSetting::NORMAL.position,
+            SoundMode::NoiseCanceling if current.mode == SoundMode::NoiseCanceling => {
+                current.position
+            }
+            SoundMode::NoiseCanceling => SoundModeSetting::NOISE_CANCELING.position,
             SoundMode::Transparency if current.mode == SoundMode::Transparency => current.position,
             SoundMode::Transparency => 5,
             SoundMode::AirplaneMode => return Err(CommandTranslationError),
@@ -1898,10 +2008,45 @@ fn limit_high_volume(state: &DeviceState) -> Option<LimitHighVolume> {
 }
 
 fn wind_noise_suppression(state: &DeviceState) -> Option<bool> {
-    state
-        .extended_sound_modes
-        .and_then(|extended| extended.wind_noise_suppression)
-        .or(state.settings.wind_noise_suppression)
+    if let Some(modes) = state.a3959_sound_modes() {
+        return Some(modes.wind_noise_suppression);
+    }
+    if let Some(extended) = state.extended_sound_modes
+        && let Some(enabled) = extended.wind_noise_suppression
+    {
+        return Some(enabled);
+    }
+    state.settings.wind_noise_suppression
+}
+
+/// The wind-detection flag the confirmed state reports.
+///
+/// The A3959 carries it in its own sound-mode block; the A3947 and A3955 keep
+/// it in the shared extended block. A state without the bit has no value, so
+/// the read-only setting is not listed.
+fn wind_noise_detected(state: &DeviceState) -> Option<bool> {
+    if let Some(modes) = state.a3959_sound_modes() {
+        return Some(modes.wind_noise_detected);
+    }
+    let extended = state.extended_sound_modes?;
+    extended.wind_noise_detected
+}
+
+/// The manual ANC strength the state reports.
+///
+/// The A3959 carries its own one-to-five level in the sound-mode block; the
+/// extended-sound-mode models report a level in their own block.
+fn manual_noise_canceling_setting(state: &DeviceState) -> Option<Setting> {
+    if let Some(modes) = state.a3959_sound_modes() {
+        return Some(i32_range(1, 5, 1, i32::from(modes.manual_noise_canceling)));
+    }
+    let extended = state.extended_sound_modes?;
+    Some(i32_range(
+        0,
+        5,
+        1,
+        i32::from(extended.manual_noise_canceling?),
+    ))
 }
 
 fn voice_prompt(state: &DeviceState) -> Option<bool> {
