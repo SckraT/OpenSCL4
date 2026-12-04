@@ -97,7 +97,7 @@
 | A3951  | separateIdentity |      11 | protocolFixture×10, acknowledgement×1                                    |
 | A3952  | dualState        |      16 | protocolFixture×11, legacyFixture×2, legacy×2, acknowledgement×1         |
 | A3953  | dualWithPeers    |       8 | protocolFixture×7, legacyFixture×1                                       |
-| A3954  | dualWithPeers    |      33 | captureReplay×4, protocolFixture×12, legacyFixture×16, acknowledgement×1 |
+| A3954  | dualWithPeers    |      33 | captureReplay×4, protocolFixture×13, legacyFixture×15, acknowledgement×1 |
 | A3955  | dualWithPeers    |      20 | protocolFixture×12, legacyFixture×4, legacy×3, acknowledgement×1         |
 | A3957  | dualWithPeers    |       6 | protocolFixture×4, legacyFixture×2                                       |
 | A3959  | dualWithPeers    |      23 | protocolFixture×10, legacyFixture×12, legacy×1                           |
