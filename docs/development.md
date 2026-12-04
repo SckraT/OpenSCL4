@@ -19,6 +19,7 @@ Trace the issue to its client or pilot entry point before editing, and verify th
 
 - **Release clients.** Desktop and Android still control devices through `OpenSCQ30Device` in `lib`. Follow the release path for changes intended to reach those clients.
 - **Modular pilot.** `openscq30 pilot` starts a `SessionHandle` through `SessionRunner` from the modular core. Follow that path for pilot and session changes.
+- **Android pilot.** The Compose pilot in `android/app/src/main/java/com/oppzippy/openscq30/features/modular/` opens the virtual A3954 through the UniFFI bridge in `android/src/modular/`. `ModularDeviceService` owns the session object and its one subscription; the screen only observes typed revisions and write results and can be left without closing the session. Open it from Settings → Experimental → Modular session pilot. Its JVM tests run with `./gradlew testX86_64DebugUnitTest --tests "com.oppzippy.openscq30.features.modular.*"` from `android/`.
 - **Profile migration.** `lib` exposes `migrate_legacy_profiles` in `lib/src/storage/profile_migration.rs` to import legacy SQLite data into `openscl4-profiles`. Verify compatibility through the migration API and its integration tests.
 
 Use the epic decisions to identify the intended migration stage and required evidence. [Migration roadmap](https://github.com/SckraT/OpenSCL4/issues/134) · [Session contract](https://github.com/SckraT/OpenSCL4/issues/137#issuecomment-7133425212) · [Model parity criteria](https://github.com/SckraT/OpenSCL4/issues/141#issuecomment-7134509776)

@@ -60,6 +60,10 @@ responsiveness while synchronous native reads are blocked.
 `SoundNavigationTest` exercises real demo-device writes and connection-preserving
 Back navigation. Existing device-setting, migration and notification tests use
 the new interface paths.
+The modular pilot's JVM tests cover the virtual A3954 session through the UniFFI
+bridge: the confirmed battery and mode snapshot, the typed change and restore
+results, keeping the session when the screen is left, re-subscribing to the
+service on re-entry, and releasing the subscription when the service is closed.
 
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with
