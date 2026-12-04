@@ -1,8 +1,11 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.lib.bindings.ModularBattery
+import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularRejection
+import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
@@ -31,6 +34,8 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
         private set
     var finishedCycles = 0
         private set
+    var cancelledCycles = 0
+        private set
     var destroyed = false
         private set
     var activeRegistrations = 0
@@ -55,6 +60,7 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
     private var closePermits = Semaphore(0)
     private var cycleGateArmed = false
     private var closeGateArmed = false
+    private var closeStarted = false
 
     /** Gates every cycle on a permit released by [releaseCycles]. */
     fun armCycleGate() {
@@ -129,6 +135,12 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
                 cycleEntered.release()
                 cyclePermits.acquire()
             }
+            if (closeStarted) {
+                // The real bridge ends the queue on an explicit close: the
+                // accepted cycle reports typed results instead of restoring.
+                cancelledCycles++
+                return cancelledCycle()
+            }
             val original = readyMode()
             val changed = ModularWriteResult.Applied(snapshot(ModularSoundMode.NORMAL, 6))
             val restored = ModularWriteResult.Applied(snapshot(original, 11))
@@ -141,6 +153,7 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
     }
 
     override fun closeSession() {
+        closeStarted = true
         closeCount++
         if (closeGateArmed) {
             closeEntered.release()
@@ -158,6 +171,14 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
         val ready = current.connection as? ModularConnection.Ready
         return ready?.snapshot?.mode ?: initialMode
     }
+
+    /** The typed outcomes of a cycle whose confirmation the explicit close interrupted. */
+    private fun cancelledCycle(): ModularModeCycle = ModularModeCycle(
+        changed = ModularWriteResult.Failed(
+            ModularCommandFailure.ConfirmationInterrupted(ModularSessionFailure.Closed),
+        ),
+        restored = ModularWriteResult.Rejected(ModularRejection.CLOSED),
+    )
 
     private class FakeRegistration(private val bridge: FakeModularSessionBridge) : ModularSessionRegistration {
         private var unsubscribed = false

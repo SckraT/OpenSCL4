@@ -2,11 +2,13 @@ package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
+import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -22,7 +24,8 @@ import org.junit.Test
  *
  * The [FakeModularSessionBridge] lets a test emit a revision or release an operation at an exact point, so
  * each scenario controls the event order that used to race: a replaced registration's late revision, a
- * delayed initial snapshot, a reopen during the old link release, and a screen that leaves during a cycle.
+ * delayed initial snapshot, a reopen during the old link release, and a screen that leaves or closes during
+ * a cycle.
  */
 class ModularDeviceServiceLifecycleTest {
     @Test
@@ -210,6 +213,70 @@ class ModularDeviceServiceLifecycleTest {
         } finally {
             screen.cancel()
             reenteredScreen.cancel()
+            service.closeSession()
+        }
+    }
+
+    @Test
+    fun explicitCloseDuringAnAcceptedCycleSendsNoRestoreAndReopensFreshly() = runBlocking {
+        val first = FakeModularSessionBridge()
+        val second = FakeModularSessionBridge()
+        val created = AtomicInteger(0)
+        val service = ModularDeviceService(Dispatchers.IO) {
+            if (created.getAndIncrement() == 0) first else second
+        }
+        val cycleScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val closeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            service.openSession()
+            first.emitReady()
+            awaitReady(service)
+            first.armCycleGate()
+            first.armCloseGate()
+
+            val accepted = cycleScope.async { service.cycleSoundMode() }
+            assertTrue(first.awaitCycleEntered())
+            val closing = closeScope.async { service.closeSession() }
+
+            // The explicit close ends the queue at the bridge before it waits for the execution right; an
+            // old close waited for the cycle first, so this entry never happened until the restore was sent.
+            assertTrue(
+                "the explicit close reaches the bridge while the accepted cycle still holds the right",
+                first.awaitCloseEntered(),
+            )
+            assertEquals(1, first.cycleCount)
+            assertEquals(0, first.cancelledCycles)
+
+            // The cycle reports the interruption instead of writing the restore mode.
+            first.releaseCycles(1)
+            val cancelled = withTimeout(30.seconds) { accepted.await() }
+            assertTrue(cancelled.restored is ModularWriteResult.Rejected)
+            assertEquals("the accepted cycle wrote no restore", 0, first.finishedCycles)
+            assertEquals(1, first.cancelledCycles)
+
+            first.releaseClose()
+            withTimeout(30.seconds) { closing.await() }
+
+            assertFalse(service.isOpen)
+            assertTrue(service.sessionView.value.connection is ModularConnection.Closed)
+            assertEquals(1, first.openCount)
+            assertEquals(1, first.subscribeCount)
+            assertEquals(0, first.activeRegistrations)
+            assertEquals(1, first.registrationUnsubscribes)
+            assertEquals(1, first.registrationDestroys)
+            assertTrue(first.destroyed)
+
+            // Reopening starts a fresh session and a fresh registration.
+            service.openSession()
+            second.emitReady(revision = 5uL)
+            awaitView(service) { view -> view.revision == 5uL && view.connection is ModularConnection.Ready }
+            assertEquals(1, second.openCount)
+            assertEquals(1, second.subscribeCount)
+            assertEquals(1, first.openCount)
+            assertTrue(service.isOpen)
+        } finally {
+            cycleScope.cancel()
+            closeScope.cancel()
             service.closeSession()
         }
     }
