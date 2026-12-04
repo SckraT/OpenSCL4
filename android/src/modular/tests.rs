@@ -64,6 +64,43 @@ impl ModularSessionListener for Recorder {
     }
 }
 
+/// A recorder whose first callback is held open until the test releases it.
+///
+/// Holding the first callback blocked lets a test publish a fresher revision
+/// while the initial snapshot is still being delivered and then prove the
+/// order in which both reach the listener.
+struct GatedRecorder {
+    views: Mutex<Vec<ModularSessionView>>,
+    entered: mpsc::Sender<()>,
+    release: Mutex<mpsc::Receiver<()>>,
+    blocked_once: Mutex<bool>,
+}
+
+impl ModularSessionListener for GatedRecorder {
+    fn on_view(&self, view: ModularSessionView) -> Result<(), ModularListenerError> {
+        {
+            let mut blocked_once = self
+                .blocked_once
+                .lock()
+                .expect("the gate is never poisoned");
+            if !*blocked_once {
+                *blocked_once = true;
+                let _ = self.entered.send(());
+                self.release
+                    .lock()
+                    .expect("the release receiver is never poisoned")
+                    .recv()
+                    .expect("the test releases the held delivery");
+            }
+        }
+        self.views
+            .lock()
+            .expect("the recorder is never poisoned")
+            .push(view);
+        Ok(())
+    }
+}
+
 fn wait_for(
     updates: &mpsc::Receiver<ModularSessionView>,
     predicate: impl Fn(&ModularSessionView) -> bool,
@@ -387,7 +424,296 @@ fn read_only_sessions_are_typed() {
     service.close_session().expect("close");
 }
 
-/// A provider whose link can be disconnected by the test.
+#[test]
+fn subscribing_delivers_the_current_revision_before_later_ones() {
+    let service = ModularSessionService::new();
+    service.open().expect("open");
+    assert!(poll_until(|| matches!(
+        service.current_view().connection,
+        ModularConnection::Ready { .. }
+    )));
+    let current = service.current_view();
+
+    let (recorder, _updates) = Recorder::new();
+    let subscription = service.subscribe(recorder.clone());
+    let delivered = recorder.views();
+    assert_eq!(
+        delivered.len(),
+        1,
+        "the subscription delivers its initial snapshot before it returns"
+    );
+    assert_eq!(
+        delivered[0], current,
+        "the initial snapshot is the revision that was current at subscribe"
+    );
+
+    service.cycle_sound_mode().expect("the cycle runs");
+    assert!(poll_until(|| recorder.views().last().is_some_and(
+        |view| view.revision == service.current_view().revision
+    )));
+    let revisions: Vec<u64> = recorder.views().iter().map(|view| view.revision).collect();
+    assert!(
+        revisions.len() > 1,
+        "the subscription receives revisions after the initial snapshot: {revisions:?}"
+    );
+    assert!(
+        revisions.windows(2).all(|pair| pair[0] < pair[1]),
+        "revisions reach one registration in publication order: {revisions:?}"
+    );
+
+    subscription.unsubscribe();
+    service.close_session().expect("close");
+}
+
+#[test]
+fn a_held_initial_snapshot_is_followed_by_newer_revisions_in_order() {
+    let service = Arc::new(ModularSessionService::new());
+    service.open().expect("open");
+    assert!(poll_until(|| matches!(
+        service.current_view().connection,
+        ModularConnection::Ready { .. }
+    )));
+    let baseline = service.current_view();
+
+    let (entered_sender, entered_receiver) = mpsc::channel();
+    let (release_sender, release_receiver) = mpsc::channel();
+    let recorder = Arc::new(GatedRecorder {
+        views: Mutex::new(Vec::new()),
+        entered: entered_sender,
+        release: Mutex::new(release_receiver),
+        blocked_once: Mutex::new(false),
+    });
+    let subscribing_service = Arc::clone(&service);
+    let subscribing_recorder = Arc::clone(&recorder);
+    let subscriber =
+        std::thread::spawn(move || subscribing_service.subscribe(subscribing_recorder));
+    entered_receiver
+        .recv_timeout(READY_TIMEOUT)
+        .expect("the initial snapshot delivery starts");
+
+    // The delivery right is held while the initial snapshot is in flight, so a
+    // revision published now waits and cannot overtake it.
+    let cycling_service = Arc::clone(&service);
+    let cycle = std::thread::spawn(move || cycling_service.cycle_sound_mode());
+    cycle
+        .join()
+        .expect("the cycle thread joins")
+        .expect("the cycle runs while the listener is held");
+
+    release_sender
+        .send(())
+        .expect("the held snapshot delivery is released");
+    let subscription = subscriber.join().expect("the subscription thread joins");
+    assert!(poll_until(|| recorder
+        .views
+        .lock()
+        .expect("the recorder is never poisoned")
+        .last()
+        .is_some_and(
+            |view| view.revision == service.current_view().revision
+        )));
+
+    let views = recorder
+        .views
+        .lock()
+        .expect("the recorder is never poisoned")
+        .clone();
+    assert!(
+        views.len() > 1,
+        "a fresher revision follows the initial snapshot: {views:?}"
+    );
+    assert_eq!(
+        views[0], baseline,
+        "the held snapshot is the revision that was current at subscribe"
+    );
+    let revisions: Vec<u64> = views.iter().map(|view| view.revision).collect();
+    assert!(
+        revisions.windows(2).all(|pair| pair[0] < pair[1]),
+        "the fresher revision is delivered after the initial snapshot: {revisions:?}"
+    );
+
+    subscription.unsubscribe();
+    service.close_session().expect("close");
+}
+
+#[test]
+fn concurrent_mode_cycles_restore_the_confirmed_original_mode() {
+    let service = Arc::new(ModularSessionService::new());
+    service.open().expect("open");
+    assert!(poll_until(|| matches!(
+        service.current_view().connection,
+        ModularConnection::Ready { .. }
+    )));
+
+    let barrier = Arc::new(std::sync::Barrier::new(2));
+    let cycles: Vec<_> = std::iter::repeat_with(|| {
+        let service = Arc::clone(&service);
+        let barrier = Arc::clone(&barrier);
+        std::thread::spawn(move || {
+            barrier.wait();
+            service.cycle_sound_mode()
+        })
+    })
+    .take(2)
+    .collect();
+    for cycle in cycles {
+        let cycle = cycle
+            .join()
+            .expect("a cycle thread joins")
+            .expect("a concurrent cycle runs");
+        let ModularWriteResult::Applied { snapshot: restored } = cycle.restored else {
+            panic!("the restore is confirmed: {:?}", cycle.restored);
+        };
+        assert_eq!(restored.mode, Some(ModularSoundMode::NoiseCanceling));
+        assert_eq!(
+            restored.mode_position,
+            Some(11),
+            "the original was read after the execution right, not from another cycle's intermediate mode"
+        );
+    }
+    assert!(poll_until(|| matches!(
+        &service.current_view().connection,
+        ModularConnection::Ready { snapshot }
+            if snapshot.mode == Some(ModularSoundMode::NoiseCanceling)
+                && snapshot.mode_position == Some(11)
+    )));
+    service.close_session().expect("close");
+}
+
+#[test]
+fn reopening_waits_until_the_previous_link_is_released() {
+    let (provider, entered_receiver, release) = GatedCloseProvider::new();
+    let service = Arc::new(ModularSessionService::new());
+    service
+        .open_with(provider, virtual_a3954_target())
+        .expect("the gated session opens");
+    assert!(poll_until(|| matches!(
+        service.current_view().connection,
+        ModularConnection::Ready { .. }
+    )));
+
+    let closing_service = Arc::clone(&service);
+    let closing = std::thread::spawn(move || closing_service.close_session());
+    entered_receiver
+        .blocking_recv()
+        .expect("the close reaches the link release");
+
+    // The close holds the lifecycle right from before the release started, so
+    // the reopen cannot finish (or start a second session) until it is done.
+    let reopening_service = Arc::clone(&service);
+    let reopening = std::thread::spawn(move || reopening_service.open());
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(
+        !reopening.is_finished(),
+        "the reopen waits for the old link and listener to be released"
+    );
+
+    release.add_permits(1);
+    closing
+        .join()
+        .expect("the close thread joins")
+        .expect("the session closes cleanly");
+    reopening
+        .join()
+        .expect("the reopen thread joins")
+        .expect("the reopen starts a fresh session after the close");
+    assert!(poll_until(|| matches!(
+        service.current_view().connection,
+        ModularConnection::Ready { .. }
+    )));
+    service.close_session().expect("close");
+}
+
+/// A provider whose link release can be held open by the test.
+struct GatedCloseProvider {
+    entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    release: Arc<tokio::sync::Semaphore>,
+}
+
+impl GatedCloseProvider {
+    fn new() -> (
+        Self,
+        tokio::sync::oneshot::Receiver<()>,
+        Arc<tokio::sync::Semaphore>,
+    ) {
+        let (entered, entered_receiver) = tokio::sync::oneshot::channel();
+        let release = Arc::new(tokio::sync::Semaphore::new(0));
+        (
+            Self {
+                entered: Mutex::new(Some(entered)),
+                release: Arc::clone(&release),
+            },
+            entered_receiver,
+            release,
+        )
+    }
+}
+
+#[async_trait]
+impl TransportProvider for GatedCloseProvider {
+    async fn connect(
+        &self,
+        target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let link = VirtualSoundcoreDevice.connect(target).await?;
+        Ok(Box::new(GatedCloseLink {
+            inner: link,
+            entered: self
+                .entered
+                .lock()
+                .expect("the entered sender is never poisoned")
+                .take(),
+            release: Arc::clone(&self.release),
+        }))
+    }
+}
+
+struct GatedCloseLink {
+    inner: Box<dyn TransportLink>,
+    entered: Option<tokio::sync::oneshot::Sender<()>>,
+    release: Arc<tokio::sync::Semaphore>,
+}
+
+impl TransportLink for GatedCloseLink {
+    fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+        let (tx, rx) = self.inner.split();
+        (
+            Box::new(GatedCloseTx {
+                inner: tx,
+                entered: self.entered,
+                release: self.release,
+            }),
+            rx,
+        )
+    }
+}
+
+struct GatedCloseTx {
+    inner: Box<dyn LinkTx>,
+    entered: Option<tokio::sync::oneshot::Sender<()>>,
+    release: Arc<tokio::sync::Semaphore>,
+}
+
+#[async_trait]
+impl LinkTx for GatedCloseTx {
+    async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
+        self.inner.send(data).await
+    }
+
+    async fn close(&mut self) {
+        if let Some(entered) = self.entered.take() {
+            let _ = entered.send(());
+        }
+        let permit = self
+            .release
+            .acquire()
+            .await
+            .expect("the release semaphore stays open");
+        permit.forget();
+        self.inner.close().await;
+    }
+}
+
 struct FaultyProvider {
     disconnected: watch::Sender<bool>,
 }

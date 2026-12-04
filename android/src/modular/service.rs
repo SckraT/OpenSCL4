@@ -5,6 +5,13 @@
 //! in a typed failure instead of an internal retry loop; the platform owns
 //! reconnection. Closing a screen leaves the session and its listener intact;
 //! closing the service releases the link and the listener.
+//!
+//! Every lifecycle transition and the whole mode cycle are serialized on the
+//! service. Opening waits for a previous close to release the old link, so a
+//! re-entered screen can never observe two sessions. Listener delivery is
+//! serialized too: a registration receives the revision current at the moment
+//! it subscribes before any later revision, and a revision published by a
+//! replaced session is ignored.
 
 use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -12,12 +19,16 @@ use std::{
 };
 
 use openscl4_session::{
-    DeviceState, ModelDriver, ReconnectPolicy, SessionCommand, SessionHandle, SessionRunner,
+    ConnectionState, ModelDriver, ReconnectPolicy, SessionCommand, SessionHandle, SessionRunner,
     SessionView, SoundMode, SoundModeSetting, registry,
 };
 use openscl4_transport::{ConnectTarget, RedactedMac, TransportProvider};
 use openscl4_transport_mock::VirtualSoundcoreDevice;
-use tokio::{runtime::Runtime, sync::watch, task::JoinHandle};
+use tokio::{
+    runtime::Runtime,
+    sync::{oneshot, watch},
+    task::JoinHandle,
+};
 use tracing::warn;
 
 use super::types::{
@@ -31,8 +42,10 @@ const MIRROR_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Receives confirmed session revisions for the platform.
 ///
-/// The listener is called from the bridge's asynchronous runtime, so it must not
-/// block; the platform only publishes the value to its own state flow.
+/// A registration is called from the bridge's own threads. `subscribe`
+/// delivers the cached revision before it returns, and later revisions then
+/// arrive in publication order; a listener does not have to block and only
+/// publishes the value to its own state flow.
 #[uniffi::export(with_foreign)]
 pub trait ModularSessionListener: Send + Sync {
     /// Delivers one published session revision.
@@ -72,14 +85,24 @@ pub struct ModularSessionService {
 struct Inner {
     runtime: Mutex<Option<Arc<Runtime>>>,
     state: Mutex<ServiceState>,
+    /// Serializes listener registration changes and every listener call.
+    delivery: Mutex<()>,
+    /// Serializes open and close, including the time a close spends waiting
+    /// for the link to be released.
+    lifecycle: Mutex<()>,
+    /// Serializes the whole change-and-restore cycle.
+    cycle: Mutex<()>,
 }
 
 struct ServiceState {
     session: Option<Session>,
     subscription: Option<Subscription>,
     next_subscription_id: u64,
+    next_session_epoch: u64,
+    /// Epoch whose revisions may still be published. It stays set while a close
+    /// drains the mirror so the terminal revision reaches the listener.
+    accepted_epoch: Option<u64>,
     view: ModularSessionView,
-    last_device: Option<DeviceState>,
 }
 
 struct Session {
@@ -104,6 +127,15 @@ fn closed_view() -> ModularSessionView {
     }
 }
 
+/// The view of a session that has been opened but has not published yet.
+fn opening_view() -> ModularSessionView {
+    ModularSessionView {
+        revision: 0,
+        generation: 0,
+        connection: ModularConnection::Connecting,
+    }
+}
+
 pub fn virtual_a3954_target() -> ConnectTarget {
     ConnectTarget {
         mac: RedactedMac::from_octets([0; 6]),
@@ -123,9 +155,13 @@ impl ModularSessionService {
                     session: None,
                     subscription: None,
                     next_subscription_id: 1,
+                    next_session_epoch: 1,
+                    accepted_epoch: None,
                     view: closed_view(),
-                    last_device: None,
                 }),
+                delivery: Mutex::new(()),
+                lifecycle: Mutex::new(()),
+                cycle: Mutex::new(()),
             }),
         })
     }
@@ -148,13 +184,18 @@ impl ModularSessionService {
     /// Registers the one listener of this service.
     ///
     /// A previous registration is replaced; its handle becomes inert. The
-    /// current revision is delivered asynchronously, so a re-entered screen
-    /// receives the session state it missed without opening a second session.
+    /// current revision is delivered before this call returns and later
+    /// revisions follow in publication order, so a re-entered screen receives
+    /// the session state it missed without opening a second session.
     pub fn subscribe(
         &self,
         listener: Arc<dyn ModularSessionListener>,
     ) -> Arc<ModularSessionSubscription> {
-        let (id, view, runtime) = {
+        // Holding the delivery lock while the registration is installed and
+        // the cached revision is delivered means no later revision can arrive
+        // before the snapshot the caller subscribed for.
+        let _delivery = lock(&self.inner.delivery);
+        let (id, view) = {
             let mut state = lock(&self.inner.state);
             let id = state.next_subscription_id;
             state.next_subscription_id += 1;
@@ -162,10 +203,13 @@ impl ModularSessionService {
                 id,
                 listener: Arc::clone(&listener),
             });
-            (id, state.view.clone(), self.inner.existing_runtime())
+            (id, state.view.clone())
         };
-        if let Some(runtime) = runtime {
-            deliver(runtime, listener, view);
+        if let Err(error) = listener.on_view(view) {
+            warn!(
+                ?error,
+                "the foreign modular session listener rejected the current revision"
+            );
         }
         Arc::new(ModularSessionSubscription {
             inner: Arc::clone(&self.inner),
@@ -175,30 +219,29 @@ impl ModularSessionService {
 
     /// Changes the sound mode and restores the confirmed original mode.
     ///
-    /// Both writes run through the session; the restore is attempted even when
-    /// the change was not confirmed, because its frame may have reached the
-    /// device. Each result is the session's own typed outcome.
+    /// The whole cycle is one execution right: a second caller waits, and the
+    /// original mode is read from the confirmed state only after the right is
+    /// held, so an intermediate mode of another cycle can never become the
+    /// original. Both writes run through the session; the restore is attempted
+    /// even when the change was not confirmed, because its frame may have
+    /// reached the device. Each result is the session's own typed outcome.
     pub fn cycle_sound_mode(&self) -> Result<ModularModeCycle, ModularServiceError> {
         let runtime = self
             .inner
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
-        let (handle, device) = {
+        let _cycle = lock(&self.inner.cycle);
+        let handle = {
             let state = lock(&self.inner.state);
-            let session = state.session.as_ref().ok_or(ModularServiceError::NotOpen)?;
-            (session.handle.clone(), state.last_device)
+            state
+                .session
+                .as_ref()
+                .ok_or(ModularServiceError::NotOpen)?
+                .handle
+                .clone()
         };
-        let device = device.ok_or(ModularServiceError::NotReady)?;
-        let original = device
-            .sound_mode_setting()
-            .ok_or(ModularServiceError::SoundModeUnavailable)?;
-        let target = match original.mode {
-            // The measured scale offers normal at 6 and noise canceling at 11;
-            // transparency models cycle through normal on the same scale.
-            SoundMode::NoiseCanceling | SoundMode::Transparency => SoundModeSetting::NORMAL,
-            SoundMode::Normal => SoundModeSetting::NOISE_CANCELING,
-            SoundMode::AirplaneMode => return Err(ModularServiceError::SoundModeUnsupported),
-        };
+        let original = confirmed_mode(&handle)?;
+        let target = next_mode(original)?;
         let changed = apply_mode(&runtime, &handle, target);
         let restored = apply_mode(&runtime, &handle, original);
         Ok(ModularModeCycle { changed, restored })
@@ -207,26 +250,41 @@ impl ModularSessionService {
     /// Closes the session and releases its listener and link.
     ///
     /// The final revision is delivered to the registered listener before the
-    /// listener is released. Calling close on a closed service is a no-op.
+    /// listener is released. An open call waits for this whole close to finish,
+    /// so the next session never shares the link of the previous one. Calling
+    /// close on a closed service is a no-op.
     pub fn close_session(&self) -> Result<(), ModularServiceError> {
-        let (session, runtime) = {
+        let _lifecycle = lock(&self.inner.lifecycle);
+        let _cycle = lock(&self.inner.cycle);
+        let session = {
             let mut state = lock(&self.inner.state);
-            (state.session.take(), self.inner.existing_runtime())
+            state.session.take()
         };
         let Some(session) = session else {
+            let mut state = lock(&self.inner.state);
+            state.accepted_epoch = None;
+            state.subscription = None;
             return Ok(());
         };
-        let Some(runtime) = runtime else {
+        let Some(runtime) = self.inner.existing_runtime() else {
             session.mirror.abort();
+            let mut state = lock(&self.inner.state);
+            state.accepted_epoch = None;
+            state.subscription = None;
             return Err(ModularServiceError::RuntimeUnavailable);
         };
-        let close_result = runtime.block_on(session.handle.close());
-        drain_mirror(&runtime, session.mirror);
-        let final_view = view_from_session(&session.handle.subscribe().borrow());
+        let Session { handle, mirror, .. } = session;
+        let close_result = runtime.block_on(handle.close());
+        drain_mirror(&runtime, mirror);
+        let final_view = {
+            let view = handle.subscribe();
+            let view = view.borrow();
+            view_from_session(&view)
+        };
         {
             let mut state = lock(&self.inner.state);
             state.view = final_view;
-            state.last_device = session.handle.subscribe().borrow().last_confirmed;
+            state.accepted_epoch = None;
             // Closing the service releases the subscription with the link.
             state.subscription = None;
         }
@@ -249,8 +307,10 @@ impl ModularSessionService {
         provider: impl TransportProvider + 'static,
         target: ConnectTarget,
     ) -> Result<(), ModularServiceError> {
-        let mut state = lock(&self.inner.state);
-        if state.session.is_some() {
+        // A close in progress holds this right until the old link and listener
+        // are released; the reopened session therefore never overlaps it.
+        let _lifecycle = lock(&self.inner.lifecycle);
+        if lock(&self.inner.state).session.is_some() {
             return Err(ModularServiceError::AlreadyOpen);
         }
         let runtime = self.inner.runtime()?;
@@ -259,13 +319,30 @@ impl ModularSessionService {
             SessionRunner::start_with_policy(provider, target, ReconnectPolicy::External)
         };
         let watcher = handle.subscribe();
+        let (started, wait_for_start) = oneshot::channel();
+        let epoch = {
+            let mut state = lock(&self.inner.state);
+            let epoch = state.next_session_epoch;
+            state.next_session_epoch += 1;
+            state.accepted_epoch = Some(epoch);
+            // A new session restarts its revision count, so the cached revision
+            // of the previous session must not gate the first one of this one.
+            state.view = opening_view();
+            epoch
+        };
+        // The mirror waits for the session handle to be stored before it reads
+        // the first revision, so the opening view cannot overtake a Ready one.
+        let mirror = runtime.spawn(mirror_views(
+            Arc::clone(&self.inner),
+            epoch,
+            watcher,
+            wait_for_start,
+        ));
         {
-            let view = watcher.borrow();
-            state.view = view_from_session(&view);
-            state.last_device = view.last_confirmed;
+            let mut state = lock(&self.inner.state);
+            state.session = Some(Session { handle, mirror });
         }
-        let mirror = runtime.spawn(mirror_views(Arc::clone(&self.inner), watcher));
-        state.session = Some(Session { handle, mirror });
+        let _ = started.send(());
         Ok(())
     }
 }
@@ -274,6 +351,8 @@ impl Drop for ModularSessionService {
     fn drop(&mut self) {
         let session = {
             let mut state = lock(&self.inner.state);
+            state.accepted_epoch = None;
+            // The service owns the session, so the listener is released with it.
             state.subscription = None;
             state.session.take()
         };
@@ -314,29 +393,48 @@ impl Inner {
     }
 }
 
-/// Publishes every session revision to the current listener and the cached view.
-async fn mirror_views(inner: Arc<Inner>, mut watcher: watch::Receiver<Arc<SessionView>>) {
+/// Publishes every session revision of one epoch to the active registration.
+async fn mirror_views(
+    inner: Arc<Inner>,
+    epoch: u64,
+    mut watcher: watch::Receiver<Arc<SessionView>>,
+    wait_for_start: oneshot::Receiver<()>,
+) {
+    if wait_for_start.await.is_err() {
+        return;
+    }
     loop {
         let view = Arc::clone(&watcher.borrow_and_update());
-        publish(&inner, &view);
+        publish(&inner, epoch, &view);
         if watcher.changed().await.is_err() {
             break;
         }
     }
     // A final revision can be published in the same step the sender is dropped;
     // deliver it before the mirror ends so the terminal state is never skipped.
-    publish(&inner, &Arc::clone(&watcher.borrow()));
+    publish(&inner, epoch, &Arc::clone(&watcher.borrow()));
 }
 
-fn publish(inner: &Inner, view: &SessionView) {
+/// Caches one revision and delivers it to the registration that is active now.
+///
+/// The delivery lock makes the listener call and the registration swap atomic:
+/// a replaced listener never receives a revision, and revisions reach one
+/// registration in publication order.
+fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
     let mapped = view_from_session(view);
+    let _delivery = lock(&inner.delivery);
     let listener = {
         let mut state = lock(&inner.state);
+        if state.accepted_epoch != Some(epoch) {
+            // A revision of a session that has already been replaced or closed.
+            return;
+        }
         if mapped.revision <= state.view.revision {
+            // Revisions of one session only move forward; a repeated or stale
+            // value must not overwrite the cached one or reach the listener.
             return;
         }
         state.view = mapped.clone();
-        state.last_device = view.last_confirmed;
         state
             .subscription
             .as_ref()
@@ -352,22 +450,10 @@ fn publish(inner: &Inner, view: &SessionView) {
     }
 }
 
-fn deliver(
-    runtime: Arc<Runtime>,
-    listener: Arc<dyn ModularSessionListener>,
-    view: ModularSessionView,
-) {
-    runtime.spawn(async move {
-        if let Err(error) = listener.on_view(view) {
-            warn!(
-                ?error,
-                "the foreign modular session listener rejected the current revision"
-            );
-        }
-    });
-}
-
 fn release_listener(inner: &Inner, id: u64) {
+    // The delivery lock lets an in-flight callback finish and prevents a later
+    // revision from reaching a listener whose registration is being released.
+    let _delivery = lock(&inner.delivery);
     let mut state = lock(&inner.state);
     if state
         .subscription
@@ -379,11 +465,40 @@ fn release_listener(inner: &Inner, id: u64) {
 }
 
 /// Waits briefly for the mirror to deliver the terminal revision, then aborts it.
+///
+/// The accepted epoch is cleared only after the mirror has stopped, so no
+/// revision of the closing session can be published afterwards.
 fn drain_mirror(runtime: &Runtime, mut mirror: JoinHandle<()>) {
     let drained =
         runtime.block_on(async { tokio::time::timeout(MIRROR_DRAIN_TIMEOUT, &mut mirror).await });
     if drained.is_err() {
         mirror.abort();
+    }
+}
+
+/// Reads the confirmed original mode of the active connection.
+///
+/// The caller holds the cycle execution right, so no other cycle can have left
+/// an intermediate mode in the confirmed state.
+fn confirmed_mode(handle: &SessionHandle) -> Result<SoundModeSetting, ModularServiceError> {
+    let view = handle.subscribe();
+    let view = view.borrow();
+    let ConnectionState::Ready(device) = &view.connection else {
+        return Err(ModularServiceError::NotReady);
+    };
+    device
+        .sound_mode_setting()
+        .ok_or(ModularServiceError::SoundModeUnavailable)
+}
+
+/// The mode opposite the confirmed one on the measured scale.
+fn next_mode(original: SoundModeSetting) -> Result<SoundModeSetting, ModularServiceError> {
+    match original.mode {
+        // The measured scale offers normal at 6 and noise canceling at 11;
+        // transparency models cycle through normal on the same scale.
+        SoundMode::NoiseCanceling | SoundMode::Transparency => Ok(SoundModeSetting::NORMAL),
+        SoundMode::Normal => Ok(SoundModeSetting::NOISE_CANCELING),
+        SoundMode::AirplaneMode => Err(ModularServiceError::SoundModeUnsupported),
     }
 }
 
