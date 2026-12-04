@@ -1,6 +1,8 @@
 mod cli;
 mod fmt;
 mod parse;
+mod session;
+mod virtual_device;
 
 use std::{path::PathBuf, process::ExitCode};
 
@@ -54,16 +56,18 @@ fn initialize_logging(matches: &ArgMatches) -> anyhow::Result<()> {
     };
 
     if let Some(log_level_filter) = log_level_filter {
-        let pilot = matches.subcommand_name() == Some("pilot");
+        // The session commands open native Bluetooth transports, and those
+        // libraries may trace device addresses and D-Bus paths. Only this
+        // repository's own session crates may log in those modes.
+        let session_command = matches!(matches.subcommand_name(), Some("pilot" | "device"));
         let output = tracing_subscriber::fmt::layer()
             .with_file(true)
             .with_line_number(true)
             .with_target(true)
             .with_writer(std::io::stderr)
             .pretty()
-            // Native Bluetooth libraries may trace device addresses and D-Bus paths.
             .with_filter(filter_fn(move |metadata| {
-                !pilot || metadata.target().starts_with("openscl4_")
+                !session_command || metadata.target().starts_with("openscl4_")
             }));
         tracing_subscriber::registry()
             .with(

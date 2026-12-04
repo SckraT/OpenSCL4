@@ -1,11 +1,9 @@
-use anyhow::{Context, anyhow};
+use anyhow::anyhow;
 use clap::ArgMatches;
 use indexmap::IndexMap;
 use macaddr::MacAddr6;
-use openscq30_lib::{
-    device::{OpenSCQ30Device, SettingWriteOutcome, WriteOutcome},
-    settings::{self, CategoryId, Setting, SettingId},
-};
+use openscl4_session::{DeviceState, SessionHandle};
+use openscq30_lib::settings::{self, CategoryId, Setting, SettingId};
 use serde::Serialize;
 use strum::VariantArray;
 use tabled::{Table, Tabled};
@@ -13,63 +11,83 @@ use tabled::{Table, Tabled};
 use crate::{
     fmt::{CustomDisplaySetting, DisplayableValue},
     openscq30_session,
+    session::{self, catalog, execute},
 };
 
 pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
-    let session = openscq30_session().await?;
-    let mac_address = matches
+    let database = openscq30_session().await?;
+    let mac_address = *matches
         .get_one::<MacAddr6>("mac-address")
-        .unwrap()
-        .to_owned();
-    let device = session.connect(mac_address).await?;
-    match matches.subcommand().unwrap() {
-        ("list-settings", matches) => {
-            handle_list_settings(matches, device.as_ref()).await?;
-        }
-        ("setting", matches) => {
-            handle_setting(matches, device.as_ref()).await?;
-        }
-        _ => unreachable!(),
-    }
+        .expect("mac address is required");
+    let saved = session::saved_device(&database, mac_address).await?;
+    let handle = session::start(saved).await?;
+    let confirmed = session::confirmed_state(&handle).await;
+    let result = match confirmed {
+        Ok(state) => match matches.subcommand().expect("a device subcommand") {
+            ("list-settings", matches) => handle_list_settings(matches, &state),
+            ("setting", matches) => handle_setting(matches, &state, &handle).await,
+            _ => unreachable!(),
+        },
+        Err(_) => Ok(()),
+    };
+    // The session and its transport are released on every path, including a
+    // read-only or failed state. A close failure is reported after the command
+    // result so it cannot hide the setting outcomes.
+    let closed = handle.close().await;
+    confirmed?;
+    result?;
+    closed?;
     Ok(())
 }
 
-async fn handle_list_settings(
-    matches: &ArgMatches,
-    device: &dyn OpenSCQ30Device,
-) -> anyhow::Result<()> {
+fn handle_list_settings(matches: &ArgMatches, state: &DeviceState) -> anyhow::Result<()> {
     let json = matches.get_flag("json");
     let no_categories = matches.get_flag("no-categories");
     let no_extended_info = matches.get_flag("no-extended-info");
 
+    let categories = catalog::categories(state);
     if json {
-        let settings_by_category = device.settings_by_category();
         match (no_categories, no_extended_info) {
             // all information
             (false, false) => {
-                let settings = JsonCategory::from_openscq30_lib(settings_by_category);
+                let settings = categories
+                    .iter()
+                    .map(|(category_id, setting_ids)| JsonCategory {
+                        category_id: *category_id,
+                        settings: setting_ids
+                            .iter()
+                            .filter_map(|setting_id| {
+                                Some(JsonSettingWithId {
+                                    setting_id: *setting_id,
+                                    setting: catalog::setting(state, *setting_id)?.into(),
+                                })
+                            })
+                            .collect(),
+                    })
+                    .collect::<Vec<_>>();
                 println!("{}", serde_json::to_string_pretty(&settings)?);
             }
             // no categories
             (true, false) => {
-                let settings = settings_by_category
-                    .into_iter()
-                    .flat_map(|(_, settings)| {
-                        settings
-                            .into_iter()
-                            .map(|(setting_id, setting)| (setting_id, JsonSetting::from(setting)))
+                let settings = categories
+                    .iter()
+                    .flat_map(|(_, setting_ids)| setting_ids)
+                    .filter_map(|setting_id| {
+                        Some((
+                            *setting_id,
+                            JsonSetting::from(catalog::setting(state, *setting_id)?),
+                        ))
                     })
                     .collect::<IndexMap<_, _>>();
                 println!("{}", serde_json::to_string_pretty(&settings)?);
             }
             // no extended info
             (false, true) => {
-                let setting_ids_by_category = device
-                    .categories()
-                    .into_iter()
-                    .map(|category_id| JsonCategoryNoExtendedInfo {
-                        category_id,
-                        setting_ids: device.settings_in_category(&category_id),
+                let setting_ids_by_category = categories
+                    .iter()
+                    .map(|(category_id, setting_ids)| JsonCategoryNoExtendedInfo {
+                        category_id: *category_id,
+                        setting_ids: setting_ids.clone(),
                     })
                     .collect::<Vec<_>>();
                 println!(
@@ -79,24 +97,22 @@ async fn handle_list_settings(
             }
             // no categories or extended info
             (true, true) => {
-                let setting_ids = device
-                    .categories()
-                    .into_iter()
-                    .flat_map(|category_id| device.settings_in_category(&category_id))
+                let setting_ids = categories
+                    .iter()
+                    .flat_map(|(_, setting_ids)| setting_ids)
+                    .copied()
                     .collect::<Vec<_>>();
                 println!("{}", serde_json::to_string_pretty(&setting_ids)?);
             }
         }
     } else {
-        for category_id in device.categories() {
+        for (category_id, setting_ids) in &categories {
             if !no_categories {
                 println!("-- {category_id} --");
             }
-            for setting_id in device.settings_in_category(&category_id) {
-                // Settings that are currently unavailable should not be listed. They may be temporarily unavailabe such
-                // as when TWS is disconnected, but they could also be never available such as when a device's firmware
-                // is too old for a particular feature.
-                if let Some(setting) = device.setting(&setting_id) {
+            for setting_id in setting_ids {
+                // A setting the confirmed state no longer reports is not listed.
+                if let Some(setting) = catalog::setting(state, *setting_id) {
                     if no_extended_info {
                         println!("{setting_id}");
                     } else {
@@ -122,29 +138,6 @@ struct JsonCategoryNoExtendedInfo {
 struct JsonCategory {
     category_id: CategoryId,
     settings: Vec<JsonSettingWithId>,
-}
-
-impl JsonCategory {
-    fn from_openscq30_lib(
-        categories: IndexMap<CategoryId, IndexMap<SettingId, settings::Setting>>,
-    ) -> Vec<Self> {
-        categories
-            .into_iter()
-            .map(|(category_id, settings)| {
-                let json_settings = settings
-                    .into_iter()
-                    .map(|(setting_id, setting)| JsonSettingWithId {
-                        setting_id,
-                        setting: setting.into(),
-                    })
-                    .collect::<Vec<_>>();
-                Self {
-                    category_id,
-                    settings: json_settings,
-                }
-            })
-            .collect()
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -209,77 +202,46 @@ impl From<settings::Setting> for JsonSetting {
     }
 }
 
-async fn handle_setting(matches: &ArgMatches, device: &dyn OpenSCQ30Device) -> anyhow::Result<()> {
+async fn handle_setting(
+    matches: &ArgMatches,
+    state: &DeviceState,
+    handle: &SessionHandle,
+) -> anyhow::Result<()> {
     let json = matches.get_flag("json");
-
     let commands = collect_commands(matches)?;
-
-    // Whether this fails at any point or not, we still want to print the table, so make sure to
-    // do that before returning the error.
-    let mut command_results = Vec::new();
-    let mut write_outcomes = Vec::new();
-    let result =
-        execute_commands(device, commands, &mut command_results, &mut write_outcomes).await;
+    let execution = execute::execute(handle, *state, commands).await;
 
     if json {
-        let table_items = command_results
-            .into_iter()
+        let table_items = execution
+            .table_items
+            .iter()
             .map(|(setting_id, setting)| SettingIdValue {
-                setting_id,
-                value: setting.into(),
+                setting_id: *setting_id,
+                value: setting.clone().into(),
             })
             .collect::<Vec<_>>();
         println!("{}", serde_json::to_string_pretty(&table_items)?);
         // Keep stdout valid json; the outcomes are still shown, but on stderr.
-        for outcome in &write_outcomes {
-            eprintln!("{}", format_write_outcome(outcome));
+        for line in execute::report_lines(&execution) {
+            eprintln!("{line}");
         }
     } else {
-        for outcome in &write_outcomes {
-            println!("{}", format_write_outcome(outcome));
+        for line in execute::report_lines(&execution) {
+            println!("{line}");
         }
-        if !command_results.is_empty() {
+        if !execution.table_items.is_empty() {
             let mut table =
-                Table::new(command_results.into_iter().map(|(setting_id, setting)| {
-                    SettingIdValueTableItem::new(setting_id, setting)
+                Table::new(execution.table_items.iter().map(|(setting_id, setting)| {
+                    SettingIdValueTableItem::new(*setting_id, setting.clone())
                 }));
             crate::fmt::apply_tabled_settings(&mut table);
             println!("{table}");
-        } else if result.is_ok() && write_outcomes.is_empty() {
+        } else if execution.error.is_none() && execution.reports.is_empty() {
             println!("OK");
         }
     }
 
-    result?;
-    check_all_applied(&write_outcomes)
-}
-
-fn check_all_applied(outcomes: &[SettingWriteOutcome]) -> anyhow::Result<()> {
-    if let Some(outcome) = outcomes
-        .iter()
-        .find(|outcome| !matches!(outcome.outcome, WriteOutcome::Applied { .. }))
-    {
-        anyhow::bail!("{}", format_write_outcome(outcome));
-    }
-    Ok(())
-}
-
-fn format_write_outcome(outcome: &SettingWriteOutcome) -> String {
-    let result = match &outcome.outcome {
-        WriteOutcome::Applied { observed } => format!("applied ({observed:?})"),
-        WriteOutcome::Rejected {
-            observed: Some(observed),
-        } => {
-            format!("rejected (observed: {observed:?})")
-        }
-        WriteOutcome::Rejected { observed: None } => "rejected".to_string(),
-        WriteOutcome::UnsupportedInState { reason } => {
-            format!("unsupported in the current state ({reason:?})")
-        }
-        WriteOutcome::TimedOut => "timed out".to_string(),
-        WriteOutcome::Disconnected => "disconnected".to_string(),
-    };
-    format!("{}: {result}", outcome.setting_id)
+    execute::ensure_applied(&execution)
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -294,7 +256,7 @@ enum ExecCommand {
     Set(SettingId, Option<String>),
 }
 
-fn collect_commands(matches: &ArgMatches) -> anyhow::Result<Vec<ExecCommand>> {
+fn collect_commands(matches: &ArgMatches) -> anyhow::Result<Vec<execute::ExecCommand>> {
     let get_iter = matches
         .indices_of("get")
         .unwrap_or_default()
@@ -311,7 +273,7 @@ fn collect_commands(matches: &ArgMatches) -> anyhow::Result<Vec<ExecCommand>> {
         .unwrap_or_default()
         .zip(matches.get_many::<String>("set").unwrap_or_default())
         .map(|(index, setting_id_to_value)| {
-            let (setting_id, unparsed_value) = setting_id_to_value.split_once("=").map_or(
+            let (setting_id, unparsed_value) = setting_id_to_value.split_once('=').map_or(
                 (setting_id_to_value.as_str(), None),
                 |(setting_id, unparsed_value)| (setting_id, Some(unparsed_value)),
             );
@@ -330,7 +292,10 @@ fn collect_commands(matches: &ArgMatches) -> anyhow::Result<Vec<ExecCommand>> {
     commands.sort();
     Ok(commands
         .into_iter()
-        .map(|with_index| with_index.command)
+        .map(|with_index| match with_index.command {
+            ExecCommand::Get(setting_id) => execute::ExecCommand::Get(setting_id),
+            ExecCommand::Set(setting_id, value) => execute::ExecCommand::Set(setting_id, value),
+        })
         .collect())
 }
 
@@ -339,40 +304,6 @@ fn setting_id_from_str(setting_id: &str) -> anyhow::Result<SettingId> {
         .iter()
         .find(|variant| <&'static str>::from(*variant).eq_ignore_ascii_case(setting_id))
         .ok_or_else(|| anyhow!("setting id {setting_id} does not exist"))?)
-}
-
-async fn execute_commands(
-    device: &dyn OpenSCQ30Device,
-    commands: Vec<ExecCommand>,
-    table_items: &mut Vec<(SettingId, settings::Setting)>,
-    write_outcomes: &mut Vec<SettingWriteOutcome>,
-) -> anyhow::Result<()> {
-    for command in commands {
-        match command {
-            ExecCommand::Get(setting_id) => {
-                let setting = device.setting(&setting_id).ok_or(anyhow!(
-                    "{} does not use setting id {setting_id}.",
-                    device.model(),
-                ))?;
-                table_items.push((setting_id, setting));
-            }
-            ExecCommand::Set(setting_id, unparsed_value) => {
-                let setting = device.setting(&setting_id).ok_or(anyhow!(
-                    "{} does not use setting id {setting_id}.",
-                    device.model(),
-                ))?;
-                let outcomes = device
-                    .set_setting_values(vec![(
-                        setting_id,
-                        crate::parse::setting_value(&setting, unparsed_value)
-                            .context(setting_id)?,
-                    )])
-                    .await?;
-                write_outcomes.extend(outcomes);
-            }
-        }
-    }
-    Ok(())
 }
 
 #[derive(Serialize)]
@@ -408,45 +339,63 @@ impl SettingIdValueTableItem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openscq30_lib::settings::Value;
+    use openscl4_session::{
+        ConnectionState, SessionCommand, SessionRunner, SoundMode, SoundModeSetting,
+    };
+    use openscl4_transport::{ConnectTarget, RedactedMac};
+    use openscl4_transport_mock::VirtualSoundcoreDevice;
 
-    #[test]
-    fn a_rejected_setting_fails_the_command() {
-        let outcomes = vec![SettingWriteOutcome {
-            setting_id: SettingId::WearingDetection,
-            outcome: WriteOutcome::Rejected {
-                observed: Some(Value::Bool(false)),
+    async fn a3954_state() -> DeviceState {
+        let handle = SessionRunner::start(
+            VirtualSoundcoreDevice,
+            ConnectTarget {
+                mac: RedactedMac::from_octets([0; 6]),
+                service: None,
             },
-        }];
-
-        let error = check_all_applied(&outcomes).unwrap_err();
-
-        assert!(error.to_string().contains("wearingDetection"));
-        assert!(error.to_string().contains("rejected"));
+        );
+        let view = handle.confirmed_view().await.expect("confirmed state");
+        handle.close().await.expect("close");
+        let ConnectionState::Ready(state) = view.connection else {
+            panic!("expected a ready state");
+        };
+        state
     }
 
-    #[test]
-    fn a_timed_out_setting_fails_the_command() {
-        let outcomes = vec![SettingWriteOutcome {
-            setting_id: SettingId::Ldac,
-            outcome: WriteOutcome::TimedOut,
-        }];
-
-        let error = check_all_applied(&outcomes).unwrap_err();
-
-        assert!(error.to_string().contains("ldac"));
-        assert!(error.to_string().contains("timed out"));
+    #[tokio::test]
+    async fn the_catalog_lists_a3954_settings_through_the_session_state() {
+        let state = a3954_state().await;
+        let categories = catalog::categories(&state);
+        let setting_ids = categories
+            .iter()
+            .flat_map(|(_, setting_ids)| setting_ids)
+            .copied()
+            .collect::<Vec<_>>();
+        assert!(setting_ids.contains(&SettingId::AmbientSoundMode));
+        assert!(
+            setting_ids.contains(&SettingId::BatteryLevelLeft),
+            "battery information should be readable"
+        );
+        assert!(
+            !setting_ids.contains(&SettingId::SerialNumber),
+            "serial numbers are reserved identifiers and must not be published"
+        );
     }
 
-    #[test]
-    fn applied_settings_succeed() {
-        let outcomes = vec![SettingWriteOutcome {
-            setting_id: SettingId::Ldac,
-            outcome: WriteOutcome::Applied {
-                observed: Value::Bool(true),
-            },
-        }];
-
-        assert!(check_all_applied(&outcomes).is_ok());
+    #[tokio::test]
+    async fn a_mode_command_targets_the_confirmed_scale_position() {
+        let state = a3954_state().await;
+        let command = catalog::command(
+            &state,
+            SettingId::AmbientSoundMode,
+            &settings::Value::from("Normal"),
+        )
+        .expect("sound mode command");
+        assert_eq!(
+            command,
+            SessionCommand::SetSoundMode(SoundModeSetting {
+                mode: SoundMode::Normal,
+                position: 6,
+            })
+        );
     }
 }
