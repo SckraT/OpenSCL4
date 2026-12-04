@@ -10,6 +10,8 @@ pub mod catalog;
 pub mod execute;
 pub mod profiles;
 
+use std::str::FromStr;
+
 use macaddr::MacAddr6;
 use openscl4_session::{
     ConnectionState, DeviceState, ModelDriver, SessionError, SessionHandle, SessionRunner,
@@ -43,11 +45,6 @@ impl SavedDevice {
     /// shows.
     pub fn model_code(&self) -> &'static str {
         self.model.into()
-    }
-
-    /// The saved model, used as the key of the client-side profile storage.
-    pub fn model(&self) -> DeviceModel {
-        self.model
     }
 
     /// Maps the saved model to a modular driver.
@@ -236,9 +233,21 @@ pub async fn confirmed_state(handle: &SessionHandle) -> Result<DeviceState, Sess
     }
 }
 
-/// Opens the saved equalizer profiles of the selected model.
-pub async fn local_profiles(device: SavedDevice) -> anyhow::Result<LocalProfiles> {
-    LocalProfiles::open(device.model()).await
+/// Maps a confirmed modular model to the legacy storage model.
+///
+/// The saved record is only the selection. A device whose discovered service
+/// UUID confirms another public code of the same family (for example D1202C
+/// over a saved D1202) must read and write the profiles of the confirmed code,
+/// exactly as the former client keyed them by the device it actually opened.
+pub fn storage_model(model: ModelDriver) -> Result<DeviceModel, SessionOpenError> {
+    let code = format!("Soundcore{}", model.code());
+    DeviceModel::from_str(&code).map_err(|_| SessionOpenError::UnsupportedModel)
+}
+
+/// Opens the saved equalizer profiles of the confirmed modular model.
+pub async fn local_profiles(model: ModelDriver) -> anyhow::Result<LocalProfiles> {
+    let model = storage_model(model)?;
+    LocalProfiles::open(model).await.map_err(Into::into)
 }
 
 #[cfg(test)]
@@ -278,6 +287,71 @@ mod tests {
             target.service.as_ref().and_then(registry::identify_service),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn profiles_are_keyed_by_the_confirmed_model_not_the_saved_record() {
+        use openscl4_transport_mock::VirtualD1202C;
+
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("profiles.sqlite");
+
+        // The saved record names the P31i and its storage key already holds a
+        // profile from an earlier session.
+        let record = LocalProfiles::open_at(DeviceModel::SoundcoreD1202, &path)
+            .await
+            .expect("record profile storage");
+        record
+            .upsert("Record".to_owned(), vec![1; 8])
+            .await
+            .expect("saved profile");
+
+        // Discovery found the R60i NC service UUID, so the session confirms
+        // D1202C even though the record says D1202.
+        let handle = SessionRunner::start(
+            VirtualD1202C,
+            ConnectTarget {
+                mac: RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
+                service: Some(D1202C_SERVICE_ID),
+            },
+        );
+        let view = handle.confirmed_view().await.expect("confirmed state");
+        handle.close().await.expect("close the session");
+        let ConnectionState::Ready(state) = view.connection else {
+            panic!("expected a confirmed D1202C state");
+        };
+        assert_eq!(state.model, ModelDriver::D1202C);
+
+        // The confirmed model, not the saved record, selects the profile key.
+        let confirmed_model = storage_model(state.model).expect("storage model");
+        assert_eq!(confirmed_model, DeviceModel::SoundcoreD1202C);
+        let confirmed = LocalProfiles::open_at(confirmed_model, &path)
+            .await
+            .expect("confirmed profile storage");
+        assert!(
+            confirmed.load().await.expect("profiles").is_empty(),
+            "the D1202 profile must not be visible under the confirmed D1202C key"
+        );
+        confirmed
+            .upsert("Confirmed".to_owned(), vec![2; 8])
+            .await
+            .expect("save under the confirmed key");
+        assert_eq!(
+            confirmed.load().await.expect("profiles"),
+            vec![("Confirmed".to_owned(), vec![2; 8])]
+        );
+
+        // The saved record's key is untouched, and deleting through the
+        // confirmed handle cannot reach it.
+        assert_eq!(
+            record.load().await.expect("profiles"),
+            vec![("Record".to_owned(), vec![1; 8])]
+        );
+        confirmed
+            .delete("Confirmed".to_owned())
+            .await
+            .expect("delete under the confirmed key");
+        assert_eq!(record.load().await.expect("profiles").len(), 1);
     }
 
     #[test]

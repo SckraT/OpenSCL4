@@ -28,18 +28,19 @@ use openscl4_models::{
     A3931_SOUND_MODE_FIELDS, A3931_STATE_LENGTH, A3931_TOUCH_TONE, A3933_BUTTON_CONFIGURATION,
     A3933_EQUALIZER_CHANNEL_1, A3933_EQUALIZER_CHANNEL_2, A3933_EQUALIZER_COMMAND,
     A3933_EQUALIZER_PRESET, A3933_GAMING_MODE, A3933_SOUND_MODE_FIELDS, A3933_STATE_LENGTH,
-    A3933_TOUCH_TONE, A3936_AUTO_POWER_OFF, A3936_DUAL_CONNECTIONS, A3936_GAMING_MODE, A3936_LDAC,
-    A3936_SOUND_MODE_FIELDS, A3936_TOUCH_TONE, A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET,
-    A3945_EQUALIZER_LEFT_BANDS, A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS,
-    A3945_GAMING_MODE, A3945_WEARING_DETECTION, A3947_AUTO_PLAY_PAUSE, A3947_EQUALIZER_BANDS,
-    A3947_EQUALIZER_PRESET, A3947_GAMING_MODE, A3947_LIMIT_HIGH_VOLUME, A3947_LOW_BATTERY_PROMPT,
+    A3933_TOUCH_TONE, A3936_AUTO_POWER_OFF, A3936_BUTTONS, A3936_DUAL_CONNECTIONS,
+    A3936_GAMING_MODE, A3936_LDAC, A3936_SOUND_MODE_FIELDS, A3936_TOUCH_TONE,
+    A3944_EQUALIZER_BANDS, A3944_EQUALIZER_PRESET, A3945_EQUALIZER_LEFT_BANDS,
+    A3945_EQUALIZER_PRESET, A3945_EQUALIZER_RIGHT_BANDS, A3945_GAMING_MODE,
+    A3945_WEARING_DETECTION, A3947_AUTO_PLAY_PAUSE, A3947_EQUALIZER_BANDS, A3947_EQUALIZER_PRESET,
+    A3947_GAMING_MODE, A3947_LIMIT_HIGH_VOLUME, A3947_LOW_BATTERY_PROMPT,
     A3947_SOUND_LEAK_COMPENSATION_COMMAND, A3947_SOUND_MODE_FIELDS, A3947_SURROUND_SOUND,
     A3947_TOUCH_LOCK_COMMAND, A3947_TOUCH_TONE, A3947_WEARING_TONE, A3948_EQUALIZER_BANDS,
     A3948_EQUALIZER_PRESET, A3949_BUTTON_COMMAND, A3949_BUTTONS, A3949_EQUALIZER_BANDS,
     A3949_EQUALIZER_COMMAND, A3949_EQUALIZER_PRESET, A3949_EQUALIZER_WRITE_BANDS,
     A3949_EQUALIZER_WRITE_PRESET, A3949_GAMING_MODE, A3949_RESET_BUTTONS_COMMAND, A3949_TOUCH_TONE,
     A3949_TOUCH_TONE_COMMAND, A3951_TOUCH_TONE, A3951_WEARING_DETECTION, A3952_AUTO_POWER_OFF,
-    A3952_LDAC, A3952_SOUND_MODE_FIELDS, A3952_TOUCH_TONE, A3952_WEARING_DETECTION,
+    A3952_BUTTONS, A3952_LDAC, A3952_SOUND_MODE_FIELDS, A3952_TOUCH_TONE, A3952_WEARING_DETECTION,
     A3952_WEARING_TONE, A3953_AMBIENT_SOUND_MODE_CYCLE, A3953_AMBIENT_SOUND_PROMPT,
     A3953_AUTO_POWER_OFF, A3953_DUAL_CONNECTIONS, A3953_EQUALIZER_BANDS, A3953_EQUALIZER_PRESET,
     A3953_EQUALIZER_RIGHT_BANDS, A3953_LDAC, A3953_LOW_BATTERY_PROMPT, A3953_PRESS_SENSITIVITY,
@@ -60,27 +61,28 @@ use openscl4_models::{
     A3957_SOUND_MODE_FIELDS, A3957_TOUCH_TONE, A3957_WEARING_DETECTION, A3957_WEARING_TONE,
     A3959_AMBIENT_SOUND_MODE_CYCLE, A3959_AUTO_POWER_OFF, A3959_DUAL_CONNECTIONS,
     A3959_EQUALIZER_BANDS, A3959_EQUALIZER_PRESET, A3959_GAMING_MODE, A3959_LOW_BATTERY_PROMPT,
-    A3959_SOUND_MODE_FIELDS, A3959_SURROUND_SOUND, A3968_AUTO_POWER_OFF, A3968_DUAL_CONNECTIONS,
-    A3968_SOUND_MODE_FIELDS, A3968_SURROUND_SOUND, A3968_TOUCH_TONE, AMBIENT_SOUND_PROMPT_COMMAND,
-    ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND, AUTO_PLAY_PAUSE_COMMAND, AUTO_POWER_OFF_COMMAND,
-    BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND, BUTTON_ENABLED_COMMAND,
-    BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND, CALL_BUTTON_CONFIGURATION_COMMAND,
-    CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, COLORFUL_LIGHTS_AUTO_OFF_COMMAND,
-    COLORFUL_LIGHTS_BRIGHTNESS_COMMAND, COLORFUL_LIGHTS_COLOR_COMMAND,
-    COLORFUL_LIGHTS_ENABLED_COMMAND, COLORFUL_LIGHTS_MODE_COMMAND, D1202_AUTO_POWER_OFF,
-    D1202_BUTTONS, D1202_BUTTONS_OFFSETS, D1202_DUAL_CONNECTIONS, D1202_EQUALIZER_BANDS,
-    D1202_EQUALIZER_COMMAND, D1202_EQUALIZER_PRESET, D1202_EQUALIZER_RIGHT_BANDS, D1202_LDAC,
-    D1202_LIMIT_HIGH_VOLUME, D1202_LOW_BATTERY_PROMPT, D1202_SOUND_MODE_FIELDS,
-    D1202_SPATIAL_AUDIO, D1202_TOUCH_TONE, DISABLED_ACTION, DOLBY_AUDIO_COMMAND,
-    DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_CONNECT_COMMAND,
-    DUAL_CONNECTIONS_DISCONNECT_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND, EASY_CHAT_COMMAND,
-    EQUALIZER_COMMAND, EQUALIZER_PRESET, EQUALIZER_WITH_DRC_COMMAND, FamilyButton,
-    GAMING_MODE_COMMAND, IDENTITY_COMMAND, IMMERSIVE_EXPERIENCE_COMMAND, LDAC_COMMAND,
-    LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND, LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND,
-    ModelDriver, PRESS_SENSITIVITY_COMMAND, SEPARATE_IDENTITY_EQUALIZER_BANDS, SIDE_TONE_COMMAND,
-    SOUND_LEAK_COMPENSATION_COMMAND, SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SOUND_MODES,
-    SPATIAL_AUDIO_COMMAND, STATE_COMMAND, SURROUND_SOUND_COMMAND, SoundMode, SoundModeWrite,
-    TOUCH_TONE_COMMAND, VOICE_PROMPT_COMMAND, VOICE_PROMPT_FLAG_COMMAND, VOLUME_BALANCE_COMMAND,
+    A3959_SOUND_MODE_FIELDS, A3959_SURROUND_SOUND, A3968_AUTO_POWER_OFF, A3968_BUTTONS,
+    A3968_DUAL_CONNECTIONS, A3968_SOUND_MODE_FIELDS, A3968_SURROUND_SOUND, A3968_TOUCH_TONE,
+    AMBIENT_SOUND_PROMPT_COMMAND, ANC_PERSONALIZED_TO_EAR_CANAL_COMMAND, AUTO_PLAY_PAUSE_COMMAND,
+    AUTO_POWER_OFF_COMMAND, BATTERY_PROMPT_COMMAND, BUTTON_CONFIGURATION_COMMAND,
+    BUTTON_ENABLED_COMMAND, BUTTON_RESET_COMMAND, BUTTONS_ENABLED_COMMAND,
+    CALL_BUTTON_CONFIGURATION_COMMAND, CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND,
+    COLORFUL_LIGHTS_AUTO_OFF_COMMAND, COLORFUL_LIGHTS_BRIGHTNESS_COMMAND,
+    COLORFUL_LIGHTS_COLOR_COMMAND, COLORFUL_LIGHTS_ENABLED_COMMAND, COLORFUL_LIGHTS_MODE_COMMAND,
+    D1202_AUTO_POWER_OFF, D1202_BUTTONS, D1202_BUTTONS_OFFSETS, D1202_DUAL_CONNECTIONS,
+    D1202_EQUALIZER_BANDS, D1202_EQUALIZER_COMMAND, D1202_EQUALIZER_PRESET,
+    D1202_EQUALIZER_RIGHT_BANDS, D1202_LDAC, D1202_LIMIT_HIGH_VOLUME, D1202_LOW_BATTERY_PROMPT,
+    D1202_SOUND_MODE_FIELDS, D1202_SPATIAL_AUDIO, D1202_TOUCH_TONE, DISABLED_ACTION,
+    DOLBY_AUDIO_COMMAND, DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_CONNECT_COMMAND,
+    DUAL_CONNECTIONS_DISCONNECT_COMMAND, DUAL_CONNECTIONS_FORGET_COMMAND, DualButton,
+    EASY_CHAT_COMMAND, EQUALIZER_COMMAND, EQUALIZER_PRESET, EQUALIZER_WITH_DRC_COMMAND,
+    FamilyButton, GAMING_MODE_COMMAND, IDENTITY_COMMAND, IMMERSIVE_EXPERIENCE_COMMAND,
+    LDAC_COMMAND, LDAC_STATE_COMMAND, LIMIT_HIGH_VOLUME_COMMAND,
+    LIMIT_HIGH_VOLUME_REFRESH_RATE_COMMAND, ModelDriver, PRESS_SENSITIVITY_COMMAND,
+    SEPARATE_IDENTITY_EQUALIZER_BANDS, SIDE_TONE_COMMAND, SOUND_LEAK_COMPENSATION_COMMAND,
+    SOUND_MODE_COMMAND, SOUND_MODE_CYCLE_COMMAND, SOUND_MODES, SPATIAL_AUDIO_COMMAND,
+    STATE_COMMAND, SURROUND_SOUND_COMMAND, SoundMode, SoundModeWrite, TOUCH_TONE_COMMAND,
+    VOICE_PROMPT_COMMAND, VOICE_PROMPT_FLAG_COMMAND, VOLUME_BALANCE_COMMAND,
     WEARING_DETECTION_COMMAND, button_entries, call_button_entries, d1301, paired_layout,
 };
 use openscl4_protocol::{Direction, Frame, FrameDecoder, encode_frame, encode_frame_with};
@@ -2093,6 +2095,22 @@ impl DeviceResponder {
                 && let Ok(ack) = encode_frame(Direction::Inbound, DUAL_CONNECTIONS_COMMAND, &[])
             {
                 replies.extend_from_slice(&ack);
+            } else if matches!(
+                self.model,
+                ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968
+            ) && frame.command == BUTTON_CONFIGURATION_COMMAND
+                && self.apply_dual_button_action(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_CONFIGURATION_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
+            } else if matches!(self.model, ModelDriver::A3936 | ModelDriver::A3952)
+                && frame.command == BUTTON_ENABLED_COMMAND
+                && self.apply_dual_button_enabled(&frame.body)
+                && self.options.acknowledge_writes
+                && let Ok(ack) = encode_frame(Direction::Inbound, BUTTON_ENABLED_COMMAND, &[])
+            {
+                replies.extend_from_slice(&ack);
             } else if self.model == ModelDriver::A3031
                 && frame.command == TOUCH_TONE_COMMAND
                 && self.apply_touch_tone(&frame.body)
@@ -3503,6 +3521,63 @@ impl DeviceResponder {
             return false;
         };
         let Some(offset) = self.button_entry_offset(*side, *button_id, 0) else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(value) = state.get_mut(offset) else {
+            return false;
+        };
+        *value = *enabled;
+        true
+    }
+
+    /// The state offsets of one dual-battery button entry.
+    ///
+    /// The A3936 and A3952 store an enabled flag before every button's packed
+    /// TWS action byte; the A3968 stores only the action byte and marks a
+    /// disabled button with the legacy `0xF` sentinel.
+    fn dual_button_offsets(&self, side: u8, button_id: u8) -> Option<(Option<usize>, usize)> {
+        let (start, enabled_flags) = match self.model {
+            ModelDriver::A3936 => (A3936_BUTTONS, true),
+            ModelDriver::A3952 => (A3952_BUTTONS, true),
+            ModelDriver::A3968 => (A3968_BUTTONS, false),
+            _ => return None,
+        };
+        let index = DualButton::ALL
+            .iter()
+            .position(|button| button.side() == side && button.button_id() == button_id)?;
+        if enabled_flags {
+            let base = start + index * 2;
+            Some((Some(base), base + 1))
+        } else {
+            Some((None, start + index))
+        }
+    }
+
+    /// Applies one `04 81` action write of a dual-battery model.
+    fn apply_dual_button_action(&self, body: &[u8]) -> bool {
+        let [side @ 0..=1, button_id, action] = body else {
+            return false;
+        };
+        let Some((_, offset)) = self.dual_button_offsets(*side, *button_id) else {
+            return false;
+        };
+        let mut state = self.state.lock().expect("virtual state lock");
+        let Some(value) = state.get_mut(offset) else {
+            return false;
+        };
+        *value = *action;
+        true
+    }
+
+    /// Applies one `04 83` enabled write of a dual-battery model.
+    ///
+    /// The enabled byte carries both TWS halves, like the packed action byte.
+    fn apply_dual_button_enabled(&self, body: &[u8]) -> bool {
+        let [side @ 0..=1, button_id, enabled] = body else {
+            return false;
+        };
+        let Some((Some(offset), _)) = self.dual_button_offsets(*side, *button_id) else {
             return false;
         };
         let mut state = self.state.lock().expect("virtual state lock");

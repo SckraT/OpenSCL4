@@ -23,6 +23,7 @@ openscl4-transport.workspace = true
 openscl4-transport-mock.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 anyhow = { workspace = true }
+thiserror = { workspace = true }
 clap = { workspace = true, features = ["wrap_help"] }
 clap_complete = { workspace = true }
 tracing = { workspace = true }
@@ -37,6 +38,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 indexmap = { workspace = true, features = ["serde"] }
 regex = { workspace = true }
+palette = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 openscl4-transport-windows.workspace = true
@@ -51,5 +53,6 @@ openscl4-models.workspace = true
 openscl4-protocol.workspace = true
 insta = { workspace = true }
 insta-cmd = { workspace = true }
+rusqlite = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

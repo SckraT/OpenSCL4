@@ -26,6 +26,10 @@ mod tests {
     const A3909: &str = "SoundcoreA3909";
     const A3951: &str = "SoundcoreA3951";
     const D1301: &str = "SoundcoreD1301";
+    const A3035: &str = "SoundcoreA3035";
+    const A3330: &str = "SoundcoreA3330";
+    const A3876: &str = "SoundcoreA3876";
+    const A3936: &str = "SoundcoreA3936";
 
     fn cli(dir: &Path) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_openscq30"));
@@ -41,6 +45,31 @@ mod tests {
         cli(dir).args(args).output().expect("run the CLI")
     }
 
+    /// Inserts a raw equalizer-profile row the legacy storage still accepts.
+    ///
+    /// A row can carry an old band count or malformed JSON; both are reproduced
+    /// here because the public CLI never writes either form.
+    fn insert_profile_row(dir: &Path, model: &str, name: &str, volume_adjustments: &str) {
+        let database =
+            rusqlite::Connection::open(dir.join("database.sqlite")).expect("open the CLI database");
+        database
+            .execute(
+                "INSERT INTO equalizer_profile (device_model, name, volume_adjustments) \
+                 VALUES (?1, ?2, ?3)",
+                rusqlite::params![model, name, volume_adjustments],
+            )
+            .expect("insert the equalizer profile row");
+    }
+
+    fn insert_legacy_profile(dir: &Path, model: &str, name: &str, values: &[i16]) {
+        insert_profile_row(
+            dir,
+            model,
+            name,
+            &serde_json::to_string(values).expect("serialize the legacy curve"),
+        );
+    }
+
     fn add_demo(dir: &Path, model: &str) -> String {
         let mac = match model {
             A3954 => "00:00:00:00:00:00",
@@ -51,6 +80,10 @@ mod tests {
             A3909 => "00:00:00:00:00:05",
             A3951 => "00:00:00:00:00:06",
             D1301 => "00:00:00:00:00:07",
+            A3035 => "00:00:00:00:00:08",
+            A3330 => "00:00:00:00:00:09",
+            A3876 => "00:00:00:00:00:0a",
+            A3936 => "00:00:00:00:00:0b",
             _ => panic!("the test has no address for {model}"),
         };
         let output = run(
@@ -840,5 +873,447 @@ mod tests {
         assert!(!stdout.contains("OK"), "{stdout}");
         assert!(stderr.contains("unsupported setting for A3954"), "{stderr}");
         assert!(!stderr.contains("unconfirmed"), "{stderr}");
+    }
+
+    #[test]
+    fn a_corrupt_saved_profile_row_does_not_break_ordinary_commands() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+        insert_profile_row(dir.path(), A3954, "Corrupt", "\"not-a-curve\"");
+
+        // The ordinary command reads only the confirmed device state; it must
+        // not open the saved profile storage at all.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--get",
+                "ambientSoundMode",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "a corrupt profile row must not break an unrelated command: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("NoiseCanceling"),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+
+        // An ordinary write does not need the saved profiles either.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "wearingDetection=true",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        // A command that needs the saved profiles reports the typed load error
+        // with the command's failure exit code; the session is still released.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--get",
+                "customEqualizerProfile",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("failed to read the saved equalizer profiles"),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn old_saved_profile_band_counts_are_normalized_when_applied() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+        // Old installations stored six- and ten-band curves. The legacy handler
+        // padded a short curve with zeros and truncated a longer one to the
+        // visible bands of the model.
+        insert_legacy_profile(dir.path(), A3954, "SixBand", &[10, 20, 30, 40, 50, 60]);
+        insert_legacy_profile(
+            dir.path(),
+            A3954,
+            "TenBand",
+            &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        );
+
+        for (name, applied_curve) in [
+            ("SixBand", "[10, 20, 30, 40, 50, 60, 0, 0]"),
+            ("TenBand", "[1, 2, 3, 4, 5, 6, 7, 8]"),
+        ] {
+            let output = run(
+                dir.path(),
+                &[
+                    "device",
+                    "--mac-address",
+                    &mac,
+                    "setting",
+                    "--set",
+                    &format!("customEqualizerProfile={name}"),
+                    "--get",
+                    "volumeAdjustments",
+                    "--get",
+                    "customEqualizerProfile",
+                ],
+            );
+            assert!(
+                output.status.success(),
+                "{name} failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                stdout.contains(&format!(
+                    "customEqualizerProfile: applied (OptionalString(Some(\"{name}\")))"
+                )),
+                "{name}: {stdout}"
+            );
+            assert!(stdout.contains(applied_curve), "{name}: {stdout}");
+            // The normalized curve is also matched back to its saved name.
+            assert!(stdout.contains(name), "{name}: {stdout}");
+        }
+
+        // Restore the reference curve of the virtual Liberty 4 Pro.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "volumeAdjustments=18,8,0,0,0,0,0,0",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn a3035_double_press_uses_the_legacy_optional_action() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3035);
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        assert_eq!(settings["doublePress"]["type"], "optionalSelect");
+        assert_eq!(
+            settings["doublePress"]["setting"]["options"],
+            serde_json::json!(["BassUp"])
+        );
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "doublePress=",
+                "--get",
+                "doublePress",
+                "--set",
+                "doublePress=BassUp",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "double press failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("doublePress: applied (OptionalString(None))"),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("doublePress: applied (OptionalString(Some(\"BassUp\")))"),
+            "{stdout}"
+        );
+        assert!(stdout.contains("BassUp"), "{stdout}");
+    }
+
+    #[test]
+    fn a3330_call_buttons_use_the_legacy_action_table() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3330);
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        assert_eq!(
+            settings["leftDoublePressDuringCall"]["type"],
+            "optionalSelect"
+        );
+        assert_eq!(
+            settings["leftDoublePressDuringCall"]["setting"]["options"],
+            serde_json::json!(["DeclineCall", "AnswerCall"])
+        );
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "leftDoublePressDuringCall=DeclineCall",
+                "--get",
+                "leftDoublePressDuringCall",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "call button failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains(
+                "leftDoublePressDuringCall: applied (OptionalString(Some(\"DeclineCall\")))"
+            ),
+            "{stdout}"
+        );
+        assert!(stdout.contains("DeclineCall"), "{stdout}");
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "leftDoublePressDuringCall=AnswerCall",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn a3876_colorful_lights_are_confirmed_by_read_back() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3876);
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        assert_eq!(settings["lightsEnabled"]["type"], "toggle");
+        assert_eq!(
+            settings["lightsBrightness"]["setting"],
+            serde_json::json!({"start": 1, "end": 10, "step": 1})
+        );
+        assert_eq!(
+            settings["autoLightsOffMinutes"]["setting"],
+            serde_json::json!({"start": 1, "end": 120, "step": 1})
+        );
+        assert_eq!(
+            settings["lightsMode"]["setting"]["options"],
+            serde_json::json!(["LightOn", "Breathing", "Flash", "MusicFollows"])
+        );
+        assert_eq!(settings["lightsColor"]["type"], "hueColorPicker");
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "lightsEnabled=false",
+                "--set",
+                "lightsBrightness=7",
+                "--set",
+                "autoLightsOffMinutes=30",
+                "--set",
+                "lightsMode=Flash",
+                "--get",
+                "lightsMode",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "colorful lights failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("lightsEnabled: applied (Bool(false))"),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("lightsBrightness: applied (I32(7))"),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("autoLightsOffMinutes: applied (I32(30))"),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("lightsMode: applied (String(\"Flash\"))"),
+            "{stdout}"
+        );
+        assert!(stdout.contains("Flash"), "{stdout}");
+
+        // The hue picker writes the RGB color the legacy handler rendered; the
+        // fresh state reports the same hue back.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--json",
+                "--set",
+                "lightsColor=120",
+                "--get",
+                "lightsColor",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "color write failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let values: Value = serde_json::from_slice(&output.stdout).expect("stdout is JSON");
+        assert_eq!(values[0]["settingId"], "lightsColor");
+        assert_eq!(values[0]["value"]["type"], "f32");
+        assert_eq!(
+            values[0]["value"]["value"].as_f64(),
+            Some(120.0),
+            "the green hue round-trips through the reported RGB color"
+        );
+
+        // Restore the reference values of the A3876 state.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "lightsEnabled=true",
+                "--set",
+                "lightsBrightness=4",
+                "--set",
+                "autoLightsOffMinutes=45",
+                "--set",
+                "lightsMode=Breathing",
+                "--set",
+                "lightsColor=194.44444",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn dual_battery_buttons_use_the_confirmed_tws_state() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3936);
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        assert_eq!(settings["leftDoublePress"]["type"], "optionalSelect");
+        assert!(
+            settings["leftDoublePress"]["setting"]["options"]
+                .as_array()
+                .is_some_and(|options| options.iter().any(|option| option == "NextSong")),
+            "{}",
+            settings["leftDoublePress"]
+        );
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--get",
+                "leftDoublePress",
+                "--set",
+                "leftDoublePress=VolumeUp",
+                "--get",
+                "leftDoublePress",
+                "--set",
+                "leftDoublePress=NextSong",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "dual button failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("leftDoublePress: applied (OptionalString(Some(\"VolumeUp\")))"),
+            "{stdout}"
+        );
+        assert!(stdout.contains("NextSong"), "{stdout}");
+
+        // A disabled button is enabled through the legacy two-frame sequence
+        // and disabled again with the same optional select.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "leftSinglePress=PlayPause",
+                "--get",
+                "leftSinglePress",
+                "--set",
+                "leftSinglePress=",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "single button failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("leftSinglePress: applied (OptionalString(Some(\"PlayPause\")))"),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("leftSinglePress: applied (OptionalString(None))"),
+            "{stdout}"
+        );
     }
 }

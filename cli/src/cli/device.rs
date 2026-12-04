@@ -2,7 +2,7 @@ use anyhow::anyhow;
 use clap::ArgMatches;
 use indexmap::IndexMap;
 use macaddr::MacAddr6;
-use openscl4_session::{DeviceState, SessionHandle};
+use openscl4_session::{DeviceState, ModelDriver, SessionHandle};
 use openscq30_lib::settings::{self, CategoryId, Setting, SettingId};
 use serde::Serialize;
 use strum::VariantArray;
@@ -25,23 +25,29 @@ pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
         .expect("mac address is required");
     let saved = session::saved_device(&database, mac_address).await?;
     let handle = session::start(saved).await?;
+    run_with_session(matches, handle, session::local_profiles).await
+}
+
+/// Runs the selected subcommand and releases the session and transport.
+///
+/// The session is closed on every path, including a state or profile failure:
+/// an early return must never leave the link open. A close failure is reported
+/// after the command result so it cannot hide the setting outcomes.
+async fn run_with_session<F, Fut>(
+    matches: &ArgMatches,
+    handle: SessionHandle,
+    open_profiles: F,
+) -> anyhow::Result<()>
+where
+    F: FnOnce(ModelDriver) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<LocalProfiles>>,
+{
     let confirmed = session::confirmed_state(&handle).await;
     let result = match &confirmed {
-        Ok(state) => {
-            let (readout, local) = read_targeted(&handle, state, saved).await?;
-            match matches.subcommand().expect("a device subcommand") {
-                ("list-settings", matches) => handle_list_settings(matches, state, &readout),
-                ("setting", matches) => {
-                    handle_setting(matches, state, &readout, &handle, local).await
-                }
-                _ => unreachable!(),
-            }
-        }
+        Ok(state) => run_selected(matches, &handle, state, open_profiles).await,
+        // A read-only state keeps the confirmed error and runs no command.
         Err(_) => Ok(()),
     };
-    // The session and its transport are released on every path, including a
-    // read-only or failed state. A close failure is reported after the command
-    // result so it cannot hide the setting outcomes.
     let closed = handle.close().await;
     confirmed?;
     result?;
@@ -49,11 +55,77 @@ pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Runs the selected subcommand against the confirmed state.
+///
+/// The saved equalizer profiles are local data, so only the commands that show
+/// or change them read the storage: an unreadable profile row must not break an
+/// unrelated command such as `--get ambientSoundMode`.
+async fn run_selected<F, Fut>(
+    matches: &ArgMatches,
+    handle: &SessionHandle,
+    state: &DeviceState,
+    open_profiles: F,
+) -> anyhow::Result<()>
+where
+    F: FnOnce(ModelDriver) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<LocalProfiles>>,
+{
+    let commands = match matches.subcommand() {
+        Some(("setting", matches)) => Some(collect_commands(matches)?),
+        _ => None,
+    };
+    let needs_profiles = catalog::local_profiles_available(state)
+        && match matches.subcommand_name() {
+            // `list-settings` lists the saved profiles of the model.
+            Some("list-settings") => true,
+            Some("setting") => commands.as_deref().is_some_and(commands_need_profiles),
+            _ => false,
+        };
+    let local = if needs_profiles {
+        Some(open_profiles(state.model).await?)
+    } else {
+        None
+    };
+    let (readout, local) = read_targeted(handle, state, local).await?;
+    match matches.subcommand().expect("a device subcommand") {
+        ("list-settings", matches) => handle_list_settings(matches, state, &readout),
+        ("setting", matches) => {
+            handle_setting(
+                matches,
+                state,
+                &readout,
+                handle,
+                commands.expect("a setting subcommand parsed its commands"),
+                local,
+            )
+            .await
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// Whether one requested command reads or writes the local equalizer profiles.
+fn commands_need_profiles(commands: &[execute::ExecCommand]) -> bool {
+    commands.iter().any(|command| {
+        let setting_id = match command {
+            execute::ExecCommand::Get(setting_id) => *setting_id,
+            execute::ExecCommand::Set(setting_id, _) => *setting_id,
+        };
+        matches!(
+            setting_id,
+            SettingId::CustomEqualizerProfile
+                | SettingId::ImportCustomEqualizerProfiles
+                | SettingId::ExportCustomEqualizerProfiles
+                | SettingId::ExportCustomEqualizerProfilesOutput
+        )
+    })
+}
+
 /// The targeted reports and local profile storage the setting catalog needs.
 async fn read_targeted(
     handle: &SessionHandle,
     state: &DeviceState,
-    saved: session::SavedDevice,
+    local: Option<LocalProfiles>,
 ) -> anyhow::Result<(Readout, Option<LocalProfiles>)> {
     let mut readout = Readout::default();
     if state.model.capabilities().auto_stop_timer {
@@ -68,13 +140,9 @@ async fn read_targeted(
             Err(error) => readout.alarms_error = Some(error),
         }
     }
-    let local = if catalog::local_profiles_available(state) {
-        let profiles = session::local_profiles(saved).await?;
+    if let Some(profiles) = &local {
         readout.profiles = Some(profiles.load().await?);
-        Some(profiles)
-    } else {
-        None
-    };
+    }
     Ok((readout, local))
 }
 
@@ -249,10 +317,10 @@ async fn handle_setting(
     state: &DeviceState,
     readout: &Readout,
     handle: &SessionHandle,
+    commands: Vec<execute::ExecCommand>,
     local: Option<LocalProfiles>,
 ) -> anyhow::Result<()> {
     let json = matches.get_flag("json");
-    let commands = collect_commands(matches)?;
     let execution =
         execute::execute(handle, *state, readout.clone(), commands, local.as_ref()).await;
 
@@ -404,6 +472,73 @@ mod tests {
             panic!("expected a ready state");
         };
         state
+    }
+
+    fn device_matches(arguments: &[&str]) -> ArgMatches {
+        let mut argv = vec!["openscq30", "device", "--mac-address", "00:00:00:00:00:00"];
+        argv.extend_from_slice(arguments);
+        crate::cli::build()
+            .get_matches_from(argv)
+            .subcommand_matches("device")
+            .expect("the device subcommand")
+            .clone()
+    }
+
+    fn virtual_a3954() -> SessionHandle {
+        crate::virtual_device::start(
+            ModelDriver::A3954,
+            ConnectTarget {
+                mac: RedactedMac::from_octets([0; 6]),
+                service: None,
+            },
+        )
+    }
+
+    #[tokio::test]
+    async fn an_unrelated_command_does_not_read_saved_profiles_and_still_closes() {
+        let handle = virtual_a3954();
+        let profiles = |_model: ModelDriver| async {
+            Err::<LocalProfiles, _>(anyhow!("the saved equalizer profiles are unreadable"))
+        };
+        let result = run_with_session(
+            &device_matches(&["setting", "--get", "ambientSoundMode"]),
+            handle.clone(),
+            profiles,
+        )
+        .await;
+        assert!(
+            result.is_ok(),
+            "an unrelated command must not need the profile storage: {result:?}"
+        );
+        assert!(
+            handle.subscribe().borrow().connection.is_terminal(),
+            "the session must be released after the command"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_profile_load_failure_is_reported_and_still_closes_the_session() {
+        let handle = virtual_a3954();
+        let profiles = |_model: ModelDriver| async {
+            Err::<LocalProfiles, _>(anyhow!(
+                "failed to read the saved equalizer profiles: corrupt row"
+            ))
+        };
+        let result = run_with_session(
+            &device_matches(&["setting", "--set", "customEqualizerProfile=+Bass"]),
+            handle.clone(),
+            profiles,
+        )
+        .await;
+        let error = result.expect_err("the profile command must report the storage failure");
+        assert!(
+            error.to_string().contains("saved equalizer profiles"),
+            "{error}"
+        );
+        assert!(
+            handle.subscribe().borrow().connection.is_terminal(),
+            "the session must be released on the profile failure too"
+        );
     }
 
     #[tokio::test]

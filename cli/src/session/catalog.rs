@@ -18,9 +18,10 @@ use std::borrow::Cow;
 use openscl4_models::{
     A3949_PRESETS, Alarm, AlarmRepeat, AlarmWakeUpTune, AmbientNoiseCancelingMode,
     AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOffSetting, AutoStopTimer,
-    AutoStopTimerSetting, Button, CaseFeatures, CaseLanguage, DeviceState, EasyChatSetting,
+    AutoStopTimerSetting, Button, ButtonAction, CaseFeatures, CaseLanguage, ColorfulLightsMode,
+    ColorfulLightsSetting, DeviceState, DoublePressConfiguration, DualButton, EasyChatSetting,
     EasyChatWaitTime, EqualizerSetting, FamilyButton, Gesture, LimitHighVolume, ListeningMode,
-    ModelDriver, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
+    ModelDriver, RgbColor, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
     SpatialAudioState, SpatialAudioWrite, TransparencyMode, VolumeLimitRefreshRate,
     a3909_preset_setting,
 };
@@ -28,6 +29,7 @@ use openscl4_session::{QuickPresetValues, SessionCommand};
 use openscq30_lib::settings::{
     CategoryId, Equalizer, ModifiableSelectCommand, Range, Select, Setting, SettingId, Value,
 };
+use palette::{Hsv, IntoColor, Srgb, rgb::Rgb};
 
 /// The measured band frequencies of the common eight-band curve.
 const EIGHT_BAND_HZ: [u16; 8] = [100, 200, 400, 800, 1600, 3200, 6400, 12800];
@@ -83,6 +85,15 @@ const ACTION_NAMES: &[(u8, &str)] = &[
     (9, "GamingMode"),
     (13, "ChangeMode"),
 ];
+
+/// The legacy call-button action identifiers of the A3330, by wire id.
+const CALL_ACTION_NAMES: &[(u8, &str)] = &[(0, "DeclineCall"), (1, "AnswerCall")];
+
+/// The double-press actions the A3035/A3040/A3062 state parser recognizes.
+const DOUBLE_PRESS_ACTIONS: &[&str] = &["BassUp"];
+
+/// The colorful-light modes in the legacy identifier order.
+const LIGHTS_MODES: &[&str] = &["LightOn", "Breathing", "Flash", "MusicFollows"];
 
 /// Maximum reported volume; volume is carried in the state by the Motion+ only.
 const VOLUME_MAX: u8 = 16;
@@ -194,6 +205,7 @@ pub fn categories(state: &DeviceState, readout: &Readout) -> Vec<(CategoryId, Ve
         ),
         (CategoryId::ButtonConfiguration, BUTTON_SETTINGS),
         (CategoryId::Case, CASE_SETTINGS),
+        (CategoryId::Lights, LIGHTS_SETTINGS),
         (CategoryId::LimitHighVolume, LIMIT_HIGH_VOLUME_SETTINGS),
         (CategoryId::DualConnections, DUAL_CONNECTIONS_SETTINGS),
         (CategoryId::Miscellaneous, MISC_SETTINGS),
@@ -253,6 +265,18 @@ const BUTTON_SETTINGS: &[SettingId] = &[
     SettingId::RightSlideUp,
     SettingId::LeftSlideDown,
     SettingId::RightSlideDown,
+    SettingId::DoublePress,
+    SettingId::LeftDoublePressDuringCall,
+    SettingId::RightDoublePressDuringCall,
+    SettingId::LeftLongPressDuringCall,
+    SettingId::RightLongPressDuringCall,
+];
+const LIGHTS_SETTINGS: &[SettingId] = &[
+    SettingId::LightsEnabled,
+    SettingId::LightsBrightness,
+    SettingId::AutoLightsOffMinutes,
+    SettingId::LightsColor,
+    SettingId::LightsMode,
 ];
 const CASE_SETTINGS: &[SettingId] = &[
     SettingId::Atmospheric,
@@ -581,6 +605,16 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         }),
         Id::HostDevice => information(state.host_device?.code().to_owned()),
         Id::AirPressure => information(state.air_pressure?.to_string()),
+        Id::DoublePress => double_press_setting(state, setting_id)?,
+        Id::LightsEnabled
+        | Id::LightsBrightness
+        | Id::AutoLightsOffMinutes
+        | Id::LightsColor
+        | Id::LightsMode => lights_setting(state, setting_id)?,
+        Id::LeftDoublePressDuringCall
+        | Id::RightDoublePressDuringCall
+        | Id::LeftLongPressDuringCall
+        | Id::RightLongPressDuringCall => call_button_setting(state, setting_id)?,
         _ => return None,
     })
 }
@@ -677,8 +711,13 @@ pub fn command(
                 .iter()
                 .find(|(profile_name, _)| profile_name == name)
                 .ok_or(CommandTranslationError)?;
+            // Old installations stored a different band count than the model
+            // exposes; the legacy handler normalized the curve before applying
+            // it instead of refusing the profile.
+            let bands = equalizer_bands(state.model).ok_or(CommandTranslationError)?;
+            let curve = normalized_profile_curve(&stored.1, bands.len());
             SessionCommand::ApplyQuickPreset(QuickPresetValues {
-                equalizer: Some(custom_curve(state, &stored.1)?),
+                equalizer: Some(custom_curve(state, &curve)?),
                 ..Default::default()
             })
         }
@@ -771,6 +810,18 @@ pub fn command(
             parse_easy_chat_wait_time(&code_value()?)?,
         )),
         Id::AutoPowerOff => auto_power_off_command(state, &code_value()?)?,
+        Id::DoublePress => double_press_command(state, value)?,
+        Id::LightsEnabled
+        | Id::LightsBrightness
+        | Id::AutoLightsOffMinutes
+        | Id::LightsColor
+        | Id::LightsMode => lights_command(state, setting_id, value)?,
+        Id::LeftDoublePressDuringCall
+        | Id::RightDoublePressDuringCall
+        | Id::LeftLongPressDuringCall
+        | Id::RightLongPressDuringCall => {
+            call_button_command(state, setting_id, value)?.ok_or(CommandTranslationError)?
+        }
         Id::AutoStopTimer => targeted_command(readout, setting_id, value)?,
         Id::AutoStopTimerDuration => targeted_command(readout, setting_id, value)?,
         Id::CreateAlarm
@@ -901,14 +952,20 @@ fn current_custom_profile(state: &DeviceState, profiles: &[(String, Vec<i16>)]) 
     let curve = visible_curve(state)?;
     profiles
         .iter()
-        .find(|(_, stored)| -> bool {
-            stored
-                .iter()
-                .copied()
-                .take(curve.len())
-                .eq(curve.iter().copied())
-        })
+        .find(|(_, stored)| normalized_profile_curve(stored, curve.len()) == curve)
         .map(|(name, _)| name.clone())
+}
+
+/// Normalizes a stored curve to the model's visible band count.
+///
+/// Old installations saved shorter or longer curves than the connected model
+/// exposes. The legacy handler padded a short curve with zeros and truncated a
+/// longer one to the visible bands instead of rejecting the profile, so a saved
+/// profile keeps applying after the band layout of a model changes.
+fn normalized_profile_curve(stored: &[i16], bands: usize) -> Vec<i16> {
+    let mut curve = stored.iter().copied().take(bands).collect::<Vec<_>>();
+    curve.resize(bands, 0);
+    curve
 }
 
 fn custom_equalizer_profile_setting(state: &DeviceState, readout: &Readout) -> Option<Setting> {
@@ -1318,6 +1375,7 @@ fn local_command(
 enum ButtonLayout {
     Family,
     Paired,
+    Dual,
     Generic,
 }
 
@@ -1326,6 +1384,10 @@ fn button_layout(state: &DeviceState) -> Option<ButtonLayout> {
         Some(ButtonLayout::Family)
     } else if state.paired.is_some_and(|paired| paired.buttons.is_some()) {
         Some(ButtonLayout::Paired)
+    } else if state.dual_buttons.is_some() {
+        // The dual-battery family reports the TWS-aware button block instead
+        // of the per-side paired layout.
+        Some(ButtonLayout::Dual)
     } else if state.buttons.is_some() {
         Some(ButtonLayout::Generic)
     } else {
@@ -1367,6 +1429,46 @@ fn family_button(setting_id: SettingId) -> Option<FamilyButton> {
     })
 }
 
+/// The dual-battery button of one per-button setting id.
+fn dual_button(setting_id: SettingId) -> Option<DualButton> {
+    use SettingId as Id;
+    Some(match setting_id {
+        Id::LeftSinglePress => DualButton::LeftSinglePress,
+        Id::RightSinglePress => DualButton::RightSinglePress,
+        Id::LeftDoublePress => DualButton::LeftDoublePress,
+        Id::RightDoublePress => DualButton::RightDoublePress,
+        Id::LeftLongPress => DualButton::LeftLongPress,
+        Id::RightLongPress => DualButton::RightLongPress,
+        _ => return None,
+    })
+}
+
+/// The call-button entry of the A3330's second legacy table.
+fn call_button_and_gesture(setting_id: SettingId) -> Option<(Button, Gesture)> {
+    use SettingId as Id;
+    Some(match setting_id {
+        Id::LeftDoublePressDuringCall => (Button::Left, Gesture::Double),
+        Id::RightDoublePressDuringCall => (Button::Right, Gesture::Double),
+        Id::LeftLongPressDuringCall => (Button::Left, Gesture::Long),
+        Id::RightLongPressDuringCall => (Button::Right, Gesture::Long),
+        _ => return None,
+    })
+}
+
+fn call_action_name(id: u8) -> Option<&'static str> {
+    CALL_ACTION_NAMES
+        .iter()
+        .find(|(action_id, _)| *action_id == id)
+        .map(|(_, name)| *name)
+}
+
+fn call_action_id(name: &str) -> Option<u8> {
+    CALL_ACTION_NAMES
+        .iter()
+        .find(|(_, action_name)| action_name.eq_ignore_ascii_case(name))
+        .map(|(id, _)| *id)
+}
+
 fn action_name(id: u8) -> Option<&'static str> {
     ACTION_NAMES
         .iter()
@@ -1383,6 +1485,11 @@ fn action_id(name: &str) -> Option<u8> {
 
 /// Builds the optional-select setting of one button action.
 fn button_setting(state: &DeviceState, setting_id: SettingId) -> Option<Setting> {
+    // The A3330 call buttons are a second legacy table of the same paired
+    // state, so they are read before the layout dispatch.
+    if let Some(setting) = call_button_setting(state, setting_id) {
+        return Some(setting);
+    }
     let layout = button_layout(state)?;
     match layout {
         ButtonLayout::Family => {
@@ -1419,6 +1526,18 @@ fn button_setting(state: &DeviceState, setting_id: SettingId) -> Option<Setting>
                 .map(|(_, name)| *name)
                 .collect::<Vec<_>>();
             let value = status.action(tws_connected).and_then(action_name);
+            Some(optional_select(&options, value))
+        }
+        ButtonLayout::Dual => {
+            let button = dual_button(setting_id)?;
+            state.tws_status?;
+            let options = state
+                .model
+                .dual_button_actions(button)
+                .iter()
+                .filter_map(|id| action_name(*id))
+                .collect::<Vec<_>>();
+            let value = state.dual_button_action(button).and_then(action_name);
             Some(optional_select(&options, value))
         }
         ButtonLayout::Generic => {
@@ -1460,12 +1579,17 @@ fn button_command(
     } else {
         None
     };
-    let generic = if layout == ButtonLayout::Family {
+    let dual = if layout == ButtonLayout::Dual {
+        dual_button(setting_id)
+    } else {
+        None
+    };
+    let generic = if layout == ButtonLayout::Family || layout == ButtonLayout::Dual {
         None
     } else {
         button_and_gesture(setting_id)
     };
-    if family.is_none() && generic.is_none() {
+    if family.is_none() && dual.is_none() && generic.is_none() {
         return Ok(None);
     }
     let action = match value.try_as_optional_str() {
@@ -1475,6 +1599,8 @@ fn button_command(
     };
     Ok(Some(if let Some(button) = family {
         SessionCommand::SetFamilyButtonAction { button, action }
+    } else if let Some(button) = dual {
+        SessionCommand::SetDualButtonAction { button, action }
     } else if let Some((button, gesture)) = generic {
         SessionCommand::SetButtonAction {
             button,
@@ -1484,6 +1610,166 @@ fn button_command(
     } else {
         return Ok(None);
     }))
+}
+
+/// Builds the optional-select setting of one A3330 call-button action.
+fn call_button_setting(state: &DeviceState, setting_id: SettingId) -> Option<Setting> {
+    let (button, gesture) = call_button_and_gesture(setting_id)?;
+    let paired = state.paired?;
+    let status = paired.call_buttons?.status(button, gesture)?;
+    let tws_connected = paired.tws.connected?;
+    let options = CALL_ACTION_NAMES
+        .iter()
+        .filter(|(id, _)| {
+            state
+                .model
+                .call_button_action_supported(button, gesture, *id)
+        })
+        .map(|(_, name)| *name)
+        .collect::<Vec<_>>();
+    let value = status.action(tws_connected).and_then(call_action_name);
+    Some(optional_select(&options, value))
+}
+
+fn call_button_command(
+    state: &DeviceState,
+    setting_id: SettingId,
+    value: &Value,
+) -> Result<Option<SessionCommand>, CommandTranslationError> {
+    let Some((button, gesture)) = call_button_and_gesture(setting_id) else {
+        return Ok(None);
+    };
+    if call_button_setting(state, setting_id).is_none() {
+        return Err(CommandTranslationError);
+    }
+    let action = match value.try_as_optional_str() {
+        Ok(Some(name)) => Some(call_action_id(name).ok_or(CommandTranslationError)?),
+        Ok(None) => None,
+        Err(_) => return Err(CommandTranslationError),
+    };
+    Ok(Some(SessionCommand::SetCallButtonAction {
+        button,
+        gesture,
+        action,
+    }))
+}
+
+/// The double-press action of a model that reports the single configuration byte.
+fn double_press_setting(state: &DeviceState, setting_id: SettingId) -> Option<Setting> {
+    if setting_id != SettingId::DoublePress || !state.model.capabilities().button_double_press_write
+    {
+        return None;
+    }
+    let value = match state.settings.button_double_press? {
+        DoublePressConfiguration::Disabled => None,
+        DoublePressConfiguration::Action(ButtonAction::BassUp) => Some("BassUp"),
+    };
+    Some(optional_select(DOUBLE_PRESS_ACTIONS, value))
+}
+
+fn double_press_command(
+    state: &DeviceState,
+    value: &Value,
+) -> Result<SessionCommand, CommandTranslationError> {
+    if !state.model.capabilities().button_double_press_write {
+        return Err(CommandTranslationError);
+    }
+    let action = match value
+        .try_as_optional_str()
+        .map_err(|_| CommandTranslationError)?
+    {
+        Some(name) if name.eq_ignore_ascii_case("BassUp") => Some(ButtonAction::BassUp),
+        Some(_) => return Err(CommandTranslationError),
+        None => None,
+    };
+    Ok(SessionCommand::SetButtonDoublePress(action))
+}
+
+/// Builds the read-out of one colorful-light field.
+fn lights_setting(state: &DeviceState, setting_id: SettingId) -> Option<Setting> {
+    if !state.model.capabilities().colorful_lights {
+        return None;
+    }
+    let lights = state.paired?.colorful_lights?;
+    use SettingId as Id;
+    Some(match setting_id {
+        Id::LightsEnabled => toggle(lights.enabled?),
+        Id::LightsBrightness => i32_range(1, 10, 1, i32::from(lights.brightness?)),
+        Id::AutoLightsOffMinutes => {
+            i32_range(1, 120, 1, i32::from(lights.auto_lights_off_minutes?))
+        }
+        Id::LightsMode => select(LIGHTS_MODES, lights.mode?.code()),
+        Id::LightsColor => Setting::HueColorPicker {
+            hue: color_hue(lights.color),
+        },
+        _ => return None,
+    })
+}
+
+fn lights_command(
+    state: &DeviceState,
+    setting_id: SettingId,
+    value: &Value,
+) -> Result<SessionCommand, CommandTranslationError> {
+    if lights_setting(state, setting_id).is_none() {
+        return Err(CommandTranslationError);
+    }
+    use SettingId as Id;
+    let setting = match setting_id {
+        Id::LightsEnabled => ColorfulLightsSetting::Enabled(
+            value.try_as_bool().map_err(|_| CommandTranslationError)?,
+        ),
+        Id::LightsBrightness => ColorfulLightsSetting::Brightness(
+            u8::try_from(value.try_as_i32().map_err(|_| CommandTranslationError)?)
+                .map_err(|_| CommandTranslationError)?,
+        ),
+        Id::AutoLightsOffMinutes => ColorfulLightsSetting::AutoLightsOffMinutes(
+            u8::try_from(value.try_as_i32().map_err(|_| CommandTranslationError)?)
+                .map_err(|_| CommandTranslationError)?,
+        ),
+        Id::LightsMode => ColorfulLightsSetting::Mode(parse_lights_mode(
+            value.try_as_str().map_err(|_| CommandTranslationError)?,
+        )?),
+        Id::LightsColor => ColorfulLightsSetting::Color(hue_to_color(
+            value.try_as_f32().map_err(|_| CommandTranslationError)?,
+        )),
+        _ => return Err(CommandTranslationError),
+    };
+    Ok(SessionCommand::SetColorfulLights(setting))
+}
+
+fn parse_lights_mode(code: &str) -> Result<ColorfulLightsMode, CommandTranslationError> {
+    [
+        ColorfulLightsMode::LightOn,
+        ColorfulLightsMode::Breathing,
+        ColorfulLightsMode::Flash,
+        ColorfulLightsMode::MusicFollows,
+    ]
+    .into_iter()
+    .find(|mode| mode.code().eq_ignore_ascii_case(code))
+    .ok_or(CommandTranslationError)
+}
+
+/// Renders a hue-picker value the way the legacy colorful-lights handler did.
+fn hue_to_color(hue: f32) -> RgbColor {
+    let rgb: Rgb = Hsv::new(hue, 1.0, 1.0).into_color();
+    let rgb: Rgb<_, u8> = rgb.into_format();
+    RgbColor {
+        red: rgb.red,
+        green: rgb.green,
+        blue: rgb.blue,
+    }
+}
+
+/// Reads the hue of the reported color the way the legacy handler did.
+fn color_hue(color: RgbColor) -> f32 {
+    let rgb = Srgb::new(
+        f32::from(color.red) / 255.0,
+        f32::from(color.green) / 255.0,
+        f32::from(color.blue) / 255.0,
+    );
+    let hsv: Hsv = rgb.into_color();
+    hsv.hue.into_positive_degrees()
 }
 
 fn optional_select(options: &[&'static str], value: Option<&'static str>) -> Setting {
