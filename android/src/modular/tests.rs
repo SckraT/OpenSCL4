@@ -520,9 +520,17 @@ fn subscribing_delivers_the_current_revision_before_later_ones() {
     );
 
     service.cycle_sound_mode().expect("the cycle runs");
-    assert!(poll_until(|| recorder.views().last().is_some_and(
-        |view| view.revision == service.current_view().revision
-    )));
+    // The service still holds the initial revision until the cycle's revision is
+    // published, so comparing the two could pass before anything newer arrives.
+    // Wait for a revision strictly newer than the initial snapshot.
+    let initial_revision = delivered[0].revision;
+    assert!(
+        poll_until(|| recorder
+            .views()
+            .last()
+            .is_some_and(|view| view.revision > initial_revision)),
+        "a revision newer than the initial snapshot {initial_revision} reaches the listener"
+    );
     let revisions: Vec<u64> = recorder.views().iter().map(|view| view.revision).collect();
     assert!(
         revisions.len() > 1,
@@ -576,14 +584,20 @@ fn a_held_initial_snapshot_is_followed_by_newer_revisions_in_order() {
         .send(())
         .expect("the held snapshot delivery is released");
     let subscription = subscriber.join().expect("the subscription thread joins");
-    assert!(poll_until(|| recorder
-        .views
-        .lock()
-        .expect("the recorder is never poisoned")
-        .last()
-        .is_some_and(
-            |view| view.revision == service.current_view().revision
-        )));
+    // The cached revision and the service still hold the baseline until the
+    // released delivery returns and the queued revision is published, so the
+    // two are equal on the baseline itself. Wait for a revision strictly newer
+    // than it before checking the order it reached the listener in.
+    assert!(
+        poll_until(|| recorder
+            .views
+            .lock()
+            .expect("the recorder is never poisoned")
+            .last()
+            .is_some_and(|view| view.revision > baseline.revision)),
+        "a revision newer than the held baseline {} reaches the listener before the timeout",
+        baseline.revision
+    );
 
     let views = recorder
         .views
