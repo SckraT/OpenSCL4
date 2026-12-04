@@ -10,11 +10,16 @@
 //! service. Opening waits for a previous close to release the old link, so a
 //! re-entered screen can never observe two sessions. Listener delivery is
 //! serialized too: a registration receives the revision current at the moment
-//! it subscribes before any later revision, and a revision published by a
-//! replaced session is ignored.
+//! it subscribes before any later revision, a revision published by a replaced
+//! session is ignored, and a listener may release its own registration from
+//! inside the callback. An explicit close ends the session's command queue
+//! before it waits for an accepted cycle, so the cycle cannot send its restore
+//! frame after the close; leaving a screen only releases the registration and
+//! leaves the accepted operation running.
 
 use std::{
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    thread::ThreadId,
     time::Duration,
 };
 
@@ -45,7 +50,9 @@ const MIRROR_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 /// A registration is called from the bridge's own threads. `subscribe`
 /// delivers the cached revision before it returns, and later revisions then
 /// arrive in publication order; a listener does not have to block and only
-/// publishes the value to its own state flow.
+/// publishes the value to its own state flow. The bridge does not hold its
+/// state lock while the callback runs, so a listener may release its own
+/// subscription from inside [`ModularSessionListener::on_view`].
 #[uniffi::export(with_foreign)]
 pub trait ModularSessionListener: Send + Sync {
     /// Delivers one published session revision.
@@ -55,7 +62,9 @@ pub trait ModularSessionListener: Send + Sync {
 /// A handle to one listener registration on a service.
 ///
 /// The service owns the listener; this handle only releases the registration.
-/// Closing it is idempotent and never closes the session itself.
+/// Closing it is idempotent and never closes the session itself. It may be
+/// called from inside the listener callback: the registration is released
+/// before the call returns instead of waiting for the callback that made it.
 #[derive(uniffi::Object)]
 pub struct ModularSessionSubscription {
     inner: Arc<Inner>,
@@ -85,8 +94,15 @@ pub struct ModularSessionService {
 struct Inner {
     runtime: Mutex<Option<Arc<Runtime>>>,
     state: Mutex<ServiceState>,
-    /// Serializes listener registration changes and every listener call.
-    delivery: Mutex<()>,
+    /// Serializes listener callbacks and every registration change.
+    ///
+    /// A callback runs without the state lock, so it may release its own
+    /// subscription; the gate is reentrant for that thread so the nested
+    /// `unsubscribe` takes the same right instead of deadlocking. Every other
+    /// thread waits for an in-flight callback before it installs or releases a
+    /// registration, so revisions reach one registration in publication order
+    /// and a released registration is not called after `unsubscribe` returns.
+    callbacks: CallbackGate,
     /// Serializes open and close, including the time a close spends waiting
     /// for the link to be released.
     lifecycle: Mutex<()>,
@@ -117,6 +133,83 @@ struct Subscription {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Serializes foreign listener callbacks and registration changes.
+///
+/// The owning thread is recorded, so a listener that calls back into the
+/// service from inside `on_view` (for example `unsubscribe`) takes the same
+/// right again instead of deadlocking on a second, non-reentrant lock. Every
+/// other thread waits until the callback returns. The gate is held while the
+/// callback runs but the service state lock is not, so the listener never runs
+/// under the lock that guards the registration it may release.
+struct CallbackGate {
+    state: Mutex<CallbackGateState>,
+    available: Condvar,
+}
+
+#[derive(Default)]
+struct CallbackGateState {
+    owner: Option<ThreadId>,
+    depth: usize,
+}
+
+struct CallbackRight<'a> {
+    gate: &'a CallbackGate,
+}
+
+impl CallbackGate {
+    const fn new() -> Self {
+        Self {
+            state: Mutex::new(CallbackGateState {
+                owner: None,
+                depth: 0,
+            }),
+            available: Condvar::new(),
+        }
+    }
+
+    fn enter(&self) -> CallbackRight<'_> {
+        let current = std::thread::current().id();
+        let mut state = lock(&self.state);
+        loop {
+            match state.owner {
+                None => {
+                    state.owner = Some(current);
+                    state.depth = 1;
+                    return CallbackRight { gate: self };
+                }
+                Some(owner) if owner == current => {
+                    state.depth += 1;
+                    return CallbackRight { gate: self };
+                }
+                Some(_) => {
+                    state = self
+                        .available
+                        .wait(state)
+                        .unwrap_or_else(PoisonError::into_inner);
+                }
+            }
+        }
+    }
+}
+
+impl Default for CallbackGate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for CallbackRight<'_> {
+    fn drop(&mut self) {
+        let mut state = lock(&self.gate.state);
+        state.depth -= 1;
+        if state.depth == 0 {
+            state.owner = None;
+            drop(state);
+            self.gate.available.notify_one();
+        }
+    }
 }
 
 fn closed_view() -> ModularSessionView {
@@ -159,7 +252,7 @@ impl ModularSessionService {
                     accepted_epoch: None,
                     view: closed_view(),
                 }),
-                delivery: Mutex::new(()),
+                callbacks: CallbackGate::new(),
                 lifecycle: Mutex::new(()),
                 cycle: Mutex::new(()),
             }),
@@ -186,15 +279,17 @@ impl ModularSessionService {
     /// A previous registration is replaced; its handle becomes inert. The
     /// current revision is delivered before this call returns and later
     /// revisions follow in publication order, so a re-entered screen receives
-    /// the session state it missed without opening a second session.
+    /// the session state it missed without opening a second session. The
+    /// listener may release the returned subscription from inside the callback.
     pub fn subscribe(
         &self,
         listener: Arc<dyn ModularSessionListener>,
     ) -> Arc<ModularSessionSubscription> {
-        // Holding the delivery lock while the registration is installed and
-        // the cached revision is delivered means no later revision can arrive
-        // before the snapshot the caller subscribed for.
-        let _delivery = lock(&self.inner.delivery);
+        // The callback right keeps every later revision waiting until the cached
+        // one has been delivered, so the caller never misses an update between
+        // installing the registration and reading the snapshot. The state lock
+        // itself is released before the foreign call.
+        let _callbacks = self.inner.callbacks.enter();
         let (id, view) = {
             let mut state = lock(&self.inner.state);
             let id = state.next_subscription_id;
@@ -249,13 +344,19 @@ impl ModularSessionService {
 
     /// Closes the session and releases its listener and link.
     ///
-    /// The final revision is delivered to the registered listener before the
-    /// listener is released. An open call waits for this whole close to finish,
-    /// so the next session never shares the link of the previous one. Calling
-    /// close on a closed service is a no-op.
+    /// An explicit close ends the session's queue before it collects an
+    /// accepted cycle: a cycle that is still running observes the close at
+    /// its next dispatch and reports the typed `Closed` rejection instead of
+    /// sending its restore frame after the click. The cancelled cycle then
+    /// returns and releases the execution right. The final revision is
+    /// delivered to the registered listener before the listener is released. An
+    /// open call waits for this whole close to finish, so the next session never
+    /// shares the link of the previous one. Calling close on a closed service is
+    /// a no-op; releasing a screen subscription is not a close.
     pub fn close_session(&self) -> Result<(), ModularServiceError> {
         let _lifecycle = lock(&self.inner.lifecycle);
-        let _cycle = lock(&self.inner.cycle);
+        // Removing the session first makes a new cycle report `NotOpen`; the
+        // accepted cycle keeps its own cloned handle.
         let session = {
             let mut state = lock(&self.inner.state);
             state.session.take()
@@ -274,7 +375,18 @@ impl ModularSessionService {
             return Err(ModularServiceError::RuntimeUnavailable);
         };
         let Session { handle, mirror, .. } = session;
+        // The explicit close comes before the cycle right on purpose. It sets
+        // the close request and waits for the terminal state, which ends the
+        // command queue and completes the replies; a cycle blocked on a mode
+        // confirmation therefore returns, and its restore dispatch is a typed
+        // `Closed` rejection instead of another frame. Waiting for the cycle
+        // right only afterwards collects the cancelled cycle without keeping
+        // its restore write admissible.
         let close_result = runtime.block_on(handle.close());
+        // The cancelled cycle still holds the execution right while it unwinds;
+        // waiting for it before the final state is published keeps its tail
+        // (and a reopen's fresh session) strictly after the explicit close.
+        let _cycle = lock(&self.inner.cycle);
         drain_mirror(&runtime, mirror);
         let final_view = {
             let view = handle.subscribe();
@@ -417,12 +529,14 @@ async fn mirror_views(
 
 /// Caches one revision and delivers it to the registration that is active now.
 ///
-/// The delivery lock makes the listener call and the registration swap atomic:
+/// The callback right makes the listener call and the registration swap atomic:
 /// a replaced listener never receives a revision, and revisions reach one
-/// registration in publication order.
+/// registration in publication order. Only the cached revision is updated under
+/// the state lock; the foreign call runs without it, so a listener may release
+/// its own registration from inside `on_view`.
 fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
     let mapped = view_from_session(view);
-    let _delivery = lock(&inner.delivery);
+    let _callbacks = inner.callbacks.enter();
     let listener = {
         let mut state = lock(&inner.state);
         if state.accepted_epoch != Some(epoch) {
@@ -451,9 +565,10 @@ fn publish(inner: &Inner, epoch: u64, view: &SessionView) {
 }
 
 fn release_listener(inner: &Inner, id: u64) {
-    // The delivery lock lets an in-flight callback finish and prevents a later
+    // The callback right lets an in-flight callback finish and prevents a later
     // revision from reaching a listener whose registration is being released.
-    let _delivery = lock(&inner.delivery);
+    // The right is reentrant, so a listener may release its own registration.
+    let _callbacks = inner.callbacks.enter();
     let mut state = lock(&inner.state);
     if state
         .subscription

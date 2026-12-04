@@ -34,6 +34,7 @@ i18n-embed-fl = { workspace = true }
 
 [dev-dependencies]
 bytes = { workspace = true }
+openscl4-models = { workspace = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22"

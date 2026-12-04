@@ -5,24 +5,32 @@
 //! close, and observe typed failures.
 
 use std::{
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use openscl4_models::SOUND_MODE_COMMAND;
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
 };
 use openscl4_transport_mock::VirtualSoundcoreDevice;
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 
 use super::{
-    service::{ModularSessionListener, ModularSessionService, virtual_a3954_target},
+    service::{
+        ModularSessionListener, ModularSessionService, ModularSessionSubscription,
+        virtual_a3954_target,
+    },
     types::{
-        ModularConnection, ModularListenerError, ModularReadOnlyReason, ModularServiceError,
-        ModularSessionFailure, ModularSessionView, ModularSoundMode, ModularTransportFailure,
-        ModularWriteResult,
+        ModularCommandFailure, ModularConnection, ModularListenerError, ModularReadOnlyReason,
+        ModularRejection, ModularServiceError, ModularSessionFailure, ModularSessionView,
+        ModularSoundMode, ModularTransportFailure, ModularWriteResult,
     },
 };
 
@@ -97,6 +105,70 @@ impl ModularSessionListener for GatedRecorder {
             .lock()
             .expect("the recorder is never poisoned")
             .push(view);
+        Ok(())
+    }
+}
+
+/// A listener that releases its own subscription from the first callback after
+/// the test installed the handle.
+///
+/// The callback runs on the bridge's delivery thread. Releasing the subscription
+/// there used to take the same lock the bridge already held, so the callback and
+/// every later subscription deadlocked.
+struct UnsubscribingListener {
+    views: Mutex<Vec<ModularSessionView>>,
+    subscription: Mutex<Option<Arc<ModularSessionSubscription>>>,
+    released: mpsc::Sender<()>,
+}
+
+impl UnsubscribingListener {
+    fn new() -> (Arc<Self>, mpsc::Receiver<()>) {
+        let (released, receiver) = mpsc::channel();
+        (
+            Arc::new(Self {
+                views: Mutex::new(Vec::new()),
+                subscription: Mutex::new(None),
+                released,
+            }),
+            receiver,
+        )
+    }
+
+    /// Registers this listener and keeps the handle for the callback.
+    fn subscribe(self: &Arc<Self>, service: &ModularSessionService) {
+        let listener: Arc<dyn ModularSessionListener> = self.clone();
+        let subscription = service.subscribe(listener);
+        *self
+            .subscription
+            .lock()
+            .expect("the subscription slot is never poisoned") = Some(subscription);
+    }
+
+    fn views(&self) -> Vec<ModularSessionView> {
+        self.views
+            .lock()
+            .expect("the listener is never poisoned")
+            .clone()
+    }
+}
+
+impl ModularSessionListener for UnsubscribingListener {
+    fn on_view(&self, view: ModularSessionView) -> Result<(), ModularListenerError> {
+        self.views
+            .lock()
+            .expect("the listener is never poisoned")
+            .push(view);
+        let subscription = self
+            .subscription
+            .lock()
+            .expect("the subscription slot is never poisoned")
+            .take();
+        if let Some(subscription) = subscription {
+            // Releases the registration from inside the callback. The bridge
+            // must not wait for the callback it is currently running.
+            subscription.unsubscribe();
+            let _ = self.released.send(());
+        }
         Ok(())
     }
 }
@@ -624,6 +696,222 @@ fn reopening_waits_until_the_previous_link_is_released() {
     service.close_session().expect("close");
 }
 
+#[test]
+fn unsubscribing_from_the_listener_callback_completes_and_a_new_registration_receives_revisions() {
+    let service = ModularSessionService::new();
+    service.open().expect("open");
+    assert!(poll_until(|| matches!(
+        service.current_view().connection,
+        ModularConnection::Ready { .. }
+    )));
+
+    let (listener, released) = UnsubscribingListener::new();
+    listener.subscribe(&service);
+    let current = service.current_view();
+    service
+        .cycle_sound_mode()
+        .expect("the cycle runs while the listener releases its registration");
+    released
+        .recv_timeout(READY_TIMEOUT)
+        .expect("releasing the subscription from the listener callback completes");
+
+    // The released registration receives nothing more, including the restore
+    // revision of the cycle that is still running.
+    let delivered = listener.views().len();
+    service
+        .cycle_sound_mode()
+        .expect("another cycle runs without a registration");
+    assert!(poll_until(
+        || service.current_view().revision > current.revision
+    ));
+    assert_eq!(
+        listener.views().len(),
+        delivered,
+        "a released registration receives no later revision"
+    );
+
+    // A subsequent registration receives the cached revision and then fresh
+    // ones, so the callback did not leave the bridge with a stuck delivery lock.
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder.clone());
+    let initial = recorder.views();
+    assert_eq!(
+        initial.len(),
+        1,
+        "the new registration delivers its initial snapshot before subscribe returns"
+    );
+    service
+        .cycle_sound_mode()
+        .expect("a cycle for the new registration");
+    let fresher = wait_for(
+        &updates,
+        |view| view.revision > initial[0].revision,
+        READY_TIMEOUT,
+    );
+    assert!(matches!(
+        fresher.connection,
+        ModularConnection::Ready { .. }
+    ));
+
+    subscription.unsubscribe();
+    service.close_session().expect("close");
+}
+
+#[test]
+fn explicit_close_cancels_the_accepted_cycle_before_its_restore_write() {
+    let (provider, gate) = GatedReadProvider::new();
+    let service = Arc::new(ModularSessionService::new());
+    service
+        .open_with(provider, virtual_a3954_target())
+        .expect("the gated session opens");
+    assert!(poll_until(|| matches!(
+        service.current_view().connection,
+        ModularConnection::Ready { .. }
+    )));
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder.clone());
+    let baseline = service.current_view();
+
+    // The confirmation response of the change write is parked by the provider
+    // before it can be read, so the accepted cycle is blocked inside its first
+    // write when the explicit close starts.
+    let cycling_service = Arc::clone(&service);
+    let cycle = std::thread::spawn(move || cycling_service.cycle_sound_mode());
+    assert!(
+        poll_until(|| gate.mode_writes() == 1),
+        "the accepted cycle sends its mode-change frame"
+    );
+
+    let closing_service = Arc::clone(&service);
+    let (closed, close_result) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = closed.send(closing_service.close_session());
+    });
+    let close_result = close_result
+        .recv_timeout(READY_TIMEOUT)
+        .expect("an explicit close ends the queue instead of waiting for the held confirmation");
+    close_result.expect("the explicit close is clean");
+
+    // The first write is the only sound-mode frame that crossed the transport:
+    // the cancelled cycle reports a typed outcome instead of restoring the mode.
+    assert_eq!(
+        gate.mode_writes(),
+        1,
+        "the cancelled cycle sends no restore mode write after the explicit close"
+    );
+    let cycle = cycle
+        .join()
+        .expect("the accepted cycle thread joins")
+        .expect("the accepted cycle reports its typed results");
+    assert_eq!(
+        cycle.restored,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::Closed
+        },
+        "the restore after the close is a typed rejection, not a frame"
+    );
+    assert!(
+        matches!(
+            cycle.changed,
+            ModularWriteResult::Failed {
+                failure: ModularCommandFailure::ConfirmationInterrupted {
+                    failure: ModularSessionFailure::Closed
+                }
+            }
+        ),
+        "the unconfirmed change reports the interrupted confirmation: {:?}",
+        cycle.changed
+    );
+    gate.release();
+
+    // The final revision reaches the registered listener before the close
+    // releases it, and the closed service keeps exactly the one session it
+    // opened.
+    let closed_view = wait_for(
+        &updates,
+        |view| matches!(view.connection, ModularConnection::Closed),
+        READY_TIMEOUT,
+    );
+    assert!(closed_view.revision > baseline.revision);
+    assert!(!service.is_open());
+    assert!(matches!(
+        service.current_view().connection,
+        ModularConnection::Closed
+    ));
+
+    // Reopening starts from scratch: the close released the old registration,
+    // so a new session publishes to a new registration.
+    let delivered_before_reopen = recorder.views().len();
+    service.open().expect("reopening starts a fresh session");
+    assert!(poll_until(|| matches!(
+        service.current_view().connection,
+        ModularConnection::Ready { .. }
+    )));
+    let (fresh, fresh_updates) = Recorder::new();
+    let fresh_subscription = service.subscribe(fresh.clone());
+    let fresh_initial = fresh.views();
+    assert_eq!(fresh_initial.len(), 1);
+    service
+        .cycle_sound_mode()
+        .expect("the reopened session writes");
+    wait_for(
+        &fresh_updates,
+        |view| view.revision > fresh_initial[0].revision,
+        READY_TIMEOUT,
+    );
+    assert_eq!(
+        recorder.views().len(),
+        delivered_before_reopen,
+        "the close released the previous registration"
+    );
+    fresh_subscription.unsubscribe();
+    subscription.unsubscribe();
+    service.close_session().expect("close");
+}
+
+#[test]
+fn unsubscribing_during_an_accepted_cycle_lets_the_cycle_finish() {
+    let (provider, gate) = GatedReadProvider::new();
+    let service = Arc::new(ModularSessionService::new());
+    service
+        .open_with(provider, virtual_a3954_target())
+        .expect("the gated session opens");
+    assert!(poll_until(|| matches!(
+        service.current_view().connection,
+        ModularConnection::Ready { .. }
+    )));
+    let (recorder, _updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+
+    // Leaving the screen only releases the registration: the accepted cycle is
+    // still running and finishes both of its writes.
+    let cycling_service = Arc::clone(&service);
+    let cycling = std::thread::spawn(move || cycling_service.cycle_sound_mode());
+    assert!(poll_until(|| gate.mode_writes() == 1));
+    subscription.unsubscribe();
+    gate.release();
+    let cycle = cycling
+        .join()
+        .expect("the accepted cycle thread joins")
+        .expect("the accepted cycle runs to completion");
+    assert!(
+        matches!(cycle.changed, ModularWriteResult::Applied { .. }),
+        "the change is confirmed: {:?}",
+        cycle.changed
+    );
+    assert!(
+        matches!(cycle.restored, ModularWriteResult::Applied { .. }),
+        "the restore is confirmed: {:?}",
+        cycle.restored
+    );
+    assert_eq!(
+        gate.mode_writes(),
+        2,
+        "a screen leave does not cancel the accepted change and restore"
+    );
+    service.close_session().expect("close");
+}
+
 /// A provider whose link release can be held open by the test.
 struct GatedCloseProvider {
     entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
@@ -711,6 +999,150 @@ impl LinkTx for GatedCloseTx {
             .expect("the release semaphore stays open");
         permit.forget();
         self.inner.close().await;
+    }
+}
+
+/// A provider that parks inbound frames after the mode-change write.
+///
+/// Inbound bytes are read from the virtual device at once and then parked, so a
+/// write that the device has already answered stays unconfirmed without any
+/// timing assumption. Parking starts before the mode-change write itself is
+/// handed to the transport, so the read-back request that follows it can never
+/// receive its confirmation before the test releases the gate. The provider also
+/// counts sound-mode writes that actually crossed the transport, which lets a
+/// test prove that no restore frame was sent.
+struct GatedReadProvider {
+    gate: Arc<ReadGate>,
+}
+
+struct ReadGate {
+    paused: AtomicBool,
+    park_mode_writes: AtomicBool,
+    permits: Semaphore,
+    mode_writes: AtomicUsize,
+}
+
+impl ReadGate {
+    fn new() -> Self {
+        Self {
+            paused: AtomicBool::new(false),
+            park_mode_writes: AtomicBool::new(true),
+            permits: Semaphore::new(0),
+            mode_writes: AtomicUsize::new(0),
+        }
+    }
+
+    /// Lets one parked inbound frame through and stops parking mode writes.
+    fn release(&self) {
+        self.park_mode_writes.store(false, Ordering::SeqCst);
+        self.paused.store(false, Ordering::SeqCst);
+        self.permits.add_permits(1);
+    }
+
+    fn mode_writes(&self) -> usize {
+        self.mode_writes.load(Ordering::SeqCst)
+    }
+
+    async fn wait_if_paused(&self) {
+        if !self.paused.load(Ordering::SeqCst) {
+            return;
+        }
+        let permit = self
+            .permits
+            .acquire()
+            .await
+            .expect("the test keeps the gate open");
+        permit.forget();
+    }
+}
+
+impl GatedReadProvider {
+    fn new() -> (Self, Arc<ReadGate>) {
+        let gate = Arc::new(ReadGate::new());
+        (
+            Self {
+                gate: Arc::clone(&gate),
+            },
+            gate,
+        )
+    }
+}
+
+#[async_trait]
+impl TransportProvider for GatedReadProvider {
+    async fn connect(
+        &self,
+        target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let link = VirtualSoundcoreDevice.connect(target).await?;
+        Ok(Box::new(GatedReadLink {
+            inner: link,
+            gate: Arc::clone(&self.gate),
+        }))
+    }
+}
+
+struct GatedReadLink {
+    inner: Box<dyn TransportLink>,
+    gate: Arc<ReadGate>,
+}
+
+impl TransportLink for GatedReadLink {
+    fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+        let (tx, rx) = self.inner.split();
+        (
+            Box::new(GatedReadTx {
+                inner: tx,
+                gate: Arc::clone(&self.gate),
+            }),
+            Box::new(GatedReadRx {
+                inner: rx,
+                gate: self.gate,
+            }),
+        )
+    }
+}
+
+struct GatedReadTx {
+    inner: Box<dyn LinkTx>,
+    gate: Arc<ReadGate>,
+}
+
+#[async_trait]
+impl LinkTx for GatedReadTx {
+    async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
+        // The command follows the five-byte frame prefix. Only a sound-mode
+        // write counts; the read-back request of the same operation is a read.
+        let is_mode_write = data.get(5..7) == Some(SOUND_MODE_COMMAND.as_slice());
+        if is_mode_write && self.gate.park_mode_writes.load(Ordering::SeqCst) {
+            // Park before the device answer exists, so every later inbound frame
+            // of this cycle stays unconfirmed until the test releases it. A read
+            // request that follows cannot receive its state response either.
+            self.gate.paused.store(true, Ordering::SeqCst);
+        }
+        let result = self.inner.send(data).await;
+        if is_mode_write && result.is_ok() {
+            self.gate.mode_writes.fetch_add(1, Ordering::SeqCst);
+        }
+        result
+    }
+
+    async fn close(&mut self) {
+        self.inner.close().await;
+    }
+}
+
+struct GatedReadRx {
+    inner: Box<dyn LinkRx>,
+    gate: Arc<ReadGate>,
+}
+
+#[async_trait]
+impl LinkRx for GatedReadRx {
+    async fn recv(&mut self) -> Result<Bytes, TransportError> {
+        let data = self.inner.recv().await?;
+        self.gate.wait_if_paused().await;
+        Ok(data)
     }
 }
 

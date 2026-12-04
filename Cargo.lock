@@ -5631,6 +5631,7 @@ dependencies = [
  "jni",
  "log",
  "macaddr",
+ "openscl4-models",
  "openscl4-session",
  "openscl4-transport",
  "openscl4-transport-mock",
