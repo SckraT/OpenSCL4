@@ -20,7 +20,21 @@ fn main() {
     for path in tray_dependencies {
         println!("cargo:rerun-if-changed={}", path.display());
     }
-    slint_build::compile_with_config("ui/app.slint", config).expect("the UI should compile");
+    slint_build::compile_with_config("ui/app.slint", config.clone())
+        .expect("the UI should compile");
+    // The closed pilot window is a compilation unit of its own, so its two globals stay separate from the release
+    // window's types and the release window cannot reach the pilot's session bindings.
+    let pilot_output =
+        std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("pilot.rs");
+    let pilot_dependencies = slint_build::compile_with_output_path(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/ui/pilot.slint"),
+        pilot_output,
+        config,
+    )
+    .expect("the pilot window should compile");
+    for path in pilot_dependencies {
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
     println!("cargo:rerun-if-changed=translations");
 
     // Having #[cfg(windows)] means this will not run when cross compiling, but without it, it will have to
