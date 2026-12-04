@@ -452,15 +452,16 @@ impl SettingIdValueTableItem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openscl4_session::{
-        ConnectionState, SessionCommand, SessionRunner, SoundMode, SoundModeSetting,
-    };
+    use openscl4_session::{ConnectionState, SessionCommand, SoundMode, SoundModeSetting};
     use openscl4_transport::{ConnectTarget, RedactedMac};
-    use openscl4_transport_mock::VirtualSoundcoreDevice;
 
     async fn a3954_state() -> DeviceState {
-        let handle = SessionRunner::start(
-            VirtualSoundcoreDevice,
+        confirmed_state(ModelDriver::A3954).await
+    }
+
+    async fn confirmed_state(model: ModelDriver) -> DeviceState {
+        let handle = crate::virtual_device::start(
+            model,
             ConnectTarget {
                 mac: RedactedMac::from_octets([0; 6]),
                 service: None,
@@ -558,6 +559,20 @@ mod tests {
             !setting_ids.contains(&SettingId::SerialNumber),
             "serial numbers are reserved identifiers and must not be published"
         );
+    }
+
+    #[tokio::test]
+    async fn the_extended_block_wind_detection_is_readable_where_the_state_carries_it() {
+        for model in [ModelDriver::A3947, ModelDriver::A3955] {
+            let state = confirmed_state(model).await;
+            let setting =
+                catalog::setting(&state, &Readout::default(), SettingId::WindNoiseDetected)
+                    .unwrap_or_else(|| panic!("{model:?} should expose the wind-detection read"));
+            assert!(
+                matches!(setting, Setting::Information { .. }),
+                "{model:?}: {setting:?}"
+            );
+        }
     }
 
     #[tokio::test]

@@ -869,7 +869,7 @@ mod tests {
     #[tokio::test]
     async fn a3954_reselecting_the_reported_mode_keeps_the_intensity_position() {
         let (provider, frames) = recording(VirtualSoundcoreDevice);
-        let (handle, state) = ready_state(provider).await;
+        let (handle, _) = ready_state(provider).await;
         // Put the virtual Liberty 4 Pro at noise canceling position 8 first.
         let outcome = handle
             .dispatch(SessionCommand::SetSoundMode(SoundModeSetting {
