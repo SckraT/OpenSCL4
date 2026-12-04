@@ -1,21 +1,27 @@
 //! Executes the CLI setting operations against one [`SessionHandle`].
 //!
-//! Reads come from the confirmed modular state; writes are dispatched as typed
+//! Reads come from the confirmed modular state and from the targeted reports
+//! the catalog caches in [`Readout`]; writes are dispatched as typed
 //! [`SessionCommand`]s and reported from the outcome the device confirmed. An
 //! operation the catalog does not expose and a write the device did not confirm
-//! are different typed results: the first is refused before transmission, the
-//! second carries the session's confirmation failure, including the
-//! uncertainty of a write interrupted by a lost link.
+//! are different typed results: the first is refused before transmission and
+//! stops the remaining operations, the second carries the session's
+//! confirmation failure, including the uncertainty of a write interrupted by a
+//! lost link.
 
 use std::fmt;
 
 use anyhow::anyhow;
+use openscl4_models::{Alarm, AutoStopTimer};
 use openscl4_session::{CommandError, CommandOutcome, DeviceState, DispatchError, SessionHandle};
 use openscq30_lib::settings::{Setting, SettingId, Value};
 
 use crate::{
     parse,
-    session::catalog::{self},
+    session::{
+        catalog::{self, Command, LocalWrite, Readout},
+        profiles::LocalProfiles,
+    },
 };
 
 /// One requested setting operation, in argument order.
@@ -30,6 +36,11 @@ pub enum ExecCommand {
 pub enum WriteOutcome {
     /// The device confirmed the value from a fresh read-back or acknowledgement.
     Applied(Value),
+    /// The device acknowledged a write that has no readable state.
+    ///
+    /// The acknowledgement is the only evidence, so the result never echoes a
+    /// value the read-back did not report.
+    Accepted,
     /// The catalog does not expose this setting for the connected model, so no
     /// frame was sent.
     Unsupported {
@@ -40,8 +51,6 @@ pub enum WriteOutcome {
     Rejected(DispatchError),
     /// The write was accepted but its confirmation failed.
     Unconfirmed(CommandError),
-    /// The session has no confirmed state to translate the value against.
-    NotReady,
 }
 
 /// One write result, tied to the setting it was requested for.
@@ -53,7 +62,10 @@ pub struct WriteReport {
 
 impl WriteReport {
     fn failed(&self) -> bool {
-        !matches!(self.outcome, WriteOutcome::Applied(_))
+        !matches!(
+            self.outcome,
+            WriteOutcome::Applied(_) | WriteOutcome::Accepted
+        )
     }
 }
 
@@ -64,6 +76,7 @@ impl fmt::Display for WriteReport {
             WriteOutcome::Applied(observed) => {
                 write!(f, "{setting_id}: applied ({observed:?})")
             }
+            WriteOutcome::Accepted => write!(f, "{setting_id}: accepted (acknowledged)"),
             WriteOutcome::Unsupported { model } => write!(
                 f,
                 "{setting_id}: unsupported setting for {model} (no session command exposes it)"
@@ -74,143 +87,313 @@ impl fmt::Display for WriteReport {
             WriteOutcome::Unconfirmed(error) => {
                 write!(f, "{setting_id}: unconfirmed: {error}")
             }
-            WriteOutcome::NotReady => {
-                write!(
-                    f,
-                    "{setting_id}: rejected: the session has no confirmed state"
-                )
-            }
         }
     }
 }
 
-/// The printed table and the typed write results of one invocation.
-#[derive(Default)]
+/// The printed table, the typed write results and the refreshed read-out.
+#[derive(Debug)]
 pub struct Execution {
     pub table_items: Vec<(SettingId, Setting)>,
     pub reports: Vec<WriteReport>,
-    /// A read or parse failure that stops the remaining operations.
+    /// A refusal or read failure that stops the remaining operations.
     pub error: Option<anyhow::Error>,
+    /// The latest confirmed state after the writes that applied.
+    ///
+    /// The CLI reports the outcome itself; the field keeps the executor
+    /// observable at its test boundary.
+    #[allow(dead_code)]
+    pub state: DeviceState,
+    /// The latest targeted report values after the writes that applied.
+    ///
+    /// See [`Self::state`]: the CLI reports the outcome itself.
+    #[allow(dead_code)]
+    pub readout: Readout,
 }
 
 /// Runs the requested operations in argument order.
 ///
 /// The first read or parse failure stops execution but keeps the results
-/// already collected, like the former settings command. A failed write does not
-/// stop the following operations.
+/// already collected, like the former settings command. A setting the catalog
+/// does not expose stops the following operations as well: the legacy command
+/// layer refused an unavailable setting before it sent anything, and no later
+/// write may be transmitted after such a refusal. A failed write that reached
+/// the session keeps its typed result and does not stop the next operation.
 pub async fn execute(
     handle: &SessionHandle,
     initial: DeviceState,
+    mut readout: Readout,
     commands: Vec<ExecCommand>,
+    local_profiles: Option<&LocalProfiles>,
 ) -> Execution {
-    let mut execution = Execution::default();
     let mut state = initial;
+    let mut table_items = Vec::new();
+    let mut reports = Vec::new();
+    let mut error = None;
     for command in commands {
         match command {
             ExecCommand::Get(setting_id) => {
-                let Some(setting) = catalog::setting(&state, setting_id) else {
-                    execution.error = Some(anyhow!(
-                        "{} does not use setting id {setting_id}.",
-                        state.model.code()
-                    ));
-                    break;
-                };
-                execution.table_items.push((setting_id, setting));
+                if let Some(setting) = catalog::setting(&state, &readout, setting_id) {
+                    table_items.push((setting_id, setting));
+                    continue;
+                }
+                error = Some(anyhow!(
+                    "{}",
+                    unavailable_read_message(&state, &readout, setting_id)
+                ));
+                break;
             }
             ExecCommand::Set(setting_id, unparsed_value) => {
-                let Some(setting) = catalog::setting(&state, setting_id) else {
-                    execution.reports.push(WriteReport {
+                let Some(setting) = catalog::setting(&state, &readout, setting_id) else {
+                    let message = unavailable_write_message(&state, setting_id);
+                    reports.push(WriteReport {
                         setting_id,
                         outcome: WriteOutcome::Unsupported {
                             model: state.model.code(),
                         },
                     });
-                    continue;
+                    error = Some(anyhow!("{message}"));
+                    break;
                 };
                 let value = match parse::setting_value(&setting, unparsed_value) {
                     Ok(value) => value,
-                    Err(error) => {
-                        execution.error = Some(error.context(setting_id));
+                    Err(parse_error) => {
+                        error = Some(parse_error.context(setting_id));
                         break;
                     }
                 };
-                let Some(translated) = translate(&state, setting_id, &value) else {
-                    execution.reports.push(WriteReport {
-                        setting_id,
-                        outcome: WriteOutcome::Unsupported {
-                            model: state.model.code(),
-                        },
-                    });
-                    continue;
-                };
-                let result = match handle.dispatch(translated) {
-                    Ok(pending) => pending.wait().await,
-                    Err(error) => {
-                        execution.reports.push(WriteReport {
+                let command = match catalog::command(&state, &readout, setting_id, &value) {
+                    Ok(command) => command,
+                    Err(_) => {
+                        let message = unavailable_write_message(&state, setting_id);
+                        reports.push(WriteReport {
                             setting_id,
-                            outcome: WriteOutcome::Rejected(error),
+                            outcome: WriteOutcome::Unsupported {
+                                model: state.model.code(),
+                            },
                         });
-                        continue;
+                        error = Some(anyhow!("{message}"));
+                        break;
                     }
                 };
-                match result {
-                    Ok(outcome) => {
-                        let (confirmed, observed) = observed_value(&state, setting_id, outcome);
-                        state = confirmed.unwrap_or(state);
-                        execution.reports.push(WriteReport {
-                            setting_id,
-                            outcome: observed,
-                        });
+                match command {
+                    Command::Session(command) => {
+                        let result = match handle.dispatch(command) {
+                            Ok(pending) => pending.wait().await,
+                            Err(dispatch_error) => {
+                                reports.push(WriteReport {
+                                    setting_id,
+                                    outcome: WriteOutcome::Rejected(dispatch_error),
+                                });
+                                continue;
+                            }
+                        };
+                        match result {
+                            Ok(outcome) => {
+                                reports.push(apply_outcome(
+                                    &mut state,
+                                    &mut readout,
+                                    setting_id,
+                                    outcome,
+                                ));
+                            }
+                            Err(command_error) => {
+                                reports.push(WriteReport {
+                                    setting_id,
+                                    outcome: WriteOutcome::Unconfirmed(command_error),
+                                });
+                            }
+                        }
                     }
-                    Err(error) => {
-                        execution.reports.push(WriteReport {
-                            setting_id,
-                            outcome: WriteOutcome::Unconfirmed(error),
-                        });
+                    Command::Local(local) => {
+                        let Some(profiles) = local_profiles else {
+                            reports.push(WriteReport {
+                                setting_id,
+                                outcome: WriteOutcome::Unsupported {
+                                    model: state.model.code(),
+                                },
+                            });
+                            error = Some(anyhow!(
+                                "{}: the saved equalizer profiles are unavailable",
+                                setting_id
+                            ));
+                            break;
+                        };
+                        match run_local(&state, &mut readout, profiles, local).await {
+                            Ok(outcome) => reports.push(WriteReport {
+                                setting_id,
+                                outcome,
+                            }),
+                            Err(local_error) => {
+                                error = Some(local_error.context(setting_id));
+                                break;
+                            }
+                        }
                     }
                 }
             }
         }
     }
-    execution
+    Execution {
+        table_items,
+        reports,
+        error,
+        state,
+        readout,
+    }
 }
-
-fn translate(
+fn unavailable_read_message(
     state: &DeviceState,
+    readout: &Readout,
     setting_id: SettingId,
-    value: &Value,
-) -> Option<openscl4_session::SessionCommand> {
-    catalog::command(state, setting_id, value).ok()
+) -> String {
+    match readout.error_for(setting_id) {
+        Some(reason) => format!(
+            "{}: the targeted device report is unavailable ({reason})",
+            setting_id
+        ),
+        None => format!(
+            "{} does not use setting id {setting_id}.",
+            state.model.code()
+        ),
+    }
 }
 
-fn observed_value(
-    _state: &DeviceState,
+fn unavailable_write_message(state: &DeviceState, setting_id: SettingId) -> String {
+    format!(
+        "{setting_id}: unsupported setting for {} (no session command exposes it)",
+        state.model.code()
+    )
+}
+
+fn apply_outcome(
+    state: &mut DeviceState,
+    readout: &mut Readout,
     setting_id: SettingId,
     outcome: CommandOutcome,
-) -> (Option<DeviceState>, WriteOutcome) {
-    let confirmed = match outcome {
-        CommandOutcome::Applied(confirmed)
-        | CommandOutcome::AlreadyInState(confirmed)
-        | CommandOutcome::Accepted(confirmed) => confirmed,
-        // The catalog has no timer or alarm settings, so these read outcomes are
-        // never requested through this path.
-        CommandOutcome::AutoStopTimer(_) | CommandOutcome::Alarms(_) => {
-            return (None, WriteOutcome::NotReady);
+) -> WriteReport {
+    match outcome {
+        CommandOutcome::Applied(confirmed) | CommandOutcome::AlreadyInState(confirmed) => {
+            *state = confirmed;
+            let observed = applied_value(setting_id, state, readout);
+            WriteReport {
+                setting_id,
+                outcome: WriteOutcome::Applied(observed),
+            }
         }
-    };
-    let observed = applied_value(setting_id, confirmed);
-    (Some(confirmed), WriteOutcome::Applied(observed))
+        // The device acknowledged an action or a write whose value the state
+        // does not report; the acknowledgement is not a read-back, so no value
+        // is echoed.
+        CommandOutcome::Accepted(confirmed) => {
+            *state = confirmed;
+            WriteReport {
+                setting_id,
+                outcome: WriteOutcome::Accepted,
+            }
+        }
+        CommandOutcome::AutoStopTimer(timer) => {
+            readout.auto_stop_timer = Some(timer);
+            let observed = applied_value(setting_id, state, readout);
+            WriteReport {
+                setting_id,
+                outcome: WriteOutcome::Applied(observed),
+            }
+        }
+        CommandOutcome::Alarms(alarms) => {
+            readout.alarms = Some(alarms);
+            let observed = applied_value(setting_id, state, readout);
+            WriteReport {
+                setting_id,
+                outcome: WriteOutcome::Applied(observed),
+            }
+        }
+    }
+}
+
+async fn run_local(
+    state: &DeviceState,
+    readout: &mut Readout,
+    profiles: &LocalProfiles,
+    local: LocalWrite,
+) -> anyhow::Result<WriteOutcome> {
+    match local {
+        LocalWrite::SaveProfile(name) => {
+            let curve = catalog::visible_curve(state)
+                .ok_or_else(|| anyhow!("the device reports no equalizer curve to save"))?;
+            profiles.upsert(name, curve).await?;
+            refresh_profiles(readout, profiles).await?;
+            Ok(WriteOutcome::Applied(Value::OptionalString(None)))
+        }
+        LocalWrite::DeleteProfile(name) => {
+            profiles.delete(name).await?;
+            refresh_profiles(readout, profiles).await?;
+            Ok(WriteOutcome::Applied(Value::OptionalString(None)))
+        }
+        LocalWrite::ImportProfiles(document) => {
+            let constraints =
+                catalog::profile_constraints(state).ok_or_else(|| anyhow!("no equalizer"))?;
+            let parsed = openscq30_lib::equalizer_profiles::parse_profiles(&document)
+                .map_err(|error| anyhow!("the profiles document is not valid JSON: {error}"))?;
+            let profile_constraints = openscq30_lib::equalizer_profiles::ProfileConstraints {
+                band_count: constraints.0,
+                fraction_digits: 1,
+                min: constraints.1,
+                max: constraints.2,
+            };
+            let mut validated = Vec::with_capacity(parsed.len());
+            for profile in &parsed {
+                let values = openscq30_lib::equalizer_profiles::validate_profile(
+                    profile,
+                    &profile_constraints,
+                )
+                .map_err(|error| anyhow!("{error}"))?;
+                validated.push((profile.name.clone(), values));
+            }
+            profiles.bulk_upsert(validated).await?;
+            refresh_profiles(readout, profiles).await?;
+            Ok(WriteOutcome::Applied(Value::OptionalString(None)))
+        }
+        LocalWrite::SelectExportProfiles(names) => {
+            let available = readout
+                .profiles
+                .as_ref()
+                .map(|profiles| {
+                    profiles
+                        .iter()
+                        .map(|(name, _)| name.as_str())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            if let Some(unknown) = names
+                .iter()
+                .find(|name| !available.contains(&name.as_str()))
+            {
+                return Err(anyhow!("the profile {unknown} is not saved"));
+            }
+            readout.export_selection = names.clone();
+            Ok(WriteOutcome::Applied(Value::StringVec(
+                names.into_iter().map(|name| name.into()).collect(),
+            )))
+        }
+    }
+}
+
+async fn refresh_profiles(readout: &mut Readout, profiles: &LocalProfiles) -> anyhow::Result<()> {
+    readout.profiles = Some(profiles.load().await?);
+    Ok(())
 }
 
 /// The confirmed value of the written setting, in the CLI's JSON value form.
 ///
-/// An action has no readable setting, so its acknowledgement is reported as the
-/// legacy `Bool(true)` result. Every other write is read back through the same
-/// catalog entry, so the printed value is the confirmed one.
-fn applied_value(setting_id: SettingId, state: DeviceState) -> Value {
-    match catalog::setting(&state, setting_id) {
+/// An action has no readable setting, so its result is reported as the legacy
+/// `Bool(true)` value. Every other write is read back through the same catalog
+/// entry, so the printed value is the confirmed one.
+fn applied_value(setting_id: SettingId, state: &DeviceState, readout: &Readout) -> Value {
+    match catalog::setting(state, readout, setting_id) {
+        // An action is acknowledged by the operation's own confirmation, so the
+        // legacy `Bool(true)` result is the only value it can report.
+        Some(Setting::Action) | None => Value::Bool(true),
         Some(setting) => setting.into(),
-        None => Value::Bool(true),
     }
 }
 
@@ -227,23 +410,54 @@ pub fn ensure_applied(execution: &Execution) -> anyhow::Result<()> {
 
 /// Formats one report for the human-readable output.
 pub fn report_lines(execution: &Execution) -> Vec<String> {
-    execution
-        .reports
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
+    execution.reports.iter().map(ToString::to_string).collect()
+}
+
+/// Reads the auto-stop timer report of a D1301.
+pub async fn read_auto_stop_timer(handle: &SessionHandle) -> Result<AutoStopTimer, String> {
+    match handle
+        .dispatch(openscl4_session::SessionCommand::ReadAutoStopTimer)
+        .map_err(|error| error.to_string())?
+        .wait()
+        .await
+    {
+        Ok(CommandOutcome::AutoStopTimer(timer)) => Ok(timer),
+        Ok(other) => Err(format!("unexpected auto-stop timer outcome: {other:?}")),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Reads the alarm list of a D1301.
+pub async fn read_alarms(handle: &SessionHandle) -> Result<Vec<Alarm>, String> {
+    match handle
+        .dispatch(openscl4_session::SessionCommand::ReadAlarms)
+        .map_err(|error| error.to_string())?
+        .wait()
+        .await
+    {
+        Ok(CommandOutcome::Alarms(alarms)) => Ok(alarms),
+        Ok(other) => Err(format!("unexpected alarm list outcome: {other:?}")),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, atomic::AtomicUsize};
+    use std::sync::{Arc, Mutex, atomic::AtomicUsize};
 
     use super::*;
+    use bytes::Bytes;
+    use openscl4_models::{A3116_AUTO_POWER_OFF_COMMAND, AutoPowerOff, ModelDriver};
     use openscl4_session::{ConnectionState, SessionRunner};
-    use openscl4_transport::{ConnectTarget, RedactedMac, TransportError, TransportProvider};
-    use openscl4_transport_mock::VirtualSoundcoreDevice;
+    use openscl4_transport::{
+        ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink,
+        TransportProvider,
+    };
+    use openscl4_transport_mock::{
+        VirtualA3116, VirtualA3909, VirtualA3949, VirtualSoundcoreDevice,
+    };
 
-    async fn run(commands: Vec<ExecCommand>) -> (Execution, DeviceState) {
+    async fn run(commands: Vec<ExecCommand>) -> Execution {
         let handle = SessionRunner::start(
             VirtualSoundcoreDevice,
             ConnectTarget {
@@ -255,10 +469,9 @@ mod tests {
         let ConnectionState::Ready(state) = view.connection else {
             panic!("expected a ready A3954");
         };
-        let execution = execute(&handle, state, commands).await;
-        let final_state = handle.subscribe().borrow().last_confirmed.unwrap_or(state);
+        let execution = execute(&handle, state, Readout::default(), commands, None).await;
         handle.close().await.expect("close session");
-        (execution, final_state)
+        execution
     }
 
     #[tokio::test]
@@ -279,7 +492,7 @@ mod tests {
             state
         };
         let target = !initial.wearing_detection.expect("wearing detection");
-        let (execution, state) = run(vec![ExecCommand::Set(
+        let execution = run(vec![ExecCommand::Set(
             SettingId::WearingDetection,
             Some(target.to_string()),
         )])
@@ -291,17 +504,27 @@ mod tests {
             "{:?}",
             execution.reports[0]
         );
-        assert_eq!(state.wearing_detection, Some(target));
+        assert_eq!(execution.state.wearing_detection, Some(target));
         ensure_applied(&execution).expect("applied");
     }
 
     #[tokio::test]
-    async fn an_unsupported_setting_is_refused_before_transmission() {
-        let (execution, _) = run(vec![ExecCommand::Set(
-            SettingId::SerialNumber,
-            Some("0123456789ABCDEF".to_owned()),
-        )])
+    async fn an_unsupported_setting_stops_the_following_write() {
+        let (provider, frames) = recording(VirtualSoundcoreDevice);
+        let (handle, state) = ready_state(provider).await;
+        let before = frames.lock().expect("frame log").len();
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![
+                ExecCommand::Set(SettingId::SerialNumber, Some("0123456789ABCDEF".to_owned())),
+                ExecCommand::Set(SettingId::WearingDetection, Some("true".to_owned())),
+            ],
+            None,
+        )
         .await;
+        assert_eq!(execution.reports.len(), 1);
         assert!(matches!(
             execution.reports[0].outcome,
             WriteOutcome::Unsupported { .. }
@@ -309,11 +532,187 @@ mod tests {
         let error = ensure_applied(&execution).expect_err("unsupported setting must fail");
         assert!(error.to_string().contains("unsupported setting"));
         assert!(!error.to_string().contains("unconfirmed"));
+        // The refused command stops the run before the following write frame.
+        assert_eq!(
+            frames.lock().expect("frame log").len(),
+            before,
+            "no frame may follow an unavailable setting refusal"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test]
+    async fn a3116_auto_power_off_sends_the_legacy_interval_index_and_reads_it_back() {
+        // The legacy identifiers select the one-based wire index: FiveMinutes
+        // is one and SixtyMinutes is four, so `120m` can never mean 120 minutes.
+        for (identifier, wire_index, duration) in
+            [("FiveMinutes", 1u8, 0u8), ("SixtyMinutes", 4, 3)]
+        {
+            let (provider, frames) = recording(VirtualA3116);
+            let (handle, state) = ready_state(provider).await;
+            let execution = execute(
+                &handle,
+                state,
+                Readout::default(),
+                vec![ExecCommand::Set(
+                    SettingId::AutoPowerOff,
+                    Some(identifier.to_owned()),
+                )],
+                None,
+            )
+            .await;
+            assert!(
+                matches!(
+                    &execution.reports[0].outcome,
+                    WriteOutcome::Applied(Value::String(value)) if value == identifier
+                ),
+                "{identifier}: {:?}",
+                execution.reports[0]
+            );
+            assert_eq!(
+                execution.state.auto_power_off,
+                Some(AutoPowerOff {
+                    enabled: true,
+                    duration,
+                }),
+                "{identifier} must be confirmed by a fresh state read"
+            );
+            let commands = sent_commands(&frames, ModelDriver::A3116);
+            assert!(
+                commands.iter().any(|(command, body)| {
+                    *command == A3116_AUTO_POWER_OFF_COMMAND && body == &[wire_index]
+                }),
+                "{identifier}: the outgoing index is {wire_index}: {commands:x?}"
+            );
+            handle.close().await.expect("close the session");
+        }
+    }
+
+    #[tokio::test]
+    async fn a3116_auto_power_off_has_no_disabled_value() {
+        let (provider, frames) = recording(VirtualA3116);
+        let (handle, state) = ready_state(provider).await;
+        let before = frames.lock().expect("frame log").len();
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![ExecCommand::Set(
+                SettingId::AutoPowerOff,
+                Some("disabled".to_owned()),
+            )],
+            None,
+        )
+        .await;
+        let error = ensure_applied(&execution).expect_err("A3116 has no disabled value");
+        assert!(error.to_string().contains("not a valid option"), "{error}");
+        assert_eq!(
+            frames.lock().expect("frame log").len(),
+            before,
+            "a refused value must not send a frame"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test]
+    async fn a3949_custom_curve_is_unavailable_before_any_frame() {
+        let (provider, frames) = recording(VirtualA3949);
+        let (handle, state) = ready_state(provider).await;
+        let before = frames.lock().expect("frame log").len();
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![
+                ExecCommand::Set(
+                    SettingId::VolumeAdjustments,
+                    Some("10,10,10,10,10,10,10,10".to_owned()),
+                ),
+                ExecCommand::Set(SettingId::TouchTone, Some("false".to_owned())),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(execution.reports.len(), 1);
+        assert!(matches!(
+            execution.reports[0].outcome,
+            WriteOutcome::Unsupported { .. }
+        ));
+        let error = ensure_applied(&execution).expect_err("the custom curve must be refused");
+        assert!(error.to_string().contains("unsupported setting for A3949"));
+        assert_eq!(
+            frames.lock().expect("frame log").len(),
+            before,
+            "the refused curve and the following touch-tone write must send no frame"
+        );
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test]
+    async fn a3909_custom_curve_is_reported_as_an_acknowledgement_only() {
+        let (provider, _frames) = recording(VirtualA3909);
+        let (handle, state) = ready_state(provider).await;
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![ExecCommand::Set(
+                SettingId::VolumeAdjustments,
+                Some("10,20,30,40,50,60,70,80".to_owned()),
+            )],
+            None,
+        )
+        .await;
+        assert!(
+            matches!(execution.reports[0].outcome, WriteOutcome::Accepted),
+            "a custom A3909 curve is confirmed by its acknowledgement only: {:?}",
+            execution.reports[0]
+        );
+        let line = execution.reports[0].to_string();
+        assert!(line.contains("accepted (acknowledged)"), "{line}");
+        assert!(!line.contains("applied"), "{line}");
+        // The old curve is not echoed as the result of the acknowledgement.
+        assert!(!line.contains("I16Vec"), "{line}");
+        handle.close().await.expect("close the session");
+    }
+
+    #[tokio::test]
+    async fn a3909_factory_preset_is_confirmed_by_a_fresh_read() {
+        let (provider, _frames) = recording(VirtualA3909);
+        let (handle, state) = ready_state(provider).await;
+        let execution = execute(
+            &handle,
+            state,
+            Readout::default(),
+            vec![ExecCommand::Set(
+                SettingId::PresetEqualizerProfile,
+                Some("Piano".to_owned()),
+            )],
+            None,
+        )
+        .await;
+        assert!(
+            matches!(
+                &execution.reports[0].outcome,
+                WriteOutcome::Applied(Value::OptionalString(Some(value))) if value == "Piano"
+            ),
+            "{:?}",
+            execution.reports[0]
+        );
+        assert_eq!(
+            execution
+                .state
+                .equalizer
+                .map(|equalizer| equalizer.preset_id),
+            Some(14),
+            "the fresh state reports the Piano preset id"
+        );
+        handle.close().await.expect("close the session");
     }
 
     #[tokio::test]
     async fn a_get_after_set_reports_the_confirmed_value() {
-        let (execution, _) = run(vec![
+        let execution = run(vec![
             ExecCommand::Set(SettingId::WearingDetection, Some("true".to_owned())),
             ExecCommand::Get(SettingId::WearingDetection),
         ])
@@ -350,10 +749,12 @@ mod tests {
         let execution = execute(
             &handle,
             state,
+            Readout::default(),
             vec![ExecCommand::Set(
                 SettingId::WearingDetection,
                 Some("true".to_owned()),
             )],
+            None,
         )
         .await;
         let report = execution.reports.first().expect("one write result");
@@ -367,7 +768,6 @@ mod tests {
             !error.to_string().contains("unsupported setting"),
             "an unconfirmed write is not an unsupported setting: {error}"
         );
-        // The CLI releases the session even after the failure.
         let _ = handle.close().await;
     }
 
@@ -385,6 +785,106 @@ mod tests {
         assert!(handle.subscribe().borrow().connection.is_terminal());
     }
 
+    /// A provider that records every frame the session sends.
+    struct RecordingProvider<P> {
+        inner: P,
+        frames: FrameLog,
+    }
+
+    type FrameLog = Arc<Mutex<Vec<Vec<u8>>>>;
+
+    fn recording<P: TransportProvider>(inner: P) -> (RecordingProvider<P>, FrameLog) {
+        let frames: FrameLog = Arc::new(Mutex::new(Vec::new()));
+        (
+            RecordingProvider {
+                inner,
+                frames: Arc::clone(&frames),
+            },
+            frames,
+        )
+    }
+
+    #[async_trait::async_trait]
+    impl<P> TransportProvider for RecordingProvider<P>
+    where
+        P: TransportProvider,
+    {
+        async fn connect(
+            &self,
+            target: &ConnectTarget,
+        ) -> Result<Box<dyn TransportLink>, TransportError> {
+            let link = self.inner.connect(target).await?;
+            Ok(Box::new(RecordingLink {
+                inner: link,
+                frames: Arc::clone(&self.frames),
+            }))
+        }
+    }
+
+    struct RecordingLink {
+        inner: Box<dyn TransportLink>,
+        frames: FrameLog,
+    }
+
+    impl TransportLink for RecordingLink {
+        fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+            let (tx, rx) = self.inner.split();
+            (
+                Box::new(RecordingTx {
+                    inner: tx,
+                    frames: self.frames,
+                }),
+                rx,
+            )
+        }
+    }
+
+    struct RecordingTx {
+        inner: Box<dyn LinkTx>,
+        frames: FrameLog,
+    }
+
+    #[async_trait::async_trait]
+    impl LinkTx for RecordingTx {
+        async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
+            self.frames.lock().expect("frame log").push(data.to_vec());
+            self.inner.send(data).await
+        }
+
+        async fn close(&mut self) {
+            self.inner.close().await;
+        }
+    }
+
+    /// Opens a session on a provider and waits for its first confirmed state.
+    async fn ready_state<P: TransportProvider>(provider: P) -> (SessionHandle, DeviceState) {
+        let handle = SessionRunner::start(
+            provider,
+            ConnectTarget {
+                mac: RedactedMac::from_octets([0; 6]),
+                service: None,
+            },
+        );
+        let view = handle.confirmed_view().await.expect("confirmed state");
+        let ConnectionState::Ready(state) = view.connection else {
+            panic!("expected a ready state");
+        };
+        (handle, state)
+    }
+
+    /// Decodes the commands and bodies of the frames the session sent.
+    fn sent_commands(frames: &FrameLog, model: ModelDriver) -> Vec<([u8; 2], Vec<u8>)> {
+        let mut decoder = openscl4_protocol::FrameDecoder::new(model.framing());
+        for frame in frames.lock().expect("frame log").iter() {
+            decoder.push(frame);
+        }
+        let mut commands = Vec::new();
+        while let Some(frame) = decoder.next_frame().expect("valid outbound frame") {
+            commands.push((frame.command, frame.body.to_vec()));
+        }
+        commands
+    }
+
     /// A virtual device whose next send loses the link after the write reaches
     /// the responder.
     struct ArmingDevice {
@@ -397,7 +897,7 @@ mod tests {
         async fn connect(
             &self,
             _target: &ConnectTarget,
-        ) -> Result<Box<dyn openscl4_transport::TransportLink>, TransportError> {
+        ) -> Result<Box<dyn TransportLink>, TransportError> {
             let (link, disconnect) = self.radio.connect_with_fault_injection();
             Ok(Box::new(ArmLink {
                 inner: link,
@@ -408,18 +908,13 @@ mod tests {
     }
 
     struct ArmLink {
-        inner: Box<dyn openscl4_transport::TransportLink>,
+        inner: Box<dyn TransportLink>,
         disconnect: openscl4_transport_mock::MockDisconnect,
         arm: Arc<AtomicUsize>,
     }
 
-    impl openscl4_transport::TransportLink for ArmLink {
-        fn split(
-            self: Box<Self>,
-        ) -> (
-            Box<dyn openscl4_transport::LinkTx>,
-            Box<dyn openscl4_transport::LinkRx>,
-        ) {
+    impl TransportLink for ArmLink {
+        fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
             let (tx, rx) = self.inner.split();
             (
                 Box::new(ArmTx {
@@ -433,14 +928,14 @@ mod tests {
     }
 
     struct ArmTx {
-        inner: Box<dyn openscl4_transport::LinkTx>,
+        inner: Box<dyn LinkTx>,
         disconnect: openscl4_transport_mock::MockDisconnect,
         arm: Arc<AtomicUsize>,
     }
 
     #[async_trait::async_trait]
-    impl openscl4_transport::LinkTx for ArmTx {
-        async fn send(&mut self, data: bytes::Bytes) -> Result<(), TransportError> {
+    impl LinkTx for ArmTx {
+        async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
             self.inner.send(data).await?;
             if self.arm.load(std::sync::atomic::Ordering::SeqCst) > 0 {
                 self.arm.store(0, std::sync::atomic::Ordering::SeqCst);

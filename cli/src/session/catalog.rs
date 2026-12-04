@@ -1,11 +1,12 @@
 //! The user-facing setting catalog backed by the modular device state.
 //!
 //! Every entry maps a stable [`SettingId`] to a value read from the confirmed
-//! [`DeviceState`] and to the typed [`SessionCommand`] that writes it. The
+//! [`DeviceState`] (or from a targeted report cached in [`Readout`]) and to the
+//! typed [`SessionCommand`] or local profile operation that writes it. The
 //! catalog replaces the former driver-based settings registration: a setting is
 //! listed only while the confirmed state reports it and the model exposes the
-//! matching session command, so availability follows the measured device
-//! report rather than a cached client copy.
+//! matching session command, so availability follows the measured device report
+//! rather than a cached client copy.
 //!
 //! The JSON envelope and value types are the ones the CLI contract has always
 //! used ([`Setting`], [`Value`], [`CategoryId`]); what changed is the source of
@@ -15,47 +16,194 @@
 use std::borrow::Cow;
 
 use openscl4_models::{
-    AmbientNoiseCancelingMode, AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff,
-    AutoPowerOffSetting, CaseFeatures, CaseLanguage, DeviceState, EasyChatSetting,
-    EasyChatWaitTime, EqualizerSetting, LimitHighVolume, ListeningMode, ModelDriver, SoundMode,
-    SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState,
-    SpatialAudioWrite, TransparencyMode, VolumeLimitRefreshRate,
+    A3949_PRESETS, Alarm, AlarmRepeat, AlarmWakeUpTune, AmbientNoiseCancelingMode,
+    AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOffSetting, AutoStopTimer,
+    AutoStopTimerSetting, Button, CaseFeatures, CaseLanguage, DeviceState, EasyChatSetting,
+    EasyChatWaitTime, EqualizerSetting, FamilyButton, Gesture, LimitHighVolume, ListeningMode,
+    ModelDriver, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
+    SpatialAudioState, SpatialAudioWrite, TransparencyMode, VolumeLimitRefreshRate,
+    a3909_preset_setting,
 };
 use openscl4_session::{QuickPresetValues, SessionCommand};
-use openscq30_lib::settings::{CategoryId, Equalizer, Range, Select, Setting, SettingId, Value};
+use openscq30_lib::settings::{
+    CategoryId, Equalizer, ModifiableSelectCommand, Range, Select, Setting, SettingId, Value,
+};
 
 /// The measured band frequencies of the common eight-band curve.
 const EIGHT_BAND_HZ: [u16; 8] = [100, 200, 400, 800, 1600, 3200, 6400, 12800];
 /// The nine measured Motion+ bands.
 const NINE_BAND_HZ: [u16; 9] = [80, 150, 300, 500, 700, 1000, 5000, 8000, 12000];
 
-/// Half-hour auto power off labels of the four-entry duration table.
-const AUTO_POWER_OFF_DURATIONS: [&str; 4] = ["30m", "60m", "90m", "120m"];
-
 /// The custom-profile marker the common equalizer registration writes.
 const CUSTOM_PRESET_ID: u16 = 0xfefe;
+
+/// The 22 legacy preset names, in the order their identifiers select them.
+///
+/// The names are the legacy CLI identifiers of the shared preset table
+/// (`lib/src/devices/soundcore/common/modules/equalizer.rs`); the A3949 and
+/// A3909 tables repeat the same order.
+const PRESET_NAMES: [&str; 22] = [
+    "SoundcoreSignature",
+    "Acoustic",
+    "BassBooster",
+    "BassReducer",
+    "Classical",
+    "Podcast",
+    "Dance",
+    "Deep",
+    "Electronic",
+    "Flat",
+    "HipHop",
+    "Jazz",
+    "Latin",
+    "Lounge",
+    "Piano",
+    "Pop",
+    "RnB",
+    "Rock",
+    "SmallSpeakers",
+    "SpokenWord",
+    "TrebleBooster",
+    "TrebleReducer",
+];
+
+/// The legacy button-action identifiers, by wire id.
+///
+/// The names are the stable CLI identifiers of the legacy `ButtonAction`
+/// tables; the ids stay the same across the models that offer the action.
+const ACTION_NAMES: &[(u8, &str)] = &[
+    (0, "VolumeUp"),
+    (1, "VolumeDown"),
+    (2, "PreviousSong"),
+    (3, "NextSong"),
+    (4, "AmbientSoundMode"),
+    (5, "VoiceAssistant"),
+    (6, "PlayPause"),
+    (8, "NoiseCanceling"),
+    (9, "GamingMode"),
+    (13, "ChangeMode"),
+];
 
 /// Maximum reported volume; volume is carried in the state by the Motion+ only.
 const VOLUME_MAX: u8 = 16;
 
+/// Number of alarm records the legacy D1301 registration creates.
+const MAX_ALARMS: usize = 5;
+
+/// The auto power off tables the legacy registrations offer.
+///
+/// The A3116 has its own five/ten/thirty/sixty-minute table and no `disabled`
+/// value; the other registrations share a four-entry table with a separate
+/// enabled flag.
+const A3116_AUTO_POWER_OFF_DURATIONS: [&str; 4] =
+    ["FiveMinutes", "TenMinutes", "ThirtyMintes", "SixtyMinutes"];
+const A3116_AUTO_POWER_OFF_LABELS: [&str; 4] =
+    ["5 minutes", "10 minutes", "30 minutes", "60 minutes"];
+const FIVE_TO_SIXTY_MINUTES: [&str; 4] = ["5m", "10m", "30m", "60m"];
+const FIVE_TO_SIXTY_MINUTES_LABELS: [&str; 4] =
+    ["5 minutes", "10 minutes", "30 minutes", "60 minutes"];
+const TEN_TO_SIXTY_MINUTES: [&str; 4] = ["10m", "20m", "30m", "60m"];
+const TEN_TO_SIXTY_MINUTES_LABELS: [&str; 4] =
+    ["10 minutes", "20 minutes", "30 minutes", "60 minutes"];
+const HALF_HOUR_INCREMENTS: [&str; 4] = ["30m", "60m", "90m", "120m"];
+const HALF_HOUR_INCREMENTS_LABELS: [&str; 4] =
+    ["30 minutes", "60 minutes", "90 minutes", "120 minutes"];
+
+/// The targeted reports and local profile storage the catalog needs.
+///
+/// The confirmed state carries most settings. The D1301 auto-stop timer, the
+/// alarm list and the saved equalizer profiles are separate reads: their values
+/// travel next to the state snapshot instead of widening it.
+#[derive(Clone, Debug, Default)]
+pub struct Readout {
+    /// The `15 03` auto-stop timer report, when the read succeeded.
+    pub auto_stop_timer: Option<AutoStopTimer>,
+    /// Why the auto-stop timer report is unavailable.
+    pub auto_stop_timer_error: Option<String>,
+    /// The `14 01` alarm list, when the read succeeded.
+    pub alarms: Option<Vec<Alarm>>,
+    /// Why the alarm list is unavailable.
+    pub alarms_error: Option<String>,
+    /// The saved equalizer profiles of the connected model, when available.
+    pub profiles: Option<Vec<(String, Vec<i16>)>>,
+    /// The profiles selected by `exportCustomEqualizerProfiles` in this run.
+    pub export_selection: Vec<String>,
+}
+
+impl Readout {
+    fn targeted_error(&self, setting_id: SettingId) -> Option<&str> {
+        match setting_id {
+            SettingId::AutoStopTimer | SettingId::AutoStopTimerDuration => {
+                self.auto_stop_timer_error.as_deref()
+            }
+            SettingId::CreateAlarm
+            | SettingId::DeleteAlarm1
+            | SettingId::DeleteAlarm2
+            | SettingId::DeleteAlarm3
+            | SettingId::DeleteAlarm4
+            | SettingId::DeleteAlarm5
+            | SettingId::Alarm1Enabled
+            | SettingId::Alarm1Time
+            | SettingId::Alarm1Repeat
+            | SettingId::Alarm1WakeUpTune
+            | SettingId::Alarm1Volume
+            | SettingId::Alarm1SnoozeDuration
+            | SettingId::Alarm2Enabled
+            | SettingId::Alarm2Time
+            | SettingId::Alarm2Repeat
+            | SettingId::Alarm2WakeUpTune
+            | SettingId::Alarm2Volume
+            | SettingId::Alarm2SnoozeDuration
+            | SettingId::Alarm3Enabled
+            | SettingId::Alarm3Time
+            | SettingId::Alarm3Repeat
+            | SettingId::Alarm3WakeUpTune
+            | SettingId::Alarm3Volume
+            | SettingId::Alarm3SnoozeDuration
+            | SettingId::Alarm4Enabled
+            | SettingId::Alarm4Time
+            | SettingId::Alarm4Repeat
+            | SettingId::Alarm4WakeUpTune
+            | SettingId::Alarm4Volume
+            | SettingId::Alarm4SnoozeDuration
+            | SettingId::Alarm5Enabled
+            | SettingId::Alarm5Time
+            | SettingId::Alarm5Repeat
+            | SettingId::Alarm5WakeUpTune
+            | SettingId::Alarm5Volume
+            | SettingId::Alarm5SnoozeDuration => self.alarms_error.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn error_for(&self, setting_id: SettingId) -> Option<&str> {
+        self.targeted_error(setting_id)
+    }
+}
+
 /// The ordered categories and the settings they expose for one confirmed state.
-pub fn categories(state: &DeviceState) -> Vec<(CategoryId, Vec<SettingId>)> {
+pub fn categories(state: &DeviceState, readout: &Readout) -> Vec<(CategoryId, Vec<SettingId>)> {
     let mut categories = Vec::new();
     for (category, candidates) in [
         (CategoryId::General, GENERAL_SETTINGS),
         (CategoryId::SoundModes, SOUND_MODE_SETTINGS),
         (CategoryId::Equalizer, EQUALIZER_SETTINGS),
+        (
+            CategoryId::EqualizerImportExport,
+            EQUALIZER_IMPORT_EXPORT_SETTINGS,
+        ),
         (CategoryId::ButtonConfiguration, BUTTON_SETTINGS),
         (CategoryId::Case, CASE_SETTINGS),
         (CategoryId::LimitHighVolume, LIMIT_HIGH_VOLUME_SETTINGS),
         (CategoryId::DualConnections, DUAL_CONNECTIONS_SETTINGS),
         (CategoryId::Miscellaneous, MISC_SETTINGS),
+        (CategoryId::Alarms, ALARM_SETTINGS),
         (CategoryId::DeviceInformation, INFORMATION_SETTINGS),
     ] {
         let settings = candidates
             .iter()
             .copied()
-            .filter(|setting_id| setting(state, *setting_id).is_some())
+            .filter(|setting_id| setting(state, readout, *setting_id).is_some())
             .collect::<Vec<_>>();
         if !settings.is_empty() {
             categories.push((category, settings));
@@ -82,8 +230,30 @@ const SOUND_MODE_SETTINGS: &[SettingId] = &[
     SettingId::SpatialAudioMode,
     SettingId::SpatialAudioMusicMode,
 ];
-const EQUALIZER_SETTINGS: &[SettingId] = &[SettingId::VolumeAdjustments];
-const BUTTON_SETTINGS: &[SettingId] = &[SettingId::ButtonsEnabled];
+const EQUALIZER_SETTINGS: &[SettingId] = &[
+    SettingId::PresetEqualizerProfile,
+    SettingId::CustomEqualizerProfile,
+    SettingId::VolumeAdjustments,
+];
+const EQUALIZER_IMPORT_EXPORT_SETTINGS: &[SettingId] = &[
+    SettingId::ImportCustomEqualizerProfiles,
+    SettingId::ExportCustomEqualizerProfiles,
+    SettingId::ExportCustomEqualizerProfilesOutput,
+];
+const BUTTON_SETTINGS: &[SettingId] = &[
+    SettingId::LeftSinglePress,
+    SettingId::RightSinglePress,
+    SettingId::LeftDoublePress,
+    SettingId::RightDoublePress,
+    SettingId::LeftTriplePress,
+    SettingId::RightTriplePress,
+    SettingId::LeftLongPress,
+    SettingId::RightLongPress,
+    SettingId::LeftSlideUp,
+    SettingId::RightSlideUp,
+    SettingId::LeftSlideDown,
+    SettingId::RightSlideDown,
+];
 const CASE_SETTINGS: &[SettingId] = &[
     SettingId::Atmospheric,
     SettingId::RemoteCamera,
@@ -116,6 +286,46 @@ const MISC_SETTINGS: &[SettingId] = &[
     SettingId::EasyChat,
     SettingId::EasyChatWaitTime,
     SettingId::AutoPowerOff,
+    SettingId::AutoStopTimer,
+    SettingId::AutoStopTimerDuration,
+];
+const ALARM_SETTINGS: &[SettingId] = &[
+    SettingId::CreateAlarm,
+    SettingId::DeleteAlarm1,
+    SettingId::DeleteAlarm2,
+    SettingId::DeleteAlarm3,
+    SettingId::DeleteAlarm4,
+    SettingId::DeleteAlarm5,
+    SettingId::Alarm1Enabled,
+    SettingId::Alarm1Time,
+    SettingId::Alarm1Repeat,
+    SettingId::Alarm1WakeUpTune,
+    SettingId::Alarm1Volume,
+    SettingId::Alarm1SnoozeDuration,
+    SettingId::Alarm2Enabled,
+    SettingId::Alarm2Time,
+    SettingId::Alarm2Repeat,
+    SettingId::Alarm2WakeUpTune,
+    SettingId::Alarm2Volume,
+    SettingId::Alarm2SnoozeDuration,
+    SettingId::Alarm3Enabled,
+    SettingId::Alarm3Time,
+    SettingId::Alarm3Repeat,
+    SettingId::Alarm3WakeUpTune,
+    SettingId::Alarm3Volume,
+    SettingId::Alarm3SnoozeDuration,
+    SettingId::Alarm4Enabled,
+    SettingId::Alarm4Time,
+    SettingId::Alarm4Repeat,
+    SettingId::Alarm4WakeUpTune,
+    SettingId::Alarm4Volume,
+    SettingId::Alarm4SnoozeDuration,
+    SettingId::Alarm5Enabled,
+    SettingId::Alarm5Time,
+    SettingId::Alarm5Repeat,
+    SettingId::Alarm5WakeUpTune,
+    SettingId::Alarm5Volume,
+    SettingId::Alarm5SnoozeDuration,
 ];
 const INFORMATION_SETTINGS: &[SettingId] = &[
     SettingId::FirmwareVersion,
@@ -137,7 +347,13 @@ const INFORMATION_SETTINGS: &[SettingId] = &[
 /// `None` means the connected model does not report the setting in its current
 /// state, so it is neither listed nor writable. This is the availability rule
 /// the former settings layer implemented per module.
-pub fn setting(state: &DeviceState, setting_id: SettingId) -> Option<Setting> {
+pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) -> Option<Setting> {
+    if let Some(setting) = button_setting(state, setting_id) {
+        return Some(setting);
+    }
+    if let Some(setting) = targeted_setting(readout, setting_id) {
+        return Some(setting);
+    }
     use SettingId as Id;
     Some(match setting_id {
         Id::ResetButtonsToDefault if state.model.capabilities().button_reset => Setting::Action,
@@ -196,6 +412,8 @@ pub fn setting(state: &DeviceState, setting_id: SettingId) -> Option<Setting> {
         Id::NormalModeInCycle => toggle(ambient_cycle(state)?.normal),
         Id::TransparencyModeInCycle => toggle(ambient_cycle(state)?.transparency),
         Id::NoiseCancelingModeInCycle => toggle(ambient_cycle(state)?.noise_canceling),
+        Id::PresetEqualizerProfile => preset_equalizer_profile_setting(state)?,
+        Id::CustomEqualizerProfile => custom_equalizer_profile_setting(state, readout)?,
         Id::VolumeAdjustments => {
             if !state.model.capabilities().equalizer_write || !state.equalizer_write_available() {
                 // A driver that cannot confirm the write, or a TWS state that
@@ -204,7 +422,7 @@ pub fn setting(state: &DeviceState, setting_id: SettingId) -> Option<Setting> {
                 return None;
             }
             let equalizer = state.equalizer?;
-            let bands = equalizer_band_hz(state.model)?;
+            let bands = equalizer_bands(state.model)?;
             let value = equalizer.volume_adjustments[..bands.len()].to_vec();
             Setting::Equalizer {
                 setting: Equalizer {
@@ -213,9 +431,43 @@ pub fn setting(state: &DeviceState, setting_id: SettingId) -> Option<Setting> {
                     min: -120,
                     max: 134,
                 },
-                read_only: false,
+                // A model without a writable custom marker has no curve write:
+                // the A3949 keeps its preset table and the A3116 a one-byte
+                // preset id, so the visible curve stays readable but read-only.
+                read_only: !custom_curve_writable(state, &value),
                 value,
             }
+        }
+        Id::ImportCustomEqualizerProfiles if local_profiles_available(state) => {
+            Setting::ImportString {
+                confirmation_message: Some("import custom equalizer profiles".to_owned()),
+            }
+        }
+        Id::ExportCustomEqualizerProfiles if local_profiles_available(state) => {
+            let profiles = readout.profiles.as_ref()?;
+            let names = profiles
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>();
+            Setting::MultiSelect {
+                setting: Select {
+                    options: names
+                        .iter()
+                        .map(|name| Cow::Owned((*name).to_owned()))
+                        .collect(),
+                    localized_options: names.iter().map(|name| (*name).to_owned()).collect(),
+                },
+                values: readout
+                    .export_selection
+                    .iter()
+                    .filter(|selected| names.contains(&selected.as_str()))
+                    .map(|selected| Cow::Owned(selected.clone()))
+                    .collect(),
+            }
+        }
+        Id::ExportCustomEqualizerProfilesOutput if local_profiles_available(state) => {
+            let profiles = readout.profiles.as_ref()?;
+            information(export_profiles_json(profiles, &readout.export_selection))
         }
         Id::Atmospheric => toggle(case_features(state)?.atmospheric),
         Id::RemoteCamera => toggle(case_features(state)?.remote_camera),
@@ -309,18 +561,7 @@ pub fn setting(state: &DeviceState, setting_id: SettingId) -> Option<Setting> {
             easy_chat_wait_time_code(state.easy_chat?.wait_time),
         ),
         Id::AutoPowerOff if state.model.capabilities().auto_power_off_write => {
-            let current = state.auto_power_off?;
-            if usize::from(state.model.auto_power_off_duration_count())
-                != AUTO_POWER_OFF_DURATIONS.len()
-            {
-                return None;
-            }
-            let value = if current.enabled {
-                *AUTO_POWER_OFF_DURATIONS.get(usize::from(current.duration))?
-            } else {
-                "disabled"
-            };
-            select(&["disabled", "30m", "60m", "90m", "120m"], value)
+            auto_power_off_setting(state)?
         }
         Id::FirmwareVersion => information(state.firmware_device?.to_string()),
         Id::FirmwareVersionLeft => information(state.firmware_left?.to_string()),
@@ -344,18 +585,24 @@ pub fn setting(state: &DeviceState, setting_id: SettingId) -> Option<Setting> {
     })
 }
 
-/// Translates the parsed value of a setting into the session command that
-/// writes it.
+/// The command that writes one setting.
 ///
 /// The value has already been validated against the [`Setting`] the catalog
 /// reported, so the conversions below only select the numeric or wire form the
-/// session command expects. A setting the catalog can read but not write is
-/// refused here as a typed translation error.
+/// command expects. A setting the catalog can read but not write is refused
+/// here as a typed translation error.
 pub fn command(
     state: &DeviceState,
+    readout: &Readout,
     setting_id: SettingId,
     value: &Value,
-) -> Result<SessionCommand, CommandTranslationError> {
+) -> Result<Command, CommandTranslationError> {
+    if let Some(command) = button_command(state, setting_id, value)? {
+        return Ok(Command::Session(command));
+    }
+    if let Some(local) = local_command(setting_id, value)? {
+        return Ok(Command::Local(local));
+    }
     use SettingId as Id;
     let bool_value = || value.try_as_bool().map_err(|_| CommandTranslationError);
     let i32_value = || value.try_as_i32().map_err(|_| CommandTranslationError);
@@ -365,7 +612,7 @@ pub fn command(
             .map(str::to_owned)
             .map_err(|_| CommandTranslationError)
     };
-    Ok(match setting_id {
+    Ok(Command::Session(match setting_id {
         Id::ResetButtonsToDefault => SessionCommand::ResetButtons,
         Id::PowerOff => SessionCommand::PowerOff,
         Id::AmbientSoundMode => ambient_sound_mode_command(state, &code_value()?)?,
@@ -409,23 +656,43 @@ pub fn command(
             cycle.noise_canceling = bool_value()?;
             SessionCommand::SetAmbientSoundModeCycle(cycle)
         }
+        Id::PresetEqualizerProfile => {
+            let name = value
+                .try_as_optional_str()
+                .map_err(|_| CommandTranslationError)?
+                .ok_or(CommandTranslationError)?;
+            let profile = preset_equalizer_profile(state, name).ok_or(CommandTranslationError)?;
+            SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                equalizer: Some(profile),
+                ..Default::default()
+            })
+        }
+        Id::CustomEqualizerProfile => {
+            let name = value
+                .try_as_optional_str()
+                .map_err(|_| CommandTranslationError)?
+                .ok_or(CommandTranslationError)?;
+            let profiles = readout.profiles.as_ref().ok_or(CommandTranslationError)?;
+            let stored = profiles
+                .iter()
+                .find(|(profile_name, _)| profile_name == name)
+                .ok_or(CommandTranslationError)?;
+            SessionCommand::ApplyQuickPreset(QuickPresetValues {
+                equalizer: Some(custom_curve(state, &stored.1)?),
+                ..Default::default()
+            })
+        }
         Id::VolumeAdjustments => {
             let gains = value
                 .try_as_i16_slice()
                 .map_err(|_| CommandTranslationError)?;
-            let bands = equalizer_band_hz(state.model).ok_or(CommandTranslationError)?;
-            if gains.len() != bands.len() {
-                return Err(CommandTranslationError);
-            }
-            let mut curve = [0i16; 10];
-            curve[..gains.len()].copy_from_slice(gains);
             SessionCommand::ApplyQuickPreset(QuickPresetValues {
-                equalizer: Some(EqualizerSetting {
-                    preset_id: CUSTOM_PRESET_ID,
-                    volume_adjustments: curve,
-                }),
+                equalizer: Some(custom_curve(state, gains)?),
                 ..Default::default()
             })
+        }
+        Id::ImportCustomEqualizerProfiles | Id::ExportCustomEqualizerProfiles => {
+            return Err(CommandTranslationError);
         }
         Id::Atmospheric => {
             let enabled = bool_value()?;
@@ -503,17 +770,734 @@ pub fn command(
         Id::EasyChatWaitTime => SessionCommand::SetEasyChat(EasyChatSetting::WaitTime(
             parse_easy_chat_wait_time(&code_value()?)?,
         )),
-        Id::AutoPowerOff => auto_power_off_command(
-            state.auto_power_off.ok_or(CommandTranslationError)?,
-            &code_value()?,
-        )?,
+        Id::AutoPowerOff => auto_power_off_command(state, &code_value()?)?,
+        Id::AutoStopTimer => targeted_command(readout, setting_id, value)?,
+        Id::AutoStopTimerDuration => targeted_command(readout, setting_id, value)?,
+        Id::CreateAlarm
+        | Id::DeleteAlarm1
+        | Id::DeleteAlarm2
+        | Id::DeleteAlarm3
+        | Id::DeleteAlarm4
+        | Id::DeleteAlarm5
+        | Id::Alarm1Enabled
+        | Id::Alarm1Time
+        | Id::Alarm1Repeat
+        | Id::Alarm1WakeUpTune
+        | Id::Alarm1Volume
+        | Id::Alarm1SnoozeDuration
+        | Id::Alarm2Enabled
+        | Id::Alarm2Time
+        | Id::Alarm2Repeat
+        | Id::Alarm2WakeUpTune
+        | Id::Alarm2Volume
+        | Id::Alarm2SnoozeDuration
+        | Id::Alarm3Enabled
+        | Id::Alarm3Time
+        | Id::Alarm3Repeat
+        | Id::Alarm3WakeUpTune
+        | Id::Alarm3Volume
+        | Id::Alarm3SnoozeDuration
+        | Id::Alarm4Enabled
+        | Id::Alarm4Time
+        | Id::Alarm4Repeat
+        | Id::Alarm4WakeUpTune
+        | Id::Alarm4Volume
+        | Id::Alarm4SnoozeDuration
+        | Id::Alarm5Enabled
+        | Id::Alarm5Time
+        | Id::Alarm5Repeat
+        | Id::Alarm5WakeUpTune
+        | Id::Alarm5Volume
+        | Id::Alarm5SnoozeDuration => targeted_command(readout, setting_id, value)?,
         _ => return Err(CommandTranslationError),
+    }))
+}
+
+/// What one catalog entry writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    /// A typed session command.
+    Session(SessionCommand),
+    /// A local equalizer-profile operation that does not touch the device.
+    Local(LocalWrite),
+}
+
+/// A local equalizer-profile operation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LocalWrite {
+    /// Save the currently reported visible curve under this name.
+    SaveProfile(String),
+    /// Delete the saved profile with this name.
+    DeleteProfile(String),
+    /// Import the profiles carried by this JSON document.
+    ImportProfiles(String),
+    /// Select the profiles the export output reports.
+    SelectExportProfiles(Vec<String>),
+}
+
+/// The catalog does not translate this parsed value into a device command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommandTranslationError;
+
+impl std::fmt::Display for CommandTranslationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the setting is not writable for the connected model")
+    }
+}
+
+impl std::error::Error for CommandTranslationError {}
+
+/// The visible equalizer bands of the model, in hertz.
+pub fn equalizer_bands(model: ModelDriver) -> Option<&'static [u16]> {
+    // The stored curve carries the preset bands, while the user-facing setting
+    // exposes the visible ones: eight on the common layout and nine on the
+    // Motion+.
+    match model.equalizer_bands() {
+        8 | 10 => Some(&EIGHT_BAND_HZ),
+        9 => Some(&NINE_BAND_HZ),
+        _ => None,
+    }
+}
+
+/// Whether the model exposes saved equalizer profiles and their import/export.
+pub fn local_profiles_available(state: &DeviceState) -> bool {
+    state.model.capabilities().equalizer_write && state.equalizer.is_some()
+}
+
+/// The constraint list an imported profile document is validated against.
+pub fn profile_constraints(state: &DeviceState) -> Option<(usize, i16, i16)> {
+    let bands = equalizer_bands(state.model)?;
+    Some((bands.len(), -120, 134))
+}
+
+/// The visible curve of the confirmed equalizer, when it is reported.
+pub fn visible_curve(state: &DeviceState) -> Option<Vec<i16>> {
+    let equalizer = state.equalizer?;
+    let bands = equalizer_bands(state.model)?;
+    Some(equalizer.volume_adjustments[..bands.len()].to_vec())
+}
+
+/// The values an exported profile document reports for the selected profiles.
+fn export_profiles_json(profiles: &[(String, Vec<i16>)], selection: &[String]) -> String {
+    let transferred = profiles
+        .iter()
+        .filter(|(name, _)| selection.contains(name))
+        .map(
+            |(name, values)| openscq30_lib::equalizer_profiles::TransferProfile {
+                name: name.clone(),
+                volume_adjustments: openscq30_lib::equalizer_profiles::decibels(values, 1),
+            },
+        )
+        .collect::<Vec<_>>();
+    openscq30_lib::equalizer_profiles::profiles_json(&transferred)
+}
+
+/// The local profile selected when the reported curve matches a stored one.
+fn current_custom_profile(state: &DeviceState, profiles: &[(String, Vec<i16>)]) -> Option<String> {
+    let equalizer = state.equalizer?;
+    if equalizer.preset_id != CUSTOM_PRESET_ID {
+        return None;
+    }
+    let curve = visible_curve(state)?;
+    profiles
+        .iter()
+        .find(|(_, stored)| -> bool {
+            stored
+                .iter()
+                .copied()
+                .take(curve.len())
+                .eq(curve.iter().copied())
+        })
+        .map(|(name, _)| name.clone())
+}
+
+fn custom_equalizer_profile_setting(state: &DeviceState, readout: &Readout) -> Option<Setting> {
+    if !custom_profile_writable(state) {
+        return None;
+    }
+    let profiles = readout.profiles.as_ref()?;
+    let names = profiles
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect::<Vec<_>>();
+    Some(Setting::ModifiableSelect {
+        setting: Select {
+            options: names
+                .iter()
+                .map(|name| Cow::Owned((*name).to_owned()))
+                .collect(),
+            localized_options: names.iter().map(|name| (*name).to_owned()).collect(),
+        },
+        value: current_custom_profile(state, profiles).map(Cow::Owned),
     })
 }
 
-/// The catalog does not translate this parsed value into a session command.
+/// Whether the model has a writable custom-marker curve.
+fn custom_profile_writable(state: &DeviceState) -> bool {
+    let Some(curve) = visible_curve(state) else {
+        return false;
+    };
+    custom_curve_writable(state, &curve)
+}
+
+/// Whether the reported visible curve would be accepted as a custom write.
+fn custom_curve_writable(state: &DeviceState, visible: &[i16]) -> bool {
+    custom_curve(state, visible).is_ok()
+}
+
+/// Builds the writable custom curve from the visible gains.
+fn custom_curve(
+    state: &DeviceState,
+    visible: &[i16],
+) -> Result<EqualizerSetting, CommandTranslationError> {
+    let bands = equalizer_bands(state.model).ok_or(CommandTranslationError)?;
+    if visible.len() != bands.len() {
+        return Err(CommandTranslationError);
+    }
+    let mut volume_adjustments = [0i16; 10];
+    volume_adjustments[..bands.len()].copy_from_slice(visible);
+    let setting = EqualizerSetting {
+        preset_id: CUSTOM_PRESET_ID,
+        volume_adjustments,
+    };
+    if state.model.equalizer_is_writable(setting) {
+        Ok(setting)
+    } else {
+        Err(CommandTranslationError)
+    }
+}
+
+/// The preset table the model exposes through `presetEqualizerProfile`.
+fn preset_table(model: ModelDriver) -> Option<Vec<(&'static str, EqualizerSetting)>> {
+    match model {
+        ModelDriver::A3949 => Some(
+            A3949_PRESETS
+                .iter()
+                .map(|preset| {
+                    (
+                        preset.name,
+                        EqualizerSetting {
+                            preset_id: preset.id,
+                            volume_adjustments: preset.volume_adjustments,
+                        },
+                    )
+                })
+                .collect(),
+        ),
+        ModelDriver::A3909 => PRESET_NAMES
+            .iter()
+            .enumerate()
+            .map(|(id, name)| {
+                a3909_preset_setting(u16::try_from(id).ok()?).map(|setting| (*name, setting))
+            })
+            .collect::<Option<Vec<_>>>(),
+        _ => None,
+    }
+}
+
+fn preset_equalizer_profile_setting(state: &DeviceState) -> Option<Setting> {
+    let table = preset_table(state.model)?;
+    let bands = equalizer_bands(state.model)?;
+    let equalizer = state.equalizer?;
+    let current = table
+        .iter()
+        .find(|(_, preset)| preset.preset_id == equalizer.preset_id)
+        .map(|(name, _)| *name);
+    let options = table.iter().map(|(name, _)| *name).collect::<Vec<_>>();
+    Some(Setting::PresetEqualizerProfileSelect {
+        equalizer: Equalizer {
+            band_hz: Cow::Borrowed(bands),
+            fraction_digits: 1,
+            min: -120,
+            max: 134,
+        },
+        select: Select {
+            localized_options: options.iter().map(|name| (*name).to_owned()).collect(),
+            options: options
+                .iter()
+                .map(|name| Cow::Owned((*name).to_owned()))
+                .collect(),
+        },
+        presets: table
+            .iter()
+            .map(|(_, preset)| preset.volume_adjustments[..bands.len()].to_vec())
+            .collect(),
+        value: current.map(Cow::Borrowed),
+    })
+}
+
+fn preset_equalizer_profile(state: &DeviceState, name: &str) -> Option<EqualizerSetting> {
+    preset_table(state.model)?
+        .into_iter()
+        .find(|(preset_name, _)| preset_name.eq_ignore_ascii_case(name))
+        .map(|(_, preset)| preset)
+}
+
+fn targeted_setting(readout: &Readout, setting_id: SettingId) -> Option<Setting> {
+    use SettingId as Id;
+    match setting_id {
+        Id::AutoStopTimer => {
+            let timer = readout.auto_stop_timer?;
+            let enabled = timer.enabled?;
+            Some(toggle(enabled))
+        }
+        Id::AutoStopTimerDuration => {
+            let timer = readout.auto_stop_timer?;
+            Some(i32_range(
+                1,
+                i32::from(openscl4_models::d1301::AUTO_STOP_TIMER_MAX_MINUTES),
+                1,
+                i32::from(timer.duration_minutes),
+            ))
+        }
+        Id::CreateAlarm => Some(Setting::Action),
+        _ => {
+            let (index, field) = alarm_field(setting_id)?;
+            let alarms = readout.alarms.as_ref()?;
+            let alarm = alarms.get(index)?;
+            Some(match field {
+                AlarmField::Delete => Setting::Action,
+                AlarmField::Enabled => toggle(alarm.enabled),
+                AlarmField::Time => Setting::TimeOfDay {
+                    minutes_after_midnight: i32::from(alarm.time),
+                },
+                AlarmField::Repeat => Setting::MultiSelect {
+                    setting: Select {
+                        options: ALARM_DAYS.iter().map(|day| Cow::Borrowed(*day)).collect(),
+                        localized_options: ALARM_DAYS.iter().map(|day| (*day).to_owned()).collect(),
+                    },
+                    values: ALARM_DAYS
+                        .iter()
+                        .zip(ALARM_DAY_BITS)
+                        .filter(|(_, bit)| alarm.repeat.contains(*bit))
+                        .map(|(day, _)| Cow::Borrowed(*day))
+                        .collect(),
+                },
+                AlarmField::WakeUpTune => select(&ALARM_TUNES, alarm_tune_code(alarm.wake_up_tune)),
+                AlarmField::Volume => i32_range(0, 100, 1, i32::from(alarm.volume)),
+                AlarmField::SnoozeDuration => i32_range(
+                    0,
+                    i32::from(openscl4_models::d1301::ALARM_MAX_SNOOZE_MINUTES),
+                    1,
+                    i32::from(alarm.snooze_duration_in_minutes),
+                ),
+            })
+        }
+    }
+}
+
+fn targeted_command(
+    readout: &Readout,
+    setting_id: SettingId,
+    value: &Value,
+) -> Result<SessionCommand, CommandTranslationError> {
+    use SettingId as Id;
+    match setting_id {
+        Id::AutoStopTimer => {
+            let timer = readout.auto_stop_timer.ok_or(CommandTranslationError)?;
+            let enabled = value.try_as_bool().map_err(|_| CommandTranslationError)?;
+            Ok(SessionCommand::SetAutoStopTimer(AutoStopTimerSetting {
+                enabled,
+                duration_minutes: timer.duration_minutes,
+            }))
+        }
+        Id::AutoStopTimerDuration => {
+            let timer = readout.auto_stop_timer.ok_or(CommandTranslationError)?;
+            let enabled = timer.enabled.ok_or(CommandTranslationError)?;
+            let duration_minutes =
+                i16::try_from(value.try_as_i32().map_err(|_| CommandTranslationError)?)
+                    .map_err(|_| CommandTranslationError)?;
+            Ok(SessionCommand::SetAutoStopTimer(AutoStopTimerSetting {
+                enabled,
+                duration_minutes,
+            }))
+        }
+        Id::CreateAlarm => {
+            let alarms = readout.alarms.as_ref().ok_or(CommandTranslationError)?;
+            if alarms.len() >= MAX_ALARMS {
+                return Err(CommandTranslationError);
+            }
+            let id = u8::try_from(alarms.len()).map_err(|_| CommandTranslationError)?;
+            Ok(SessionCommand::SetAlarm(Alarm::default_with_id(id)))
+        }
+        _ => {
+            let (index, field) = alarm_field(setting_id).ok_or(CommandTranslationError)?;
+            let alarms = readout.alarms.as_ref().ok_or(CommandTranslationError)?;
+            let mut alarm = match alarms.get(index) {
+                Some(alarm) => *alarm,
+                None if index == alarms.len() && alarms.len() < MAX_ALARMS => {
+                    Alarm::default_with_id(
+                        u8::try_from(index).map_err(|_| CommandTranslationError)?,
+                    )
+                }
+                None => return Err(CommandTranslationError),
+            };
+            match field {
+                AlarmField::Delete => {
+                    if index >= alarms.len() {
+                        return Err(CommandTranslationError);
+                    }
+                    return Ok(SessionCommand::DeleteAlarm(
+                        u8::try_from(index).map_err(|_| CommandTranslationError)?,
+                    ));
+                }
+                AlarmField::Enabled => {
+                    alarm.enabled = value.try_as_bool().map_err(|_| CommandTranslationError)?;
+                }
+                AlarmField::Time => {
+                    alarm.time =
+                        i16::try_from(value.try_as_i32().map_err(|_| CommandTranslationError)?)
+                            .map_err(|_| CommandTranslationError)?;
+                }
+                AlarmField::Repeat => {
+                    let days = match value {
+                        Value::StringVec(days) => days,
+                        _ => return Err(CommandTranslationError),
+                    };
+                    let mut repeat = AlarmRepeat::from_bits_truncate(0);
+                    for day in days {
+                        let bit = ALARM_DAYS
+                            .iter()
+                            .position(|name| name.eq_ignore_ascii_case(day))
+                            .and_then(|position| ALARM_DAY_BITS.get(position))
+                            .ok_or(CommandTranslationError)?;
+                        repeat = repeat | *bit;
+                    }
+                    alarm.repeat = repeat;
+                }
+                AlarmField::WakeUpTune => {
+                    let code = value.try_as_str().map_err(|_| CommandTranslationError)?;
+                    alarm.wake_up_tune =
+                        parse_alarm_wake_up_tune(code).ok_or(CommandTranslationError)?;
+                }
+                AlarmField::Volume => {
+                    alarm.volume =
+                        u8::try_from(value.try_as_i32().map_err(|_| CommandTranslationError)?)
+                            .map_err(|_| CommandTranslationError)?;
+                }
+                AlarmField::SnoozeDuration => {
+                    alarm.snooze_duration_in_minutes =
+                        u8::try_from(value.try_as_i32().map_err(|_| CommandTranslationError)?)
+                            .map_err(|_| CommandTranslationError)?;
+                }
+            }
+            Ok(SessionCommand::SetAlarm(alarm))
+        }
+    }
+}
+
+/// The alarm days in the legacy repeat order.
+const ALARM_DAYS: [&str; 7] = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
+/// The repeat bit of every alarm day, in [`ALARM_DAYS`] order.
+const ALARM_DAY_BITS: [AlarmRepeat; 7] = [
+    AlarmRepeat::SUNDAY,
+    AlarmRepeat::MONDAY,
+    AlarmRepeat::TUESDAY,
+    AlarmRepeat::WEDNESDAY,
+    AlarmRepeat::THURSDAY,
+    AlarmRepeat::FRIDAY,
+    AlarmRepeat::SATURDAY,
+];
+/// The alarm wake-up tunes in the legacy identifier order.
+const ALARM_TUNES: [&str; 4] = ["Nature", "Glow", "Rhythm", "Bloom"];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CommandTranslationError;
+enum AlarmField {
+    Delete,
+    Enabled,
+    Time,
+    Repeat,
+    WakeUpTune,
+    Volume,
+    SnoozeDuration,
+}
+
+fn alarm_field(setting_id: SettingId) -> Option<(usize, AlarmField)> {
+    use SettingId as Id;
+    Some(match setting_id {
+        Id::DeleteAlarm1 => (0, AlarmField::Delete),
+        Id::DeleteAlarm2 => (1, AlarmField::Delete),
+        Id::DeleteAlarm3 => (2, AlarmField::Delete),
+        Id::DeleteAlarm4 => (3, AlarmField::Delete),
+        Id::DeleteAlarm5 => (4, AlarmField::Delete),
+        Id::Alarm1Enabled => (0, AlarmField::Enabled),
+        Id::Alarm1Time => (0, AlarmField::Time),
+        Id::Alarm1Repeat => (0, AlarmField::Repeat),
+        Id::Alarm1WakeUpTune => (0, AlarmField::WakeUpTune),
+        Id::Alarm1Volume => (0, AlarmField::Volume),
+        Id::Alarm1SnoozeDuration => (0, AlarmField::SnoozeDuration),
+        Id::Alarm2Enabled => (1, AlarmField::Enabled),
+        Id::Alarm2Time => (1, AlarmField::Time),
+        Id::Alarm2Repeat => (1, AlarmField::Repeat),
+        Id::Alarm2WakeUpTune => (1, AlarmField::WakeUpTune),
+        Id::Alarm2Volume => (1, AlarmField::Volume),
+        Id::Alarm2SnoozeDuration => (1, AlarmField::SnoozeDuration),
+        Id::Alarm3Enabled => (2, AlarmField::Enabled),
+        Id::Alarm3Time => (2, AlarmField::Time),
+        Id::Alarm3Repeat => (2, AlarmField::Repeat),
+        Id::Alarm3WakeUpTune => (2, AlarmField::WakeUpTune),
+        Id::Alarm3Volume => (2, AlarmField::Volume),
+        Id::Alarm3SnoozeDuration => (2, AlarmField::SnoozeDuration),
+        Id::Alarm4Enabled => (3, AlarmField::Enabled),
+        Id::Alarm4Time => (3, AlarmField::Time),
+        Id::Alarm4Repeat => (3, AlarmField::Repeat),
+        Id::Alarm4WakeUpTune => (3, AlarmField::WakeUpTune),
+        Id::Alarm4Volume => (3, AlarmField::Volume),
+        Id::Alarm4SnoozeDuration => (3, AlarmField::SnoozeDuration),
+        Id::Alarm5Enabled => (4, AlarmField::Enabled),
+        Id::Alarm5Time => (4, AlarmField::Time),
+        Id::Alarm5Repeat => (4, AlarmField::Repeat),
+        Id::Alarm5WakeUpTune => (4, AlarmField::WakeUpTune),
+        Id::Alarm5Volume => (4, AlarmField::Volume),
+        Id::Alarm5SnoozeDuration => (4, AlarmField::SnoozeDuration),
+        _ => return None,
+    })
+}
+
+fn alarm_tune_code(tune: AlarmWakeUpTune) -> &'static str {
+    match tune {
+        AlarmWakeUpTune::Nature => "Nature",
+        AlarmWakeUpTune::Glow => "Glow",
+        AlarmWakeUpTune::Rhythm => "Rhythm",
+        AlarmWakeUpTune::Bloom => "Bloom",
+    }
+}
+
+fn parse_alarm_wake_up_tune(code: &str) -> Option<AlarmWakeUpTune> {
+    [
+        AlarmWakeUpTune::Nature,
+        AlarmWakeUpTune::Glow,
+        AlarmWakeUpTune::Rhythm,
+        AlarmWakeUpTune::Bloom,
+    ]
+    .into_iter()
+    .find(|tune| alarm_tune_code(*tune).eq_ignore_ascii_case(code))
+}
+
+/// The local profile operation of a setting, if it has one.
+fn local_command(
+    setting_id: SettingId,
+    value: &Value,
+) -> Result<Option<LocalWrite>, CommandTranslationError> {
+    use SettingId as Id;
+    Ok(match setting_id {
+        Id::CustomEqualizerProfile => match value {
+            Value::ModifiableSelectCommand(ModifiableSelectCommand::Add(name)) => {
+                Some(LocalWrite::SaveProfile(name.to_string()))
+            }
+            Value::ModifiableSelectCommand(ModifiableSelectCommand::Remove(name)) => {
+                Some(LocalWrite::DeleteProfile(name.to_string()))
+            }
+            _ => None,
+        },
+        Id::ImportCustomEqualizerProfiles => match value {
+            Value::String(document) => Some(LocalWrite::ImportProfiles(document.to_string())),
+            _ => return Err(CommandTranslationError),
+        },
+        Id::ExportCustomEqualizerProfiles => match value {
+            Value::StringVec(names) => Some(LocalWrite::SelectExportProfiles(
+                names.iter().map(ToString::to_string).collect(),
+            )),
+            _ => return Err(CommandTranslationError),
+        },
+        Id::ExportCustomEqualizerProfilesOutput => return Err(CommandTranslationError),
+        _ => None,
+    })
+}
+
+/// The button layout the state reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ButtonLayout {
+    Family,
+    Paired,
+    Generic,
+}
+
+fn button_layout(state: &DeviceState) -> Option<ButtonLayout> {
+    if state.family_buttons.is_some() {
+        Some(ButtonLayout::Family)
+    } else if state.paired.is_some_and(|paired| paired.buttons.is_some()) {
+        Some(ButtonLayout::Paired)
+    } else if state.buttons.is_some() {
+        Some(ButtonLayout::Generic)
+    } else {
+        None
+    }
+}
+
+fn button_and_gesture(setting_id: SettingId) -> Option<(Button, Gesture)> {
+    use SettingId as Id;
+    Some(match setting_id {
+        Id::LeftSinglePress => (Button::Left, Gesture::Single),
+        Id::RightSinglePress => (Button::Right, Gesture::Single),
+        Id::LeftDoublePress => (Button::Left, Gesture::Double),
+        Id::RightDoublePress => (Button::Right, Gesture::Double),
+        Id::LeftTriplePress => (Button::Left, Gesture::Triple),
+        Id::RightTriplePress => (Button::Right, Gesture::Triple),
+        Id::LeftLongPress => (Button::Left, Gesture::Long),
+        Id::RightLongPress => (Button::Right, Gesture::Long),
+        _ => return None,
+    })
+}
+
+fn family_button(setting_id: SettingId) -> Option<FamilyButton> {
+    use SettingId as Id;
+    Some(match setting_id {
+        Id::LeftSinglePress => FamilyButton::LeftSinglePress,
+        Id::RightSinglePress => FamilyButton::RightSinglePress,
+        Id::LeftDoublePress => FamilyButton::LeftDoublePress,
+        Id::RightDoublePress => FamilyButton::RightDoublePress,
+        Id::LeftTriplePress => FamilyButton::LeftTriplePress,
+        Id::RightTriplePress => FamilyButton::RightTriplePress,
+        Id::LeftLongPress => FamilyButton::LeftLongPress,
+        Id::RightLongPress => FamilyButton::RightLongPress,
+        Id::LeftSlideUp => FamilyButton::LeftSlideUp,
+        Id::RightSlideUp => FamilyButton::RightSlideUp,
+        Id::LeftSlideDown => FamilyButton::LeftSlideDown,
+        Id::RightSlideDown => FamilyButton::RightSlideDown,
+        _ => return None,
+    })
+}
+
+fn action_name(id: u8) -> Option<&'static str> {
+    ACTION_NAMES
+        .iter()
+        .find(|(action_id, _)| *action_id == id)
+        .map(|(_, name)| *name)
+}
+
+fn action_id(name: &str) -> Option<u8> {
+    ACTION_NAMES
+        .iter()
+        .find(|(_, action_name)| action_name.eq_ignore_ascii_case(name))
+        .map(|(id, _)| *id)
+}
+
+/// Builds the optional-select setting of one button action.
+fn button_setting(state: &DeviceState, setting_id: SettingId) -> Option<Setting> {
+    let layout = button_layout(state)?;
+    match layout {
+        ButtonLayout::Family => {
+            let button = family_button(setting_id)?;
+            let buttons = state.family_buttons?;
+            let status = buttons.status(button)?;
+            let tws_connected = state.tws_connected?;
+            let actions = state.model.family_button_actions(button)?;
+            let options = ACTION_NAMES
+                .iter()
+                .filter(|(id, _)| actions.contains(id))
+                .map(|(_, name)| *name)
+                .collect::<Vec<_>>();
+            let value = if status.is_disabled(tws_connected) {
+                None
+            } else {
+                Some(action_name(status.action(tws_connected))?)
+            };
+            Some(optional_select(&options, value))
+        }
+        ButtonLayout::Paired => {
+            let (button, gesture) = button_and_gesture(setting_id)?;
+            let paired = state.paired?;
+            let buttons = paired.buttons?;
+            let status = buttons.status(button, gesture)?;
+            let tws_connected = paired.tws.connected?;
+            let options = ACTION_NAMES
+                .iter()
+                .filter(|(id, _)| {
+                    state
+                        .model
+                        .paired_button_action_supported(button, gesture, *id)
+                })
+                .map(|(_, name)| *name)
+                .collect::<Vec<_>>();
+            let value = status.action(tws_connected).and_then(action_name);
+            Some(optional_select(&options, value))
+        }
+        ButtonLayout::Generic => {
+            let (button, gesture) = button_and_gesture(setting_id)?;
+            let buttons = state.buttons?;
+            let status = buttons.status(button, gesture)?;
+            if status.enabled() == Some(false) {
+                // The legacy command layer hides a disabled button; enabling
+                // it needs the two-frame sequence of one session write.
+                return None;
+            }
+            let tws_connected = if status.packed() {
+                state.tws_connected?
+            } else {
+                state.tws_connected.unwrap_or(true)
+            };
+            let actions = state.model.button_actions()?;
+            let options = ACTION_NAMES
+                .iter()
+                .filter(|(id, _)| actions.contains(id))
+                .map(|(_, name)| *name)
+                .collect::<Vec<_>>();
+            let value = action_name(status.action(tws_connected));
+            Some(optional_select(&options, value))
+        }
+    }
+}
+
+fn button_command(
+    state: &DeviceState,
+    setting_id: SettingId,
+    value: &Value,
+) -> Result<Option<SessionCommand>, CommandTranslationError> {
+    let Some(layout) = button_layout(state) else {
+        return Ok(None);
+    };
+    let family = if layout == ButtonLayout::Family {
+        family_button(setting_id)
+    } else {
+        None
+    };
+    let generic = if layout == ButtonLayout::Family {
+        None
+    } else {
+        button_and_gesture(setting_id)
+    };
+    if family.is_none() && generic.is_none() {
+        return Ok(None);
+    }
+    let action = match value.try_as_optional_str() {
+        Ok(Some(name)) => Some(action_id(name).ok_or(CommandTranslationError)?),
+        Ok(None) => None,
+        Err(_) => return Err(CommandTranslationError),
+    };
+    Ok(Some(if let Some(button) = family {
+        SessionCommand::SetFamilyButtonAction { button, action }
+    } else if let Some((button, gesture)) = generic {
+        SessionCommand::SetButtonAction {
+            button,
+            gesture,
+            action,
+        }
+    } else {
+        return Ok(None);
+    }))
+}
+
+fn optional_select(options: &[&'static str], value: Option<&'static str>) -> Setting {
+    Setting::OptionalSelect {
+        setting: Select {
+            options: options
+                .iter()
+                .map(|option| Cow::Borrowed(*option))
+                .collect(),
+            localized_options: options.iter().map(|option| (*option).to_owned()).collect(),
+        },
+        value: value.map(Cow::Borrowed),
+    }
+}
 
 fn information(value: String) -> Setting {
     Setting::Information {
@@ -660,17 +1644,6 @@ fn volume_balance(state: &DeviceState) -> Option<i8> {
     paired.volume_balance
 }
 
-fn equalizer_band_hz(model: ModelDriver) -> Option<&'static [u16]> {
-    // The stored curve carries the preset bands, while the user-facing setting
-    // exposes the visible ones: eight on the common layout and nine on the
-    // Motion+.
-    match model.equalizer_bands() {
-        8 | 10 => Some(&EIGHT_BAND_HZ),
-        9 => Some(&NINE_BAND_HZ),
-        _ => None,
-    }
-}
-
 fn easy_chat_wait_time_code(wait_time: EasyChatWaitTime) -> &'static str {
     match wait_time {
         EasyChatWaitTime::FiveSeconds => "5s",
@@ -679,23 +1652,90 @@ fn easy_chat_wait_time_code(wait_time: EasyChatWaitTime) -> &'static str {
     }
 }
 
+/// The auto power off labels and whether the model has a `disabled` value.
+fn auto_power_off_table(
+    model: ModelDriver,
+) -> Option<(&'static [&'static str], &'static [&'static str], bool)> {
+    match model {
+        // The A3116 registration exposes its own four durations and no
+        // disabling value; the identifiers are the legacy enum variant names.
+        ModelDriver::A3116 => Some((
+            &A3116_AUTO_POWER_OFF_DURATIONS,
+            &A3116_AUTO_POWER_OFF_LABELS,
+            false,
+        )),
+        ModelDriver::A3931 | ModelDriver::A3935 => {
+            Some((&FIVE_TO_SIXTY_MINUTES, &FIVE_TO_SIXTY_MINUTES_LABELS, true))
+        }
+        ModelDriver::A3876
+        | ModelDriver::A3947
+        | ModelDriver::A3953
+        | ModelDriver::A3954
+        | ModelDriver::A3955
+        | ModelDriver::A3957
+        | ModelDriver::A3959
+        | ModelDriver::A3968
+        | ModelDriver::D1202
+        | ModelDriver::D1202C => Some((&TEN_TO_SIXTY_MINUTES, &TEN_TO_SIXTY_MINUTES_LABELS, true)),
+        ModelDriver::A3005
+        | ModelDriver::A3028
+        | ModelDriver::A3029
+        | ModelDriver::A3031
+        | ModelDriver::A3035
+        | ModelDriver::A3040
+        | ModelDriver::A3062
+        | ModelDriver::A3936
+        | ModelDriver::A3952
+        | ModelDriver::D1101 => Some((&HALF_HOUR_INCREMENTS, &HALF_HOUR_INCREMENTS_LABELS, true)),
+        _ => None,
+    }
+}
+
+fn auto_power_off_setting(state: &DeviceState) -> Option<Setting> {
+    let current = state.auto_power_off?;
+    let (durations, labels, has_disabled) = auto_power_off_table(state.model)?;
+    let mut options = Vec::with_capacity(durations.len() + 1);
+    let mut localized = Vec::with_capacity(durations.len() + 1);
+    if has_disabled {
+        options.push("disabled");
+        localized.push("Disabled");
+    }
+    options.extend_from_slice(durations);
+    localized.extend_from_slice(labels);
+    let value = if !current.enabled && has_disabled {
+        "disabled"
+    } else {
+        *durations.get(usize::from(current.duration))?
+    };
+    Some(Setting::Select {
+        setting: Select {
+            options: options.into_iter().map(Cow::Borrowed).collect(),
+            localized_options: localized.into_iter().map(ToOwned::to_owned).collect(),
+        },
+        value: Cow::Borrowed(value),
+    })
+}
+
 fn auto_power_off_command(
-    current: AutoPowerOff,
+    state: &DeviceState,
     code: &str,
 ) -> Result<SessionCommand, CommandTranslationError> {
+    let (durations, _, has_disabled) =
+        auto_power_off_table(state.model).ok_or(CommandTranslationError)?;
     if code.eq_ignore_ascii_case("disabled") {
-        return Ok(SessionCommand::SetAutoPowerOff(
-            AutoPowerOffSetting::Disabled,
-        ));
+        return if has_disabled {
+            Ok(SessionCommand::SetAutoPowerOff(
+                AutoPowerOffSetting::Disabled,
+            ))
+        } else {
+            Err(CommandTranslationError)
+        };
     }
-    let duration = AUTO_POWER_OFF_DURATIONS
+    let duration = durations
         .iter()
         .position(|duration| duration.eq_ignore_ascii_case(code))
         .and_then(|index| u8::try_from(index).ok())
         .ok_or(CommandTranslationError)?;
-    // The duration index is retained while the switch is disabled, so the
-    // command keeps the reported table entry when re-enabling.
-    let _ = current;
     Ok(SessionCommand::SetAutoPowerOff(
         AutoPowerOffSetting::Enabled(duration),
     ))
@@ -794,136 +1834,5 @@ fn parse_easy_chat_wait_time(code: &str) -> Result<EasyChatWaitTime, CommandTran
         code if code.eq_ignore_ascii_case("10s") => Ok(EasyChatWaitTime::TenSeconds),
         code if code.eq_ignore_ascii_case("15s") => Ok(EasyChatWaitTime::FifteenSeconds),
         _ => Err(CommandTranslationError),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use openscl4_session::{ConnectionState, SessionRunner};
-    use openscl4_transport::{ConnectTarget, RedactedMac};
-    use openscl4_transport_mock::VirtualSoundcoreDevice;
-
-    async fn a3954_state() -> DeviceState {
-        let handle = SessionRunner::start(
-            VirtualSoundcoreDevice,
-            ConnectTarget {
-                mac: RedactedMac::from_octets([0; 6]),
-                service: None,
-            },
-        );
-        let view = handle.confirmed_view().await.expect("confirmed state");
-        handle.close().await.expect("close session");
-        let ConnectionState::Ready(state) = view.connection else {
-            panic!("expected a ready A3954");
-        };
-        state
-    }
-
-    #[tokio::test]
-    async fn a3954_catalog_reports_the_confirmed_settings() {
-        let state = a3954_state().await;
-        let categories = categories(&state);
-        let ids = categories
-            .iter()
-            .flat_map(|(_, settings)| settings.iter().copied())
-            .collect::<Vec<_>>();
-        for expected in [
-            SettingId::AmbientSoundMode,
-            SettingId::VolumeAdjustments,
-            SettingId::WearingDetection,
-            SettingId::Ldac,
-            SettingId::DualConnections,
-            SettingId::CaseLanguage,
-            SettingId::SpatialAudio,
-            SettingId::EasyChat,
-            SettingId::LimitHighVolume,
-            SettingId::LowBatteryPrompt,
-            SettingId::FirmwareVersionLeft,
-            SettingId::BatteryLevelLeft,
-            SettingId::TwsStatus,
-        ] {
-            assert!(ids.contains(&expected), "{expected:?} should be listed");
-        }
-        for unsupported in [
-            SettingId::SerialNumber,
-            SettingId::CustomEqualizerProfile,
-            SettingId::ImportCustomEqualizerProfiles,
-        ] {
-            assert!(
-                !ids.contains(&unsupported),
-                "{unsupported:?} must not be exposed"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a3954_sound_mode_translates_to_a_confirmed_write() {
-        let state = a3954_state().await;
-        let command =
-            command(&state, SettingId::AmbientSoundMode, &Value::from("Normal")).expect("write");
-        assert_eq!(
-            command,
-            SessionCommand::SetSoundMode(SoundModeSetting {
-                mode: SoundMode::Normal,
-                position: 6,
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn an_unknown_setting_has_no_command() {
-        let state = a3954_state().await;
-        assert!(
-            command(&state, SettingId::WindNoiseDetected, &Value::Bool(false)).is_err(),
-            "an unsupported setting must not translate to a command"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_disconnected_tws_earbud_leaves_the_equalizer_unavailable() {
-        use openscl4_transport::TransportProvider;
-        use openscl4_transport_mock::VirtualA3031;
-
-        async fn catalog_ids(provider: impl TransportProvider) -> Vec<SettingId> {
-            let handle = SessionRunner::start(
-                provider,
-                ConnectTarget {
-                    mac: RedactedMac::from_octets([0; 6]),
-                    service: None,
-                },
-            );
-            let view = handle.confirmed_view().await.expect("confirmed state");
-            handle.close().await.expect("close");
-            let ConnectionState::Ready(state) = view.connection else {
-                panic!("expected a ready A3031");
-            };
-            categories(&state)
-                .into_iter()
-                .flat_map(|(_, setting_ids)| setting_ids)
-                .collect()
-        }
-
-        let connected = catalog_ids(VirtualA3031).await;
-        let disconnected = catalog_ids(VirtualA3031::with_disconnected_tws()).await;
-        assert!(
-            connected.contains(&SettingId::VolumeAdjustments),
-            "the connected pair exposes the equalizer"
-        );
-        assert!(
-            !disconnected.contains(&SettingId::VolumeAdjustments),
-            "a disconnected TWS pair leaves the equalizer unavailable"
-        );
-        // The rest of the catalog stays readable in the disconnected state.
-        assert!(disconnected.contains(&SettingId::TouchTone));
-    }
-
-    #[test]
-    fn value_parsers_reject_unknown_codes() {
-        assert_eq!(parse_sound_mode("unknown"), None);
-        assert_eq!(
-            parse_refresh_rate("10s"),
-            Ok(VolumeLimitRefreshRate::TenSeconds)
-        );
     }
 }

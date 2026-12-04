@@ -11,7 +11,11 @@ use tabled::{Table, Tabled};
 use crate::{
     fmt::{CustomDisplaySetting, DisplayableValue},
     openscq30_session,
-    session::{self, catalog, execute},
+    session::{
+        self, LocalProfiles,
+        catalog::{self, Readout},
+        execute,
+    },
 };
 
 pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
@@ -22,12 +26,17 @@ pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
     let saved = session::saved_device(&database, mac_address).await?;
     let handle = session::start(saved).await?;
     let confirmed = session::confirmed_state(&handle).await;
-    let result = match confirmed {
-        Ok(state) => match matches.subcommand().expect("a device subcommand") {
-            ("list-settings", matches) => handle_list_settings(matches, &state),
-            ("setting", matches) => handle_setting(matches, &state, &handle).await,
-            _ => unreachable!(),
-        },
+    let result = match &confirmed {
+        Ok(state) => {
+            let (readout, local) = read_targeted(&handle, state, saved).await?;
+            match matches.subcommand().expect("a device subcommand") {
+                ("list-settings", matches) => handle_list_settings(matches, state, &readout),
+                ("setting", matches) => {
+                    handle_setting(matches, state, &readout, &handle, local).await
+                }
+                _ => unreachable!(),
+            }
+        }
         Err(_) => Ok(()),
     };
     // The session and its transport are released on every path, including a
@@ -40,12 +49,45 @@ pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn handle_list_settings(matches: &ArgMatches, state: &DeviceState) -> anyhow::Result<()> {
+/// The targeted reports and local profile storage the setting catalog needs.
+async fn read_targeted(
+    handle: &SessionHandle,
+    state: &DeviceState,
+    saved: session::SavedDevice,
+) -> anyhow::Result<(Readout, Option<LocalProfiles>)> {
+    let mut readout = Readout::default();
+    if state.model.capabilities().auto_stop_timer {
+        match execute::read_auto_stop_timer(handle).await {
+            Ok(timer) => readout.auto_stop_timer = Some(timer),
+            Err(error) => readout.auto_stop_timer_error = Some(error),
+        }
+    }
+    if state.model.capabilities().alarms {
+        match execute::read_alarms(handle).await {
+            Ok(alarms) => readout.alarms = Some(alarms),
+            Err(error) => readout.alarms_error = Some(error),
+        }
+    }
+    let local = if catalog::local_profiles_available(state) {
+        let profiles = session::local_profiles(saved).await?;
+        readout.profiles = Some(profiles.load().await?);
+        Some(profiles)
+    } else {
+        None
+    };
+    Ok((readout, local))
+}
+
+fn handle_list_settings(
+    matches: &ArgMatches,
+    state: &DeviceState,
+    readout: &Readout,
+) -> anyhow::Result<()> {
     let json = matches.get_flag("json");
     let no_categories = matches.get_flag("no-categories");
     let no_extended_info = matches.get_flag("no-extended-info");
 
-    let categories = catalog::categories(state);
+    let categories = catalog::categories(state, readout);
     if json {
         match (no_categories, no_extended_info) {
             // all information
@@ -59,7 +101,7 @@ fn handle_list_settings(matches: &ArgMatches, state: &DeviceState) -> anyhow::Re
                             .filter_map(|setting_id| {
                                 Some(JsonSettingWithId {
                                     setting_id: *setting_id,
-                                    setting: catalog::setting(state, *setting_id)?.into(),
+                                    setting: catalog::setting(state, readout, *setting_id)?.into(),
                                 })
                             })
                             .collect(),
@@ -75,7 +117,7 @@ fn handle_list_settings(matches: &ArgMatches, state: &DeviceState) -> anyhow::Re
                     .filter_map(|setting_id| {
                         Some((
                             *setting_id,
-                            JsonSetting::from(catalog::setting(state, *setting_id)?),
+                            JsonSetting::from(catalog::setting(state, readout, *setting_id)?),
                         ))
                     })
                     .collect::<IndexMap<_, _>>();
@@ -112,7 +154,7 @@ fn handle_list_settings(matches: &ArgMatches, state: &DeviceState) -> anyhow::Re
             }
             for setting_id in setting_ids {
                 // A setting the confirmed state no longer reports is not listed.
-                if let Some(setting) = catalog::setting(state, *setting_id) {
+                if let Some(setting) = catalog::setting(state, readout, *setting_id) {
                     if no_extended_info {
                         println!("{setting_id}");
                     } else {
@@ -205,11 +247,14 @@ impl From<settings::Setting> for JsonSetting {
 async fn handle_setting(
     matches: &ArgMatches,
     state: &DeviceState,
+    readout: &Readout,
     handle: &SessionHandle,
+    local: Option<LocalProfiles>,
 ) -> anyhow::Result<()> {
     let json = matches.get_flag("json");
     let commands = collect_commands(matches)?;
-    let execution = execute::execute(handle, *state, commands).await;
+    let execution =
+        execute::execute(handle, *state, readout.clone(), commands, local.as_ref()).await;
 
     if json {
         let table_items = execution
@@ -364,11 +409,10 @@ mod tests {
     #[tokio::test]
     async fn the_catalog_lists_a3954_settings_through_the_session_state() {
         let state = a3954_state().await;
-        let categories = catalog::categories(&state);
-        let setting_ids = categories
-            .iter()
+        let readout = Readout::default();
+        let setting_ids = catalog::categories(&state, &readout)
+            .into_iter()
             .flat_map(|(_, setting_ids)| setting_ids)
-            .copied()
             .collect::<Vec<_>>();
         assert!(setting_ids.contains(&SettingId::AmbientSoundMode));
         assert!(
@@ -382,20 +426,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_family_slide_button_translates_to_its_command() {
+        let state = a3954_state().await;
+        let command = catalog::command(
+            &state,
+            &Readout::default(),
+            SettingId::LeftSlideUp,
+            &settings::Value::OptionalString(Some("VolumeUp".into())),
+        )
+        .expect("slide-up command");
+        assert_eq!(
+            command,
+            catalog::Command::Session(openscl4_session::SessionCommand::SetFamilyButtonAction {
+                button: openscl4_models::FamilyButton::LeftSlideUp,
+                action: Some(0),
+            })
+        );
+    }
+
+    #[tokio::test]
     async fn a_mode_command_targets_the_confirmed_scale_position() {
         let state = a3954_state().await;
         let command = catalog::command(
             &state,
+            &Readout::default(),
             SettingId::AmbientSoundMode,
             &settings::Value::from("Normal"),
         )
         .expect("sound mode command");
         assert_eq!(
             command,
-            SessionCommand::SetSoundMode(SoundModeSetting {
+            catalog::Command::Session(SessionCommand::SetSoundMode(SoundModeSetting {
                 mode: SoundMode::Normal,
                 position: 6,
-            })
+            }))
         );
     }
 }

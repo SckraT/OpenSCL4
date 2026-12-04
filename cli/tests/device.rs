@@ -21,6 +21,11 @@ mod tests {
     const A3954: &str = "SoundcoreA3954";
     const A3953: &str = "SoundcoreA3953";
     const A3031: &str = "SoundcoreA3031";
+    const A3116: &str = "SoundcoreA3116";
+    const A3949: &str = "SoundcoreA3949";
+    const A3909: &str = "SoundcoreA3909";
+    const A3951: &str = "SoundcoreA3951";
+    const D1301: &str = "SoundcoreD1301";
 
     fn cli(dir: &Path) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_openscq30"));
@@ -41,6 +46,11 @@ mod tests {
             A3954 => "00:00:00:00:00:00",
             A3953 => "00:00:00:00:00:01",
             A3031 => "00:00:00:00:00:02",
+            A3116 => "00:00:00:00:00:03",
+            A3949 => "00:00:00:00:00:04",
+            A3909 => "00:00:00:00:00:05",
+            A3951 => "00:00:00:00:00:06",
+            D1301 => "00:00:00:00:00:07",
             _ => panic!("the test has no address for {model}"),
         };
         let output = run(
@@ -382,5 +392,453 @@ mod tests {
             String::from_utf8_lossy(&output.stderr).contains("not saved"),
             "an unsaved address is refused before opening a link"
         );
+    }
+
+    #[test]
+    fn a3116_auto_power_off_uses_the_legacy_interval_identifiers() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3116);
+
+        // The A3116 has its own 5/10/30/60-minute table and no disabling value;
+        // the identifiers are the legacy CLI options.
+        let settings = list_settings(dir.path(), &mac, &[]);
+        assert_eq!(
+            settings["autoPowerOff"]["setting"]["options"],
+            serde_json::json!(["FiveMinutes", "TenMinutes", "ThirtyMintes", "SixtyMinutes"])
+        );
+        assert_eq!(
+            settings["autoPowerOff"]["setting"]["localizedOptions"],
+            serde_json::json!(["5 minutes", "10 minutes", "30 minutes", "60 minutes"])
+        );
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "autoPowerOff=SixtyMinutes",
+                "--get",
+                "autoPowerOff",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "A3116 auto power off failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("autoPowerOff: applied (String(\"SixtyMinutes\"))"),
+            "{stdout}"
+        );
+        assert!(stdout.contains("SixtyMinutes"), "{stdout}");
+
+        // The legacy 120m label does not exist on this model.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "autoPowerOff=120m",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("not a valid option"),
+            "120m must not be accepted as a 60-minute index"
+        );
+    }
+
+    #[test]
+    fn a3949_factory_preset_is_confirmed_and_the_custom_curve_is_unavailable() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3949);
+
+        let settings = list_settings(dir.path(), &mac, &[]);
+        assert_eq!(
+            settings["presetEqualizerProfile"]["setting"]["options"]
+                .as_array()
+                .map(Vec::len),
+            Some(22)
+        );
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "presetEqualizerProfile=Piano",
+                "--get",
+                "presetEqualizerProfile",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "factory preset failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("presetEqualizerProfile: applied (OptionalString(Some(\"Piano\")))"),
+            "{stdout}"
+        );
+        assert!(stdout.contains("Piano"), "{stdout}");
+
+        // The A3949 has no custom preset, so its curve write is refused before
+        // transmission.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "volumeAdjustments=10,10,10,10,10,10,10,10",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stdout.contains("unsupported setting for A3949"), "{stdout}");
+        assert!(!stdout.contains("applied"), "{stdout}");
+        assert!(stderr.contains("unsupported setting for A3949"), "{stderr}");
+        assert!(!stderr.contains("unconfirmed"), "{stderr}");
+    }
+
+    #[test]
+    fn a3909_acknowledges_the_custom_curve_without_echoing_the_old_bands() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3909);
+
+        // The custom gains are not part of the A3909 state, so the matching
+        // acknowledgement is the only evidence and no value is echoed.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "volumeAdjustments=10,20,30,40,50,60,70,80",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "custom curve failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("volumeAdjustments: accepted (acknowledged)"),
+            "{stdout}"
+        );
+        assert!(!stdout.contains("applied"), "{stdout}");
+        assert!(!stdout.contains("I16Vec"), "{stdout}");
+
+        // A factory preset write is confirmed by a fresh state read.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "presetEqualizerProfile=Rock",
+            ],
+        );
+        assert!(output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stdout)
+                .contains("presetEqualizerProfile: applied (OptionalString(Some(\"Rock\")))"),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+
+    #[test]
+    fn a3951_restores_the_legacy_button_command() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3951);
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--get",
+                "leftSinglePress",
+            ],
+        );
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("VolumeUp"));
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "leftSinglePress=PlayPause",
+                "--get",
+                "leftSinglePress",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "button write failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("leftSinglePress: applied (OptionalString(Some(\"PlayPause\")))"),
+            "{stdout}"
+        );
+        assert!(stdout.contains("PlayPause"), "{stdout}");
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "leftSinglePress=VolumeUp",
+            ],
+        );
+        assert!(output.status.success());
+    }
+
+    #[test]
+    fn d1301_alarm_and_timer_commands_are_confirmed() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), D1301);
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--get",
+                "autoStopTimer",
+                "--get",
+                "autoStopTimerDuration",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "timer read failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "autoStopTimer=true",
+                "--set",
+                "autoStopTimerDuration=30",
+                "--get",
+                "autoStopTimer",
+                "--get",
+                "autoStopTimerDuration",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "timer write failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("autoStopTimer: applied (Bool(true))"),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("autoStopTimerDuration: applied (I32(30))"),
+            "{stdout}"
+        );
+        assert!(stdout.contains("true"), "{stdout}");
+        assert!(stdout.contains("30"), "{stdout}");
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "createAlarm=",
+                "--set",
+                "alarm1Time=07:30",
+                "--get",
+                "alarm1Time",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "alarm write failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("createAlarm: applied (Bool(true))"),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("alarm1Time: applied (I32(450))"),
+            "{stdout}"
+        );
+        assert!(stdout.contains("07:30"), "{stdout}");
+    }
+
+    #[test]
+    fn saved_equalizer_profiles_keep_the_legacy_import_export_contract() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "customEqualizerProfile=+Bass",
+                "--get",
+                "customEqualizerProfile",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "saving a profile failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("Bass"),
+            "the saved profile is listed"
+        );
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "exportCustomEqualizerProfiles=Bass",
+                "--get",
+                "exportCustomEqualizerProfilesOutput",
+            ],
+        );
+        assert!(output.status.success());
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("\"name\":\"Bass\""), "{stdout}");
+        assert!(stdout.contains("volumeAdjustments"), "{stdout}");
+
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "customEqualizerProfile=Bass",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "applying a saved profile failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout)
+                .contains("customEqualizerProfile: applied (OptionalString(Some(\"Bass\")))"),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+
+        let imported = r#"[{"name":"Imported","volumeAdjustments":[1,2,3,4,5,6,7,8]}]"#;
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                &format!("importCustomEqualizerProfiles={imported}"),
+                "--get",
+                "customEqualizerProfile",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "importing profiles failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("Bass"),
+            "the imported profile joins the saved list without changing the applied curve"
+        );
+    }
+
+    #[test]
+    fn an_unavailable_setting_refusal_stops_the_following_write() {
+        let dir = tempdir().expect("temporary directory");
+        let mac = add_demo(dir.path(), A3954);
+
+        // The legacy command layer stopped at an unavailable setting; a later
+        // write must not be transmitted after the refusal.
+        let output = run(
+            dir.path(),
+            &[
+                "device",
+                "--mac-address",
+                &mac,
+                "setting",
+                "--set",
+                "serialNumber=0123456789ABCDEF",
+                "--set",
+                "wearingDetection=true",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stdout.contains("unsupported setting for A3954"), "{stdout}");
+        assert!(
+            !stdout.contains("wearingDetection: applied"),
+            "no later write may be applied after the refusal: {stdout}"
+        );
+        assert!(!stdout.contains("OK"), "{stdout}");
+        assert!(stderr.contains("unsupported setting for A3954"), "{stderr}");
+        assert!(!stderr.contains("unconfirmed"), "{stderr}");
     }
 }
