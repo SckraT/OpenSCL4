@@ -44,7 +44,10 @@ class ModularPilotLifecycleTest {
 
             val secondStore = ViewModelStore()
             val second = viewModel(secondStore, service)
-            awaitState(second) { state -> state.view.connection is ModularPilotConnection.Ready }
+            // The re-entered view model still opens the existing session on the
+            // service dispatcher; wait until it is idle, or the cycle request is
+            // dropped by the busy guard instead of waiting for the accepted cycle.
+            awaitState(second) { state -> state.canChangeMode }
 
             // A cycle from the re-entered screen cannot overlap the accepted one.
             second.changeModeAndRestore()
