@@ -1,0 +1,58 @@
+package com.oppzippy.openscq30.features.modular
+
+import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
+import com.oppzippy.openscq30.lib.bindings.ModularSessionService
+import com.oppzippy.openscq30.lib.bindings.ModularSessionSubscription
+import com.oppzippy.openscq30.lib.bindings.ModularSessionView
+
+/**
+ * The synchronous surface of the generated modular-session service.
+ *
+ * This is the seam between [ModularDeviceService] and the UniFFI binding. The generated class implements
+ * it in production; JVM tests replace it with a controlled bridge that delivers listener revisions in an
+ * exact order. The exported UniFFI surface itself does not change.
+ */
+internal interface ModularSessionBridge {
+    fun open()
+
+    fun currentView(): ModularSessionView
+
+    fun subscribe(listener: ModularSessionListener): ModularSessionRegistration
+
+    fun cycleSoundMode(): ModularModeCycle
+
+    fun closeSession()
+
+    fun destroy()
+}
+
+/** One listener registration of a [ModularSessionBridge]. */
+internal interface ModularSessionRegistration {
+    fun unsubscribe()
+
+    fun destroy()
+}
+
+/** Production bridge over the generated UniFFI session service. */
+internal class UniFfiModularSessionBridge(private val service: ModularSessionService) : ModularSessionBridge {
+    override fun open() = service.open()
+
+    override fun currentView(): ModularSessionView = service.currentView()
+
+    override fun subscribe(listener: ModularSessionListener): ModularSessionRegistration =
+        UniFfiModularSessionRegistration(service.subscribe(listener))
+
+    override fun cycleSoundMode(): ModularModeCycle = service.cycleSoundMode()
+
+    override fun closeSession() = service.closeSession()
+
+    override fun destroy() = service.destroy()
+}
+
+private class UniFfiModularSessionRegistration(private val subscription: ModularSessionSubscription) :
+    ModularSessionRegistration {
+    override fun unsubscribe() = subscription.unsubscribe()
+
+    override fun destroy() = subscription.destroy()
+}

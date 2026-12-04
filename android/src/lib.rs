@@ -5,6 +5,7 @@ mod client;
 pub mod connection;
 mod device;
 pub mod i18n;
+mod modular;
 pub mod quick_presets;
 pub mod serializable;
 
