@@ -1,15 +1,19 @@
 //! The pilot's mode binding.
 //!
 //! It submits sound-mode writes to the pilot's open session and publishes the confirmed mode, the mode the
-//! session started from and the typed result to the `PilotMode` Slint global. Only a fresh confirmed snapshot
-//! updates the card: a timeout or a dropped link leaves the last confirmed mode and the batteries on screen,
-//! together with the typed failure. While the session is recovering from a dropped link every write is
-//! disabled, and the card offers writes again only after the recovered session has synchronized fresh state.
-//! The binding never invents a mode the device did not report.
+//! session started from and the typed result to the `PilotMode` Slint global. The current mode follows the
+//! session's own snapshot, which is the only authority for the device state: the command result is shown
+//! separately as its typed outcome and never replaces the current mode. A result belongs to the connection
+//! generation it was submitted in, so a result that arrives after the session reconnected is ignored: it
+//! describes a connection the card no longer shows. Only a fresh confirmed snapshot updates the card: a timeout
+//! or a dropped link leaves the last confirmed mode and the batteries on screen, together with the typed
+//! failure. While the session is recovering from a dropped link every write is disabled, and the card offers
+//! writes again only after the recovered session has synchronized fresh state. The binding never invents a
+//! mode the device did not report.
 
 use openscl4_session::{
-    CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, SessionCommand,
-    SessionError, SessionHandle, SessionView, SoundMode, SoundModeSetting,
+    CommandError, CommandOutcome, ConnectionState, DispatchError, SessionCommand, SessionError,
+    SessionHandle, SessionView, SoundMode, SoundModeSetting,
 };
 use slint::ComponentHandle;
 
@@ -35,6 +39,9 @@ pub(super) struct ModeBinding {
     handle: Option<SessionHandle>,
     /// The attempt the handle belongs to, so a report of a closed session is ignored.
     epoch: u64,
+    /// The connection generation of the newest session snapshot. A report submitted in an older
+    /// generation describes a connection the card no longer shows.
+    generation: u64,
     runtime: tokio::runtime::Handle,
     dispatch: Dispatch,
     /// The mode the session confirmed when it opened; restore returns to it.
@@ -48,6 +55,7 @@ impl ModeBinding {
         Self {
             handle: None,
             epoch: 0,
+            generation: 0,
             runtime,
             dispatch,
             original: None,
@@ -61,6 +69,8 @@ impl ModeBinding {
     pub(super) fn attach(&mut self, epoch: u64, handle: SessionHandle) {
         self.handle = Some(handle);
         self.epoch = epoch;
+        // The first snapshot of the new session sets the generation its commands belong to.
+        self.generation = 0;
         self.original = None;
         self.busy = false;
         self.pending = None;
@@ -70,6 +80,7 @@ impl ModeBinding {
     /// session is the only thing that can make writes available again.
     pub(super) fn detach(&mut self, window: &PilotWindow) {
         self.handle = None;
+        self.generation = 0;
         self.busy = false;
         self.original = None;
         if let Some(pending) = self.pending.take() {
@@ -97,6 +108,14 @@ impl ModeBinding {
     /// Publishes the confirmed mode and availability, and remembers the mode to restore.
     pub(super) fn apply_view(&mut self, window: &PilotWindow, view: &SessionView) {
         let global = window.global::<PilotMode>();
+        // A recovery reconnects inside the same open attempt, so the attempt epoch cannot tell the
+        // binding that a command belongs to a connection the card no longer shows. The session's
+        // connection generation can: when it moves, the in-flight command's confirmation from the
+        // previous connection must not become the current result.
+        if self.generation != 0 && view.generation != self.generation && self.busy {
+            self.interrupt(&global);
+        }
+        self.generation = view.generation;
         let ready = matches!(view.connection, ConnectionState::Ready(_));
         let Some(confirmed) = &view.last_confirmed else {
             global.set_available(false);
@@ -121,6 +140,19 @@ impl ModeBinding {
                 && self.handle.is_some()
                 && confirmed.model.capabilities().positioned_sound_mode_write,
         );
+    }
+
+    /// Ends the in-flight command when the card moves to another connection. The session reports a
+    /// write interrupted by a lost link as disconnected, so the card says the same instead of leaving
+    /// the command marked as waiting for a confirmation that cannot describe the current connection.
+    fn interrupt(&mut self, global: &PilotMode<'_>) {
+        self.busy = false;
+        if let Some(pending) = self.pending.take() {
+            pending.abort();
+        }
+        global.set_busy(false);
+        global.set_outcome(PilotOutcome::Disconnected);
+        global.set_outcome_code("CommandError::Disconnected".into());
     }
 
     /// Submits a measured mode position. Only the two positions the card offers are accepted.
@@ -160,6 +192,7 @@ impl ModeBinding {
         global.set_outcome_code(String::new().into());
         let dispatch = self.dispatch.clone();
         let epoch = self.epoch;
+        let generation = self.generation;
         self.pending = Some(self.runtime.spawn(async move {
             let report = match handle.dispatch(command) {
                 Ok(pending) => match pending.wait().await {
@@ -168,24 +201,32 @@ impl ModeBinding {
                 },
                 Err(error) => Report::Dispatch(error),
             };
-            dispatch(Event::ModeFinished { epoch, report });
+            dispatch(Event::ModeFinished {
+                epoch,
+                generation,
+                report,
+            });
         }));
     }
 
-    /// Publishes the typed result of the last command. The confirmed state is not replaced by an unconfirmed one.
-    pub(super) fn apply_report(&mut self, window: &PilotWindow, report: Report) {
+    /// Publishes the typed result of the last command. The confirmed state is not replaced by an unconfirmed one,
+    /// and a current mode is never taken from a command result: only the session's snapshot says what the
+    /// device reports now.
+    pub(super) fn apply_report(&mut self, window: &PilotWindow, generation: u64, report: Report) {
+        if generation != self.generation {
+            // The result was submitted on a connection the card has already left. The session's
+            // interrupted-write result was already published when the generation moved.
+            tracing::debug!("ignored a command result from a previous session connection");
+            return;
+        }
         self.busy = false;
         self.pending = None;
         let global = window.global::<PilotMode>();
         global.set_busy(false);
         let (outcome, code) = match report {
             Report::Outcome(outcome) => match *outcome {
-                CommandOutcome::Applied(state) => {
-                    self.publish_confirmed(&global, &state);
-                    (PilotOutcome::Applied, "Applied".to_string())
-                }
-                CommandOutcome::AlreadyInState(state) => {
-                    self.publish_confirmed(&global, &state);
+                CommandOutcome::Applied(_) => (PilotOutcome::Applied, "Applied".to_string()),
+                CommandOutcome::AlreadyInState(_) => {
                     (PilotOutcome::AlreadyInState, "AlreadyInState".to_string())
                 }
                 other => (PilotOutcome::Failed, format!("Outcome({other:?})")),
@@ -213,13 +254,6 @@ impl ModeBinding {
         };
         global.set_outcome(outcome);
         global.set_outcome_code(code.into());
-    }
-
-    /// Publishes the mode of a fresh confirmed snapshot the command returned.
-    fn publish_confirmed(&mut self, global: &PilotMode<'_>, state: &DeviceState) {
-        if let Some(mode) = state.sound_mode_setting() {
-            global.set_current(kind(mode.mode));
-        }
     }
 }
 

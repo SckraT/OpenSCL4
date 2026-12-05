@@ -46,7 +46,8 @@ export global PilotDevices {
     in property <bool> opening;
     // The selected profile's readable metadata: the model name and the public code.
     in property <string> profile;
-    // The typed result of starting the session for that profile: Started(...) or Failed(..., ...).
+    // The typed result of opening the session for that profile: Opening(...), Started(...) or Failed(..., ...).
+    // It names the profile it belongs to and becomes Started only once the session confirms the device.
     in property <string> open-result;
     in property <bool> open-failed;
     // Why the saved device list is unavailable; the virtual entry is still offered.

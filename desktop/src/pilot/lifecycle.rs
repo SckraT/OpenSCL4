@@ -6,6 +6,10 @@
 //! waits for the worker to confirm it. No two opens overlap and no socket, receiver subscription or session
 //! task outlives the session it belongs to.
 //!
+//! The platform transport resolves the saved device before the session exists, so that wait is bounded by
+//! [`OPEN_ATTEMPT_TIMEOUT`] and stays cancellable: a newer open replaces a hung discovery and the final close
+//! abandons it, so neither a retry nor leaving the pilot waits for a platform that never answers.
+//!
 //! The worker publishes each session's snapshot and its typed end to the window through [`Dispatch`]. Every
 //! event carries the open attempt it belongs to, so events from a session that was already closed cannot
 //! overwrite a newer one.
@@ -15,7 +19,7 @@
 
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
-use openscl4_session::{ReconnectPolicy, SessionHandle, SessionRunner};
+use openscl4_session::{ReconnectPolicy, SessionError, SessionHandle, SessionRunner};
 use openscl4_transport::{ConnectTarget, RedactedMac, TransportError};
 use openscl4_transport_mock::VirtualSoundcoreDevice;
 use tokio::{
@@ -25,6 +29,13 @@ use tokio::{
 
 use super::devices::{DeviceEntry, DeviceSource};
 use super::{Dispatch, Event};
+
+/// How long a transport open may take before the worker gives up on it.
+///
+/// Windows and BlueZ resolve the saved device and its Soundcore service inside [`SessionOpener::open`],
+/// before a [`SessionRunner`] with the session's own deadlines exists. A hung discovery would otherwise
+/// block every later request and the final close, so the attempt has a deadline of its own.
+pub(super) const OPEN_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// How long a session may take to close before the worker gives up on it and moves on.
 const SESSION_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -43,6 +54,10 @@ pub(super) enum OpenError {
     PlatformUnsupported,
     /// The platform transport could not resolve or open the selected saved device.
     Transport(TransportError),
+    /// The session ended before it could confirm the selected profile.
+    Session(SessionError),
+    /// The transport discovery or the session start exceeded [`OPEN_ATTEMPT_TIMEOUT`].
+    Timeout,
 }
 
 /// Opens the transport described by an entry and starts its modular session.
@@ -153,9 +168,10 @@ impl Lifecycle {
         runtime: &tokio::runtime::Handle,
         opener: impl SessionOpener,
         dispatch: Dispatch,
+        open_timeout: Duration,
     ) -> Self {
         let (requests, receiver) = mpsc::unbounded_channel();
-        let task = runtime.spawn(run(receiver, Arc::new(opener), dispatch));
+        let task = runtime.spawn(run(receiver, Arc::new(opener), dispatch, open_timeout));
         Self { requests, task }
     }
 
@@ -195,10 +211,21 @@ async fn run(
     mut requests: mpsc::UnboundedReceiver<Request>,
     opener: Arc<dyn SessionOpener>,
     dispatch: Dispatch,
+    open_timeout: Duration,
 ) {
     let mut epoch = 0u64;
     let mut active: Option<Active> = None;
-    while let Some(request) = requests.recv().await {
+    // A request that arrived while an open attempt was pending. It replaces that attempt instead of
+    // waiting for a discovery that may never finish.
+    let mut superseding: Option<DeviceEntry> = None;
+    loop {
+        let request = match superseding.take() {
+            Some(entry) => Request::Open(entry),
+            None => match requests.recv().await {
+                Some(request) => request,
+                None => break,
+            },
+        };
         match request {
             Request::Open(entry) => {
                 epoch += 1;
@@ -208,8 +235,8 @@ async fn run(
                     entry: Arc::clone(&entry),
                 });
                 close_session(&mut active).await;
-                match opener.open(&entry).await {
-                    Ok(handle) => {
+                match open_attempt(&mut requests, &opener, &entry, open_timeout).await {
+                    OpenAttempt::Finished(Ok(handle)) => {
                         let initial = Arc::clone(&*handle.subscribe().borrow());
                         dispatch(Event::Opened {
                             epoch,
@@ -228,11 +255,17 @@ async fn run(
                             subscription,
                         });
                     }
-                    Err(error) => dispatch(Event::OpenFailed {
+                    OpenAttempt::Finished(Err(error)) => dispatch(Event::OpenFailed {
                         epoch,
                         entry,
                         error,
                     }),
+                    OpenAttempt::Superseded(entry) => superseding = Some(entry),
+                    OpenAttempt::Shutdown(done) => {
+                        let _ = done.send(());
+                        return;
+                    }
+                    OpenAttempt::Abandoned => return,
                 }
             }
             Request::Shutdown(done) => {
@@ -243,6 +276,46 @@ async fn run(
         }
     }
     close_session(&mut active).await;
+}
+
+/// One transport-open attempt: the opener may finish, be replaced by a newer request, or be cancelled
+/// by the pilot closing.
+enum OpenAttempt {
+    /// The opener returned a session or its typed failure.
+    Finished(Result<SessionHandle, OpenError>),
+    /// A newer open request arrived while discovery was still running; it replaces this attempt.
+    Superseded(DeviceEntry),
+    /// The window left the pilot; the open is abandoned and the close is confirmed.
+    Shutdown(oneshot::Sender<()>),
+    /// The window's handle is gone without a final wait; nothing confirms the abandon.
+    Abandoned,
+}
+
+/// Waits for one opener attempt while staying responsive to the requests behind it.
+///
+/// The attempt is bounded by `open_timeout`. A `Shutdown` cancels a hung discovery and confirms the
+/// close, and a newer open replaces it, so an unreachable platform discovery cannot block a retry or
+/// leaving the pilot. The parked future is dropped, which releases whatever the platform transport
+/// holds for an unfinished discovery.
+async fn open_attempt(
+    requests: &mut mpsc::UnboundedReceiver<Request>,
+    opener: &Arc<dyn SessionOpener>,
+    entry: &DeviceEntry,
+    open_timeout: Duration,
+) -> OpenAttempt {
+    let mut opening = opener.open(entry);
+    let deadline = tokio::time::sleep(open_timeout);
+    tokio::pin!(deadline);
+    tokio::select! {
+        biased;
+        result = &mut opening => OpenAttempt::Finished(result),
+        () = &mut deadline => OpenAttempt::Finished(Err(OpenError::Timeout)),
+        request = requests.recv() => match request {
+            Some(Request::Open(entry)) => OpenAttempt::Superseded(entry),
+            Some(Request::Shutdown(done)) => OpenAttempt::Shutdown(done),
+            None => OpenAttempt::Abandoned,
+        },
+    }
 }
 
 /// The open session and the task that forwards its snapshots.

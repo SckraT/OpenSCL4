@@ -8,6 +8,11 @@
 //! gate is the Liberty 4 Pro, so only saved A3954 records are offered; expanding the list is a separate
 //! acceptance step ([#142]).
 //!
+//! The metadata of the selected profile and the result of its open attempt are one linked pair: the result is
+//! in progress while the transport and the session open the profile, failed when the opener refuses or the
+//! session ends before confirming it, and started only once the session's own snapshot confirms the device.
+//! A later link loss of a confirmed session belongs to the connection binding, not to this result.
+//!
 //! The address is kept only to resolve the platform transport. No address, serial, Bluetooth name or log line
 //! reaches the window, the published open result or the trace output: entries are labelled with the model name
 //! (and a ordinal digit when two records would otherwise look alike), while [`RedactedMac`] hides the address
@@ -17,7 +22,7 @@
 
 use std::path::Path;
 
-use openscl4_session::{ModelDriver, registry};
+use openscl4_session::{ConnectionState, ModelDriver, SessionError, SessionView, registry};
 use openscl4_transport::RedactedMac;
 use openscq30_lib::{
     DeviceModel,
@@ -25,6 +30,7 @@ use openscq30_lib::{
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
+use super::lifecycle::OpenError;
 use super::ui::{PilotDevice, PilotDevices, PilotWindow};
 
 /// The public code the pilot opens through a real transport. Other models keep using the release client
@@ -222,6 +228,23 @@ fn driver(model: DeviceModel) -> Option<ModelDriver> {
     registry::by_code(code.strip_prefix("Soundcore")?)
 }
 
+/// The result of opening the selected profile, as the card shows it.
+///
+/// The profile metadata and this result are one linked pair: every result names the profile it belongs
+/// to. The open is in progress until the session itself confirms the selected profile, so a transport
+/// that resolves the device but then fails to open a session cannot leave a stale success on the card.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OpenResult {
+    /// No open attempt has been started since the window appeared.
+    Idle,
+    /// The transport or the session is still opening the selected profile.
+    Opening,
+    /// The session confirmed the selected profile, so the open succeeded.
+    Started,
+    /// The attempt ended without a confirmed session for the selected profile.
+    Failed(OpenError),
+}
+
 /// The selector's published state and the device list behind it. Lives on the UI thread.
 pub(super) struct DeviceBinding {
     entries: Vec<DeviceEntry>,
@@ -229,8 +252,7 @@ pub(super) struct DeviceBinding {
     selected: Option<usize>,
     opening: bool,
     profile: String,
-    open_result: String,
-    open_failed: bool,
+    open_result: OpenResult,
 }
 
 impl DeviceBinding {
@@ -241,8 +263,7 @@ impl DeviceBinding {
             selected: None,
             opening: false,
             profile: String::new(),
-            open_result: String::new(),
-            open_failed: false,
+            open_result: OpenResult::Idle,
         }
     }
 
@@ -273,32 +294,63 @@ impl DeviceBinding {
         self.selected = Some(entry.id);
         self.opening = true;
         self.profile = entry.profile();
-        self.open_result = String::new();
-        self.open_failed = false;
+        self.open_result = OpenResult::Opening;
         self.publish(window);
     }
 
-    /// The session for the selected profile exists; its views follow.
+    /// The session for the selected profile exists. Its result stays in progress until the session
+    /// confirms the device in its own snapshot.
     pub(super) fn opened(&mut self, window: &PilotWindow, entry: &DeviceEntry) {
         self.opening = false;
         self.profile = entry.profile();
-        self.open_result = format!("Started({})", self.profile);
-        self.open_failed = false;
         self.publish(window);
     }
 
     /// The transport could not be resolved or opened, so no session exists for the selected profile.
-    pub(super) fn failed(
-        &mut self,
-        window: &PilotWindow,
-        entry: &DeviceEntry,
-        error: super::lifecycle::OpenError,
-    ) {
+    pub(super) fn failed(&mut self, window: &PilotWindow, entry: &DeviceEntry, error: OpenError) {
         self.opening = false;
         self.profile = entry.profile();
-        self.open_result = format!("Failed({}, {error:?})", self.profile);
-        self.open_failed = true;
+        self.open_result = OpenResult::Failed(error);
         self.publish(window);
+    }
+
+    /// Binds a session snapshot to the profile's open result. Only a confirmed session marks the open
+    /// as started, and a terminal failure before that marks it failed; a later link loss of an already
+    /// confirmed session belongs to the connection binding and keeps the open result.
+    ///
+    /// A read-only session counts as started too: the session opened the profile and the connection
+    /// binding reports why it cannot drive the device.
+    pub(super) fn apply_view(&mut self, window: &PilotWindow, view: &SessionView) {
+        if self.open_result != OpenResult::Opening {
+            return;
+        }
+        let result = match view.connection {
+            ConnectionState::Ready(_) | ConnectionState::Unidentified(_) => OpenResult::Started,
+            ConnectionState::Failed(error) => OpenResult::Failed(OpenError::Session(error)),
+            ConnectionState::PoweringOff
+            | ConnectionState::PoweredOff
+            | ConnectionState::Closed => {
+                OpenResult::Failed(OpenError::Session(SessionError::Closed))
+            }
+            ConnectionState::Connecting
+            | ConnectionState::ProbingIdentity
+            | ConnectionState::ProbingState(_)
+            | ConnectionState::SyncingLdac(_)
+            | ConnectionState::SyncingState(_)
+            | ConnectionState::Reconnecting { .. } => return,
+        };
+        self.open_result = result;
+        self.publish(window);
+    }
+
+    /// The published typed result of the open attempt, linked to the profile metadata it belongs to.
+    fn open_result_text(&self) -> String {
+        match self.open_result {
+            OpenResult::Idle => String::new(),
+            OpenResult::Opening => format!("Opening({})", self.profile),
+            OpenResult::Started => format!("Started({})", self.profile),
+            OpenResult::Failed(error) => format!("Failed({}, {error:?})", self.profile),
+        }
     }
 
     /// Publishes the list, the selection and the linked metadata/result of the last open attempt.
@@ -317,8 +369,8 @@ impl DeviceBinding {
         global.set_selected(self.selected.map_or(-1, |id| id as i32));
         global.set_opening(self.opening);
         global.set_profile(self.profile.clone().into());
-        global.set_open_result(self.open_result.clone().into());
-        global.set_open_failed(self.open_failed);
+        global.set_open_result(self.open_result_text().into());
+        global.set_open_failed(matches!(self.open_result, OpenResult::Failed(_)));
         global.set_catalog_code(self.error_code.into());
     }
 }

@@ -54,8 +54,13 @@ enum Event {
     },
     /// The session published a new snapshot; it may retain its last confirmed state through a loss.
     ViewChanged { epoch: u64, view: Arc<SessionView> },
-    /// A submitted mode command reached its typed end.
-    ModeFinished { epoch: u64, report: mode::Report },
+    /// A submitted mode command reached its typed end. `generation` is the session connection the
+    /// command was submitted in, so a result from an earlier connection is not applied.
+    ModeFinished {
+        epoch: u64,
+        generation: u64,
+        report: mode::Report,
+    },
 }
 
 /// The time the pilot gives the session to close and its runtime to stop when leaving.
@@ -153,11 +158,36 @@ fn start(
     opener: impl lifecycle::SessionOpener,
     dispatch: Dispatch,
 ) -> anyhow::Result<()> {
+    start_with_open_timeout(
+        window,
+        runtime,
+        catalog,
+        opener,
+        dispatch,
+        lifecycle::OPEN_ATTEMPT_TIMEOUT,
+    )
+}
+
+/// Opens the pilot window with an explicit bound on the transport-open attempt. [`start`] uses the
+/// production deadline; the pilot tests shorten it so a hung discovery can be observed.
+fn start_with_open_timeout(
+    window: &PilotWindow,
+    runtime: tokio::runtime::Runtime,
+    catalog: devices::Catalog,
+    opener: impl lifecycle::SessionOpener,
+    dispatch: Dispatch,
+    open_timeout: Duration,
+) -> anyhow::Result<()> {
     let connection = connection::ConnectionBinding::new();
     let devices = devices::DeviceBinding::new(catalog);
     let session_runtime = runtime.handle().clone();
     let mode = mode::ModeBinding::new(session_runtime.clone(), Arc::clone(&dispatch));
-    let lifecycle = lifecycle::Lifecycle::spawn(&session_runtime, opener, Arc::clone(&dispatch));
+    let lifecycle = lifecycle::Lifecycle::spawn(
+        &session_runtime,
+        opener,
+        Arc::clone(&dispatch),
+        open_timeout,
+    );
     let first = devices.first();
     let pilot = Pilot {
         window: window.as_weak(),
@@ -217,6 +247,10 @@ impl Pilot {
 
     fn open(&mut self, entry: devices::DeviceEntry) {
         if let Some(window) = self.window() {
+            // Command admission closes with the selection, not when the worker gets to the Opening
+            // event: between the two the card still holds the previous session's handle, and a
+            // command must not reach the session that is about to be closed.
+            self.mode.detach(&window);
             self.devices.opening(&window, &entry);
         }
         self.lifecycle.open(entry);
@@ -264,12 +298,17 @@ impl Pilot {
                 }
                 self.connection.apply(&window, &view);
                 self.mode.apply_view(&window, &view);
+                self.devices.apply_view(&window, &view);
             }
-            Event::ModeFinished { epoch, report } => {
+            Event::ModeFinished {
+                epoch,
+                generation,
+                report,
+            } => {
                 if epoch != self.epoch {
                     return;
                 }
-                self.mode.apply_report(&window, report);
+                self.mode.apply_report(&window, generation, report);
             }
         }
     }
