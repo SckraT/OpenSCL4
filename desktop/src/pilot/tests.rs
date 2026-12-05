@@ -1689,7 +1689,8 @@ fn an_a3949_refuses_a_custom_equalizer_before_a_frame() {
         catalog(vec![model_entry(ModelDriver::A3949)]),
         opener,
         |window, events| {
-            // the pilot starts on the virtual Liberty 4 Pro; the A3949 contract scenario selects the record
+            // the pilot starts on the virtual Liberty 4 Pro; open it first, then select the A3949 record
+            wait_for_ready(window, events);
             window.global::<PilotDevices>().invoke_choose(SAVED);
             wait(window, events, "the A3949 session", |window| {
                 window.global::<PilotConnection>().get_ready()
@@ -1756,7 +1757,7 @@ fn an_a3949_refuses_a_custom_equalizer_before_a_frame() {
             assert_eq!(confirmed_gains(window), initial);
 
             super::stop();
-            ledger.assert_released(1);
+            ledger.assert_released(2);
             assert_dispatch_stopped(events);
         },
     );
@@ -1778,7 +1779,8 @@ fn an_a3909_reports_an_acknowledged_curve_without_substituting_the_requested_ban
         catalog(vec![model_entry(ModelDriver::A3909)]),
         opener,
         |window, events| {
-            // the pilot starts on the virtual Liberty 4 Pro; the A3909 contract scenario selects the record
+            // the pilot starts on the virtual Liberty 4 Pro; open it first, then select the A3909 record
+            wait_for_ready(window, events);
             window.global::<PilotDevices>().invoke_choose(SAVED);
             wait(window, events, "the A3909 session", |window| {
                 window.global::<PilotConnection>().get_ready()
@@ -1812,7 +1814,7 @@ fn an_a3909_reports_an_acknowledged_curve_without_substituting_the_requested_ban
             assert!(!window.global::<PilotEq>().get_pending());
 
             super::stop();
-            ledger.assert_released(1);
+            ledger.assert_released(2);
             assert_dispatch_stopped(events);
         },
     );
