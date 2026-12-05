@@ -8,12 +8,18 @@ import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -79,6 +85,61 @@ class AutoConnectSystemEventRoutingTest {
         pilot.requestSessionOpen()
         runCurrent()
         assertEquals(2, bridges.created.size)
+    }
+
+    @Test
+    fun manualOpenAndExplicitDisconnectContinueWhileTheCatalogIsSuspended() = runTest {
+        val bridges = FakeModularSessions()
+        val service = ModularDeviceService(StandardTestDispatcher(testScheduler), bridges)
+        var lookupStarted = false
+        val pilot = AutoConnectCoordinator(
+            isAutoConnectEnabled = { true },
+            session = service,
+            scope = backgroundScope,
+            savedPilotAddress = {
+                lookupStarted = true
+                awaitCancellation()
+            },
+        )
+
+        pilot.requestSessionOpen()
+        runCurrent()
+        assertTrue("the catalog lookup has started", lookupStarted)
+        val openedWhileLookupWasPending = service.isOpen
+
+        val close = backgroundScope.launch { pilot.disconnectSession() }
+        runCurrent()
+        assertTrue("explicit disconnect should not wait for the catalog", close.isCompleted)
+        assertTrue("the virtual pilot should not wait for the catalog", openedWhileLookupWasPending)
+        assertFalse(service.isOpen)
+        assertEquals(ModularConnection.Closed, pilot.sessionView.value.connection)
+    }
+
+    @Test
+    fun aLateCatalogResultCannotRebindThePilotAfterExplicitDisconnect() = runTest {
+        val bridges = FakeModularSessions()
+        val catalog = CompletableDeferred<String>()
+        val pilot = AutoConnectCoordinator(
+            isAutoConnectEnabled = { true },
+            session = ModularDeviceService(StandardTestDispatcher(testScheduler), bridges),
+            scope = backgroundScope,
+            savedPilotAddress = { withContext(NonCancellable) { catalog.await() } },
+        )
+
+        pilot.requestSessionOpen()
+        runCurrent()
+        val close = backgroundScope.launch { pilot.disconnectSession() }
+        runCurrent()
+        val closedBeforeCatalogReturned = close.isCompleted
+
+        catalog.complete(ADDRESS)
+        runCurrent()
+        pilot.requestSessionSystemEvent(ADDRESS)
+        runCurrent()
+
+        assertTrue(closedBeforeCatalogReturned)
+        assertEquals(ModularConnection.Closed, pilot.sessionView.value.connection)
+        assertEquals(1, bridges.created.size)
     }
 
     @Test

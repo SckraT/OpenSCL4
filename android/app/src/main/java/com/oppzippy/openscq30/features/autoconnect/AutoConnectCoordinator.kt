@@ -218,6 +218,8 @@ class AutoConnectCoordinator private constructor(
         private var retryIndex = 0
         private var attemptJob: Job? = null
         private var cleanupJob: Job? = null
+        private var profileLookup: Job? = null
+        private var profileLookupId = 0L
         private var selectedAddress: String? = null
         private var retryJob: Job? = null
         private var windowJob: Job? = null
@@ -257,6 +259,12 @@ class AutoConnectCoordinator private constructor(
                     }
                 }
 
+                is Event.ProfileResolved -> {
+                    if (event.lookupId == profileLookupId) {
+                        selectedAddress = event.address
+                    }
+                }
+
                 Event.SessionChanged -> onSessionChanged()
 
                 is Event.AttemptFinished -> onAttemptFinished(event.attempt, event.outcome)
@@ -271,16 +279,29 @@ class AutoConnectCoordinator private constructor(
 
         private fun canStart(): Boolean = phase == Phase.Idle || phase == Phase.Lost
 
-        private suspend fun onManualOpen() {
+        private fun onManualOpen() {
             if (!canStart()) return
-            selectedAddress = try {
-                savedPilotAddress()?.let(::canonicalMacAddress)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                null
-            }
+            clearProfileBinding()
             beginCampaign()
+            val lookupId = profileLookupId
+            // The catalog only enables matching OS events. Opening and disconnecting use the session queue.
+            profileLookup = scope.launch {
+                val address = try {
+                    savedPilotAddress()?.let(::canonicalMacAddress)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    null
+                }
+                events.send(Event.ProfileResolved(lookupId, address))
+            }
+        }
+
+        private fun clearProfileBinding() {
+            profileLookupId += 1
+            profileLookup?.cancel()
+            profileLookup = null
+            selectedAddress = null
         }
 
         private fun beginCampaign() {
@@ -453,7 +474,7 @@ class AutoConnectCoordinator private constructor(
                 // The new epoch rejects every outcome of an attempt that is still finishing.
                 nextEpoch()
                 phase = Phase.Idle
-                selectedAddress = null
+                clearProfileBinding()
                 retryJob?.cancel()
                 retryJob = null
                 windowJob?.cancel()
@@ -616,6 +637,7 @@ class AutoConnectCoordinator private constructor(
         private sealed interface Event {
             data object ManualOpen : Event
             data class SystemOpen(val address: String) : Event
+            data class ProfileResolved(val lookupId: Long, val address: String?) : Event
             data object SessionChanged : Event
             data class AttemptFinished(val attempt: Long, val outcome: AttemptOutcome) : Event
             data class RetryDue(val attempt: Long) : Event

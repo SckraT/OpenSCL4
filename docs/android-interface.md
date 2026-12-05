@@ -87,10 +87,11 @@ failure.
 An allowed ACL or profile event, including a companion-presence reconcile,
 continues to start the legacy device service. The modular pilot only accepts
 events for the single saved, non-demo A3954 associated with its manual launch.
-With no unique saved A3954, it runs the virtual scenario by manual request.
-The coordinator rechecks the autoconnect toggle when it consumes an OS request.
-Explicit disconnect clears the address binding. The modular transport remains
-virtual until [#276](https://github.com/SckraT/OpenSCL4/issues/276).
+The virtual session opens on manual request while the saved-profile lookup
+runs separately. The coordinator rechecks the autoconnect toggle when it
+consumes an OS request. Explicit disconnect clears the binding and cancels the
+lookup. A delayed result cannot restore a previous binding. The modular
+transport remains virtual until [#276](https://github.com/SckraT/OpenSCL4/issues/276).
 
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with
