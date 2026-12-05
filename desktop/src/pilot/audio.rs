@@ -22,12 +22,16 @@
 //! [`ModelDriver::capabilities`]: openscl4_session::ModelDriver::capabilities
 //! [`ProfileStore`]: openscl4_profiles::ProfileStore
 
+use std::time::Duration;
+
 use openscl4_models::{EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting};
 use openscl4_session::{
     CommandError, CommandOutcome, ConnectionState, DeviceState, QuickPresetValues, SessionCommand,
     SessionError, SessionHandle, SessionView, SoundMode, SoundModeSetting,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
+
+use crate::equalizer::Numbers;
 
 use super::{
     Dispatch, Event,
@@ -37,6 +41,14 @@ use super::{
         PilotPresets, PilotProfiles, PilotWindow,
     },
 };
+
+/// How long after the last live equalizer position the card stops showing it as pending.
+///
+/// A readable model clears the pending position as soon as the confirmed curve matches, so this only decides
+/// the reconciliation of a value whose answer the state cannot carry (an acknowledgement-only custom curve):
+/// the session writes within its interval, waits for a confirmation and reads the state back, and after that
+/// the card shows the confirmed curve instead of a position the device never reports.
+const PENDING_SETTLE: Duration = Duration::from_secs(2);
 
 /// Which part of the card an action or its result belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,12 +122,20 @@ pub(super) struct AudioBinding {
     original: Option<SoundModeSetting>,
     /// The live position submitted and not yet confirmed.
     pending: Option<Pending>,
+    /// The newest position requested while a discrete operation was in flight. The session orders slider writes
+    /// after an accepted preset, so this value is submitted once that operation ends instead of being sent while
+    /// it runs or dropped.
+    deferred: Option<EqualizerSetting>,
+    /// The task that reconciles a pending position whose answer the state cannot carry.
+    settle: Option<tokio::task::JoinHandle<()>>,
     /// The profile and preset library, saved through the caller-owned store.
     library: Library,
     /// Why the library is unavailable, if it is.
     library_code: String,
     /// The name of the preset the session last applied on the current connection.
     last_applied: Option<String>,
+    /// How the language writes the band values.
+    numbers: Numbers,
     busy: bool,
     waiting: Option<tokio::task::JoinHandle<()>>,
     runtime: tokio::runtime::Handle,
@@ -123,13 +143,16 @@ pub(super) struct AudioBinding {
     outcomes: [Outcome; 4],
 }
 
+/// What the window needs before its first session: the profile store and the number format of its language.
+pub(super) struct Setup {
+    pub(super) library: profiles::Store,
+    pub(super) numbers: Numbers,
+}
+
 impl AudioBinding {
-    pub(super) fn new(
-        runtime: tokio::runtime::Handle,
-        dispatch: Dispatch,
-        store: profiles::Store,
-    ) -> Self {
-        let profiles::Store { library, error } = store;
+    pub(super) fn new(runtime: tokio::runtime::Handle, dispatch: Dispatch, setup: Setup) -> Self {
+        let Setup { library, numbers } = setup;
+        let profiles::Store { library, error } = library;
         Self {
             handle: None,
             epoch: 0,
@@ -139,9 +162,12 @@ impl AudioBinding {
             confirmed: None,
             original: None,
             pending: None,
+            deferred: None,
+            settle: None,
             library,
             library_code: error.map_or_else(String::new, |error| error.code()),
             last_applied: None,
+            numbers,
             busy: false,
             waiting: None,
             runtime,
@@ -153,34 +179,47 @@ impl AudioBinding {
     /// Takes the handle of the session the lifecycle worker just opened. The view that follows contains the
     /// confirmed state; attaching does not publish anything.
     pub(super) fn attach(&mut self, epoch: u64, handle: SessionHandle) {
+        self.forget_session();
         self.handle = Some(handle);
         self.epoch = epoch;
-        self.generation = 0;
-        self.profile_ready = false;
-        self.connection_ready = false;
-        self.confirmed = None;
-        self.original = None;
-        self.pending = None;
-        self.last_applied = None;
-        self.busy = false;
-        self.waiting = None;
     }
 
     /// Forgets the session before the worker closes it or a new one is opened. The next snapshot of a new
     /// session is the only thing that can make writes available again.
     pub(super) fn detach(&mut self, window: &PilotWindow) {
+        self.forget_session();
+        self.clear_published(window);
+    }
+
+    /// Drops the handle and the pending wait before the runtime stops. The session itself belongs to the
+    /// lifecycle worker, which closes it first.
+    pub(super) fn stop(&mut self) {
+        self.forget_session();
+    }
+
+    /// Drops everything that belongs to one session: its handle, the state the card showed, and the tasks that
+    /// watch it. The next session's first snapshot is the only thing that can make writes available again.
+    fn forget_session(&mut self) {
         self.handle = None;
         self.generation = 0;
         self.profile_ready = false;
         self.connection_ready = false;
         self.confirmed = None;
-        self.busy = false;
         self.original = None;
         self.pending = None;
+        self.deferred = None;
         self.last_applied = None;
-        if let Some(waiting) = self.waiting.take() {
-            waiting.abort();
+        self.busy = false;
+        for task in [self.waiting.take(), self.settle.take()]
+            .into_iter()
+            .flatten()
+        {
+            task.abort();
         }
+    }
+
+    /// Clears the Slint globals of the previous session before the card shows a new one.
+    fn clear_published(&self, window: &PilotWindow) {
         let mode = window.global::<PilotMode>();
         mode.set_available(false);
         mode.set_busy(false);
@@ -209,16 +248,6 @@ impl AudioBinding {
         presets.set_outcome(PilotOutcome::None);
         presets.set_outcome_code(String::new().into());
         presets.set_last_applied(String::new().into());
-    }
-
-    /// Drops the handle and the pending wait before the runtime stops. The session itself belongs to the
-    /// lifecycle worker, which closes it first.
-    pub(super) fn stop(&mut self) {
-        self.handle = None;
-        self.busy = false;
-        if let Some(waiting) = self.waiting.take() {
-            waiting.abort();
-        }
     }
 
     /// Publishes the confirmed snapshot, the availability from the core and the saved library entries.
@@ -284,14 +313,15 @@ impl AudioBinding {
     /// Publishes one band position as the next live equalizer value. The session coalesces rapid positions and
     /// writes the newest one after its interval and after any accepted preset.
     ///
+    /// A position moved while a preset or another discrete write is in flight waits for it: the session orders
+    /// slider writes after an accepted preset, so the newest position is remembered and submitted when that
+    /// operation ends instead of being dropped or sent while it runs.
+    ///
     /// The value is submitted even when the card has disabled the sliders: admission belongs to the session and
     /// a model without a custom curve answer is refused by it before a frame, which the card shows as its
     /// typed result. A lost or recovering link is the one case this binding refuses on its own, because the
     /// session would not accept a value for the new generation anyway.
     pub(super) fn set_band(&mut self, window: &PilotWindow, index: i32, gain: i32) {
-        if self.busy || !self.write_ready() {
-            return;
-        }
         let Some(mut setting) = self.shown_curve() else {
             return;
         };
@@ -303,6 +333,18 @@ impl AudioBinding {
         };
         *value = i16::try_from(gain).unwrap_or_default();
         setting.preset_id = profiles::CUSTOM_PRESET_ID;
+        if self.busy {
+            self.deferred = Some(setting);
+            return;
+        }
+        if !self.write_ready() {
+            return;
+        }
+        self.submit_live(window, setting);
+    }
+
+    /// Submits one live position and remembers it as pending until the session confirms or settles it.
+    fn submit_live(&mut self, window: &PilotWindow, setting: EqualizerSetting) {
         let Some(handle) = self.handle.as_ref() else {
             return;
         };
@@ -313,6 +355,7 @@ impl AudioBinding {
                     setting,
                 });
                 self.set_outcome(Area::Equalizer, Outcome::default());
+                self.schedule_settle(setting);
             }
             Err(error) => self.set_outcome(
                 Area::Equalizer,
@@ -322,6 +365,44 @@ impl AudioBinding {
                 },
             ),
         }
+        self.publish_eq(window);
+    }
+
+    /// Schedules the reconciliation of a live position whose answer the confirmed state cannot carry.
+    fn schedule_settle(&mut self, setting: EqualizerSetting) {
+        if let Some(settle) = self.settle.take() {
+            settle.abort();
+        }
+        let dispatch = self.dispatch.clone();
+        let epoch = self.epoch;
+        let generation = self.generation;
+        self.settle = Some(self.runtime.spawn(async move {
+            tokio::time::sleep(PENDING_SETTLE).await;
+            dispatch(Event::EqSettled {
+                epoch,
+                generation,
+                setting,
+            });
+        }));
+    }
+
+    /// Reconciles the shown curve with the confirmed one after the last live attempt finished.
+    ///
+    /// A readable value was already replaced by the matching confirmed curve when it arrived. A value the state
+    /// cannot carry (an acknowledgement-only custom curve) never matches, so the card returns to what the device
+    /// reports instead of showing a position forever.
+    pub(super) fn apply_settled(
+        &mut self,
+        window: &PilotWindow,
+        generation: u64,
+        setting: EqualizerSetting,
+    ) {
+        if generation != self.generation
+            || self.pending.map(|pending| pending.setting) != Some(setting)
+        {
+            return;
+        }
+        self.pending = None;
         self.publish_eq(window);
     }
 
@@ -339,6 +420,7 @@ impl AudioBinding {
             volume_adjustments: shown.volume_adjustments,
         };
         self.pending = None;
+        self.deferred = None;
         self.submit(
             window,
             Area::Equalizer,
@@ -366,8 +448,8 @@ impl AudioBinding {
             Ok(()) => self.set_outcome(
                 Area::Profiles,
                 Outcome {
-                    kind: PilotOutcome::None,
-                    code: "Saved".to_string(),
+                    kind: PilotOutcome::Saved,
+                    code: String::new(),
                 },
             ),
             Err(error) => self.fail_library(Area::Profiles, error),
@@ -384,6 +466,7 @@ impl AudioBinding {
             return;
         };
         self.pending = None;
+        self.deferred = None;
         self.submit(
             window,
             Area::Profiles,
@@ -402,8 +485,8 @@ impl AudioBinding {
             Ok(()) => self.set_outcome(
                 Area::Presets,
                 Outcome {
-                    kind: PilotOutcome::None,
-                    code: "Saved".to_string(),
+                    kind: PilotOutcome::Saved,
+                    code: String::new(),
                 },
             ),
             Err(error) => self.fail_library(Area::Presets, error),
@@ -472,6 +555,11 @@ impl AudioBinding {
         }
         self.set_outcome(report.area, Outcome { kind, code });
         self.publish(window);
+        // The session orders slider writes after an accepted preset, including confirmation of its fields: the
+        // newest position moved while it ran is submitted now, with the fresh confirmed state as its base.
+        if let Some(deferred) = self.deferred.take() {
+            self.submit_live(window, deferred);
+        }
     }
 
     /// Submits one discrete command and watches it on the runtime.
@@ -585,7 +673,7 @@ impl AudioBinding {
                 .volume_adjustments
                 .iter()
                 .enumerate()
-                .map(|(index, gain)| band(index, *gain))
+                .map(|(index, gain)| band(index, *gain, self.numbers))
                 .collect::<Vec<_>>()
         });
         let confirmed = confirmed.map_or_else(Vec::new, |curve| {
@@ -701,27 +789,18 @@ impl AudioBinding {
                 .is_some_and(|state| state.model.capabilities().positioned_sound_mode_write)
     }
 
-    /// Whether the confirmed model admits a custom equalizer curve write.
+    /// Whether the confirmed model admits an equalizer write.
     ///
-    /// The core decides both the model capability and the state admission. The custom marker is the A3954
-    /// one, which is also what an equalizer profile or a preset curve writes; a model whose registration has
-    /// no custom preset (the A3949) does not admit it, so the card disables the controls. A programmatic
-    /// submission is still refused by the session before a frame, which is what the A3949 scenario checks.
+    /// Both the model capability and the state admission come from the core. Whether a custom curve is
+    /// admitted for the model is the session's own validation: the pilot does not gate the card on its own
+    /// hard-coded custom marker, so a model the core refuses shows the session's typed refusal instead of a
+    /// control disabled by a rule the pilot invented.
     fn eq_available(&self) -> bool {
         self.profile_ready
             && self.connection_ready
             && self.handle.is_some()
             && self.confirmed.as_ref().is_some_and(|state| {
-                let setting = EqualizerSetting {
-                    preset_id: profiles::CUSTOM_PRESET_ID,
-                    volume_adjustments: state
-                        .equalizer
-                        .or(state.equalizer_left)
-                        .map_or([0; EQUALIZER_BANDS], |curve| curve.volume_adjustments),
-                };
-                state.model.capabilities().equalizer_write
-                    && state.equalizer_write_available()
-                    && state.model.equalizer_is_writable(setting)
+                state.model.capabilities().equalizer_write && state.equalizer_write_available()
             })
     }
 
@@ -741,24 +820,36 @@ fn kind(mode: SoundMode) -> PilotModeKind {
     }
 }
 
-/// One band as the sliders show it: its position, its value in tenths of a decibel, and the number as text.
-fn band(index: usize, gain: i16) -> PilotEqBand {
+/// One band as the sliders show it: its position, its value in tenths of a decibel, and the number as the
+/// window's language writes it. The unit is translated by the window.
+fn band(index: usize, gain: i16, numbers: Numbers) -> PilotEqBand {
     let index = i32::try_from(index).unwrap_or_default();
     PilotEqBand {
         index,
         gain: i32::from(gain),
-        text: gain_text(gain).into(),
+        text: numbers.signed(gain, 1).into(),
     }
 }
 
-/// A gain as a signed number with one decimal: `+6.0`, `0.0`, `−12.0`. The unit is translated by the window.
-fn gain_text(gain: i16) -> String {
-    let tenths = i32::from(gain);
-    let sign = match tenths {
-        value if value < 0 => "\u{2212}",
-        value if value > 0 => "+",
-        _ => "",
-    };
-    let magnitude = tenths.abs();
-    format!("{sign}{}.{}", magnitude / 10, magnitude % 10)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_band_text_follows_the_window_language() {
+        let english = Numbers::default();
+        let russian = Numbers { comma: true };
+        assert_eq!(band(0, 60, english).text, "+6.0");
+        assert_eq!(band(0, 60, russian).text, "+6,0");
+        assert_eq!(band(1, -120, english).text, "\u{2212}12.0");
+        assert_eq!(band(1, -5, russian).text, "\u{2212}0,5");
+        assert_eq!(band(2, 0, russian).text, "0,0");
+    }
+
+    #[test]
+    fn a_band_keeps_its_position_and_value() {
+        let band = band(7, 134, Numbers::default());
+        assert_eq!(band.index, 7);
+        assert_eq!(band.gain, 134);
+    }
 }

@@ -3,14 +3,16 @@
 //! legacy controller are untouched; this entry is selected with `--desktop-pilot` instead of the normal
 //! startup.
 //!
-//! The window is described in `ui/pilot.slint`, which is its own compilation unit. Four narrow bindings drive
-//! it: [`devices`] offers the virtual test device and the saved Liberty 4 Pro records and publishes the result
-//! of each transport open, [`connection`] publishes the session's confirmed snapshot and its typed failures,
-//! and [`audio`] submits the sound mode, live and discrete equalizer writes, equalizer profiles and quick
-//! presets together with their typed results. Session ownership belongs to the serialized
-//! [`lifecycle`] worker: it closes the previous session and waits for its transport release before opening the
-//! next one, so a device switch, a repeated connect and leaving the pilot never overlap two transports or leak
-//! a socket, subscription or task. Leaving the pilot closes the session and releases its link.
+//! The window is described in `ui/pilot.slint`, which is its own compilation unit. Three modules drive its
+//! four globals: [`devices`] offers the virtual test device and the saved Liberty 4 Pro records and publishes
+//! the result of each transport open, [`connection`] publishes the session's confirmed snapshot and its typed
+//! failures only, and [`audio`] owns `PilotMode`, `PilotEq`, `PilotProfiles` and `PilotPresets` and submits
+//! the sound mode, live and discrete equalizer writes, equalizer profiles and quick presets together with
+//! their typed results. The profile and preset storage itself is [`profiles`]. Session ownership belongs to
+//! the serialized [`lifecycle`] worker: it closes the previous session and waits for its transport release
+//! before opening the next one, so a device switch, a repeated connect and leaving the pilot never overlap two
+//! transports or leak a socket, subscription or task. Leaving the pilot closes the session and releases its
+//! link.
 
 mod audio;
 mod connection;
@@ -61,6 +63,13 @@ enum Event {
     ViewChanged { epoch: u64, view: Arc<SessionView> },
     /// A submitted audio action reached its typed end.
     AudioFinished { epoch: u64, report: audio::Report },
+    /// The last live equalizer attempt has had its time to finish; the card reconciles the shown position with
+    /// the confirmed curve. A readable value already cleared its pending position when the curve arrived.
+    EqSettled {
+        epoch: u64,
+        generation: u64,
+        setting: openscl4_session::EqualizerSetting,
+    },
 }
 
 /// The time the pilot gives the session to close and its runtime to stop when leaving.
@@ -113,7 +122,11 @@ where
 pub fn run() -> anyhow::Result<()> {
     let config_dir = crate::config_directory()?;
     let config = crate::config::Config::load(config_dir.join("openscl4-config.toml"));
-    crate::model::languages::apply(config.settings.language.as_deref());
+    let language = crate::model::languages::apply(config.settings.language.as_deref());
+    let numbers = crate::equalizer::Numbers {
+        comma: crate::model::languages::find(language)
+            .is_some_and(|language| language.decimal_comma),
+    };
     let runtime = build_runtime()?;
     let catalog = runtime.block_on(devices::load(&config_dir));
     // The pilot's profiles and presets live next to the release configuration in their own versioned store;
@@ -126,7 +139,7 @@ pub fn run() -> anyhow::Result<()> {
         catalog,
         lifecycle::PlatformOpener,
         Arc::new(dispatch_to_ui),
-        library,
+        audio::Setup { library, numbers },
     )?;
     window.window().on_close_requested(|| {
         if let Err(error) = slint::quit_event_loop() {
@@ -161,7 +174,7 @@ fn start(
     catalog: devices::Catalog,
     opener: impl lifecycle::SessionOpener,
     dispatch: Dispatch,
-    library: profiles::Store,
+    setup: audio::Setup,
 ) -> anyhow::Result<()> {
     start_with_open_timeout(
         window,
@@ -170,7 +183,7 @@ fn start(
         opener,
         dispatch,
         lifecycle::OPEN_ATTEMPT_TIMEOUT,
-        library,
+        setup,
     )
 }
 
@@ -183,12 +196,12 @@ fn start_with_open_timeout(
     opener: impl lifecycle::SessionOpener,
     dispatch: Dispatch,
     open_timeout: Duration,
-    library: profiles::Store,
+    setup: audio::Setup,
 ) -> anyhow::Result<()> {
     let connection = connection::ConnectionBinding::new();
     let devices = devices::DeviceBinding::new(catalog);
     let session_runtime = runtime.handle().clone();
-    let audio = audio::AudioBinding::new(session_runtime.clone(), Arc::clone(&dispatch), library);
+    let audio = audio::AudioBinding::new(session_runtime.clone(), Arc::clone(&dispatch), setup);
     let lifecycle = lifecycle::Lifecycle::spawn(
         &session_runtime,
         opener,
@@ -310,6 +323,15 @@ impl Pilot {
                     return;
                 }
                 self.audio.apply_report(&window, report);
+            }
+            Event::EqSettled {
+                epoch,
+                generation,
+                setting,
+            } => {
+                if epoch == self.epoch {
+                    self.audio.apply_settled(&window, generation, setting);
+                }
             }
         }
     }

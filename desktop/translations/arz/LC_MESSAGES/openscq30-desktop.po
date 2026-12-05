@@ -1142,3 +1142,6 @@ msgstr "سطح المكتب والوصول السريع"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
+
+msgid "Accepted"
+msgstr "تم القبول"

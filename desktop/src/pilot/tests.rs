@@ -1,18 +1,19 @@
 //! Headless end-to-end coverage of the closed pilot's Slint path and its serialized session lifecycle.
 //!
-//! The virtual Liberty 4 Pro is opened through the window's own `PilotDevices`, `PilotConnection` and
-//! `PilotMode` globals. The device selector is exercised through the injected test transport: a saved entry
-//! switches devices, a repeated connect reopens the same one, and both are checked against the order in which
-//! the transports were opened and closed. A dropped link recovers with the last confirmed snapshot on screen,
-//! the interrupted write keeps its typed result and writes become available again only after the recovered
-//! session synchronized. A late command result from the previous connection is ignored, and a command issued
-//! between the selection and the background `Opening` never reaches the session that is about to close. An
-//! open the platform refuses before a session exists keeps its profile and typed result, and so does an open
-//! whose session fails to connect; the result stays in progress until the session confirms the profile. A hung
-//! discovery is cancelled by leaving or replaced by a queued open, and its bounded deadline produces a typed
-//! result instead of blocking the worker. Leaving the pilot closes the session and releases the virtual link,
-//! so no session task, transport half or snapshot subscription is left behind. No Bluetooth and no display are
-//! needed.
+//! The virtual Liberty 4 Pro or a model-specific virtual record is opened through the window's own `PilotDevices`,
+//! `PilotConnection`, `PilotMode`, `PilotEq`, `PilotProfiles` and `PilotPresets` globals. The device selector is
+//! exercised through the injected test transport: a saved entry switches devices, a repeated connect reopens the
+//! same one, and both are checked against the order in which the transports were opened and closed. A dropped link
+//! recovers with the last confirmed snapshot on screen, the interrupted write keeps its typed result and writes
+//! become available again only after the recovered session synchronized. A late command result from the previous
+//! connection is ignored, and a command issued between the selection and the background `Opening` never reaches
+//! the session that is about to close. An open the platform refuses before a session exists keeps its profile and
+//! typed result, and so does an open whose session fails to connect; the result stays in progress until the
+//! session confirms the profile. A hung discovery is cancelled by leaving or replaced by a queued open, and its
+//! bounded deadline produces a typed result instead of blocking the worker. The audio globals cover the mode, a
+//! live band, the discrete curve, saved profiles and quick presets, the acknowledgement-only A3909 and the
+//! refused-before-a-frame A3949. Leaving the pilot closes the session and releases the virtual link, so no session
+//! task, transport half or snapshot subscription is left behind. No Bluetooth and no display are needed.
 
 use std::{
     collections::HashMap,
@@ -45,7 +46,7 @@ use slint::{ComponentHandle, Model};
 
 use super::{
     Event,
-    audio::{Area, End, Report},
+    audio::{Area, End, Report, Setup},
     devices::{Catalog, CatalogError, DeviceEntry, DeviceSource},
     lifecycle::{OPEN_ATTEMPT_TIMEOUT, OpenError, OpenFuture, SessionOpener},
     profiles::Store,
@@ -608,7 +609,10 @@ fn with_headless_pilot_with(
         opener,
         dispatch,
         open_timeout,
-        library,
+        Setup {
+            library,
+            numbers: crate::equalizer::Numbers::default(),
+        },
     )
     .expect("the pilot starts");
     test(&window, &events);
@@ -1188,15 +1192,9 @@ fn a_late_applied_result_does_not_overwrite_a_reconnected_confirmed_view() {
 
         // Hold the command's applied result before the card sees it. A result generated before a
         // reconnect may be dispatched after the fresh view; it must not stamp the current mode.
-        let mut held = None;
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while held.is_none() {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            let event = events
-                .recv_timeout(remaining)
-                .expect("the applied mode result");
-            let applied = matches!(
-                &event,
+        let held = wait_for_event(events, "the applied mode result", |event| {
+            matches!(
+                event,
                 Event::AudioFinished {
                     report: Report {
                         end: End::Outcome(outcome),
@@ -1204,13 +1202,8 @@ fn a_late_applied_result_does_not_overwrite_a_reconnected_confirmed_view() {
                     },
                     ..
                 } if matches!(outcome.as_ref(), CommandOutcome::Applied(_))
-            );
-            if applied {
-                held = Some(event);
-            } else {
-                super::dispatch(event);
-            }
-        }
+            )
+        });
 
         // The link drops and the session reconnects on a new connection generation. The virtual
         // device starts its new link in noise canceling, so the fresh snapshot contradicts the
@@ -1236,7 +1229,7 @@ fn a_late_applied_result_does_not_overwrite_a_reconnected_confirmed_view() {
         assert!(mode.get_busy());
 
         // The delayed result belongs to the operation, and the fresh view owns the current mode.
-        super::dispatch(held.expect("the held command result"));
+        super::dispatch(held);
         let mode = window.global::<PilotMode>();
         assert_eq!(
             mode.get_current(),
@@ -1606,8 +1599,9 @@ fn a_virtual_a3954_reads_changes_the_mode_saves_a_profile_and_applies_a_quick_pr
             library_names(window.global::<PilotProfiles>().get_items()) == ["В дороге"]
         });
         assert_eq!(
-            window.global::<PilotProfiles>().get_outcome_code().as_str(),
-            "Saved"
+            window.global::<PilotProfiles>().get_outcome(),
+            PilotOutcome::Saved,
+            "a stored profile is a local result, not a device one"
         );
 
         // change the curve, then apply the saved profile: the confirmed curve returns to the saved one
@@ -1699,8 +1693,8 @@ fn an_a3949_refuses_a_custom_equalizer_before_a_frame() {
             let initial = confirmed_gains(window);
             assert_eq!(initial.len(), 10, "the measured curve the state reports");
             assert!(
-                !window.global::<PilotEq>().get_available(),
-                "the card takes the refusal from the core, not from its own rules"
+                window.global::<PilotEq>().get_available(),
+                "the card takes availability from the core's capability and state, not from its own marker"
             );
 
             let before = ledger.commands().len();
@@ -1820,8 +1814,61 @@ fn an_a3909_reports_an_acknowledged_curve_without_substituting_the_requested_ban
     );
 }
 
+/// The A3909 state carries only the preset id, so a live custom curve can be acknowledged but never read back.
+/// The card must still reconcile its shown position with the confirmed state when the attempt is over instead
+/// of leaving the pending position and disabled-looking sliders forever.
+#[test]
+fn an_a3909_live_curve_settles_back_to_the_confirmed_state() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    *opener
+        .behavior(EntryKey::Saved(SAVED_ADDRESS[5]))
+        .device
+        .lock()
+        .expect("the behavior is not poisoned") = Some(TestDevice::A3909);
+    with_headless_pilot(
+        catalog(vec![model_entry(ModelDriver::A3909)]),
+        opener,
+        |window, events| {
+            wait_for_ready(window, events);
+            window.global::<PilotDevices>().invoke_choose(SAVED);
+            wait(window, events, "the A3909 session", |window| {
+                window.global::<PilotConnection>().get_ready()
+                    && window.global::<PilotConnection>().get_model().as_str() == "A3909"
+            });
+            let reported = confirmed_gains(window);
+
+            window.global::<PilotEq>().invoke_set_band(0, 60);
+            assert!(
+                window.global::<PilotEq>().get_pending(),
+                "the moved position is shown while the session writes it"
+            );
+            assert_eq!(
+                confirmed_gains(window),
+                reported,
+                "a requested band never becomes the confirmed curve"
+            );
+
+            // the attempt ends without a readable band: the card returns to the confirmed curve on its own
+            wait(window, events, "the settled curve", |window| {
+                let eq = window.global::<PilotEq>();
+                !eq.get_pending() && confirmed_gains(window) == reported
+            });
+            assert_eq!(
+                window.global::<PilotEq>().get_outcome(),
+                PilotOutcome::None,
+                "a settled live position is not a failure"
+            );
+
+            super::stop();
+            ledger.assert_released(2);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
 /// The session orders a live position and a quick preset: a preset with a curve supersedes an earlier unsent
-/// live value, and a slider value submitted while the preset runs waits for it instead of overtaking it.
+/// live value, and a slider value moved while the preset runs waits for it instead of overtaking it.
 #[test]
 fn a_quick_preset_supersedes_a_pending_live_position_and_a_slider_waits_for_the_preset() {
     let ledger = Arc::new(Ledger::default());
@@ -1862,7 +1909,7 @@ fn a_quick_preset_supersedes_a_pending_live_position_and_a_slider_waits_for_the_
             "the superseded live position never reaches the device"
         );
 
-        // a slider value submitted while the preset is in flight is not sent before it finishes
+        // a slider value moved while the preset is in flight waits for it instead of overtaking it
         window
             .global::<PilotPresets>()
             .invoke_apply("Работа".into());
@@ -1870,15 +1917,13 @@ fn a_quick_preset_supersedes_a_pending_live_position_and_a_slider_waits_for_the_
         window.global::<PilotEq>().invoke_set_band(0, -60);
         assert!(
             !window.global::<PilotEq>().get_pending(),
-            "a value submitted during the preset does not start a live write"
+            "the slider value is not submitted while the preset runs"
         );
-        wait(window, events, "the finished preset", |window| {
-            !window.global::<PilotEq>().get_busy()
-        });
-        // the new user action after the preset is accepted and confirmed
-        window.global::<PilotEq>().invoke_set_band(0, -60);
-        wait(window, events, "the curve after the preset", |window| {
-            confirmed_gains(window)[0] == -60 && !window.global::<PilotEq>().get_pending()
+        // no second user action: once the preset finishes, the waiting position is written and confirmed
+        wait(window, events, "the waiting slider position", |window| {
+            confirmed_gains(window)[0] == -60
+                && !window.global::<PilotEq>().get_pending()
+                && !window.global::<PilotEq>().get_busy()
         });
 
         super::stop();
@@ -2063,15 +2108,9 @@ fn a_late_equalizer_result_cannot_stamp_the_reconnected_connection() {
         // request a discrete write that will be applied on the current connection and hold its result
         window.global::<PilotEq>().invoke_set_band(0, 30);
         window.global::<PilotEq>().invoke_apply();
-        let mut held = None;
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while held.is_none() {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            let event = events
-                .recv_timeout(remaining)
-                .expect("the applied equalizer result");
-            let applied = matches!(
-                &event,
+        let held = wait_for_event(events, "the applied equalizer result", |event| {
+            matches!(
+                event,
                 Event::AudioFinished {
                     report: Report {
                         area: Area::Equalizer,
@@ -2080,13 +2119,8 @@ fn a_late_equalizer_result_cannot_stamp_the_reconnected_connection() {
                     },
                     ..
                 } if matches!(outcome.as_ref(), CommandOutcome::Applied(_))
-            );
-            if applied {
-                held = Some(event);
-            } else {
-                super::dispatch(event);
-            }
-        }
+            )
+        });
 
         virtual_behavior.disconnect();
         wait(
@@ -2104,7 +2138,7 @@ fn a_late_equalizer_result_cannot_stamp_the_reconnected_connection() {
         let fresh = confirmed_gains(window);
         assert!(!window.global::<PilotEq>().get_pending());
 
-        super::dispatch(held.expect("the held equalizer result"));
+        super::dispatch(held);
         assert_eq!(
             window.global::<PilotEq>().get_outcome(),
             PilotOutcome::Applied,

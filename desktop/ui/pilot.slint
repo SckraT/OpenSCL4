@@ -1,11 +1,11 @@
 // The closed desktop pilot's window: one Liberty 4 Pro card driven by the modular session. This is not the release
 // window (ui/app.slint): the release UI and its legacy controller stay untouched, and the UI kit migration is a
-// separate issue. The card is fed by four narrow bindings that own one global each (src/pilot/devices.rs,
-// src/pilot/connection.rs and src/pilot/audio.rs together with src/pilot/profiles.rs): the device binding offers the
-// virtual test device and the saved Liberty 4 Pro records and publishes the result of each transport open, the
-// connection binding publishes the confirmed session state and its typed failures, and the audio binding submits the
-// sound mode, the live and discrete equalizer writes, equalizer profiles and quick presets with their typed results.
-// Session ownership stays in src/pilot/lifecycle.rs, which closes the previous session before opening the next one.
+// separate issue. Three modules drive the card's globals: src/pilot/devices.rs offers the virtual test device and the
+// saved Liberty 4 Pro records and publishes the result of each transport open, src/pilot/connection.rs publishes the
+// confirmed session state and its typed failures only, and src/pilot/audio.rs owns PilotMode, PilotEq, PilotProfiles
+// and PilotPresets and submits the sound mode, the live and discrete equalizer writes, equalizer profiles and quick
+// presets with their typed results. Session ownership stays in src/pilot/lifecycle.rs, which closes the previous
+// session before opening the next one.
 //
 // Only the model and firmware may appear; the session never publishes device, case or peer identifiers here, and
 // the device selector shows model names only.
@@ -21,9 +21,10 @@ export enum PilotConnectionState { idle, connecting, ready, read-only, recoverin
 
 // A typed result of a session action. `rejected` was refused before a frame was sent; `timed-out` and `unconfirmed`
 // may have reached the device; `disconnected` lost the link before confirmation; `accepted` is a device
-// acknowledgement of an action the state cannot read back, which is not the same as a confirmed value. The card keeps
-// the last confirmed state for every one of them.
-export enum PilotOutcome { none, pending, applied, already-in-state, accepted, rejected, disconnected, timed-out, unconfirmed, failed }
+// acknowledgement of an action the state cannot read back, which is not the same as a confirmed value; `saved` is a
+// local profile or preset write and not a device result at all. The card keeps the last confirmed state for every one
+// of them.
+export enum PilotOutcome { none, pending, applied, already-in-state, accepted, saved, rejected, disconnected, timed-out, unconfirmed, failed }
 
 // The sound modes the card names. Only normal and noise canceling can be chosen; the other values are shown when the
 // device confirms them.
@@ -172,9 +173,9 @@ export global PilotProfiles {
     callback save(string);
     callback apply(string);
 
-    // What the last library result means in words. A save has no typed outcome of its own.
+    // What the last library result means in words. A save is a local result, not a device one.
     public pure function status(outcome: PilotOutcome, code: string) -> string {
-        if code == "Saved" { return @tr("Profile saved"); }
+        if outcome == PilotOutcome.saved { return @tr("Profile saved"); }
         if PilotMode.outcome-text(outcome) != "" { return PilotMode.outcome-text(outcome); }
         return code;
     }
@@ -192,9 +193,9 @@ export global PilotPresets {
     callback save(string);
     callback apply(string);
 
-    // What the last library result means in words. A save has no typed outcome of its own.
+    // What the last library result means in words. A save is a local result and needs no message of its own.
     public pure function status(outcome: PilotOutcome, code: string) -> string {
-        if code == "Saved" { return ""; }
+        if outcome == PilotOutcome.saved { return ""; }
         if PilotMode.outcome-text(outcome) != "" { return PilotMode.outcome-text(outcome); }
         return code;
     }
@@ -496,11 +497,7 @@ export component PilotWindow inherits Window {
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                         }
-                        if PilotEq.pending: Text {
-                            text: @tr("Changes are paused until the device is back.");
-                            color: Theme.muted;
-                            font-size: Theme.font-caption;
-                        }
+                        // the pending position is shown by the sliders themselves until the session confirms it
                     }
                     EqCurve {
                         gains: PilotEq.confirmed;
