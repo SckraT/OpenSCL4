@@ -12,8 +12,8 @@ use crate::{
     AUTO_POWER_OFF_DURATION_COUNT, AmbientSoundModeCycle, AmbientSoundModeCycleState, AutoPowerOff,
     BatteryLevels, DeviceState, DualButton, DualButtonConfiguration, EQUALIZER_BANDS,
     EqualizerSetting, ExtendedSoundModeSetting, FirmwareVersion, HostDevice, ModelDriver,
-    ModelError, NoiseCancelingMode, SettingsSnapshot, SoundMode, SoundModeControls, TwsStatus,
-    battery_percent, decode_flag,
+    ModelError, NoiseCancelingMode, SettingsSnapshot, SoundMode, SoundModeControls,
+    TransparencyMode, TwsStatus, battery_percent, decode_flag,
 };
 
 /// Serial offset shared by the dual-battery state layouts.
@@ -358,23 +358,44 @@ pub fn submode_write_steps(
     }
 }
 
-/// Whether a measured block reports the requested sub-mode value.
-pub fn submode_matches(setting: ExtendedSoundModeSetting, block: [u8; SOUND_MODE_BLOCK]) -> bool {
+/// The value reported in the requested dual-battery control field.
+pub fn submode_observed(
+    setting: ExtendedSoundModeSetting,
+    block: [u8; SOUND_MODE_BLOCK],
+) -> Option<ExtendedSoundModeSetting> {
+    use ExtendedSoundModeSetting as Setting;
     match setting {
-        ExtendedSoundModeSetting::Transparency(value) => {
-            block[SUBMODE_TRANSPARENCY] == value.wire()
+        Setting::Transparency(_) => {
+            TransparencyMode::decode(block[SUBMODE_TRANSPARENCY]).map(Setting::Transparency)
         }
-        ExtendedSoundModeSetting::NoiseCanceling(
-            value @ (NoiseCancelingMode::Manual | NoiseCancelingMode::Adaptive),
-        ) => block[SUBMODE_NOISE_CANCELING] == value.wire(),
-        ExtendedSoundModeSetting::ManualNoiseCanceling(level) => {
-            MANUAL_LEVELS.contains(&level) && block[SUBMODE_LEVELS] >> 4 == level
+        Setting::NoiseCanceling(_) => {
+            NoiseCancelingMode::decode(ModelDriver::A3952, block[SUBMODE_NOISE_CANCELING])
+                .map(Setting::NoiseCanceling)
         }
-        ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
-            (block[SUBMODE_WIND] & 1 != 0) == enabled
+        Setting::ManualNoiseCanceling(_) => {
+            let level = block[SUBMODE_LEVELS] >> 4;
+            MANUAL_LEVELS
+                .contains(&level)
+                .then_some(Setting::ManualNoiseCanceling(level))
         }
-        _ => false,
+        Setting::WindNoiseSuppression(_) => {
+            Some(Setting::WindNoiseSuppression(block[SUBMODE_WIND] & 1 != 0))
+        }
+        _ => None,
     }
+}
+
+fn submode_matches(setting: ExtendedSoundModeSetting, block: [u8; SOUND_MODE_BLOCK]) -> bool {
+    submode_observed(setting, block) == Some(setting)
+}
+
+pub fn adaptive_level(block: [u8; SOUND_MODE_BLOCK]) -> Option<u8> {
+    let level = block[SUBMODE_LEVELS] & 0x0f;
+    ADAPTIVE_LEVELS.contains(&level).then_some(level)
+}
+
+pub fn wind_detected(block: [u8; SOUND_MODE_BLOCK]) -> bool {
+    block[SUBMODE_WIND] & 2 != 0
 }
 
 /// The A3952 legacy `MigrationSteps` fields in declaration order.

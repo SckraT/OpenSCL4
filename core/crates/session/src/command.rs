@@ -119,6 +119,8 @@ impl AlarmChange {
 pub enum SessionCommand {
     /// Set the sound mode and its position on the device's scale.
     SetSoundMode(SoundModeSetting),
+    /// Change strength only if the fresh pre-read still reports the selected mode.
+    SetSoundModeStrength(SoundModeSetting),
     /// Set the ambient mode on a device without a position scale.
     SetAmbientSoundMode(SoundMode),
     /// Change the noise-canceling sub-mode of the shared four-byte ambient block.
@@ -432,7 +434,17 @@ impl SessionCommand {
         let model = device.model;
         let capabilities = model.capabilities();
         match self {
-            Self::SetSoundMode(_) if !capabilities.positioned_sound_mode_write => {
+            Self::SetSoundModeStrength(setting)
+                if !matches!(
+                    setting.mode,
+                    SoundMode::NoiseCanceling | SoundMode::Transparency
+                ) =>
+            {
+                Err(ModelError::InvalidSoundModeWrite)
+            }
+            Self::SetSoundMode(_) | Self::SetSoundModeStrength(_)
+                if !capabilities.positioned_sound_mode_write =>
+            {
                 Err(ModelError::InvalidSoundModeWrite)
             }
             Self::SetAmbientSoundMode(mode)
@@ -744,6 +756,7 @@ impl SessionCommand {
                 .map(|_| ()),
             Self::PowerOff
             | Self::SetSoundMode(_)
+            | Self::SetSoundModeStrength(_)
             | Self::SetAmbientSoundMode(_)
             | Self::SetAmbientNoiseCancelingMode(_)
             | Self::SetGamingMode(_)
@@ -1234,6 +1247,8 @@ pub enum Confirmation {
 pub enum WriteTarget {
     /// A positioned sound-mode change.
     SoundMode(SoundModeSetting),
+    /// A positioned write that may change only the strength of the active mode.
+    SoundModeStrength(SoundModeSetting),
     /// An ambient-mode change without a scale.
     AmbientMode(SoundMode),
     /// A noise-canceling sub-mode change of the shared four-byte ambient block.
@@ -1387,6 +1402,7 @@ impl WriteTarget {
         match self {
             Self::VoicePrompt(_) if model == ModelDriver::A3116 => A3116_VOICE_PROMPT_READ_COMMAND,
             Self::SoundMode(_)
+            | Self::SoundModeStrength(_)
             | Self::AmbientMode(_)
             | Self::AmbientNoiseCancelingMode(_)
             | Self::GamingMode(_)
@@ -1522,7 +1538,7 @@ impl WriteTarget {
         };
         let request = |command: [u8; 2], body: Vec<u8>| vec![WriteStep::frame(command, body)];
         resolved.requests = match self {
-            Self::SoundMode(setting) => request(
+            Self::SoundMode(setting) | Self::SoundModeStrength(setting) => request(
                 SOUND_MODE_COMMAND,
                 state.sound_mode_write(setting)?.bytes().to_vec(),
             ),
@@ -1993,7 +2009,9 @@ impl WriteTarget {
     /// Whether the confirmed state already carries this write's requested value.
     pub(crate) fn matches(self, state: DeviceState, expected: ExpectedValues) -> bool {
         match self {
-            Self::SoundMode(setting) => state.sound_mode_setting() == Some(setting),
+            Self::SoundMode(setting) | Self::SoundModeStrength(setting) => {
+                state.sound_mode_setting() == Some(setting)
+            }
             Self::AmbientMode(mode) => state.sound_mode == Some(mode),
             Self::AmbientNoiseCancelingMode(_) => expected
                 .ambient_noise_canceling
@@ -2102,6 +2120,12 @@ impl WriteTarget {
     /// read-only with one earbud.
     pub(crate) fn write_admission(self, state: DeviceState) -> Option<ModelError> {
         match self {
+            Self::SoundModeStrength(setting) if state.sound_mode != Some(setting.mode) => {
+                Some(ModelError::SoundModeChanged {
+                    expected: setting.mode,
+                    observed: state.sound_mode,
+                })
+            }
             Self::Equalizer(setting) => {
                 if !state.equalizer_write_available() {
                     return Some(ModelError::EqualizerUnavailable);

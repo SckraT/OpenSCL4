@@ -21,10 +21,11 @@ use openscl4_models::{
     AmbientSoundModeCycleState, AutoPowerOffSetting, AutoStopTimer, AutoStopTimerSetting, Button,
     ButtonAction, CaseFeatures, CaseLanguage, ColorfulLightsMode, ColorfulLightsSetting,
     DeviceState, DoublePressConfiguration, DualButton, EasyChatSetting, EasyChatWaitTime,
-    EqualizerSetting, FamilyButton, Gesture, LimitHighVolume, ListeningMode, ModelDriver,
-    MultiSceneNoiseCanceling, NoiseCancelingMode, RgbColor, SoundMode, SoundModeSetting,
-    SpatialAudioMode, SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite,
-    TransparencyMode, TransportationMode, VolumeLimitRefreshRate, a3909_preset_setting,
+    EqualizerSetting, ExtendedSoundModeSetting, FamilyButton, Gesture, LimitHighVolume,
+    ListeningMode, ModelDriver, MultiSceneNoiseCanceling, NoiseCancelingMode, PostSleepAudio,
+    RgbColor, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
+    SpatialAudioState, SpatialAudioWrite, TransparencyMode, TransportationMode,
+    VolumeLimitRefreshRate, a3909_preset_setting,
 };
 use openscl4_session::{QuickPresetValues, SessionCommand};
 use openscq30_lib::settings::{
@@ -405,6 +406,7 @@ const MISC_SETTINGS: &[SettingId] = &[
     SettingId::ListeningModePrompt,
     SettingId::NoiseCancelingPrompt,
     SettingId::IncomingCallsDuringBluetoothMode,
+    SettingId::AutoSwitchOnceAsleep,
     SettingId::AutoStopTimer,
     SettingId::AutoStopTimerDuration,
 ];
@@ -489,10 +491,16 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
             &A3959_NOISE_CANCELING_MODES,
             state.a3959_sound_modes()?.noise_canceling_mode.code(),
         ),
-        Id::NoiseCancelingMode if state.extended_sound_modes.is_some() => {
-            let modes = state.extended_sound_modes?;
-            let mode = modes.noise_canceling_mode?;
-            select(extended_noise_canceling_modes(state.model), mode.code())
+        Id::NoiseCancelingMode
+            if let Some(options) = extended_noise_canceling_modes(state.model) =>
+        {
+            let ExtendedSoundModeSetting::NoiseCanceling(mode) = state.extended_submode_observed(
+                ExtendedSoundModeSetting::NoiseCanceling(NoiseCancelingMode::Manual),
+            )?
+            else {
+                return None;
+            };
+            select(options, mode.code())
         }
         Id::NoiseCancelingMode => {
             let modes = state.model.ambient_noise_canceling_modes();
@@ -513,13 +521,17 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
                 // the read-only information `"{strength}/5"`, in both value forms.
                 return Some(information(format!("{}/5", modes.adaptive_noise_canceling)));
             }
-            let extended = state.extended_sound_modes?;
-            let level = extended.adaptive_noise_canceling?;
+            let level = state.extended_adaptive_noise_canceling()?;
             // The Liberty 4 NC reports the same numeric read-only form; the P40i
             // registration names the three adaptive levels instead.
             match state.model {
                 ModelDriver::A3947 => information(format!("{level}/5")),
                 ModelDriver::A3955 => information(adaptive_noise_canceling_code(level)?),
+                ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968 => information(
+                    ["LowNoise", "MediumNoise", "HighNoise"]
+                        .get(usize::from(level))?
+                        .to_string(),
+                ),
                 _ => return None,
             }
         }
@@ -530,9 +542,13 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         Id::MultiSceneNoiseCanceling => {
             select(&A3959_MULTI_SCENE_MODES, a3959_multi_scene_code(state)?)
         }
-        Id::TransparencyMode if state.extended_sound_modes.is_some() => {
-            let modes = state.extended_sound_modes?;
-            select(&TRANSPARENCY_MODES, modes.transparency_mode?.code())
+        Id::TransparencyMode
+            if let Some(ExtendedSoundModeSetting::Transparency(mode)) = state
+                .extended_submode_observed(ExtendedSoundModeSetting::Transparency(
+                    TransparencyMode::FullyTransparent,
+                )) =>
+        {
+            select(&TRANSPARENCY_MODES, mode.code())
         }
         Id::TransparencyMode if state.model.capabilities().ambient_transparency_mode_write => {
             let options = state
@@ -543,9 +559,19 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
                 .collect::<Vec<_>>();
             select(&options, state.ambient_transparency_mode()?.code())
         }
-        Id::TransportationMode if state.extended_sound_modes.is_some() => {
-            let modes = state.extended_sound_modes?;
-            select(&TRANSPORTATION_MODES, modes.transportation_mode?.code())
+        Id::TransportationMode => {
+            let ExtendedSoundModeSetting::Transportation(mode) = state.extended_submode_observed(
+                ExtendedSoundModeSetting::Transportation(TransportationMode::Plane),
+            )?
+            else {
+                return None;
+            };
+            let options: &[&str] = if state.model == ModelDriver::A3957 {
+                &["Plane", "Car"]
+            } else {
+                &TRANSPORTATION_MODES
+            };
+            select(options, mode.code())
         }
         Id::EnvironmentDetection if state.extended_sound_modes.is_some() => {
             toggle(state.extended_sound_modes?.environment_detection?)
@@ -735,6 +761,15 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         Id::AutoPowerOff if state.model.capabilities().auto_power_off_write => {
             auto_power_off_setting(state)?
         }
+        Id::AutoSwitchOnceAsleep => {
+            let audio = state.sleep_audio?;
+            let code = match (audio.enabled?, audio.action) {
+                (false, _) => "KeepAudio",
+                (true, PostSleepAudio::Pause) => "PauseAudio",
+                (true, PostSleepAudio::PlayLocal) => "PlayLocalAudio",
+            };
+            select(&["KeepAudio", "PauseAudio", "PlayLocalAudio"], code)
+        }
         Id::AutoPowerOffPrompt if state.model.capabilities().auto_power_off_prompt_write => {
             toggle(state.settings.auto_power_off_prompt?)
         }
@@ -812,6 +847,15 @@ pub fn command(
             .map(str::to_owned)
             .map_err(|_| CommandTranslationError)
     };
+    if setting_id == Id::AutoSwitchOnceAsleep {
+        let action = match code_value()?.as_str() {
+            "KeepAudio" => None,
+            "PauseAudio" => Some(PostSleepAudio::Pause),
+            "PlayLocalAudio" => Some(PostSleepAudio::PlayLocal),
+            _ => return Err(CommandTranslationError),
+        };
+        return Ok(Command::SleepAudio(action));
+    }
     Ok(Command::Session(match setting_id {
         Id::ResetButtonsToDefault => SessionCommand::ResetButtons,
         Id::PowerOff => SessionCommand::PowerOff,
@@ -821,7 +865,7 @@ pub fn command(
                 SessionCommand::SetNoiseCancelingMode(parse_a3959_noise_canceling_mode(
                     &code_value()?,
                 )?)
-            } else if state.extended_sound_modes.is_some() {
+            } else if extended_noise_canceling_modes(state.model).is_some() {
                 SessionCommand::SetExtendedNoiseCancelingMode(parse_extended_noise_canceling_mode(
                     &code_value()?,
                 )?)
@@ -850,7 +894,16 @@ pub fn command(
         }
         Id::EnvironmentDetection => SessionCommand::SetEnvironmentDetection(bool_value()?),
         Id::ManualNoiseCanceling => {
-            let level = u8::try_from(i32_value()?).map_err(|_| CommandTranslationError)?;
+            let level = if is_dual_battery(state.model) {
+                let code = code_value()?;
+                let index = NAMED_MANUAL_LEVELS
+                    .iter()
+                    .position(|name| *name == code)
+                    .ok_or(CommandTranslationError)?;
+                u8::try_from(index + 1).map_err(|_| CommandTranslationError)?
+            } else {
+                u8::try_from(i32_value()?).map_err(|_| CommandTranslationError)?
+            };
             if let Some(current) = state.sound_mode_setting() {
                 // The A3954 slider keeps the mode and moves to the strength the
                 // legacy handler maps: noise canceling is 7..=11 for strengths
@@ -859,7 +912,7 @@ pub fn command(
                     return Err(CommandTranslationError);
                 }
                 let position = 6 + level;
-                SessionCommand::SetSoundMode(SoundModeSetting {
+                SessionCommand::SetSoundModeStrength(SoundModeSetting {
                     mode: SoundMode::NoiseCanceling,
                     position,
                 })
@@ -880,7 +933,7 @@ pub fn command(
                 return Err(CommandTranslationError);
             }
             let position = 6u8.checked_sub(level).ok_or(CommandTranslationError)?;
-            SessionCommand::SetSoundMode(SoundModeSetting {
+            SessionCommand::SetSoundModeStrength(SoundModeSetting {
                 mode: SoundMode::Transparency,
                 position,
             })
@@ -1106,6 +1159,8 @@ pub fn command(
 pub enum Command {
     /// A typed session command.
     Session(SessionCommand),
+    /// Enable and select the post-sleep action, or disable and retain it.
+    SleepAudio(Option<PostSleepAudio>),
     /// A local equalizer-profile operation that does not touch the device.
     Local(LocalWrite),
 }
@@ -2243,8 +2298,8 @@ fn wind_noise_suppression(state: &DeviceState) -> Option<bool> {
     if let Some(modes) = state.a3959_sound_modes() {
         return Some(modes.wind_noise_suppression);
     }
-    if let Some(extended) = state.extended_sound_modes
-        && let Some(enabled) = extended.wind_noise_suppression
+    if let Some(ExtendedSoundModeSetting::WindNoiseSuppression(enabled)) =
+        state.extended_submode_observed(ExtendedSoundModeSetting::WindNoiseSuppression(false))
     {
         return Some(enabled);
     }
@@ -2260,8 +2315,7 @@ fn wind_noise_detected(state: &DeviceState) -> Option<bool> {
     if let Some(modes) = state.a3959_sound_modes() {
         return Some(modes.wind_noise_detected);
     }
-    let extended = state.extended_sound_modes?;
-    extended.wind_noise_detected
+    state.extended_wind_noise_detected()
 }
 
 /// The manual ANC strength the state reports.
@@ -2279,13 +2333,17 @@ fn manual_noise_canceling_setting(state: &DeviceState) -> Option<Setting> {
     if let Some(modes) = state.a3959_sound_modes() {
         return Some(i32_range(1, 5, 1, i32::from(modes.manual_noise_canceling)));
     }
-    let extended = state.extended_sound_modes?;
-    Some(i32_range(
-        1,
-        5,
-        1,
-        i32::from(extended.manual_noise_canceling?),
-    ))
+    let ExtendedSoundModeSetting::ManualNoiseCanceling(level) =
+        state.extended_submode_observed(ExtendedSoundModeSetting::ManualNoiseCanceling(1))?
+    else {
+        return None;
+    };
+    if is_dual_battery(state.model) {
+        let name = NAMED_MANUAL_LEVELS.get(usize::from(level.checked_sub(1)?))?;
+        Some(select(&NAMED_MANUAL_LEVELS, name))
+    } else {
+        Some(i32_range(1, 5, 1, i32::from(level)))
+    }
 }
 
 /// The manual transparency strength the state reports.
@@ -2313,11 +2371,25 @@ fn adaptive_noise_canceling_code(level: u8) -> Option<String> {
 }
 
 /// The noise-canceling sub-mode options the model's legacy registration offers.
-fn extended_noise_canceling_modes(model: ModelDriver) -> &'static [&'static str] {
+fn extended_noise_canceling_modes(model: ModelDriver) -> Option<&'static [&'static str]> {
     match model {
-        ModelDriver::A3955 => &A3955_NOISE_CANCELING_MODES,
-        _ => &A3947_NOISE_CANCELING_MODES,
+        ModelDriver::A3947 => Some(&A3947_NOISE_CANCELING_MODES),
+        ModelDriver::A3955 => Some(&A3955_NOISE_CANCELING_MODES),
+        ModelDriver::A3957 => Some(&["Manual", "Transportation"]),
+        ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968 => {
+            Some(&["Manual", "Adaptive"])
+        }
+        _ => None,
     }
+}
+
+const NAMED_MANUAL_LEVELS: [&str; 3] = ["Weak", "Moderate", "Strong"];
+
+fn is_dual_battery(model: ModelDriver) -> bool {
+    matches!(
+        model,
+        ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968
+    )
 }
 
 fn voice_prompt(state: &DeviceState) -> Option<bool> {

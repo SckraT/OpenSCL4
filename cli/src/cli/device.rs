@@ -696,7 +696,7 @@ mod tests {
                 &catalog::RememberedStrengths::from_state(&noise_canceling),
             )
             .expect("the noise-canceling strength command"),
-            catalog::Command::Session(SessionCommand::SetSoundMode(SoundModeSetting {
+            catalog::Command::Session(SessionCommand::SetSoundModeStrength(SoundModeSetting {
                 mode: SoundMode::NoiseCanceling,
                 position: 8,
             }))
@@ -731,7 +731,7 @@ mod tests {
                 &catalog::RememberedStrengths::from_state(&transparency),
             )
             .expect("the transparency strength command"),
-            catalog::Command::Session(SessionCommand::SetSoundMode(SoundModeSetting {
+            catalog::Command::Session(SessionCommand::SetSoundModeStrength(SoundModeSetting {
                 mode: SoundMode::Transparency,
                 position: 5,
             }))

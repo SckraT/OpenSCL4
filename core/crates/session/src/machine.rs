@@ -1025,6 +1025,9 @@ impl SessionMachine {
             }
             let (target, preset) = match command.command {
                 SessionCommand::SetSoundMode(setting) => (WriteTarget::SoundMode(setting), None),
+                SessionCommand::SetSoundModeStrength(setting) => {
+                    (WriteTarget::SoundModeStrength(setting), None)
+                }
                 SessionCommand::SetAmbientSoundMode(mode) => (WriteTarget::AmbientMode(mode), None),
                 SessionCommand::SetAmbientNoiseCancelingMode(mode) => {
                     (WriteTarget::AmbientNoiseCancelingMode(mode), None)
@@ -3217,7 +3220,7 @@ fn retryable(error: SessionError) -> bool {
 /// submitter and never reaches this mapping.
 fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
     match write.target {
-        WriteTarget::SoundMode(requested) => {
+        WriteTarget::SoundMode(requested) | WriteTarget::SoundModeStrength(requested) => {
             let Some(observed) = state.sound_mode_setting() else {
                 return CommandError::Model(ModelError::InvalidSoundModeWrite);
             };
