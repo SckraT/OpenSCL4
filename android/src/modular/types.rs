@@ -85,14 +85,18 @@ pub enum ModularAvailability {
 }
 
 /// Why a setting has no writable value in the confirmed state.
+///
+/// The variants name the public core predicate that decided the admission: the
+/// adapter does not derive a reason of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ModularAvailabilityReason {
     /// The model's registered session operations do not include this write.
     ModelWithoutWrite,
     /// The confirmed state does not report the setting.
     NotReported,
-    /// The measured write needs both earbuds connected.
-    BothEarbudsRequired,
+    /// The core predicate that admits the write (`equalizer_write_available`,
+    /// `ldac_write_available`) is false for the confirmed state.
+    WriteNotAdmitted,
 }
 
 /// Writes the connected model's driver declares in the shared core.
@@ -104,8 +108,6 @@ pub struct ModularCapabilities {
     pub equalizer_write: bool,
     /// The model can confirm an LDAC flag write.
     pub ldac_write: bool,
-    /// The model can apply a quick preset field carried by this bridge.
-    pub quick_preset_write: bool,
 }
 
 /// One measured sound mode and its position on the device's scale.
@@ -611,8 +613,6 @@ pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
             positioned_sound_mode_write: capabilities.positioned_sound_mode_write,
             equalizer_write: capabilities.equalizer_write,
             ldac_write: capabilities.ldac_write,
-            quick_preset_write: capabilities.positioned_sound_mode_write
-                || capabilities.equalizer_write,
         },
         mode_availability: mode_availability(state),
         mode_options: mode_options(state),
@@ -662,7 +662,7 @@ fn equalizer_availability(state: DeviceState) -> ModularAvailability {
     }
     if !state.equalizer_write_available() {
         return ModularAvailability::ReadOnly {
-            reason: ModularAvailabilityReason::BothEarbudsRequired,
+            reason: ModularAvailabilityReason::WriteNotAdmitted,
         };
     }
     ModularAvailability::Available
@@ -682,17 +682,18 @@ fn ldac_availability(state: DeviceState) -> ModularAvailability {
     }
     if !state.ldac_write_available() {
         return ModularAvailability::ReadOnly {
-            reason: ModularAvailabilityReason::BothEarbudsRequired,
+            reason: ModularAvailabilityReason::WriteNotAdmitted,
         };
     }
     ModularAvailability::Available
 }
 
-/// The modes a model with a positioned scale offers in the client.
+/// The modes the shared core offers as writable positioned settings.
 ///
-/// The positions are the measured scale values the shared core constants name:
-/// normal at 6 and noise canceling at 11; transparency occupies 1-5 and the
-/// pilot offers its strongest measured position.
+/// The options are exactly the public [`SoundModeSetting`] constants of the
+/// core; the adapter names no position of its own. Transparency has no public
+/// writable position in the shared core, so it stays a read value that the
+/// measured mode reports and is not offered as a write target.
 fn mode_options(state: DeviceState) -> Vec<ModularSoundModeSetting> {
     if !state.model.capabilities().positioned_sound_mode_write {
         return Vec::new();
@@ -701,10 +702,6 @@ fn mode_options(state: DeviceState) -> Vec<ModularSoundModeSetting> {
         ModularSoundModeSetting {
             mode: ModularSoundMode::Normal,
             position: i32::from(SoundModeSetting::NORMAL.position),
-        },
-        ModularSoundModeSetting {
-            mode: ModularSoundMode::Transparency,
-            position: 1,
         },
         ModularSoundModeSetting {
             mode: ModularSoundMode::NoiseCanceling,
@@ -766,13 +763,17 @@ fn equalizer_setting(write: &ModularEqualizerWrite) -> Result<EqualizerSetting, 
 
 /// Classifies a core model refusal into the boundary rejection vocabulary.
 ///
-/// Only classifications the pilot surfaces need are named; every other model
-/// error is a value or capability refusal the client can display and retry.
+/// The adapter only translates the session's typed refusal; it does not add an
+/// admission rule of its own. The core re-checks the model and the fresh
+/// pre-read after the projection was published, so the surfaces display this
+/// reason and retry from a fresh confirmed state.
 fn rejection_from_model(error: ModelError) -> ModularRejection {
     match error {
         ModelError::EqualizerUnavailable => ModularRejection::UnavailableSetting,
         ModelError::InvalidEqualizerWrite => ModularRejection::InvalidValue,
         ModelError::InvalidSoundModeWrite => ModularRejection::UnsupportedSoundMode,
+        ModelError::SoundModeChanged { .. } => ModularRejection::UnconfirmedAction,
+        ModelError::InvalidLdacWrite => ModularRejection::UnsupportedSetting,
         _ => ModularRejection::InvalidValue,
     }
 }

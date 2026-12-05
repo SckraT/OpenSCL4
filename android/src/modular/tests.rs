@@ -1279,18 +1279,15 @@ fn the_ready_snapshot_carries_the_core_setting_projection() {
     assert!(snapshot.capabilities.positioned_sound_mode_write);
     assert!(snapshot.capabilities.equalizer_write);
     assert!(snapshot.capabilities.ldac_write);
-    assert!(snapshot.capabilities.quick_preset_write);
     assert_eq!(snapshot.mode_availability, ModularAvailability::Available);
+    // The options are the public core constants; the adapter names no position
+    // of its own, so transparency has no writable option.
     assert_eq!(
         snapshot.mode_options,
         vec![
             ModularSoundModeSetting {
                 mode: ModularSoundMode::Normal,
                 position: 6,
-            },
-            ModularSoundModeSetting {
-                mode: ModularSoundMode::Transparency,
-                position: 1,
             },
             ModularSoundModeSetting {
                 mode: ModularSoundMode::NoiseCanceling,
@@ -1467,6 +1464,92 @@ fn a_request_outside_the_boundary_vocabulary_is_a_typed_rejection() {
             reason: ModularRejection::InvalidValue,
         }
     );
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+/// The projection and the session admission are one source of truth.
+///
+/// Every setting the projection offers as writable is accepted by the same
+/// session, and a position the projection never offered is refused with the
+/// session's typed result: the adapter translates the shared core predicates
+/// and never rewrites a requested value into an accepted one.
+#[test]
+fn the_projection_and_the_session_admission_agree() {
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder.clone());
+
+    service.open().expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let snapshot = ready_snapshot(&ready);
+    assert_eq!(snapshot.mode_availability, ModularAvailability::Available);
+    for option in &snapshot.mode_options {
+        let result = service
+            .set_sound_mode(*option)
+            .expect("an offered mode runs through the session");
+        assert!(
+            matches!(
+                result,
+                ModularWriteResult::Applied { .. } | ModularWriteResult::AlreadyInState { .. }
+            ),
+            "a mode the projection offered must be admitted: {option:?} -> {result:?}"
+        );
+    }
+
+    let equalizer = snapshot
+        .equalizer
+        .expect("the confirmed A3954 state reports an equalizer curve");
+    assert_eq!(equalizer.availability, ModularAvailability::Available);
+    let curve = service
+        .apply_quick_preset(ModularQuickPreset {
+            sound_mode: None,
+            equalizer: Some(ModularEqualizerWrite {
+                preset_id: equalizer.preset_id,
+                gains_tenths: equalizer.gains_tenths,
+            }),
+        })
+        .expect("the offered curve runs through the session");
+    assert!(
+        matches!(
+            curve,
+            ModularWriteResult::Applied { .. } | ModularWriteResult::AlreadyInState { .. }
+        ),
+        "a curve the projection offered must be admitted: {curve:?}"
+    );
+
+    let ldac = snapshot
+        .ldac
+        .expect("the confirmed A3954 state reports LDAC");
+    assert_eq!(ldac.availability, ModularAvailability::Available);
+    let ldac_result = service
+        .set_ldac(!ldac.enabled)
+        .expect("the offered LDAC value runs through the session");
+    assert!(
+        matches!(
+            ldac_result,
+            ModularWriteResult::Applied { .. } | ModularWriteResult::AlreadyInState { .. }
+        ),
+        "an LDAC value the projection offered must be admitted: {ldac_result:?}"
+    );
+
+    // The projection never offers normal at position 1: the shared core does not
+    // name that position as writable, and the session's typed result says so
+    // instead of the adapter silently rewriting the request.
+    let refused = service
+        .set_sound_mode(ModularSoundModeSetting {
+            mode: ModularSoundMode::Normal,
+            position: 1,
+        })
+        .expect("the refusal is a typed result, not a service error");
+    match refused {
+        ModularWriteResult::Rejected { .. } => {}
+        ModularWriteResult::Failed {
+            failure: super::types::ModularCommandFailure::Rejected { .. },
+        } => {}
+        other => panic!("a position the projection never offered must be refused: {other:?}"),
+    }
 
     subscription.unsubscribe();
     let _ = service.close_session();
