@@ -92,9 +92,13 @@ class PublicCommandTest(unittest.TestCase):
                     offenders.append(f"{relative}:{line}: {match.group(0)}")
         self.assertEqual([], offenders, "Update these uses of the former command name")
 
-    def test_ci_checks_the_windows_command_line_without_only_redirecting_it(self):
+    def test_ci_checks_the_windows_console_path_and_the_package_catalog(self):
         build = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
-        self.assertIn("cmd /c", build)
+        self.assertIn(
+            "cargo test --locked -p openscq30-desktop --test windows_console", build
+        )
+        self.assertIn("Run the portable command line without redirecting it", build)
+        self.assertIn("-Wait -PassThru -NoNewWindow", build)
         self.assertIn("scripts/check-model-catalog.py", build)
 
 

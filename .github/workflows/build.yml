@@ -172,6 +172,8 @@ jobs:
       - run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
       - run: cargo test --locked -p openscq30-lib -p openscq30-desktop
+      - name: Check the command line attaches to a terminal console
+        run: cargo test --locked -p openscq30-desktop --test windows_console
       - name: Locate installer compiler
         shell: pwsh
         run: |
@@ -198,19 +200,18 @@ jobs:
           $started = Start-Process -FilePath $portable -ArgumentList 'list-models', '--json' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $models
           if ($started.ExitCode -ne 0) { throw "the portable list-models exited $($started.ExitCode)" }
           python scripts/check-model-catalog.py $models
-      - name: Check the command line in a terminal pipeline
+      - name: Run the portable command line without redirecting it
         shell: pwsh
         run: |
-          # A terminal user starts the program without redirecting the output: the windowed release build has to
-          # attach to the terminal's console and print through it. cmd waits for the pipeline, so the output is
-          # checked the way a terminal user reads it.
+          # A terminal user starts the program without redirecting the output. A non-interactive runner has no
+          # terminal for a subprocess, so the output itself is asserted by `desktop/tests/windows_console.rs`
+          # (run above): it allocates a console, starts the command line as its child and reads the screen back.
+          # This step checks that the packaged program also starts without any redirection.
           $portable = (Get-ChildItem build-output/openscl4-*-windows-x86_64.exe | Where-Object { $_.Name -notlike '*-setup.exe' }).FullName
-          $version = (cmd /c "`"$portable`" --version" | Out-String).Trim()
-          if ($version -notmatch '^openscl4 \d+\.\d+\.\d+$') { throw "unexpected version through cmd: '$version'" }
-          $help = (cmd /c "`"$portable`" --help" | Out-String)
-          if ($help -notmatch 'Usage: openscl4') { throw "the command line did not print its usage through cmd" }
-          $models = (cmd /c "`"$portable`" list-models --json" | Out-String)
-          if ($models -notmatch '"SoundcoreA3954"') { throw "the command line printed no catalog through cmd" }
+          $started = Start-Process -FilePath $portable -ArgumentList '--version' -Wait -PassThru -NoNewWindow
+          if ($started.ExitCode -ne 0) { throw "the portable --version without redirected output exited $($started.ExitCode)" }
+          $started = Start-Process -FilePath $portable -ArgumentList 'list-models', '--json' -Wait -PassThru -NoNewWindow
+          if ($started.ExitCode -ne 0) { throw "the portable list-models without redirected output exited $($started.ExitCode)" }
       - name: Install and check the installed program
         shell: pwsh
         run: |
