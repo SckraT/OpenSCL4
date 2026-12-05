@@ -273,7 +273,7 @@ impl From<CommandError> for ModularCommandFailure {
     fn from(error: CommandError) -> Self {
         match error {
             CommandError::QueueTimeout => Self::Unconfirmed,
-            CommandError::Model(_) => Self::Unconfirmed,
+            CommandError::Model(_) | CommandError::RejectedBeforeWrite(_) => Self::Unconfirmed,
             CommandError::ReadTimeout(error) => Self::ReadTimeout {
                 failure: session_failure(error),
             },

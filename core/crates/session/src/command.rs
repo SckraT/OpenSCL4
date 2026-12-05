@@ -2000,7 +2000,13 @@ impl WriteTarget {
                 if !setting.is_reported(state) {
                     return Err(ModelError::InvalidSleepSettingWrite);
                 }
-                request(setting.command(), setting.write_body())
+                if matches!(setting, D1301Setting::AutoSwitchOnceAsleep(_))
+                    && setting.matches(state)
+                {
+                    Vec::new()
+                } else {
+                    request(setting.command(), setting.write_body())
+                }
             }
         };
         Ok(resolved)
@@ -2188,8 +2194,7 @@ pub enum CommandOutcome {
     /// confirms the removal; the refreshed list is published separately through
     /// [`crate::SessionHandle::dual_connections_peers`].
     Applied(DeviceState),
-    /// The peer pre-read found the requested connection state already in effect.
-    /// The session did not send a connect or disconnect frame.
+    /// A fresh pre-read found the requested value already in effect without a write.
     AlreadyInState(DeviceState),
     /// The device acknowledged an action that has no readable confirmation.
     ///
@@ -2343,7 +2348,10 @@ pub enum CommandError {
         /// The command whose acknowledgement is ambiguous.
         command: [u8; 2],
     },
-    /// The requested device value could not be encoded.
+    /// Admission or pre-read refused the write before transmitting a write frame.
+    #[error("rejected before transmission: {0}")]
+    RejectedBeforeWrite(ModelError),
+    /// The requested device value could not be encoded or confirmed.
     #[error(transparent)]
     Model(#[from] ModelError),
     /// The read-back did not report the requested action in the changed half.
@@ -2792,3 +2800,12 @@ pub enum CommandError {
 
 /// Confirmed result for an accepted command.
 pub type CommandResult = Result<CommandOutcome, CommandError>;
+
+impl CommandError {
+    pub(crate) fn without_admission(self) -> Self {
+        match self {
+            Self::RejectedBeforeWrite(error) => Self::Model(error),
+            other => other,
+        }
+    }
+}

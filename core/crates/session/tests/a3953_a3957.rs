@@ -1912,12 +1912,14 @@ mod tests {
         // write the legacy default back over a setting the caller never
         // changed, so the transition must be refused with a typed error and no
         // `06 81` frame.
-        let mut initial = body(A3957_STATE);
-        initial[119..126].copy_from_slice(&[0, 0x50, 5, 0, 0, 0, 0]);
+        let initial = body(A3957_STATE);
+        let mut pre_read = initial.clone();
+        pre_read[119..126].copy_from_slice(&[0, 0x50, 5, 0, 0, 0, 0]);
         let handle = SessionRunner::start(
             liberty_replay(VecDeque::from([
                 (identity_request(), Some(hex(A3957_IDENTITY))),
                 (state_request(), Some(state_reply(&initial))),
+                (state_request(), Some(state_reply(&pre_read))),
             ])),
             target(),
         );
@@ -1925,13 +1927,13 @@ mod tests {
         let result = handle
             .dispatch(SessionCommand::SetExtendedManualNoiseCanceling(3))
             .expect("queue the A3957 manual strength")
-            .wait()
+            .wait_with_admission()
             .await;
         assert_eq!(
             result,
-            Err(CommandError::Model(ModelError::UnknownSoundModeField(
-                "transparency mode"
-            )))
+            Err(CommandError::RejectedBeforeWrite(
+                ModelError::UnknownSoundModeField("transparency mode")
+            ))
         );
         handle.close().await.expect("no frame was sent");
     }

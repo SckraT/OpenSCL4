@@ -5451,6 +5451,7 @@ impl NoiseCancelingMode {
             (
                 ModelDriver::A3947
                 | ModelDriver::A3955
+                | ModelDriver::A3957
                 | ModelDriver::A3936
                 | ModelDriver::A3952
                 | ModelDriver::A3968,

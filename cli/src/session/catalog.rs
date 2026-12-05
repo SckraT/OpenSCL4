@@ -23,7 +23,7 @@ use openscl4_models::{
     DeviceState, DoublePressConfiguration, DualButton, EasyChatSetting, EasyChatWaitTime,
     EqualizerSetting, ExtendedSoundModeSetting, FamilyButton, Gesture, LimitHighVolume,
     ListeningMode, ModelDriver, MultiSceneNoiseCanceling, NoiseCancelingMode, PostSleepAudio,
-    RgbColor, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
+    RgbColor, SleepAudio, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
     SpatialAudioState, SpatialAudioWrite, TransparencyMode, TransportationMode,
     VolumeLimitRefreshRate, a3909_preset_setting,
 };
@@ -761,15 +761,10 @@ pub fn setting(state: &DeviceState, readout: &Readout, setting_id: SettingId) ->
         Id::AutoPowerOff if state.model.capabilities().auto_power_off_write => {
             auto_power_off_setting(state)?
         }
-        Id::AutoSwitchOnceAsleep => {
-            let audio = state.sleep_audio?;
-            let code = match (audio.enabled?, audio.action) {
-                (false, _) => "KeepAudio",
-                (true, PostSleepAudio::Pause) => "PauseAudio",
-                (true, PostSleepAudio::PlayLocal) => "PlayLocalAudio",
-            };
-            select(&["KeepAudio", "PauseAudio", "PlayLocalAudio"], code)
-        }
+        Id::AutoSwitchOnceAsleep => select(
+            &["KeepAudio", "PauseAudio", "PlayLocalAudio"],
+            sleep_audio_code(state.sleep_audio?)?,
+        ),
         Id::AutoPowerOffPrompt if state.model.capabilities().auto_power_off_prompt_write => {
             toggle(state.settings.auto_power_off_prompt?)
         }
@@ -2163,6 +2158,14 @@ fn information_with_translation(value: String, translated_value: &str) -> Settin
         value,
         translated_value: translated_value.to_owned(),
     }
+}
+
+pub(super) fn sleep_audio_code(audio: SleepAudio) -> Option<&'static str> {
+    Some(match (audio.enabled?, audio.action) {
+        (false, _) => "KeepAudio",
+        (true, PostSleepAudio::Pause) => "PauseAudio",
+        (true, PostSleepAudio::PlayLocal) => "PlayLocalAudio",
+    })
 }
 
 fn toggle(value: bool) -> Setting {

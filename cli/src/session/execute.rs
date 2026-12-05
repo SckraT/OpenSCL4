@@ -55,11 +55,37 @@ pub enum WriteOutcome {
     RejectedByState(ModelError),
     /// The write was accepted but its confirmation failed.
     Unconfirmed(CommandError),
+    /// The enable flag was confirmed before the action command failed.
+    SleepAudioPartial {
+        observed: Option<SleepAudio>,
+        cause: WriteFailure,
+    },
     /// The two confirmed device fields no longer describe the requested choice.
     SleepAudioMismatch {
         requested: Option<PostSleepAudio>,
         observed: Option<SleepAudio>,
     },
+}
+
+/// A command failed at submission or after the session accepted it.
+#[derive(Debug, thiserror::Error)]
+pub enum WriteFailure {
+    #[error(transparent)]
+    Dispatch(#[from] DispatchError),
+    #[error(transparent)]
+    Command(#[from] CommandError),
+}
+
+impl From<WriteFailure> for WriteOutcome {
+    fn from(failure: WriteFailure) -> Self {
+        match failure {
+            WriteFailure::Dispatch(error) => Self::Rejected(error),
+            WriteFailure::Command(CommandError::RejectedBeforeWrite(error)) => {
+                Self::RejectedByState(error)
+            }
+            WriteFailure::Command(error) => Self::Unconfirmed(error),
+        }
+    }
 }
 
 /// One write result, tied to the setting it was requested for.
@@ -99,6 +125,13 @@ impl fmt::Display for WriteReport {
             WriteOutcome::Unconfirmed(error) => {
                 write!(f, "{setting_id}: unconfirmed: {error}")
             }
+            WriteOutcome::SleepAudioPartial { observed, cause } => write!(
+                f,
+                "{setting_id}: partially applied (enable confirmed, reported {}): action failed: {cause}",
+                observed
+                    .and_then(catalog::sleep_audio_code)
+                    .unwrap_or("unknown"),
+            ),
             WriteOutcome::SleepAudioMismatch {
                 requested,
                 observed,
@@ -208,7 +241,9 @@ pub async fn execute(
                         }
                     };
                 let outcome = match command {
-                    Command::Session(command) => dispatch(handle, command).await,
+                    Command::Session(command) => {
+                        dispatch(handle, command).await.map_err(WriteOutcome::from)
+                    }
                     Command::SleepAudio(action) => {
                         write_sleep_audio(handle, &mut state, action).await
                     }
@@ -278,18 +313,8 @@ fn refresh_state(handle: &SessionHandle, state: &mut DeviceState) {
 async fn dispatch(
     handle: &SessionHandle,
     command: SessionCommand,
-) -> Result<CommandOutcome, WriteOutcome> {
-    handle
-        .dispatch(command)
-        .map_err(WriteOutcome::Rejected)?
-        .wait()
-        .await
-        .map_err(|error| match error {
-            CommandError::Model(error @ ModelError::SoundModeChanged { .. }) => {
-                WriteOutcome::RejectedByState(error)
-            }
-            other => WriteOutcome::Unconfirmed(other),
-        })
+) -> Result<CommandOutcome, WriteFailure> {
+    Ok(handle.dispatch(command)?.wait_with_admission().await?)
 }
 
 async fn write_sleep_audio(
@@ -298,20 +323,26 @@ async fn write_sleep_audio(
     action: Option<PostSleepAudio>,
 ) -> Result<CommandOutcome, WriteOutcome> {
     let enabled = action.is_some();
-    let mut wrote = false;
-    if state.sleep_audio.and_then(|audio| audio.enabled) != Some(enabled) {
-        dispatch(handle, SessionCommand::SetAutoSwitchOnceAsleep(enabled)).await?;
-        refresh_state(handle, state);
-        wrote = true;
-    }
-    // The device enables the feature before taking an action change. If the
-    // action fails, the enabled flag remains independently confirmed.
+    // Even an unchanged selection must reach the session's fresh pre-read.
+    let flag = dispatch(handle, SessionCommand::SetAutoSwitchOnceAsleep(enabled)).await?;
+    let flag_changed = matches!(flag, CommandOutcome::Applied(_));
+    refresh_state(handle, state);
+
     if let Some(action) = action
         && state.sleep_audio.map(|audio| audio.action) != Some(action)
     {
-        dispatch(handle, SessionCommand::SetPostSleepAudio(action)).await?;
+        let result = dispatch(handle, SessionCommand::SetPostSleepAudio(action)).await;
         refresh_state(handle, state);
-        wrote = true;
+        if let Err(cause) = result {
+            return Err(if flag_changed {
+                WriteOutcome::SleepAudioPartial {
+                    observed: state.sleep_audio,
+                    cause,
+                }
+            } else {
+                cause.into()
+            });
+        }
     }
     if !state.sleep_audio.is_some_and(|audio| {
         audio.enabled == Some(enabled) && action.is_none_or(|action| audio.action == action)
@@ -321,11 +352,7 @@ async fn write_sleep_audio(
             observed: state.sleep_audio,
         });
     }
-    if wrote {
-        Ok(CommandOutcome::Applied(*state))
-    } else {
-        Ok(CommandOutcome::AlreadyInState(*state))
-    }
+    Ok(CommandOutcome::Applied(*state))
 }
 
 fn unavailable_read_message(
@@ -1637,6 +1664,7 @@ mod tests {
                 ExecCommand::Set(setting, Some("KeepAudio".to_owned())),
                 ExecCommand::Set(setting, Some("PlayLocalAudio".to_owned())),
                 ExecCommand::Get(setting),
+                ExecCommand::Set(setting, Some("PauseAudio".to_owned())),
             ],
             None,
         )
@@ -1647,7 +1675,13 @@ mod tests {
         ));
         assert!(matches!(
             execution.reports[1].outcome,
-            WriteOutcome::Unconfirmed(_)
+            WriteOutcome::SleepAudioPartial {
+                observed: Some(SleepAudio {
+                    enabled: Some(true),
+                    action: PostSleepAudio::Pause,
+                }),
+                cause: WriteFailure::Command(CommandError::Disconnected),
+            }
         ));
         assert_eq!(
             execution.state.sleep_audio,
@@ -1658,6 +1692,16 @@ mod tests {
         );
         assert!(
             matches!(&execution.table_items[0].1, Setting::Select { value, .. } if value == "PauseAudio")
+        );
+        assert!(
+            matches!(execution.reports[2].outcome, WriteOutcome::Rejected(_)),
+            "a write attempted after disconnect cannot be reported applied: {}",
+            execution.reports[2]
+        );
+        let report = execution.reports[1].to_string();
+        assert!(
+            report.contains("partially applied") && report.contains("PauseAudio"),
+            "{report}"
         );
         let writes: Vec<_> = sent_commands(&frames, ModelDriver::D1301)
             .into_iter()
@@ -1671,6 +1715,35 @@ mod tests {
                 ([0x15, 0x85], vec![0xff, 0xff, 0xff, 1]),
             ]
         );
+    }
+
+    #[test]
+    fn liberty_5_reports_adaptive_as_current_even_when_it_is_not_selectable() {
+        let model = ModelDriver::A3957;
+        let mut decoder = openscl4_protocol::FrameDecoder::new(model.framing());
+        decoder.push(include_bytes!("../../../core/data/a3957-pilot-state.bin"));
+        let mut body = decoder
+            .next_frame()
+            .expect("valid fixture")
+            .expect("state frame")
+            .body
+            .to_vec();
+        // The masked legacy fixture reports Manual. The legacy enum also
+        // recognizes 1 as an observed, non-selectable Adaptive mode.
+        body[122] = 1;
+        let state = model
+            .decode_confirmed_state(&body)
+            .expect("known state layout");
+        let readout = Readout::default();
+        let setting = catalog::setting(&state, &readout, SettingId::NoiseCancelingMode);
+        assert!(
+            matches!(setting, Some(Setting::Select { ref value, ref setting })
+            if value == "Adaptive" && setting.options == ["Manual", "Transportation"]),
+            "{setting:?}"
+        );
+        let setting = setting.expect("available ANC mode");
+        assert!(parse::setting_value(&setting, Some("Adaptive".to_owned())).is_err());
+        assert!(parse::setting_value(&setting, Some("Manual".to_owned())).is_ok());
     }
 
     #[tokio::test(start_paused = true)]
