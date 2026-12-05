@@ -1,6 +1,8 @@
 package com.oppzippy.openscq30.features.autoconnect
 
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
+import com.oppzippy.openscq30.features.modular.ModularPilotView
+import com.oppzippy.openscq30.features.modular.toPilotView
 import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
@@ -22,9 +24,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -106,6 +111,16 @@ class AutoConnectCoordinator private constructor(
     /** The session state the pilot renders, including the recovery window and its typed failure. */
     val sessionView: StateFlow<ModularSessionView>
         get() = pilotSession().view
+
+    /**
+     * The one state flow the pilot's Compose screen, notification, widget and LDAC tile consume.
+     *
+     * It is derived from the service's single UniFFI subscription and the coordinator's recovery window, so
+     * every surface shows the same confirmed snapshot, the same typed failure and the same write admission.
+     * Collectors never open another session.
+     */
+    val pilotView: StateFlow<ModularPilotView>
+        get() = pilotSession().pilotView
 
     /** Connects a device on its ACL broadcast, also when it was started before: the broadcast means it reconnected. */
     suspend fun handleConnectedDevice(macAddress: String) {
@@ -210,6 +225,16 @@ class AutoConnectCoordinator private constructor(
          * [ModularConnection.Failed]. A canceled attempt never overwrites a newer state.
          */
         val view: StateFlow<ModularSessionView> = _view.asStateFlow()
+
+        /**
+         * The shared surface projection of [view].
+         *
+         * The mapping is pure and the flow is shared, so no collector can see a revision another collector
+         * missed and no surface causes an extra native subscription.
+         */
+        val pilotView: StateFlow<ModularPilotView> = _view
+            .map { it.toPilotView() }
+            .stateIn(scope, SharingStarted.Eagerly, _view.value.toPilotView())
 
         private var phase: Phase = Phase.Idle
         private var epoch = 0L

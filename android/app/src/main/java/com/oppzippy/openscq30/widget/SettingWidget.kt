@@ -60,6 +60,8 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.modular.ModularPilotMode
+import com.oppzippy.openscq30.features.modular.ModularPilotSurface
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
@@ -114,6 +116,24 @@ internal sealed class SettingWidgetState {
         val deviceName: String,
         // Older cached snapshots lack rows. Wait for fresh device data before offering controls.
         val rows: List<WidgetSetting> = emptyList(),
+    ) : SettingWidgetState()
+
+    /**
+     * The modular pilot's confirmed state.
+     *
+     * Only the public model code, firmware-independent values and write admission codes are persisted; the
+     * modular boundary carries no MAC address or serial number, so the widget cannot reveal one. A missing
+     * [deviceName] renders the localized fallback name instead of any identifier.
+     */
+    @Serializable
+    @OptIn(ExperimentalSerializationApi::class)
+    @JsonIgnoreUnknownKeys
+    data class Modular(
+        val deviceName: String? = null,
+        val firmware: String? = null,
+        val mode: String? = null,
+        val equalizerGains: List<Int>? = null,
+        val ldac: Boolean? = null,
     ) : SettingWidgetState()
 }
 
@@ -196,6 +216,30 @@ class SettingWidget : GlanceAppWidget() {
         }
     }
 
+    /**
+     * Publishes the modular pilot's shared surface projection to every placed widget.
+     *
+     * The projection carries only the public model code and confirmed setting values, never a Bluetooth
+     * address or serial number, so the cached widget state cannot reveal one. A missing model name keeps the
+     * state's device name null and the widget renders its localized fallback name.
+     */
+    suspend fun updateModularSurface(context: Context, surface: ModularPilotSurface) {
+        val manager = GlanceAppWidgetManager(context)
+        manager.getGlanceIds(javaClass).forEach { glanceId ->
+            var isChanged = false
+            updateAppWidgetState(context, glanceId) { preferences ->
+                val json = Json.encodeToString<SettingWidgetState>(surface.toWidgetState())
+                if (json != preferences[STATE_KEY]) {
+                    preferences[STATE_KEY] = json
+                    isChanged = true
+                }
+            }
+            if (isChanged) {
+                update(context, glanceId)
+            }
+        }
+    }
+
     suspend fun updateConnectionStatus(
         context: Context,
         session: OpenScq30Session,
@@ -274,10 +318,19 @@ private fun Content(
             titleBar = {
                 val titleText = when (state) {
                     is SettingWidgetState.Connected -> state.deviceName
+
                     is SettingWidgetState.ConnectedUnconfigured -> state.deviceName
+
                     is SettingWidgetState.Connecting -> state.deviceName
+
                     is SettingWidgetState.Recovering -> state.deviceName
+
                     is SettingWidgetState.Lost -> state.deviceName
+
+                    is SettingWidgetState.Modular ->
+                        state.deviceName
+                            ?: context.getString(R.string.modular_pilot_surface_unknown_device)
+
                     is SettingWidgetState.Disconnected, null -> context.getString(R.string.disconnected)
                 }
 
@@ -363,6 +416,8 @@ private fun Content(
                         rows = state.rows,
                         isCompactLayout = isCompactLayout,
                     )
+
+                    is SettingWidgetState.Modular -> ModularContent(context, state)
                 }
             }
         }
@@ -428,6 +483,70 @@ private fun Lost(context: Context) {
             ),
         )
     }
+}
+
+@Composable
+private fun ModularContent(context: Context, state: SettingWidgetState.Modular) {
+    Column(
+        modifier = GlanceModifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        state.firmware?.let { firmware ->
+            Text(
+                context.getString(R.string.modular_pilot_firmware) + ": " + firmware,
+                style = defaultTextStyle(),
+            )
+        }
+        state.mode?.let { mode ->
+            modularModeName(context, mode)?.let { name ->
+                Text(
+                    context.getString(R.string.modular_pilot_widget_mode) + ": " + name,
+                    style = defaultTextStyle(),
+                )
+            }
+        }
+        state.equalizerGains?.let { gains ->
+            Text(
+                context.getString(R.string.modular_pilot_widget_equalizer) + ": " +
+                    gains.joinToString(" · ") { BigDecimal.valueOf(it.toLong(), 1).toPlainString() },
+                style = defaultTextStyle(),
+            )
+        }
+        state.ldac?.let { enabled ->
+            Text(
+                context.getString(R.string.modular_pilot_widget_ldac) + ": " +
+                    context.getString(if (enabled) R.string.modular_pilot_ldac_on else R.string.modular_pilot_ldac_off),
+                style = defaultTextStyle(),
+            )
+        }
+    }
+}
+
+/** The localized name of a mode code stored in the widget state, or null for an unknown code. */
+private fun modularModeName(context: Context, mode: String): String? = when (mode) {
+    ModularPilotMode.NORMAL.name -> context.getString(R.string.modular_pilot_mode_normal)
+    ModularPilotMode.NOISE_CANCELING.name -> context.getString(R.string.modular_pilot_mode_noise_canceling)
+    ModularPilotMode.TRANSPARENCY.name -> context.getString(R.string.modular_pilot_mode_transparency)
+    ModularPilotMode.AIRPLANE_MODE.name -> context.getString(R.string.modular_pilot_mode_airplane)
+    else -> null
+}
+
+/** The persisted widget state of one modular surface revision. */
+internal fun ModularPilotSurface.toWidgetState(): SettingWidgetState = when (this) {
+    is ModularPilotSurface.Inactive -> SettingWidgetState.Disconnected(pairedDevices = emptyList())
+
+    is ModularPilotSurface.Connecting -> SettingWidgetState.Connecting(deviceName = deviceLabel.orEmpty())
+
+    is ModularPilotSurface.Ready -> SettingWidgetState.Modular(
+        deviceName = deviceLabel,
+        firmware = firmware,
+        mode = mode?.name,
+        equalizerGains = equalizerGains,
+        ldac = ldac,
+    )
+
+    is ModularPilotSurface.Reconnecting -> SettingWidgetState.Recovering(deviceName = deviceLabel.orEmpty())
+
+    is ModularPilotSurface.Lost -> SettingWidgetState.Lost(deviceName = deviceLabel.orEmpty(), macAddress = "")
 }
 
 @Composable

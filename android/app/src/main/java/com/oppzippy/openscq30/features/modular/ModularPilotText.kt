@@ -112,6 +112,23 @@ internal fun ModularPilotCommandFailure.summaryRes(): Int = when (this) {
     is ModularPilotCommandFailure.Disconnected -> R.string.modular_pilot_failure_disconnected
     is ModularPilotCommandFailure.ConfirmationInterrupted -> R.string.modular_pilot_write_unconfirmed
     is ModularPilotCommandFailure.Unconfirmed -> R.string.modular_pilot_write_unconfirmed
+    is ModularPilotCommandFailure.Rejected -> reason.summaryRes()
+}
+
+/** Resource of why a setting cannot be written in the confirmed state. */
+@StringRes
+internal fun ModularPilotAvailability.summaryRes(): Int? = when (this) {
+    is ModularPilotAvailability.Available -> null
+    is ModularPilotAvailability.ReadOnly -> reason.summaryRes()
+    is ModularPilotAvailability.Unavailable -> reason.summaryRes()
+}
+
+/** Resource of one availability reason. */
+@StringRes
+internal fun ModularPilotAvailabilityReason.summaryRes(): Int = when (this) {
+    ModularPilotAvailabilityReason.MODEL_WITHOUT_WRITE -> R.string.modular_pilot_availability_model_without_write
+    ModularPilotAvailabilityReason.NOT_REPORTED -> R.string.modular_pilot_availability_not_reported
+    ModularPilotAvailabilityReason.BOTH_EARBUDS_REQUIRED -> R.string.modular_pilot_availability_both_earbuds
 }
 
 /** Resource of a typed lifecycle failure of a pilot operation. */

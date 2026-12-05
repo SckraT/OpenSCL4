@@ -45,6 +45,11 @@ object ModularDeviceServiceModule {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         savedPilotAddress = { savedA3954Address(session.pairedDevices()) },
     )
+
+    /** The Android sink of the one shared pilot surface projection. */
+    @Provides
+    @Singleton
+    fun provideModularPilotSurfaceSink(sink: AndroidModularPilotSurfaceSink): ModularPilotSurfaceSink = sink
 }
 
 /** A pilot launch can bind system events to a saved A3954 when the choice is unambiguous. */
