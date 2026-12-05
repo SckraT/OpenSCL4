@@ -50,9 +50,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * and a late outcome of a cancelled attempt is ignored by its epoch.
  *
  * [ADR-0004](../../../../../docs/adr/0004-autoconnect-companion-presence.md) owns the autoconnect toggle and
- * the presence flow. The closed pilot has no platform transport yet, so no OS event reaches
- * [requestSessionSystemEvent] in production; the queue and its toggle gate are ready for the transport of
- * #265/#276 and covered by JVM tests.
+ * the presence flow. The legacy autoconnect path forwards every allowed OS event it acts on into
+ * [requestSessionSystemEvent] from [AutoConnectService], so the pilot queue is wired in production. The closed
+ * pilot still opens the virtual A3954 through UniFFI; the platform transport and its device selection remain
+ * #265/#276.
  */
 class AutoConnectCoordinator private constructor(
     private val isAutoConnectEnabled: () -> Boolean,
@@ -141,7 +142,12 @@ class AutoConnectCoordinator private constructor(
     /** A manual open or retry request from the pilot screen; the autoconnect toggle does not gate it. */
     fun requestSessionOpen() = pilotSession().requestOpen()
 
-    /** An OS Bluetooth or companion-presence event that asks for the pilot's session. */
+    /**
+     * An allowed OS Bluetooth or companion-presence event that asks for the pilot's session.
+     *
+     * The legacy autoconnect path calls this for the same event that starts the legacy device service, after
+     * its eligibility rule accepted the device; the autoconnect toggle still gates the request here.
+     */
     fun requestSessionSystemEvent() {
         if (!isSystemEventAllowed()) return
         pilotSession().requestOpen()

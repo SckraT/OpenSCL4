@@ -27,8 +27,9 @@ object ModularDeviceServiceModule {
      * recover the session while the screen is closed.
      *
      * Its queue must be able to wait while the screen is gone, so it runs on its own scope instead of a
-     * view-model scope. The legacy autoconnect path keeps constructing its own coordinator in
-     * `AutoConnectService`; this instance owns the pilot session only.
+     * view-model scope. The legacy autoconnect path keeps its own coordinator in `AutoConnectService` for the
+     * device service it owns, and that service forwards every allowed OS event it acts on into this instance,
+     * so the pilot queue is the production owner of the one modular session.
      */
     @Provides
     @Singleton

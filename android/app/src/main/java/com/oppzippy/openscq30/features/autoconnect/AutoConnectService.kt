@@ -52,6 +52,10 @@ class AutoConnectService : LifecycleService() {
     @Inject
     lateinit var session: OpenScq30Session
 
+    /** The application-scoped owner of the modular pilot's session; the same event that starts a device feeds it. */
+    @Inject
+    lateinit var sessionCoordinator: AutoConnectCoordinator
+
     private lateinit var receiver: BluetoothConnectionReceiver
     private lateinit var reconciler: AutoConnectReconciler
 
@@ -61,7 +65,10 @@ class AutoConnectService : LifecycleService() {
             isAutoConnectEnabled = { preferences.autoConnect },
             associatedAddresses = ::associatedAddresses,
             savedDevices = { session.pairedDevices() },
-            connect = ::startDeviceService,
+            connect = autoConnectDevice(
+                startDeviceService = ::startDeviceService,
+                requestPilotSession = sessionCoordinator::requestSessionSystemEvent,
+            ),
         )
         receiver = BluetoothConnectionReceiver(
             coroutineScope = lifecycleScope,
@@ -173,4 +180,23 @@ class AutoConnectService : LifecycleService() {
         serviceIntent.putExtra(DeviceService.INTENT_EXTRA_MAC_ADDRESS, macAddress)
         startForegroundService(serviceIntent)
     }
+}
+
+/**
+ * The connect action of the legacy autoconnect path, with the same allowed OS event routed into the modular
+ * pilot's queue.
+ *
+ * [AutoConnectCoordinator] calls it only after its eligibility rule accepted the device and the autoconnect
+ * toggle allowed the start, so the modular owner sees exactly the OS events the legacy path acts on: an ACL
+ * or profile broadcast, and the reconcile after a companion-presence start. A manual request and the
+ * session's typed loss reach that queue directly. The modular owner keeps its own toggle gate, so the request
+ * is not a bypass. [DeviceService] is still started exactly as before; the event is routed first so a refused
+ * legacy start cannot swallow it.
+ */
+internal fun autoConnectDevice(
+    startDeviceService: (String) -> Unit,
+    requestPilotSession: () -> Unit,
+): (String) -> Unit = { macAddress ->
+    requestPilotSession()
+    startDeviceService(macAddress)
 }
