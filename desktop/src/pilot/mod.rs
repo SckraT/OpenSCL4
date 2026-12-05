@@ -54,13 +54,8 @@ enum Event {
     },
     /// The session published a new snapshot; it may retain its last confirmed state through a loss.
     ViewChanged { epoch: u64, view: Arc<SessionView> },
-    /// A submitted mode command reached its typed end. `generation` is the session connection the
-    /// command was submitted in, so a result from an earlier connection is not applied.
-    ModeFinished {
-        epoch: u64,
-        generation: u64,
-        report: mode::Report,
-    },
+    /// A submitted mode command reached its typed end.
+    ModeFinished { epoch: u64, report: mode::Report },
 }
 
 /// The time the pilot gives the session to close and its runtime to stop when leaving.
@@ -247,13 +242,13 @@ impl Pilot {
 
     fn open(&mut self, entry: devices::DeviceEntry) {
         if let Some(window) = self.window() {
-            // Command admission closes with the selection, not when the worker gets to the Opening
-            // event: between the two the card still holds the previous session's handle, and a
-            // command must not reach the session that is about to be closed.
             self.mode.detach(&window);
+            self.connection.reset(&window);
             self.devices.opening(&window, &entry);
         }
-        self.lifecycle.open(entry);
+        // Invalidate queued snapshots before the worker can begin closing the previous device.
+        self.epoch += 1;
+        self.lifecycle.open(self.epoch, entry);
     }
 
     fn on_event(&mut self, event: Event) {
@@ -261,14 +256,12 @@ impl Pilot {
             return;
         };
         match event {
-            // A new open attempt moves the window on and drops everything the previous attempt published.
             Event::Opening { epoch, entry } => {
-                self.epoch = epoch;
-                self.devices.opening(&window, &entry);
-                self.connection.reset(&window);
-                self.mode.detach(&window);
+                if epoch == self.epoch {
+                    self.devices.opening(&window, &entry);
+                }
             }
-            // Every other event belongs to the current attempt; an event of a closed attempt is stale.
+            // A delayed event from a superseded request cannot change the active selection.
             Event::Opened {
                 epoch,
                 entry,
@@ -300,15 +293,11 @@ impl Pilot {
                 self.mode.apply_view(&window, &view);
                 self.devices.apply_view(&window, &view);
             }
-            Event::ModeFinished {
-                epoch,
-                generation,
-                report,
-            } => {
+            Event::ModeFinished { epoch, report } => {
                 if epoch != self.epoch {
                     return;
                 }
-                self.mode.apply_report(&window, generation, report);
+                self.mode.apply_report(&window, report);
             }
         }
     }

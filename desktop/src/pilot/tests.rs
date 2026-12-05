@@ -1082,12 +1082,12 @@ fn a_late_applied_result_does_not_overwrite_a_reconnected_confirmed_view() {
         );
         assert_eq!(
             mode.get_outcome(),
-            PilotOutcome::Disconnected,
-            "the command of the previous connection is reported as interrupted"
+            PilotOutcome::Pending,
+            "the session still owes the window a result"
         );
-        assert!(!mode.get_busy());
+        assert!(mode.get_busy());
 
-        // The old result arrives after the fresh view: it is ignored, not applied to the card.
+        // The delayed result belongs to the operation, and the fresh view owns the current mode.
         super::dispatch(held.expect("the held command result"));
         let mode = window.global::<PilotMode>();
         assert_eq!(
@@ -1095,17 +1095,44 @@ fn a_late_applied_result_does_not_overwrite_a_reconnected_confirmed_view() {
             PilotModeKind::NoiseCanceling,
             "a late result of the previous connection cannot overwrite the confirmed view"
         );
-        assert_ne!(
-            mode.get_outcome(),
-            PilotOutcome::Applied,
-            "the stale result does not become the card's typed result"
-        );
+        assert_eq!(mode.get_outcome(), PilotOutcome::Applied);
         assert!(!mode.get_busy());
 
         super::stop();
         ledger.assert_released(2);
         assert_dispatch_stopped(events);
     });
+}
+
+#[test]
+fn an_old_ready_cannot_confirm_the_newly_selected_profile() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot(
+        catalog(vec![saved_entry(SAVED_ADDRESS)]),
+        opener,
+        |window, events| {
+            let previous_ready = wait_for_event(events, "the previous session's Ready", |event| {
+                matches!(
+                    event,
+                    Event::ViewChanged { view, .. }
+                        if matches!(&view.connection, openscl4_session::ConnectionState::Ready(_))
+                )
+            });
+            assert!(!window.global::<PilotDevices>().get_opening());
+            window.global::<PilotDevices>().invoke_choose(SAVED);
+            let before = window.global::<PilotDevices>().get_open_result();
+            assert!(before.starts_with("Opening("));
+
+            super::dispatch(previous_ready);
+            let after = window.global::<PilotDevices>().get_open_result();
+            let ready = window.global::<PilotConnection>().get_ready();
+            super::stop();
+
+            assert_eq!(before, after);
+            assert!(!ready);
+        },
+    );
 }
 
 #[test]

@@ -54,6 +54,10 @@ mod tests {
         let recovered = handle.confirmed_view().await.expect("recovered state");
         assert!(recovered.generation > original.generation);
         assert_eq!(recovered.connection, ConnectionState::Ready(state));
+        assert!(matches!(
+            handle.dispatch_in_generation(command, original.generation),
+            Err(DispatchError::NotReady)
+        ));
         assert_eq!(
             *trace.lock().expect("transport trace"),
             ["open", "write", "close", "drop reader", "open"]

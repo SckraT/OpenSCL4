@@ -151,7 +151,7 @@ async fn open_saved(_mac: RedactedMac) -> Result<SessionHandle, OpenError> {
 /// One request handled by the worker, in the order the window sent them.
 enum Request {
     /// Close the open session, then open the selected entry.
-    Open(DeviceEntry),
+    Open { epoch: u64, entry: DeviceEntry },
     /// Close the open session and confirm when the transport is released.
     Shutdown(oneshot::Sender<()>),
 }
@@ -177,8 +177,8 @@ impl Lifecycle {
 
     /// Queues an open. The worker processes the queue in order, so a repeated connect or a device switch
     /// waits for everything before it.
-    pub(super) fn open(&self, entry: DeviceEntry) {
-        if self.requests.send(Request::Open(entry)).is_err() {
+    pub(super) fn open(&self, epoch: u64, entry: DeviceEntry) {
+        if self.requests.send(Request::Open { epoch, entry }).is_err() {
             tracing::debug!("the pilot session worker is gone");
         }
     }
@@ -213,22 +213,20 @@ async fn run(
     dispatch: Dispatch,
     open_timeout: Duration,
 ) {
-    let mut epoch = 0u64;
     let mut active: Option<Active> = None;
     // A request that arrived while an open attempt was pending. It replaces that attempt instead of
     // waiting for a discovery that may never finish.
-    let mut superseding: Option<DeviceEntry> = None;
+    let mut superseding = None;
     loop {
         let request = match superseding.take() {
-            Some(entry) => Request::Open(entry),
+            Some(request) => request,
             None => match requests.recv().await {
                 Some(request) => request,
                 None => break,
             },
         };
         match request {
-            Request::Open(entry) => {
-                epoch += 1;
+            Request::Open { epoch, entry } => {
                 let entry = Arc::new(entry);
                 dispatch(Event::Opening {
                     epoch,
@@ -260,7 +258,7 @@ async fn run(
                         entry,
                         error,
                     }),
-                    OpenAttempt::Superseded(entry) => superseding = Some(entry),
+                    OpenAttempt::Superseded(request) => superseding = Some(request),
                     OpenAttempt::Shutdown(done) => {
                         let _ = done.send(());
                         return;
@@ -284,7 +282,7 @@ enum OpenAttempt {
     /// The opener returned a session or its typed failure.
     Finished(Result<SessionHandle, OpenError>),
     /// A newer open request arrived while discovery was still running; it replaces this attempt.
-    Superseded(DeviceEntry),
+    Superseded(Request),
     /// The window left the pilot; the open is abandoned and the close is confirmed.
     Shutdown(oneshot::Sender<()>),
     /// The window's handle is gone without a final wait; nothing confirms the abandon.
@@ -311,7 +309,7 @@ async fn open_attempt(
         result = &mut opening => OpenAttempt::Finished(result),
         () = &mut deadline => OpenAttempt::Finished(Err(OpenError::Timeout)),
         request = requests.recv() => match request {
-            Some(Request::Open(entry)) => OpenAttempt::Superseded(entry),
+            Some(request @ Request::Open { .. }) => OpenAttempt::Superseded(request),
             Some(Request::Shutdown(done)) => OpenAttempt::Shutdown(done),
             None => OpenAttempt::Abandoned,
         },

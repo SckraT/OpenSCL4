@@ -3,9 +3,8 @@
 //! It submits sound-mode writes to the pilot's open session and publishes the confirmed mode, the mode the
 //! session started from and the typed result to the `PilotMode` Slint global. The current mode follows the
 //! session's own snapshot, which is the only authority for the device state: the command result is shown
-//! separately as its typed outcome and never replaces the current mode. A result belongs to the connection
-//! generation it was submitted in, so a result that arrives after the session reconnected is ignored: it
-//! describes a connection the card no longer shows. Only a fresh confirmed snapshot updates the card: a timeout
+//! separately as its typed outcome and never replaces the current mode. Admission is bound to the
+//! connection generation shown by the card. Only a fresh confirmed snapshot updates the mode: a timeout
 //! or a dropped link leaves the last confirmed mode and the batteries on screen, together with the typed
 //! failure. While the session is recovering from a dropped link every write is disabled, and the card offers
 //! writes again only after the recovered session has synchronized fresh state. The binding never invents a
@@ -39,8 +38,7 @@ pub(super) struct ModeBinding {
     handle: Option<SessionHandle>,
     /// The attempt the handle belongs to, so a report of a closed session is ignored.
     epoch: u64,
-    /// The connection generation of the newest session snapshot. A report submitted in an older
-    /// generation describes a connection the card no longer shows.
+    /// The connection generation of the latest session snapshot shown by the card.
     generation: u64,
     runtime: tokio::runtime::Handle,
     dispatch: Dispatch,
@@ -108,13 +106,6 @@ impl ModeBinding {
     /// Publishes the confirmed mode and availability, and remembers the mode to restore.
     pub(super) fn apply_view(&mut self, window: &PilotWindow, view: &SessionView) {
         let global = window.global::<PilotMode>();
-        // A recovery reconnects inside the same open attempt, so the attempt epoch cannot tell the
-        // binding that a command belongs to a connection the card no longer shows. The session's
-        // connection generation can: when it moves, the in-flight command's confirmation from the
-        // previous connection must not become the current result.
-        if self.generation != 0 && view.generation != self.generation && self.busy {
-            self.interrupt(&global);
-        }
         self.generation = view.generation;
         let ready = matches!(view.connection, ConnectionState::Ready(_));
         let Some(confirmed) = &view.last_confirmed else {
@@ -142,19 +133,6 @@ impl ModeBinding {
         );
     }
 
-    /// Ends the in-flight command when the card moves to another connection. The session reports a
-    /// write interrupted by a lost link as disconnected, so the card says the same instead of leaving
-    /// the command marked as waiting for a confirmation that cannot describe the current connection.
-    fn interrupt(&mut self, global: &PilotMode<'_>) {
-        self.busy = false;
-        if let Some(pending) = self.pending.take() {
-            pending.abort();
-        }
-        global.set_busy(false);
-        global.set_outcome(PilotOutcome::Disconnected);
-        global.set_outcome_code("CommandError::Disconnected".into());
-    }
-
     /// Submits a measured mode position. Only the two positions the card offers are accepted.
     pub(super) fn choose(&mut self, window: &PilotWindow, choice: PilotModeKind) {
         let setting = match choice {
@@ -177,7 +155,7 @@ impl ModeBinding {
         if self.busy {
             return;
         }
-        let Some(handle) = self.handle.clone() else {
+        let Some(handle) = &self.handle else {
             return;
         };
         if !window.global::<PilotMode>().get_available() {
@@ -185,6 +163,13 @@ impl ModeBinding {
             // synchronized; the card disables the buttons for the same reason.
             return;
         }
+        let pending = match handle.dispatch_in_generation(command, self.generation) {
+            Ok(pending) => pending,
+            Err(error) => {
+                self.apply_report(window, Report::Dispatch(error));
+                return;
+            }
+        };
         self.busy = true;
         let global = window.global::<PilotMode>();
         global.set_busy(true);
@@ -192,33 +177,17 @@ impl ModeBinding {
         global.set_outcome_code(String::new().into());
         let dispatch = self.dispatch.clone();
         let epoch = self.epoch;
-        let generation = self.generation;
         self.pending = Some(self.runtime.spawn(async move {
-            let report = match handle.dispatch(command) {
-                Ok(pending) => match pending.wait().await {
-                    Ok(outcome) => Report::Outcome(Box::new(outcome)),
-                    Err(error) => Report::Command(error),
-                },
-                Err(error) => Report::Dispatch(error),
+            let report = match pending.wait().await {
+                Ok(outcome) => Report::Outcome(Box::new(outcome)),
+                Err(error) => Report::Command(error),
             };
-            dispatch(Event::ModeFinished {
-                epoch,
-                generation,
-                report,
-            });
+            dispatch(Event::ModeFinished { epoch, report });
         }));
     }
 
-    /// Publishes the typed result of the last command. The confirmed state is not replaced by an unconfirmed one,
-    /// and a current mode is never taken from a command result: only the session's snapshot says what the
-    /// device reports now.
-    pub(super) fn apply_report(&mut self, window: &PilotWindow, generation: u64, report: Report) {
-        if generation != self.generation {
-            // The result was submitted on a connection the card has already left. The session's
-            // interrupted-write result was already published when the generation moved.
-            tracing::debug!("ignored a command result from a previous session connection");
-            return;
-        }
+    /// Publishes the last operation result without changing the session's confirmed mode.
+    pub(super) fn apply_report(&mut self, window: &PilotWindow, report: Report) {
         self.busy = false;
         self.pending = None;
         let global = window.global::<PilotMode>();
