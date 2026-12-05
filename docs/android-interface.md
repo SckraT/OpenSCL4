@@ -82,7 +82,19 @@ with the typed cause and the Retry action, a late revision of the replaced
 session is ignored, an explicit disconnect cancels an in-flight attempt or the
 recovery, and a write stays disabled until the recovered session confirms a
 fresh synchronization. The toggle gates only OS-event starts, and a manual
-request opens the session while it is off.
+request opens the session while it is off. A controlled-order test interleaves
+the attempt, the queue and the service with a manual dispatcher: a newer failed
+revision wins over the stale `Ready` an attempt captured, so a fast disconnect
+is not hidden, and a delayed cleanup bound to the lost session cannot close the
+session a Retry opened. The attempt after a loss continues opening after the
+bridge reports the replaced session's typed cause as a close failure, and that
+original cause is preserved instead of being replaced by the generic connect
+cause. The service close is bound to the session token, so closing a session
+that was replaced in the meantime leaves the new one open. The system-event
+routing is covered end to end in JVM: an allowed ACL or profile event, and the
+reconcile after a companion-presence start, still start the legacy device
+service and also reach the modular queue; the autoconnect toggle still refuses
+the start.
 
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with
