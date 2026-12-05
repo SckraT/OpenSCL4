@@ -54,18 +54,24 @@ data class ModularPilotUiState(
         get() = !busy && view.connection is ModularPilotConnection.Ready
 
     val canChangeMode: Boolean
-        get() = isWritable && snapshot?.modeAvailability is ModularPilotAvailability.Available &&
+        get() = isWritable &&
+            snapshot?.capabilities?.positionedSoundModeWrite == true &&
+            snapshot?.modeAvailability is ModularPilotAvailability.Available &&
             snapshot?.modeOptions?.isNotEmpty() == true
 
     val canChangeEqualizer: Boolean
-        get() = isWritable && snapshot?.equalizer?.availability is ModularPilotAvailability.Available
+        get() = isWritable &&
+            snapshot?.capabilities?.equalizerWrite == true &&
+            snapshot?.equalizer?.availability is ModularPilotAvailability.Available
 
     val canToggleLdac: Boolean
-        get() = isWritable && snapshot?.ldac?.availability is ModularPilotAvailability.Available
+        get() = isWritable &&
+            snapshot?.capabilities?.ldacWrite == true &&
+            snapshot?.ldac?.availability is ModularPilotAvailability.Available
 
+    /** The session decides whether the captured fields can be applied; the screen only offers the action. */
     val canApplyQuickPreset: Boolean
-        get() = isWritable && quickPreset != null &&
-            snapshot?.capabilities?.quickPresetWrite == true
+        get() = isWritable && quickPreset != null
 
     val canCaptureQuickPreset: Boolean
         get() = !busy && view.connection is ModularPilotConnection.Ready && snapshot != null
@@ -77,35 +83,30 @@ data class ModularPilotUiState(
  * The session itself belongs to [ModularDeviceService]; opening and reopening it belong to
  * [AutoConnectCoordinator], so a manual open, an OS event and a typed session loss share one queue and the
  * screen only renders the existing connection states. The screen consumes the coordinator's single shared
- * [AutoConnectCoordinator.pilotView] flow: leaving the screen clears this view model while the service keeps
+ * [AutoConnectCoordinator.pilotState] flow: leaving the screen clears this view model while the service keeps
  * the session and its subscription alive.
  *
  * Every setting action hands the session's typed result back to the screen instead of assuming the
- * requested value was applied. A result of a session that was replaced while the write ran is dropped, so a
- * late outcome of the old session can never change the new one's state.
+ * requested value was applied. The screen and the system surfaces order revisions by the coordinator's
+ * monotonic surface sequence, so a replaced session that restarts its own generation from one is still
+ * accepted, and a delayed revision or write result of the old session can never change the new one's state.
  */
 @HiltViewModel
 class ModularPilotViewModel @Inject constructor(
     private val service: ModularDeviceService,
     private val coordinator: AutoConnectCoordinator,
-    presenter: ModularPilotSurfacePresenter,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ModularPilotUiState())
     val uiState: StateFlow<ModularPilotUiState> = _uiState.asStateFlow()
 
+    private var lastSequence = -1L
+
     init {
-        // The system surfaces (notification, widget, LDAC tile) start from the same shared state flow as the
-        // screen and keep it after the screen is left.
-        presenter.ensureStarted()
         viewModelScope.launch {
-            coordinator.pilotView.collect { view ->
-                _uiState.update { state ->
-                    // A late revision of a replaced session is not this screen's state.
-                    if (view.generation < state.view.generation) {
-                        state
-                    } else {
-                        state.copy(view = view)
-                    }
+            coordinator.pilotState.collect { state ->
+                if (state.sequence > lastSequence) {
+                    lastSequence = state.sequence
+                    _uiState.update { it.copy(view = state.view) }
                 }
             }
         }
@@ -120,54 +121,22 @@ class ModularPilotViewModel @Inject constructor(
 
     /** Changes the mode to one of the options the confirmed projection offered. */
     fun changeMode(option: ModularPilotModeOption) {
-        if (_uiState.value.busy) {
-            return
-        }
-        val token = service.activeSessionToken
-        viewModelScope.launch {
-            _uiState.update { it.copy(busy = true, operationError = null) }
-            val outcome = try {
+        runAction(
+            perform = {
                 service.setSoundMode(
                     ModularSoundModeSetting(mode = option.mode.toBindingMode(), position = option.position),
                 ).toPilotWriteOutcome()
-            } catch (failure: ModularServiceException) {
-                _uiState.update { it.copy(operationError = failure.toPilotOperationError()) }
-                null
-            } catch (_: ModularSessionNotOpenException) {
-                _uiState.update { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
-                null
-            } finally {
-                _uiState.update { it.copy(busy = false) }
-            }
-            if (outcome != null && service.activeSessionToken == token) {
-                _uiState.update { it.copy(lastWrite = outcome) }
-            }
-        }
+            },
+            store = { state, outcome -> state.copy(lastWrite = outcome) },
+        )
     }
 
     /** Runs the reversible mode write and keeps both typed results for the screen. */
     fun changeModeAndRestore() {
-        if (_uiState.value.busy) {
-            return
-        }
-        val token = service.activeSessionToken
-        viewModelScope.launch {
-            _uiState.update { it.copy(busy = true, operationError = null, cycle = null) }
-            val cycle = try {
-                service.cycleSoundMode().toPilotCycle()
-            } catch (failure: ModularServiceException) {
-                _uiState.update { it.copy(operationError = failure.toPilotOperationError()) }
-                null
-            } catch (_: ModularSessionNotOpenException) {
-                _uiState.update { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
-                null
-            } finally {
-                _uiState.update { it.copy(busy = false) }
-            }
-            if (cycle != null && service.activeSessionToken == token) {
-                _uiState.update { it.copy(cycle = cycle) }
-            }
-        }
+        runAction(
+            perform = { service.cycleSoundMode().toPilotCycle() },
+            store = { state, cycle -> state.copy(cycle = cycle) },
+        )
     }
 
     /**
@@ -178,18 +147,13 @@ class ModularPilotViewModel @Inject constructor(
      * do. The changed curve moves one band by one decibel within the confirmed range.
      */
     fun changeEqualizerAndRestore() {
-        if (_uiState.value.busy) {
-            return
-        }
-        val token = service.activeSessionToken
         val original = _uiState.value.snapshot?.equalizer ?: return
         if (original.availability !is ModularPilotAvailability.Available) {
             return
         }
         val changedCurve = changedCurve(original)
-        viewModelScope.launch {
-            _uiState.update { it.copy(busy = true, operationError = null, equalizerCycle = null) }
-            val cycle = try {
+        runAction(
+            perform = {
                 val changed = service.applyQuickPreset(
                     ModularPilotQuickPreset(mode = null, equalizer = changedCurve).toBinding(),
                 ).toPilotWriteOutcome()
@@ -203,19 +167,9 @@ class ModularPilotViewModel @Inject constructor(
                     ).toBinding(),
                 ).toPilotWriteOutcome()
                 ModularPilotCycle(changed = changed, restored = restored)
-            } catch (failure: ModularServiceException) {
-                _uiState.update { it.copy(operationError = failure.toPilotOperationError()) }
-                null
-            } catch (_: ModularSessionNotOpenException) {
-                _uiState.update { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
-                null
-            } finally {
-                _uiState.update { it.copy(busy = false) }
-            }
-            if (cycle != null && service.activeSessionToken == token) {
-                _uiState.update { it.copy(equalizerCycle = cycle) }
-            }
-        }
+            },
+            store = { state, cycle -> state.copy(equalizerCycle = cycle) },
+        )
     }
 
     /** Captures the confirmed mode and curve as the quick preset to apply later. */
@@ -235,54 +189,23 @@ class ModularPilotViewModel @Inject constructor(
 
     /** Applies the captured quick preset and keeps the session's typed result. */
     fun applyQuickPreset() {
-        if (_uiState.value.busy) {
-            return
-        }
         val preset = _uiState.value.quickPreset ?: return
-        val token = service.activeSessionToken
-        viewModelScope.launch {
-            _uiState.update { it.copy(busy = true, operationError = null) }
-            val outcome = try {
-                service.applyQuickPreset(preset.toBinding()).toPilotWriteOutcome()
-            } catch (failure: ModularServiceException) {
-                _uiState.update { it.copy(operationError = failure.toPilotOperationError()) }
-                null
-            } catch (_: ModularSessionNotOpenException) {
-                _uiState.update { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
-                null
-            } finally {
-                _uiState.update { it.copy(busy = false) }
-            }
-            if (outcome != null && service.activeSessionToken == token) {
-                _uiState.update { it.copy(quickPresetResult = outcome) }
-            }
-        }
+        runAction(
+            perform = { service.applyQuickPreset(preset.toBinding()).toPilotWriteOutcome() },
+            store = { state, outcome -> state.copy(quickPresetResult = outcome) },
+        )
     }
 
     /** Toggles the reported LDAC flag and keeps the session's typed result. */
     fun toggleLdac() {
         val ldac = _uiState.value.snapshot?.ldac ?: return
-        if (_uiState.value.busy || ldac.availability !is ModularPilotAvailability.Available) {
+        if (ldac.availability !is ModularPilotAvailability.Available) {
             return
         }
-        val token = service.activeSessionToken
-        viewModelScope.launch {
-            _uiState.update { it.copy(busy = true, operationError = null) }
-            val outcome = try {
-                service.setLdac(!ldac.enabled).toPilotWriteOutcome()
-            } catch (failure: ModularServiceException) {
-                _uiState.update { it.copy(operationError = failure.toPilotOperationError()) }
-                null
-            } catch (_: ModularSessionNotOpenException) {
-                _uiState.update { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
-                null
-            } finally {
-                _uiState.update { it.copy(busy = false) }
-            }
-            if (outcome != null && service.activeSessionToken == token) {
-                _uiState.update { it.copy(lastWrite = outcome) }
-            }
-        }
+        runAction(
+            perform = { service.setLdac(!ldac.enabled).toPilotWriteOutcome() },
+            store = { state, outcome -> state.copy(lastWrite = outcome) },
+        )
     }
 
     /** The explicit disconnect: cancels pending recovery attempts and releases the session. */
@@ -291,10 +214,19 @@ class ModularPilotViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(busy = true, operationError = null) }
+            _uiState.update {
+                it.copy(
+                    busy = true,
+                    operationError = null,
+                    cycle = null,
+                    lastWrite = null,
+                    equalizerCycle = null,
+                    quickPreset = null,
+                    quickPresetResult = null,
+                )
+            }
             try {
                 coordinator.disconnectSession()
-                _uiState.update { it.copy(cycle = null, equalizerCycle = null, quickPreset = null) }
             } finally {
                 _uiState.update { it.copy(busy = false) }
             }
@@ -308,6 +240,46 @@ class ModularPilotViewModel @Inject constructor(
      * re-entered screen shows the state it missed.
      */
     fun onScreenLeft() = Unit
+
+    /**
+     * Runs one setting action and keeps its typed result.
+     *
+     * The action, its result and its admission errors are the same shape for every setting, so this is the
+     * one place that clears the previous results, guards re-entry and drops a result of a session that was
+     * replaced while the write ran.
+     */
+    private fun <T> runAction(perform: suspend () -> T, store: (ModularPilotUiState, T) -> ModularPilotUiState) {
+        if (_uiState.value.busy) {
+            return
+        }
+        val token = service.activeSessionToken
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    busy = true,
+                    operationError = null,
+                    cycle = null,
+                    lastWrite = null,
+                    equalizerCycle = null,
+                    quickPresetResult = null,
+                )
+            }
+            val result = try {
+                perform()
+            } catch (failure: ModularServiceException) {
+                _uiState.update { it.copy(operationError = failure.toPilotOperationError()) }
+                null
+            } catch (_: ModularSessionNotOpenException) {
+                _uiState.update { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
+                null
+            } finally {
+                _uiState.update { it.copy(busy = false) }
+            }
+            if (result != null && service.activeSessionToken == token) {
+                _uiState.update { state -> store(state, result) }
+            }
+        }
+    }
 
     /** One changed curve within the confirmed range: the first band moves by one decibel when it can. */
     private fun changedCurve(equalizer: ModularPilotEqualizer): ModularPilotEqualizerCurve {

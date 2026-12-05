@@ -21,6 +21,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
 import com.oppzippy.openscq30.lib.bindings.ModularToggleSetting
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
+import java.math.BigDecimal
 
 /**
  * Typed pilot state of the modular session, independent of the generated bindings.
@@ -29,6 +30,16 @@ import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
  * vocabulary the Compose screen displays, with signed numbers and stable names.
  */
 data class ModularPilotView(val revision: Long, val generation: Long, val connection: ModularPilotConnection)
+
+/**
+ * One published pilot revision with a monotonically increasing surface sequence.
+ *
+ * The sequence belongs to the coordinator and never restarts, unlike the session
+ * generation which each new `SessionRunner` starts from one. Consumers that must
+ * drop a delayed revision use this value, so a replaced session with a lower
+ * generation is still accepted as the new state.
+ */
+data class ModularPilotState(val sequence: Long, val view: ModularPilotView)
 
 /** Confirmed device snapshot of the modular session. */
 data class ModularPilotSnapshot(
@@ -50,7 +61,6 @@ data class ModularPilotCapabilities(
     val positionedSoundModeWrite: Boolean = false,
     val equalizerWrite: Boolean = false,
     val ldacWrite: Boolean = false,
-    val quickPresetWrite: Boolean = false,
 )
 
 /** One selectable mode of a model with a positioned sound-mode scale. */
@@ -86,8 +96,11 @@ sealed interface ModularPilotAvailability {
 enum class ModularPilotAvailabilityReason {
     MODEL_WITHOUT_WRITE,
     NOT_REPORTED,
-    BOTH_EARBUDS_REQUIRED,
+    WRITE_NOT_ADMITTED,
 }
+
+/** A band gain in tenths of a decibel as a plain decimal, without device precision loss. */
+internal fun formatGainTenths(tenths: Int): String = BigDecimal.valueOf(tenths.toLong(), 1).toPlainString()
 
 /** One quick preset submitted to the session: mode and/or curve. */
 data class ModularPilotQuickPreset(val mode: ModularPilotModeOption?, val equalizer: ModularPilotEqualizerCurve?)
@@ -261,7 +274,6 @@ internal fun ModularCapabilities.toPilotCapabilities(): ModularPilotCapabilities
     positionedSoundModeWrite = positionedSoundModeWrite,
     equalizerWrite = equalizerWrite,
     ldacWrite = ldacWrite,
-    quickPresetWrite = quickPresetWrite,
 )
 
 internal fun ModularSoundModeSetting.toPilotModeOption(): ModularPilotModeOption = ModularPilotModeOption(
@@ -282,7 +294,7 @@ internal fun ModularAvailability.toPilotAvailability(): ModularPilotAvailability
 internal fun ModularAvailabilityReason.toPilotAvailabilityReason(): ModularPilotAvailabilityReason = when (this) {
     ModularAvailabilityReason.MODEL_WITHOUT_WRITE -> ModularPilotAvailabilityReason.MODEL_WITHOUT_WRITE
     ModularAvailabilityReason.NOT_REPORTED -> ModularPilotAvailabilityReason.NOT_REPORTED
-    ModularAvailabilityReason.BOTH_EARBUDS_REQUIRED -> ModularPilotAvailabilityReason.BOTH_EARBUDS_REQUIRED
+    ModularAvailabilityReason.WRITE_NOT_ADMITTED -> ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED
 }
 
 internal fun ModularEqualizer.toPilotEqualizer(): ModularPilotEqualizer = ModularPilotEqualizer(

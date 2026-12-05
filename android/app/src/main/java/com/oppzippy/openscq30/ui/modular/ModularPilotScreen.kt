@@ -51,9 +51,9 @@ import com.oppzippy.openscq30.features.modular.ModularPilotUiState
 import com.oppzippy.openscq30.features.modular.ModularPilotViewModel
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
 import com.oppzippy.openscq30.features.modular.failureRes
+import com.oppzippy.openscq30.features.modular.formatGainTenths
 import com.oppzippy.openscq30.features.modular.statusRes
 import com.oppzippy.openscq30.features.modular.summaryRes
-import java.math.BigDecimal
 
 /**
  * Pilot screen of the modular session.
@@ -113,7 +113,6 @@ fun ModularPilotScreen(onBackClick: () -> Unit, viewModel: ModularPilotViewModel
                 EqualizerCard(
                     equalizer = state.snapshot?.equalizer,
                     writable = state.canChangeEqualizer,
-                    cycle = state.equalizerCycle,
                     onChangeAndRestore = viewModel::changeEqualizerAndRestore,
                 )
             }
@@ -134,7 +133,13 @@ fun ModularPilotScreen(onBackClick: () -> Unit, viewModel: ModularPilotViewModel
                     onApply = viewModel::applyQuickPreset,
                 )
             }
-            item { WriteResultCard(cycle = state.cycle, lastWrite = state.lastWrite) }
+            item {
+                WriteResultCard(
+                    lastWrite = state.lastWrite,
+                    cycle = state.cycle,
+                    equalizerCycle = state.equalizerCycle,
+                )
+            }
             state.operationError?.let { error ->
                 item { OperationErrorCard(error) }
             }
@@ -296,12 +301,7 @@ private fun SnapshotCard(snapshot: ModularPilotSnapshot?) {
 }
 
 @Composable
-private fun EqualizerCard(
-    equalizer: ModularPilotEqualizer?,
-    writable: Boolean,
-    cycle: ModularPilotCycle?,
-    onChangeAndRestore: () -> Unit,
-) {
+private fun EqualizerCard(equalizer: ModularPilotEqualizer?, writable: Boolean, onChangeAndRestore: () -> Unit) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -327,7 +327,7 @@ private fun EqualizerCard(
                 Text(
                     stringResource(
                         R.string.modular_pilot_equalizer_gains,
-                        equalizer.gainsTenths.joinToString(" · ") { formatGain(it) },
+                        equalizer.gainsTenths.joinToString(" · ") { formatGainTenths(it) },
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -340,10 +340,6 @@ private fun EqualizerCard(
                     }
                 } else {
                     AvailabilityText(equalizer.availability)
-                }
-                cycle?.let { results ->
-                    WriteResultRow(stringResource(R.string.modular_pilot_changed), results.changed)
-                    WriteResultRow(stringResource(R.string.modular_pilot_restored), results.restored)
                 }
             }
         }
@@ -456,7 +452,11 @@ private fun description(preset: ModularPilotQuickPreset): String = when {
 }
 
 @Composable
-private fun WriteResultCard(cycle: ModularPilotCycle?, lastWrite: ModularPilotWriteOutcome?) {
+private fun WriteResultCard(
+    lastWrite: ModularPilotWriteOutcome?,
+    cycle: ModularPilotCycle?,
+    equalizerCycle: ModularPilotCycle?,
+) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -465,13 +465,17 @@ private fun WriteResultCard(cycle: ModularPilotCycle?, lastWrite: ModularPilotWr
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionTitle(stringResource(R.string.modular_pilot_write_result))
             when {
-                cycle != null -> {
-                    WriteResultRow(stringResource(R.string.modular_pilot_changed), cycle.changed)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
-                    WriteResultRow(stringResource(R.string.modular_pilot_restored), cycle.restored)
-                }
+                // The action that ran last is the one the screen shows; a previous cycle result is cleared
+                // when a new action starts, so a refusal of a single write is never hidden behind it.
+                lastWrite != null ->
+                    WriteResultRow(stringResource(R.string.modular_pilot_action_result), lastWrite)
 
-                lastWrite != null -> WriteResultRow(stringResource(R.string.modular_pilot_action_result), lastWrite)
+                cycle != null || equalizerCycle != null -> {
+                    val results = cycle ?: requireNotNull(equalizerCycle)
+                    WriteResultRow(stringResource(R.string.modular_pilot_changed), results.changed)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
+                    WriteResultRow(stringResource(R.string.modular_pilot_restored), results.restored)
+                }
 
                 else -> Text(
                     stringResource(R.string.modular_pilot_no_write),
@@ -642,6 +646,3 @@ private fun LabeledValue(label: String, value: String) {
         Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
-
-/** A band gain in tenths of a decibel as a plain decimal, without device precision loss. */
-private fun formatGain(tenths: Int): String = BigDecimal.valueOf(tenths.toLong(), 1).toPlainString()

@@ -127,9 +127,18 @@ internal fun ModularPilotAvailability.summaryRes(): Int? = when (this) {
 @StringRes
 internal fun ModularPilotAvailabilityReason.summaryRes(): Int = when (this) {
     ModularPilotAvailabilityReason.MODEL_WITHOUT_WRITE -> R.string.modular_pilot_availability_model_without_write
+
     ModularPilotAvailabilityReason.NOT_REPORTED -> R.string.modular_pilot_availability_not_reported
-    ModularPilotAvailabilityReason.BOTH_EARBUDS_REQUIRED -> R.string.modular_pilot_availability_both_earbuds
+
+    ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED ->
+        R.string.modular_pilot_availability_write_not_admitted
 }
+
+/** Resource of a mode code stored in a persisted surface state. */
+@StringRes
+internal fun modularModeSummaryRes(modeCode: String): Int? = ModularPilotMode.entries
+    .firstOrNull { it.name == modeCode }
+    ?.summaryRes()
 
 /** Resource of a typed lifecycle failure of a pilot operation. */
 @StringRes

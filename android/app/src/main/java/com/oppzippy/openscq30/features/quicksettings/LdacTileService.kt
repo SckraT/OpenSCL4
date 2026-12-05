@@ -58,8 +58,12 @@ class LdacTileService : TileService() {
         super.onStartListening()
         listening?.cancel()
         listening = scope.launch {
-            combine(DeviceService.ldacState, ModularPilotTile.state) { legacy, modular -> legacy to modular }
-                .collect { (legacy, modular) -> update(modular, legacy) }
+            combine(
+                DeviceService.ldacState,
+                ModularPilotTile.state,
+                DeviceService.isRunning,
+            ) { legacy, modular, legacyRunning -> Triple(legacy, modular, legacyRunning) }
+                .collect { (legacy, modular, legacyRunning) -> update(modular, legacy, legacyRunning) }
         }
     }
 
@@ -77,7 +81,9 @@ class LdacTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val modular = ModularPilotTile.state.value
+        // The legacy service owns the device tile while it runs; the presenter suppresses the modular
+        // surfaces then, so one rule decides who may act.
+        val modular = if (DeviceService.isRunning.value) null else ModularPilotTile.state.value
         if (modular != null) {
             if (!modular.writable) return
             scope.launch {
@@ -105,10 +111,11 @@ class LdacTileService : TileService() {
         )
     }
 
-    private fun update(modular: ModularLdacTileState?, state: LdacTileState?) {
+    private fun update(modular: ModularLdacTileState?, state: LdacTileState?, legacyRunning: Boolean) {
         val tile = qsTile ?: return
         tile.label = getString(R.string.sound_ldac_tile)
-        val enabled = modular?.enabled ?: state?.enabled
+        val modularState = modular.takeUnless { legacyRunning }
+        val enabled = modularState?.enabled ?: state?.enabled
         tile.state = when (enabled) {
             null -> Tile.STATE_UNAVAILABLE
             true -> Tile.STATE_ACTIVE
@@ -116,10 +123,16 @@ class LdacTileService : TileService() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {
-                modular != null && modular.reason != null -> getString(modular.reason.summaryRes())
-                modular != null && !modular.writable -> getString(R.string.modular_pilot_tile_unavailable)
-                modular != null -> null
+                modularState != null && modularState.reason != null ->
+                    getString(modularState.reason.summaryRes())
+
+                modularState != null && !modularState.writable ->
+                    getString(R.string.modular_pilot_tile_unavailable)
+
+                modularState != null -> null
+
                 state == null -> getString(R.string.sound_ldac_tile_unavailable)
+
                 else -> state.availability.blockedReason()?.let { getString(availabilityReasonText(it)) }
             }
         }

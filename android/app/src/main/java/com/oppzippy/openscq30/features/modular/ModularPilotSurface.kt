@@ -15,7 +15,15 @@ sealed interface ModularPilotSurface {
     /** No active session; the surfaces show their inactive state. */
     data object Inactive : ModularPilotSurface
 
-    /** The session is opening or reopening; [deviceLabel] is the last known public model code. */
+    /**
+     * The legacy device service owns the device surfaces.
+     *
+     * The pilot surfaces stay quiet and the tile keeps the legacy value, so both paths cannot show two
+     * notifications or overwrite each other's widget state while they coexist before #278/#279.
+     */
+    data object Suppressed : ModularPilotSurface
+
+    /** The session is opening; [deviceLabel] is the last known public model code. */
     data class Connecting(val deviceLabel: String?) : ModularPilotSurface
 
     /** The session is ready; [writable] is false for a read-only identity with a retained snapshot. */
@@ -30,12 +38,34 @@ sealed interface ModularPilotSurface {
     ) : ModularPilotSurface
 
     /** The session is recovering inside the coordinator's window; the last confirmed values are retained. */
-    data class Reconnecting(val deviceLabel: String?, val mode: ModularPilotMode?, val ldac: Boolean?) :
-        ModularPilotSurface
+    data class Reconnecting(
+        val deviceLabel: String?,
+        val firmware: String?,
+        val mode: ModularPilotMode?,
+        val equalizerGains: List<Int>?,
+        val ldac: Boolean?,
+        val failure: ModularPilotFailure,
+    ) : ModularPilotSurface
 
     /** The session ended with a typed cause; the surfaces offer the existing retry action. */
-    data class Lost(val deviceLabel: String?) : ModularPilotSurface
+    data class Lost(val deviceLabel: String?, val failure: ModularPilotFailure) : ModularPilotSurface
 }
+
+/** The confirmed public model code the device surfaces may show, or null when no snapshot was confirmed. */
+internal val ModularPilotSurface.deviceLabel: String?
+    get() = when (this) {
+        is ModularPilotSurface.Connecting -> deviceLabel
+
+        is ModularPilotSurface.Ready -> deviceLabel
+
+        is ModularPilotSurface.Reconnecting -> deviceLabel
+
+        is ModularPilotSurface.Lost -> deviceLabel
+
+        is ModularPilotSurface.Inactive,
+        is ModularPilotSurface.Suppressed,
+        -> null
+    }
 
 /** The modular pilot's LDAC flag for the quick settings tile. */
 data class ModularLdacTileState(
@@ -56,9 +86,7 @@ object ModularPilotTile {
 
     internal fun update(surface: ModularPilotSurface) {
         _state.value = when (surface) {
-            is ModularPilotSurface.Ready -> surface.ldacAvailability()?.let { (enabled, writable, reason) ->
-                ModularLdacTileState(enabled = enabled, writable = writable, reason = reason)
-            }
+            is ModularPilotSurface.Ready -> surface.ldacTileState()
 
             is ModularPilotSurface.Reconnecting -> surface.ldac?.let { enabled ->
                 ModularLdacTileState(enabled = enabled, writable = false, reason = null)
@@ -67,6 +95,7 @@ object ModularPilotTile {
             is ModularPilotSurface.Connecting,
             is ModularPilotSurface.Lost,
             is ModularPilotSurface.Inactive,
+            is ModularPilotSurface.Suppressed,
             -> null
         }
     }
@@ -83,23 +112,19 @@ internal fun ModularPilotView.toSurface(): ModularPilotSurface = when (val conne
     is ModularPilotConnection.ReadOnly ->
         connection.lastConfirmed
             ?.toReadySurface(writable = false)
-            ?: ModularPilotSurface.Ready(
-                deviceLabel = connection.model,
-                firmware = null,
-                mode = null,
-                equalizerGains = null,
-                ldac = null,
-                ldacAvailability = null,
-                writable = false,
-            )
+            ?: ModularPilotSurface.Connecting(connection.model)
 
     is ModularPilotConnection.Reconnecting -> ModularPilotSurface.Reconnecting(
         deviceLabel = connection.lastConfirmed.model,
+        firmware = connection.lastConfirmed.firmware,
         mode = connection.lastConfirmed.mode,
+        equalizerGains = connection.lastConfirmed.equalizer?.gainsTenths,
         ldac = connection.lastConfirmed.ldac?.enabled,
+        failure = connection.failure,
     )
 
-    is ModularPilotConnection.Failed -> ModularPilotSurface.Lost(connection.lastConfirmed?.model)
+    is ModularPilotConnection.Failed ->
+        ModularPilotSurface.Lost(connection.lastConfirmed?.model, connection.failure)
 
     is ModularPilotConnection.PoweredOff,
     is ModularPilotConnection.Closed,
@@ -118,11 +143,15 @@ private fun ModularPilotSnapshot.toReadySurface(writable: Boolean): ModularPilot
     )
 
 /** The LDAC value, its write admission and a read-only reason, or null when the setting is absent. */
-private fun ModularPilotSurface.Ready.ldacAvailability(): Triple<Boolean, Boolean, ModularPilotAvailabilityReason?>? {
+private fun ModularPilotSurface.Ready.ldacTileState(): ModularLdacTileState? {
     val enabled = ldac ?: return null
     return when (val availability = ldacAvailability ?: return null) {
-        is ModularPilotAvailability.Available -> Triple(enabled, writable, null)
-        is ModularPilotAvailability.ReadOnly -> Triple(enabled, false, availability.reason)
+        is ModularPilotAvailability.Available ->
+            ModularLdacTileState(enabled = enabled, writable = writable, reason = null)
+
+        is ModularPilotAvailability.ReadOnly ->
+            ModularLdacTileState(enabled = enabled, writable = false, reason = availability.reason)
+
         is ModularPilotAvailability.Unavailable -> null
     }
 }
