@@ -2,7 +2,8 @@
 //!
 //! `openscl4` opens the Slint window when it is started without arguments; every subcommand runs here. The
 //! desktop client links this crate and dispatches to it, while the headless `openscl4-cli` binary runs only this
-//! code, so the command line builds and runs without a graphics dependency.
+//! code, so the command line builds and runs without a graphics dependency. Each binary names itself in help,
+//! usage errors, the version and shell completions.
 
 mod cli;
 mod fmt;
@@ -19,31 +20,24 @@ use openscq30_lib::OpenSCQ30Session;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::{EnvFilter, filter::filter_fn, prelude::*};
 
-/// The public command name. Help, usage errors, the version and shell completions show it, whichever binary runs
-/// the command line.
-pub const PROGRAM_NAME: &str = "openscl4";
-
-/// The command line parser shared by the desktop client and the headless binary.
-pub fn command() -> clap::Command {
-    cli::build()
-}
-
 /// Runs the command line from the process arguments and returns the exit code the process should end with.
-pub fn main_entry() -> ExitCode {
-    run(std::env::args_os())
+///
+/// `program_name` is what help, usage errors, the version and completions call the command: the public desktop
+/// binary passes `openscl4`, the headless binary `openscl4-cli`.
+pub fn main_entry(program_name: &'static str) -> ExitCode {
+    run(program_name, std::env::args_os())
 }
 
 /// Parses `arguments` (the program name first) and runs the selected subcommand.
 ///
 /// `--help`, `--version` and argument errors keep clap's exit codes: 0 after printing help or the version, 2 for
-/// a usage error. The desktop client calls this for every start with arguments, so the headless binary is not the
-/// only way to reach the command line.
-pub fn run<I, T>(arguments: I) -> ExitCode
+/// a usage error.
+fn run<I, T>(program_name: &'static str, arguments: I) -> ExitCode
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    let matches = match command().try_get_matches_from(arguments) {
+    let matches = match cli::build(program_name).try_get_matches_from(arguments) {
         Ok(matches) => matches,
         Err(error) => {
             let exit_code = error.exit_code();
@@ -61,16 +55,16 @@ where
             return ExitCode::FAILURE;
         }
     };
-    runtime.block_on(run_matches(&matches))
+    runtime.block_on(run_matches(&matches, program_name))
 }
 
-async fn run_matches(matches: &ArgMatches) -> ExitCode {
+async fn run_matches(matches: &ArgMatches, program_name: &'static str) -> ExitCode {
     if let Err(err) = initialize_logging(matches) {
         eprintln!("Logging error: {err:?}");
         return ExitCode::FAILURE;
     }
 
-    if let Err(err) = cli::handle(matches).await {
+    if let Err(err) = cli::handle(matches, program_name).await {
         if matches.get_count("verbose") > 0 || matches.get_flag("debug-errors") {
             eprintln!("Error: {err:?}");
         } else {
@@ -83,14 +77,14 @@ async fn run_matches(matches: &ArgMatches) -> ExitCode {
     }
 }
 
-pub async fn openscq30_session() -> anyhow::Result<OpenSCQ30Session> {
+pub(crate) async fn openscq30_session() -> anyhow::Result<OpenSCQ30Session> {
     OpenSCQ30Session::new(database_path()?)
         .await
         .map_err(Into::into)
 }
 
 /// The sqlite database the command line keeps its saved devices and profiles in.
-pub fn database_path() -> anyhow::Result<PathBuf> {
+pub(crate) fn database_path() -> anyhow::Result<PathBuf> {
     match std::env::var_os("OPENSCQ30_DATABASE_PATH") {
         Some(path) => Ok(PathBuf::from(path)),
         None => Ok(config_dir()

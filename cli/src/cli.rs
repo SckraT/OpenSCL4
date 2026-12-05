@@ -9,7 +9,7 @@ use macaddr::MacAddr6;
 use openscl4_session::{ModelDriver, registry};
 use openscq30_lib::DeviceModel;
 
-pub fn build() -> Command {
+pub fn build(program_name: &'static str) -> Command {
     let mac_address_arg = arg!(-a --"mac-address" <MAC_ADDRESS> "Device's mac address")
         .required(true)
         .value_parser(value_parser!(MacAddr6));
@@ -17,13 +17,13 @@ pub fn build() -> Command {
         .required(true)
         .value_parser(value_parser!(DeviceModel));
     let json_arg = arg!(-j --json "Output as JSON");
-    Command::new(crate::PROGRAM_NAME)
-        .bin_name(crate::PROGRAM_NAME)
+    Command::new(program_name)
+        .bin_name(program_name)
         .version(env!("CARGO_PKG_VERSION"))
         .about("Application for managing Soundcore's bluetooth headphones, earbuds, and speakers")
         .max_term_width(100) // Width is 100 by default in clap v5, so remove this when it releases
         .after_help(
-"Started without arguments, openscl4 opens the desktop window; the subcommands below run in the terminal.
+"The public openscl4 command opens the desktop window when it is started without arguments; the subcommands below run in the terminal.
 
 A device must first be paired with openscl4. This is not the same as bluetooth pairing. This refers to informing openscl4 of the mac address and model of the device. See `openscl4 paired-devices`.
 
@@ -254,11 +254,11 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
         )
 }
 
-pub async fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
+pub async fn handle(matches: &ArgMatches, program_name: &'static str) -> anyhow::Result<()> {
     match matches.subcommand().unwrap() {
         ("paired-devices", matches) => pair::handle(matches).await?,
         ("device", matches) => device::handle(matches).await?,
-        ("completions", matches) => completions::handle(matches)?,
+        ("completions", matches) => completions::handle(matches, program_name)?,
         ("list-models", matches) => list_models::handle(matches)?,
         ("pilot", options) => {
             let device = options.get_one::<String>("bluetooth").map(String::as_str);

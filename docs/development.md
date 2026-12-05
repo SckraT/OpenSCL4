@@ -35,7 +35,7 @@ Use the epic decisions to identify the intended migration stage and required evi
 
 The command line still stores its saved devices in the legacy `openscq30` sqlite database; set `OPENSCQ30_DATABASE_PATH` to an isolated database when testing. The device-selection and settings commands no longer read settings through the former protocol layer: a saved model is mapped to its modular driver, and the session reports an unrecognized identity or state as a read-only error instead of falling back. The desktop client keeps its own data directory.
 
-The public `openscl4` command runs this command line for every argument list: without arguments it opens the desktop window, and a subcommand such as `openscl4 pilot` or `openscl4 device` runs the same code as the headless `openscl4-cli` binary. The `cargo run --locked -p openscq30-cli -- ...` commands below build and run that headless binary, so CI exercises the command line without a graphics dependency.
+The public `openscl4` command runs this command line for every argument list: without arguments it opens the desktop window, and a subcommand such as `openscl4 pilot` or `openscl4 device` runs the same code as the headless `openscl4-cli` binary, which names itself `openscl4-cli` in its help and version. The `cargo run --locked -p openscq30-cli -- ...` commands below build and run that headless binary, so CI exercises the command line without a graphics dependency.
 
 Run the read-only CLI pilot to start a virtual Liberty 4 Pro through the new core.
 
@@ -486,7 +486,7 @@ Start with the read-only run. Add `--cycle-mode` to test the writes once the rea
 Add `--cycle-settings` to exercise the transferred Liberty 4 Pro settings and restore them; it writes each setting and confirms the result from a fresh state response.
 A hardware run uses a separate connection to the device. Close any other app that holds a Soundcore control connection before starting it.
 
-The Linux CI job also uploads `openscl4-a3954-pilot-linux-x86_64`, built on Ubuntu 24.04. Extract its archive and run `./openscl4 pilot --bluetooth "soundcore Liberty 4 Pro"`. Add `--cycle-mode` for the write check.
+The Linux CI job also uploads `openscl4-cli-a3954-pilot-linux-x86_64`, built on Ubuntu 24.04. Extract its archive and run `./openscl4-cli pilot --bluetooth "soundcore Liberty 4 Pro"`. Add `--cycle-mode` for the write check.
 
 ### CLI settings contract
 
@@ -546,7 +546,7 @@ CI runs for pull requests and pushes to `master`. A concurrency group covers one
 bash scripts/generate-readme
 ```
 
-This existing generator requires bash, Rust/Cargo, `jq`, `sd` and Prettier. It runs the public command's `list-models --json` (the desktop binary, which dispatches the subcommand), removes the development-only model, substitutes `@SUPPORTED_DEVICES_TABLE@` in each template (with English or Russian column headers) and formats Markdown. Its input is this checkout's templates, not an upstream README download. On Windows use an environment with those tools, or update the four files and run the documentation consistency checks; the device table must still match the current enum and English model names.
+This existing generator requires bash, Rust/Cargo, `jq`, `sd` and Prettier. It runs the headless `openscl4-cli` build of the command line (`cargo run -q --locked -p openscq30-cli --bin openscl4-cli -- list-models --json`), so it needs no Slint dependencies, removes the development-only model, substitutes `@SUPPORTED_DEVICES_TABLE@` in each template (with English or Russian column headers) and formats Markdown. Its input is this checkout's templates, not an upstream README download. On Windows use an environment with those tools, or update the four files and run the documentation consistency checks; the device table must still match the current enum and English model names.
 
 The lightweight Python suite checks that each checked-in README matches its template and that both catalogs match the core model declarations. It also checks release scripts, how the release workflow hands the Linux packages to their checks, and that push, pull request and manual runs of one branch fall into different concurrency groups (see the CI rules above). Documentation CI runs it without rebuilding the apps.
 

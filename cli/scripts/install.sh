@@ -9,18 +9,18 @@ install_path="$1"
 
 echo Installing binary
 mkdir -p "$install_path/bin"
-install -Dm755 "$project_root/build-output/openscl4" -t "$install_path/bin/"
+install -Dm755 "$project_root/build-output/openscl4-cli" -t "$install_path/bin/"
 
 echo Installing man page
 mkdir -p "$install_path/share/man/man1"
-gzip --stdout "$project_root/cli/resources/manual/openscl4.1" > "$install_path/share/man/man1/openscl4.1.gz"
+gzip --stdout "$project_root/cli/resources/manual/openscl4-cli.1" > "$install_path/share/man/man1/openscl4-cli.1.gz"
 
 if [[ -z "${OPENSCL4_SKIP_SHELL_COMPLETIONS:-}" ]]; then
     # bash
     if command -v bash > /dev/null; then
         echo Installing bash completions
         mkdir -p "$install_path/share/bash-completions/completions"
-        "$install_path/bin/openscl4" completions --shell bash > "$install_path/share/bash-completions/completions/openscl4"
+        "$install_path/bin/openscl4-cli" completions --shell bash > "$install_path/share/bash-completions/completions/openscl4-cli"
     else
         echo Skipping bash completions
     fi
@@ -29,7 +29,7 @@ if [[ -z "${OPENSCL4_SKIP_SHELL_COMPLETIONS:-}" ]]; then
     if command -v fish > /dev/null; then
         echo Installing fish completions
         mkdir -p "$install_path/share/fish/completions"
-        "$install_path/bin/openscl4" completions --shell fish > "$install_path/share/fish/completions/openscl4.fish"
+        "$install_path/bin/openscl4-cli" completions --shell fish > "$install_path/share/fish/completions/openscl4-cli.fish"
     else
         echo Skipping fish completions
     fi
@@ -38,7 +38,7 @@ if [[ -z "${OPENSCL4_SKIP_SHELL_COMPLETIONS:-}" ]]; then
     if command -v zsh > /dev/null; then
         echo Installing zsh completions
         mkdir -p "$install_path/share/zsh/site-functions"
-        "$install_path/bin/openscl4" completions --shell zsh > "$install_path/share/zsh/site-functions/_openscl4"
+        "$install_path/bin/openscl4-cli" completions --shell zsh > "$install_path/share/zsh/site-functions/_openscl4-cli"
     else
         echo Skipping zsh completions
     fi

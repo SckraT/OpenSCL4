@@ -3,8 +3,8 @@ use std::io;
 use anyhow::anyhow;
 use clap::ArgMatches;
 
-pub fn handle(matches: &ArgMatches) -> anyhow::Result<()> {
-    let mut command = crate::cli::build();
+pub fn handle(matches: &ArgMatches, program_name: &'static str) -> anyhow::Result<()> {
+    let mut command = crate::cli::build(program_name);
     let command_name = command.get_name().to_string();
     clap_complete::generate(
         matches

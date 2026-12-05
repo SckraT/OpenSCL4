@@ -64,13 +64,13 @@ jobs:
       - name: Package the Linux headless command line for the A3954 pilot
         run: |
           mkdir -p "$RUNNER_TEMP/openscl4-pilot"
-          strip --strip-unneeded -o "$RUNNER_TEMP/openscl4-pilot/openscl4" target/debug/openscl4-cli
-          tar -C "$RUNNER_TEMP/openscl4-pilot" -czf "$RUNNER_TEMP/openscl4-a3954-pilot-linux-x86_64.tar.gz" openscl4
+          strip --strip-unneeded -o "$RUNNER_TEMP/openscl4-pilot/openscl4-cli" target/debug/openscl4-cli
+          tar -C "$RUNNER_TEMP/openscl4-pilot" -czf "$RUNNER_TEMP/openscl4-cli-a3954-pilot-linux-x86_64.tar.gz" openscl4-cli
       - name: Upload the Linux A3954 pilot CLI
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: openscl4-a3954-pilot-linux-x86_64
-          path: ${{ runner.temp }}/openscl4-a3954-pilot-linux-x86_64.tar.gz
+          name: openscl4-cli-a3954-pilot-linux-x86_64
+          path: ${{ runner.temp }}/openscl4-cli-a3954-pilot-linux-x86_64.tar.gz
           retention-days: 7
           if-no-files-found: error
       - name: Upload coverage report

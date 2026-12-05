@@ -4,8 +4,9 @@ set -euo pipefail
 script_path="$(readlink -f -- "$0")"
 cd "$(dirname "$script_path")/.."
 
-# The public command is the desktop client's binary; it runs the command line for `list-models`.
-models=$(cargo run --bin openscl4 -- list-models --json)
+# The headless build of the command line serves the catalog, so generating the READMEs needs no desktop
+# (Slint) dependencies.
+models=$(cargo run -q --locked -p openscq30-cli --bin openscl4-cli -- list-models --json)
 
 generate() {
     local template="$1"
