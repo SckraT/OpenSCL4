@@ -1,5 +1,9 @@
 //! The languages the app speaks: the ones the library and gui/ are translated to, each named in itself.
 
+use std::str::FromStr;
+
+use i18n_embed::{DesktopLanguageRequester, unic_langid::LanguageIdentifier};
+
 /// A language by the name of its folder in translations/ and lib/i18n/, and its own name for itself.
 pub struct Language {
     pub code: &'static str,
@@ -59,6 +63,30 @@ pub fn choose(requested: &[String]) -> &'static Language {
             })
         })
         .unwrap_or(&LANGUAGES[0])
+}
+
+/// Selects the app's language for the window and the library: the saved choice, otherwise the system's.
+///
+/// The release window and the closed pilot share this, so a translated string and a model name are worded the
+/// same way in both. Returns the code the app speaks.
+pub fn apply(configured: Option<&str>) -> &'static str {
+    let language = configured
+        .and_then(find)
+        .unwrap_or_else(|| {
+            let requested: Vec<String> = DesktopLanguageRequester::requested_languages()
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            choose(&requested)
+        })
+        .code;
+    if let Err(err) = slint::select_bundled_translation(language) {
+        tracing::warn!("could not select the {language} translation: {err:?}");
+    }
+    if let Ok(identifier) = LanguageIdentifier::from_str(language) {
+        openscq30_lib::i18n::init(&[identifier]);
+    }
+    language
 }
 
 #[cfg(test)]
