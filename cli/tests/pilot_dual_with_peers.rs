@@ -135,7 +135,7 @@ mod tests {
     fn run(args: &[&str]) -> Value {
         let directory = tempfile::tempdir().expect("isolated configuration");
         let database = directory.path().join("pilot.sqlite");
-        let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+        let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args(args)
             .env("OPENSCQ30_DATABASE_PATH", &database)
             .output()

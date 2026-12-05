@@ -17,6 +17,8 @@ cargo build --locked --bin openscl4
 .\target\debug\openscl4.exe
 ```
 
+Started without arguments the executable opens the window. With a subcommand it is the command line and prints to the terminal it was started from, for example `.\target\debug\openscl4.exe list-models --json` or `.\target\debug\openscl4.exe device --help`; the packaged portable and installed `openscl4.exe` behave the same way. A release build is a windowed program: `cmd` and redirected or piped output read a subcommand normally, but Windows PowerShell starts a windowed program without waiting and can lose its output in an interactive session. Run it through `cmd /c` or redirect the output when Windows PowerShell needs the result.
+
 For an optimized executable without packaging:
 
 ```powershell

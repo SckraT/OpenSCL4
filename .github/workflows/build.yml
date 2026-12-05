@@ -111,7 +111,7 @@ jobs:
           mkdir -p build-output
           unzip /tmp/linux.zip -d build-output
           apt-get install -y ./build-output/*.deb dbus python3-dbus python3-gi x11-utils xvfb xauth openbox wmctrl weston fonts-dejavu-core
-      - run: bash scripts/test-linux-package.sh /usr/bin/openscl4
+      - run: bash scripts/test-linux-package.sh /usr/bin/openscl4 build-output/openscl4-*linux-x86_64.tar.gz
       - run: apt-get remove -y openscl4
 
   # Starts the AppImage without FUSE, as a container or a system without fuse3 must. It is a later format, not a gate
@@ -172,6 +172,8 @@ jobs:
       - run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
       - run: cargo test --locked -p openscq30-lib -p openscq30-desktop
+      - name: Check the command line attaches to a terminal console
+        run: cargo test --locked -p openscq30-desktop --test windows_console
       - name: Locate installer compiler
         shell: pwsh
         run: |
@@ -186,6 +188,42 @@ jobs:
           if ($installer.ExitCode -ne 0) { throw 'Inno Setup installation failed' }
           "ISCC=$compilerDir/ISCC.exe" >> $env:GITHUB_ENV
       - run: python scripts/release.py build windows
+      - name: Check the portable program and its command line
+        shell: pwsh
+        run: |
+          $portable = (Get-ChildItem build-output/openscl4-*-windows-x86_64.exe | Where-Object { $_.Name -notlike '*-setup.exe' }).FullName
+          $version = Join-Path $env:RUNNER_TEMP 'portable-version.txt'
+          $models = Join-Path $env:RUNNER_TEMP 'portable-models.json'
+          $started = Start-Process -FilePath $portable -ArgumentList '--version' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $version
+          if ($started.ExitCode -ne 0) { throw "the portable --version exited $($started.ExitCode)" }
+          if ((Get-Content $version).Trim() -notmatch '^openscl4 \d+\.\d+\.\d+$') { throw "unexpected portable version: $(Get-Content $version)" }
+          $started = Start-Process -FilePath $portable -ArgumentList 'list-models', '--json' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $models
+          if ($started.ExitCode -ne 0) { throw "the portable list-models exited $($started.ExitCode)" }
+          python scripts/check-model-catalog.py $models
+      - name: Run the portable command line without redirecting it
+        shell: pwsh
+        run: |
+          # A terminal user starts the program without redirecting the output. A non-interactive runner has no
+          # terminal for a subprocess, so the output itself is asserted by `desktop/tests/windows_console.rs`
+          # (run above): it allocates a console, starts the command line as its child and reads the screen back.
+          # This step checks that the packaged program also starts without any redirection.
+          $portable = (Get-ChildItem build-output/openscl4-*-windows-x86_64.exe | Where-Object { $_.Name -notlike '*-setup.exe' }).FullName
+          $started = Start-Process -FilePath $portable -ArgumentList '--version' -Wait -PassThru -NoNewWindow
+          if ($started.ExitCode -ne 0) { throw "the portable --version without redirected output exited $($started.ExitCode)" }
+          $started = Start-Process -FilePath $portable -ArgumentList 'list-models', '--json' -Wait -PassThru -NoNewWindow
+          if ($started.ExitCode -ne 0) { throw "the portable list-models without redirected output exited $($started.ExitCode)" }
+      - name: Install and check the installed program
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem build-output/*-windows-x86_64-setup.exe).FullName
+          $install = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "the installer exited $($install.ExitCode)" }
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs/OpenSCL4/openscl4.exe'
+          if (-not (Test-Path -LiteralPath $installed)) { throw "the installer did not install $installed" }
+          $version = Join-Path $env:RUNNER_TEMP 'installed-version.txt'
+          $started = Start-Process -FilePath $installed -ArgumentList '--version' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $version
+          if ($started.ExitCode -ne 0) { throw "the installed --version exited $($started.ExitCode)" }
+          if ((Get-Content $version).Trim() -notmatch '^openscl4 \d+\.\d+\.\d+$') { throw "unexpected installed version: $(Get-Content $version)" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: release-windows

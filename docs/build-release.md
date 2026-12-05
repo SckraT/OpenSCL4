@@ -19,7 +19,7 @@ cargo build --locked --bin openscl4
 cargo test --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android
 ```
 
-The executable is `target/debug/openscl4[.exe]`. Set `OPENSCL4_CONFIG_DIR` to isolate test data. The normal data directory is the platform configuration directory followed by `openscl4`. Android's release application ID is `io.github.sckrat.openscl4`, with `.debug` appended for debug builds. OpenSCQ30 data is not imported automatically.
+The executable is `target/debug/openscl4[.exe]`. It opens the window without arguments and runs the command line for every subcommand, so the packaged desktop program is also the CLI; the Windows release build attaches to the terminal that started a subcommand; Windows PowerShell should start it through `cmd /c` or redirect the output, because a windowed program is not waited for. Set `OPENSCL4_CONFIG_DIR` to isolate test data. The normal data directory is the platform configuration directory followed by `openscl4`. Android's release application ID is `io.github.sckrat.openscl4`, with `.debug` appended for debug builds. OpenSCQ30 data is not imported automatically.
 
 ## Version and platform builds
 

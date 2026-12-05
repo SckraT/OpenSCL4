@@ -33,17 +33,17 @@ build-gui-fast features='': create-build-output-dir
 build-gui-installer: create-build-output-dir
     python scripts/release.py build windows
 
-[doc("Run a fully optimized release build")]
+[doc("Build the headless command line without the desktop client and copy it to build-output/openscl4-cli.")]
 [group("build")]
 build-cli features='': create-build-output-dir
     just cli::build release '{{ features }}'
-    cp target/release/openscq30 '{{ build-output-dir }}/'
+    cp target/release/openscl4-cli '{{ build-output-dir }}/openscl4-cli'
 
-[doc("Run a release build with excessively slow optimizations disabled")]
+[doc("Run a release build of the command line with excessively slow optimizations disabled")]
 [group("build")]
 build-cli-fast features='': create-build-output-dir
     just cli::build release-fast '{{ features }}'
-    cp target/release-fast/openscq30 '{{ build-output-dir }}/'
+    cp target/release-fast/openscl4-cli '{{ build-output-dir }}/openscl4-cli'
 
 [doc("Build apks for all supported architectures")]
 [group("build")]
@@ -106,13 +106,13 @@ test-cov-report format='lcov':
 
     cargo llvm-cov report $format_args
 
-[doc("Install openscq30-gui and openscq30-cli to the specified path such as '/usr/local' or '.local'. Requires building both first using either build or build-fast. This will also install opnescq30-cli shell completions for all shells installed on the system. This can be disabled by setting OPENSCQ30_SKIP_SHELL_COMPLETIONS=1.")]
+[doc("Install openscq30-gui (legacy) and the headless openscl4-cli command line to the specified path such as '/usr/local' or '.local'. Build them first with build-gui and build-cli. This will also install openscl4-cli shell completions for all shells installed on the system. This can be disabled by setting OPENSCL4_SKIP_SHELL_COMPLETIONS=1.")]
 [linux]
 install path:
     just gui::install '{{ path }}'
     just cli::install '{{ path }}'
 
-[doc("Uninstall openscq30-gui and openscq30-cli from the specified path.")]
+[doc("Uninstall openscq30-gui and the openscl4 command line from the specified path.")]
 [linux]
 uninstall path:
     just gui::uninstall '{{ path }}'

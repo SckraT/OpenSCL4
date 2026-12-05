@@ -3,11 +3,11 @@ build profile features='':
     cargo build --profile '{{profile}}' --features '{{features}}'
 
 test:
-    cargo test --bins
+    cargo test --lib
     cargo test --test '*'
 
 test-cov:
-    cargo llvm-cov --no-report --bins
+    cargo llvm-cov --no-report --lib
     cargo llvm-cov --no-report --test '*'
 
 snapshot-test:
