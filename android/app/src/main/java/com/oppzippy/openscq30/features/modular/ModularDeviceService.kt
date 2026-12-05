@@ -50,6 +50,20 @@ class ModularDeviceService internal constructor(
     val isOpen: Boolean
         get() = synchronized(lock) { session != null }
 
+    /** The current snapshot of the active registration, if the service owns one. */
+    internal val activeSessionView: ModularSessionView?
+        get() = synchronized(lock) { session?.let { _sessionView.value } }
+
+    /**
+     * Identifies the session that is open now, or null while the service is closed.
+     *
+     * A caller that releases a session it observed captures this token and passes it to [closeSession]; the
+     * close then does nothing when the session was replaced in the meantime, so a delayed cleanup cannot close
+     * the next session a Retry opened.
+     */
+    internal val activeSessionToken: ModularSessionToken?
+        get() = synchronized(lock) { session?.let { ModularSessionToken(it.generation) } }
+
     /**
      * Opens the virtual A3954 session through the bridge and registers its one listener.
      *
@@ -91,27 +105,38 @@ class ModularDeviceService internal constructor(
      * failure of a session that already failed is propagated after the subscription is released, so the
      * caller can present the cause while the service is still in a clean closed state.
      */
-    suspend fun closeSession() = withContext(NonCancellable + dispatcher) {
-        lifecycle.withLock {
-            val closing = synchronized(lock) {
-                session?.also { it.closing = true }
-            } ?: return@withLock
-            // The bridge close comes before the cycle right on purpose: it ends the queue and rejects the
-            // restore write of a cycle that is still running. Waiting for the cycle right first would let
-            // that write reach the device after the explicit close.
-            val failure = try {
-                closing.bridge.closeSession()
-                null
-            } catch (error: Throwable) {
-                error
-            }
-            // The cancelled cycle returns its typed result and releases the right before the final state is
-            // published and the registration is released.
-            cycle.withLock {
-                finishClose(closing, failure)
+    suspend fun closeSession() = closeSession(expectedSession = null)
+
+    /**
+     * [closeSession] bound to a session the caller observed.
+     *
+     * When the active session was replaced in the meantime, the check and the close happen under the same
+     * lock and the new session is left alone, so a queued cleanup cannot release the session a Retry opened.
+     */
+    internal suspend fun closeSession(expectedSession: ModularSessionToken?) =
+        withContext(NonCancellable + dispatcher) {
+            lifecycle.withLock {
+                val closing = synchronized(lock) {
+                    session
+                        ?.takeIf { expectedSession == null || it.generation == expectedSession.generation }
+                        ?.also { it.closing = true }
+                } ?: return@withLock
+                // The bridge close comes before the cycle right on purpose: it ends the queue and rejects the
+                // restore write of a cycle that is still running. Waiting for the cycle right first would let
+                // that write reach the device after the explicit close.
+                val failure = try {
+                    closing.bridge.closeSession()
+                    null
+                } catch (error: Throwable) {
+                    error
+                }
+                // The cancelled cycle returns its typed result and releases the right before the final state
+                // is published and the registration is released.
+                cycle.withLock {
+                    finishClose(closing, failure)
+                }
             }
         }
-    }
 
     private fun openLocked() {
         val opened = createSession()
@@ -217,3 +242,12 @@ class ModularDeviceService internal constructor(
 
 /** The service has no open session; the caller must open one before writing. */
 class ModularSessionNotOpenException : IllegalStateException("the modular session is not open")
+
+/**
+ * Identifies one open session of a [ModularDeviceService].
+ *
+ * The generation is assigned when the service opens the session and is never reused, so a token of a
+ * replaced session never matches a newer one. It is opaque: callers capture it from the service and pass it
+ * back to the session-bound close instead of reading it.
+ */
+internal class ModularSessionToken(val generation: Long)

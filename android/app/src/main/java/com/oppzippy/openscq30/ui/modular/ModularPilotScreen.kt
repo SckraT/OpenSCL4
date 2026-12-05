@@ -103,6 +103,7 @@ fun ModularPilotScreen(onBackClick: () -> Unit, viewModel: ModularPilotViewModel
                 Actions(
                     state = state,
                     onOpenSession = viewModel::openSession,
+                    onRetrySession = viewModel::retrySession,
                     onChangeMode = viewModel::changeModeAndRestore,
                     onCloseSession = viewModel::closeSession,
                 )
@@ -320,32 +321,56 @@ private fun OperationErrorCard(error: ModularPilotOperationError) {
 private fun Actions(
     state: ModularPilotUiState,
     onOpenSession: () -> Unit,
+    onRetrySession: () -> Unit,
     onChangeMode: () -> Unit,
     onCloseSession: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (state.isClosed) {
-            Button(
-                onClick = onOpenSession,
-                enabled = !state.busy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.modular_pilot_open_session))
+        when {
+            // The coordinator ended the recovery window: the typed cause is on the status card and the
+            // user restarts the session from here.
+            state.canRetry -> {
+                Button(
+                    onClick = onRetrySession,
+                    enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.sound_device_bluetooth_retry))
+                }
+                OutlinedButton(
+                    onClick = onCloseSession,
+                    enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.modular_pilot_close_session))
+                }
             }
-        } else {
-            Button(
-                onClick = onChangeMode,
-                enabled = state.canChangeMode,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.modular_pilot_change_and_restore))
+
+            state.isClosed -> {
+                Button(
+                    onClick = onOpenSession,
+                    enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.modular_pilot_open_session))
+                }
             }
-            OutlinedButton(
-                onClick = onCloseSession,
-                enabled = !state.busy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.modular_pilot_close_session))
+
+            else -> {
+                Button(
+                    onClick = onChangeMode,
+                    enabled = state.canChangeMode,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.modular_pilot_change_and_restore))
+                }
+                OutlinedButton(
+                    onClick = onCloseSession,
+                    enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.modular_pilot_close_session))
+                }
             }
         }
     }

@@ -72,8 +72,26 @@ during an accepted cycle lets the cycle finish. An explicit close ends the
 queue before it waits for the accepted cycle, so the cycle reports typed results
 and writes no restore frame after the click. The Rust bridge tests cover the
 ordered initial snapshot, concurrent mode cycles restoring the confirmed
-original mode, an explicit close during a held mode write, and a subscription
-released from the listener callback.
+original mode, an explicit close during a held mode write, a subscription
+released from the listener callback, and the external reconnect policy that
+reports a lost link as a typed failure without another attempt.
+The coordinator tests use virtual time and a manual dispatcher. Duplicate opens
+share one attempt, a typed loss recovers while autoconnect is off, and the
+30-second window ends with the typed cause and Retry. The queue reads the active
+registration's latest snapshot before publishing `Ready`. After a timeout, Retry
+waits for the expired open to finish and releases any socket it opened. Explicit
+disconnect clears the connection, and queued revisions cannot restart it. An
+attempt can continue after the bridge releases a socket and reports its typed
+failure.
+
+An allowed ACL or profile event, including a companion-presence reconcile,
+continues to start the legacy device service. The modular pilot only accepts
+events for the single saved, non-demo A3954 associated with its manual launch.
+The virtual session opens on manual request while the saved-profile lookup
+runs separately. The coordinator rechecks the autoconnect toggle when it
+consumes an OS request. Explicit disconnect clears the binding and cancels the
+lookup. A delayed result cannot restore a previous binding. The modular
+transport remains virtual until [#276](https://github.com/SckraT/OpenSCL4/issues/276).
 
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with

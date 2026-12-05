@@ -1,7 +1,12 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.test.MainDispatcherRule
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -15,30 +20,40 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * JVM tests of the pilot screen state: the view model only observes the service, and closing the screen must
- * not release the session.
+ * JVM tests of the pilot screen state: the view model only observes the coordinator, and closing the
+ * screen must not release the session.
  */
 class ModularPilotViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
     private val service = ModularDeviceService()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val coordinator = AutoConnectCoordinator(
+        session = service,
+        isAutoConnectEnabled = { true },
+        scope = scope,
+    )
 
     @After
     fun closeService() {
-        runBlocking { service.closeSession() }
+        runBlocking {
+            coordinator.disconnectSession()
+            service.closeSession()
+        }
+        scope.cancel()
     }
 
     @Test
     fun leavingTheScreenKeepsTheServiceSessionAlive() = runBlocking {
-        val firstViewModel = ModularPilotViewModel(service)
+        val firstViewModel = ModularPilotViewModel(service, coordinator)
         val ready = awaitState(firstViewModel) {
             it.view.connection is ModularPilotConnection.Ready
         }
         firstViewModel.onScreenLeft()
         assertTrue("leaving the screen must not release the session", service.isOpen)
 
-        val secondViewModel = ModularPilotViewModel(service)
+        val secondViewModel = ModularPilotViewModel(service, coordinator)
         val reentered = awaitState(secondViewModel) {
             it.view.connection is ModularPilotConnection.Ready
         }
@@ -48,7 +63,7 @@ class ModularPilotViewModelTest {
 
     @Test
     fun changeModeAndRestoreKeepsBothTypedResults() = runBlocking {
-        val viewModel = ModularPilotViewModel(service)
+        val viewModel = ModularPilotViewModel(service, coordinator)
         awaitState(viewModel) { it.canChangeMode }
 
         viewModel.changeModeAndRestore()
@@ -64,14 +79,14 @@ class ModularPilotViewModelTest {
 
     @Test
     fun closingTheServiceClosesTheScreenAndOpeningItStartsAgain() = runBlocking {
-        val viewModel = ModularPilotViewModel(service)
+        val viewModel = ModularPilotViewModel(service, coordinator)
         awaitState(viewModel) { it.canChangeMode }
 
         viewModel.closeSession()
         val closed = withTimeoutOrNull(10.seconds) { viewModel.uiState.first { it.isClosed } }
         assertNotNull(
             "close did not reach the screen: serviceOpen=${service.isOpen} " +
-                "sessionView=${service.sessionView.value.connection} ui=${viewModel.uiState.value}",
+                "sessionView=${coordinator.sessionView.value.connection} ui=${viewModel.uiState.value}",
             closed,
         )
         assertFalse(service.isOpen)

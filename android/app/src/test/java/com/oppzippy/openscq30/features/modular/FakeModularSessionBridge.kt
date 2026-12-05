@@ -3,13 +3,16 @@ package com.oppzippy.openscq30.features.modular
 import com.oppzippy.openscq30.lib.bindings.ModularBattery
 import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
+import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
+import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
@@ -61,6 +64,21 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
     private var cycleGateArmed = false
     private var closeGateArmed = false
     private var closeStarted = false
+    private var openFailure: Exception? = null
+    private var closeFailure: ModularSessionFailure? = null
+
+    /** Makes the next open call fail with [failure]; the service still reports no session. */
+    fun failOpenWith(failure: Exception) {
+        openFailure = failure
+    }
+
+    /**
+     * Makes the close simulate the production bridge after a lost link: the final typed failed revision is
+     * published and the original cause is reported as [ModularServiceException.CloseFailed].
+     */
+    fun failCloseWith(failure: ModularSessionFailure) {
+        closeFailure = failure
+    }
 
     /** Gates every cycle on a permit released by [releaseCycles]. */
     fun armCycleGate() {
@@ -112,6 +130,7 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
 
     override fun open() {
         openCount++
+        openFailure?.let { throw it }
         current = connectingView(1uL)
     }
 
@@ -159,8 +178,18 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
             closeEntered.release()
             closePermits.acquire()
         }
-        current = closedView(current.revision + 1uL)
+        val failure = closeFailure
+        val confirmed = lastConfirmedSnapshot()
+        current = if (failure == null) {
+            closedView(current.revision + 1uL)
+        } else {
+            failedView(current.revision + 1uL, failure, confirmed)
+        }
         listener?.onView(current)
+        if (failure != null) {
+            // The production bridge released the transport before it reports the replaced session's cause.
+            throw ModularServiceException.CloseFailed(failure)
+        }
     }
 
     override fun destroy() {
@@ -170,6 +199,15 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
     private fun readyMode(): ModularSoundMode {
         val ready = current.connection as? ModularConnection.Ready
         return ready?.snapshot?.mode ?: initialMode
+    }
+
+    /** The last confirmed snapshot the current revision still carries, if any. */
+    private fun lastConfirmedSnapshot(): ModularSnapshot? = when (val connection = current.connection) {
+        is ModularConnection.Ready -> connection.snapshot
+        is ModularConnection.Reconnecting -> connection.lastConfirmed
+        is ModularConnection.ReadOnly -> connection.lastConfirmed
+        is ModularConnection.Failed -> connection.lastConfirmed
+        else -> null
     }
 
     /** The typed outcomes of a cycle whose confirmation the explicit close interrupted. */
@@ -201,10 +239,26 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
     }
 }
 
+/** The recoverable RFCOMM loss the coordinator tests recover from. */
+internal val DISCONNECTED_FAILURE = ModularSessionFailure.Transport(
+    stage = ModularIoStage.RECEIVE,
+    failure = ModularTransportFailure.DISCONNECTED,
+)
+
 internal fun closedView(revision: ULong): ModularSessionView = ModularSessionView(
     revision = revision,
     generation = 0uL,
     connection = ModularConnection.Closed,
+)
+
+internal fun failedView(
+    revision: ULong,
+    failure: ModularSessionFailure,
+    lastConfirmed: ModularSnapshot?,
+): ModularSessionView = ModularSessionView(
+    revision = revision,
+    generation = 1uL,
+    connection = ModularConnection.Failed(failure = failure, lastConfirmed = lastConfirmed),
 )
 
 internal fun connectingView(revision: ULong): ModularSessionView = ModularSessionView(
@@ -231,3 +285,38 @@ internal fun snapshot(mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING,
         mode = mode,
         modePosition = position,
     )
+
+/**
+ * One fake bridge per open, in the order the service creates them.
+ *
+ * A test can make the next bridge fail its open call and publish failures to the latest bridge, so the
+ * coordinator tests control the exact event order.
+ */
+internal class FakeModularSessions : () -> ModularSessionBridge {
+    val created = mutableListOf<FakeModularSessionBridge>()
+    private var nextOpenFailure: Exception? = null
+
+    override fun invoke(): ModularSessionBridge = FakeModularSessionBridge().also { bridge ->
+        created += bridge
+        nextOpenFailure?.let { failure ->
+            bridge.failOpenWith(failure)
+            nextOpenFailure = null
+        }
+    }
+
+    fun last(): FakeModularSessionBridge = created.last()
+
+    /** Makes the next created bridge fail its [ModularSessionBridge.open] call. */
+    fun failNextOpen(failure: Exception) {
+        nextOpenFailure = failure
+    }
+
+    /** Publishes the typed loss of the session the latest bridge belongs to. */
+    fun emitFailure(
+        failure: ModularSessionFailure = DISCONNECTED_FAILURE,
+        lastConfirmed: ModularSnapshot? = snapshot(),
+    ) {
+        val bridge = last()
+        bridge.emit(failedView(bridge.current.revision + 1uL, failure, lastConfirmed))
+    }
+}

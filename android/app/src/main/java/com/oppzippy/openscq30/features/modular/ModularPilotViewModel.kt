@@ -2,6 +2,7 @@ package com.oppzippy.openscq30.features.modular
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -25,46 +26,44 @@ data class ModularPilotUiState(
     val isClosed: Boolean
         get() = view.connection is ModularPilotConnection.Closed
 
+    /** The recovery window ended or a terminal cause arrived: the screen offers the existing Retry action. */
+    val canRetry: Boolean
+        get() = view.connection is ModularPilotConnection.Failed
+
     val canChangeMode: Boolean
         get() = !busy && view.connection is ModularPilotConnection.Ready
 }
 
 /**
- * Drives the modular pilot screen.
+ * Drives the existing modular pilot screen.
  *
- * The session itself belongs to [ModularDeviceService], not to this view model: leaving the screen clears
- * this view model while the service keeps the session and its subscription alive.
+ * The session itself belongs to [ModularDeviceService]; opening and reopening it belong to
+ * [AutoConnectCoordinator], so a manual open, an OS event and a typed session loss share one queue and the
+ * screen only renders the existing connection states. Leaving the screen clears this view model while the
+ * service keeps the session and its subscription alive.
  */
 @HiltViewModel
-class ModularPilotViewModel @Inject constructor(private val service: ModularDeviceService) : ViewModel() {
+class ModularPilotViewModel @Inject constructor(
+    private val service: ModularDeviceService,
+    private val coordinator: AutoConnectCoordinator,
+) : ViewModel() {
     private val _uiState = MutableStateFlow(ModularPilotUiState())
     val uiState: StateFlow<ModularPilotUiState> = _uiState.asStateFlow()
 
     init {
         viewModelScope.launch {
-            service.sessionView.collect { view ->
+            coordinator.sessionView.collect { view ->
                 _uiState.update { it.copy(view = view.toPilotView()) }
             }
         }
-        openSession()
+        coordinator.requestSessionOpen()
     }
 
-    /** Opens the session if the service does not already own one. */
-    fun openSession() {
-        if (_uiState.value.busy) {
-            return
-        }
-        viewModelScope.launch {
-            _uiState.update { it.copy(busy = true, operationError = null) }
-            try {
-                service.openSession()
-            } catch (failure: ModularServiceException) {
-                _uiState.update { it.copy(operationError = failure.toPilotOperationError()) }
-            } finally {
-                _uiState.update { it.copy(busy = false) }
-            }
-        }
-    }
+    /** A manual open request; a duplicate joins the attempt that is already running. */
+    fun openSession() = coordinator.requestSessionOpen()
+
+    /** The explicit retry action after the recovery window; a manual request is not gated by the toggle. */
+    fun retrySession() = coordinator.requestSessionOpen()
 
     /** Runs the reversible mode write and keeps both typed results for the screen. */
     fun changeModeAndRestore() {
@@ -90,7 +89,7 @@ class ModularPilotViewModel @Inject constructor(private val service: ModularDevi
         }
     }
 
-    /** Releases the session and the subscription when the user ends the pilot. */
+    /** The explicit disconnect: cancels pending recovery attempts and releases the session. */
     fun closeSession() {
         if (_uiState.value.busy) {
             return
@@ -98,10 +97,8 @@ class ModularPilotViewModel @Inject constructor(private val service: ModularDevi
         viewModelScope.launch {
             _uiState.update { it.copy(busy = true, operationError = null) }
             try {
-                service.closeSession()
+                coordinator.disconnectSession()
                 _uiState.update { it.copy(cycle = null) }
-            } catch (failure: ModularServiceException) {
-                _uiState.update { it.copy(operationError = failure.toPilotOperationError()) }
             } finally {
                 _uiState.update { it.copy(busy = false) }
             }
