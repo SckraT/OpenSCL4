@@ -6,6 +6,7 @@ import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
 import io.mockk.mockk
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -52,5 +53,30 @@ class SettingWidgetStateTest {
         ).forEach { state ->
             assertEquals(state, Json.decodeFromString<SettingWidgetState>(Json.encodeToString(state)))
         }
+    }
+
+    @Test
+    fun modularStateSurvivesWidgetStateSerialization() {
+        val state: SettingWidgetState = SettingWidgetState.Modular(
+            deviceName = "A3954",
+            firmware = "04.29",
+            mode = "NORMAL",
+            equalizerGains = listOf(0, 10, -10, 0, 0, 0, 0, 0, 0, 0),
+            ldac = true,
+        )
+        assertEquals(state, Json.decodeFromString<SettingWidgetState>(Json.encodeToString(state)))
+    }
+
+    @Test
+    fun aModularStateWithoutADeviceNameCarriesNoIdentifier() {
+        val modular = SettingWidgetState.Modular(deviceName = null, mode = "NOISE_CANCELING", ldac = false)
+        val state: SettingWidgetState = modular
+        val json = Json.encodeToString<SettingWidgetState>(state)
+        assertNull("the widget renders its localized fallback name", modular.deviceName)
+        assertEquals(state, Json.decodeFromString<SettingWidgetState>(json))
+        assertFalse(
+            "the cached modular widget state must not carry an identifier: $json",
+            Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}").containsMatchIn(json) || json.contains("DEMO"),
+        )
     }
 }

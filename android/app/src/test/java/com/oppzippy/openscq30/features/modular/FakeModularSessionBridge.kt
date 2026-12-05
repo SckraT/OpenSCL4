@@ -1,10 +1,14 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.lib.bindings.ModularAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularBattery
+import com.oppzippy.openscq30.lib.bindings.ModularCapabilities
 import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
@@ -12,6 +16,8 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
+import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
+import com.oppzippy.openscq30.lib.bindings.ModularToggleSetting
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import java.util.concurrent.Semaphore
@@ -56,13 +62,24 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
     var current: ModularSessionView = closedView(0uL)
         private set
 
+    /** Settings writes the screen submitted, in order. */
+    val soundModeWrites = mutableListOf<ModularSoundModeSetting>()
+    val quickPresetWrites = mutableListOf<ModularQuickPreset>()
+    val ldacWrites = mutableListOf<Boolean>()
+
+    /** Overrides the next settings write result; the write still records the request. */
+    var nextWriteResult: ModularWriteResult? = null
+
     private val concurrentCycles = AtomicInteger(0)
     private var cycleEntered = Semaphore(0)
     private var cyclePermits = Semaphore(0)
     private var closeEntered = Semaphore(0)
     private var closePermits = Semaphore(0)
+    private var writeEntered = Semaphore(0)
+    private var writePermits = Semaphore(0)
     private var cycleGateArmed = false
     private var closeGateArmed = false
+    private var writeGateArmed = false
     private var closeStarted = false
     private var openFailure: Exception? = null
     private var closeFailure: ModularSessionFailure? = null
@@ -101,6 +118,22 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
         closeGateArmed = true
         closeEntered = Semaphore(0)
         closePermits = Semaphore(0)
+    }
+
+    /** Gates every settings write on a permit released by [releaseWrites]. */
+    fun armWriteGate() {
+        writeGateArmed = true
+        writeEntered = Semaphore(0)
+        writePermits = Semaphore(0)
+    }
+
+    /** Waits until one gated settings write has entered the bridge. */
+    fun awaitWriteEntered(timeoutMillis: Long = 10_000): Boolean =
+        writeEntered.tryAcquire(timeoutMillis, TimeUnit.MILLISECONDS)
+
+    /** Releases the given number of gated settings writes. */
+    fun releaseWrites(permits: Int) {
+        writePermits.release(permits)
     }
 
     /** Waits until the close has entered the bridge, so the old link release is in progress. */
@@ -171,6 +204,38 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
         }
     }
 
+    override fun setSoundMode(setting: ModularSoundModeSetting): ModularWriteResult {
+        soundModeWrites += setting
+        awaitWriteGate()
+        return nextWriteResult ?: confirmedWrite(setting.mode, setting.position)
+    }
+
+    override fun applyQuickPreset(preset: ModularQuickPreset): ModularWriteResult {
+        quickPresetWrites += preset
+        awaitWriteGate()
+        return nextWriteResult ?: confirmedWrite(readyMode(), readyPosition())
+    }
+
+    override fun setLdac(enabled: Boolean): ModularWriteResult {
+        ldacWrites += enabled
+        awaitWriteGate()
+        return nextWriteResult ?: ModularWriteResult.Applied(snapshot(readyMode(), readyPosition(), ldac = enabled))
+    }
+
+    private fun awaitWriteGate() {
+        if (writeGateArmed) {
+            writeEntered.release()
+            writePermits.acquire()
+        }
+    }
+
+    /** Confirms one mode write by publishing the fresh confirmed state, as the production bridge does. */
+    private fun confirmedWrite(mode: ModularSoundMode, position: Int): ModularWriteResult {
+        val confirmed = snapshot(mode, position)
+        emitReady(current.revision + 1uL, mode)
+        return ModularWriteResult.Applied(confirmed)
+    }
+
     override fun closeSession() {
         closeStarted = true
         closeCount++
@@ -199,6 +264,11 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
     private fun readyMode(): ModularSoundMode {
         val ready = current.connection as? ModularConnection.Ready
         return ready?.snapshot?.mode ?: initialMode
+    }
+
+    private fun readyPosition(): Int {
+        val ready = current.connection as? ModularConnection.Ready
+        return ready?.snapshot?.modePosition ?: 11
     }
 
     /** The last confirmed snapshot the current revision still carries, if any. */
@@ -276,15 +346,40 @@ internal fun readyView(
     connection = ModularConnection.Ready(snapshot(mode)),
 )
 
-internal fun snapshot(mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING, position: Int = 11): ModularSnapshot =
-    ModularSnapshot(
-        model = "A3954",
-        firmware = "04.29",
-        battery = ModularBattery(device = null, left = 96, right = 98, case = 100),
-        charging = false,
-        mode = mode,
-        modePosition = position,
-    )
+internal fun snapshot(
+    mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING,
+    position: Int = 11,
+    ldac: Boolean = false,
+    equalizerAvailability: ModularAvailability = ModularAvailability.Available,
+    ldacAvailability: ModularAvailability = ModularAvailability.Available,
+): ModularSnapshot = ModularSnapshot(
+    model = "A3954",
+    firmware = "04.29",
+    battery = ModularBattery(device = null, left = 96, right = 98, case = 100),
+    charging = false,
+    mode = mode,
+    modePosition = position,
+    capabilities = ModularCapabilities(
+        positionedSoundModeWrite = true,
+        equalizerWrite = true,
+        ldacWrite = true,
+        quickPresetWrite = true,
+    ),
+    modeAvailability = ModularAvailability.Available,
+    modeOptions = listOf(
+        ModularSoundModeSetting(ModularSoundMode.NORMAL, 6),
+        ModularSoundModeSetting(ModularSoundMode.TRANSPARENCY, 1),
+        ModularSoundModeSetting(ModularSoundMode.NOISE_CANCELING, 11),
+    ),
+    equalizer = ModularEqualizer(
+        presetId = 0xfefe.toUShort(),
+        gainsTenths = listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+        minGainTenths = -120,
+        maxGainTenths = 134,
+        availability = equalizerAvailability,
+    ),
+    ldac = ModularToggleSetting(enabled = ldac, availability = ldacAvailability),
+)
 
 /**
  * One fake bridge per open, in the order the service creates them.
