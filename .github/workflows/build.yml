@@ -186,6 +186,31 @@ jobs:
           if ($installer.ExitCode -ne 0) { throw 'Inno Setup installation failed' }
           "ISCC=$compilerDir/ISCC.exe" >> $env:GITHUB_ENV
       - run: python scripts/release.py build windows
+      - name: Check the portable program and its command line
+        shell: pwsh
+        run: |
+          $portable = (Get-ChildItem build-output/openscl4-*-windows-x86_64.exe | Where-Object { $_.Name -notlike '*-setup.exe' }).FullName
+          $version = Join-Path $env:RUNNER_TEMP 'portable-version.txt'
+          $models = Join-Path $env:RUNNER_TEMP 'portable-models.json'
+          $started = Start-Process -FilePath $portable -ArgumentList '--version' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $version
+          if ($started.ExitCode -ne 0) { throw "the portable --version exited $($started.ExitCode)" }
+          if ((Get-Content $version).Trim() -notmatch '^openscl4 \d+\.\d+\.\d+$') { throw "unexpected portable version: $(Get-Content $version)" }
+          $started = Start-Process -FilePath $portable -ArgumentList 'list-models', '--json' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $models
+          if ($started.ExitCode -ne 0) { throw "the portable list-models exited $($started.ExitCode)" }
+          $public = @((Get-Content -Raw $models | ConvertFrom-Json) | Where-Object { $_.model -ne 'SoundcoreDevelopment' })
+          if ($public.Count -ne 40) { throw "the portable catalog lists $($public.Count) public models" }
+      - name: Install and check the installed program
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem build-output/*-windows-x86_64-setup.exe).FullName
+          $install = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "the installer exited $($install.ExitCode)" }
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs/OpenSCL4/openscl4.exe'
+          if (-not (Test-Path -LiteralPath $installed)) { throw "the installer did not install $installed" }
+          $version = Join-Path $env:RUNNER_TEMP 'installed-version.txt'
+          $started = Start-Process -FilePath $installed -ArgumentList '--version' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $version
+          if ($started.ExitCode -ne 0) { throw "the installed --version exited $($started.ExitCode)" }
+          if ((Get-Content $version).Trim() -notmatch '^openscl4 \d+\.\d+\.\d+$') { throw "unexpected installed version: $(Get-Content $version)" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: release-windows

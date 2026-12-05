@@ -17,6 +17,8 @@ workspace = true
 
 [dependencies]
 openscq30-lib = { workspace = true }
+# The public command runs the command line for every argument list except the window's own starts.
+openscq30-cli = { workspace = true }
 openscl4-session = { workspace = true }
 openscl4-transport = { workspace = true }
 openscl4-transport-mock = { workspace = true }

@@ -29,7 +29,7 @@ Start with tests for the changed package on its supported host. For model, sessi
 cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock
 ```
 
-For framing or conformance fixture changes, run `cargo test --locked -p openscl4-protocol --test conformance`. For pilot changes, use the pilot command in the full core gate below. For changes to the user-facing device settings commands, run `cargo test --locked -p openscq30-cli --bin openscq30 --test device`.
+For framing or conformance fixture changes, run `cargo test --locked -p openscl4-protocol --test conformance`. For pilot changes, use the pilot command in the full core gate below. For changes to the user-facing device settings commands, run `cargo test --locked -p openscq30-cli --test device`. The public `openscl4` command opens the Slint window without arguments and runs that command line for subcommands; `cargo test --locked -p openscq30-desktop --test entrypoint` covers the dispatch, the help and exit codes, the catalog JSON and a virtual device session through the public binary.
 
 For changes to session writes, cover the affected cases at the public `SessionHandle` boundary with virtual time. [Review standards](../../../docs/agents/review-standards.md#project-rules-cite-the-source)
 
