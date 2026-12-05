@@ -12,7 +12,7 @@
 use std::fmt;
 
 use anyhow::anyhow;
-use openscl4_models::{Alarm, AutoStopTimer, ModelError, PostSleepAudio, SleepAudio};
+use openscl4_models::{Alarm, AutoStopTimer, PostSleepAudio, SleepAudio};
 use openscl4_session::{
     CommandError, CommandOutcome, DeviceState, DispatchError, SessionCommand, SessionHandle,
 };
@@ -51,8 +51,8 @@ pub enum WriteOutcome {
     },
     /// The session refused the command before transmission.
     Rejected(DispatchError),
-    /// Fresh state refused the write before its frame was sent.
-    RejectedByState(ModelError),
+    /// The accepted command was refused before its write frame was sent.
+    RejectedBeforeWrite(CommandError),
     /// The write was accepted but its confirmation failed.
     Unconfirmed(CommandError),
     /// The enable flag was confirmed before the action command failed.
@@ -80,9 +80,10 @@ impl From<WriteFailure> for WriteOutcome {
     fn from(failure: WriteFailure) -> Self {
         match failure {
             WriteFailure::Dispatch(error) => Self::Rejected(error),
-            WriteFailure::Command(CommandError::RejectedBeforeWrite(error)) => {
-                Self::RejectedByState(error)
-            }
+            WriteFailure::Command(
+                error @ (CommandError::RejectedBeforeWrite(_)
+                | CommandError::AcknowledgementAmbiguous { .. }),
+            ) => Self::RejectedBeforeWrite(error),
             WriteFailure::Command(error) => Self::Unconfirmed(error),
         }
     }
@@ -119,7 +120,10 @@ impl fmt::Display for WriteReport {
             WriteOutcome::Rejected(error) => {
                 write!(f, "{setting_id}: rejected before transmission: {error}")
             }
-            WriteOutcome::RejectedByState(error) => {
+            WriteOutcome::RejectedBeforeWrite(error @ CommandError::RejectedBeforeWrite(_)) => {
+                write!(f, "{setting_id}: {error}")
+            }
+            WriteOutcome::RejectedBeforeWrite(error) => {
                 write!(f, "{setting_id}: rejected before transmission: {error}")
             }
             WriteOutcome::Unconfirmed(error) => {
@@ -1009,6 +1013,26 @@ mod tests {
         handle.close().await.expect("close the session");
     }
 
+    #[test]
+    fn ambiguous_a3909_acknowledgement_is_reported_as_a_pre_write_refusal() {
+        let cause = CommandError::AcknowledgementAmbiguous {
+            command: openscl4_models::A3909_EQUALIZER_COMMAND,
+        };
+        let report = WriteReport {
+            setting_id: SettingId::VolumeAdjustments,
+            outcome: WriteFailure::Command(cause.clone()).into(),
+        };
+
+        assert!(matches!(
+            &report.outcome,
+            WriteOutcome::RejectedBeforeWrite(error) if error == &cause
+        ));
+        assert_eq!(
+            report.to_string(),
+            format!("volumeAdjustments: rejected before transmission: {cause}")
+        );
+    }
+
     #[tokio::test]
     async fn a3909_factory_preset_is_confirmed_by_a_fresh_read() {
         let (provider, _frames) = recording(VirtualA3909);
@@ -1460,10 +1484,12 @@ mod tests {
         assert_eq!(execution.state.sound_mode, Some(SoundMode::Normal));
         assert!(matches!(
             execution.reports[0].outcome,
-            WriteOutcome::RejectedByState(ModelError::SoundModeChanged {
-                expected: SoundMode::NoiseCanceling,
-                observed: Some(SoundMode::Normal),
-            })
+            WriteOutcome::RejectedBeforeWrite(CommandError::RejectedBeforeWrite(
+                openscl4_models::ModelError::SoundModeChanged {
+                    expected: SoundMode::NoiseCanceling,
+                    observed: Some(SoundMode::Normal),
+                },
+            ))
         ));
         handle.close().await.expect("close the session");
     }
