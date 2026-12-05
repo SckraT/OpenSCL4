@@ -5700,6 +5700,7 @@ dependencies = [
  "macaddr",
  "open",
  "openscl4-models",
+ "openscl4-profiles",
  "openscl4-protocol",
  "openscl4-session",
  "openscl4-transport",

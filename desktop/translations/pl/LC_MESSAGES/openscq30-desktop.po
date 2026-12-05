@@ -1133,3 +1133,9 @@ msgstr "Pulpit i szybki dostęp"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
+
+msgid "Accepted"
+msgstr "Zaakceptowano"
+
+msgid "Changes are paused until the device is back."
+msgstr "Zmiany są wstrzymane, dopóki urządzenie nie wróci."

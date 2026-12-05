@@ -1130,3 +1130,9 @@ msgstr "ডেস্কটপ ও দ্রুত প্রবেশ"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
+
+msgid "Accepted"
+msgstr "গৃহীত"
+
+msgid "Changes are paused until the device is back."
+msgstr "ডিভাইস ফিরে না আসা পর্যন্ত পরিবর্তনগুলি বিরত আছে।"

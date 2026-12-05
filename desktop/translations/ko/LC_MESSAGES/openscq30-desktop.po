@@ -1127,3 +1127,9 @@ msgstr "데스크톱 및 빠른 접근"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
+
+msgid "Accepted"
+msgstr "수락됨"
+
+msgid "Changes are paused until the device is back."
+msgstr "기기가 돌아올 때까지 변경이 일시 중지됩니다."

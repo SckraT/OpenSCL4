@@ -1130,3 +1130,9 @@ msgstr "Bureau et accès rapide"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
+
+msgid "Accepted"
+msgstr "Accepté"
+
+msgid "Changes are paused until the device is back."
+msgstr "Les modifications sont en pause jusqu'au retour de l'appareil."

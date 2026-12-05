@@ -1127,3 +1127,9 @@ msgstr "デスクトップとクイックアクセス"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
+
+msgid "Accepted"
+msgstr "承認済み"
+
+msgid "Changes are paused until the device is back."
+msgstr "デバイスが戻るまで変更は一時停止されます。"
