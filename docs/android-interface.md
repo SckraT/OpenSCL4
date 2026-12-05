@@ -75,7 +75,22 @@ the revision the service published meanwhile, a revision of a replaced session
 never reaches a surface, and no surface representation carries a MAC address or
 serial number: the card shows the model and firmware, the widget uses the
 public model code (or its localized fallback name) and the notification shows
-the same model. The LDAC tile submits the typed setting write through the
+the same model. The notification and the widget offer explicit Disconnect and
+Retry actions that go through the modular action receiver to the same coordinator
+that owns opening and reconnecting; the resulting typed state is published
+through the shared flow and updates every surface. The notification reuses the
+device service channel and notification id and is not ongoing; while the legacy
+device service runs it owns the device notification, widget state and tile value,
+and the modular surfaces stay suppressed until it stops. Revisions are ordered by
+the coordinator's monotonic surface sequence rather than by the per-connection
+generation, so a replaced session that restarts its generation from one is still
+the newest revision and a delayed revision or write result is dropped. The
+settings projection only translates the shared core's public capabilities,
+confirmed-state predicates and typed errors; the pilot offers no writable
+transparency position because the core names none. The quick-preset action
+captures the confirmed fields and applies them through `ApplyQuickPreset`; named
+quick presets with stored slots remain the existing storage path and the 1.x
+migration (#274). The LDAC tile submits the typed setting write through the
 service while a modular session is open and keeps the legacy path otherwise.
 Deterministic lifecycle tests
 deliver the listener events in a controlled order: a revision of a replaced
