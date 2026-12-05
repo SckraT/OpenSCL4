@@ -111,7 +111,7 @@ jobs:
           mkdir -p build-output
           unzip /tmp/linux.zip -d build-output
           apt-get install -y ./build-output/*.deb dbus python3-dbus python3-gi x11-utils xvfb xauth openbox wmctrl weston fonts-dejavu-core
-      - run: bash scripts/test-linux-package.sh /usr/bin/openscl4
+      - run: bash scripts/test-linux-package.sh /usr/bin/openscl4 build-output/openscl4-*linux-x86_64.tar.gz
       - run: apt-get remove -y openscl4
 
   # Starts the AppImage without FUSE, as a container or a system without fuse3 must. It is a later format, not a gate
@@ -197,8 +197,20 @@ jobs:
           if ((Get-Content $version).Trim() -notmatch '^openscl4 \d+\.\d+\.\d+$') { throw "unexpected portable version: $(Get-Content $version)" }
           $started = Start-Process -FilePath $portable -ArgumentList 'list-models', '--json' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $models
           if ($started.ExitCode -ne 0) { throw "the portable list-models exited $($started.ExitCode)" }
-          $public = @((Get-Content -Raw $models | ConvertFrom-Json) | Where-Object { $_.model -ne 'SoundcoreDevelopment' })
-          if ($public.Count -ne 40) { throw "the portable catalog lists $($public.Count) public models" }
+          python scripts/check-model-catalog.py $models
+      - name: Check the command line in a terminal pipeline
+        shell: pwsh
+        run: |
+          # A terminal user starts the program without redirecting the output: the windowed release build has to
+          # attach to the terminal's console and print through it. cmd waits for the pipeline, so the output is
+          # checked the way a terminal user reads it.
+          $portable = (Get-ChildItem build-output/openscl4-*-windows-x86_64.exe | Where-Object { $_.Name -notlike '*-setup.exe' }).FullName
+          $version = (cmd /c "`"$portable`" --version" | Out-String).Trim()
+          if ($version -notmatch '^openscl4 \d+\.\d+\.\d+$') { throw "unexpected version through cmd: '$version'" }
+          $help = (cmd /c "`"$portable`" --help" | Out-String)
+          if ($help -notmatch 'Usage: openscl4') { throw "the command line did not print its usage through cmd" }
+          $models = (cmd /c "`"$portable`" list-models --json" | Out-String)
+          if ($models -notmatch '"SoundcoreA3954"') { throw "the command line printed no catalog through cmd" }
       - name: Install and check the installed program
         shell: pwsh
         run: |

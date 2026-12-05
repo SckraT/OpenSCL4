@@ -106,7 +106,7 @@ openscl4 paired-devices add --mac-address AA:AA:AA:AA:AA:AA --model SoundcoreA39
 openscl4 device --mac-address AA:AA:AA:AA:AA:AA list-settings --json
 ```
 
-The commands use the same device session as the window, so a saved device can be read and changed either way. Run `openscl4 --help` for every command; [the CLI settings contract](docs/development.md#cli-settings-contract) describes the `device` commands and their JSON output.
+The commands read and write settings through the same device session as the window, but the command line keeps its own saved devices and profile storage: a device saved in the window has to be added to the command line separately, and the same goes for its profiles. Run `openscl4 --help` for every command; [the CLI settings contract](docs/development.md#cli-settings-contract) describes the `device` commands and their JSON output.
 
 ## Supported devices
 
