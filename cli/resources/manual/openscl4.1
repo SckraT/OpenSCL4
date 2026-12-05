@@ -1,24 +1,30 @@
-.TH openscq30 1
+.TH openscl4 1
 
 .Sh NAME
-.B openscq30
+.B openscl4
 - Control Soundcore devices via Bluetooth
 
 .SH SYNOPSIS
-.B openscq30
+.B openscl4
 .RB [OPTION]
 .RB [--SUB-OPTION]
 .RB [COMMAND]
 .SH DESCRIPTION
-.B openscq30
+.B openscl4
 makes extensive use of subcommands. Each subcommand can have its own options, and the options for a given subcommand must come before any following subcommands. See the positioning of --mac-address in the following examples:
 .RS
 .nf
-$ openscq30 device --mac-address AA:AA:AA:AA:AA:AA list-settings
-$ openscq30 device --mac-address AA:AA:AA:AA:AA:AA setting --get autoPowerOff
-$ openscq30 device --mac-address AA:AA:AA:AA:AA:AA setting --set autoPowerOff=60m
+$ openscl4 device --mac-address AA:AA:AA:AA:AA:AA list-settings
+$ openscl4 device --mac-address AA:AA:AA:AA:AA:AA setting --get autoPowerOff
+$ openscl4 device --mac-address AA:AA:AA:AA:AA:AA setting --set autoPowerOff=60m
 .fi
 .RE
+
+Started without arguments,
+.B openscl4
+opens the desktop window. This manual page describes the subcommands it runs in the terminal; the desktop binary and the headless
+.B openscl4-cli
+build share them. The closed desktop pilot opens with --desktop-pilot.
 
 .SH OPTIONS
 .TP
@@ -28,7 +34,7 @@ Device Settings
 
 .TP
 .B paired-devices
-Add Bluetooth devices to openscq30. The device needs to be paired using your operating system's Bluetooth controls before it can be paired with openscq30.
+Add Bluetooth devices to openscl4. The device needs to be paired using your operating system's Bluetooth controls before it can be paired with openscl4.
 
 .TP
 .B list-models
@@ -51,7 +57,7 @@ Show the help message
 .B Options and their relative commands
 .SS
 .B device
-This option allows you to view or edit Soundcore device options. The device needs to be added to openscq30 with the "paired-devices" option first.
+This option allows you to view or edit Soundcore device options. The device needs to be added to openscl4 with the "paired-devices" option first.
 You need to use
 .B -a or --mac-address
 to specify the device.
@@ -63,7 +69,7 @@ The settings are read and written through the modular device session. A setting 
 
 .TP
 .B list-settings
-Allows you to view all current settings for a given device. You can always refer to "openscq30 device -a MAC_ADDRESS list-settings --help" for a more detailed help message.
+Allows you to view all current settings for a given device. You can always refer to "openscl4 device -a MAC_ADDRESS list-settings --help" for a more detailed help message.
 
 .RS
 .B OPTIONS
@@ -82,7 +88,7 @@ Allows you to view all current settings for a given device. You can always refer
 .RE
 
 .RS
-All controls exposed by openscq30 have a unique setting id. Those settings can
+All controls exposed by openscl4 have a unique setting id. Those settings can
 be of varying types, such as a toggle, select, range, etc. Setting categories
 are only used for showing related settings together to the user. They aren't
 used otherwise.
@@ -116,7 +122,7 @@ to retrieve the value of a specific setting, or
 .B --set
 to set a value. You might want to use
 .B list-settings
-first. You can always refer to "openscq30 device -a MAC_ADDRESS setting --help" for a more detailed help message.
+first. You can always refer to "openscl4 device -a MAC_ADDRESS setting --help" for a more detailed help message.
 
 
 
@@ -177,13 +183,13 @@ Activate an equalizer profile named "+new profile"
 Equalizers: All bands must be specified, and numbers should be separated with ','. Examples:
 .IP
 \fB--set volumeAdjustments -40,-30,-20,-10,0,1,2,3\fR when fractional digits is 1
-(see \fBopenscq30 device list-settings --help\fR for info on fractional digits) will
+(see \fBopenscl4 device list-settings --help\fR for info on fractional digits) will
 assign [-4, -3, -2, -1, 0, 0.1, 0.2, 0.3].
 .RE
 
 .SS
 .B paired-devices
-Add/remove/list devices to openscq30
+Add/remove/list devices to openscl4
 
 
 .TP
@@ -210,7 +216,7 @@ of objects with the previously mentioned columns as keys instead.
 .TP
 .B add
 .br
-Add a paired device to openscq30
+Add a paired device to openscl4
 
 .RS
 .B OPTIONS
@@ -229,11 +235,11 @@ Add a paired device to openscq30
 .RE
 
 .RS
-openscq30 needs to know what model your device is. This is where you provide the
+openscl4 needs to know what model your device is. This is where you provide the
 necessary information to be able to connect to a device. It should already be
 paired using Bluetooth at this point.
 
-See \fBopenscq30 list-models\fR for a list of supported device models. This should
+See \fBopenscl4 list-models\fR for a list of supported device models. This should
 also be used to find the model id if you only know the name. Soundcore Life Q30
 is SoundcoreA3028 for example.
 .RE
@@ -241,7 +247,7 @@ is SoundcoreA3028 for example.
 .TP
 .B remove
 .br
-Remove added devices from openscq30
+Remove added devices from openscl4
 
 .RS
 .B OPTIONS
@@ -275,7 +281,7 @@ List all supported device models and their names
 
 .RS
 Device models are locale-independent identifiers for each device. This command
-will list all models as well as their names in English. Used for \fBopenscq30 paired-devices add --model\fR.
+will list all models as well as their names in English. Used for \fBopenscl4 paired-devices add --model\fR.
 .RE
 
 
@@ -297,7 +303,7 @@ Generate Shell completions
 
 .SH
 .B Initial Setup Guide
-This guide is intended for new users. It will describe how to add a device to openscq30 and the basics of changing the device settings.
+This guide is intended for new users. It will describe how to add a device to openscl4 and the basics of changing the device settings.
 
 .TP
 .B 1-) Pair and Connect via Bluetooth
@@ -306,7 +312,7 @@ Before starting, you should pair and connect to the device with the Bluetooth ma
 .TP
 .B 2-) Find the Device model name
 Run
-.B "openscq30 list-models"
+.B "openscl4 list-models"
 and find your device. At the left side of the table, you will see something like:
 .B "SoundcoreAXXXX".
 Copy or remember the one that matches your device.
@@ -316,17 +322,17 @@ For example, "Soundcore Space One" is "SoundcoreA3035"
 .TP
 .B 2.1-)[Optional]  Having trouble finding your device?
 You can also run
-.B "openscq30 list-models | grep -i 'YOUR MODEL NAME'"
+.B "openscl4 list-models | grep -i 'YOUR MODEL NAME'"
 to make finding it easier.
 .RE
 
 .TP
-.B 3-) Adding your device to openscq30
-In order to change the device settings, you first need to add it to openscq30 with the model number we just found, plus the mac address of the device. You can use the Bluetooth manager of your choosing to find the mac address of the device.
+.B 3-) Adding your device to openscl4
+In order to change the device settings, you first need to add it to openscl4 with the model number we just found, plus the mac address of the device. You can use the Bluetooth manager of your choosing to find the mac address of the device.
 
-.B openscq30 paired-devices add -a MAC_ADDRESS -m SoundcoreAxxxx
+.B openscl4 paired-devices add -a MAC_ADDRESS -m SoundcoreAxxxx
 
-If you see \fBPaired\fR, you have successfully added your device to openscq30.
+If you see \fBPaired\fR, you have successfully added your device to openscl4.
 
 
 .SS
@@ -339,7 +345,7 @@ under
 .TP
 .B 1-) Finding the available Settings
 Each device can have different settings. To list the settings that are available for your device, run
-.B openscq30 device -a MAC_ADDRESS  list-settings
+.B openscl4 device -a MAC_ADDRESS  list-settings
 
 .TP
 .B 2-) Adjusting the settings
@@ -351,11 +357,11 @@ Integer ranges allow you to select a number from within a range (given in the li
 2.1-) Examples of changing a "select" setting
 .RE
 .RS
-.B openscq30 device -a MAC_ADDRESS setting --set autoPowerOff=120m
+.B openscl4 device -a MAC_ADDRESS setting --set autoPowerOff=120m
 .RE
 .RE
 .RS
-.B openscq30 device -a MAC_ADDRESS setting --set autoPowerOff=30m
+.B openscl4 device -a MAC_ADDRESS setting --set autoPowerOff=30m
 .RE
 
 .RS
@@ -370,10 +376,10 @@ output, we can see it is a "select" that only allows: "disabled", "30m", "60m", 
 2.2-) Examples of changing a "integer range" setting
 .RE
 .RS
-.B openscq30 device -a MAC_ADDRESS setting --set manualNoiseCanceling=1
+.B openscl4 device -a MAC_ADDRESS setting --set manualNoiseCanceling=1
 .RE
 .RS
-.B openscq30 device -a MAC_ADDRESS setting --set manualNoiseCanceling=5
+.B openscl4 device -a MAC_ADDRESS setting --set manualNoiseCanceling=5
 .RE
 
 
@@ -383,9 +389,9 @@ output, we can see it is a "select" that only allows: "disabled", "30m", "60m", 
 
 First we have to get the current state of this setting.
 
-.B openscq30 device -a MAC_ADDRESS setting  --get  lowBatteryPrompt
+.B openscl4 device -a MAC_ADDRESS setting  --get  lowBatteryPrompt
 
 In my case, this was "true". Now lets set it to "false".
 
-.B openscq30 device -a MAC_ADDRESS setting  --set  lowBatteryPrompt=false
+.B openscl4 device -a MAC_ADDRESS setting  --set  lowBatteryPrompt=false
 .RE

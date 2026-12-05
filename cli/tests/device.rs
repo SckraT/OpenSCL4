@@ -34,7 +34,7 @@ mod tests {
     const A3936: &str = "SoundcoreA3936";
 
     fn cli(dir: &Path) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_openscq30"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"));
         cmd.env("XDG_CONFIG_HOME", dir);
         // `dirs` ignores XDG_CONFIG_HOME on Windows, so isolate the Windows dirs too.
         cmd.env("APPDATA", dir);

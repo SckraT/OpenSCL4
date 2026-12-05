@@ -17,14 +17,17 @@ pub fn build() -> Command {
         .required(true)
         .value_parser(value_parser!(DeviceModel));
     let json_arg = arg!(-j --json "Output as JSON");
-    Command::new(env!("CARGO_BIN_NAME"))
+    Command::new(crate::PROGRAM_NAME)
+        .bin_name(crate::PROGRAM_NAME)
         .version(env!("CARGO_PKG_VERSION"))
         .about("Application for managing Soundcore's bluetooth headphones, earbuds, and speakers")
         .max_term_width(100) // Width is 100 by default in clap v5, so remove this when it releases
         .after_help(
-"A device must first be paired with openscq30. This is not the same as bluetooth pairing. This refers to informing openscq30 of the mac address and model of the device. See `openscq30 paired-devices`.
+"Started without arguments, openscl4 opens the desktop window; the subcommands below run in the terminal.
 
-Once the device is paired, see `openscq30 device` to interact with device settings."
+A device must first be paired with openscl4. This is not the same as bluetooth pairing. This refers to informing openscl4 of the mac address and model of the device. See `openscl4 paired-devices`.
+
+Once the device is paired, see `openscl4 device` to interact with device settings."
         )
         .arg(
             arg!(--"debug-errors" "Displays additional information with errors for debugging purposes. Deprecated, use --verbose instead.")
@@ -37,15 +40,15 @@ Once the device is paired, see `openscq30 device` to interact with device settin
         .subcommand_required(true)
         .subcommand(
             Command::new("paired-devices")
-                .about("Pair bluetooth devices with openscq30")
+                .about("Pair bluetooth devices with openscl4")
                 .subcommand_required(true)
                 .subcommand(
                     Command::new("add")
-                        .about("Pair a device with openscq30")
+                        .about("Pair a device with openscl4")
                         .after_help(
-"openscq30 needs to know what model your device is. This is where you provide the necessary information to be able to connect to a device. It should already be paired using bluetooth at this point.
+"openscl4 needs to know what model your device is. This is where you provide the necessary information to be able to connect to a device. It should already be paired using bluetooth at this point.
 
-See `openscq30 list-models` for a list of supported device models. This should also be used to find the model id if you only know the name. Soundcore Life Q30 is SoundcoreA3028 for example."
+See `openscl4 list-models` for a list of supported device models. This should also be used to find the model id if you only know the name. Soundcore Life Q30 is SoundcoreA3028 for example."
                         )
                         .arg(mac_address_arg.to_owned())
                         .arg(device_model_arg.to_owned())
@@ -92,7 +95,7 @@ Here is example output with the --json flag:
                     Command::new("list-settings")
                         .about("List all currently available settings")
                         .after_help(
-r#"All controls exposed by openscq30 have a unique setting id. Those settings can be of varying types, such as a toggle, select, range, etc. Setting categories are only used for showing related settings together to the user. They aren't used otherwise.
+r#"All controls exposed by openscl4 have a unique setting id. Those settings can be of varying types, such as a toggle, select, range, etc. Setting categories are only used for showing related settings together to the user. They aren't used otherwise.
 
 This will list all settings that are currently available. Available settings may change depending on the device's state. As an example, some devices only support some features on newer firmware versions.
 
@@ -190,7 +193,7 @@ Modifiable selects: Prefix with '+' to add an item to the list, or '-' to remove
 - `--set "customEqualizerProfile=\+new profile"` will activate an equalizer profile named "+new profile".
 
 Equalizers: All bands must be specified, and numbers should be separated with ','. Examples:
-- `--set volumeAdjustments -40,-30,-20,-10,0,1,2,3` when fractional digits is 1 (see `openscq30 device list-settings --help` for info on fractional digits) will assign [-4, -3, -2, -1, 0, 0.1, 0.2, 0.3].
+- `--set volumeAdjustments -40,-30,-20,-10,0,1,2,3` when fractional digits is 1 (see `openscl4 device list-settings --help` for info on fractional digits) will assign [-4, -3, -2, -1, 0, 0.1, 0.2, 0.3].
 "#
                         )
                         .arg(
@@ -208,7 +211,7 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
             Command::new("list-models")
                 .about("List all supported device models and their names")
                 .after_help(
-                    "Device models are locale-independent identifiers for each device. This command will list all models as well as their names in English. Used for `openscq30 paired-devices add --model`."
+                    "Device models are locale-independent identifiers for each device. This command will list all models as well as their names in English. Used for `openscl4 paired-devices add --model`."
                 )
                 .arg(json_arg)
         )

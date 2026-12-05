@@ -10,7 +10,7 @@ mod tests {
     fn pilot_reads_virtual_a3062_from_the_single_battery_state() {
         let directory = tempfile::tempdir().expect("isolated configuration");
         let database = directory.path().join("pilot.sqlite");
-        let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+        let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args(["pilot", "--mock-model", "A3062"])
             .env("OPENSCQ30_DATABASE_PATH", &database)
             .output()
@@ -39,7 +39,7 @@ mod tests {
 
     #[test]
     fn pilot_confirms_the_a3062_mode_change_and_restores_the_original() {
-        let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+        let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args(["pilot", "--mock-model", "A3062", "--cycle-mode"])
             .output()
             .expect("run the A3062 mode cycle");
@@ -62,7 +62,7 @@ mod tests {
 
     #[test]
     fn pilot_connects_and_disconnects_back_the_explicitly_selected_a3062_peer() {
-        let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+        let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args([
                 "pilot",
                 "--mock-model",
@@ -96,14 +96,14 @@ mod tests {
 
     #[test]
     fn pilot_requires_an_unambiguous_disconnected_peer() {
-        let missing = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+        let missing = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args(["pilot", "--mock-model", "A3062", "--cycle-peers"])
             .output()
             .expect("run the peer cycle without an index");
         assert!(!missing.status.success());
         assert!(String::from_utf8_lossy(&missing.stderr).contains("--peer-index"));
 
-        let connected = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+        let connected = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args([
                 "pilot",
                 "--mock-model",
@@ -127,7 +127,7 @@ mod tests {
         // Every peer-list model now registers the shared dual-connections
         // module, so the cycle is refused for a model that publishes no
         // peer-list read and therefore has no confirmation contract at all.
-        let output = Command::new(env!("CARGO_BIN_EXE_openscq30"))
+        let output = Command::new(env!("CARGO_BIN_EXE_openscl4-cli"))
             .args([
                 "pilot",
                 "--mock-model",

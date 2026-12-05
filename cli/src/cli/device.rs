@@ -476,7 +476,7 @@ mod tests {
     }
 
     fn device_matches(arguments: &[&str]) -> ArgMatches {
-        let mut argv = vec!["openscq30", "device", "--mac-address", "00:00:00:00:00:00"];
+        let mut argv = vec!["openscl4", "device", "--mac-address", "00:00:00:00:00:00"];
         argv.extend_from_slice(arguments);
         crate::cli::build()
             .get_matches_from(argv)

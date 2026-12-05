@@ -1768,8 +1768,9 @@ mod tests {
             "{setting:?}"
         );
         let setting = setting.expect("available ANC mode");
-        assert!(parse::setting_value(&setting, Some("Adaptive".to_owned())).is_err());
-        assert!(parse::setting_value(&setting, Some("Manual".to_owned())).is_ok());
+        parse::setting_value(&setting, Some("Adaptive".to_owned()))
+            .expect_err("Adaptive is not selectable");
+        parse::setting_value(&setting, Some("Manual".to_owned())).expect("Manual is selectable");
     }
 
     #[tokio::test(start_paused = true)]
