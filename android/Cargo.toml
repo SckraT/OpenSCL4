@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 openscq30-lib = { workspace = true }
 openscq30-i18n = { workspace = true }
+openscl4-models = { workspace = true }
 openscl4-session = { workspace = true }
 openscl4-transport = { workspace = true }
 openscl4-transport-mock = { workspace = true }
@@ -34,7 +35,6 @@ i18n-embed-fl = { workspace = true }
 
 [dev-dependencies]
 bytes = { workspace = true }
-openscl4-models = { workspace = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22"

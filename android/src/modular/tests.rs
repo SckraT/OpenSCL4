@@ -28,9 +28,10 @@ use super::{
         virtual_a3954_target,
     },
     types::{
-        ModularCommandFailure, ModularConnection, ModularListenerError, ModularReadOnlyReason,
-        ModularRejection, ModularServiceError, ModularSessionFailure, ModularSessionView,
-        ModularSoundMode, ModularTransportFailure, ModularWriteResult,
+        ModularAvailability, ModularCommandFailure, ModularConnection, ModularEqualizerWrite,
+        ModularListenerError, ModularQuickPreset, ModularReadOnlyReason, ModularRejection,
+        ModularServiceError, ModularSessionFailure, ModularSessionView, ModularSoundMode,
+        ModularSoundModeSetting, ModularTransportFailure, ModularWriteResult,
     },
 };
 
@@ -1264,4 +1265,209 @@ impl TransportProvider for FailingProvider {
     ) -> Result<Box<dyn TransportLink>, TransportError> {
         Err(TransportError::AccessDenied)
     }
+}
+
+#[test]
+fn the_ready_snapshot_carries_the_core_setting_projection() {
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder.clone());
+
+    service.open().expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let snapshot = ready_snapshot(&ready);
+    assert!(snapshot.capabilities.positioned_sound_mode_write);
+    assert!(snapshot.capabilities.equalizer_write);
+    assert!(snapshot.capabilities.ldac_write);
+    assert!(snapshot.capabilities.quick_preset_write);
+    assert_eq!(snapshot.mode_availability, ModularAvailability::Available);
+    assert_eq!(
+        snapshot.mode_options,
+        vec![
+            ModularSoundModeSetting {
+                mode: ModularSoundMode::Normal,
+                position: 6,
+            },
+            ModularSoundModeSetting {
+                mode: ModularSoundMode::Transparency,
+                position: 1,
+            },
+            ModularSoundModeSetting {
+                mode: ModularSoundMode::NoiseCanceling,
+                position: 11,
+            },
+        ]
+    );
+
+    let equalizer = snapshot
+        .equalizer
+        .expect("the confirmed A3954 state reports an equalizer curve");
+    assert_eq!(equalizer.gains_tenths.len(), 10);
+    assert_eq!(equalizer.min_gain_tenths, -120);
+    assert_eq!(equalizer.max_gain_tenths, 134);
+    assert_eq!(equalizer.availability, ModularAvailability::Available);
+
+    let ldac = snapshot
+        .ldac
+        .expect("the confirmed A3954 state reports LDAC");
+    assert_eq!(ldac.availability, ModularAvailability::Available);
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_submitted_sound_mode_is_confirmed_by_a_fresh_read_back() {
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder.clone());
+
+    service.open().expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    assert_eq!(
+        ready_snapshot(&ready).mode,
+        Some(ModularSoundMode::NoiseCanceling)
+    );
+
+    let result = service
+        .set_sound_mode(ModularSoundModeSetting {
+            mode: ModularSoundMode::Normal,
+            position: 6,
+        })
+        .expect("the write runs through the session");
+    let ModularWriteResult::Applied { snapshot } = result else {
+        panic!("the mode change should be confirmed by a fresh state response: {result:?}");
+    };
+    assert_eq!(snapshot.mode, Some(ModularSoundMode::Normal));
+    assert_eq!(snapshot.mode_position, Some(6));
+
+    let confirmed = wait_for(
+        &updates,
+        |view| {
+            matches!(
+                &view.connection,
+                ModularConnection::Ready { snapshot }
+                    if snapshot.mode == Some(ModularSoundMode::Normal)
+                        && snapshot.mode_position == Some(6)
+            )
+        },
+        READY_TIMEOUT,
+    );
+    assert!(confirmed.revision >= ready.revision);
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_quick_preset_reports_the_curve_the_session_confirmed() {
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder.clone());
+
+    service.open().expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let original = ready_snapshot(&ready);
+    let original_equalizer = original
+        .equalizer
+        .expect("the confirmed A3954 state reports an equalizer curve");
+    let requested_curve = ModularEqualizerWrite {
+        preset_id: original_equalizer.preset_id,
+        gains_tenths: original_equalizer.gains_tenths.clone(),
+    };
+    let result = service
+        .apply_quick_preset(ModularQuickPreset {
+            sound_mode: Some(ModularSoundModeSetting {
+                mode: ModularSoundMode::Normal,
+                position: 6,
+            }),
+            equalizer: Some(requested_curve),
+        })
+        .expect("the quick preset runs through the session");
+    let ModularWriteResult::Applied { snapshot } = result else {
+        panic!("the quick preset should be confirmed by a fresh state response: {result:?}");
+    };
+    assert_eq!(snapshot.mode, Some(ModularSoundMode::Normal));
+    assert_eq!(snapshot.mode_position, Some(6));
+    let confirmed_curve = snapshot
+        .equalizer
+        .expect("the confirmed state still reports the curve");
+    assert_eq!(confirmed_curve.preset_id, original_equalizer.preset_id);
+    assert_eq!(
+        confirmed_curve.gains_tenths,
+        original_equalizer.gains_tenths
+    );
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn an_ldac_write_is_confirmed_by_the_fresh_state() {
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder.clone());
+
+    service.open().expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let reported = ready_snapshot(&ready)
+        .ldac
+        .expect("the confirmed A3954 state reports LDAC")
+        .enabled;
+
+    let result = service
+        .set_ldac(!reported)
+        .expect("the LDAC write runs through the session");
+    let ModularWriteResult::Applied { snapshot } = result else {
+        panic!("the LDAC write should be confirmed by a fresh state response: {result:?}");
+    };
+    assert_eq!(
+        snapshot.ldac.expect("the state still reports LDAC").enabled,
+        !reported
+    );
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_request_outside_the_boundary_vocabulary_is_a_typed_rejection() {
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder.clone());
+
+    service.open().expect("the virtual A3954 session opens");
+    let _ready = wait_for_ready(&updates);
+
+    let position = service
+        .set_sound_mode(ModularSoundModeSetting {
+            mode: ModularSoundMode::Normal,
+            position: 300,
+        })
+        .expect("the rejection is a typed result, not a service error");
+    assert_eq!(
+        position,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::InvalidValue,
+        }
+    );
+
+    let curve = service
+        .apply_quick_preset(ModularQuickPreset {
+            sound_mode: None,
+            equalizer: Some(ModularEqualizerWrite {
+                preset_id: 0xfefe,
+                gains_tenths: vec![0; 3],
+            }),
+        })
+        .expect("the rejection is a typed result, not a service error");
+    assert_eq!(
+        curve,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::InvalidValue,
+        }
+    );
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
 }
