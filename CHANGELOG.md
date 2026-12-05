@@ -4,6 +4,10 @@ Changes below describe this fork. This is source history, not proof of publicati
 
 ## Unreleased
 
+### Clients
+
+- Make `openscl4` the single public command: started without arguments it opens the Slint window, and every subcommand runs the command line (`list-models`, `paired-devices`, `device`, `pilot`, `completions`). The headless `openscl4-cli` build keeps the command line testable without graphics dependencies, and the generator, manual page, completions, README and CI use the same name.
+
 ### Shared behavior
 
 - Keep the dual-connections list when a remembered device's name is cut in the middle of a UTF-8 character. The headphones pad names to 32 bytes; the parser now keeps the valid prefix instead of discarding the whole response, so the connected devices stay visible.

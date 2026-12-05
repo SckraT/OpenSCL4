@@ -6,6 +6,21 @@ OPENSCL4_TEST_BINARY="$(readlink -f "${1:?application binary required}")"
 export OPENSCL4_TEST_TRAY_WATCHER
 OPENSCL4_TEST_TRAY_WATCHER="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/test-linux-tray-watcher.py"
 
+# The installed command is also the command line: these subcommands need no display, and the virtual demonstration
+# device runs the same device session as the window.
+"$OPENSCL4_TEST_BINARY" --version | grep -Eq '^openscl4 [0-9]+\.[0-9]+\.[0-9]+$'
+"$OPENSCL4_TEST_BINARY" list-models --json |
+    python3 -c 'import json, sys; models = json.load(sys.stdin); public = [model for model in models if model["model"] != "SoundcoreDevelopment"]; assert len(public) == 40, len(public)'
+cli_config="$(mktemp -d)"
+export OPENSCL4_CONFIG_DIR="$cli_config"
+export OPENSCQ30_DATABASE_PATH="$cli_config/database.sqlite"
+"$OPENSCL4_TEST_BINARY" paired-devices add --mac-address 00:00:00:00:00:00 --model SoundcoreA3954 --demo >/dev/null
+"$OPENSCL4_TEST_BINARY" device --mac-address 00:00:00:00:00:00 list-settings --json >"$cli_config/settings.json"
+grep -q '"wearingDetection"' "$cli_config/settings.json"
+"$OPENSCL4_TEST_BINARY" device --mac-address 00:00:00:00:00:00 setting \
+    --set wearingDetection=true --get wearingDetection >"$cli_config/write.txt"
+grep -q 'wearingDetection: applied (Bool(true))' "$cli_config/write.txt"
+
 # A desktop session has a D-Bus session bus, which enforces one instance per data folder.
 dbus-run-session -- xvfb-run -a bash <<'X11'
 set -euo pipefail

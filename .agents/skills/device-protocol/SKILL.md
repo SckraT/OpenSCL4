@@ -23,7 +23,7 @@ Change one setting at a time and diff the packets. Done when every field you pla
 - Add its name to the English catalog `lib/i18n/en/openscq30-lib.ftl`.
 - Add match arms in `device_registry` and `demo_device_registry`.
 
-Done when `openscq30 list-models --json` contains the new model.
+Done when `openscl4 list-models --json` contains the new model.
 
 ## 3. Implement state and packets
 

@@ -4,7 +4,8 @@ set -euo pipefail
 script_path="$(readlink -f -- "$0")"
 cd "$(dirname "$script_path")/.."
 
-models=$(cargo run --bin openscq30 -- list-models --json)
+# The public command is the desktop client's binary; it runs the command line for `list-models`.
+models=$(cargo run --bin openscl4 -- list-models --json)
 
 generate() {
     local template="$1"

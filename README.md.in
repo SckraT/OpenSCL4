@@ -96,6 +96,18 @@ An RPM package for Red Hat-like distributions is planned.
 2. Open OpenSCL4, choose **Add device**, select the exact model and then the device paired with the system.
 3. If the model is missing from the list, check [Supported devices](#supported-devices) and the [device request guide](docs/request-soundcore-device.md).
 
+## Command line
+
+The `openscl4` executable is also the command line for the device settings. Started without arguments it opens the window; with a subcommand it prints the result in the terminal:
+
+```sh
+openscl4 list-models
+openscl4 paired-devices add --mac-address AA:AA:AA:AA:AA:AA --model SoundcoreA3954 --demo
+openscl4 device --mac-address AA:AA:AA:AA:AA:AA list-settings --json
+```
+
+The commands use the same device session as the window, so a saved device can be read and changed either way. Run `openscl4 --help` for every command; [the CLI settings contract](docs/development.md#cli-settings-contract) describes the `device` commands and their JSON output.
+
 ## Supported devices
 
 Features depend on the model and firmware. The table lists models with a protocol implementation; a listed model may not expose every setting or support every feature on every platform.

@@ -17,6 +17,8 @@ cargo build --locked --bin openscl4
 .\target\debug\openscl4.exe
 ```
 
+Started without arguments the executable opens the window. With a subcommand it is the command line and prints to the terminal, for example `.\target\debug\openscl4.exe list-models --json` or `.\target\debug\openscl4.exe device --help`; the packaged portable and installed `openscl4.exe` behave the same way.
+
 For an optimized executable without packaging:
 
 ```powershell
