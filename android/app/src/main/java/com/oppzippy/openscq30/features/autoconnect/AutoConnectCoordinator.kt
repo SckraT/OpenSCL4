@@ -1,24 +1,114 @@
 package com.oppzippy.openscq30.features.autoconnect
 
+import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.phonelink.canonicalMacAddress
+import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularIoStage
+import com.oppzippy.openscq30.lib.bindings.ModularServiceException
+import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
+import com.oppzippy.openscq30.lib.bindings.ModularSessionView
+import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
+import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.wrapper.PairedDevice
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-internal class AutoConnectCoordinator(
+/**
+ * The single owner of opening and reopening connections.
+ *
+ * The legacy autoconnect path decides which associated and saved devices an OS event may connect and
+ * starts their device service ([handleConnectedDevice], [handleConnectedProfile],
+ * [reconcileConnectedDevices]). The modular pilot is the second face of the same owner: a manual request,
+ * an allowed OS event and the typed loss reported by the session converge into one queue
+ * ([requestSessionOpen], [requestSessionSystemEvent], [sessionView]). At most one attempt runs at a time
+ * and the next one starts only after the previous attempt finished and the earlier session released its
+ * socket: every attempt closes the session that is still open before it opens the next one, and
+ * [ModularDeviceService] serializes close and open.
+ *
+ * A loss of the active pilot session starts a recovery without another OS event. The coordinator keeps the
+ * last confirmed snapshot on screen through the recovery window, retries inside it, and only publishes the
+ * session's own [ModularConnection.Ready] state, which the session reaches after a fresh synchronization, so
+ * a write is available only after that synchronization. After the window, or on a terminal cause, the typed
+ * cause and the retry action are published. The autoconnect toggle gates only OS-event starts: an already
+ * active session recovers while the toggle is off, and an explicit [disconnectSession] cancels every pending
+ * attempt and releases the session. Revisions of a replaced session are ignored by [ModularDeviceService],
+ * and a late outcome of a cancelled attempt is ignored by its epoch.
+ *
+ * [ADR-0004](../../../../../docs/adr/0004-autoconnect-companion-presence.md) owns the autoconnect toggle and
+ * the presence flow. The closed pilot has no platform transport yet, so no OS event reaches
+ * [requestSessionSystemEvent] in production; the queue and its toggle gate are ready for the transport of
+ * #265/#276 and covered by JVM tests.
+ */
+class AutoConnectCoordinator private constructor(
     private val isAutoConnectEnabled: () -> Boolean,
     private val associatedAddresses: () -> List<String>,
     private val savedDevices: suspend () -> List<PairedDevice>,
     private val connect: (String) -> Unit,
+    private val pilot: PilotSession?,
 ) {
+    /** The legacy autoconnect path: decides and starts the device service for eligible connected devices. */
+    constructor(
+        isAutoConnectEnabled: () -> Boolean,
+        associatedAddresses: () -> List<String>,
+        savedDevices: suspend () -> List<PairedDevice>,
+        connect: (String) -> Unit,
+    ) : this(
+        isAutoConnectEnabled = isAutoConnectEnabled,
+        associatedAddresses = associatedAddresses,
+        savedDevices = savedDevices,
+        connect = connect,
+        pilot = null,
+    )
+
+    /** The modular pilot path: the same owner opens, recovers and closes the one pilot session. */
+    internal constructor(
+        isAutoConnectEnabled: () -> Boolean,
+        session: ModularDeviceService,
+        scope: CoroutineScope,
+        recoveryWindow: Duration = RECOVERY_WINDOW,
+        retryDelays: List<Duration> = RETRY_DELAYS,
+        attemptTimeout: Duration = ATTEMPT_TIMEOUT,
+    ) : this(
+        isAutoConnectEnabled = isAutoConnectEnabled,
+        associatedAddresses = { emptyList() },
+        savedDevices = { emptyList() },
+        connect = {},
+        pilot = PilotSession(
+            service = session,
+            scope = scope,
+            recoveryWindow = recoveryWindow,
+            retryDelays = retryDelays,
+            attemptTimeout = attemptTimeout,
+        ),
+    )
+
     // Devices this coordinator has started, by canonical address; the start reconcile and profile reports skip them.
     private val startedAddresses = mutableSetOf<String>()
 
+    /** The session state the pilot renders, including the recovery window and its typed failure. */
+    val sessionView: StateFlow<ModularSessionView>
+        get() = pilotSession().view
+
     /** Connects a device on its ACL broadcast, also when it was started before: the broadcast means it reconnected. */
     suspend fun handleConnectedDevice(macAddress: String) {
-        if (!isAutoConnectEnabled()) return
+        if (!isSystemEventAllowed()) return
         if (!isEligible(macAddress)) return
-        if (!isAutoConnectEnabled()) return
+        if (!isSystemEventAllowed()) return
         start(macAddress)
     }
 
@@ -37,16 +127,40 @@ internal class AutoConnectCoordinator(
      * reports list it.
      */
     suspend fun reconcileConnectedDevices(connectedAddresses: List<String>) {
-        if (!isAutoConnectEnabled()) return
+        if (!isSystemEventAllowed()) return
         val candidates = AutoConnectCandidates.resolve(
             connectedAddresses = connectedAddresses,
             associatedAddresses = associatedAddresses(),
             savedDevices = savedDevices(),
         )
         currentCoroutineContext().ensureActive()
-        if (!isAutoConnectEnabled()) return
+        if (!isSystemEventAllowed()) return
         candidates.filterNot { canonicalMacAddress(it) in startedAddresses }.forEach(::start)
     }
+
+    /** A manual open or retry request from the pilot screen; the autoconnect toggle does not gate it. */
+    fun requestSessionOpen() = pilotSession().requestOpen()
+
+    /** An OS Bluetooth or companion-presence event that asks for the pilot's session. */
+    fun requestSessionSystemEvent() {
+        if (!isSystemEventAllowed()) return
+        pilotSession().requestOpen()
+    }
+
+    /**
+     * Ends the pilot session and every pending attempt; the autoconnect toggle does not gate it.
+     *
+     * The call returns after the socket is released, so the screen cannot show a closed session while the
+     * next open still waits for the previous link.
+     */
+    suspend fun disconnectSession() = pilotSession().disconnect()
+
+    /**
+     * The one rule for OS-event starts: the autoconnect toggle. Manual and recovery requests are the user
+     * and the owned session asking, so they are never gated; extracting the rule keeps the legacy path and
+     * the pilot from drifting apart.
+     */
+    private fun isSystemEventAllowed(): Boolean = isAutoConnectEnabled()
 
     private fun start(macAddress: String) {
         connect(macAddress)
@@ -59,4 +173,414 @@ internal class AutoConnectCoordinator(
         associatedAddresses = associatedAddresses(),
         savedDevices = savedDevices(),
     ).isNotEmpty()
+
+    private fun pilotSession(): PilotSession = pilot ?: error("this coordinator owns the legacy autoconnect path")
+
+    /**
+     * The serialized owner of the modular pilot's session attempts.
+     *
+     * It is private to [AutoConnectCoordinator] so the one coordinator is the only owner of the decisions;
+     * the queue and the window are implementation of that ownership.
+     */
+    private class PilotSession(
+        private val service: ModularDeviceService,
+        private val scope: CoroutineScope,
+        private val recoveryWindow: Duration,
+        private val retryDelays: List<Duration>,
+        private val attemptTimeout: Duration,
+    ) {
+        private val events = Channel<Event>(Channel.UNLIMITED)
+        private val _view = MutableStateFlow(service.sessionView.value)
+
+        /**
+         * The session state the pilot renders.
+         *
+         * During recovery it carries the last confirmed snapshot with a [ModularConnection.Reconnecting]
+         * stage; after the window it carries the typed cause and the last confirmed snapshot as
+         * [ModularConnection.Failed]. A canceled attempt never overwrites a newer state.
+         */
+        val view: StateFlow<ModularSessionView> = _view.asStateFlow()
+
+        private var phase: Phase = Phase.Idle
+        private var epoch = 0L
+        private var lastConfirmed: ModularSnapshot? = null
+        private var lastFailure: ModularSessionFailure? = null
+        private var retryIndex = 0
+        private var attemptJob: Job? = null
+        private var retryJob: Job? = null
+        private var windowJob: Job? = null
+
+        init {
+            scope.launch {
+                service.sessionView.collect { view -> events.send(Event.SessionChanged(view)) }
+            }
+            scope.launch {
+                for (event in events) {
+                    process(event)
+                }
+            }
+        }
+
+        fun requestOpen() {
+            events.trySend(Event.Open)
+        }
+
+        suspend fun disconnect() {
+            val done = CompletableDeferred<Unit>()
+            events.send(Event.Disconnect(done))
+            done.await()
+        }
+
+        private suspend fun process(event: Event) {
+            when (event) {
+                is Event.Open -> onOpen()
+                is Event.SessionChanged -> onSessionChanged(event.view)
+                is Event.AttemptFinished -> onAttemptFinished(event.attempt, event.outcome)
+                is Event.RetryDue -> onRetryDue(event.attempt)
+                is Event.WindowExpired -> onWindowExpired(event.attempt)
+                is Event.Disconnect -> onDisconnect(event.done)
+            }
+        }
+
+        private fun onOpen() {
+            when (phase) {
+                // A duplicate request joins the running attempt or recovery instead of starting another one.
+                Phase.Opening, Phase.Active, Phase.Recovering -> Unit
+
+                Phase.Idle, Phase.Lost -> beginCampaign()
+            }
+        }
+
+        private fun beginCampaign() {
+            phase = Phase.Opening
+            retryIndex = 0
+            lastFailure = null
+            publish(ModularConnection.Connecting)
+            val attempt = nextEpoch()
+            startAttempt(attempt)
+            startWindow(attempt)
+        }
+
+        private fun beginRecovery(failed: ModularSessionView) {
+            val connection = failed.connection as ModularConnection.Failed
+            lastConfirmed = connection.lastConfirmed ?: lastConfirmed
+            lastFailure = connection.failure
+            if (isTerminal(connection.failure)) {
+                // A cause that a new attempt cannot fix ends the session at once instead of spending the window.
+                lose(connection.failure)
+                return
+            }
+            phase = Phase.Recovering
+            retryIndex = 0
+            publishRecovering(connection.failure)
+            val attempt = nextEpoch()
+            startAttempt(attempt)
+            startWindow(attempt)
+        }
+
+        private fun onSessionChanged(view: ModularSessionView) {
+            when (phase) {
+                // While an attempt runs, the attempt observes the settled revision itself. Revisions of the
+                // closing previous session would otherwise start a second recovery.
+                Phase.Opening, Phase.Recovering, Phase.Lost -> Unit
+
+                Phase.Idle -> {
+                    if (view.connection is ModularConnection.Ready ||
+                        view.connection is ModularConnection.ReadOnly
+                    ) {
+                        // A session that was already open when the coordinator was created is adopted.
+                        phase = Phase.Active
+                    }
+                    publishServiceView(view)
+                }
+
+                Phase.Active -> when (view.connection) {
+                    is ModularConnection.Failed -> beginRecovery(view)
+
+                    is ModularConnection.Closed -> {
+                        phase = Phase.Idle
+                        publishServiceView(view)
+                    }
+
+                    else -> publishServiceView(view)
+                }
+            }
+        }
+
+        private suspend fun onAttemptFinished(attempt: Long, outcome: AttemptOutcome) {
+            if (attempt != epoch) return
+            if (phase != Phase.Opening && phase != Phase.Recovering) return
+            when (outcome) {
+                is AttemptOutcome.Settled -> onSettled(outcome.view)
+                is AttemptOutcome.Failed -> onAttemptFailed(outcome.failure)
+            }
+        }
+
+        private suspend fun onSettled(view: ModularSessionView) {
+            when (val connection = view.connection) {
+                is ModularConnection.Ready -> activate(view, connection.snapshot)
+
+                is ModularConnection.ReadOnly -> activate(view, connection.lastConfirmed)
+
+                is ModularConnection.Failed -> {
+                    lastConfirmed = connection.lastConfirmed ?: lastConfirmed
+                    onAttemptFailed(connection.failure)
+                }
+
+                is ModularConnection.PoweredOff, is ModularConnection.Closed -> {
+                    phase = Phase.Idle
+                    publishServiceView(view)
+                }
+
+                // A powering-off session is still the active one; its link ends into PoweredOff or Failed.
+                is ModularConnection.PoweringOff -> activate(view, null)
+
+                // The attempt waits only for a settled revision, so these cannot reach this point. Treating
+                // one as a timeout keeps the queue moving instead of leaving it in the opening phase.
+                is ModularConnection.Connecting,
+                is ModularConnection.Reconnecting,
+                -> onAttemptFailed(TIMEOUT_FAILURE)
+            }
+        }
+
+        private fun activate(view: ModularSessionView, confirmed: ModularSnapshot?) {
+            phase = Phase.Active
+            if (confirmed != null) {
+                lastConfirmed = confirmed
+            }
+            lastFailure = null
+            retryJob?.cancel()
+            windowJob?.cancel()
+            publishServiceView(view)
+        }
+
+        private suspend fun onAttemptFailed(failure: ModularSessionFailure) {
+            lastFailure = failure
+            attemptJob = null
+            if (isTerminal(failure)) {
+                lose(failure)
+                return
+            }
+            phase = Phase.Recovering
+            publishRecovering(failure)
+            val attempt = epoch
+            val nextDelay = retryDelays[minOf(retryIndex, retryDelays.lastIndex)]
+            retryIndex += 1
+            retryJob?.cancel()
+            retryJob = scope.launch {
+                delay(nextDelay)
+                events.send(Event.RetryDue(attempt))
+            }
+        }
+
+        private fun onRetryDue(attempt: Long) {
+            if (attempt != epoch || phase != Phase.Recovering) return
+            startAttempt(attempt)
+        }
+
+        private fun onWindowExpired(attempt: Long) {
+            if (attempt != epoch) return
+            if (phase != Phase.Opening && phase != Phase.Recovering) return
+            lose(lastFailure ?: TIMEOUT_FAILURE)
+        }
+
+        private fun lose(failure: ModularSessionFailure) {
+            phase = Phase.Lost
+            lastFailure = failure
+            retryJob?.cancel()
+            retryJob = null
+            windowJob?.cancel()
+            windowJob = null
+            // A recovery attempt may still be inside its open call: it is cancelled and its outcome then
+            // ignored by the phase check and the epoch. The cleanup releases a session the attempt managed
+            // to open, unless a Retry already started the next campaign on a newer epoch.
+            val lostEpoch = epoch
+            val inFlight = attemptJob
+            attemptJob = null
+            inFlight?.cancel()
+            scope.launch {
+                inFlight?.join()
+                if (epoch == lostEpoch && phase == Phase.Lost && service.isOpen) {
+                    runCatching { service.closeSession() }
+                }
+            }
+            publish(
+                ModularConnection.Failed(
+                    failure = failure,
+                    lastConfirmed = lastConfirmed,
+                ),
+            )
+        }
+
+        private suspend fun onDisconnect(done: CompletableDeferred<Unit>) {
+            try {
+                // The new epoch rejects every outcome of an attempt that is still finishing.
+                nextEpoch()
+                phase = Phase.Idle
+                attemptJob?.cancelAndJoin()
+                attemptJob = null
+                retryJob?.cancel()
+                retryJob = null
+                windowJob?.cancel()
+                windowJob = null
+                try {
+                    if (service.isOpen) {
+                        service.closeSession()
+                    }
+                } catch (_: ModularServiceException) {
+                    // The service is released as far as it can be; the screen still shows the closed state.
+                }
+                lastFailure = null
+                publishServiceView(service.sessionView.value)
+            } finally {
+                done.complete(Unit)
+            }
+        }
+
+        private fun startAttempt(attempt: Long) {
+            attemptJob?.cancel()
+            attemptJob = scope.launch {
+                events.send(Event.AttemptFinished(attempt, runAttempt()))
+            }
+        }
+
+        private fun startWindow(attempt: Long) {
+            windowJob?.cancel()
+            windowJob = scope.launch {
+                delay(recoveryWindow)
+                events.send(Event.WindowExpired(attempt))
+            }
+        }
+
+        /**
+         * Runs one attempt: releases the previous socket, opens a session and waits for its first settled
+         * revision. The attempt owns no shared state; its outcome is delivered to the queue as an event.
+         */
+        private suspend fun runAttempt(): AttemptOutcome = try {
+            if (service.isOpen) {
+                service.closeSession()
+            }
+            service.openSession()
+            val settled = withTimeoutOrNull(attemptTimeout) {
+                service.sessionView.first { it.connection.isSettled() }
+            }
+            if (settled == null) {
+                AttemptOutcome.Failed(TIMEOUT_FAILURE)
+            } else {
+                AttemptOutcome.Settled(settled)
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: ModularServiceException) {
+            AttemptOutcome.Failed(failure.toSessionFailure())
+        } catch (_: Exception) {
+            // A bridge or transport failure of one attempt must not end the coordinator: it becomes the
+            // typed connect-stage cause and the recovery window retries it.
+            AttemptOutcome.Failed(CONNECT_FAILURE)
+        }
+
+        private fun publishRecovering(failure: ModularSessionFailure) {
+            val confirmed = lastConfirmed
+            if (confirmed == null) {
+                // A first connection that has not confirmed a snapshot yet keeps the connecting stage; the
+                // typed cause is published with the failed state once the window ends.
+                publish(ModularConnection.Connecting)
+            } else {
+                publish(
+                    ModularConnection.Reconnecting(
+                        lastConfirmed = confirmed,
+                        failure = failure,
+                    ),
+                )
+            }
+        }
+
+        private fun publishServiceView(view: ModularSessionView) {
+            if (view.connection is ModularConnection.Ready) {
+                lastConfirmed = (view.connection as ModularConnection.Ready).snapshot
+            }
+            _view.value = view
+        }
+
+        private fun publish(connection: ModularConnection) {
+            val current = _view.value
+            _view.value = ModularSessionView(
+                revision = current.revision + 1uL,
+                generation = current.generation,
+                connection = connection,
+            )
+        }
+
+        private fun nextEpoch(): Long {
+            epoch += 1
+            return epoch
+        }
+
+        private fun isTerminal(failure: ModularSessionFailure): Boolean = when (failure) {
+            is ModularSessionFailure.Closed -> true
+            is ModularSessionFailure.Transport -> failure.failure == ModularTransportFailure.ACCESS_DENIED
+            else -> false
+        }
+
+        private fun ModularServiceException.toSessionFailure(): ModularSessionFailure = when (this) {
+            is ModularServiceException.RuntimeUnavailable -> ModularSessionFailure.Transport(
+                stage = ModularIoStage.CONNECT,
+                failure = ModularTransportFailure.UNAVAILABLE,
+            )
+
+            else -> CONNECT_FAILURE
+        }
+
+        private fun ModularConnection.isSettled(): Boolean = when (this) {
+            is ModularConnection.Connecting, is ModularConnection.Reconnecting -> false
+            else -> true
+        }
+
+        private sealed interface Event {
+            data object Open : Event
+            data class SessionChanged(val view: ModularSessionView) : Event
+            data class AttemptFinished(val attempt: Long, val outcome: AttemptOutcome) : Event
+            data class RetryDue(val attempt: Long) : Event
+            data class WindowExpired(val attempt: Long) : Event
+            data class Disconnect(val done: CompletableDeferred<Unit>) : Event
+        }
+
+        private sealed interface AttemptOutcome {
+            data class Settled(val view: ModularSessionView) : AttemptOutcome
+
+            data class Failed(val failure: ModularSessionFailure) : AttemptOutcome
+        }
+
+        private enum class Phase {
+            Idle,
+            Opening,
+            Active,
+            Recovering,
+            Lost,
+        }
+    }
+
+    private companion object {
+        /** The recovery window of the session contract: writes return only after a fresh synchronization. */
+        val RECOVERY_WINDOW = 30.seconds
+
+        /** Attempts at 0/1/3/7/15/23 s from the loss; the window ends before another eight-second interval. */
+        val RETRY_DELAYS = listOf(1.seconds, 2.seconds, 4.seconds, 8.seconds)
+
+        /**
+         * A backstop for an attempt whose session never publishes a revision.
+         *
+         * The recovery window is the real cutoff and cancels an in-flight attempt, so this bound only has
+         * to be longer than the window; the session's own connect and synchronization deadlines are
+         * shorter than both.
+         */
+        val ATTEMPT_TIMEOUT = 60.seconds
+
+        val CONNECT_FAILURE = ModularSessionFailure.Transport(
+            stage = ModularIoStage.CONNECT,
+            failure = ModularTransportFailure.IO,
+        )
+
+        val TIMEOUT_FAILURE = ModularSessionFailure.Timeout(ModularIoStage.CONNECT)
+    }
 }
