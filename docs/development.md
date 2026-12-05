@@ -19,9 +19,17 @@ Trace the issue to its client or pilot entry point before editing, and verify th
 
 - **Release clients.** Desktop and Android still control devices through `OpenSCQ30Device` in `lib`. Follow the release path for changes intended to reach those clients.
 - **Modular pilot.** `openscq30 pilot` starts a `SessionHandle` through `SessionRunner` from the modular core. Follow that path for pilot and session changes.
+- **Closed Desktop pilot.** `--desktop-pilot` starts a separate Slint entry instead of the release window and its legacy controller. It opens one virtual Liberty 4 Pro through `SessionRunner` -> `SessionHandle`, shows the confirmed model, firmware, batteries and sound mode, changes the mode and restores it, and closes the session when the window is left. The card keeps the last confirmed snapshot together with the typed timeout or disconnect result. A connection binding and a mode binding drive one Slint global each; no Bluetooth is used, and the headless test runs without a display.
 - **CLI device settings.** `openscq30 device` selects a saved device and reads or writes its settings through the same `SessionHandle`. A saved demonstration device is served by that model's virtual responder, so the flow runs without Bluetooth; a real saved device opens through the Windows RFCOMM or Linux BlueZ transport. [CLI settings contract](#cli-settings-contract)
 - **Android pilot.** The Compose pilot in `android/app/src/main/java/com/oppzippy/openscq30/features/modular/` opens the virtual A3954 through the UniFFI bridge in `android/src/modular/`. `ModularDeviceService` owns the session object and its one subscription and serializes open, close and the whole mode cycle; a reopen waits for the previous link and registration to be released, a re-entered screen cannot overlap an accepted cycle, and listener revisions of a replaced session or an older revision of one registration are ignored. The screen only observes typed revisions and write results and can be left without closing the session: leaving the screen preserves the accepted operation. An explicit close ends the queue before it waits for an accepted cycle, so a restore write cannot follow the click. The listener is called without the bridge's state lock, so it may release its own subscription from inside the callback. Its Rust bridge tests run with `cargo test --locked -p openscq30-android` and its JVM tests run with `./gradlew testX86_64DebugUnitTest --tests "com.oppzippy.openscq30.features.modular.*"` from `android/`.
 - **Profile migration.** `lib` exposes `migrate_legacy_profiles` in `lib/src/storage/profile_migration.rs` to import legacy SQLite data into `openscl4-profiles`. Verify compatibility through the migration API and its integration tests.
+
+The closed Desktop pilot is reproduced without Bluetooth, either as a window or headlessly:
+
+```sh
+cargo run --locked -p openscq30-desktop -- --desktop-pilot
+cargo test --locked -p openscq30-desktop --lib pilot
+```
 
 Use the epic decisions to identify the intended migration stage and required evidence. [Migration roadmap](https://github.com/SckraT/OpenSCL4/issues/134) · [Session contract](https://github.com/SckraT/OpenSCL4/issues/137#issuecomment-7133425212) · [Model parity criteria](https://github.com/SckraT/OpenSCL4/issues/141#issuecomment-7134509776)
 

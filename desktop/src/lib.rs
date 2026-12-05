@@ -17,6 +17,7 @@ pub mod logs;
 pub mod model;
 mod models;
 mod overview;
+pub mod pilot;
 mod presets;
 mod rows;
 mod single_instance;
