@@ -1,16 +1,15 @@
 package com.oppzippy.openscq30.features.autoconnect
 
-import com.oppzippy.openscq30.features.modular.FakeModularSessionBridge
+import com.oppzippy.openscq30.features.modular.DISCONNECTED_FAILURE
+import com.oppzippy.openscq30.features.modular.FakeModularSessions
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotUiState
-import com.oppzippy.openscq30.features.modular.ModularSessionBridge
+import com.oppzippy.openscq30.features.modular.failedView
 import com.oppzippy.openscq30.features.modular.snapshot
 import com.oppzippy.openscq30.features.modular.toPilotView
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
-import com.oppzippy.openscq30.lib.bindings.ModularSessionView
-import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -37,7 +36,7 @@ import org.junit.Test
 class AutoConnectCoordinatorRecoveryTest {
     @Test
     fun duplicateManualRequestsOpenTheSessionOnce() = runTest {
-        val bridges = Bridges()
+        val bridges = FakeModularSessions()
         val service = newService(bridges)
         val coordinator = coordinator(service)
 
@@ -60,7 +59,7 @@ class AutoConnectCoordinatorRecoveryTest {
 
     @Test
     fun aManualRequestOpensTheSessionWhileAutoConnectIsOff() = runTest {
-        val bridges = Bridges()
+        val bridges = FakeModularSessions()
         val service = newService(bridges)
         val coordinator = coordinator(service, autoConnect = { false })
 
@@ -75,13 +74,13 @@ class AutoConnectCoordinatorRecoveryTest {
 
     @Test
     fun aSystemEventStartsOnlyWhileAutoConnectIsEnabled() = runTest {
-        val disabledBridges = Bridges()
+        val disabledBridges = FakeModularSessions()
         val disabled = coordinator(newService(disabledBridges), autoConnect = { false })
         disabled.requestSessionSystemEvent()
         runCurrent()
         assertTrue("the toggle gates OS-event starts", disabledBridges.created.isEmpty())
 
-        val enabledBridges = Bridges()
+        val enabledBridges = FakeModularSessions()
         val enabled = coordinator(newService(enabledBridges), autoConnect = { true })
         enabled.requestSessionSystemEvent()
         runCurrent()
@@ -90,7 +89,7 @@ class AutoConnectCoordinatorRecoveryTest {
 
     @Test
     fun aTypedLossStartsRecoveryWithoutAnotherSystemEvent() = runTest {
-        val bridges = Bridges()
+        val bridges = FakeModularSessions()
         val service = newService(bridges)
         // The toggle is off on purpose: an already active session recovers regardless of it.
         val coordinator = coordinator(service, autoConnect = { false })
@@ -117,7 +116,7 @@ class AutoConnectCoordinatorRecoveryTest {
 
     @Test
     fun aManualRequestDuringRecoveryDoesNotOpenASecondSession() = runTest {
-        val bridges = Bridges()
+        val bridges = FakeModularSessions()
         val service = newService(bridges)
         val coordinator = coordinator(service)
 
@@ -148,7 +147,7 @@ class AutoConnectCoordinatorRecoveryTest {
 
     @Test
     fun theRecoveryWindowEndsWithTheTypedCauseAndRetryOpensAgain() = runTest {
-        val bridges = Bridges()
+        val bridges = FakeModularSessions()
         val service = newService(bridges)
         val coordinator = coordinator(service)
         val confirmed = snapshot()
@@ -185,7 +184,7 @@ class AutoConnectCoordinatorRecoveryTest {
 
     @Test
     fun aTerminalCauseEndsTheRecoveryWithoutRetrying() = runTest {
-        val bridges = Bridges()
+        val bridges = FakeModularSessions()
         val service = newService(bridges)
         val coordinator = coordinator(service)
 
@@ -211,7 +210,7 @@ class AutoConnectCoordinatorRecoveryTest {
 
     @Test
     fun aLateRevisionOfTheReplacedSessionIsIgnored() = runTest {
-        val bridges = Bridges()
+        val bridges = FakeModularSessions()
         val service = newService(bridges)
         val coordinator = coordinator(service)
 
@@ -245,7 +244,7 @@ class AutoConnectCoordinatorRecoveryTest {
 
     @Test
     fun anExplicitDisconnectCancelsARecovery() = runTest {
-        val bridges = Bridges()
+        val bridges = FakeModularSessions()
         val service = newService(bridges)
         val coordinator = coordinator(service)
 
@@ -271,7 +270,7 @@ class AutoConnectCoordinatorRecoveryTest {
 
     @Test
     fun anExplicitDisconnectCancelsAnOpeningAttempt() = runTest {
-        val bridges = Bridges()
+        val bridges = FakeModularSessions()
         val service = newService(bridges)
         val coordinator = coordinator(service)
 
@@ -293,7 +292,7 @@ class AutoConnectCoordinatorRecoveryTest {
 
     @Test
     fun theSessionRecoversWithoutAScreenUntilTheWindowEnds() = runTest {
-        val bridges = Bridges()
+        val bridges = FakeModularSessions()
         val service = newService(bridges)
         val coordinator = coordinator(service)
 
@@ -313,7 +312,62 @@ class AutoConnectCoordinatorRecoveryTest {
         assertTrue(coordinator.sessionView.value.connection is ModularConnection.Failed)
     }
 
-    private fun TestScope.newService(bridges: Bridges) =
+    @Test
+    fun theAttemptAfterALossOpensTheNextSessionAfterTheTypedReleaseCause() = runTest {
+        val bridges = FakeModularSessions()
+        val service = newService(bridges)
+        val coordinator = coordinator(service)
+
+        coordinator.requestSessionOpen()
+        runCurrent()
+        bridges.last().emitReady()
+        runCurrent()
+
+        // The bridge releases a lost session before it reports the original cause as a typed close failure.
+        bridges.last().failCloseWith(LOST)
+        bridges.emitFailure()
+        runCurrent()
+
+        // The attempt after the loss must still reach openSession; aborting at the release would leave the
+        // recovery without a new session.
+        assertEquals(2, bridges.created.size)
+        assertTrue(service.isOpen)
+
+        bridges.last().emitReady()
+        runCurrent()
+        assertTrue(readyState(coordinator, service))
+    }
+
+    @Test
+    fun aFailedOpenAfterATypedReleaseKeepsTheOriginalCause() = runTest {
+        val bridges = FakeModularSessions()
+        val service = newService(bridges)
+        val coordinator = coordinator(service)
+
+        coordinator.requestSessionOpen()
+        runCurrent()
+        bridges.last().emitReady()
+        runCurrent()
+
+        bridges.last().failCloseWith(LOST)
+        bridges.failNextOpen(IllegalStateException("the bridge cannot open the new session"))
+        bridges.emitFailure()
+        runCurrent()
+
+        val recovering = coordinator.sessionView.value.connection as ModularConnection.Reconnecting
+        assertEquals(
+            "the typed disconnect cause must not be replaced by the generic connect cause",
+            LOST,
+            recovering.failure,
+        )
+
+        advanceTimeBy(WINDOW)
+        runCurrent()
+        val failed = coordinator.sessionView.value.connection as ModularConnection.Failed
+        assertEquals(LOST, failed.failure)
+    }
+
+    private fun TestScope.newService(bridges: FakeModularSessions) =
         ModularDeviceService(StandardTestDispatcher(testScheduler), bridges)
 
     private fun TestScope.coordinator(
@@ -334,46 +388,12 @@ class AutoConnectCoordinatorRecoveryTest {
     private fun isWritable(coordinator: AutoConnectCoordinator): Boolean =
         ModularPilotUiState(view = coordinator.sessionView.value.toPilotView()).canChangeMode
 
-    /** One fake bridge per open, in the order the coordinator creates them. */
-    private class Bridges : () -> ModularSessionBridge {
-        val created = mutableListOf<FakeModularSessionBridge>()
-
-        override fun invoke(): ModularSessionBridge = FakeModularSessionBridge().also { created += it }
-
-        fun last(): FakeModularSessionBridge = created.last()
-
-        /** Publishes the typed loss of the session the latest bridge belongs to. */
-        fun emitFailure(failure: ModularSessionFailure = LOST, lastConfirmed: ModularSnapshot? = snapshot()) {
-            val bridge = last()
-            bridge.emit(
-                failedView(
-                    revision = bridge.current.revision + 1uL,
-                    failure = failure,
-                    lastConfirmed = lastConfirmed,
-                ),
-            )
-        }
-    }
-
     private companion object {
         val WINDOW = 30.seconds
 
         /** The first delay of the recovery schedule; the attempt after a loss starts immediately. */
         val RETRY_DELAY = 1.seconds
 
-        val LOST = ModularSessionFailure.Transport(
-            stage = ModularIoStage.RECEIVE,
-            failure = ModularTransportFailure.DISCONNECTED,
-        )
-
-        fun failedView(revision: ULong, failure: ModularSessionFailure, lastConfirmed: ModularSnapshot?) =
-            ModularSessionView(
-                revision = revision,
-                generation = 1uL,
-                connection = ModularConnection.Failed(
-                    failure = failure,
-                    lastConfirmed = lastConfirmed,
-                ),
-            )
+        val LOST = DISCONNECTED_FAILURE
     }
 }

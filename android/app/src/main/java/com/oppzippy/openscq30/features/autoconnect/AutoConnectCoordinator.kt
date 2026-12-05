@@ -316,7 +316,18 @@ class AutoConnectCoordinator private constructor(
             }
         }
 
-        private suspend fun onSettled(view: ModularSessionView) {
+        /**
+         * Handles the revision an attempt settled on, but only if it is still the latest one.
+         *
+         * The service may publish a newer revision while the attempt's outcome waits in the queue: a fast
+         * disconnect right after the first `Ready` leaves the captured revision stale. Activating that stale
+         * `Ready` would hide the loss, so the newer revision is handled instead and a failure starts the
+         * recovery. [ModularDeviceService] publishes only revisions of the active registration, so a higher
+         * revision than the captured one is the latest revision of the same registration.
+         */
+        private suspend fun onSettled(settled: ModularSessionView) {
+            val current = service.sessionView.value
+            val view = if (current.revision > settled.revision) current else settled
             when (val connection = view.connection) {
                 is ModularConnection.Ready -> activate(view, connection.snapshot)
 
@@ -393,15 +404,18 @@ class AutoConnectCoordinator private constructor(
             windowJob = null
             // A recovery attempt may still be inside its open call: it is cancelled and its outcome then
             // ignored by the phase check and the epoch. The cleanup releases a session the attempt managed
-            // to open, unless a Retry already started the next campaign on a newer epoch.
+            // to open, unless a Retry already started the next campaign. The session identity is read before
+            // the epoch check and the close is bound to it, so a Retry that opens the next session while this
+            // cleanup is queued cannot have its session closed by the delayed cleanup.
             val lostEpoch = epoch
             val inFlight = attemptJob
             attemptJob = null
             inFlight?.cancel()
             scope.launch {
                 inFlight?.join()
-                if (epoch == lostEpoch && phase == Phase.Lost && service.isOpen) {
-                    runCatching { service.closeSession() }
+                val released = service.activeSessionToken
+                if (released != null && epoch == lostEpoch && phase == Phase.Lost) {
+                    runCatching { service.closeSession(released) }
                 }
             }
             publish(
@@ -455,28 +469,56 @@ class AutoConnectCoordinator private constructor(
         /**
          * Runs one attempt: releases the previous socket, opens a session and waits for its first settled
          * revision. The attempt owns no shared state; its outcome is delivered to the queue as an event.
+         *
+         * A release that reports the replaced session's typed cause is not an attempt failure: the bridge
+         * releases the link before it returns that cause, so the attempt keeps opening. The typed cause is
+         * kept for a failure of the attempt itself, so the original disconnect cause is never replaced by
+         * the generic connect cause.
          */
-        private suspend fun runAttempt(): AttemptOutcome = try {
-            if (service.isOpen) {
+        private suspend fun runAttempt(): AttemptOutcome {
+            val releaseFailure = releasePreviousSession()
+            return try {
+                service.openSession()
+                val settled = withTimeoutOrNull(attemptTimeout) {
+                    service.sessionView.first { it.connection.isSettled() }
+                }
+                if (settled == null) {
+                    AttemptOutcome.Failed(TIMEOUT_FAILURE)
+                } else {
+                    AttemptOutcome.Settled(settled)
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: ModularServiceException) {
+                AttemptOutcome.Failed(releaseFailure ?: failure.toSessionFailure())
+            } catch (_: Exception) {
+                // A bridge or transport failure of one attempt must not end the coordinator: it becomes the
+                // typed connect-stage cause and the recovery window retries it. The typed cause of the
+                // session this attempt released is more informative than the generic connect cause.
+                AttemptOutcome.Failed(releaseFailure ?: CONNECT_FAILURE)
+            }
+        }
+
+        /**
+         * Releases the session of the previous attempt and returns the cause it reported, if any.
+         *
+         * The bridge reports the original disconnect cause as a typed close failure after it released the
+         * replaced transport; that is the normal outcome of replacing a lost session, not a reason to abort
+         * the attempt before it opens the new socket. Any other close failure released the service as far as
+         * it can, so the attempt still continues and only the typed cause is missing.
+         */
+        private suspend fun releasePreviousSession(): ModularSessionFailure? {
+            if (!service.isOpen) return null
+            return try {
                 service.closeSession()
+                null
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: ModularServiceException) {
+                (failure as? ModularServiceException.CloseFailed)?.failure
+            } catch (_: Exception) {
+                null
             }
-            service.openSession()
-            val settled = withTimeoutOrNull(attemptTimeout) {
-                service.sessionView.first { it.connection.isSettled() }
-            }
-            if (settled == null) {
-                AttemptOutcome.Failed(TIMEOUT_FAILURE)
-            } else {
-                AttemptOutcome.Settled(settled)
-            }
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (failure: ModularServiceException) {
-            AttemptOutcome.Failed(failure.toSessionFailure())
-        } catch (_: Exception) {
-            // A bridge or transport failure of one attempt must not end the coordinator: it becomes the
-            // typed connect-stage cause and the recovery window retries it.
-            AttemptOutcome.Failed(CONNECT_FAILURE)
         }
 
         private fun publishRecovering(failure: ModularSessionFailure) {

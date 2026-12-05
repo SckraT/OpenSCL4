@@ -96,6 +96,21 @@ class ModularDeviceServiceTest {
         assertFalse(service.isOpen)
     }
 
+    @Test
+    fun closingWithTheTokenOfAReplacedSessionLeavesTheNewSessionAlone() = runBlocking {
+        service.openSession()
+        awaitReady()
+        val replaced = requireNotNull(service.activeSessionToken)
+        service.closeSession()
+
+        service.openSession()
+        awaitReady()
+        service.closeSession(replaced)
+
+        assertTrue("a close bound to the replaced session must not close the new one", service.isOpen)
+        assertTrue(service.sessionView.value.connection is ModularConnection.Ready)
+    }
+
     private suspend fun awaitReady() = awaitView { view ->
         view.connection is ModularConnection.Ready
     }
