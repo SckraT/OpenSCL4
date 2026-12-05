@@ -195,8 +195,8 @@ class AutoConnectService : LifecycleService() {
  */
 internal fun autoConnectDevice(
     startDeviceService: (String) -> Unit,
-    requestPilotSession: () -> Unit,
+    requestPilotSession: (String) -> Unit,
 ): (String) -> Unit = { macAddress ->
-    requestPilotSession()
+    requestPilotSession(macAddress)
     startDeviceService(macAddress)
 }

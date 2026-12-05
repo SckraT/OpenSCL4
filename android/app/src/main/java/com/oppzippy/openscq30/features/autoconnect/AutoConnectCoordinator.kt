@@ -50,10 +50,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * and a late outcome of a cancelled attempt is ignored by its epoch.
  *
  * [ADR-0004](../../../../../docs/adr/0004-autoconnect-companion-presence.md) owns the autoconnect toggle and
- * the presence flow. The legacy autoconnect path forwards every allowed OS event it acts on into
- * [requestSessionSystemEvent] from [AutoConnectService], so the pilot queue is wired in production. The closed
- * pilot still opens the virtual A3954 through UniFFI; the platform transport and its device selection remain
- * #265/#276.
+ * the presence flow. [AutoConnectService] forwards the eligible address to [requestSessionSystemEvent].
+ * An explicit pilot open binds events to a single saved A3954 for the virtual scenario. The Android
+ * platform transport and its device selection are part of #276.
  */
 class AutoConnectCoordinator private constructor(
     private val isAutoConnectEnabled: () -> Boolean,
@@ -81,6 +80,7 @@ class AutoConnectCoordinator private constructor(
         isAutoConnectEnabled: () -> Boolean,
         session: ModularDeviceService,
         scope: CoroutineScope,
+        savedPilotAddress: suspend () -> String? = { null },
         recoveryWindow: Duration = RECOVERY_WINDOW,
         retryDelays: List<Duration> = RETRY_DELAYS,
         attemptTimeout: Duration = ATTEMPT_TIMEOUT,
@@ -92,6 +92,8 @@ class AutoConnectCoordinator private constructor(
         pilot = PilotSession(
             service = session,
             scope = scope,
+            savedPilotAddress = savedPilotAddress,
+            isAutoConnectEnabled = isAutoConnectEnabled,
             recoveryWindow = recoveryWindow,
             retryDelays = retryDelays,
             attemptTimeout = attemptTimeout,
@@ -148,9 +150,9 @@ class AutoConnectCoordinator private constructor(
      * The legacy autoconnect path calls this for the same event that starts the legacy device service, after
      * its eligibility rule accepted the device; the autoconnect toggle still gates the request here.
      */
-    fun requestSessionSystemEvent() {
+    fun requestSessionSystemEvent(macAddress: String) {
         if (!isSystemEventAllowed()) return
-        pilotSession().requestOpen()
+        pilotSession().requestSystemOpen(canonicalMacAddress(macAddress))
     }
 
     /**
@@ -191,6 +193,8 @@ class AutoConnectCoordinator private constructor(
     private class PilotSession(
         private val service: ModularDeviceService,
         private val scope: CoroutineScope,
+        private val savedPilotAddress: suspend () -> String?,
+        private val isAutoConnectEnabled: () -> Boolean,
         private val recoveryWindow: Duration,
         private val retryDelays: List<Duration>,
         private val attemptTimeout: Duration,
@@ -213,12 +217,14 @@ class AutoConnectCoordinator private constructor(
         private var lastFailure: ModularSessionFailure? = null
         private var retryIndex = 0
         private var attemptJob: Job? = null
+        private var cleanupJob: Job? = null
+        private var selectedAddress: String? = null
         private var retryJob: Job? = null
         private var windowJob: Job? = null
 
         init {
             scope.launch {
-                service.sessionView.collect { view -> events.send(Event.SessionChanged(view)) }
+                service.sessionView.collect { events.send(Event.SessionChanged) }
             }
             scope.launch {
                 for (event in events) {
@@ -228,7 +234,11 @@ class AutoConnectCoordinator private constructor(
         }
 
         fun requestOpen() {
-            events.trySend(Event.Open)
+            events.trySend(Event.ManualOpen)
+        }
+
+        fun requestSystemOpen(address: String) {
+            events.trySend(Event.SystemOpen(address))
         }
 
         suspend fun disconnect() {
@@ -239,22 +249,38 @@ class AutoConnectCoordinator private constructor(
 
         private suspend fun process(event: Event) {
             when (event) {
-                is Event.Open -> onOpen()
-                is Event.SessionChanged -> onSessionChanged(event.view)
+                Event.ManualOpen -> onManualOpen()
+
+                is Event.SystemOpen -> {
+                    if (canStart() && isAutoConnectEnabled() && event.address == selectedAddress) {
+                        beginCampaign()
+                    }
+                }
+
+                Event.SessionChanged -> onSessionChanged()
+
                 is Event.AttemptFinished -> onAttemptFinished(event.attempt, event.outcome)
+
                 is Event.RetryDue -> onRetryDue(event.attempt)
+
                 is Event.WindowExpired -> onWindowExpired(event.attempt)
+
                 is Event.Disconnect -> onDisconnect(event.done)
             }
         }
 
-        private fun onOpen() {
-            when (phase) {
-                // A duplicate request joins the running attempt or recovery instead of starting another one.
-                Phase.Opening, Phase.Active, Phase.Recovering -> Unit
+        private fun canStart(): Boolean = phase == Phase.Idle || phase == Phase.Lost
 
-                Phase.Idle, Phase.Lost -> beginCampaign()
+        private suspend fun onManualOpen() {
+            if (!canStart()) return
+            selectedAddress = try {
+                savedPilotAddress()?.let(::canonicalMacAddress)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                null
             }
+            beginCampaign()
         }
 
         private fun beginCampaign() {
@@ -284,7 +310,9 @@ class AutoConnectCoordinator private constructor(
             startWindow(attempt)
         }
 
-        private fun onSessionChanged(view: ModularSessionView) {
+        private fun onSessionChanged() {
+            // A queued notification may belong to a released registration.
+            val view = service.activeSessionView ?: return
             when (phase) {
                 // While an attempt runs, the attempt observes the settled revision itself. Revisions of the
                 // closing previous session would otherwise start a second recovery.
@@ -313,27 +341,22 @@ class AutoConnectCoordinator private constructor(
             }
         }
 
-        private suspend fun onAttemptFinished(attempt: Long, outcome: AttemptOutcome) {
+        private fun onAttemptFinished(attempt: Long, outcome: AttemptOutcome) {
             if (attempt != epoch) return
             if (phase != Phase.Opening && phase != Phase.Recovering) return
             when (outcome) {
-                is AttemptOutcome.Settled -> onSettled(outcome.view)
+                AttemptOutcome.Settled -> onSettled()
                 is AttemptOutcome.Failed -> onAttemptFailed(outcome.failure)
             }
         }
 
-        /**
-         * Handles the revision an attempt settled on, but only if it is still the latest one.
-         *
-         * The service may publish a newer revision while the attempt's outcome waits in the queue: a fast
-         * disconnect right after the first `Ready` leaves the captured revision stale. Activating that stale
-         * `Ready` would hide the loss, so the newer revision is handled instead and a failure starts the
-         * recovery. [ModularDeviceService] publishes only revisions of the active registration, so a higher
-         * revision than the captured one is the latest revision of the same registration.
-         */
-        private suspend fun onSettled(settled: ModularSessionView) {
-            val current = service.sessionView.value
-            val view = if (current.revision > settled.revision) current else settled
+        private fun onSettled() {
+            // Ready can be followed by a loss before the completion reaches this queue.
+            val view = service.activeSessionView
+            if (view == null) {
+                onAttemptFailed(TIMEOUT_FAILURE)
+                return
+            }
             when (val connection = view.connection) {
                 is ModularConnection.Ready -> activate(view, connection.snapshot)
 
@@ -371,9 +394,8 @@ class AutoConnectCoordinator private constructor(
             publishServiceView(view)
         }
 
-        private suspend fun onAttemptFailed(failure: ModularSessionFailure) {
+        private fun onAttemptFailed(failure: ModularSessionFailure) {
             lastFailure = failure
-            attemptJob = null
             if (isTerminal(failure)) {
                 lose(failure)
                 return
@@ -408,21 +430,15 @@ class AutoConnectCoordinator private constructor(
             retryJob = null
             windowJob?.cancel()
             windowJob = null
-            // A recovery attempt may still be inside its open call: it is cancelled and its outcome then
-            // ignored by the phase check and the epoch. The cleanup releases a session the attempt managed
-            // to open, unless a Retry already started the next campaign. The session identity is read before
-            // the epoch check and the close is bound to it, so a Retry that opens the next session while this
-            // cleanup is queued cannot have its session closed by the delayed cleanup.
-            val lostEpoch = epoch
+            val previousCleanup = cleanupJob
             val inFlight = attemptJob
             attemptJob = null
             inFlight?.cancel()
-            scope.launch {
+            // The bridge may still open a link while cancellation crosses the native boundary.
+            cleanupJob = scope.launch {
+                previousCleanup?.join()
                 inFlight?.join()
-                val released = service.activeSessionToken
-                if (released != null && epoch == lostEpoch && phase == Phase.Lost) {
-                    runCatching { service.closeSession(released) }
-                }
+                releaseForStop()
             }
             publish(
                 ModularConnection.Failed(
@@ -437,29 +453,35 @@ class AutoConnectCoordinator private constructor(
                 // The new epoch rejects every outcome of an attempt that is still finishing.
                 nextEpoch()
                 phase = Phase.Idle
-                attemptJob?.cancelAndJoin()
-                attemptJob = null
+                selectedAddress = null
                 retryJob?.cancel()
                 retryJob = null
                 windowJob?.cancel()
                 windowJob = null
-                try {
-                    if (service.isOpen) {
-                        service.closeSession()
-                    }
-                } catch (_: ModularServiceException) {
-                    // The service is released as far as it can be; the screen still shows the closed state.
-                }
+                attemptJob?.cancelAndJoin()
+                attemptJob = null
+                cleanupJob?.join()
+                cleanupJob = null
+                releaseForStop()
                 lastFailure = null
-                publishServiceView(service.sessionView.value)
+                lastConfirmed = null
+                val remaining = service.activeSessionView
+                if (remaining == null) {
+                    publish(ModularConnection.Closed)
+                } else {
+                    publishServiceView(remaining)
+                }
             } finally {
                 done.complete(Unit)
             }
         }
 
         private fun startAttempt(attempt: Long) {
-            attemptJob?.cancel()
+            val previousAttempt = attemptJob
+            val cleanup = cleanupJob
             attemptJob = scope.launch {
+                previousAttempt?.join()
+                cleanup?.join()
                 events.send(Event.AttemptFinished(attempt, runAttempt()))
             }
         }
@@ -482,8 +504,9 @@ class AutoConnectCoordinator private constructor(
          * the generic connect cause.
          */
         private suspend fun runAttempt(): AttemptOutcome {
-            val releaseFailure = releasePreviousSession()
+            var releaseFailure: ModularSessionFailure? = null
             return try {
+                releaseFailure = releasePreviousSession()
                 service.openSession()
                 val settled = withTimeoutOrNull(attemptTimeout) {
                     service.sessionView.first { it.connection.isSettled() }
@@ -491,7 +514,7 @@ class AutoConnectCoordinator private constructor(
                 if (settled == null) {
                     AttemptOutcome.Failed(TIMEOUT_FAILURE)
                 } else {
-                    AttemptOutcome.Settled(settled)
+                    AttemptOutcome.Settled
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -510,20 +533,26 @@ class AutoConnectCoordinator private constructor(
          *
          * The bridge reports the original disconnect cause as a typed close failure after it released the
          * replaced transport; that is the normal outcome of replacing a lost session, not a reason to abort
-         * the attempt before it opens the new socket. Any other close failure released the service as far as
-         * it can, so the attempt still continues and only the typed cause is missing.
+         * the attempt before it opens the new socket. Other failures leave reopening to a later attempt.
          */
         private suspend fun releasePreviousSession(): ModularSessionFailure? {
             if (!service.isOpen) return null
             return try {
                 service.closeSession()
                 null
+            } catch (failure: ModularServiceException.CloseFailed) {
+                if (service.isOpen) throw failure
+                failure.failure
+            }
+        }
+
+        private suspend fun releaseForStop() {
+            try {
+                releasePreviousSession()
             } catch (cancellation: CancellationException) {
                 throw cancellation
-            } catch (failure: ModularServiceException) {
-                (failure as? ModularServiceException.CloseFailed)?.failure
             } catch (_: Exception) {
-                null
+                // The caller can still observe whether the service completed its release.
             }
         }
 
@@ -585,8 +614,9 @@ class AutoConnectCoordinator private constructor(
         }
 
         private sealed interface Event {
-            data object Open : Event
-            data class SessionChanged(val view: ModularSessionView) : Event
+            data object ManualOpen : Event
+            data class SystemOpen(val address: String) : Event
+            data object SessionChanged : Event
             data class AttemptFinished(val attempt: Long, val outcome: AttemptOutcome) : Event
             data class RetryDue(val attempt: Long) : Event
             data class WindowExpired(val attempt: Long) : Event
@@ -594,7 +624,7 @@ class AutoConnectCoordinator private constructor(
         }
 
         private sealed interface AttemptOutcome {
-            data class Settled(val view: ModularSessionView) : AttemptOutcome
+            data object Settled : AttemptOutcome
 
             data class Failed(val failure: ModularSessionFailure) : AttemptOutcome
         }

@@ -75,26 +75,22 @@ ordered initial snapshot, concurrent mode cycles restoring the confirmed
 original mode, an explicit close during a held mode write, a subscription
 released from the listener callback, and the external reconnect policy that
 reports a lost link as a typed failure without another attempt.
-The coordinator tests run on the test scheduler with virtual time: duplicate and
-concurrent manual requests share one attempt, a typed loss recovers without
-another OS event and with the autoconnect toggle off, the 30-second window ends
-with the typed cause and the Retry action, a late revision of the replaced
-session is ignored, an explicit disconnect cancels an in-flight attempt or the
-recovery, and a write stays disabled until the recovered session confirms a
-fresh synchronization. The toggle gates only OS-event starts, and a manual
-request opens the session while it is off. A controlled-order test interleaves
-the attempt, the queue and the service with a manual dispatcher: a newer failed
-revision wins over the stale `Ready` an attempt captured, so a fast disconnect
-is not hidden, and a delayed cleanup bound to the lost session cannot close the
-session a Retry opened. The attempt after a loss continues opening after the
-bridge reports the replaced session's typed cause as a close failure, and that
-original cause is preserved instead of being replaced by the generic connect
-cause. The service close is bound to the session token, so closing a session
-that was replaced in the meantime leaves the new one open. The system-event
-routing is covered end to end in JVM: an allowed ACL or profile event, and the
-reconcile after a companion-presence start, still start the legacy device
-service and also reach the modular queue; the autoconnect toggle still refuses
-the start.
+The coordinator tests use virtual time and a manual dispatcher. Duplicate opens
+share one attempt, a typed loss recovers while autoconnect is off, and the
+30-second window ends with the typed cause and Retry. The queue reads the active
+registration's latest snapshot before publishing `Ready`. After a timeout, Retry
+waits for the expired open to finish and releases any socket it opened. Explicit
+disconnect clears the connection, and queued revisions cannot restart it. An
+attempt can continue after the bridge releases a socket and reports its typed
+failure.
+
+An allowed ACL or profile event, including a companion-presence reconcile,
+continues to start the legacy device service. The modular pilot only accepts
+events for the single saved, non-demo A3954 associated with its manual launch.
+With no unique saved A3954, it runs the virtual scenario by manual request.
+The coordinator rechecks the autoconnect toggle when it consumes an OS request.
+Explicit disconnect clears the address binding. The modular transport remains
+virtual until [#276](https://github.com/SckraT/OpenSCL4/issues/276).
 
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with

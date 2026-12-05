@@ -2,6 +2,8 @@ package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.preferences.Preferences
+import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
+import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -36,9 +38,16 @@ object ModularDeviceServiceModule {
     fun provideAutoConnectCoordinator(
         service: ModularDeviceService,
         preferences: Preferences,
+        session: OpenScq30Session,
     ): AutoConnectCoordinator = AutoConnectCoordinator(
         isAutoConnectEnabled = { preferences.autoConnect },
         session = service,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        savedPilotAddress = { savedA3954Address(session.pairedDevices()) },
     )
 }
+
+/** A pilot launch can bind system events to a saved A3954 when the choice is unambiguous. */
+internal fun savedA3954Address(devices: List<PairedDevice>): String? = devices
+    .singleOrNull { !it.isDemo && it.model == "SoundcoreA3954" }
+    ?.macAddress

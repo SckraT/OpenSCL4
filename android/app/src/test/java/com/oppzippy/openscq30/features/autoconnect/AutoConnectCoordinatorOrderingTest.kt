@@ -17,7 +17,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -74,10 +77,10 @@ class AutoConnectCoordinatorOrderingTest {
     }
 
     @Test
-    fun aDelayedCleanupOfTheLostSessionDoesNotCloseTheRetriedSession() = runTest {
-        val manual = ManualDispatcher()
+    fun retryWaitsForTheLateOpenOfTheExpiredAttemptToBeReleased() = runTest {
+        val dispatcher = ManualDispatcher()
         val bridges = FakeModularSessions()
-        val service = ModularDeviceService(manual, bridges)
+        val service = ModularDeviceService(dispatcher, bridges)
         val coordinator = AutoConnectCoordinator(
             isAutoConnectEnabled = { true },
             session = service,
@@ -86,47 +89,92 @@ class AutoConnectCoordinatorOrderingTest {
 
         coordinator.requestSessionOpen()
         runCurrent()
-        manual.runAll()
+        assertEquals(1, dispatcher.pending())
+        advanceTimeBy(30_001)
         runCurrent()
-        bridges.last().emitReady()
-        runCurrent()
-        assertTrue(isWritable(coordinator))
+        assertTrue(coordinator.sessionView.value.connection is ModularConnection.Failed)
 
-        // A terminal cause ends the campaign and queues the cleanup of the lost session. The cleanup runs
-        // until it reaches the service and waits there for the service dispatcher.
-        val lost = bridges.last()
-        lost.emit(
-            failedView(
-                revision = lost.current.revision + 1uL,
-                failure = ModularSessionFailure.Transport(
-                    stage = ModularIoStage.CONNECT,
-                    failure = ModularTransportFailure.ACCESS_DENIED,
-                ),
-                lastConfirmed = snapshot(),
-            ),
-        )
-        runCurrent()
-        assertEquals("the cleanup of the lost session is queued", 1, manual.pending())
-
-        // A Retry starts while the old cleanup is still queued: its attempt releases the old session and
-        // opens the new one before the delayed cleanup reaches the service lock.
         coordinator.requestSessionOpen()
         runCurrent()
-        manual.runLast()
-        runCurrent()
-        manual.runLast()
-        runCurrent()
+        assertEquals("only the expired Open is queued on the service", 1, dispatcher.pending())
+        settle(dispatcher)
+
         assertEquals(2, bridges.created.size)
-        assertEquals("only the delayed cleanup is left", 1, manual.pending())
-
-        manual.runAll()
-
-        assertTrue("the delayed cleanup must not close the retried session", service.isOpen)
+        assertEquals(1, bridges.created.first().closeCount)
         assertEquals(0, bridges.last().closeCount)
-
         bridges.last().emitReady()
         runCurrent()
         assertTrue(isWritable(coordinator))
+    }
+
+    @Test
+    fun eventsQueuedDuringExplicitDisconnectCannotReopenTheReleasedSession() = runTest {
+        val dispatcher = ManualDispatcher()
+        val bridges = FakeModularSessions()
+        val service = ModularDeviceService(dispatcher, bridges)
+        val coordinator = AutoConnectCoordinator(
+            isAutoConnectEnabled = { true },
+            session = service,
+            scope = backgroundScope,
+        )
+
+        coordinator.requestSessionOpen()
+        settle(dispatcher)
+        val old = bridges.last()
+        old.emitReady()
+        runCurrent()
+        val close = backgroundScope.launch { coordinator.disconnectSession() }
+        runCurrent()
+        assertTrue(service.isOpen)
+
+        old.emitReady()
+        runCurrent()
+        old.failCloseWith(DISCONNECTED_FAILURE)
+        bridges.emitFailure()
+        runCurrent()
+        settle(dispatcher)
+
+        assertTrue(close.isCompleted)
+        assertEquals(1, bridges.created.size)
+        assertFalse(service.isOpen)
+        assertEquals(ModularConnection.Closed, coordinator.sessionView.value.connection)
+    }
+
+    @Test
+    fun anExplicitCloseClearsTheFailureAfterTheLostSocketWasReleased() = runTest {
+        val dispatcher = ManualDispatcher()
+        val bridges = FakeModularSessions()
+        val service = ModularDeviceService(dispatcher, bridges)
+        val coordinator = AutoConnectCoordinator(
+            isAutoConnectEnabled = { true },
+            session = service,
+            scope = backgroundScope,
+        )
+        coordinator.requestSessionOpen()
+        settle(dispatcher)
+        bridges.last().emitReady()
+        runCurrent()
+
+        val failure = ModularSessionFailure.Transport(ModularIoStage.CONNECT, ModularTransportFailure.ACCESS_DENIED)
+        bridges.last().failCloseWith(failure)
+        bridges.emitFailure(failure)
+        settle(dispatcher)
+        assertFalse(service.isOpen)
+        assertTrue(coordinator.sessionView.value.connection is ModularConnection.Failed)
+
+        val close = backgroundScope.launch { coordinator.disconnectSession() }
+        settle(dispatcher)
+
+        assertTrue(close.isCompleted)
+        assertEquals(ModularConnection.Closed, coordinator.sessionView.value.connection)
+    }
+
+    private fun TestScope.settle(dispatcher: ManualDispatcher) {
+        runCurrent()
+        while (dispatcher.pending() > 0) {
+            dispatcher.runAll()
+            runCurrent()
+        }
     }
 
     private fun isWritable(coordinator: AutoConnectCoordinator): Boolean =

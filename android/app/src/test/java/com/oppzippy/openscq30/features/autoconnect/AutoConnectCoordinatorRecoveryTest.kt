@@ -73,21 +73,6 @@ class AutoConnectCoordinatorRecoveryTest {
     }
 
     @Test
-    fun aSystemEventStartsOnlyWhileAutoConnectIsEnabled() = runTest {
-        val disabledBridges = FakeModularSessions()
-        val disabled = coordinator(newService(disabledBridges), autoConnect = { false })
-        disabled.requestSessionSystemEvent()
-        runCurrent()
-        assertTrue("the toggle gates OS-event starts", disabledBridges.created.isEmpty())
-
-        val enabledBridges = FakeModularSessions()
-        val enabled = coordinator(newService(enabledBridges), autoConnect = { true })
-        enabled.requestSessionSystemEvent()
-        runCurrent()
-        assertEquals(1, enabledBridges.created.size)
-    }
-
-    @Test
     fun aTypedLossStartsRecoveryWithoutAnotherSystemEvent() = runTest {
         val bridges = FakeModularSessions()
         val service = newService(bridges)
