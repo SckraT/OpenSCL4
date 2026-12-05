@@ -1,0 +1,219 @@
+package com.oppzippy.openscq30.features.modular
+
+import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
+import com.oppzippy.openscq30.lib.bindings.ModularSessionService
+import com.oppzippy.openscq30.lib.bindings.ModularSessionView
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * Owns the modular session object and its single UniFFI subscription.
+ *
+ * The service outlives the Compose screen: leaving the screen only stops collecting [sessionView], while
+ * the session and its listener stay open. [closeSession] releases both the link and the subscription and
+ * cancels an accepted cycle that is still running.
+ *
+ * Lifecycle transitions and the whole mode cycle are serialized on the service. A reopen waits for the
+ * previous close to release its link and registration, and a re-entered screen cannot start an overlapping
+ * mode cycle. An accepted operation runs to completion even when the coroutine that called it is cancelled
+ * with the screen; only the caller's result is lost, while [sessionView] still delivers the confirmed state.
+ * An explicit [closeSession] is different: it ends the session's queue before it waits for the accepted
+ * cycle, as the session contract requires for an explicit disconnect.
+ */
+class ModularDeviceService internal constructor(
+    private val dispatcher: CoroutineDispatcher,
+    private val createSession: () -> ModularSessionBridge,
+) {
+    /** Creates the production service that opens the virtual A3954 through the UniFFI bridge. */
+    constructor() : this(Dispatchers.IO, { UniFfiModularSessionBridge(ModularSessionService()) })
+
+    private val lock = Any()
+    private val lifecycle = Mutex()
+    private val cycle = Mutex()
+
+    private val _sessionView = MutableStateFlow(closedView())
+    val sessionView: StateFlow<ModularSessionView> = _sessionView.asStateFlow()
+
+    private var session: ActiveSession? = null
+    private var nextGeneration = 0L
+    private var nextRegistrationId = 0L
+
+    val isOpen: Boolean
+        get() = synchronized(lock) { session != null }
+
+    /**
+     * Opens the virtual A3954 session through the bridge and registers its one listener.
+     *
+     * The call waits for a close that is still releasing the previous session, so a re-entered screen can
+     * never observe two sessions. Repeated calls while the session is open are a no-op.
+     */
+    suspend fun openSession() = withContext(NonCancellable + dispatcher) {
+        lifecycle.withLock {
+            if (synchronized(lock) { session != null }) {
+                return@withLock
+            }
+            openLocked()
+        }
+    }
+
+    /**
+     * Changes the sound mode and restores the confirmed original mode.
+     *
+     * The bridge reads the original mode only after the service grants the execution right, so a cycle
+     * from a re-entered screen waits instead of turning another cycle's intermediate mode into the
+     * original. Leaving the screen does not cancel an accepted cycle; an explicit close does.
+     */
+    suspend fun cycleSoundMode(): ModularModeCycle = withContext(NonCancellable + dispatcher) {
+        cycle.withLock {
+            val opened = synchronized(lock) { session } ?: throw ModularSessionNotOpenException()
+            if (opened.closing) {
+                throw ModularSessionNotOpenException()
+            }
+            opened.bridge.cycleSoundMode()
+        }
+    }
+
+    /**
+     * Closes the session and releases the subscription.
+     *
+     * An explicit close ends the session's command queue through the bridge before it waits for the
+     * accepted cycle, so the cycle returns its typed result instead of sending its restore write after the
+     * click. A concurrent open waits until the link and the registration are released. The typed bridge
+     * failure of a session that already failed is propagated after the subscription is released, so the
+     * caller can present the cause while the service is still in a clean closed state.
+     */
+    suspend fun closeSession() = withContext(NonCancellable + dispatcher) {
+        lifecycle.withLock {
+            val closing = synchronized(lock) {
+                session?.also { it.closing = true }
+            } ?: return@withLock
+            // The bridge close comes before the cycle right on purpose: it ends the queue and rejects the
+            // restore write of a cycle that is still running. Waiting for the cycle right first would let
+            // that write reach the device after the explicit close.
+            val failure = try {
+                closing.bridge.closeSession()
+                null
+            } catch (error: Throwable) {
+                error
+            }
+            // The cancelled cycle returns its typed result and releases the right before the final state is
+            // published and the registration is released.
+            cycle.withLock {
+                finishClose(closing, failure)
+            }
+        }
+    }
+
+    private fun openLocked() {
+        val opened = createSession()
+        val generation = synchronized(lock) {
+            val generation = nextGeneration
+            nextGeneration += 1
+            generation
+        }
+        try {
+            opened.open()
+            val initial = opened.currentView()
+            val registrationId = synchronized(lock) {
+                val active = ActiveSession(generation, opened, initial.revision)
+                session = active
+                val registrationId = nextRegistrationId
+                nextRegistrationId += 1
+                active.registrationId = registrationId
+                _sessionView.value = initial
+                registrationId
+            }
+            // The bridge delivers the cached revision before subscribe returns; it is ignored as a
+            // duplicate, and every later revision is accepted only for this generation and registration.
+            val registration = opened.subscribe(SessionListener(generation, registrationId))
+            synchronized(lock) {
+                session?.takeIf { it.generation == generation }?.registration = registration
+            }
+        } catch (failure: Throwable) {
+            synchronized(lock) {
+                if (session?.generation == generation) {
+                    session = null
+                }
+            }
+            runCatching { opened.destroy() }
+            throw failure
+        }
+    }
+
+    /**
+     * Releases the session the bridge already closed.
+     *
+     * The caller holds the cycle right, so the cancelled cycle has returned and no other cycle can touch the
+     * bridge while its registration is released and the object is destroyed.
+     */
+    private fun finishClose(closing: ActiveSession, failure: Throwable?) {
+        // Keep the session registered while the bridge finished, so the final
+        // revision reaches the listener before the registration is released.
+        val finalView = closing.bridge.currentView()
+        val registration = synchronized(lock) {
+            if (session?.generation == closing.generation) {
+                session = null
+                _sessionView.value = finalView
+            }
+            closing.registration
+        }
+        try {
+            registration?.unsubscribe()
+        } finally {
+            registration?.destroy()
+            closing.bridge.destroy()
+        }
+        failure?.let { throw it }
+    }
+
+    private fun applyView(generation: Long, registrationId: Long, view: ModularSessionView) {
+        synchronized(lock) {
+            val active = session ?: return
+            if (active.generation != generation || active.registrationId != registrationId) {
+                // A revision of a replaced session or registration is released
+                // with it and must not overwrite the active one.
+                return
+            }
+            if (view.revision <= active.lastRevision) {
+                // Revisions only move forward; a delayed initial snapshot cannot
+                // replace a fresher revision of the same registration.
+                return
+            }
+            active.lastRevision = view.revision
+            _sessionView.value = view
+        }
+    }
+
+    private inner class SessionListener(private val generation: Long, private val registrationId: Long) :
+        ModularSessionListener {
+        override fun onView(view: ModularSessionView) {
+            applyView(generation, registrationId, view)
+        }
+    }
+
+    private class ActiveSession(val generation: Long, val bridge: ModularSessionBridge, var lastRevision: ULong) {
+        var registrationId: Long = 0
+        var registration: ModularSessionRegistration? = null
+        var closing: Boolean = false
+    }
+
+    private companion object {
+        fun closedView() = ModularSessionView(
+            revision = 0uL,
+            generation = 0uL,
+            connection = ModularConnection.Closed,
+        )
+    }
+}
+
+/** The service has no open session; the caller must open one before writing. */
+class ModularSessionNotOpenException : IllegalStateException("the modular session is not open")

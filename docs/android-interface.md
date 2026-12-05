@@ -60,6 +60,20 @@ responsiveness while synchronous native reads are blocked.
 `SoundNavigationTest` exercises real demo-device writes and connection-preserving
 Back navigation. Existing device-setting, migration and notification tests use
 the new interface paths.
+The modular pilot's JVM tests cover the virtual A3954 session through the UniFFI
+bridge: the confirmed battery and mode snapshot, the typed change and restore
+results, keeping the session when the screen is left, re-subscribing to the
+service on re-entry, releasing the subscription when the service is closed, and
+releasing it from inside the listener callback. Deterministic lifecycle tests
+deliver the listener events in a controlled order: a revision of a replaced
+registration and a delayed initial snapshot of one registration are ignored, a
+reopen waits for the previous link and registration, and a screen that leaves
+during an accepted cycle lets the cycle finish. An explicit close ends the
+queue before it waits for the accepted cycle, so the cycle reports typed results
+and writes no restore frame after the click. The Rust bridge tests cover the
+ordered initial snapshot, concurrent mode cycles restoring the confirmed
+original mode, an explicit close during a held mode write, and a subscription
+released from the listener callback.
 
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with

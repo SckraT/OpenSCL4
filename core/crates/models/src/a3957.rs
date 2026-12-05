@@ -457,25 +457,43 @@ pub fn submode_write_steps(
     Ok(path.into_iter().map(MigrationState::controls).collect())
 }
 
-/// Whether a fresh Liberty 5 control block reports the requested sub-mode.
-pub fn submode_matches(setting: crate::ExtendedSoundModeSetting, controls: [u8; 7]) -> bool {
-    use crate::{ExtendedSoundModeSetting, NoiseCancelingMode, TransportationMode};
+/// The value reported in the requested Liberty 5 control field.
+pub fn submode_observed(
+    setting: crate::ExtendedSoundModeSetting,
+    controls: [u8; 7],
+) -> Option<crate::ExtendedSoundModeSetting> {
+    use crate::{
+        ExtendedSoundModeSetting as Setting, NoiseCancelingMode, TransparencyMode,
+        TransportationMode,
+    };
 
     match setting {
-        ExtendedSoundModeSetting::Transparency(value) => controls[2] == value.wire(),
-        ExtendedSoundModeSetting::NoiseCanceling(
-            value @ (NoiseCancelingMode::Manual | NoiseCancelingMode::Transportation),
-        ) => controls[3] == value.wire(),
-        ExtendedSoundModeSetting::ManualNoiseCanceling(level) => {
-            (1..=5).contains(&level) && controls[1] >> 4 == level
+        Setting::Transparency(_) => {
+            TransparencyMode::decode(controls[2]).map(Setting::Transparency)
         }
-        ExtendedSoundModeSetting::Transportation(TransportationMode::Plane) => controls[6] == 0,
-        ExtendedSoundModeSetting::Transportation(TransportationMode::Car) => controls[6] == 3,
-        ExtendedSoundModeSetting::WindNoiseSuppression(enabled) => {
-            (controls[4] & 1 != 0) == enabled
+        Setting::NoiseCanceling(_) => {
+            NoiseCancelingMode::decode(ModelDriver::A3957, controls[3]).map(Setting::NoiseCanceling)
         }
-        _ => false,
+        Setting::ManualNoiseCanceling(_) => {
+            let level = controls[1] >> 4;
+            (1..=5)
+                .contains(&level)
+                .then_some(Setting::ManualNoiseCanceling(level))
+        }
+        Setting::Transportation(_) => match controls[6] {
+            0 => Some(Setting::Transportation(TransportationMode::Plane)),
+            3 => Some(Setting::Transportation(TransportationMode::Car)),
+            _ => None,
+        },
+        Setting::WindNoiseSuppression(_) => {
+            Some(Setting::WindNoiseSuppression(controls[4] & 1 != 0))
+        }
+        _ => None,
     }
+}
+
+pub fn wind_detected(controls: [u8; 7]) -> bool {
+    controls[4] & WIND_DETECTED != 0
 }
 
 /// Builds the documented `03 87` equalizer write from a fresh state response.

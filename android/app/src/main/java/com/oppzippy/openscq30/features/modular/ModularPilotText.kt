@@ -1,0 +1,135 @@
+package com.oppzippy.openscq30.features.modular
+
+import androidx.annotation.StringRes
+import com.oppzippy.openscq30.R
+
+/** Resource of the connection status line. */
+@StringRes
+internal fun ModularPilotConnection.statusRes(): Int = when (this) {
+    is ModularPilotConnection.Connecting -> R.string.modular_pilot_status_connecting
+    is ModularPilotConnection.Ready -> R.string.modular_pilot_status_connected
+    is ModularPilotConnection.Reconnecting -> R.string.modular_pilot_status_reconnecting
+    is ModularPilotConnection.ReadOnly -> R.string.modular_pilot_status_read_only
+    is ModularPilotConnection.PoweringOff -> R.string.modular_pilot_status_powering_off
+    is ModularPilotConnection.PoweredOff -> R.string.modular_pilot_status_powered_off
+    is ModularPilotConnection.Closed -> R.string.modular_pilot_status_closed
+    is ModularPilotConnection.Failed -> R.string.modular_pilot_status_failed
+}
+
+/** Resource of the failure summary of a connection. */
+@StringRes
+internal fun ModularPilotConnection.failureRes(): Int? = when (this) {
+    is ModularPilotConnection.Reconnecting -> failure.summaryRes()
+    is ModularPilotConnection.Failed -> failure.summaryRes()
+    else -> null
+}
+
+/** Resource of a read-only reason. */
+@StringRes
+internal fun ModularPilotReadOnlyReason.summaryRes(): Int = when (this) {
+    ModularPilotReadOnlyReason.UNKNOWN_IDENTITY -> R.string.modular_pilot_read_only_unknown_identity
+    ModularPilotReadOnlyReason.AMBIGUOUS_MODEL -> R.string.modular_pilot_read_only_ambiguous_model
+    ModularPilotReadOnlyReason.INCOMPATIBLE_STATE -> R.string.modular_pilot_read_only_incompatible_state
+}
+
+/** Resource of a typed session failure. */
+@StringRes
+internal fun ModularPilotFailure.summaryRes(): Int = when (this) {
+    is ModularPilotFailure.Transport -> when (failure) {
+        ModularPilotTransportFailure.DISCONNECTED -> R.string.modular_pilot_failure_disconnected
+        ModularPilotTransportFailure.ACCESS_DENIED -> R.string.modular_pilot_failure_access_denied
+        else -> R.string.modular_pilot_failure_transport
+    }
+
+    is ModularPilotFailure.Timeout -> R.string.modular_pilot_failure_timeout
+
+    is ModularPilotFailure.Encode -> R.string.modular_pilot_failure_encode
+
+    is ModularPilotFailure.Model -> R.string.modular_pilot_failure_model
+
+    is ModularPilotFailure.Closed -> R.string.modular_pilot_failure_closed
+}
+
+/** Resource of the I/O stage in a transport or timeout failure. */
+@StringRes
+internal fun ModularPilotIoStage.summaryRes(): Int = when (this) {
+    ModularPilotIoStage.CONNECT -> R.string.modular_pilot_stage_connect
+    ModularPilotIoStage.SEND -> R.string.modular_pilot_stage_send
+    ModularPilotIoStage.RECEIVE -> R.string.modular_pilot_stage_receive
+    ModularPilotIoStage.CLOSE -> R.string.modular_pilot_stage_close
+}
+
+/** Resource of a sound mode. */
+@StringRes
+internal fun ModularPilotMode.summaryRes(): Int = when (this) {
+    ModularPilotMode.NORMAL -> R.string.modular_pilot_mode_normal
+    ModularPilotMode.NOISE_CANCELING -> R.string.modular_pilot_mode_noise_canceling
+    ModularPilotMode.TRANSPARENCY -> R.string.modular_pilot_mode_transparency
+    ModularPilotMode.AIRPLANE_MODE -> R.string.modular_pilot_mode_airplane
+}
+
+/** Resource of the outcome line of one write. */
+@StringRes
+internal fun ModularPilotWriteOutcome.summaryRes(): Int = when (this) {
+    is ModularPilotWriteOutcome.Applied -> R.string.modular_pilot_write_applied
+    is ModularPilotWriteOutcome.AlreadyInState -> R.string.modular_pilot_write_already_in_state
+    is ModularPilotWriteOutcome.Accepted -> R.string.modular_pilot_write_accepted
+    is ModularPilotWriteOutcome.Rejected -> R.string.modular_pilot_write_rejected
+    is ModularPilotWriteOutcome.Failed -> R.string.modular_pilot_write_failed
+    is ModularPilotWriteOutcome.UnsupportedOutcome -> R.string.modular_pilot_write_unsupported
+}
+
+/** Resource of the typed cause of a refused write. */
+@StringRes
+internal fun ModularPilotRejection.summaryRes(): Int = when (this) {
+    ModularPilotRejection.NOT_READY,
+    ModularPilotRejection.QUEUE_FULL,
+    ModularPilotRejection.EXPIRED_IN_QUEUE,
+    -> R.string.modular_pilot_rejection_not_ready
+
+    ModularPilotRejection.CLOSED -> R.string.modular_pilot_rejection_closed
+
+    ModularPilotRejection.READ_ONLY -> R.string.modular_pilot_rejection_read_only
+
+    ModularPilotRejection.UNSUPPORTED_SETTING,
+    ModularPilotRejection.UNAVAILABLE_SETTING,
+    ModularPilotRejection.INVALID_VALUE,
+    -> R.string.modular_pilot_rejection_unsupported
+
+    ModularPilotRejection.UNCONFIRMED_ACTION,
+    ModularPilotRejection.PEER_LIST_UNAVAILABLE,
+    ModularPilotRejection.PEER_NOT_FOUND,
+    -> R.string.modular_pilot_rejection_unconfirmed
+
+    ModularPilotRejection.UNSUPPORTED_SOUND_MODE -> R.string.modular_pilot_rejection_sound_mode
+}
+
+/** Resource of the typed cause of a failed write. */
+@StringRes
+internal fun ModularPilotCommandFailure.summaryRes(): Int = when (this) {
+    is ModularPilotCommandFailure.Session -> failure.summaryRes()
+    is ModularPilotCommandFailure.ReadTimeout -> R.string.modular_pilot_failure_timeout
+    is ModularPilotCommandFailure.Disconnected -> R.string.modular_pilot_failure_disconnected
+    is ModularPilotCommandFailure.ConfirmationInterrupted -> R.string.modular_pilot_write_unconfirmed
+    is ModularPilotCommandFailure.Unconfirmed -> R.string.modular_pilot_write_unconfirmed
+}
+
+/** Resource of a typed lifecycle failure of a pilot operation. */
+@StringRes
+internal fun ModularPilotOperationError.summaryRes(): Int = when (this) {
+    ModularPilotOperationError.ALREADY_OPEN -> R.string.modular_pilot_error_already_open
+
+    ModularPilotOperationError.NOT_OPEN -> R.string.modular_pilot_error_not_open
+
+    ModularPilotOperationError.NOT_READY -> R.string.modular_pilot_error_not_ready
+
+    ModularPilotOperationError.RUNTIME_UNAVAILABLE -> R.string.modular_pilot_error_runtime_unavailable
+
+    ModularPilotOperationError.CLOSE_FAILED -> R.string.modular_pilot_error_close_failed
+
+    ModularPilotOperationError.SOUND_MODE_UNAVAILABLE ->
+        R.string.modular_pilot_error_sound_mode_unavailable
+
+    ModularPilotOperationError.SOUND_MODE_UNSUPPORTED ->
+        R.string.modular_pilot_error_sound_mode_unsupported
+}

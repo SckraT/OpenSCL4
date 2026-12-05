@@ -305,7 +305,17 @@ impl PendingCommand {
     }
 
     /// Waits independently of any session event subscriber.
+    ///
+    /// Model refusals retain the same error representation as session events.
     pub async fn wait(self) -> CommandResult {
+        self.wait_with_admission()
+            .await
+            .map_err(CommandError::without_admission)
+    }
+
+    /// Waits for the command and distinguishes a pre-write refusal from a
+    /// model error after a write was attempted.
+    pub async fn wait_with_admission(self) -> CommandResult {
         self.outcome
             .await
             .unwrap_or_else(|_| Err(SessionError::Closed.into()))
@@ -627,7 +637,10 @@ impl SessionRunner {
         drop(slot);
         // The submitter and the event subscribers each receive the outcome.
         let _ = sender.send(result.clone());
-        let _ = events.send(SessionEvent::CommandCompleted { id, result });
+        let _ = events.send(SessionEvent::CommandCompleted {
+            id,
+            result: result.map_err(CommandError::without_admission),
+        });
     }
 
     fn publish(&self) {

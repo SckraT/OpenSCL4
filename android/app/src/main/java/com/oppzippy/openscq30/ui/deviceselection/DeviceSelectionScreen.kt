@@ -42,6 +42,7 @@ import com.oppzippy.openscq30.ui.deviceselection.screens.AppInfoScreen
 import com.oppzippy.openscq30.ui.deviceselection.screens.DeviceListingScreen
 import com.oppzippy.openscq30.ui.deviceselection.screens.SelectDeviceForPairingScreen
 import com.oppzippy.openscq30.ui.deviceselection.screens.SelectModelForPairingScreen
+import com.oppzippy.openscq30.ui.modular.ModularPilotScreen
 import com.oppzippy.openscq30.ui.settings.SettingsPage
 import com.oppzippy.openscq30.ui.utils.NavTransitions
 import com.oppzippy.openscq30.ui.utils.PermissionCheck
@@ -270,10 +271,15 @@ private fun DeviceSelectionContent(
         composable<Screen.Settings> {
             SettingsPage(
                 onBackClick = { navController.popBackStack() },
+                onModularPilot = { navController.navigate(Screen.ModularPilot) },
                 soundModesViewApplies = soundModesViewApplies,
                 systemBatteryApplies = systemBatteryApplies,
                 systemBatteryTwsApplies = systemBatteryTwsApplies,
             )
+        }
+
+        composable<Screen.ModularPilot> {
+            ModularPilotScreen(onBackClick = { navController.popBackStack() })
         }
     }
 }
@@ -310,4 +316,7 @@ private sealed class Screen {
 
     @Serializable
     data object Settings : Screen()
+
+    @Serializable
+    data object ModularPilot : Screen()
 }

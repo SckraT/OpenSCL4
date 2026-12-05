@@ -41,6 +41,61 @@ const EQUALIZER_MAX_DECIBELS: i16 = 6;
 /// Number of entries in the A3116 auto power off table.
 pub const AUTO_POWER_OFF_DURATION_COUNT: u8 = 4;
 
+/// The custom-curve preset id of the legacy A3116 equalizer registration.
+///
+/// The legacy module registers `custom_preset_id: Some(0xf)`; a requested curve
+/// is written under this id and the state reports it for a custom curve.
+pub const CUSTOM_PRESET_ID: u16 = 0x0f;
+
+/// One factory preset in the legacy A3116 equalizer table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Preset {
+    /// Preset identifier on the wire.
+    pub id: u16,
+    /// Preset name in the legacy driver.
+    pub name: &'static str,
+    /// Shared ten-band curve in tenths of a decibel; the A3116 reads nine bands.
+    pub volume_adjustments: [i16; crate::EQUALIZER_BANDS],
+}
+
+/// The six legacy A3116 equalizer presets, ids `0`-`5`.
+///
+/// The registration defines every preset with a flat curve, so selecting one
+/// also rewrites the nine-band block to zero. Source:
+/// `lib/src/devices/soundcore/a3116/modules/equalizer.rs`.
+pub const PRESETS: [Preset; 6] = [
+    Preset {
+        id: 0,
+        name: "BassUp",
+        volume_adjustments: [0; crate::EQUALIZER_BANDS],
+    },
+    Preset {
+        id: 1,
+        name: "BassOff",
+        volume_adjustments: [0; crate::EQUALIZER_BANDS],
+    },
+    Preset {
+        id: 2,
+        name: "Voice",
+        volume_adjustments: [0; crate::EQUALIZER_BANDS],
+    },
+    Preset {
+        id: 3,
+        name: "Heavy",
+        volume_adjustments: [0; crate::EQUALIZER_BANDS],
+    },
+    Preset {
+        id: 4,
+        name: "Classic",
+        volume_adjustments: [0; crate::EQUALIZER_BANDS],
+    },
+    Preset {
+        id: 5,
+        name: "Original",
+        volume_adjustments: [0; crate::EQUALIZER_BANDS],
+    },
+];
+
 /// The A3116 volume write command.
 pub const A3116_VOLUME_COMMAND: [u8; 2] = [0x01, 0x81];
 /// The A3116 equalizer preset write command.
@@ -447,6 +502,39 @@ mod tests {
             equalizer_write_requests(two_byte_preset, STATE),
             Err(ModelError::InvalidEqualizerWrite)
         );
+    }
+
+    #[test]
+    fn factory_presets_are_the_legacy_six_entry_table() {
+        assert_eq!(
+            PRESETS.map(|preset| preset.name),
+            ["BassUp", "BassOff", "Voice", "Heavy", "Classic", "Original"],
+            "the legacy table order and names"
+        );
+        for (index, preset) in PRESETS.iter().enumerate() {
+            assert_eq!(
+                preset.id,
+                u16::try_from(index).expect("six presets"),
+                "{} keeps its legacy wire id",
+                preset.name
+            );
+            assert!(
+                equalizer_is_writable(EqualizerSetting {
+                    preset_id: preset.id,
+                    volume_adjustments: preset.volume_adjustments,
+                }),
+                "{} is a writable factory preset",
+                preset.name
+            );
+        }
+        assert_eq!(
+            CUSTOM_PRESET_ID, 0x0f,
+            "the legacy registration writes a custom curve under 0x0f"
+        );
+        assert!(equalizer_is_writable(EqualizerSetting {
+            preset_id: CUSTOM_PRESET_ID,
+            volume_adjustments: [-60, -50, -40, -30, -20, -10, 0, 10, 20, 0],
+        }));
     }
 
     #[test]

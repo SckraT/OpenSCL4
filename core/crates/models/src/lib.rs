@@ -80,9 +80,10 @@ pub use a3116::{
     A3116_AUTO_POWER_OFF_COMMAND, A3116_AUTO_POWER_OFF_FIELD, A3116_EQUALIZER_BANDS,
     A3116_EQUALIZER_BANDS_COMMAND, A3116_EQUALIZER_PRESET, A3116_EQUALIZER_PRESET_COMMAND,
     A3116_POWER_OFF_COMMAND, A3116_VOICE_PROMPT_COMMAND, A3116_VOICE_PROMPT_READ_COMMAND,
-    A3116_VOLUME_COMMAND, A3116_VOLUME_FIELD, VOLUME_MAX,
+    A3116_VOLUME_COMMAND, A3116_VOLUME_FIELD, CUSTOM_PRESET_ID as A3116_CUSTOM_PRESET_ID,
+    PRESETS as A3116_PRESETS, VOLUME_MAX,
 };
-pub use a3909::A3909_EQUALIZER_COMMAND;
+pub use a3909::{A3909_EQUALIZER_COMMAND, preset_setting as a3909_preset_setting};
 pub use a3931::{
     AUTO_POWER_OFF as A3931_AUTO_POWER_OFF, BUTTON_CONFIGURATION as A3931_BUTTON_CONFIGURATION,
     EQUALIZER_BAND_COUNT as A3931_EQUALIZER_BAND_COUNT,
@@ -4425,11 +4426,11 @@ impl DeviceState {
             ModelDriver::A3957 => matches!(
                 self.sound_mode_controls,
                 Some(SoundModeControls::A3957(controls))
-                    if a3957::submode_matches(setting, controls)
+                    if a3957::submode_observed(setting, controls) == Some(setting)
             ),
             ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968 => self
                 .dual_submode_block()
-                .is_some_and(|block| dual::submode_matches(setting, block)),
+                .is_some_and(|block| dual::submode_observed(setting, block) == Some(setting)),
             _ => false,
         }
     }
@@ -4438,8 +4439,38 @@ impl DeviceState {
         self,
         setting: ExtendedSoundModeSetting,
     ) -> Option<ExtendedSoundModeSetting> {
-        let modes = self.extended_sound_modes?;
-        modes.observed(setting)
+        match self.sound_mode_controls {
+            Some(SoundModeControls::A3957(controls)) => a3957::submode_observed(setting, controls),
+            _ if matches!(
+                self.model,
+                ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968
+            ) =>
+            {
+                dual::submode_observed(setting, self.dual_submode_block()?)
+            }
+            _ => self.extended_sound_modes?.observed(setting),
+        }
+    }
+
+    /// The reported adaptive ANC level in the extended control layout.
+    pub fn extended_adaptive_noise_canceling(self) -> Option<u8> {
+        match self.model {
+            ModelDriver::A3936 | ModelDriver::A3952 | ModelDriver::A3968 => {
+                dual::adaptive_level(self.dual_submode_block()?)
+            }
+            _ => self.extended_sound_modes?.adaptive_noise_canceling,
+        }
+    }
+
+    /// The wind-detection bit for models that expose it as a setting.
+    pub fn extended_wind_noise_detected(self) -> Option<bool> {
+        match self.sound_mode_controls {
+            Some(SoundModeControls::A3957(controls)) => Some(a3957::wind_detected(controls)),
+            _ if matches!(self.model, ModelDriver::A3936 | ModelDriver::A3968) => {
+                Some(dual::wind_detected(self.dual_submode_block()?))
+            }
+            _ => self.extended_sound_modes?.wind_noise_detected,
+        }
     }
 
     /// Builds the P40i ear-canal ANC write.
@@ -5408,9 +5439,25 @@ impl NoiseCancelingMode {
 
     fn decode(model: ModelDriver, byte: u8) -> Option<Self> {
         match (model, byte) {
-            (ModelDriver::A3947, 0) | (ModelDriver::A3955, 0) => Some(Self::Manual),
-            (ModelDriver::A3947, 1) | (ModelDriver::A3955, 1) => Some(Self::Adaptive),
-            (ModelDriver::A3947, 2) => Some(Self::Transportation),
+            (
+                ModelDriver::A3947
+                | ModelDriver::A3955
+                | ModelDriver::A3957
+                | ModelDriver::A3936
+                | ModelDriver::A3952
+                | ModelDriver::A3968,
+                0,
+            ) => Some(Self::Manual),
+            (
+                ModelDriver::A3947
+                | ModelDriver::A3955
+                | ModelDriver::A3957
+                | ModelDriver::A3936
+                | ModelDriver::A3952
+                | ModelDriver::A3968,
+                1,
+            ) => Some(Self::Adaptive),
+            (ModelDriver::A3947 | ModelDriver::A3957, 2) => Some(Self::Transportation),
             (ModelDriver::A3955, 2) => Some(Self::MultiScene),
             _ => None,
         }
@@ -7430,6 +7477,16 @@ pub enum ModelError {
     /// The selected mode or its controls do not match the measured write format.
     #[error("unsupported device sound mode write")]
     InvalidSoundModeWrite,
+    /// The device changed sound mode before a strength-only write.
+    #[error(
+        "sound mode changed before the strength write (expected {expected:?}, observed {observed:?})"
+    )]
+    SoundModeChanged {
+        /// Mode whose strength the caller changed.
+        expected: SoundMode,
+        /// Mode reported by the fresh device state.
+        observed: Option<SoundMode>,
+    },
     /// The selected curve does not match the measured equalizer write format.
     #[error("unsupported device equalizer write")]
     InvalidEqualizerWrite,

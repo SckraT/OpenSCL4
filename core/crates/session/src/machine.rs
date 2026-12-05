@@ -972,7 +972,7 @@ impl SessionMachine {
             && let Some(command) = self.queue.pop_front()
         {
             if let Err(error) = command.command.validate(device) {
-                return Effect::Complete(command.id, Err(error.into()));
+                return Effect::Complete(command.id, Err(CommandError::RejectedBeforeWrite(error)));
             }
             // The TWS state can change between acceptance and transmission, so the
             // admitted write is checked again against the current confirmed state.
@@ -981,7 +981,9 @@ impl SessionMachine {
             {
                 return Effect::Complete(
                     command.id,
-                    Err(CommandError::Model(ModelError::EqualizerUnavailable)),
+                    Err(CommandError::RejectedBeforeWrite(
+                        ModelError::EqualizerUnavailable,
+                    )),
                 );
             }
             if command.command.unavailable(device) {
@@ -1025,6 +1027,9 @@ impl SessionMachine {
             }
             let (target, preset) = match command.command {
                 SessionCommand::SetSoundMode(setting) => (WriteTarget::SoundMode(setting), None),
+                SessionCommand::SetSoundModeStrength(setting) => {
+                    (WriteTarget::SoundModeStrength(setting), None)
+                }
                 SessionCommand::SetAmbientSoundMode(mode) => (WriteTarget::AmbientMode(mode), None),
                 SessionCommand::SetAmbientNoiseCancelingMode(mode) => {
                     (WriteTarget::AmbientNoiseCancelingMode(mode), None)
@@ -2241,7 +2246,13 @@ impl SessionMachine {
                     ..write
                 };
                 let Some(first) = write.requests.first().cloned() else {
-                    // The requested value already matches the fresh state.
+                    // The fresh pre-read settles the D1301 flag without a frame.
+                    if let (WriteTarget::D1301(D1301Setting::AutoSwitchOnceAsleep(_)), Some(id)) =
+                        (write.target, write.id)
+                    {
+                        self.active = None;
+                        return Effect::Complete(id, Ok(CommandOutcome::AlreadyInState(state)));
+                    }
                     return self.finish_write(now, write, state);
                 };
                 // A resolved write starts with the frame built from the accepted
@@ -2349,18 +2360,22 @@ impl SessionMachine {
         self.read_back(now, write, None, None)
     }
 
-    /// Completes a write that could not be encoded without touching the device.
+    /// Completes an invalid write while preserving whether a frame was attempted.
     fn reject_write(&mut self, now: Duration, write: ActiveWrite, error: ModelError) -> Effect {
         self.active = None;
-        match write.id {
-            Some(id) => Effect::Complete(
-                id,
-                Err(write
-                    .interrupted_preset(error.into())
-                    .unwrap_or_else(|| error.into())),
-            ),
-            None => self.next_effect(now),
-        }
+        let Some(id) = write.id else {
+            return self.next_effect(now);
+        };
+        let rejected_before_write =
+            !write.may_have_written && write.stage != WriteStage::ConfirmStep;
+        let result = write.interrupted_preset(error.into()).unwrap_or({
+            if rejected_before_write {
+                CommandError::RejectedBeforeWrite(error)
+            } else {
+                CommandError::Model(error)
+            }
+        });
+        Effect::Complete(id, Err(result))
     }
 
     fn read_back(
@@ -3217,7 +3232,7 @@ fn retryable(error: SessionError) -> bool {
 /// submitter and never reaches this mapping.
 fn write_failure(write: ActiveWrite, state: DeviceState) -> CommandError {
     match write.target {
-        WriteTarget::SoundMode(requested) => {
+        WriteTarget::SoundMode(requested) | WriteTarget::SoundModeStrength(requested) => {
             let Some(observed) = state.sound_mode_setting() else {
                 return CommandError::Model(ModelError::InvalidSoundModeWrite);
             };
@@ -4024,7 +4039,7 @@ mod tests {
         );
         assert!(matches!(
             rejected,
-            Effect::Complete(completed, Err(CommandError::Model(ModelError::InvalidSoundModeWrite)))
+            Effect::Complete(completed, Err(CommandError::RejectedBeforeWrite(ModelError::InvalidSoundModeWrite)))
                 if completed == id
         ));
         assert_eq!(machine.view().connection, ConnectionState::Ready(snapshot));
@@ -4273,7 +4288,7 @@ mod tests {
             );
             assert!(matches!(
                 effect,
-                Effect::Complete(completed, Err(CommandError::Model(ModelError::InvalidSoundModeWrite)))
+                Effect::Complete(completed, Err(CommandError::RejectedBeforeWrite(ModelError::InvalidSoundModeWrite)))
                     if completed == id
             ));
         }
