@@ -33,7 +33,7 @@ use openscl4_session::{CommandOutcome, ReconnectPolicy, SessionRunner};
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink, TransportProvider,
 };
-use openscl4_transport_mock::VirtualSoundcoreDevice;
+use openscl4_transport_mock::{VirtualA3062, VirtualSoundcoreDevice};
 use slint::platform::{
     Platform, PlatformError, WindowAdapter,
     software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
@@ -132,6 +132,8 @@ struct Behavior {
     hang_open: AtomicBool,
     /// The next transport connect fails before a link exists, so the session ends unconfirmed.
     fail_connect: AtomicBool,
+    /// The saved address resolves to an A3062 instead of the selected A3954.
+    different_model: AtomicBool,
     /// Signals the currently open link to drop, so the session starts its internal recovery.
     link: Mutex<Option<tokio::sync::watch::Sender<bool>>>,
 }
@@ -267,9 +269,11 @@ impl TransportProvider for TestProvider {
                 tokio::time::sleep(delay).await;
             }
         }
-        let inner =
-            <VirtualSoundcoreDevice as TransportProvider>::connect(&VirtualSoundcoreDevice, target)
-                .await?;
+        let inner = if self.behavior.different_model.load(SeqCst) {
+            VirtualA3062.connect(target).await?
+        } else {
+            VirtualSoundcoreDevice.connect(target).await?
+        };
         self.ledger.record(format!("open:{}", self.id));
         self.ledger.links_opened.fetch_add(1, SeqCst);
         Ok(Box::new(TestLink {
@@ -1180,6 +1184,42 @@ fn a_command_between_the_new_selection_and_its_opening_never_reaches_the_old_ses
                 "no mode write reached any transport"
             );
             ledger.assert_serialized(&["open:virtual", "close:virtual", "open:saved-55"]);
+
+            super::stop();
+            ledger.assert_released(2);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+#[test]
+fn the_selected_profile_cannot_be_confirmed_by_a_different_model() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    opener
+        .behavior(EntryKey::Saved(SAVED_ADDRESS[5]))
+        .different_model
+        .store(true, SeqCst);
+    with_headless_pilot(
+        catalog(vec![saved_entry(SAVED_ADDRESS)]),
+        opener,
+        |window, events| {
+            wait_for_ready(window, events);
+            window.global::<PilotDevices>().invoke_choose(SAVED);
+            wait(window, events, "the selected profile's result", |window| {
+                let result = window.global::<PilotDevices>().get_open_result();
+                result.starts_with("Started(") || result.starts_with("Failed(")
+            });
+            let devices = window.global::<PilotDevices>();
+            assert_eq!(
+                window.global::<PilotConnection>().get_model().as_str(),
+                "A3062"
+            );
+            assert_eq!(
+                devices.get_open_result().as_str(),
+                "Failed(Liberty 4 Pro (A3954), ProfileMismatch { expected: A3954, actual: A3062 })"
+            );
+            assert!(!window.global::<PilotMode>().get_available());
 
             super::stop();
             ledger.assert_released(2);

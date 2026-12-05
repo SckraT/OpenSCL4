@@ -11,8 +11,8 @@
 //! mode the device did not report.
 
 use openscl4_session::{
-    CommandError, CommandOutcome, ConnectionState, DispatchError, SessionCommand, SessionError,
-    SessionHandle, SessionView, SoundMode, SoundModeSetting,
+    CommandError, CommandOutcome, DispatchError, SessionCommand, SessionError, SessionHandle,
+    SessionView, SoundMode, SoundModeSetting,
 };
 use slint::ComponentHandle;
 
@@ -104,10 +104,14 @@ impl ModeBinding {
     }
 
     /// Publishes the confirmed mode and availability, and remembers the mode to restore.
-    pub(super) fn apply_view(&mut self, window: &PilotWindow, view: &SessionView) {
+    pub(super) fn apply_view(
+        &mut self,
+        window: &PilotWindow,
+        view: &SessionView,
+        profile_ready: bool,
+    ) {
         let global = window.global::<PilotMode>();
         self.generation = view.generation;
-        let ready = matches!(view.connection, ConnectionState::Ready(_));
         let Some(confirmed) = &view.last_confirmed else {
             global.set_available(false);
             return;
@@ -116,7 +120,7 @@ impl ModeBinding {
             global.set_available(false);
             return;
         };
-        if self.original.is_none() {
+        if profile_ready && self.original.is_none() {
             self.original = Some(mode);
         }
         global.set_current(kind(mode.mode));
@@ -127,7 +131,7 @@ impl ModeBinding {
         // A recovering or lost session keeps the confirmed mode on screen, but only a ready session with a
         // fresh confirmed snapshot accepts writes.
         global.set_available(
-            ready
+            profile_ready
                 && self.handle.is_some()
                 && confirmed.model.capabilities().positioned_sound_mode_write,
         );

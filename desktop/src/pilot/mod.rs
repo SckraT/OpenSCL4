@@ -290,8 +290,8 @@ impl Pilot {
                     return;
                 }
                 self.connection.apply(&window, &view);
-                self.mode.apply_view(&window, &view);
-                self.devices.apply_view(&window, &view);
+                let profile_ready = self.devices.apply_view(&window, &view);
+                self.mode.apply_view(&window, &view, profile_ready);
             }
             Event::ModeFinished { epoch, report } => {
                 if epoch != self.epoch {

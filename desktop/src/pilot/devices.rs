@@ -314,33 +314,42 @@ impl DeviceBinding {
         self.publish(window);
     }
 
-    /// Binds a session snapshot to the profile's open result. Only a confirmed session marks the open
-    /// as started, and a terminal failure before that marks it failed; a later link loss of an already
-    /// confirmed session belongs to the connection binding and keeps the open result.
-    ///
-    /// A read-only session counts as started too: the session opened the profile and the connection
-    /// binding reports why it cannot drive the device.
-    pub(super) fn apply_view(&mut self, window: &PilotWindow, view: &SessionView) {
-        if self.open_result != OpenResult::Opening {
-            return;
-        }
+    /// Updates the selected profile's result and returns whether this view confirms it for writes.
+    pub(super) fn apply_view(&mut self, window: &PilotWindow, view: &SessionView) -> bool {
+        let Some(entry) = self.selected.and_then(|id| self.entries.get(id)) else {
+            return false;
+        };
+        let expected = entry.model;
+        let opening = self.open_result == OpenResult::Opening;
         let result = match view.connection {
-            ConnectionState::Ready(_) | ConnectionState::Unidentified(_) => OpenResult::Started,
-            ConnectionState::Failed(error) => OpenResult::Failed(OpenError::Session(error)),
+            ConnectionState::Ready(state) if state.model == expected => OpenResult::Started,
+            ConnectionState::Ready(state) => OpenResult::Failed(OpenError::ProfileMismatch {
+                expected,
+                actual: state.model,
+            }),
+            ConnectionState::Unidentified(identity) => OpenResult::Failed(match identity.model {
+                Some(actual) if actual != expected => {
+                    OpenError::ProfileMismatch { expected, actual }
+                }
+                _ => OpenError::ProfileUnconfirmed(identity.reason),
+            }),
+            ConnectionState::Failed(error) if opening => {
+                OpenResult::Failed(OpenError::Session(error))
+            }
             ConnectionState::PoweringOff
             | ConnectionState::PoweredOff
-            | ConnectionState::Closed => {
+            | ConnectionState::Closed
+                if opening =>
+            {
                 OpenResult::Failed(OpenError::Session(SessionError::Closed))
             }
-            ConnectionState::Connecting
-            | ConnectionState::ProbingIdentity
-            | ConnectionState::ProbingState(_)
-            | ConnectionState::SyncingLdac(_)
-            | ConnectionState::SyncingState(_)
-            | ConnectionState::Reconnecting { .. } => return,
+            _ => return false,
         };
-        self.open_result = result;
-        self.publish(window);
+        if self.open_result != result {
+            self.open_result = result;
+            self.publish(window);
+        }
+        result == OpenResult::Started
     }
 
     /// The published typed result of the open attempt, linked to the profile metadata it belongs to.

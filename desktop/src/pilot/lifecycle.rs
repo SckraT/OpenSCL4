@@ -19,7 +19,9 @@
 
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
-use openscl4_session::{ReconnectPolicy, SessionError, SessionHandle, SessionRunner};
+use openscl4_session::{
+    ModelDriver, ReconnectPolicy, SessionError, SessionHandle, SessionRunner, UnidentifiedReason,
+};
 use openscl4_transport::{ConnectTarget, RedactedMac, TransportError};
 use openscl4_transport_mock::VirtualSoundcoreDevice;
 use tokio::{
@@ -56,6 +58,13 @@ pub(super) enum OpenError {
     Transport(TransportError),
     /// The session ended before it could confirm the selected profile.
     Session(SessionError),
+    /// The session identified a different model at the selected address.
+    ProfileMismatch {
+        expected: ModelDriver,
+        actual: ModelDriver,
+    },
+    /// The session could not confirm a usable state for the selected profile.
+    ProfileUnconfirmed(UnidentifiedReason),
     /// The transport discovery or the session start exceeded [`OPEN_ATTEMPT_TIMEOUT`].
     Timeout,
 }
