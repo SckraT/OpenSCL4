@@ -29,7 +29,7 @@ Start with tests for the changed package on its supported host. For model, sessi
 cargo test --locked -p openscl4-models -p openscl4-session -p openscl4-transport-mock
 ```
 
-For framing or conformance fixture changes, run `cargo test --locked -p openscl4-protocol --test conformance`. For pilot changes, use the pilot command in the full core gate below.
+For framing or conformance fixture changes, run `cargo test --locked -p openscl4-protocol --test conformance`. For pilot changes, use the pilot command in the full core gate below. For changes to the user-facing device settings commands, run `cargo test --locked -p openscq30-cli --bin openscq30 --test device`.
 
 For changes to session writes, cover the affected cases at the public `SessionHandle` boundary with virtual time. [Review standards](../../../docs/agents/review-standards.md#project-rules-cite-the-source)
 
@@ -54,6 +54,7 @@ For changes to the core, transports, their fixtures or CLI pilots, run `cargo te
 Run the virtual CLI pilots on both hosts.
 
 ```sh
+cargo test --locked -p openscq30-cli --test device
 cargo test --locked -p openscq30-cli --test pilot_a3954 --test pilot_a3062 --test pilot_a3949 --test pilot_a3028 --test pilot_a3947_a3955 --test pilot_a3953 --test pilot_a3957 --test pilot_a3027 --test pilot_a3116 --test pilot_separate_identity --test pilot_a3035 --test pilot_a3004_a3005_a3033 --test pilot_dual_battery --test pilot_a3944_family --test pilot_dual_with_peers --test pilot_a3931 --test pilot_a3933 --test pilot_d1301 --test pilot_d1202
 ```
 
