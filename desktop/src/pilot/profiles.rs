@@ -2,11 +2,19 @@
 //!
 //! Only what the card shows is saved: the positioned sound mode and the equalizer curve. A stored quick
 //! preset uses the OpenSCL4 1.x field spelling (`ambientSoundMode`, `manualNoiseCanceling`,
-//! `manualTransparency`, `volumeAdjustments`) and the 1.x position scale, so a later migration (#273) can
-//! carry existing presets into this store without translating the fields again.
+//! `manualTransparency`, `volumeAdjustments`), so a later migration (#273) can carry existing presets into
+//! this store without translating the fields again.
+//!
+//! The shared client rules are not reimplemented here: the mode/strength scale and the preset match rule come
+//! from `openscq30_lib::client`, the same module the release clients use (`docs/agents/review-standards.md`
+//! requires that). The modern session owns admission and the wire range of the curve, so the saved gains are
+//! written as saved and the session refuses an out-of-range curve before a frame; only the shared band count is
+//! applied to a shorter saved curve.
 //!
 //! The store belongs to the caller: the pilot passes the application configuration directory, and the tests
 //! pass a temporary directory, so no test touches the user's profiles.
+
+use std::borrow::Cow;
 
 use openscl4_models::{
     EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting, ModelDriver,
@@ -17,18 +25,22 @@ use openscl4_profiles::{
     QuickPreset, QuickPresetField,
 };
 use openscl4_session::QuickPresetValues;
+use openscq30_lib::{
+    client::{
+        SettingMap,
+        presets::{PresetStatus, preset_summary},
+        sound_mode::{self, ambient_mode, scale_mode, scale_position, sound_mode_scale_settings},
+    },
+    settings::{Equalizer, Range, Setting, SettingId, Value},
+    storage::{QuickPreset as SharedPreset, QuickPresetField as SharedField},
+};
 
 /// The legacy A3954 marker for user-defined equalizer gains.
 ///
 /// The common legacy equalizer module registers `custom_preset_id: Some(0xfefe)` for the Liberty 4 Pro, and
-/// the measured `03 87` write carries that id in front of the ten bands.
+/// the measured `03 87` write carries that id in front of the ten bands. The marker is only used to build the
+/// write of a custom curve; it is not used for availability, which the core decides.
 pub(super) const CUSTOM_PRESET_ID: u16 = 0xfefe;
-
-/// A quick preset's field ids, as OpenSCL4 1.x spells them.
-const AMBIENT_SOUND_MODE: &str = "ambientSoundMode";
-const MANUAL_NOISE_CANCELING: &str = "manualNoiseCanceling";
-const MANUAL_TRANSPARENCY: &str = "manualTransparency";
-const VOLUME_ADJUSTMENTS: &str = "volumeAdjustments";
 
 /// The sound mode and curve the card currently confirms, which a new profile or preset saves.
 #[derive(Clone, Copy)]
@@ -213,7 +225,7 @@ impl Library {
     ) -> Option<QuickPresetValues> {
         let profile = self.snapshot.equalizer_profile(key_model(model), name)?;
         Some(QuickPresetValues {
-            equalizer: Some(custom_setting(&profile.volume_adjustments)),
+            equalizer: Some(saved_curve(&profile.volume_adjustments)),
             ..QuickPresetValues::default()
         })
     }
@@ -230,10 +242,18 @@ impl Library {
 
     /// Whether the confirmed sound mode and curve still match a saved preset's enabled fields. This is the
     /// "matches the current settings" mark, which is not the same state as "the preset was applied".
+    ///
+    /// The comparison is the shared client rule [`preset_summary`], given the fields the modular session would
+    /// actually apply. Its legacy `SettingMap` types stay in the release client; this adapter only presents the
+    /// confirmed core state in that shape, so the rule itself is not reimplemented.
     pub(super) fn preset_matches(&self, model: ModelDriver, name: &str, current: Current) -> bool {
-        self.snapshot
-            .quick_preset(key_model(model), name)
-            .is_some_and(|preset| matches(preset_values(&preset.fields), current))
+        let Some(preset) = self.snapshot.quick_preset(key_model(model), name) else {
+            return false;
+        };
+        let Some(applied) = shared_preset(preset_values(&preset.fields)) else {
+            return false;
+        };
+        preset_summary(&applied, &shared_settings(current), None).status != PresetStatus::NotApplied
     }
 
     /// Commits the new snapshot and keeps it only after the store accepted it.
@@ -258,13 +278,14 @@ fn checked_name(name: &str) -> Result<&str, LibraryError> {
 
 /// The equalizer write of a saved profile: the A3954 custom marker and the saved gains.
 ///
-/// The shared curve is ten bands and the measured A3954 write carries ten bands, so a profile saved by an
-/// older layout is padded with flat bands or cut to the visible ones. A stored gain outside the shared range
-/// is clamped instead of refusing the whole profile, so a hand-edited store still applies.
-fn custom_setting(gains: &[i16]) -> EqualizerSetting {
+/// The shared curve has ten bands, so a profile saved with a shorter one is padded with flat bands and a longer
+/// one is cut to the visible bands. The gain values are written as saved: the wire range belongs to the session,
+/// which validates the requested curve with the model's own rule and refuses it before a frame instead of the
+/// pilot silently changing the saved value.
+fn saved_curve(gains: &[i16]) -> EqualizerSetting {
     let mut volume_adjustments = [0; EQUALIZER_BANDS];
     for (band, gain) in volume_adjustments.iter_mut().zip(gains) {
-        *band = (*gain).clamp(EQUALIZER_MIN_GAIN, EQUALIZER_MAX_GAIN);
+        *band = *gain;
     }
     EqualizerSetting {
         preset_id: CUSTOM_PRESET_ID,
@@ -272,80 +293,70 @@ fn custom_setting(gains: &[i16]) -> EqualizerSetting {
     }
 }
 
-/// The measured A3954 sound-mode scale: normal is 6, noise canceling is 7 to 11, transparency is 1 to 5 and
-/// the strength is the distance from the center. The legacy module clamps the strength to 1..=5, and a preset
-/// that carries no strength keeps the strongest position of its mode.
-fn mode_position(mode: SoundMode, strength: Option<u8>) -> Option<u8> {
-    let strength = strength.map_or(5, |strength| strength.clamp(1, 5));
-    match mode {
-        SoundMode::Normal => Some(SoundModeSetting::NORMAL.position),
-        SoundMode::NoiseCanceling => Some(6 + strength),
-        SoundMode::Transparency => Some(6 - strength),
-        SoundMode::AirplaneMode => None,
-    }
-}
-
 /// The enabled quick-preset fields that apply to the session.
 ///
-/// Unknown ids, disabled fields and values of the wrong kind are skipped rather than turned into a device
-/// write. The equalizer field keeps the custom marker, which is the only curve a saved profile or preset
-/// carries.
+/// The shared scale positions decide what the mode fields mean; unknown ids, disabled fields and values of the
+/// wrong kind are skipped rather than turned into a device write. The equalizer field keeps the custom marker,
+/// which is the only curve a saved profile or preset carries.
 fn preset_values(fields: &[QuickPresetField]) -> QuickPresetValues {
     let mut values = QuickPresetValues::default();
     let mut mode = None;
-    let mut noise_canceling = None;
-    let mut transparency = None;
+    let mut strength = None;
     for field in fields.iter().filter(|field| field.is_enabled) {
-        match (field.setting_id.as_str(), &field.value) {
-            (AMBIENT_SOUND_MODE, PresetValue::String(name)) => mode = mode_from_name(name),
-            (AMBIENT_SOUND_MODE, PresetValue::OptionalString(Some(name))) => {
-                mode = mode_from_name(name);
+        match field.setting_id.parse::<SettingId>() {
+            Ok(SettingId::AmbientSoundMode) => {
+                let name = match &field.value {
+                    PresetValue::String(name) => Some(name.as_str()),
+                    PresetValue::OptionalString(Some(name)) => Some(name.as_str()),
+                    _ => None,
+                };
+                mode = name.and_then(shared_mode);
             }
-            (MANUAL_NOISE_CANCELING, PresetValue::I32(strength)) => {
-                noise_canceling = u8::try_from(*strength).ok();
+            Ok(SettingId::ManualNoiseCanceling | SettingId::ManualTransparency) => {
+                if let PresetValue::I32(value) = field.value {
+                    strength = Some(value);
+                }
             }
-            (MANUAL_TRANSPARENCY, PresetValue::I32(strength)) => {
-                transparency = u8::try_from(*strength).ok();
-            }
-            (VOLUME_ADJUSTMENTS, PresetValue::I16Vec(gains)) => {
-                values.equalizer = Some(custom_setting(gains));
+            Ok(SettingId::VolumeAdjustments) => {
+                if let PresetValue::I16Vec(gains) = &field.value {
+                    values.equalizer = Some(saved_curve(gains));
+                }
             }
             _ => {}
         }
     }
     values.sound_mode = mode.and_then(|mode| {
-        let strength = match mode {
-            SoundMode::NoiseCanceling => noise_canceling,
-            SoundMode::Transparency => transparency,
-            SoundMode::Normal | SoundMode::AirplaneMode => None,
-        };
-        mode_position(mode, strength).map(|position| SoundModeSetting { mode, position })
+        let position = scale_position(shared_mode_name(mode), strength)?;
+        Some(SoundModeSetting {
+            mode,
+            position: u8::try_from(position).ok()?,
+        })
     });
     values
 }
 
-/// The 1.x quick-preset fields of the current sound mode and curve.
+/// The 1.x quick-preset fields of the current sound mode and curve, as the shared scale names them.
 fn fields_of(current: Current) -> Vec<QuickPresetField> {
     let mut fields = Vec::new();
     if let Some(setting) = current.sound_mode
-        && let Some((mode, strength)) = strength_of(setting)
+        && setting.mode != SoundMode::AirplaneMode
     {
-        fields.push(QuickPresetField {
-            setting_id: AMBIENT_SOUND_MODE.to_owned(),
-            value: PresetValue::String(mode_name(mode).into()),
-            is_enabled: true,
-        });
-        if let Some((setting_id, strength)) = strength {
+        // the shared scale decides which mode and strength a position stands for
+        for (setting_id, value) in sound_mode_scale_settings(i32::from(setting.position)) {
+            let Some(value) = stored_value(value) else {
+                continue;
+            };
+            let setting_id: &'static str = setting_id.into();
             fields.push(QuickPresetField {
                 setting_id: setting_id.to_owned(),
-                value: PresetValue::I32(i32::from(strength)),
+                value,
                 is_enabled: true,
             });
         }
     }
     if let Some(equalizer) = current.equalizer {
         fields.push(QuickPresetField {
-            setting_id: VOLUME_ADJUSTMENTS.to_owned(),
+            setting_id: "volumeAdjustments".to_owned(),
             value: PresetValue::I16Vec(equalizer.volume_adjustments.to_vec()),
             is_enabled: true,
         });
@@ -353,72 +364,131 @@ fn fields_of(current: Current) -> Vec<QuickPresetField> {
     fields
 }
 
-/// The 1.x mode and strength of a confirmed positioned setting, when it sits on the measured scale.
-///
-/// A position the scale does not cover is left out of the preset instead of being rounded to a mode the
-/// device did not confirm.
-fn strength_of(setting: SoundModeSetting) -> Option<(SoundMode, Option<(&'static str, u8)>)> {
-    match setting.mode {
-        SoundMode::Normal if setting.position == SoundModeSetting::NORMAL.position => {
-            Some((setting.mode, None))
+/// A value of the shared scale, in the stored 1.x representation. Only the value kinds the shared sound-mode
+/// scale returns are persisted here.
+fn stored_value(value: Value) -> Option<PresetValue> {
+    Some(match value {
+        Value::String(value) => PresetValue::String(value.into_owned()),
+        Value::OptionalString(value) => PresetValue::OptionalString(value.map(Cow::into_owned)),
+        Value::I32(value) => PresetValue::I32(value),
+        Value::I16Vec(value) => PresetValue::I16Vec(value),
+        _ => return None,
+    })
+}
+
+/// The session request as the shared preset rule sees it: only the mode and the curve the modular session
+/// applies, in the legacy client's types.
+fn shared_preset(values: QuickPresetValues) -> Option<SharedPreset> {
+    let mut fields = Vec::new();
+    if let Some(setting) = values.sound_mode {
+        for (setting_id, value) in sound_mode_scale_settings(i32::from(setting.position)) {
+            fields.push(SharedField {
+                setting_id,
+                value,
+                is_enabled: true,
+            });
         }
-        SoundMode::NoiseCanceling if (7..=11).contains(&setting.position) => Some((
-            setting.mode,
-            Some((MANUAL_NOISE_CANCELING, setting.position - 6)),
-        )),
-        SoundMode::Transparency if (1..=5).contains(&setting.position) => Some((
-            setting.mode,
-            Some((MANUAL_TRANSPARENCY, 6 - setting.position)),
-        )),
-        SoundMode::Normal | SoundMode::NoiseCanceling | SoundMode::Transparency => {
-            Some((setting.mode, None))
+    }
+    if let Some(curve) = values.equalizer {
+        fields.push(SharedField {
+            setting_id: SettingId::VolumeAdjustments,
+            value: Value::I16Vec(curve.volume_adjustments.to_vec()),
+            is_enabled: true,
+        });
+    }
+    (!fields.is_empty()).then(|| SharedPreset {
+        name: String::new(),
+        fields,
+    })
+}
+
+/// The confirmed mode and curve in the legacy setting map the shared preset rule reads.
+fn shared_settings(current: Current) -> SettingMap {
+    let mut settings = SettingMap::new();
+    if let Some(setting) = current.sound_mode
+        && let Some((mode, strength)) = scale_mode(i32::from(setting.position))
+    {
+        settings.insert(
+            SettingId::AmbientSoundMode,
+            Setting::Select {
+                setting: shared_ambient_select(),
+                value: Cow::Borrowed(mode),
+            },
+        );
+        if let Some(strength) = strength {
+            let id = if mode == ambient_mode::NOISE_CANCELING {
+                SettingId::ManualNoiseCanceling
+            } else {
+                SettingId::ManualTransparency
+            };
+            settings.insert(
+                id,
+                Setting::I32Range {
+                    setting: Range {
+                        range: 1..=5,
+                        step: 1,
+                    },
+                    value: strength,
+                },
+            );
         }
-        SoundMode::AirplaneMode => None,
+    }
+    if let Some(curve) = current.equalizer {
+        settings.insert(
+            SettingId::VolumeAdjustments,
+            Setting::Equalizer {
+                setting: Equalizer {
+                    band_hz: Cow::Borrowed(&[]),
+                    fraction_digits: 1,
+                    min: EQUALIZER_MIN_GAIN,
+                    max: EQUALIZER_MAX_GAIN,
+                },
+                read_only: false,
+                value: curve.volume_adjustments.to_vec(),
+            },
+        );
+    }
+    settings
+}
+
+/// The ambient mode options the shared rule compares against.
+fn shared_ambient_select() -> openscq30_lib::settings::Select {
+    openscq30_lib::settings::Select {
+        options: ambient_mode::ALL
+            .iter()
+            .map(|mode| Cow::Borrowed(*mode))
+            .collect(),
+        localized_options: sound_mode::ambient_mode::ALL
+            .iter()
+            .map(|mode| (*mode).to_string())
+            .collect(),
     }
 }
 
-/// Whether a saved preset's enabled fields match the current sound mode and curve.
-///
-/// A field the preset does not carry does not constrain the confirmed state, so a curve-only preset matches
-/// any mode and a mode-only preset matches any curve.
-fn matches(values: QuickPresetValues, current: Current) -> bool {
-    if let Some(sound_mode) = values.sound_mode
-        && current.sound_mode != Some(sound_mode)
-    {
-        return false;
+/// The core mode a shared ambient mode name stands for. The airplane mode is not a mode the card selects or,
+/// therefore, applies from a preset.
+fn shared_mode(name: &str) -> Option<SoundMode> {
+    match name {
+        ambient_mode::NORMAL => Some(SoundMode::Normal),
+        ambient_mode::TRANSPARENCY => Some(SoundMode::Transparency),
+        ambient_mode::NOISE_CANCELING => Some(SoundMode::NoiseCanceling),
+        _ => None,
     }
-    if let Some(equalizer) = values.equalizer
-        && current.equalizer != Some(equalizer)
-    {
-        return false;
+}
+
+/// The shared name of a core mode.
+fn shared_mode_name(mode: SoundMode) -> &'static str {
+    match mode {
+        SoundMode::Normal => ambient_mode::NORMAL,
+        SoundMode::Transparency => ambient_mode::TRANSPARENCY,
+        SoundMode::NoiseCanceling => ambient_mode::NOISE_CANCELING,
+        SoundMode::AirplaneMode => ambient_mode::AIRPLANE,
     }
-    true
 }
 
 /// The stable model key of a profile: the public code, as the store's examples use it.
 fn key_model(model: ModelDriver) -> &'static str {
     model.code()
-}
-
-/// The A3954 mode name as the 1.x quick preset stores it (the variant name of the legacy enum).
-fn mode_name(mode: SoundMode) -> &'static str {
-    match mode {
-        SoundMode::Normal => "normal",
-        SoundMode::Transparency => "transparency",
-        SoundMode::NoiseCanceling => "noise-canceling",
-        SoundMode::AirplaneMode => "airplane-mode",
-    }
-}
-
-/// The mode the 1.x quick preset names, or `None` for an unknown name.
-fn mode_from_name(name: &str) -> Option<SoundMode> {
-    match name {
-        "normal" => Some(SoundMode::Normal),
-        "transparency" => Some(SoundMode::Transparency),
-        "noise-canceling" => Some(SoundMode::NoiseCanceling),
-        "airplane-mode" => Some(SoundMode::AirplaneMode),
-        _ => None,
-    }
 }
 
 /// The 1.x profile or preset key of a name for a model.
@@ -450,6 +520,15 @@ mod tests {
         gains
     }
 
+    fn field(setting_id: SettingId, value: PresetValue) -> QuickPresetField {
+        let setting_id: &'static str = setting_id.into();
+        QuickPresetField {
+            setting_id: setting_id.to_owned(),
+            value,
+            is_enabled: true,
+        }
+    }
+
     #[test]
     fn a_saved_equalizer_profile_reopens_for_its_own_model_only() {
         let directory = tempfile::tempdir().expect("temporary directory");
@@ -470,13 +549,7 @@ mod tests {
         let values = reopened
             .profile_values(ModelDriver::A3954, "В дороге")
             .expect("the saved profile is appliable");
-        assert_eq!(
-            values.equalizer,
-            Some(EqualizerSetting {
-                preset_id: CUSTOM_PRESET_ID,
-                volume_adjustments: gains(60),
-            })
-        );
+        assert_eq!(values.equalizer, Some(saved_curve(&gains(60))));
         assert!(
             values.sound_mode.is_none(),
             "an equalizer profile changes only the curve"
@@ -537,10 +610,7 @@ mod tests {
                 mode: SoundMode::NoiseCanceling,
                 position: 9,
             }),
-            equalizer: Some(EqualizerSetting {
-                preset_id: CUSTOM_PRESET_ID,
-                volume_adjustments: gains(60),
-            }),
+            equalizer: Some(saved_curve(&gains(60))),
         };
         library
             .save_preset(ModelDriver::A3954, "Работа", current)
@@ -560,13 +630,7 @@ mod tests {
             }),
             "the strength is carried as the measured position"
         );
-        assert_eq!(
-            values.equalizer,
-            Some(EqualizerSetting {
-                preset_id: CUSTOM_PRESET_ID,
-                volume_adjustments: gains(60),
-            })
-        );
+        assert_eq!(values.equalizer, Some(saved_curve(&gains(60))));
         assert!(reopened.preset_matches(ModelDriver::A3954, "Работа", current));
         assert!(
             !reopened.preset_matches(
@@ -587,10 +651,7 @@ mod tests {
         let mut library = library(&directory);
         let current = Current {
             sound_mode: None,
-            equalizer: Some(EqualizerSetting {
-                preset_id: CUSTOM_PRESET_ID,
-                volume_adjustments: gains(0),
-            }),
+            equalizer: Some(saved_curve(&gains(0))),
         };
         library
             .save_preset(ModelDriver::A3909, "Тихий", current)
@@ -606,22 +667,22 @@ mod tests {
     }
 
     #[test]
-    fn the_1_x_fields_use_the_measured_position_scale() {
+    fn the_1_x_fields_use_the_shared_scale() {
         let fields = fields_of(Current {
             sound_mode: Some(SoundModeSetting {
                 mode: SoundMode::Transparency,
                 position: 2,
             }),
-            equalizer: Some(EqualizerSetting {
-                preset_id: CUSTOM_PRESET_ID,
-                volume_adjustments: gains(60),
-            }),
+            equalizer: Some(saved_curve(&gains(60))),
         });
-        assert_eq!(fields[0].setting_id, AMBIENT_SOUND_MODE);
-        assert_eq!(fields[0].value, PresetValue::String("transparency".into()));
-        assert_eq!(fields[1].setting_id, MANUAL_TRANSPARENCY);
+        assert_eq!(fields[0].setting_id, "ambientSoundMode");
+        assert_eq!(
+            fields[0].value,
+            PresetValue::String(ambient_mode::TRANSPARENCY.into())
+        );
+        assert_eq!(fields[1].setting_id, "manualTransparency");
         assert_eq!(fields[1].value, PresetValue::I32(4), "6 - 2 = 4");
-        assert_eq!(fields[2].setting_id, VOLUME_ADJUSTMENTS);
+        assert_eq!(fields[2].setting_id, "volumeAdjustments");
         assert_eq!(fields[2].value, PresetValue::I16Vec(gains(60).to_vec()));
         assert!(fields.iter().all(|field| field.is_enabled));
 
@@ -633,52 +694,43 @@ mod tests {
                 position: 2,
             })
         );
-        assert_eq!(
-            values.equalizer,
-            Some(EqualizerSetting {
-                preset_id: CUSTOM_PRESET_ID,
-                volume_adjustments: gains(60),
-            })
-        );
+        assert_eq!(values.equalizer, Some(saved_curve(&gains(60))));
     }
 
     #[test]
-    fn the_mode_fields_round_trip_every_selectable_mode() {
-        for (mode, position, strength_field, strength) in [
-            (SoundMode::Normal, 6, None, 0),
-            (
-                SoundMode::NoiseCanceling,
-                11,
-                Some(MANUAL_NOISE_CANCELING),
-                5,
-            ),
-            (
-                SoundMode::NoiseCanceling,
-                7,
-                Some(MANUAL_NOISE_CANCELING),
-                1,
-            ),
-            (SoundMode::Transparency, 1, Some(MANUAL_TRANSPARENCY), 5),
-            (SoundMode::Transparency, 5, Some(MANUAL_TRANSPARENCY), 1),
-        ] {
-            let mut fields = vec![QuickPresetField {
-                setting_id: AMBIENT_SOUND_MODE.to_owned(),
-                value: PresetValue::String(mode_name(mode).into()),
-                is_enabled: true,
-            }];
-            if let Some(id) = strength_field {
-                fields.push(QuickPresetField {
-                    setting_id: id.to_owned(),
-                    value: PresetValue::I32(strength),
-                    is_enabled: true,
-                });
-            }
-            assert_eq!(
-                preset_values(&fields).sound_mode,
-                Some(SoundModeSetting { mode, position }),
-                "{mode:?} at position {position}"
-            );
+    fn every_scale_position_round_trips_through_the_stored_fields() {
+        for position in 1..=11 {
+            let (mode, _) = scale_mode(position).expect("every position is on the shared scale");
+            let current = Current {
+                sound_mode: Some(SoundModeSetting {
+                    mode: shared_mode(mode).expect("the scale only names selectable modes"),
+                    position: u8::try_from(position).expect("the scale fits a byte"),
+                }),
+                equalizer: None,
+            };
+            let values = preset_values(&fields_of(current));
+            let expected = current.sound_mode;
+            assert_eq!(values.sound_mode, expected, "position {position}");
         }
+    }
+
+    #[test]
+    fn a_migrated_1_x_preset_uses_the_shared_mode_names() {
+        // the 1.x quick presets store the legacy enum names, not the lower-case ids the pilot writes
+        let values = preset_values(&[
+            field(
+                SettingId::AmbientSoundMode,
+                PresetValue::String(ambient_mode::NOISE_CANCELING.into()),
+            ),
+            field(SettingId::ManualNoiseCanceling, PresetValue::I32(3)),
+        ]);
+        assert_eq!(
+            values.sound_mode,
+            Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 9,
+            })
+        );
     }
 
     #[test]
@@ -701,10 +753,53 @@ mod tests {
                 equalizer: None,
             })
             .iter()
-            .filter(|field| field.setting_id == AMBIENT_SOUND_MODE)
+            .filter(|field| field.setting_id == "ambientSoundMode")
             .count(),
             0,
             "the card does not offer the airplane mode, so a preset does not save it"
+        );
+    }
+
+    #[test]
+    fn the_preset_match_follows_the_shared_client_rule() {
+        let current = Current {
+            sound_mode: Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 9,
+            }),
+            equalizer: Some(saved_curve(&gains(60))),
+        };
+        let fields = fields_of(current);
+        let applied = shared_preset(preset_values(&fields)).expect("the preset has fields");
+
+        // the rule the release clients use says the same thing about the same state
+        assert_eq!(
+            preset_summary(&applied, &shared_settings(current), None).status,
+            PresetStatus::MatchesCurrent
+        );
+        assert_eq!(
+            preset_summary(
+                &applied,
+                &shared_settings(Current {
+                    sound_mode: Some(SoundModeSetting::NORMAL),
+                    ..current
+                }),
+                None
+            )
+            .status,
+            PresetStatus::NotApplied
+        );
+        assert_eq!(
+            preset_summary(
+                &applied,
+                &shared_settings(Current {
+                    equalizer: Some(saved_curve(&gains(0))),
+                    ..current
+                }),
+                None
+            )
+            .status,
+            PresetStatus::NotApplied
         );
     }
 
@@ -734,33 +829,24 @@ mod tests {
 
     #[test]
     fn a_profile_with_the_wrong_number_of_bands_is_padded_or_cut() {
-        assert_eq!(custom_setting(&[60, -30]).volume_adjustments, {
+        assert_eq!(saved_curve(&[60, -30]).volume_adjustments, {
             let mut expected = [0; EQUALIZER_BANDS];
             expected[0] = 60;
             expected[1] = -30;
             expected
         });
         let gains = [60; EQUALIZER_BANDS + 4];
-        let setting = custom_setting(&gains);
+        let setting = saved_curve(&gains);
         assert_eq!(setting.volume_adjustments.len(), EQUALIZER_BANDS);
         assert_eq!(setting.preset_id, CUSTOM_PRESET_ID);
     }
 
     #[test]
-    fn a_gain_outside_the_shared_range_is_clamped_before_it_is_written() {
-        let setting = custom_setting(&[i16::MIN, i16::MAX]);
-        assert_eq!(setting.volume_adjustments[0], EQUALIZER_MIN_GAIN);
-        assert_eq!(setting.volume_adjustments[1], EQUALIZER_MAX_GAIN);
-    }
-
-    #[test]
-    fn the_airplane_mode_has_no_position_on_the_scale() {
-        assert_eq!(mode_position(SoundMode::AirplaneMode, None), None);
-        assert_eq!(mode_position(SoundMode::Normal, Some(5)), Some(6));
-        assert_eq!(mode_position(SoundMode::NoiseCanceling, Some(0)), Some(7));
-        assert_eq!(mode_position(SoundMode::NoiseCanceling, Some(9)), Some(11));
-        assert_eq!(mode_position(SoundMode::Transparency, Some(0)), Some(5));
-        assert_eq!(mode_position(SoundMode::Transparency, Some(9)), Some(1));
+    fn a_saved_gain_is_written_as_saved_for_the_session_to_check() {
+        // the wire range belongs to the session: an out-of-range stored gain is not silently changed here
+        let setting = saved_curve(&[i16::MIN, i16::MAX]);
+        assert_eq!(setting.volume_adjustments[0], i16::MIN);
+        assert_eq!(setting.volume_adjustments[1], i16::MAX);
     }
 
     #[test]

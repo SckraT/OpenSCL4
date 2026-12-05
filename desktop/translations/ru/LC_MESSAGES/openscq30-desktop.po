@@ -1133,9 +1133,3 @@ msgstr "Рабочий стол и быстрый доступ"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "Значок в области уведомлений недоступен. Закрытие окна завершит приложение."
-
-msgid "Accepted"
-msgstr "Принято"
-
-msgid "Changes are paused until the device is back."
-msgstr "Изменения приостановлены, пока устройство не вернётся."
