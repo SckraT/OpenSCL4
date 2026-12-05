@@ -122,7 +122,12 @@ mod tests {
         let catalog: serde_json::Value =
             serde_json::from_slice(&output.stdout).expect("the catalog is JSON");
         let catalog = catalog.as_array().expect("the catalog is an array");
-        let public: Vec<&str> = catalog
+        use std::collections::BTreeSet;
+
+        use openscq30_lib::DeviceModel;
+        use strum::VariantArray;
+
+        let public: BTreeSet<String> = catalog
             .iter()
             .filter_map(|model| {
                 let object = model.as_object().expect("a catalog entry is an object");
@@ -143,14 +148,26 @@ mod tests {
                         .is_empty(),
                     "{code} has no English name"
                 );
-                (code != "SoundcoreDevelopment").then_some(code)
+                (code != "SoundcoreDevelopment").then(|| code.to_owned())
             })
             .collect();
 
+        // The catalog is exactly the models this build implements, without the development-only one. The device
+        // list is the single source: no model count is written down here to drift from it.
+        let implemented: BTreeSet<String> = DeviceModel::VARIANTS
+            .iter()
+            .filter(|model| **model != DeviceModel::SoundcoreDevelopment)
+            .map(|model| {
+                serde_json::to_value(model)
+                    .expect("a model serializes to its code")
+                    .as_str()
+                    .expect("a model code is a string")
+                    .to_owned()
+            })
+            .collect();
         assert_eq!(
-            40,
-            public.len(),
-            "the catalog keeps the 40 public models: {public:?}"
+            implemented, public,
+            "the catalog lists every implemented model"
         );
     }
 

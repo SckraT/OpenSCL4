@@ -50,7 +50,7 @@ roxmltree = { workspace = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 openscl4-transport-windows = { workspace = true }
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell"] }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 openscl4-transport-bluez = { workspace = true }

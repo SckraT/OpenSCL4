@@ -6,7 +6,7 @@ Changes below describe this fork. This is source history, not proof of publicati
 
 ### Clients
 
-- Make `openscl4` the single public command: started without arguments it opens the Slint window, and every subcommand runs the command line (`list-models`, `paired-devices`, `device`, `pilot`, `completions`). The headless `openscl4-cli` build keeps the command line testable without graphics dependencies, and the generator, manual page, completions, README and CI use the same name.
+- Make `openscl4` the single public command: started without arguments it opens the Slint window, and every subcommand runs the command line (`list-models`, `paired-devices`, `device`, `pilot`, `completions`). The Windows release build attaches to the terminal that started a subcommand, so `openscl4 --help`, `--version` and the JSON commands print there. The headless `openscl4-cli` build keeps the command line testable without graphics dependencies and presents its own name; the README generator, manual page, completions, README and CI use the matching name.
 
 ### Shared behavior
 
