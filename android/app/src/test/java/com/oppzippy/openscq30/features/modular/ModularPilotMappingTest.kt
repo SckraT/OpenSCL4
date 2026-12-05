@@ -160,7 +160,6 @@ class ModularPilotMappingTest {
                 positionedSoundModeWrite = true,
                 equalizerWrite = true,
                 ldacWrite = true,
-                quickPresetWrite = true,
             ),
             ready.snapshot.capabilities,
         )
@@ -168,7 +167,6 @@ class ModularPilotMappingTest {
         assertEquals(
             listOf(
                 ModularPilotModeOption(ModularPilotMode.NORMAL, 6),
-                ModularPilotModeOption(ModularPilotMode.TRANSPARENCY, 1),
                 ModularPilotModeOption(ModularPilotMode.NOISE_CANCELING, 11),
             ),
             ready.snapshot.modeOptions,
@@ -188,7 +186,7 @@ class ModularPilotMappingTest {
             gainsTenths = List(10) { 0 },
             minGainTenths = -120,
             maxGainTenths = 134,
-            availability = ModularAvailability.ReadOnly(ModularAvailabilityReason.BOTH_EARBUDS_REQUIRED),
+            availability = ModularAvailability.ReadOnly(ModularAvailabilityReason.WRITE_NOT_ADMITTED),
         )
         val view = ModularSessionView(
             revision = 10uL,
@@ -198,7 +196,7 @@ class ModularPilotMappingTest {
 
         val ready = view.connection as ModularPilotConnection.Ready
         assertEquals(
-            ModularPilotAvailability.ReadOnly(ModularPilotAvailabilityReason.BOTH_EARBUDS_REQUIRED),
+            ModularPilotAvailability.ReadOnly(ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED),
             ready.snapshot.equalizer?.availability,
         )
     }
@@ -227,12 +225,10 @@ class ModularPilotMappingTest {
             positionedSoundModeWrite = true,
             equalizerWrite = true,
             ldacWrite = true,
-            quickPresetWrite = true,
         ),
         modeAvailability = ModularAvailability.Available,
         modeOptions = listOf(
             ModularSoundModeSetting(ModularSoundMode.NORMAL, 6),
-            ModularSoundModeSetting(ModularSoundMode.TRANSPARENCY, 1),
             ModularSoundModeSetting(ModularSoundMode.NOISE_CANCELING, 11),
         ),
         equalizer = equalizer,

@@ -98,7 +98,7 @@ class ModularPilotLifecycleTest {
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                ModularPilotViewModel(service, coordinator, testPresenter(coordinator, scope)) as T
+                ModularPilotViewModel(service, coordinator) as T
         }
         return ViewModelProvider(store, factory).get(ModularPilotViewModel::class.java)
     }

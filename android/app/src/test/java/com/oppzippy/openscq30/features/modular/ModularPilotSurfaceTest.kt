@@ -1,9 +1,14 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.lib.bindings.ModularAvailability
+import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
+import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_LOST
+import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_READY
+import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_RECONNECTING
 import com.oppzippy.openscq30.widget.SettingWidgetState
 import com.oppzippy.openscq30.widget.toWidgetState
 import kotlinx.coroutines.CoroutineScope
@@ -20,9 +25,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Tests of the one shared surface projection: Compose, the notification, the widget and the LDAC tile
- * render the same revision, a late revision of a replaced session never reaches a surface, and no surface
- * representation can reveal a masked identifier.
+ * Tests of the one shared surface projection: the notification, the widget and the LDAC tile render the
+ * same revision, a delayed revision of a replaced session never reaches a surface, a failing sink does not
+ * freeze the surfaces, and no surface representation can reveal a masked identifier.
  */
 class ModularPilotSurfaceTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -40,8 +45,7 @@ class ModularPilotSurfaceTest {
 
     @Test
     fun aReadyRevisionMapsTheSameValuesForEverySurface() {
-        val view = view(generation = 1uL, revision = 4uL, mode = ModularSoundMode.NORMAL, ldac = true)
-        val surface = view.toSurface()
+        val surface = view(revision = 4L, mode = ModularSoundMode.NORMAL, ldac = true).toSurface()
         val ready = surface as ModularPilotSurface.Ready
         assertEquals("A3954", ready.deviceLabel)
         assertEquals("04.29", ready.firmware)
@@ -58,6 +62,7 @@ class ModularPilotSurfaceTest {
                 mode = ModularPilotMode.NORMAL.name,
                 equalizerGains = List(10) { 0 },
                 ldac = true,
+                connection = MODULAR_CONNECTION_READY,
             ),
             widgetState,
         )
@@ -67,20 +72,70 @@ class ModularPilotSurfaceTest {
     }
 
     @Test
-    fun aReadOnlyLdacFlagKeepsTheTileValueAndItsReason() {
-        val view = view(
-            generation = 1uL,
-            revision = 2uL,
-            ldacAvailability = com.oppzippy.openscq30.lib.bindings.ModularAvailability.ReadOnly(
-                com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason.BOTH_EARBUDS_REQUIRED,
+    fun reconnectingKeepsTheLastConfirmedValuesForTheWidget() {
+        val failed = ModularSessionView(
+            revision = 5uL,
+            generation = 2uL,
+            connection = ModularConnection.Reconnecting(
+                lastConfirmed = snapshot(mode = ModularSoundMode.NORMAL, ldac = true),
+                failure = DISCONNECTED_FAILURE,
             ),
+        ).toPilotView()
+        val surface = ModularPilotState(sequence = 2L, view = failed).view.toSurface()
+        val reconnecting = surface as ModularPilotSurface.Reconnecting
+        assertEquals("A3954", reconnecting.deviceLabel)
+        assertEquals(ModularPilotMode.NORMAL, reconnecting.mode)
+        assertEquals(true, reconnecting.ldac)
+
+        val widgetState = surface.toWidgetState() as SettingWidgetState.Modular
+        assertEquals(MODULAR_CONNECTION_RECONNECTING, widgetState.connection)
+        assertEquals("A3954", widgetState.deviceName)
+        assertEquals(ModularPilotMode.NORMAL.name, widgetState.mode)
+        assertEquals(true, widgetState.ldac)
+    }
+
+    @Test
+    fun aLostRevisionOffersTheModularRetryActionAndNoIdentifier() {
+        val failed = ModularSessionView(
+            revision = 6uL,
+            generation = 2uL,
+            connection = ModularConnection.Failed(
+                failure = DISCONNECTED_FAILURE,
+                lastConfirmed = snapshot(),
+            ),
+        ).toPilotView()
+        val surface = ModularPilotState(sequence = 3L, view = failed).view.toSurface()
+        val lost = surface as ModularPilotSurface.Lost
+        assertEquals("A3954", lost.deviceLabel)
+        assertEquals(
+            ModularPilotFailure.Transport(
+                stage = ModularPilotIoStage.RECEIVE,
+                failure = ModularPilotTransportFailure.DISCONNECTED,
+            ),
+            lost.failure,
         )
-        ModularPilotTile.update(view.toSurface())
+
+        val widgetState = surface.toWidgetState() as SettingWidgetState.Modular
+        assertEquals(MODULAR_CONNECTION_LOST, widgetState.connection)
+        val json = Json.encodeToString<SettingWidgetState>(widgetState)
+        assertFalse(
+            "a lost widget state must not carry an identifier: $json",
+            MAC_ADDRESS.containsMatchIn(json) || json.contains("DEMO"),
+        )
+    }
+
+    @Test
+    fun aReadOnlyLdacFlagKeepsTheTileValueAndItsReason() {
+        val surface = view(
+            revision = 2L,
+            ldacAvailability = ModularAvailability.ReadOnly(ModularAvailabilityReason.WRITE_NOT_ADMITTED),
+        ).toSurface()
+        ModularPilotTile.update(surface)
         assertEquals(
             ModularLdacTileState(
                 enabled = false,
                 writable = false,
-                reason = ModularPilotAvailabilityReason.BOTH_EARBUDS_REQUIRED,
+                reason = ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED,
             ),
             ModularPilotTile.state.value,
         )
@@ -90,11 +145,16 @@ class ModularPilotSurfaceTest {
 
     @Test
     fun theProjectionNeverCarriesADeviceIdentifier() {
-        val surface = view(generation = 1uL, revision = 1uL).toSurface()
-        val representation = surface.toString() + Json.encodeToString<SettingWidgetState>(surface.toWidgetState())
+        val surface = view(revision = 1L).toSurface()
+        val widgetState = surface.toWidgetState()
+        val representation = listOf(
+            surface.toString(),
+            widgetState.toString(),
+            Json.encodeToString<SettingWidgetState>(widgetState),
+        ).joinToString("\n")
         assertFalse(
             "a surface representation must not contain a Bluetooth address: $representation",
-            MAC_ADDRESS.matches(representation),
+            MAC_ADDRESS.containsMatchIn(representation),
         )
         assertFalse(
             "a surface representation must not contain a serial number: $representation",
@@ -119,50 +179,128 @@ class ModularPilotSurfaceTest {
         val json = Json.encodeToString<SettingWidgetState>(state)
         assertFalse(
             "a fallback surface state must not carry an identifier: $json",
-            Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}").containsMatchIn(json) || json.contains("DEMO"),
+            MAC_ADDRESS.containsMatchIn(json) || json.contains("DEMO"),
         )
     }
 
     @Test
-    fun aLateRevisionOfAReplacedSessionNeverReachesASurface() = runBlocking {
+    fun aDelayedRevisionWithAnOlderSequenceNeverReachesASurface() = runBlocking {
         val sink = RecordingSurfaceSink()
         val presenter = ModularPilotSurfacePresenter(coordinator, sink, scope)
 
-        presenter.present(view(generation = 2uL, revision = 1uL, mode = ModularSoundMode.NORMAL))
-        // A delayed event of the replaced first session arrives after the new session's state.
-        presenter.present(view(generation = 1uL, revision = 9uL, mode = ModularSoundMode.TRANSPARENCY))
+        presenter.present(state(sequence = 5L, mode = ModularSoundMode.NORMAL))
+        // A delayed revision of an older publication arrives after the newer one.
+        presenter.present(state(sequence = 4L, mode = ModularSoundMode.TRANSPARENCY))
 
         assertEquals(1, sink.surfaces.size)
         assertEquals(ModularPilotMode.NORMAL, (sink.surfaces.single() as ModularPilotSurface.Ready).mode)
     }
 
     @Test
-    fun thePresenterIgnoresEveryRevisionWhenNoSurfaceWasPublished() = runBlocking {
+    fun aReplacedSessionThatRestartsItsGenerationIsStillAccepted() = runBlocking {
         val sink = RecordingSurfaceSink()
         val presenter = ModularPilotSurfacePresenter(coordinator, sink, scope)
-        presenter.present(view(generation = 0uL, revision = 1uL))
-        assertEquals(1, sink.surfaces.size)
+
+        // The first session ends at generation 2; the new SessionRunner starts from generation 1 again but
+        // the coordinator's surface sequence keeps increasing.
+        presenter.present(state(sequence = 8L, view = view(revision = 1L, generation = 2L)))
+        presenter.present(
+            state(
+                sequence = 9L,
+                view = view(revision = 1L, generation = 1L, model = "A3062"),
+            ),
+        )
+
+        assertEquals(2, sink.surfaces.size)
+        assertEquals("A3062", (sink.surfaces.last() as ModularPilotSurface.Ready).deviceLabel)
     }
 
+    @Test
+    fun aFailingSinkDoesNotFreezeTheSurfaces() = runBlocking {
+        var failNext = true
+        val delivered = mutableListOf<ModularPilotSurface>()
+        val sink = object : ModularPilotSurfaceSink {
+            override suspend fun present(surface: ModularPilotSurface) {
+                if (failNext) {
+                    failNext = false
+                    error("the system surface is temporarily unavailable")
+                }
+                delivered += surface
+            }
+        }
+        val presenter = ModularPilotSurfacePresenter(coordinator, sink, scope) { _, _ -> }
+
+        presenter.present(state(sequence = 1L, mode = ModularSoundMode.NORMAL))
+        presenter.present(state(sequence = 2L, mode = ModularSoundMode.NOISE_CANCELING))
+
+        assertEquals(1, delivered.size)
+        assertEquals(
+            ModularPilotMode.NOISE_CANCELING,
+            (delivered.single() as ModularPilotSurface.Ready).mode,
+        )
+    }
+
+    @Test
+    fun theLegacyServiceSuppressesTheModularSurfacesAndReleasesThemAgain() = runBlocking {
+        val sink = RecordingSurfaceSink()
+        val presenter = ModularPilotSurfacePresenter(coordinator, sink, scope)
+        val current = state(sequence = 3L, mode = ModularSoundMode.NORMAL)
+
+        presenter.present(current, legacyActive = true)
+        assertEquals(ModularPilotSurface.Suppressed, sink.surfaces.single())
+
+        // The same revision is presented again once the legacy service stops; the sequence alone does not
+        // hide the transition.
+        presenter.present(current, legacyActive = false)
+        assertEquals(2, sink.surfaces.size)
+        assertTrue(sink.surfaces.last() is ModularPilotSurface.Ready)
+    }
+
+    @Test
+    fun theTypedFailureJournalCarriesNoDeviceIdentifier() {
+        val failure = ModularPilotFailure.Transport(
+            stage = ModularPilotIoStage.RECEIVE,
+            failure = ModularPilotTransportFailure.DISCONNECTED,
+        )
+        val representation = listOf(
+            failure.toString(),
+            view(revision = 1L).toString(),
+            ModularPilotState(sequence = 1L, view = view(revision = 1L)).toString(),
+        ).joinToString("\n")
+        assertFalse(
+            "the copyable typed failure must not contain a Bluetooth address: $representation",
+            MAC_ADDRESS.containsMatchIn(representation),
+        )
+        assertFalse(
+            "the copyable typed failure must not contain a serial number: $representation",
+            representation.contains("DEMO0000000"),
+        )
+    }
+
+    private fun state(sequence: Long, view: ModularPilotView): ModularPilotState = ModularPilotState(sequence, view)
+
+    private fun state(sequence: Long, mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING): ModularPilotState =
+        ModularPilotState(sequence, view(revision = sequence, mode = mode))
+
     private fun view(
-        generation: ULong,
-        revision: ULong,
+        revision: Long,
+        generation: Long = 1L,
         mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING,
         ldac: Boolean = false,
-        equalizerAvailability: com.oppzippy.openscq30.lib.bindings.ModularAvailability =
-            com.oppzippy.openscq30.lib.bindings.ModularAvailability.Available,
-        ldacAvailability: com.oppzippy.openscq30.lib.bindings.ModularAvailability =
-            com.oppzippy.openscq30.lib.bindings.ModularAvailability.Available,
+        ldacAvailability: ModularAvailability = ModularAvailability.Available,
+        model: String = "A3954",
     ): ModularPilotView = ModularSessionView(
-        revision = revision,
-        generation = generation,
+        revision = revision.toULong(),
+        generation = generation.toULong(),
         connection = ModularConnection.Ready(
             snapshot(
                 mode = mode,
                 position = if (mode == ModularSoundMode.NORMAL) 6 else 11,
                 ldac = ldac,
-                equalizerAvailability = equalizerAvailability,
                 ldacAvailability = ldacAvailability,
+                model = model,
+                capabilities = if (model == "A3954") defaultCapabilities() else unpositionedCapabilities(),
+                modeOptions = if (model == "A3954") defaultModeOptions() else emptyList(),
             ),
         ),
     ).toPilotView()

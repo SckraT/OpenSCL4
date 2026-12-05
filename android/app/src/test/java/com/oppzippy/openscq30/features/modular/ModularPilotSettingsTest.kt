@@ -137,8 +137,43 @@ class ModularPilotSettingsTest {
         assertEquals(1, bridge.ldacWrites.size)
     }
 
-    private fun viewModel(): ModularPilotViewModel =
-        ModularPilotViewModel(service, coordinator, testPresenter(coordinator, scope))
+    @Test
+    fun aSingleWriteRefusalReplacesThePreviousCycleResult() = runBlocking {
+        val viewModel = viewModel()
+        awaitReady(viewModel)
+
+        viewModel.changeModeAndRestore()
+        awaitState(viewModel) { it.cycle != null }
+
+        bridge.nextWriteResult = ModularWriteResult.Rejected(ModularRejection.INVALID_VALUE)
+        viewModel.toggleLdac()
+        val state = awaitState(viewModel) { it.lastWrite != null }
+
+        assertNull("a new action clears the previous cycle result", state.cycle)
+        assertEquals(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.INVALID_VALUE),
+            state.lastWrite,
+        )
+    }
+
+    @Test
+    fun closingTheSessionClearsTheTypedResults() = runBlocking {
+        val viewModel = viewModel()
+        awaitReady(viewModel)
+        viewModel.captureQuickPreset()
+        viewModel.toggleLdac()
+        awaitState(viewModel) { it.lastWrite != null }
+
+        viewModel.closeSession()
+        val closed = awaitState(viewModel) { it.isClosed }
+
+        assertNull(closed.lastWrite)
+        assertNull(closed.quickPresetResult)
+        assertNull(closed.cycle)
+        assertNull(closed.equalizerCycle)
+    }
+
+    private fun viewModel(): ModularPilotViewModel = ModularPilotViewModel(service, coordinator)
 
     private suspend fun awaitReady(viewModel: ModularPilotViewModel) {
         withTimeout(30.seconds) {

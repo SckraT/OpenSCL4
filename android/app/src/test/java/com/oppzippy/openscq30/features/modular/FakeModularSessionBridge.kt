@@ -31,8 +31,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * when the test asks [emit] or [deliverToListener] to, so every event order is reproducible. It keeps the
  * listener reference after a close, which lets a test deliver a late revision of a replaced session.
  */
-internal class FakeModularSessionBridge(private val initialMode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING) :
-    ModularSessionBridge {
+internal class FakeModularSessionBridge(
+    private val initialMode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING,
+    private val model: String = "A3954",
+) : ModularSessionBridge {
     var openCount = 0
         private set
     var closeCount = 0
@@ -153,7 +155,7 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
 
     /** Publishes a ready revision in the given mode. */
     fun emitReady(revision: ULong = current.revision + 1uL, mode: ModularSoundMode = initialMode) {
-        emit(readyView(revision, mode))
+        emit(readyView(revision, mode, model = model))
     }
 
     /** Delivers a revision to the registered listener without publishing it. */
@@ -231,7 +233,7 @@ internal class FakeModularSessionBridge(private val initialMode: ModularSoundMod
 
     /** Confirms one mode write by publishing the fresh confirmed state, as the production bridge does. */
     private fun confirmedWrite(mode: ModularSoundMode, position: Int): ModularWriteResult {
-        val confirmed = snapshot(mode, position)
+        val confirmed = snapshot(mode, position, model = model)
         emitReady(current.revision + 1uL, mode)
         return ModularWriteResult.Applied(confirmed)
     }
@@ -340,10 +342,11 @@ internal fun connectingView(revision: ULong): ModularSessionView = ModularSessio
 internal fun readyView(
     revision: ULong,
     mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING,
+    model: String = "A3954",
 ): ModularSessionView = ModularSessionView(
     revision = revision,
     generation = 1uL,
-    connection = ModularConnection.Ready(snapshot(mode)),
+    connection = ModularConnection.Ready(snapshot(mode, model = model)),
 )
 
 internal fun snapshot(
@@ -352,25 +355,20 @@ internal fun snapshot(
     ldac: Boolean = false,
     equalizerAvailability: ModularAvailability = ModularAvailability.Available,
     ldacAvailability: ModularAvailability = ModularAvailability.Available,
+    model: String = "A3954",
+    capabilities: ModularCapabilities = defaultCapabilities(),
+    modeAvailability: ModularAvailability = ModularAvailability.Available,
+    modeOptions: List<ModularSoundModeSetting> = defaultModeOptions(),
 ): ModularSnapshot = ModularSnapshot(
-    model = "A3954",
-    firmware = "04.29",
+    model = model,
+    firmware = if (model == "A3954") "04.29" else null,
     battery = ModularBattery(device = null, left = 96, right = 98, case = 100),
     charging = false,
     mode = mode,
     modePosition = position,
-    capabilities = ModularCapabilities(
-        positionedSoundModeWrite = true,
-        equalizerWrite = true,
-        ldacWrite = true,
-        quickPresetWrite = true,
-    ),
-    modeAvailability = ModularAvailability.Available,
-    modeOptions = listOf(
-        ModularSoundModeSetting(ModularSoundMode.NORMAL, 6),
-        ModularSoundModeSetting(ModularSoundMode.TRANSPARENCY, 1),
-        ModularSoundModeSetting(ModularSoundMode.NOISE_CANCELING, 11),
-    ),
+    capabilities = capabilities,
+    modeAvailability = modeAvailability,
+    modeOptions = modeOptions,
     equalizer = ModularEqualizer(
         presetId = 0xfefe.toUShort(),
         gainsTenths = listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
@@ -381,23 +379,44 @@ internal fun snapshot(
     ldac = ModularToggleSetting(enabled = ldac, availability = ldacAvailability),
 )
 
+internal fun defaultCapabilities(): ModularCapabilities = ModularCapabilities(
+    positionedSoundModeWrite = true,
+    equalizerWrite = true,
+    ldacWrite = true,
+)
+
+internal fun defaultModeOptions(): List<ModularSoundModeSetting> = listOf(
+    ModularSoundModeSetting(ModularSoundMode.NORMAL, 6),
+    ModularSoundModeSetting(ModularSoundMode.NOISE_CANCELING, 11),
+)
+
+/** The projection of a model without a positioned mode write, used by the device-switch scenario. */
+internal fun unpositionedCapabilities(): ModularCapabilities = ModularCapabilities(
+    positionedSoundModeWrite = false,
+    equalizerWrite = true,
+    ldacWrite = false,
+)
+
 /**
  * One fake bridge per open, in the order the service creates them.
  *
  * A test can make the next bridge fail its open call and publish failures to the latest bridge, so the
  * coordinator tests control the exact event order.
  */
-internal class FakeModularSessions : () -> ModularSessionBridge {
+internal class FakeModularSessions(private val models: List<String> = emptyList()) : () -> ModularSessionBridge {
     val created = mutableListOf<FakeModularSessionBridge>()
     private var nextOpenFailure: Exception? = null
+    private var nextModelIndex = 0
 
-    override fun invoke(): ModularSessionBridge = FakeModularSessionBridge().also { bridge ->
-        created += bridge
-        nextOpenFailure?.let { failure ->
-            bridge.failOpenWith(failure)
-            nextOpenFailure = null
+    override fun invoke(): ModularSessionBridge =
+        FakeModularSessionBridge(model = models.getOrNull(nextModelIndex) ?: "A3954").also { bridge ->
+            nextModelIndex += 1
+            created += bridge
+            nextOpenFailure?.let { failure ->
+                bridge.failOpenWith(failure)
+                nextOpenFailure = null
+            }
         }
-    }
 
     fun last(): FakeModularSessionBridge = created.last()
 

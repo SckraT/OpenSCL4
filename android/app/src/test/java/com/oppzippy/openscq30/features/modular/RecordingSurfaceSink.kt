@@ -17,4 +17,4 @@ internal fun testPresenter(
     coordinator: AutoConnectCoordinator,
     scope: CoroutineScope,
     sink: RecordingSurfaceSink = RecordingSurfaceSink(),
-): ModularPilotSurfacePresenter = ModularPilotSurfacePresenter(coordinator, sink, scope)
+): ModularPilotSurfacePresenter = ModularPilotSurfacePresenter(coordinator, sink, scope) { _, _ -> }

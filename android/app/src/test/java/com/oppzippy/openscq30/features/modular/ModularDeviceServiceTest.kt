@@ -123,9 +123,8 @@ class ModularDeviceServiceTest {
         val snapshot = (ready.connection as ModularConnection.Ready).snapshot
         assertTrue(snapshot.capabilities.equalizerWrite)
         assertTrue(snapshot.capabilities.ldacWrite)
-        assertTrue(snapshot.capabilities.quickPresetWrite)
         assertEquals(ModularAvailability.Available, snapshot.modeAvailability)
-        assertEquals(3, snapshot.modeOptions.size)
+        assertEquals(2, snapshot.modeOptions.size)
         assertEquals(10, requireNotNull(snapshot.equalizer).gainsTenths.size)
         assertEquals(ModularAvailability.Available, requireNotNull(snapshot.ldac).availability)
         assertEquals(ModularAvailability.Available, requireNotNull(snapshot.equalizer).availability)

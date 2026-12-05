@@ -46,14 +46,14 @@ class ModularPilotViewModelTest {
 
     @Test
     fun leavingTheScreenKeepsTheServiceSessionAlive() = runBlocking {
-        val firstViewModel = ModularPilotViewModel(service, coordinator, testPresenter(coordinator, scope))
+        val firstViewModel = ModularPilotViewModel(service, coordinator)
         val ready = awaitState(firstViewModel) {
             it.view.connection is ModularPilotConnection.Ready
         }
         firstViewModel.onScreenLeft()
         assertTrue("leaving the screen must not release the session", service.isOpen)
 
-        val secondViewModel = ModularPilotViewModel(service, coordinator, testPresenter(coordinator, scope))
+        val secondViewModel = ModularPilotViewModel(service, coordinator)
         val reentered = awaitState(secondViewModel) {
             it.view.connection is ModularPilotConnection.Ready
         }
@@ -63,7 +63,7 @@ class ModularPilotViewModelTest {
 
     @Test
     fun changeModeAndRestoreKeepsBothTypedResults() = runBlocking {
-        val viewModel = ModularPilotViewModel(service, coordinator, testPresenter(coordinator, scope))
+        val viewModel = ModularPilotViewModel(service, coordinator)
         awaitState(viewModel) { it.canChangeMode }
 
         viewModel.changeModeAndRestore()
@@ -79,7 +79,7 @@ class ModularPilotViewModelTest {
 
     @Test
     fun closingTheServiceClosesTheScreenAndOpeningItStartsAgain() = runBlocking {
-        val viewModel = ModularPilotViewModel(service, coordinator, testPresenter(coordinator, scope))
+        val viewModel = ModularPilotViewModel(service, coordinator)
         awaitState(viewModel) { it.canChangeMode }
 
         viewModel.closeSession()
