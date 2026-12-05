@@ -1,64 +1,44 @@
 //! The pilot's connection binding.
 //!
-//! It owns the one modular session the pilot opens and publishes the session's confirmed snapshot to the
-//! `PilotConnection` Slint global. The card only learns what the session confirms: the model and firmware, the
-//! batteries, the connection stage and the typed result of a lost or timed-out connection. The last confirmed
-//! snapshot is never cleared, so a timeout or a dropped link leaves it on screen. No device, case or peer
-//! identifier is published, and closing the pilot closes this session.
+//! It publishes the session's confirmed snapshot to the `PilotConnection` Slint global. The card only learns
+//! what the session confirms: the model and firmware, the batteries, the connection stage and the typed result
+//! of a lost or timed-out connection. The last confirmed snapshot is never cleared by a timeout or a dropped
+//! link, so it stays on screen while the session recovers. A device switch starts a new session instead: the
+//! binding is reset, so the previous device's identity cannot be attributed to the new profile. No device,
+//! case or peer identifier is published.
 
-use std::sync::Arc;
-
-use openscl4_session::{ConnectionState, DeviceState, SessionError, SessionHandle, SessionView};
+use openscl4_session::{ConnectionState, DeviceState, SessionError, SessionView};
 use openscl4_transport::TransportError;
 use slint::ComponentHandle;
 
-use super::{
-    Dispatch, Event,
-    ui::{PilotConnection, PilotConnectionState, PilotOutcome, PilotWindow},
-};
+use super::ui::{PilotConnection, PilotConnectionState, PilotOutcome, PilotWindow};
 
-/// One open session, its published snapshot and the task that forwards view changes.
-pub(super) struct ConnectionBinding {
-    handle: SessionHandle,
-    subscription: Option<tokio::task::JoinHandle<()>>,
-}
+/// Publishes the session snapshots of the one open session.
+#[derive(Default)]
+pub(super) struct ConnectionBinding;
 
 impl ConnectionBinding {
-    pub(super) fn new(handle: SessionHandle) -> Self {
-        Self {
-            handle,
-            subscription: None,
-        }
+    pub(super) const fn new() -> Self {
+        Self
     }
 
-    pub(super) fn handle(&self) -> &SessionHandle {
-        &self.handle
+    /// Clears the card before another device is opened. The last confirmed snapshot belonged to the previous
+    /// session, so it is not kept across a device switch or a failed open.
+    pub(super) fn reset(&self, window: &PilotWindow) {
+        let global = window.global::<PilotConnection>();
+        global.set_ready(false);
+        global.set_state(PilotConnectionState::Idle);
+        global.set_model(String::new().into());
+        global.set_firmware(String::new().into());
+        global.set_left_battery(-1);
+        global.set_right_battery(-1);
+        global.set_case_battery(-1);
+        global.set_device_battery(-1);
+        global.set_outcome(PilotOutcome::None);
+        global.set_outcome_code(String::new().into());
     }
 
-    /// Forwards every published session snapshot to the pilot's UI dispatch.
-    pub(super) fn subscribe(&mut self, runtime: &tokio::runtime::Handle, dispatch: Dispatch) {
-        let mut view = self.handle.subscribe();
-        self.subscription = Some(runtime.spawn(async move {
-            while view.changed().await.is_ok() {
-                let snapshot = Arc::clone(&view.borrow_and_update());
-                dispatch(Event::ViewChanged(snapshot));
-            }
-        }));
-    }
-
-    /// Stops forwarding snapshots before the session is closed.
-    pub(super) fn stop(&mut self) {
-        if let Some(subscription) = self.subscription.take() {
-            subscription.abort();
-        }
-    }
-
-    /// Closes the session and waits until its link is released.
-    pub(super) async fn close(&self) -> Result<(), SessionError> {
-        self.handle.close().await
-    }
-
-    /// Publishes the session stage and the last confirmed snapshot to `PilotConnection`.
+    /// Publishes the session stage, the last confirmed snapshot and the typed failure of the current view.
     pub(super) fn apply(&self, window: &PilotWindow, view: &SessionView) {
         let global = window.global::<PilotConnection>();
         let (stage, outcome) = stage(&view.connection);
@@ -107,11 +87,14 @@ fn stage(connection: &ConnectionState) -> (PilotConnectionState, PilotOutcome) {
     }
 }
 
-/// The stable variant of a session failure, for the closed pilot's diagnostics. A stage that is not a failure has
-/// no code, so the card shows only the state.
+/// The stable variant of a session failure or recovery, for the closed pilot's diagnostics. A stage that is
+/// neither has no code, so the card shows only the state. The session error types carry no device identifier.
 fn code(connection: &ConnectionState) -> String {
     match connection {
         ConnectionState::Unidentified(identity) => format!("Unidentified({:?})", identity.reason),
+        // The recovery reason says what the session is recovering from, so the card can show why it is not
+        // writable while the last confirmed snapshot stays on screen.
+        ConnectionState::Reconnecting { reason, .. } => format!("Reconnecting({reason:?})"),
         ConnectionState::Failed(error) => format!("Failed({error:?})"),
         _ => String::new(),
     }
