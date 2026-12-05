@@ -184,9 +184,31 @@ impl SessionHandle {
 
     /// Enqueues a discrete command and returns its independent completion handle.
     pub fn dispatch(&self, command: SessionCommand) -> Result<PendingCommand, DispatchError> {
+        self.dispatch_for_generation(command, None)
+    }
+
+    /// Enqueues a command based on the ready snapshot of a specific connection generation.
+    ///
+    /// Returns [`DispatchError::NotReady`] if that generation has been replaced.
+    pub fn dispatch_in_generation(
+        &self,
+        command: SessionCommand,
+        expected_generation: u64,
+    ) -> Result<PendingCommand, DispatchError> {
+        self.dispatch_for_generation(command, Some(expected_generation))
+    }
+
+    fn dispatch_for_generation(
+        &self,
+        command: SessionCommand,
+        expected_generation: Option<u64>,
+    ) -> Result<PendingCommand, DispatchError> {
         // Discrete admission and live publication share an order across cloned handles.
         let mut last_command = self.last_command.lock().expect("session submission order");
         let (generation, device) = self.ready_device()?;
+        if expected_generation.is_some_and(|expected| expected != generation) {
+            return Err(DispatchError::NotReady);
+        }
         command.check_state(device)?;
         // The legacy driver sends the peer connect/disconnect actions without
         // waiting for a response. Only a model whose firmware confirmed the

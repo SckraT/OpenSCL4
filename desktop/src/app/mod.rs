@@ -8,7 +8,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use i18n_embed::{DesktopLanguageRequester, unic_langid::LanguageIdentifier};
 use macaddr::MacAddr6;
 use openscq30_i18n::Translate;
 use openscq30_lib::{
@@ -844,27 +843,7 @@ impl App {
     }
 
     fn apply_language(&mut self) {
-        let language = self
-            .config
-            .settings
-            .language
-            .as_deref()
-            .and_then(languages::find)
-            .unwrap_or_else(|| {
-                let requested: Vec<String> = DesktopLanguageRequester::requested_languages()
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect();
-                languages::choose(&requested)
-            })
-            .code;
-        self.language = language;
-        if let Err(err) = slint::select_bundled_translation(language) {
-            tracing::warn!("could not select the {language} translation: {err:?}");
-        }
-        if let Ok(identifier) = LanguageIdentifier::from_str(language) {
-            openscq30_lib::i18n::init(&[identifier]);
-        }
+        self.language = languages::apply(self.config.settings.language.as_deref());
     }
 
     fn apply_theme(&mut self) {

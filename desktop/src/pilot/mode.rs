@@ -1,13 +1,18 @@
 //! The pilot's mode binding.
 //!
-//! It submits sound-mode writes to the pilot's session and publishes the confirmed mode, the mode the session
-//! started from and the typed result to the `PilotMode` Slint global. Only a fresh confirmed snapshot updates the
-//! card: a timeout or a dropped link leaves the last confirmed mode and the batteries on screen, together with the
-//! typed failure. The binding never invents a mode the device did not report.
+//! It submits sound-mode writes to the pilot's open session and publishes the confirmed mode, the mode the
+//! session started from and the typed result to the `PilotMode` Slint global. The current mode follows the
+//! session's own snapshot, which is the only authority for the device state: the command result is shown
+//! separately as its typed outcome and never replaces the current mode. Admission is bound to the
+//! connection generation shown by the card. Only a fresh confirmed snapshot updates the mode: a timeout
+//! or a dropped link leaves the last confirmed mode and the batteries on screen, together with the typed
+//! failure. While the session is recovering from a dropped link every write is disabled, and the card offers
+//! writes again only after the recovered session has synchronized fresh state. The binding never invents a
+//! mode the device did not report.
 
 use openscl4_session::{
-    CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, SessionCommand,
-    SessionError, SessionHandle, SessionView, SoundMode, SoundModeSetting,
+    CommandError, CommandOutcome, DispatchError, SessionCommand, SessionError, SessionHandle,
+    SessionView, SoundMode, SoundModeSetting,
 };
 use slint::ComponentHandle;
 
@@ -29,32 +34,84 @@ pub(super) enum Report {
 
 /// The one mode command the pilot submits at a time, its original mode and the typed result.
 pub(super) struct ModeBinding {
-    handle: SessionHandle,
+    /// The open session, while the lifecycle worker has one. Writes are disabled without it.
+    handle: Option<SessionHandle>,
+    /// The attempt the handle belongs to, so a report of a closed session is ignored.
+    epoch: u64,
+    /// The connection generation of the latest session snapshot shown by the card.
+    generation: u64,
     runtime: tokio::runtime::Handle,
     dispatch: Dispatch,
     /// The mode the session confirmed when it opened; restore returns to it.
     original: Option<SoundModeSetting>,
     busy: bool,
+    pending: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl ModeBinding {
-    pub(super) fn new(
-        handle: SessionHandle,
-        runtime: tokio::runtime::Handle,
-        dispatch: Dispatch,
-    ) -> Self {
+    pub(super) fn new(runtime: tokio::runtime::Handle, dispatch: Dispatch) -> Self {
         Self {
-            handle,
+            handle: None,
+            epoch: 0,
+            generation: 0,
             runtime,
             dispatch,
             original: None,
             busy: false,
+            pending: None,
+        }
+    }
+
+    /// Takes the handle of the session the lifecycle worker just opened. The view that follows contains the
+    /// confirmed mode; attaching does not touch the published state.
+    pub(super) fn attach(&mut self, epoch: u64, handle: SessionHandle) {
+        self.handle = Some(handle);
+        self.epoch = epoch;
+        // The first snapshot of the new session sets the generation its commands belong to.
+        self.generation = 0;
+        self.original = None;
+        self.busy = false;
+        self.pending = None;
+    }
+
+    /// Forgets the session before the worker closes it or a new one is opened. The next snapshot of a new
+    /// session is the only thing that can make writes available again.
+    pub(super) fn detach(&mut self, window: &PilotWindow) {
+        self.handle = None;
+        self.generation = 0;
+        self.busy = false;
+        self.original = None;
+        if let Some(pending) = self.pending.take() {
+            pending.abort();
+        }
+        let global = window.global::<PilotMode>();
+        global.set_available(false);
+        global.set_busy(false);
+        global.set_current(PilotModeKind::None);
+        global.set_original(PilotModeKind::None);
+        global.set_outcome(PilotOutcome::None);
+        global.set_outcome_code(String::new().into());
+    }
+
+    /// Drops the handle and the pending wait before the runtime stops. The session itself belongs to the
+    /// lifecycle worker, which closes it first.
+    pub(super) fn stop(&mut self) {
+        self.handle = None;
+        self.busy = false;
+        if let Some(pending) = self.pending.take() {
+            pending.abort();
         }
     }
 
     /// Publishes the confirmed mode and availability, and remembers the mode to restore.
-    pub(super) fn apply_view(&mut self, window: &PilotWindow, view: &SessionView) {
+    pub(super) fn apply_view(
+        &mut self,
+        window: &PilotWindow,
+        view: &SessionView,
+        profile_ready: bool,
+    ) {
         let global = window.global::<PilotMode>();
+        self.generation = view.generation;
         let Some(confirmed) = &view.last_confirmed else {
             global.set_available(false);
             return;
@@ -63,7 +120,7 @@ impl ModeBinding {
             global.set_available(false);
             return;
         };
-        if self.original.is_none() {
+        if profile_ready && self.original.is_none() {
             self.original = Some(mode);
         }
         global.set_current(kind(mode.mode));
@@ -71,8 +128,11 @@ impl ModeBinding {
             self.original
                 .map_or(PilotModeKind::None, |mode| kind(mode.mode)),
         );
+        // A recovering or lost session keeps the confirmed mode on screen, but only a ready session with a
+        // fresh confirmed snapshot accepts writes.
         global.set_available(
-            matches!(view.connection, ConnectionState::Ready(_))
+            profile_ready
+                && self.handle.is_some()
                 && confirmed.model.capabilities().positioned_sound_mode_write,
         );
     }
@@ -99,38 +159,47 @@ impl ModeBinding {
         if self.busy {
             return;
         }
+        let Some(handle) = &self.handle else {
+            return;
+        };
+        if !window.global::<PilotMode>().get_available() {
+            // A recovering session keeps the confirmed mode on screen but accepts no new write until it has
+            // synchronized; the card disables the buttons for the same reason.
+            return;
+        }
+        let pending = match handle.dispatch_in_generation(command, self.generation) {
+            Ok(pending) => pending,
+            Err(error) => {
+                self.apply_report(window, Report::Dispatch(error));
+                return;
+            }
+        };
         self.busy = true;
         let global = window.global::<PilotMode>();
         global.set_busy(true);
         global.set_outcome(PilotOutcome::Pending);
         global.set_outcome_code(String::new().into());
-        let handle = self.handle.clone();
         let dispatch = self.dispatch.clone();
-        self.runtime.spawn(async move {
-            let report = match handle.dispatch(command) {
-                Ok(pending) => match pending.wait().await {
-                    Ok(outcome) => Report::Outcome(Box::new(outcome)),
-                    Err(error) => Report::Command(error),
-                },
-                Err(error) => Report::Dispatch(error),
+        let epoch = self.epoch;
+        self.pending = Some(self.runtime.spawn(async move {
+            let report = match pending.wait().await {
+                Ok(outcome) => Report::Outcome(Box::new(outcome)),
+                Err(error) => Report::Command(error),
             };
-            dispatch(Event::ModeFinished(report));
-        });
+            dispatch(Event::ModeFinished { epoch, report });
+        }));
     }
 
-    /// Publishes the typed result of the last command. The confirmed state is not replaced by an unconfirmed one.
+    /// Publishes the last operation result without changing the session's confirmed mode.
     pub(super) fn apply_report(&mut self, window: &PilotWindow, report: Report) {
         self.busy = false;
+        self.pending = None;
         let global = window.global::<PilotMode>();
         global.set_busy(false);
         let (outcome, code) = match report {
             Report::Outcome(outcome) => match *outcome {
-                CommandOutcome::Applied(state) => {
-                    self.publish_confirmed(&global, &state);
-                    (PilotOutcome::Applied, "Applied".to_string())
-                }
-                CommandOutcome::AlreadyInState(state) => {
-                    self.publish_confirmed(&global, &state);
+                CommandOutcome::Applied(_) => (PilotOutcome::Applied, "Applied".to_string()),
+                CommandOutcome::AlreadyInState(_) => {
                     (PilotOutcome::AlreadyInState, "AlreadyInState".to_string())
                 }
                 other => (PilotOutcome::Failed, format!("Outcome({other:?})")),
@@ -158,13 +227,6 @@ impl ModeBinding {
         };
         global.set_outcome(outcome);
         global.set_outcome_code(code.into());
-    }
-
-    /// Publishes the mode of a fresh confirmed snapshot the command returned.
-    fn publish_confirmed(&mut self, global: &PilotMode<'_>, state: &DeviceState) {
-        if let Some(mode) = state.sound_mode_setting() {
-            global.set_current(kind(mode.mode));
-        }
     }
 }
 

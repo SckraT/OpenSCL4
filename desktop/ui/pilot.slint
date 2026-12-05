@@ -1,17 +1,22 @@
 // The closed desktop pilot's window: one Liberty 4 Pro card driven by the modular session. This is not the release
 // window (ui/app.slint): the release UI and its legacy controller stay untouched, and the UI kit migration is a
-// separate issue. The card is fed by two narrow bindings that own one global each (src/pilot/connection.rs and
-// src/pilot/mode.rs): the connection binding publishes the confirmed session state and its typed failures, and the
-// mode binding submits mode changes with their typed results.
+// separate issue. The card is fed by three narrow bindings that own one global each (src/pilot/devices.rs,
+// src/pilot/connection.rs and src/pilot/mode.rs): the device binding offers the virtual test device and the saved
+// Liberty 4 Pro records and publishes the result of each transport open, the connection binding publishes the
+// confirmed session state and its typed failures, and the mode binding submits mode changes with their typed
+// results. Session ownership stays in src/pilot/lifecycle.rs, which closes the previous session before opening the
+// next one.
 //
-// Only the model and firmware may appear; the session never publishes device, case or peer identifiers here.
+// Only the model and firmware may appear; the session never publishes device, case or peer identifiers here, and
+// the device selector shows model names only.
 
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Button, ButtonKind } from "components/basics.slint";
 
-// The session's connection stage, as the connection binding publishes it.
-export enum PilotConnectionState { connecting, ready, read-only, recovering, disconnected, closed }
+// The session's connection stage, as the connection binding publishes it. `idle` is the card before a session
+// exists: at startup, between a device switch and its first session snapshot, and after a failed open.
+export enum PilotConnectionState { idle, connecting, ready, read-only, recovering, disconnected, closed }
 
 // A typed result of a session action. `rejected` was refused before a frame was sent; `timed-out` and `unconfirmed`
 // may have reached the device; `disconnected` lost the link before confirmation. The card keeps the last confirmed
@@ -22,8 +27,38 @@ export enum PilotOutcome { none, pending, applied, already-in-state, rejected, d
 // device confirms them.
 export enum PilotModeKind { none, normal, transparency, noise-canceling }
 
+// One selectable device: the virtual Liberty 4 Pro used by the reproducible contract tests, or one saved Liberty 4
+// Pro record. The label is data (a model name, with an ordinal digit for duplicate records); only the demo marker
+// is translated.
+export struct PilotDevice {
+    id: int,
+    label: string,
+    demo: bool,
+}
+
+// The device selector and the result of each transport open, as src/pilot/devices.rs publishes it. The profile
+// metadata and the open result are one linked pair: the result names the profile it belongs to. No address, serial
+// or Bluetooth name is published.
+export global PilotDevices {
+    in property <[PilotDevice]> devices;
+    in property <int> selected: -1;
+    // A transport open waits for the previous session to close, or for the platform to resolve the device.
+    in property <bool> opening;
+    // The selected profile's readable metadata: the model name and the public code.
+    in property <string> profile;
+    // The typed result of opening the session for that profile: Opening(...), Started(...) or Failed(..., ...).
+    // It names the profile it belongs to and becomes Started only once the session confirms the device.
+    in property <string> open-result;
+    in property <bool> open-failed;
+    // Why the saved device list is unavailable; the virtual entry is still offered.
+    in property <string> catalog-code;
+
+    callback choose(int);
+    callback reopen();
+}
+
 export global PilotConnection {
-    in property <PilotConnectionState> state: PilotConnectionState.connecting;
+    in property <PilotConnectionState> state: PilotConnectionState.idle;
     in property <bool> ready;
 
     // the confirmed model and firmware, the only identity the card shows
@@ -43,6 +78,7 @@ export global PilotConnection {
 
     // the connection stage in words
     public pure function status(state: PilotConnectionState, code: string) -> string {
+        if state == PilotConnectionState.idle { return @tr("Not connected"); }
         if state == PilotConnectionState.connecting { return @tr("Connecting…"); }
         if state == PilotConnectionState.ready { return @tr("Connected"); }
         if state == PilotConnectionState.recovering { return @tr("Reconnecting:"); }
@@ -85,11 +121,11 @@ export global PilotMode {
 }
 
 export component PilotWindow inherits Window {
-    title: "OpenSCL4 · " + PilotConnection.model;
+    title: "OpenSCL4 · " + (PilotConnection.model == "" ? PilotDevices.profile : PilotConnection.model);
     preferred-width: 460px;
-    preferred-height: 560px;
+    preferred-height: 720px;
     min-width: 380px;
-    min-height: 480px;
+    min-height: 560px;
     background: Theme.bg;
     default-font-family: "Onest";
     default-font-size: Theme.font-body;
@@ -140,11 +176,58 @@ export component PilotWindow inherits Window {
                 background: Theme.line;
             }
 
+            // the device selector: the virtual test device and the saved Liberty 4 Pro records
+            VerticalLayout {
+                spacing: 6px;
+                Text {
+                    text: @tr("Device");
+                    color: Theme.muted;
+                    font-size: Theme.font-small;
+                }
+                for device in PilotDevices.devices : Button {
+                    text: device.demo ? device.label + " · " + @tr("Demo mode") : device.label;
+                    kind: device.id == PilotDevices.selected ? ButtonKind.primary : ButtonKind.normal;
+                    enabled: !PilotDevices.opening;
+                    clicked => { PilotDevices.choose(device.id); }
+                }
+                // the profile metadata and the typed result of the transport open it belongs to
+                if PilotDevices.open-result != "" : Text {
+                    text: PilotDevices.open-result;
+                    color: PilotDevices.open-failed ? Theme.error : Theme.muted;
+                    font-size: Theme.font-caption;
+                    wrap: word-wrap;
+                }
+                if PilotDevices.catalog-code != "" : Text {
+                    text: PilotDevices.catalog-code;
+                    color: Theme.error;
+                    font-size: Theme.font-caption;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button {
+                        // runs the open again: the previous session is closed and its transport released first
+                        text: PilotDevices.open-result == "" ? @tr("Connect") : @tr("Connect again");
+                        kind: ButtonKind.soft;
+                        enabled: !PilotDevices.opening && PilotDevices.devices.length > 0;
+                        clicked => { PilotDevices.reopen(); }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.line;
+            }
+
             // the connection binding's view
             VerticalLayout {
                 spacing: 4px;
                 Text {
-                    text: PilotConnection.status(PilotConnection.state, PilotConnection.outcome-code);
+                    // a transport open is in progress until the session exists and publishes its own stage
+                    text: PilotDevices.opening
+                        ? @tr("Connecting…")
+                        : PilotConnection.status(PilotConnection.state, PilotConnection.outcome-code);
                     color: PilotConnection.ready ? Theme.green : Theme.muted;
                     font-size: Theme.font-section;
                 }
