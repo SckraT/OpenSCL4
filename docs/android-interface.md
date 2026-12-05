@@ -72,8 +72,17 @@ during an accepted cycle lets the cycle finish. An explicit close ends the
 queue before it waits for the accepted cycle, so the cycle reports typed results
 and writes no restore frame after the click. The Rust bridge tests cover the
 ordered initial snapshot, concurrent mode cycles restoring the confirmed
-original mode, an explicit close during a held mode write, and a subscription
-released from the listener callback.
+original mode, an explicit close during a held mode write, a subscription
+released from the listener callback, and the external reconnect policy that
+reports a lost link as a typed failure without another attempt.
+The coordinator tests run on the test scheduler with virtual time: duplicate and
+concurrent manual requests share one attempt, a typed loss recovers without
+another OS event and with the autoconnect toggle off, the 30-second window ends
+with the typed cause and the Retry action, a late revision of the replaced
+session is ignored, an explicit disconnect cancels an in-flight attempt or the
+recovery, and a write stays disabled until the recovered session confirms a
+fresh synchronization. The toggle gates only OS-event starts, and a manual
+request opens the session while it is off.
 
 Build one architecture with `assembleArm64-v8aDebug` for an arm64 phone or
 `assembleX86_64Debug` for an x86_64 emulator. Run Android instrumentation with

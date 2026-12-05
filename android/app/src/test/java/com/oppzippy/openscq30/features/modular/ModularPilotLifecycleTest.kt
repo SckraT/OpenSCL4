@@ -3,13 +3,18 @@ package com.oppzippy.openscq30.features.modular
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.test.MainDispatcherRule
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -23,12 +28,20 @@ class ModularPilotLifecycleTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @After
+    fun cancelCoordinator() {
+        scope.cancel()
+    }
+
     @Test
     fun leavingTheScreenDuringAModeCycleLetsTheAcceptedCycleFinish() = runBlocking {
         val bridge = FakeModularSessionBridge()
         val service = ModularDeviceService(Dispatchers.IO) { bridge }
+        val coordinator = coordinator(service)
         val firstStore = ViewModelStore()
-        val first = viewModel(firstStore, service)
+        val first = viewModel(firstStore, service, coordinator)
         try {
             awaitSubscription(bridge)
             bridge.emitReady()
@@ -43,10 +56,8 @@ class ModularPilotLifecycleTest {
             firstStore.clear()
 
             val secondStore = ViewModelStore()
-            val second = viewModel(secondStore, service)
-            // The re-entered view model still opens the existing session on the
-            // service dispatcher; wait until it is idle, or the cycle request is
-            // dropped by the busy guard instead of waiting for the accepted cycle.
+            val second = viewModel(secondStore, service, coordinator)
+            // The re-entered screen joins the session the coordinator already owns.
             awaitState(second) { state -> state.canChangeMode }
 
             // A cycle from the re-entered screen cannot overlap the accepted one.
@@ -68,14 +79,26 @@ class ModularPilotLifecycleTest {
             secondStore.clear()
         } finally {
             firstStore.clear()
+            coordinator.disconnectSession()
             service.closeSession()
         }
     }
 
-    private fun viewModel(store: ViewModelStore, service: ModularDeviceService): ModularPilotViewModel {
+    private fun coordinator(service: ModularDeviceService) = AutoConnectCoordinator(
+        session = service,
+        isAutoConnectEnabled = { true },
+        scope = scope,
+    )
+
+    private fun viewModel(
+        store: ViewModelStore,
+        service: ModularDeviceService,
+        coordinator: AutoConnectCoordinator,
+    ): ModularPilotViewModel {
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = ModularPilotViewModel(service) as T
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                ModularPilotViewModel(service, coordinator) as T
         }
         return ViewModelProvider(store, factory).get(ModularPilotViewModel::class.java)
     }

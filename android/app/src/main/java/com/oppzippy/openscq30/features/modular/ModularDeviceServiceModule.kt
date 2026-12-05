@@ -1,10 +1,15 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.preferences.Preferences
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -16,4 +21,23 @@ object ModularDeviceServiceModule {
     @Provides
     @Singleton
     fun provideModularDeviceService(): ModularDeviceService = ModularDeviceService()
+
+    /**
+     * The owner of opening and reopening the modular pilot session is application-scoped too: it has to
+     * recover the session while the screen is closed.
+     *
+     * Its queue must be able to wait while the screen is gone, so it runs on its own scope instead of a
+     * view-model scope. The legacy autoconnect path keeps constructing its own coordinator in
+     * `AutoConnectService`; this instance owns the pilot session only.
+     */
+    @Provides
+    @Singleton
+    fun provideAutoConnectCoordinator(
+        service: ModularDeviceService,
+        preferences: Preferences,
+    ): AutoConnectCoordinator = AutoConnectCoordinator(
+        isAutoConnectEnabled = { preferences.autoConnect },
+        session = service,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
 }
