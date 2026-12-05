@@ -64,14 +64,44 @@ The modular pilot's JVM tests cover the virtual A3954 session through the UniFFI
 bridge: the confirmed battery and mode snapshot, the typed change and restore
 results, keeping the session when the screen is left, re-subscribing to the
 service on re-entry, releasing the subscription when the service is closed, and
-releasing it from inside the listener callback. Deterministic lifecycle tests
+releasing it from inside the listener callback. The same shared state flow feeds
+the pilot's Compose screen, notification, settings widget and LDAC tile. The
+projection carries the confirmed model, firmware, battery, sound mode,
+equalizer curve and LDAC flag together with the write admission the Rust adapter
+derives from the shared core; the screen renders the mode options, curve and
+LDAC value only from that projection, and each action shows the session's typed
+result instead of the requested value. Leaving and re-entering the screen shows
+the revision the service published meanwhile, a revision of a replaced session
+never reaches a surface, and no surface representation carries a MAC address or
+serial number: the card shows the model and firmware, the widget uses the
+public model code (or its localized fallback name) and the notification shows
+the same model. The notification and the widget offer explicit Disconnect and
+Retry actions that go through the modular action receiver to the same coordinator
+that owns opening and reconnecting; the resulting typed state is published
+through the shared flow and updates every surface. The notification reuses the
+device service channel and notification id and is not ongoing; while the legacy
+device service runs it owns the device notification, widget state and tile value,
+and the modular surfaces stay suppressed until it stops. Revisions are ordered by
+the coordinator's monotonic surface sequence rather than by the per-connection
+generation, so a replaced session that restarts its generation from one is still
+the newest revision and a delayed revision or write result is dropped. The
+settings projection only translates the shared core's public capabilities,
+confirmed-state predicates and typed errors; the pilot offers no writable
+transparency position because the core names none. The quick-preset action
+captures the confirmed fields and applies them through `ApplyQuickPreset`; named
+quick presets with stored slots remain the existing storage path and the 1.x
+migration (#274). The LDAC tile submits the typed setting write through the
+service while a modular session is open and keeps the legacy path otherwise.
+Deterministic lifecycle tests
 deliver the listener events in a controlled order: a revision of a replaced
 registration and a delayed initial snapshot of one registration are ignored, a
 reopen waits for the previous link and registration, and a screen that leaves
 during an accepted cycle lets the cycle finish. An explicit close ends the
 queue before it waits for the accepted cycle, so the cycle reports typed results
 and writes no restore frame after the click. The Rust bridge tests cover the
-ordered initial snapshot, concurrent mode cycles restoring the confirmed
+ordered initial snapshot, the confirmed settings projection and its availability,
+the quick-preset, sound-mode and LDAC writes with their typed results, a typed
+refusal before any frame, concurrent mode cycles restoring the confirmed
 original mode, an explicit close during a held mode write, a subscription
 released from the listener callback, and the external reconnect policy that
 reports a lost link as a typed failure without another attempt.

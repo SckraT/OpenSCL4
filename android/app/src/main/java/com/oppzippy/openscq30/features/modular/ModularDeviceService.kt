@@ -2,9 +2,12 @@ package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
 import com.oppzippy.openscq30.lib.bindings.ModularSessionService
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
+import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
+import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -95,6 +98,44 @@ class ModularDeviceService internal constructor(
             opened.bridge.cycleSoundMode()
         }
     }
+
+    /**
+     * Changes the confirmed sound mode to one of the snapshot's mode options.
+     *
+     * The Rust bridge validates the request against the session's confirmed state and returns the session's
+     * typed result; a refusal is a value of [ModularWriteResult], not an exception. A write submitted while
+     * no session is open is a [ModularSessionNotOpenException].
+     */
+    suspend fun setSoundMode(setting: ModularSoundModeSetting): ModularWriteResult =
+        writeToActiveSession { it.setSoundMode(setting) }
+
+    /**
+     * Applies the enabled fields of one quick preset.
+     *
+     * The session writes the fields one at a time in its acceptance order and reports the last confirmed
+     * snapshot or its typed interruption. The screen displays that result, never the requested values.
+     */
+    suspend fun applyQuickPreset(preset: ModularQuickPreset): ModularWriteResult =
+        writeToActiveSession { it.applyQuickPreset(preset) }
+
+    /** Enables or disables LDAC and returns the session's typed result. */
+    suspend fun setLdac(enabled: Boolean): ModularWriteResult = writeToActiveSession { it.setLdac(enabled) }
+
+    /**
+     * Runs one write against the session that is open now.
+     *
+     * The Rust service serializes every write and the lifecycle, so a write submitted during an explicit
+     * close returns the session's typed `Closed` result instead of touching the next session. The caller
+     * keeps the session identity it observed so a late result of a replaced session can be dropped.
+     */
+    private suspend fun writeToActiveSession(write: (ModularSessionBridge) -> ModularWriteResult): ModularWriteResult =
+        withContext(NonCancellable + dispatcher) {
+            val opened = synchronized(lock) { session } ?: throw ModularSessionNotOpenException()
+            if (opened.closing) {
+                throw ModularSessionNotOpenException()
+            }
+            write(opened.bridge)
+        }
 
     /**
      * Closes the session and releases the subscription.
@@ -250,4 +291,4 @@ class ModularSessionNotOpenException : IllegalStateException("the modular sessio
  * replaced session never matches a newer one. It is opaque: callers capture it from the service and pass it
  * back to the session-bound close instead of reading it.
  */
-internal class ModularSessionToken(val generation: Long)
+internal data class ModularSessionToken(val generation: Long)

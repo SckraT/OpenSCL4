@@ -2,6 +2,7 @@ package com.oppzippy.openscq30
 
 import android.app.Application
 import com.oppzippy.openscq30.features.autoconnect.startAutoConnectServiceIfEnabled
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.lib.bindings.LanguageIdentifier
 import dagger.hilt.android.HiltAndroidApp
@@ -13,6 +14,9 @@ class OpenSCQ30Application : Application() {
     @Inject
     lateinit var preferences: Preferences
 
+    @Inject
+    lateinit var modularPilotSurfacePresenter: ModularPilotSurfacePresenter
+
     init {
         Native.initialize()
     }
@@ -20,6 +24,9 @@ class OpenSCQ30Application : Application() {
     override fun onCreate() {
         super.onCreate()
         initializeI18n()
+        // The pilot's notification, widget and tile follow the shared session state even when no pilot
+        // screen was opened yet, for example after an allowed OS event opened the session.
+        modularPilotSurfacePresenter.ensureStarted()
         startAutoConnectServiceIfEnabled(this, preferences)
     }
 

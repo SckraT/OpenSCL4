@@ -1,7 +1,12 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.lib.bindings.ModularAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularEqualizerWrite
+import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
+import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
+import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.first
@@ -111,6 +116,56 @@ class ModularDeviceServiceTest {
         assertTrue(service.sessionView.value.connection is ModularConnection.Ready)
     }
 
+    @Test
+    fun theReadyProjectionCarriesTheCoreSettingsAndTheirWriteAdmission() = runBlocking {
+        service.openSession()
+        val ready = awaitReady()
+        val snapshot = (ready.connection as ModularConnection.Ready).snapshot
+        assertTrue(snapshot.capabilities.equalizerWrite)
+        assertTrue(snapshot.capabilities.ldacWrite)
+        assertEquals(ModularAvailability.Available, snapshot.modeAvailability)
+        assertEquals(2, snapshot.modeOptions.size)
+        assertEquals(10, requireNotNull(snapshot.equalizer).gainsTenths.size)
+        assertEquals(ModularAvailability.Available, requireNotNull(snapshot.ldac).availability)
+        assertEquals(ModularAvailability.Available, requireNotNull(snapshot.equalizer).availability)
+    }
+
+    @Test
+    fun typedSettingWritesReturnTheSessionsOwnResults() = runBlocking {
+        service.openSession()
+        val ready = awaitReady()
+        val snapshot = (ready.connection as ModularConnection.Ready).snapshot
+        val normal = requireNotNull(snapshot.modeOptions.firstOrNull { it.mode == ModularSoundMode.NORMAL })
+
+        val changed = service.setSoundMode(ModularSoundModeSetting(mode = normal.mode, position = normal.position))
+        assertEquals(ModularSoundMode.NORMAL, (changed as ModularWriteResult.Applied).snapshot.mode)
+
+        val reportedLdac = requireNotNull(snapshot.ldac).enabled
+        val ldac = service.setLdac(!reportedLdac)
+        assertEquals(!reportedLdac, (ldac as ModularWriteResult.Applied).snapshot.ldac?.enabled)
+
+        val rejected = service.applyQuickPreset(
+            ModularQuickPreset(
+                soundMode = null,
+                equalizer = ModularEqualizerWrite(presetId = 0xfefe.toUShort(), gainsTenths = listOf(0, 0, 0)),
+            ),
+        )
+        assertEquals(ModularWriteResult.Rejected(ModularRejection.INVALID_VALUE), rejected)
+    }
+
+    @Test
+    fun aWriteAfterTheCloseIsRefusedBeforeItReachesTheBridge() = runBlocking {
+        service.openSession()
+        awaitReady()
+        service.closeSession()
+        val refusal = try {
+            service.setLdac(true)
+            null
+        } catch (failure: ModularSessionNotOpenException) {
+            failure
+        }
+        assertTrue("a closed service must refuse the write", refusal != null)
+    }
     private suspend fun awaitReady() = awaitView { view ->
         view.connection is ModularConnection.Ready
     }

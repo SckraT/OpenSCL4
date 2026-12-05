@@ -5,9 +5,13 @@
 //! The mappings are total — a new inner variant fails to compile here instead of
 //! turning into an untyped string.
 
+use openscl4_models::{
+    EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting, ModelError,
+    SoundModeSetting,
+};
 use openscl4_session::{
     CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, IoStage,
-    SessionError, SessionView, SoundMode, UnidentifiedReason,
+    QuickPresetValues, SessionError, SessionView, SoundMode, UnidentifiedReason,
 };
 use openscl4_transport::TransportError;
 
@@ -46,12 +50,127 @@ impl ModularSoundMode {
             SoundMode::AirplaneMode => Self::AirplaneMode,
         }
     }
+
+    /// The session spelling of this mode.
+    pub const fn to_sound_mode(self) -> SoundMode {
+        match self {
+            Self::Normal => SoundMode::Normal,
+            Self::NoiseCanceling => SoundMode::NoiseCanceling,
+            Self::Transparency => SoundMode::Transparency,
+            Self::AirplaneMode => SoundMode::AirplaneMode,
+        }
+    }
+}
+
+/// Whether the confirmed state admits a write of one setting.
+///
+/// The adapter derives this from the shared core: the model's declared
+/// capabilities and the confirmed [`DeviceState`] admission rules decide it,
+/// never a client-side copy. The Kotlin surface only renders the value and the
+/// reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModularAvailability {
+    /// The value is shown and a write is admitted in the current state.
+    Available,
+    /// The value is shown, but the current state cannot confirm a write.
+    ReadOnly {
+        /// Why the write is not admitted now.
+        reason: ModularAvailabilityReason,
+    },
+    /// The current state reports no usable value for the setting.
+    Unavailable {
+        /// Why there is no usable value.
+        reason: ModularAvailabilityReason,
+    },
+}
+
+/// Why a setting has no writable value in the confirmed state.
+///
+/// The variants name the public core predicate that decided the admission: the
+/// adapter does not derive a reason of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModularAvailabilityReason {
+    /// The model's registered session operations do not include this write.
+    ModelWithoutWrite,
+    /// The confirmed state does not report the setting.
+    NotReported,
+    /// The core predicate that admits the write (`equalizer_write_available`,
+    /// `ldac_write_available`) is false for the confirmed state.
+    WriteNotAdmitted,
+}
+
+/// Writes the connected model's driver declares in the shared core.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularCapabilities {
+    /// The model can confirm a sound-mode write with its scale position.
+    pub positioned_sound_mode_write: bool,
+    /// The model can confirm an equalizer curve write.
+    pub equalizer_write: bool,
+    /// The model can confirm an LDAC flag write.
+    pub ldac_write: bool,
+}
+
+/// One measured sound mode and its position on the device's scale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularSoundModeSetting {
+    /// The sound mode.
+    pub mode: ModularSoundMode,
+    /// Position on the device's measured scale.
+    pub position: i32,
+}
+
+/// Confirmed equalizer curve and the current write admission.
+///
+/// Gains are in tenths of a decibel, from the lowest measured band, exactly as
+/// the shared core reports them. Only the bands the model carries are exposed.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularEqualizer {
+    /// The preset the curve belongs to, such as the custom-profile marker.
+    pub preset_id: u16,
+    /// Band gains from the lowest band, in tenths of a decibel.
+    pub gains_tenths: Vec<i32>,
+    /// Lowest writable gain, in tenths of a decibel.
+    pub min_gain_tenths: i32,
+    /// Highest writable gain, in tenths of a decibel.
+    pub max_gain_tenths: i32,
+    /// Whether the current state admits an equalizer write.
+    pub availability: ModularAvailability,
+}
+
+/// Confirmed value of a boolean setting and whether it can be written now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularToggleSetting {
+    /// The reported value.
+    pub enabled: bool,
+    /// Whether the current state admits a write.
+    pub availability: ModularAvailability,
+}
+
+/// One quick preset field submitted to the session.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularQuickPreset {
+    /// A positioned sound-mode change, when the preset changes the mode.
+    pub sound_mode: Option<ModularSoundModeSetting>,
+    /// An equalizer curve change, when the preset changes the curve.
+    pub equalizer: Option<ModularEqualizerWrite>,
+}
+
+/// One equalizer curve a quick preset writes.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularEqualizerWrite {
+    /// The preset the curve belongs to; the custom-profile marker writes a
+    /// user curve.
+    pub preset_id: u16,
+    /// Band gains from the lowest band, in tenths of a decibel.
+    pub gains_tenths: Vec<i32>,
 }
 
 /// Confirmed device state of the current connection.
 ///
 /// Only the model and firmware identify the device; addresses, serials and peer
-/// names never cross this boundary.
+/// names never cross this boundary. Settings carry the values the shared core
+/// reports together with the write admission the core derives from the same
+/// confirmed state, so a client never keeps its own copy of the rules.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ModularSnapshot {
     /// Public model code, for example `A3954`.
@@ -66,6 +185,19 @@ pub struct ModularSnapshot {
     pub mode: Option<ModularSoundMode>,
     /// Position of the mode on the device's sound-mode scale, when it has one.
     pub mode_position: Option<i32>,
+    /// Writes the connected model's driver declares.
+    pub capabilities: ModularCapabilities,
+    /// Whether the confirmed mode can be changed now.
+    pub mode_availability: ModularAvailability,
+    /// Modes the model exposes on its positioned scale, in display order.
+    ///
+    /// Empty for a model without a positioned mode write; every entry is a
+    /// value [`ModularSessionService::set_sound_mode`] accepts.
+    pub mode_options: Vec<ModularSoundModeSetting>,
+    /// Confirmed equalizer curve, when the model reports one.
+    pub equalizer: Option<ModularEqualizer>,
+    /// Confirmed LDAC flag, when the model reports one.
+    pub ldac: Option<ModularToggleSetting>,
 }
 
 /// One published revision of the session.
@@ -267,13 +399,26 @@ pub enum ModularCommandFailure {
     },
     /// The device did not confirm the requested value.
     Unconfirmed,
+    /// The session refused the write before transmitting a frame.
+    ///
+    /// The session re-checks the model and the fresh pre-read after admission;
+    /// this keeps the refusal typed and distinct from an unconfirmed write.
+    Rejected {
+        /// Why the write was refused.
+        reason: ModularRejection,
+    },
 }
 
 impl From<CommandError> for ModularCommandFailure {
     fn from(error: CommandError) -> Self {
         match error {
             CommandError::QueueTimeout => Self::Unconfirmed,
-            CommandError::Model(_) | CommandError::RejectedBeforeWrite(_) => Self::Unconfirmed,
+            CommandError::RejectedBeforeWrite(error) => Self::Rejected {
+                reason: rejection_from_model(error),
+            },
+            CommandError::Model(error) => Self::Rejected {
+                reason: rejection_from_model(error),
+            },
             CommandError::ReadTimeout(error) => Self::ReadTimeout {
                 failure: session_failure(error),
             },
@@ -439,7 +584,12 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for ModularListenerError {
 }
 
 /// Maps a confirmed device state onto the boundary snapshot.
+///
+/// All setting values and their write admission come from the shared core's
+/// confirmed [`DeviceState`]; this mapping is the Android boundary adapter and
+/// keeps no client-side copy of the core rules.
 pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
+    let capabilities = state.model.capabilities();
     ModularSnapshot {
         model: state.model.code().to_owned(),
         firmware: state
@@ -459,6 +609,172 @@ pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
         mode_position: state
             .sound_mode_setting()
             .map(|setting| i32::from(setting.position)),
+        capabilities: ModularCapabilities {
+            positioned_sound_mode_write: capabilities.positioned_sound_mode_write,
+            equalizer_write: capabilities.equalizer_write,
+            ldac_write: capabilities.ldac_write,
+        },
+        mode_availability: mode_availability(state),
+        mode_options: mode_options(state),
+        equalizer: state.equalizer.map(|curve| ModularEqualizer {
+            preset_id: curve.preset_id,
+            gains_tenths: curve.volume_adjustments[..state.model.equalizer_bands()]
+                .iter()
+                .map(|gain| i32::from(*gain))
+                .collect(),
+            min_gain_tenths: i32::from(EQUALIZER_MIN_GAIN),
+            max_gain_tenths: i32::from(EQUALIZER_MAX_GAIN),
+            availability: equalizer_availability(state),
+        }),
+        ldac: state.ldac_enabled().map(|enabled| ModularToggleSetting {
+            enabled,
+            availability: ldac_availability(state),
+        }),
+    }
+}
+
+/// Whether the confirmed mode can be written now.
+fn mode_availability(state: DeviceState) -> ModularAvailability {
+    if !state.model.capabilities().positioned_sound_mode_write {
+        return ModularAvailability::Unavailable {
+            reason: ModularAvailabilityReason::ModelWithoutWrite,
+        };
+    }
+    if state.sound_mode.is_none() || state.sound_mode_setting().is_none() {
+        return ModularAvailability::Unavailable {
+            reason: ModularAvailabilityReason::NotReported,
+        };
+    }
+    ModularAvailability::Available
+}
+
+/// Whether the confirmed curve can be written now.
+fn equalizer_availability(state: DeviceState) -> ModularAvailability {
+    if !state.model.capabilities().equalizer_write {
+        return ModularAvailability::Unavailable {
+            reason: ModularAvailabilityReason::ModelWithoutWrite,
+        };
+    }
+    if state.equalizer.is_none() {
+        return ModularAvailability::Unavailable {
+            reason: ModularAvailabilityReason::NotReported,
+        };
+    }
+    if !state.equalizer_write_available() {
+        return ModularAvailability::ReadOnly {
+            reason: ModularAvailabilityReason::WriteNotAdmitted,
+        };
+    }
+    ModularAvailability::Available
+}
+
+/// Whether the confirmed LDAC flag can be written now.
+fn ldac_availability(state: DeviceState) -> ModularAvailability {
+    if !state.model.capabilities().ldac_write {
+        return ModularAvailability::Unavailable {
+            reason: ModularAvailabilityReason::ModelWithoutWrite,
+        };
+    }
+    if state.ldac_enabled().is_none() {
+        return ModularAvailability::Unavailable {
+            reason: ModularAvailabilityReason::NotReported,
+        };
+    }
+    if !state.ldac_write_available() {
+        return ModularAvailability::ReadOnly {
+            reason: ModularAvailabilityReason::WriteNotAdmitted,
+        };
+    }
+    ModularAvailability::Available
+}
+
+/// The modes the shared core offers as writable positioned settings.
+///
+/// The options are exactly the public [`SoundModeSetting`] constants of the
+/// core; the adapter names no position of its own. Transparency has no public
+/// writable position in the shared core, so it stays a read value that the
+/// measured mode reports and is not offered as a write target.
+fn mode_options(state: DeviceState) -> Vec<ModularSoundModeSetting> {
+    if !state.model.capabilities().positioned_sound_mode_write {
+        return Vec::new();
+    }
+    vec![
+        ModularSoundModeSetting {
+            mode: ModularSoundMode::Normal,
+            position: i32::from(SoundModeSetting::NORMAL.position),
+        },
+        ModularSoundModeSetting {
+            mode: ModularSoundMode::NoiseCanceling,
+            position: i32::from(SoundModeSetting::NOISE_CANCELING.position),
+        },
+    ]
+}
+
+/// Converts a submitted positioned mode onto the session's measured setting.
+///
+/// The position is the one a [`ModularSnapshot::mode_options`] entry carries;
+/// a value that does not fit the wire byte is a typed rejection before any
+/// frame is sent.
+pub fn sound_mode_setting(
+    request: ModularSoundModeSetting,
+) -> Result<SoundModeSetting, ModularRejection> {
+    let position = u8::try_from(request.position).map_err(|_| ModularRejection::InvalidValue)?;
+    Ok(SoundModeSetting {
+        mode: request.mode.to_sound_mode(),
+        position,
+    })
+}
+
+/// Converts a submitted quick preset onto the session's typed fields.
+///
+/// A preset without any enabled field confirms the current state, exactly as
+/// the session contract defines. A curve whose band count does not match the
+/// shared measured curve is refused before any frame.
+pub fn quick_preset_values(
+    preset: &ModularQuickPreset,
+) -> Result<QuickPresetValues, ModularRejection> {
+    let sound_mode = preset.sound_mode.map(sound_mode_setting).transpose()?;
+    let equalizer = preset
+        .equalizer
+        .as_ref()
+        .map(equalizer_setting)
+        .transpose()?;
+    Ok(QuickPresetValues {
+        sound_mode,
+        ambient_sound_mode: None,
+        equalizer,
+    })
+}
+
+/// Converts one submitted equalizer curve onto the session's measured setting.
+fn equalizer_setting(write: &ModularEqualizerWrite) -> Result<EqualizerSetting, ModularRejection> {
+    let mut volume_adjustments = [0_i16; EQUALIZER_BANDS];
+    if write.gains_tenths.len() != EQUALIZER_BANDS {
+        return Err(ModularRejection::InvalidValue);
+    }
+    for (slot, gain) in volume_adjustments.iter_mut().zip(&write.gains_tenths) {
+        *slot = i16::try_from(*gain).map_err(|_| ModularRejection::InvalidValue)?;
+    }
+    Ok(EqualizerSetting {
+        preset_id: write.preset_id,
+        volume_adjustments,
+    })
+}
+
+/// Classifies a core model refusal into the boundary rejection vocabulary.
+///
+/// The adapter only translates the session's typed refusal; it does not add an
+/// admission rule of its own. The core re-checks the model and the fresh
+/// pre-read after the projection was published, so the surfaces display this
+/// reason and retry from a fresh confirmed state.
+fn rejection_from_model(error: ModelError) -> ModularRejection {
+    match error {
+        ModelError::EqualizerUnavailable => ModularRejection::UnavailableSetting,
+        ModelError::InvalidEqualizerWrite => ModularRejection::InvalidValue,
+        ModelError::InvalidSoundModeWrite => ModularRejection::UnsupportedSoundMode,
+        ModelError::SoundModeChanged { .. } => ModularRejection::UnconfirmedAction,
+        ModelError::InvalidLdacWrite => ModularRejection::UnsupportedSetting,
+        _ => ModularRejection::InvalidValue,
     }
 }
 
