@@ -6,6 +6,7 @@ mod art;
 mod config;
 mod controller;
 mod curve;
+pub mod entry;
 mod equalizer;
 #[cfg(any(target_os = "linux", test))]
 mod linux_appearance;

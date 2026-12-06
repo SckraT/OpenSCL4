@@ -111,7 +111,7 @@ jobs:
           mkdir -p build-output
           unzip /tmp/linux.zip -d build-output
           apt-get install -y ./build-output/*.deb dbus python3-dbus python3-gi x11-utils xvfb xauth openbox wmctrl weston fonts-dejavu-core
-      - run: bash scripts/test-linux-package.sh /usr/bin/openscl4
+      - run: bash scripts/test-linux-package.sh /usr/bin/openscl4 build-output/openscl4-*linux-x86_64.tar.gz
       - run: apt-get remove -y openscl4
 
   # Starts the AppImage without FUSE, as a container or a system without fuse3 must. It is a later format, not a gate
@@ -172,6 +172,8 @@ jobs:
       - run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
       - run: cargo test --locked -p openscq30-lib -p openscq30-desktop
+      - name: Check the command line prints into a console
+        run: cargo test --locked -p openscq30-desktop --test windows_console
       - name: Locate installer compiler
         shell: pwsh
         run: |
@@ -186,6 +188,69 @@ jobs:
           if ($installer.ExitCode -ne 0) { throw 'Inno Setup installation failed' }
           "ISCC=$compilerDir/ISCC.exe" >> $env:GITHUB_ENV
       - run: python scripts/release.py build windows
+      - name: Check the portable program and its command line
+        shell: pwsh
+        run: |
+          $portable = (Get-ChildItem build-output/openscl4-*-windows-x86_64.exe | Where-Object { $_.Name -notlike '*-setup.exe' }).FullName
+          $version = Join-Path $env:RUNNER_TEMP 'portable-version.txt'
+          $models = Join-Path $env:RUNNER_TEMP 'portable-models.json'
+          $started = Start-Process -FilePath $portable -ArgumentList '--version' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $version
+          if ($started.ExitCode -ne 0) { throw "the portable --version exited $($started.ExitCode)" }
+          if ((Get-Content $version).Trim() -notmatch '^openscl4 \d+\.\d+\.\d+$') { throw "unexpected portable version: $(Get-Content $version)" }
+          $started = Start-Process -FilePath $portable -ArgumentList 'list-models', '--json' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $models
+          if ($started.ExitCode -ne 0) { throw "the portable list-models exited $($started.ExitCode)" }
+          python scripts/check-model-catalog.py $models
+      - name: Check the packaged command line in a console
+        shell: pwsh
+        run: |
+          # `windows_console` allocates a console, starts the program as its child and reads the output back. Point
+          # it at the packaged release program so the shipped binary, not only the test build, is checked.
+          $env:OPENSCL4_TEST_BINARY = (Get-ChildItem build-output/openscl4-*-windows-x86_64.exe | Where-Object { $_.Name -notlike '*-setup.exe' }).FullName
+          cargo test --locked -p openscq30-desktop --test windows_console
+      - name: Check the command line exit code in an interactive cmd
+        shell: pwsh
+        run: |
+          # Interactive cmd does not wait for a windowed program, so a windowed build would leave the previous
+          # ERRORLEVEL in this script. The release program is a console application, so cmd waits and the exit
+          # codes arrive: 2 for the rejected command and 0 for the successful one.
+          # GitHub's pwsh wrapper makes a native command's non-zero exit a terminating error; this script reads the
+          # exit codes itself, so that wrapper setting is turned off for it.
+          $PSNativeCommandUseErrorActionPreference = $false
+          $portable = (Get-ChildItem build-output/openscl4-*-windows-x86_64.exe | Where-Object { $_.Name -notlike '*-setup.exe' }).FullName
+          # Run the packaged program directly, without a wrapper that waits for it: interactive cmd is the shell
+          # that must keep the exit codes. The previous ERRORLEVEL is set first so a stale value cannot pass.
+          $input = @"
+          cmd /c exit 37
+          "$portable" --version
+          echo VERSION=!ERRORLEVEL!
+          "$portable" definitely-not-a-command
+          echo BAD=!ERRORLEVEL!
+          "$portable" list-models --desktop-pilot
+          echo PRECEDENCE=!ERRORLEVEL!
+          exit
+          "@
+          $output = ($input | cmd /v:on /k 2>&1 | Out-String)
+          if ($output -notmatch 'openscl4 \d+\.\d+\.\d+') { throw "the successful command printed no version: $output" }
+          if ($output -notmatch 'VERSION=0') { throw "the successful command did not report exit code 0: $output" }
+          if ($output -notmatch 'unrecognized subcommand') { throw "the rejected command printed no error: $output" }
+          if ($output -notmatch 'BAD=2') { throw "the rejected command kept the previous exit code: $output" }
+          if ($output -notmatch "unexpected argument '--desktop-pilot'") { throw "the pilot flag hid a command line: $output" }
+          if ($output -notmatch 'PRECEDENCE=2') { throw "the pilot flag did not stay a command-line error: $output" }
+          # GitHub's pwsh wrapper ends the step with the last native exit code; the checks above passed, so the
+          # step itself must finish with zero even though the last check command was rejected on purpose.
+          $global:LASTEXITCODE = 0
+      - name: Install and check the installed program
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem build-output/*-windows-x86_64-setup.exe).FullName
+          $install = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "the installer exited $($install.ExitCode)" }
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs/OpenSCL4/openscl4.exe'
+          if (-not (Test-Path -LiteralPath $installed)) { throw "the installer did not install $installed" }
+          $version = Join-Path $env:RUNNER_TEMP 'installed-version.txt'
+          $started = Start-Process -FilePath $installed -ArgumentList '--version' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $version
+          if ($started.ExitCode -ne 0) { throw "the installed --version exited $($started.ExitCode)" }
+          if ((Get-Content $version).Trim() -notmatch '^openscl4 \d+\.\d+\.\d+$') { throw "unexpected installed version: $(Get-Content $version)" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: release-windows

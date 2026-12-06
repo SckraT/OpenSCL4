@@ -1,11 +1,15 @@
 [package]
 name = "openscq30-cli"
+description = "The command line behind the public openscl4 command; builds and runs without a graphics dependency"
 edition = "2024"
 version.workspace = true
 license.workspace = true
 
+# The public command is the desktop client's openscl4 binary, which dispatches its subcommands to this crate. This
+# headless binary runs the same command line without Slint for CI and the standalone CLI build; the -cli suffix keeps
+# its output file apart from the public binary in one target directory.
 [[bin]]
-name = "openscq30"
+name = "openscl4-cli"
 path = "src/main.rs"
 
 [lints]
@@ -21,7 +25,7 @@ openscl4-session.workspace = true
 openscl4-models.workspace = true
 openscl4-transport.workspace = true
 openscl4-transport-mock.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread"] }
 anyhow = { workspace = true }
 thiserror = { workspace = true }
 clap = { workspace = true, features = ["wrap_help"] }
