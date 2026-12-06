@@ -131,10 +131,12 @@ class ModularPilotSurfacePresenter internal constructor(
             if (state.sequence == 0L) {
                 return
             }
-            if (state.sequence < lastSequence) {
+            val latestSequence = pending?.revision?.sequence ?: lastSequence
+            if (state.sequence < latestSequence) {
                 return
             }
-            if (state.sequence == lastSequence && legacyActive == lastLegacyActive) {
+            // A failed publication may have changed some surfaces before it threw.
+            if (pending == null && state.sequence == lastSequence && legacyActive == lastLegacyActive) {
                 return
             }
             val surface = if (legacyActive) {
@@ -176,10 +178,6 @@ class ModularPilotSurfacePresenter internal constructor(
         lastLegacyActive = legacyActive
     }
 
-    /** Returns true when [entry] is no longer current, either because it was delivered or superseded. */
-    private fun isDeliveredLocked(entry: PendingRevision): Boolean = entry.revision.sequence < lastSequence ||
-        (entry.revision.sequence == lastSequence && entry.legacyActive == lastLegacyActive)
-
     /**
      * Retries the latest pending pair until it is delivered or replaced.
      *
@@ -195,22 +193,17 @@ class ModularPilotSurfacePresenter internal constructor(
             while (currentCoroutineContext().isActive) {
                 delay(retryDelayMillis)
                 val done = updates.withLock {
-                    val entry = pending ?: return@withLock true
-                    when {
-                        isDeliveredLocked(entry) -> {
-                            pending = null
-                            true
+                    val entry = pending
+                    if (entry != null) {
+                        if (!deliverLocked(entry.surface, entry.revision)) {
+                            return@withLock false
                         }
-
-                        deliverLocked(entry.surface, entry.revision) -> {
-                            markDeliveredLocked(entry.revision, entry.legacyActive)
-                            pending = null
-                            true
-                        }
-
-                        // The pair is still current and the sink rejected it: keep it pending and retry.
-                        else -> false
+                        markDeliveredLocked(entry.revision, entry.legacyActive)
+                        pending = null
                     }
+                    // A publication woken by unlock must be able to schedule its own retry.
+                    retryJob = null
+                    true
                 }
                 if (done) {
                     return@launch

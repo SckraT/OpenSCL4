@@ -17,11 +17,14 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.junit.After
@@ -455,6 +458,74 @@ class ModularPilotSurfaceTest {
             "the pending pair must use the latest owner: $delivered",
             delivered.single().first is ModularPilotSurface.Ready,
         )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aLegacyRestartInvalidatesThePendingModularPublication() = runTest {
+        val delivered = mutableListOf<ModularPilotSurface>()
+        var failNext = false
+        val sink = object : ModularPilotSurfaceSink {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+                if (failNext) {
+                    failNext = false
+                    error("the system surface is temporarily unavailable")
+                }
+                delivered += surface
+            }
+
+            override suspend fun resetStaleSurfaces() = Unit
+        }
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = coordinator,
+            sink = sink,
+            scope = backgroundScope,
+            logger = { _, _ -> },
+            handoverDelayMillis = 0L,
+            retryDelayMillis = 10L,
+        )
+        val current = state(sequence = 6L)
+        presenter.present(current, legacyActive = true)
+
+        failNext = true
+        presenter.present(current, legacyActive = false)
+        presenter.present(current, legacyActive = true)
+        advanceTimeBy(11L)
+
+        assertEquals(listOf(ModularPilotSurface.Suppressed, ModularPilotSurface.Suppressed), delivered)
+    }
+
+    @Test
+    fun aFailureQueuedDuringTheLastRetryStartsItsOwnRetry() = runBlocking {
+        val retryStarted = CompletableDeferred<Unit>()
+        val releaseRetry = CompletableDeferred<Unit>()
+        val newerDelivered = CompletableDeferred<Unit>()
+        var firstAttempts = 0
+        var newerAttempts = 0
+        val sink = object : ModularPilotSurfaceSink {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+                if (revision.sequence == 1L) {
+                    if (firstAttempts++ == 0) error("the first publication failed")
+                    retryStarted.complete(Unit)
+                    releaseRetry.await()
+                } else {
+                    if (newerAttempts++ == 0) error("the newer publication failed")
+                    newerDelivered.complete(Unit)
+                }
+            }
+
+            override suspend fun resetStaleSurfaces() = Unit
+        }
+        val presenter = testPresenterWithSink(sink)
+        presenter.present(state(sequence = 1L))
+        withTimeout(5.seconds) {
+            retryStarted.await()
+            // The waiting publication resumes inline when the successful retry releases the delivery lock.
+            val newer = async(Dispatchers.Unconfined) { presenter.present(state(sequence = 2L)) }
+            releaseRetry.complete(Unit)
+            newer.await()
+            newerDelivered.await()
+        }
     }
 
     @Test
