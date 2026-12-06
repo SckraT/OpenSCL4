@@ -14,9 +14,11 @@ import com.oppzippy.openscq30.widget.SettingWidgetState
 import com.oppzippy.openscq30.widget.toWidgetState
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -392,6 +394,110 @@ class ModularPilotSurfaceTest {
         presenter.present(state(sequence = 2L))
         awaitSink { delivered.contains(2L) }
         assertFalse("the rejected revision must not be delivered after a newer one", delivered.contains(1L))
+    }
+
+    @Test
+    fun aFailedOwnerReleaseOnTheDeliveredRevisionIsRetried() = runBlocking {
+        val delivered = mutableListOf<Pair<ModularPilotSurface, Long>>()
+        var failNext = false
+        val sink = object : ModularPilotSurfaceSink {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+                if (failNext) {
+                    failNext = false
+                    error("the system surface is temporarily unavailable")
+                }
+                delivered += surface to revision.sequence
+            }
+
+            override suspend fun resetStaleSurfaces() = Unit
+        }
+        val presenter = testPresenterWithSink(sink)
+        val current = state(sequence = 6L, mode = ModularSoundMode.NORMAL)
+        presenter.present(current, legacyActive = true)
+        assertEquals(ModularPilotSurface.Suppressed, delivered.single().first)
+
+        // The revision is already delivered as Suppressed; the first modular publication after the legacy
+        // service stopped fails and must not be dropped by the delivered sequence.
+        failNext = true
+        presenter.present(current, legacyActive = false)
+
+        awaitSink { delivered.size == 2 }
+        assertEquals(listOf(6L, 6L), delivered.map { it.second })
+        assertTrue(
+            "the retry must use the released legacy owner: $delivered",
+            delivered.last().first is ModularPilotSurface.Ready,
+        )
+    }
+
+    @Test
+    fun theRetryUsesTheLatestOwnerOfTheSameRevision() = runBlocking {
+        val delivered = mutableListOf<Pair<ModularPilotSurface, Long>>()
+        var failures = 2
+        val sink = object : ModularPilotSurfaceSink {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+                if (failures > 0) {
+                    failures -= 1
+                    error("the system surface is temporarily unavailable")
+                }
+                delivered += surface to revision.sequence
+            }
+
+            override suspend fun resetStaleSurfaces() = Unit
+        }
+        val presenter = testPresenterWithSink(sink)
+        val current = state(sequence = 6L, mode = ModularSoundMode.NORMAL)
+        presenter.present(current, legacyActive = true)
+        presenter.present(current, legacyActive = false)
+
+        awaitSink { delivered.isNotEmpty() }
+        assertEquals(6L, delivered.single().second)
+        assertTrue(
+            "the pending pair must use the latest owner: $delivered",
+            delivered.single().first is ModularPilotSurface.Ready,
+        )
+    }
+
+    @Test
+    fun aLateRetryNeverOverwritesANewerRevision() = runBlocking {
+        val delivered = mutableListOf<Long>()
+        val newerEntered = CompletableDeferred<Unit>()
+        val releaseNewer = CompletableDeferred<Unit>()
+        var failedFirstRevision = false
+        val sink = object : ModularPilotSurfaceSink {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+                if (revision.sequence == 1L && !failedFirstRevision) {
+                    failedFirstRevision = true
+                    error("the system surface is temporarily unavailable")
+                }
+                if (revision.sequence == 2L) {
+                    newerEntered.complete(Unit)
+                    releaseNewer.await()
+                }
+                delivered += revision.sequence
+            }
+
+            override suspend fun resetStaleSurfaces() = Unit
+        }
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = coordinator,
+            sink = sink,
+            scope = scope,
+            logger = { _, _ -> },
+            handoverDelayMillis = 0L,
+            retryDelayMillis = 300L,
+        )
+        // Revision 1 is pending; the retry is scheduled after a delay.
+        presenter.present(state(sequence = 1L, mode = ModularSoundMode.NORMAL))
+        val newer = async { presenter.present(state(sequence = 2L, mode = ModularSoundMode.NOISE_CANCELING)) }
+        withTimeout(5.seconds) { newerEntered.await() }
+        // The pending retry of revision 1 now selects its pair while revision 2 holds the delivery lock.
+        delay(500)
+        releaseNewer.complete(Unit)
+        newer.await()
+        // A late retry of the superseded revision must not be delivered after the newer one.
+        delay(400)
+
+        assertEquals(listOf(2L), delivered)
     }
 
     @Test

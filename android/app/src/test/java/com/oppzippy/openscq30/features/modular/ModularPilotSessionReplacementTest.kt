@@ -16,6 +16,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -189,6 +190,55 @@ class ModularPilotSessionReplacementTest {
 
         assertTrue("a stale queued disconnect must not close the newer session", service.isOpen)
     }
+
+    @Test
+    fun aDisconnectDuringRecoveryClosesTheSocketTheAttemptOpened() = runBlocking {
+        val viewModel = viewModel()
+        awaitReady(viewModel)
+        val ready = coordinator.pilotState.value
+        val tokenA = requireNotNull(ready.sessionToken)
+        val bridgeA = sessions.last()
+
+        // The recovery attempt releases A and opens B, but B never settles: the screen still shows the
+        // Reconnecting state and the token of A.
+        sessions.emitFailure()
+        val bridgeB = awaitNewSubscription(expectedBridges = 2)
+        withTimeout(10.seconds) {
+            coordinator.pilotState.first { it.view.connection is ModularPilotConnection.Reconnecting }
+        }
+
+        coordinator.disconnectSession(
+            expectedSession = tokenA,
+            expectedRevision = coordinator.pilotState.value.sequence,
+        )
+
+        assertFalse("the attempt socket B must be released", service.isOpen)
+        assertEquals(1, bridgeB.closeCount)
+        assertEquals(1, bridgeA.closeCount)
+        assertTrue(coordinator.pilotState.value.view.connection is ModularPilotConnection.Closed)
+    }
+
+    @Test
+    fun anExplicitDisconnectSurvivesScreenRecreation() = runBlocking {
+        val firstScreen = viewModel()
+        awaitReady(firstScreen)
+        firstScreen.closeSession()
+        withTimeout(10.seconds) { firstScreen.uiState.first { it.isClosed } }
+        val sessionsBeforeRecreation = sessions.created.size
+
+        // A re-entered screen shows the explicit Closed state and offers Connect instead of opening on its
+        // own.
+        val secondScreen = viewModel()
+        withTimeout(10.seconds) { secondScreen.uiState.first { it.sequence > 0 } }
+        delay(250)
+        assertEquals(sessionsBeforeRecreation, sessions.created.size)
+        assertTrue(secondScreen.uiState.value.isClosed)
+
+        secondScreen.openSession()
+        awaitNewSubscription(expectedBridges = sessionsBeforeRecreation + 1)
+        Unit
+    }
+
     private fun viewModel(): ModularPilotViewModel = ModularPilotViewModel(service, coordinator)
 
     private suspend fun awaitReady(viewModel: ModularPilotViewModel) {
