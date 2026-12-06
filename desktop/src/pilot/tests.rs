@@ -2100,10 +2100,44 @@ fn a_lost_link_keeps_the_last_confirmed_curve_and_a_fresh_sync_allows_writes() {
                 && !window.global::<PilotEq>().get_busy()
         });
 
-        virtual_behavior.disconnect();
-        wait(window, events, "the recovering session", |window| {
-            window.global::<PilotConnection>().get_state() == PilotConnectionState::Recovering
+        // Apply the preset again, keeping its successful result queued until the link is lost.
+        window.global::<PilotEq>().invoke_set_band(0, 30);
+        wait(window, events, "the changed curve", |window| {
+            confirmed_gains(window)[0] == 30 && !window.global::<PilotEq>().get_pending()
         });
+        window
+            .global::<PilotPresets>()
+            .invoke_apply("Работа".into());
+        let held = wait_for_event(events, "the second applied preset", |event| {
+            matches!(
+                event,
+                Event::AudioFinished {
+                    report: Report {
+                        area: Area::Presets,
+                        end: End::Outcome(outcome),
+                        ..
+                    },
+                    ..
+                } if matches!(outcome.as_ref(), CommandOutcome::Applied(_))
+            )
+        });
+        let Event::AudioFinished { report, .. } = &held else {
+            unreachable!("the held event is a successful preset report");
+        };
+        let generation = report.generation;
+
+        virtual_behavior.disconnect();
+        let recovering = wait_for_event(
+            events,
+            "recovery before the next connection opens",
+            |event| {
+                matches!(event, Event::ViewChanged { view, .. }
+                if view.generation == generation
+                    && matches!(view.connection, ConnectionState::Reconnecting { .. }))
+            },
+        );
+        super::dispatch(recovering);
+        super::dispatch(held);
         {
             let eq = window.global::<PilotEq>();
             assert!(!eq.get_available(), "a recovering session is not writable");

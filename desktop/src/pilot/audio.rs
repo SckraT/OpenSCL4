@@ -640,7 +640,8 @@ impl AudioBinding {
             {
                 self.confirmed = Some(state);
             }
-            if report.area == Area::Presets
+            if self.connection_ready
+                && report.area == Area::Presets
                 && matches!(kind, PilotOutcome::Applied | PilotOutcome::Accepted)
             {
                 self.last_applied = report.name;
