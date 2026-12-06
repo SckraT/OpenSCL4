@@ -2182,6 +2182,44 @@ fn a_lost_link_keeps_the_last_confirmed_curve_and_a_fresh_sync_allows_writes() {
     });
 }
 
+#[test]
+fn the_applied_preset_mark_clears_if_the_next_view_is_already_ready() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
+        let (epoch, view) = wait_for_confirmed_view(window, events);
+        let presets = window.global::<PilotPresets>();
+        presets.invoke_save("Работа".into());
+        wait(window, events, "the saved preset", |window| {
+            library_names(window.global::<PilotPresets>().get_items()) == ["Работа"]
+        });
+
+        window.global::<PilotEq>().invoke_set_band(0, 60);
+        wait(window, events, "the changed curve", |window| {
+            confirmed_gains(window)[0] == 60 && !window.global::<PilotEq>().get_pending()
+        });
+        presets.invoke_apply("Работа".into());
+        wait(window, events, "the applied preset", |window| {
+            window.global::<PilotPresets>().get_last_applied() == "Работа"
+        });
+
+        // A watch receiver can miss every intermediate reconnect view.
+        let mut reconnected = (*view).clone();
+        reconnected.generation += 1;
+        reconnected.revision += 10;
+        super::dispatch(Event::ViewChanged {
+            epoch,
+            view: Arc::new(reconnected),
+        });
+        assert!(presets.get_last_applied().is_empty());
+        assert_eq!(library_names(presets.get_items()), ["Работа"]);
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
 /// A result generated on a previous connection is displayed as its own typed result, but cannot stamp the
 /// confirmed curve of the reconnected connection.
 #[test]

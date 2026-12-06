@@ -289,17 +289,19 @@ impl AudioBinding {
         view: &SessionView,
         profile_ready: bool,
     ) {
+        let generation_changed = self.generation != view.generation;
         self.generation = view.generation;
         self.revision = view.revision;
         self.profile_ready = profile_ready;
         self.connection_ready = matches!(view.connection, ConnectionState::Ready(_));
         self.confirmed = view.last_confirmed;
+        if generation_changed || !self.connection_ready {
+            self.last_applied = None;
+        }
         if !self.connection_ready {
-            // A lost or recovering link keeps the last confirmed snapshot, but a deferred live position is
-            // discarded by the session and the applied mark clears.
+            // A lost or recovering link keeps the last confirmed snapshot and discards a deferred live position.
             self.pending = None;
             self.deferred = None;
-            self.last_applied = None;
         } else if let Some(pending) = self.pending
             && (pending.generation != self.generation || self.curve() == Some(pending.setting))
         {
