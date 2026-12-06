@@ -46,6 +46,15 @@ class ModularDeviceService internal constructor(
     private val _sessionView = MutableStateFlow(closedView())
     val sessionView: StateFlow<ModularSessionView> = _sessionView.asStateFlow()
 
+    /**
+     * The published view with the identity of the session that produced it.
+     *
+     * A surface renders the snapshot and binds its actions to exactly this token, so an action decided from
+     * a displayed snapshot can never reach a session that replaced it.
+     */
+    private val _publishedSession = MutableStateFlow(ModularPublishedSession(closedView(), null))
+    val publishedSession: StateFlow<ModularPublishedSession> = _publishedSession.asStateFlow()
+
     private var session: ActiveSession? = null
     private var nextGeneration = 0L
     private var nextRegistrationId = 0L
@@ -214,7 +223,7 @@ class ModularDeviceService internal constructor(
                 val registrationId = nextRegistrationId
                 nextRegistrationId += 1
                 active.registrationId = registrationId
-                _sessionView.value = initial
+                publishLocked(initial, ModularSessionToken(generation))
                 registrationId
             }
             // The bridge delivers the cached revision before subscribe returns; it is ignored as a
@@ -227,6 +236,7 @@ class ModularDeviceService internal constructor(
             synchronized(lock) {
                 if (session?.generation == generation) {
                     session = null
+                    publishLocked(closedView(), null)
                 }
             }
             runCatching { opened.destroy() }
@@ -247,7 +257,7 @@ class ModularDeviceService internal constructor(
         val registration = synchronized(lock) {
             if (session?.generation == closing.generation) {
                 session = null
-                _sessionView.value = finalView
+                publishLocked(finalView, null)
             }
             closing.registration
         }
@@ -274,8 +284,16 @@ class ModularDeviceService internal constructor(
                 return
             }
             active.lastRevision = view.revision
-            _sessionView.value = view
+            publishLocked(view, ModularSessionToken(active.generation))
         }
+    }
+
+    /** Publishes one revision and the session token that owns it under the state lock. */
+    private fun publishLocked(view: ModularSessionView, token: ModularSessionToken?) {
+        // The pair is published before the view-only flow, so a collector of either one never observes a
+        // view whose token has not been published yet.
+        _publishedSession.value = ModularPublishedSession(view, token)
+        _sessionView.value = view
     }
 
     private inner class SessionListener(private val generation: Long, private val registrationId: Long) :
@@ -302,6 +320,9 @@ class ModularDeviceService internal constructor(
 
 /** The service has no open session; the caller must open one before writing. */
 class ModularSessionNotOpenException : IllegalStateException("the modular session is not open")
+
+/** One published session view with the identity of the session that produced it. */
+data class ModularPublishedSession(val view: ModularSessionView, val token: ModularSessionToken?)
 
 /**
  * The session a caller observed was replaced before its write reached the bridge.

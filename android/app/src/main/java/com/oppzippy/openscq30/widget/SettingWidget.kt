@@ -63,6 +63,7 @@ import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.modular.ModularPilotActionReceiver
 import com.oppzippy.openscq30.features.modular.ModularPilotFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotSurface
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
 import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
 import com.oppzippy.openscq30.features.modular.deviceLabel
 import com.oppzippy.openscq30.features.modular.formatGainTenths
@@ -142,6 +143,8 @@ internal sealed class SettingWidgetState {
         val connection: String = MODULAR_CONNECTION_READY,
         /** The surface revision the actions in this widget state are addressed to. */
         val sequence: Long = 0L,
+        /** The session that published the revision, so an action of a replaced session is rejected. */
+        val sessionTokenGeneration: Long? = null,
         /** The typed loss cause code, when the session is lost. */
         val failureCode: String? = null,
     ) : SettingWidgetState()
@@ -250,6 +253,30 @@ class SettingWidget : GlanceAppWidget() {
                     preferences[STATE_KEY] = json
                     isChanged = true
                 }
+            }
+            if (isChanged) {
+                update(context, glanceId)
+            }
+        }
+    }
+
+    /**
+     * Clears a modular widget state cached by a previous process.
+     *
+     * Only a persisted [SettingWidgetState.Modular] state is replaced; a legacy widget state keeps its
+     * paired-device list and connection controls. The replacement state carries no device identifier.
+     */
+    internal suspend fun resetStaleModularState(context: Context) {
+        val manager = GlanceAppWidgetManager(context)
+        manager.getGlanceIds(javaClass).forEach { glanceId ->
+            var isChanged = false
+            updateAppWidgetState(context, glanceId) { preferences ->
+                val current = preferences[STATE_KEY]?.let { json ->
+                    runCatching { Json.decodeFromString<SettingWidgetState>(json) }.getOrNull()
+                }
+                val reset = staleModularReset(current) ?: return@updateAppWidgetState
+                preferences[STATE_KEY] = Json.encodeToString<SettingWidgetState>(reset)
+                isChanged = true
             }
             if (isChanged) {
                 update(context, glanceId)
@@ -553,7 +580,11 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular) 
                 Button(
                     text = context.getString(R.string.sound_overview_retry),
                     onClick = actionSendBroadcast(
-                        ModularPilotActionReceiver.retryIntent(context, state.sequence),
+                        ModularPilotActionReceiver.retryIntent(
+                            context,
+                            state.sequence,
+                            state.sessionTokenGeneration,
+                        ),
                     ),
                     modifier = GlanceModifier.defaultWeight(),
                 )
@@ -561,7 +592,11 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular) 
             Button(
                 text = context.getString(R.string.disconnect),
                 onClick = actionSendBroadcast(
-                    ModularPilotActionReceiver.disconnectIntent(context, state.sequence),
+                    ModularPilotActionReceiver.disconnectIntent(
+                        context,
+                        state.sequence,
+                        state.sessionTokenGeneration,
+                    ),
                 ),
                 modifier = GlanceModifier.defaultWeight(),
             )
@@ -569,48 +604,64 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular) 
     }
 }
 
+/**
+ * The state a stale modular widget state is replaced with, or null when [state] is not modular and must be
+ * preserved (the legacy widget keeps its paired-device list and connection controls across a restart).
+ */
+internal fun staleModularReset(state: SettingWidgetState?): SettingWidgetState? =
+    if (state is SettingWidgetState.Modular) {
+        SettingWidgetState.Disconnected(pairedDevices = emptyList())
+    } else {
+        null
+    }
+
 /** The persisted widget state of one modular surface revision. */
-internal fun ModularPilotSurface.toWidgetState(sequence: Long): SettingWidgetState = when (this) {
-    is ModularPilotSurface.Connecting -> SettingWidgetState.Modular(
-        deviceName = deviceLabel,
-        connection = MODULAR_CONNECTION_CONNECTING,
-        sequence = sequence,
-    )
+internal fun ModularPilotSurface.toWidgetState(revision: ModularPilotSurfaceRevision): SettingWidgetState =
+    when (this) {
+        is ModularPilotSurface.Connecting -> SettingWidgetState.Modular(
+            deviceName = deviceLabel,
+            connection = MODULAR_CONNECTION_CONNECTING,
+            sequence = revision.sequence,
+            sessionTokenGeneration = revision.sessionToken?.generation,
+        )
 
-    is ModularPilotSurface.Ready -> SettingWidgetState.Modular(
-        deviceName = deviceLabel,
-        firmware = firmware,
-        mode = mode?.name,
-        equalizerGains = equalizerGains,
-        ldac = ldac,
-        connection = MODULAR_CONNECTION_READY,
-        sequence = sequence,
-    )
+        is ModularPilotSurface.Ready -> SettingWidgetState.Modular(
+            deviceName = deviceLabel,
+            firmware = firmware,
+            mode = mode?.name,
+            equalizerGains = equalizerGains,
+            ldac = ldac,
+            connection = MODULAR_CONNECTION_READY,
+            sequence = revision.sequence,
+            sessionTokenGeneration = revision.sessionToken?.generation,
+        )
 
-    is ModularPilotSurface.Reconnecting -> SettingWidgetState.Modular(
-        deviceName = deviceLabel,
-        firmware = firmware,
-        mode = mode?.name,
-        equalizerGains = equalizerGains,
-        ldac = ldac,
-        connection = MODULAR_CONNECTION_RECONNECTING,
-        sequence = sequence,
-        failureCode = failure.failureCode(),
-    )
+        is ModularPilotSurface.Reconnecting -> SettingWidgetState.Modular(
+            deviceName = deviceLabel,
+            firmware = firmware,
+            mode = mode?.name,
+            equalizerGains = equalizerGains,
+            ldac = ldac,
+            connection = MODULAR_CONNECTION_RECONNECTING,
+            sequence = revision.sequence,
+            sessionTokenGeneration = revision.sessionToken?.generation,
+            failureCode = failure.failureCode(),
+        )
 
-    is ModularPilotSurface.Lost -> SettingWidgetState.Modular(
-        deviceName = deviceLabel,
-        connection = MODULAR_CONNECTION_LOST,
-        sequence = sequence,
-        failureCode = failure.failureCode(),
-    )
+        is ModularPilotSurface.Lost -> SettingWidgetState.Modular(
+            deviceName = deviceLabel,
+            connection = MODULAR_CONNECTION_LOST,
+            sequence = revision.sequence,
+            sessionTokenGeneration = revision.sessionToken?.generation,
+            failureCode = failure.failureCode(),
+        )
 
-    is ModularPilotSurface.Inactive,
-    is ModularPilotSurface.Suppressed,
-    // The inactive widget state carries no paired-device list: that legacy list contains raw Bluetooth
-    // addresses, which the masked modular surfaces never expose.
-    -> SettingWidgetState.Disconnected(pairedDevices = emptyList())
-}
+        is ModularPilotSurface.Inactive,
+        is ModularPilotSurface.Suppressed,
+        // The inactive widget state carries no paired-device list: that legacy list contains raw Bluetooth
+        // addresses, which the masked modular surfaces never expose.
+        -> SettingWidgetState.Disconnected(pairedDevices = emptyList())
+    }
 
 /** The stable code of a typed pilot failure, persisted instead of a localized string. */
 internal fun ModularPilotFailure.failureCode(): String = when (this) {

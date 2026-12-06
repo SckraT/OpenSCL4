@@ -86,9 +86,15 @@ class LdacTileService : TileService() {
         val modular = if (DeviceService.isRunning.value) null else ModularPilotTile.state.value
         if (modular != null) {
             if (!modular.writable) return
+            val sessionToken = modular.sessionToken
+            if (sessionToken == null) {
+                // No session owns this tile value: a typed refusal, not a write to whatever is open now.
+                Toast.makeText(applicationContext, R.string.modular_pilot_tile_rejected, Toast.LENGTH_SHORT).show()
+                return
+            }
             scope.launch {
                 val outcome = try {
-                    modularService.setLdac(!modular.enabled, expectedSession = modularService.activeSessionToken)
+                    modularService.setLdac(!modular.enabled, expectedSession = sessionToken)
                 } catch (_: Exception) {
                     null
                 }

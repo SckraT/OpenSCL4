@@ -72,6 +72,8 @@ data class ModularLdacTileState(
     val enabled: Boolean,
     val writable: Boolean,
     val reason: ModularPilotAvailabilityReason?,
+    /** The session that published the value; a toggle is bound to it. */
+    val sessionToken: ModularSessionToken? = null,
 )
 
 /**
@@ -84,12 +86,17 @@ object ModularPilotTile {
     private val _state = MutableStateFlow<ModularLdacTileState?>(null)
     val state: StateFlow<ModularLdacTileState?> = _state.asStateFlow()
 
-    internal fun update(surface: ModularPilotSurface) {
+    internal fun update(surface: ModularPilotSurface, sessionToken: ModularSessionToken?) {
         _state.value = when (surface) {
-            is ModularPilotSurface.Ready -> surface.ldacTileState()
+            is ModularPilotSurface.Ready -> surface.ldacTileState(sessionToken)
 
             is ModularPilotSurface.Reconnecting -> surface.ldac?.let { enabled ->
-                ModularLdacTileState(enabled = enabled, writable = false, reason = null)
+                ModularLdacTileState(
+                    enabled = enabled,
+                    writable = false,
+                    reason = null,
+                    sessionToken = sessionToken,
+                )
             }
 
             is ModularPilotSurface.Connecting,
@@ -143,14 +150,19 @@ private fun ModularPilotSnapshot.toReadySurface(writable: Boolean): ModularPilot
     )
 
 /** The LDAC value, its write admission and a read-only reason, or null when the setting is absent. */
-private fun ModularPilotSurface.Ready.ldacTileState(): ModularLdacTileState? {
+private fun ModularPilotSurface.Ready.ldacTileState(sessionToken: ModularSessionToken?): ModularLdacTileState? {
     val enabled = ldac ?: return null
     return when (val availability = ldacAvailability ?: return null) {
         is ModularPilotAvailability.Available ->
-            ModularLdacTileState(enabled = enabled, writable = writable, reason = null)
+            ModularLdacTileState(enabled = enabled, writable = writable, reason = null, sessionToken = sessionToken)
 
         is ModularPilotAvailability.ReadOnly ->
-            ModularLdacTileState(enabled = enabled, writable = false, reason = availability.reason)
+            ModularLdacTileState(
+                enabled = enabled,
+                writable = false,
+                reason = availability.reason,
+                sessionToken = sessionToken,
+            )
 
         is ModularPilotAvailability.Unavailable -> null
     }

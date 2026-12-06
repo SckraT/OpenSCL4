@@ -31,6 +31,15 @@ data class ModularPilotUiState(
     val quickPresetResult: ModularPilotWriteOutcome? = null,
     /** Both writes of the change-and-restore equalizer action. */
     val equalizerCycle: ModularPilotCycle? = null,
+    /**
+     * The session that published [view].
+     *
+     * Every action is bound to this token, so a write decided from the displayed snapshot can never reach
+     * the session that replaced it. A null token is a typed refusal, not a write to whatever is open now.
+     */
+    val sessionToken: ModularSessionToken? = null,
+    /** The monotonic published revision this state came from. */
+    val sequence: Long = 0L,
 ) {
     val isClosed: Boolean
         get() = view.connection is ModularPilotConnection.Closed
@@ -103,23 +112,30 @@ class ModularPilotViewModel @Inject constructor(
             coordinator.pilotState.collect { state ->
                 if (state.sequence > lastSequence) {
                     lastSequence = state.sequence
-                    _uiState.update { it.copy(view = state.view) }
+                    _uiState.update {
+                        it.copy(view = state.view, sessionToken = state.sessionToken, sequence = state.sequence)
+                    }
                 }
             }
         }
-        // A fresh screen opens the session only before the coordinator ever published a session event. A
-        // lost session keeps its typed cause and the Retry action, and a closed one keeps the explicit Open
-        // action: reopening the screen must not bypass either decision.
-        if (coordinator.pilotState.value.sequence == 0L) {
+        // A screen that shows a closed session asks for one; a session that ended with a typed cause keeps
+        // its cause and the Retry action, so reopening the screen never bypasses either decision.
+        val displayed = coordinator.pilotState.value
+        if (displayed.view.connection is ModularPilotConnection.Closed && displayed.sessionToken == null) {
             coordinator.requestSessionOpen()
         }
     }
 
     /** A manual open request; a duplicate joins the attempt that is already running. */
-    fun openSession() = coordinator.requestSessionOpen()
+    fun openSession() = coordinator.requestSessionOpen(expectedRevision = _uiState.value.sequence)
 
-    /** The explicit retry action after the recovery window; a manual request is not gated by the toggle. */
-    fun retrySession() = coordinator.requestSessionOpen()
+    /**
+     * The explicit retry action after the recovery window; a manual request is not gated by the toggle.
+     *
+     * The request is bound to the displayed revision: a retry that was replaced while it waited cannot start
+     * a session of its own.
+     */
+    fun retrySession() = coordinator.requestSessionOpen(expectedRevision = _uiState.value.sequence)
 
     /** Changes the mode to one of the options the confirmed projection offered. */
     fun changeMode(option: ModularPilotModeOption) {
@@ -222,6 +238,7 @@ class ModularPilotViewModel @Inject constructor(
         if (_uiState.value.busy) {
             return
         }
+        val displayed = _uiState.value
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -235,7 +252,12 @@ class ModularPilotViewModel @Inject constructor(
                 )
             }
             try {
-                coordinator.disconnectSession()
+                // Bound to the displayed snapshot: a Disconnect from a stale screen cannot close the
+                // session that replaced it.
+                coordinator.disconnectSession(
+                    expectedSession = displayed.sessionToken,
+                    expectedRevision = displayed.sequence,
+                )
             } finally {
                 _uiState.update { it.copy(busy = false) }
             }
@@ -264,10 +286,14 @@ class ModularPilotViewModel @Inject constructor(
         if (_uiState.value.busy) {
             return
         }
-        // The token belongs to the device the action was decided for; every write of the action is bound to
-        // it, so a restore that was queued before a device switch is refused instead of reaching the new
-        // device.
-        val token = service.activeSessionToken
+        // The token is the one carried by the displayed snapshot; every write of the action is bound to it,
+        // so a write decided from snapshot A is refused instead of reaching session B that replaced it.
+        val token = _uiState.value.sessionToken
+        if (token == null) {
+            // No session owns the displayed snapshot: a typed refusal, not a write to whatever is open now.
+            _uiState.update { it.copy(operationError = ModularPilotOperationError.NOT_OPEN) }
+            return
+        }
         viewModelScope.launch {
             _uiState.update {
                 it.copy(

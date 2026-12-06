@@ -38,7 +38,17 @@ data class ModularPilotView(val revision: Long, val generation: Long, val connec
  * drop a delayed revision use this value, so a replaced session with a lower
  * generation is still accepted as the new state.
  */
-data class ModularPilotState(val sequence: Long, val view: ModularPilotView)
+data class ModularPilotState(
+    val sequence: Long,
+    val view: ModularPilotView,
+    /**
+     * The session that published [view], or null when no session owns it.
+     *
+     * An action decided from this state carries this token, so it can never reach a session that replaced
+     * the displayed snapshot.
+     */
+    val sessionToken: ModularSessionToken? = null,
+)
 
 /** Confirmed device snapshot of the modular session. */
 data class ModularPilotSnapshot(
