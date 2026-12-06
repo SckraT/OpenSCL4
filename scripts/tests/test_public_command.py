@@ -101,10 +101,12 @@ class PublicCommandTest(unittest.TestCase):
         )
         # The packaged release program is what the console test runs in CI.
         self.assertIn("OPENSCL4_TEST_BINARY", build)
-        # Interactive cmd must keep the exit code of a rejected and of a successful command.
+        # Interactive cmd must keep the exit code of a successful command and of rejected arguments, including
+        # `list-models --desktop-pilot`, which stays a command-line error.
         self.assertIn("cmd /v:on /k", build)
+        self.assertIn("VERSION=0", build)
         self.assertIn("BAD=2", build)
-        self.assertIn("GOOD=0", build)
+        self.assertIn("PRECEDENCE=2", build)
         self.assertIn("scripts/check-model-catalog.py", build)
 
 

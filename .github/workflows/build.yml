@@ -214,17 +214,25 @@ jobs:
           # ERRORLEVEL in this script. The release program is a console application, so cmd waits and the exit
           # codes arrive: 2 for the rejected command and 0 for the successful one.
           $portable = (Get-ChildItem build-output/openscl4-*-windows-x86_64.exe | Where-Object { $_.Name -notlike '*-setup.exe' }).FullName
+          # Run the packaged program directly, without a wrapper that waits for it: interactive cmd is the shell
+          # that must keep the exit codes. The previous ERRORLEVEL is set first so a stale value cannot pass.
           $input = @"
           cmd /c exit 37
+          "$portable" --version
+          echo VERSION=!ERRORLEVEL!
           "$portable" definitely-not-a-command
           echo BAD=!ERRORLEVEL!
-          "$portable" --version
-          echo GOOD=!ERRORLEVEL!
+          "$portable" list-models --desktop-pilot
+          echo PRECEDENCE=!ERRORLEVEL!
           exit
           "@
           $output = ($input | cmd /v:on /k 2>&1 | Out-String)
+          if ($output -notmatch 'openscl4 \d+\.\d+\.\d+') { throw "the successful command printed no version: $output" }
+          if ($output -notmatch 'VERSION=0') { throw "the successful command did not report exit code 0: $output" }
+          if ($output -notmatch 'unrecognized subcommand') { throw "the rejected command printed no error: $output" }
           if ($output -notmatch 'BAD=2') { throw "the rejected command kept the previous exit code: $output" }
-          if ($output -notmatch 'GOOD=0') { throw "the successful command did not report exit code 0: $output" }
+          if ($output -notmatch "unexpected argument '--desktop-pilot'") { throw "the pilot flag hid a command line: $output" }
+          if ($output -notmatch 'PRECEDENCE=2') { throw "the pilot flag did not stay a command-line error: $output" }
       - name: Install and check the installed program
         shell: pwsh
         run: |

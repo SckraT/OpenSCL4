@@ -11,17 +11,23 @@
 #[cfg(test)]
 mod tests {
     use std::{
-        fs::OpenOptions, os::windows::io::AsRawHandle, path::PathBuf, process::Command,
-        thread::sleep, time::Duration,
+        fs::OpenOptions,
+        os::windows::io::AsRawHandle,
+        path::{Path, PathBuf},
+        process::{Child, Command},
+        thread::sleep,
+        time::Duration,
     };
 
     use windows::Win32::{
         Foundation::{HANDLE, INVALID_HANDLE_VALUE},
         System::Console::{
             AllocConsole, CONSOLE_SCREEN_BUFFER_INFO, COORD, FillConsoleOutputCharacterW,
-            FreeConsole, GetConsoleScreenBufferInfo, GetStdHandle, ReadConsoleOutputCharacterW,
-            STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetConsoleCursorPosition, SetStdHandle,
+            FreeConsole, GetConsoleScreenBufferInfo, GetConsoleWindow, GetStdHandle,
+            ReadConsoleOutputCharacterW, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+            SetConsoleCursorPosition, SetStdHandle,
         },
+        UI::WindowsAndMessaging::IsWindowVisible,
     };
 
     /// The public program to run: the packaged one when CI names it, the test build otherwise.
@@ -125,6 +131,27 @@ mod tests {
             }
             self.text()
         }
+
+        /// Runs a command and reports the exit code the shell would keep.
+        fn status(&self, arguments: &[&str]) -> Option<i32> {
+            self.reset();
+            let status = Command::new(program())
+                .args(arguments)
+                .status()
+                .expect("start the public command in the console");
+            status.code()
+        }
+
+        /// Starts a window mode, which keeps running until its window is closed, so the caller can inspect the
+        /// console while it runs.
+        fn start_window(&self, arguments: &[&str], config: &Path) -> Child {
+            self.reset();
+            Command::new(program())
+                .args(arguments)
+                .env("OPENSCL4_CONFIG_DIR", config)
+                .spawn()
+                .expect("start the window mode from the console")
+        }
     }
 
     impl Drop for Console {
@@ -153,5 +180,33 @@ mod tests {
             catalog.contains("SoundcoreDevelopment"),
             "the catalog did not reach the console: {catalog:?}"
         );
+
+        // A terminal gets the exit code of every command: 0 for a successful one and 2 for rejected arguments.
+        // `list-models --desktop-pilot` must stay a command-line error, not open the pilot.
+        assert_eq!(Some(0), console.status(&["--version"]));
+        assert_eq!(Some(2), console.status(&["definitely-not-a-command"]));
+        assert_eq!(Some(2), console.status(&["list-models", "--desktop-pilot"]));
+
+        // A window start must detach from the console, not hide a console window the shell owns. The test's own
+        // console is the parent console here, so a window mode that hid it would clear the visibility below.
+        let console_window = unsafe { GetConsoleWindow() };
+        assert!(
+            !console_window.is_invalid(),
+            "the test needs a console window to watch"
+        );
+        assert!(unsafe { IsWindowVisible(console_window).as_bool() });
+        let config = tempfile::tempdir().expect("a temporary config directory");
+        for arguments in [&[][..], &["--desktop-pilot"][..]] {
+            let mut child = console.start_window(arguments, config.path());
+            sleep(Duration::from_secs(2));
+            let visible = unsafe { IsWindowVisible(console_window).as_bool() };
+            // Kill the window process before the assertion, so a failure does not leave it behind.
+            let _ = child.kill();
+            let _ = child.wait();
+            assert!(
+                visible,
+                "the window start hid the console that started it: {arguments:?}"
+            );
+        }
     }
 }

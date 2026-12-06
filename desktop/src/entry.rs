@@ -86,25 +86,18 @@ fn start_logging() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Hides and releases the console of a release build before a window opens. The Windows release program is a
-/// console application so that a terminal waits for a subcommand and keeps its exit code; a window start does not
-/// need the console, and from Explorer the console is this process's own window, which disappears when it is
-/// released. A debug build keeps its console for the logs.
+/// Releases the console of a release build before a window opens. The Windows release program is a console
+/// application so that a terminal waits for a subcommand and keeps its exit code; a window start does not need the
+/// console. Only this process detaches: a console shared with the shell that started the window stays visible, and a
+/// console created for this process alone closes when it is released. A debug build keeps its console for the logs.
 #[cfg(all(windows, not(debug_assertions)))]
 fn release_console() {
-    use windows::Win32::{
-        System::Console::{FreeConsole, GetConsoleWindow},
-        UI::WindowsAndMessaging::{SW_HIDE, ShowWindow},
-    };
+    use windows::Win32::System::Console::FreeConsole;
 
-    // SAFETY: GetConsoleWindow reads this process's console window and returns null without a console; ShowWindow
-    // only hides that window, and FreeConsole only detaches this process from its console. Both calls leave a
-    // console that the parent shell owns untouched, and failures are ignored because a window must still open.
+    // SAFETY: FreeConsole only detaches this process from its console. It never touches another process's console
+    // window, and a shared console stays open because the shell remains attached to it. A failure is ignored
+    // because the window must open even when there is no console.
     unsafe {
-        let console = GetConsoleWindow();
-        if !console.is_invalid() {
-            let _ = ShowWindow(console, SW_HIDE);
-        }
         let _ = FreeConsole();
     }
 }
