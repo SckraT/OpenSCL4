@@ -3,30 +3,37 @@
 //! legacy controller are untouched; this entry is selected with `--desktop-pilot` instead of the normal
 //! startup.
 //!
-//! The window is described in `ui/pilot.slint`, which is its own compilation unit. Three narrow bindings drive
-//! it: [`devices`] offers the virtual test device and the saved Liberty 4 Pro records and publishes the result
-//! of each transport open, [`connection`] publishes the session's confirmed snapshot and its typed failures,
-//! and [`mode`] submits mode writes and their typed results. Session ownership belongs to the serialized
-//! [`lifecycle`] worker: it closes the previous session and waits for its transport release before opening the
-//! next one, so a device switch, a repeated connect and leaving the pilot never overlap two transports or leak
-//! a socket, subscription or task. Leaving the pilot closes the session and releases its link.
+//! The window is described in `ui/pilot.slint`, which is its own compilation unit. Three modules drive its
+//! four globals: [`devices`] offers the virtual test device and the saved Liberty 4 Pro records and publishes
+//! the result of each transport open, [`connection`] publishes the session's confirmed snapshot and its typed
+//! failures only, and [`audio`] owns `PilotMode`, `PilotEq`, `PilotProfiles` and `PilotPresets` and submits
+//! the sound mode, live and discrete equalizer writes, equalizer profiles and quick presets together with
+//! their typed results. The profile and preset storage itself is [`profiles`]. Session ownership belongs to
+//! the serialized [`lifecycle`] worker: it closes the previous session and waits for its transport release
+//! before opening the next one, so a device switch, a repeated connect and leaving the pilot never overlap two
+//! transports or leak a socket, subscription or task. Leaving the pilot closes the session and releases its
+//! link.
 
+mod audio;
 mod connection;
 mod devices;
 mod lifecycle;
-mod mode;
+mod profiles;
 #[cfg(test)]
 mod tests;
 
 use std::{cell::RefCell, sync::Arc, time::Duration};
 
+use openscl4_profiles::ProfileStore;
 use openscl4_session::{SessionHandle, SessionView};
 use slint::ComponentHandle;
 
 mod ui {
     include!(concat!(env!("OUT_DIR"), "/pilot.rs"));
 }
-use ui::{PilotConnection, PilotDevices, PilotMode, PilotWindow};
+use ui::{
+    PilotConnection, PilotDevices, PilotEq, PilotMode, PilotPresets, PilotProfiles, PilotWindow,
+};
 
 /// Sends what the background worker and the bindings learn to the UI thread. `src/pilot/tests.rs` substitutes
 /// a channel for it.
@@ -54,8 +61,15 @@ enum Event {
     },
     /// The session published a new snapshot; it may retain its last confirmed state through a loss.
     ViewChanged { epoch: u64, view: Arc<SessionView> },
-    /// A submitted mode command reached its typed end.
-    ModeFinished { epoch: u64, report: mode::Report },
+    /// A submitted audio action reached its typed end.
+    AudioFinished { epoch: u64, report: audio::Report },
+    /// The last live equalizer attempt has had its time to finish; the card reconciles the shown position with
+    /// the confirmed curve. A readable value already cleared its pending position when the curve arrived.
+    EqSettled {
+        epoch: u64,
+        generation: u64,
+        setting: openscl4_session::EqualizerSetting,
+    },
 }
 
 /// The time the pilot gives the session to close and its runtime to stop when leaving.
@@ -66,7 +80,7 @@ struct Pilot {
     window: slint::Weak<PilotWindow>,
     devices: devices::DeviceBinding,
     connection: connection::ConnectionBinding,
-    mode: mode::ModeBinding,
+    audio: audio::AudioBinding,
     lifecycle: lifecycle::Lifecycle,
     /// The open attempt the window currently shows; events of any other attempt are stale.
     epoch: u64,
@@ -97,9 +111,16 @@ fn with_pilot(f: impl FnOnce(&mut Pilot)) {
 pub fn run() -> anyhow::Result<()> {
     let config_dir = crate::config_directory()?;
     let config = crate::config::Config::load(config_dir.join("openscl4-config.toml"));
-    crate::model::languages::apply(config.settings.language.as_deref());
+    let language = crate::model::languages::apply(config.settings.language.as_deref());
+    let numbers = crate::equalizer::Numbers {
+        comma: crate::model::languages::find(language)
+            .is_some_and(|language| language.decimal_comma),
+    };
     let runtime = build_runtime()?;
     let catalog = runtime.block_on(devices::load(&config_dir));
+    // The pilot's profiles and presets live next to the release configuration in their own versioned store;
+    // the tests pass a temporary directory instead of the application one.
+    let library = profiles::Store::open(ProfileStore::new(config_dir.join("profiles.json")));
     let window = PilotWindow::new()?;
     start(
         &window,
@@ -107,6 +128,7 @@ pub fn run() -> anyhow::Result<()> {
         catalog,
         lifecycle::PlatformOpener,
         Arc::new(dispatch_to_ui),
+        audio::Setup { library, numbers },
     )?;
     window.window().on_close_requested(|| {
         if let Err(error) = slint::quit_event_loop() {
@@ -141,6 +163,7 @@ fn start(
     catalog: devices::Catalog,
     opener: impl lifecycle::SessionOpener,
     dispatch: Dispatch,
+    setup: audio::Setup,
 ) -> anyhow::Result<()> {
     start_with_open_timeout(
         window,
@@ -149,6 +172,7 @@ fn start(
         opener,
         dispatch,
         lifecycle::OPEN_ATTEMPT_TIMEOUT,
+        setup,
     )
 }
 
@@ -161,11 +185,12 @@ fn start_with_open_timeout(
     opener: impl lifecycle::SessionOpener,
     dispatch: Dispatch,
     open_timeout: Duration,
+    setup: audio::Setup,
 ) -> anyhow::Result<()> {
     let connection = connection::ConnectionBinding::new();
     let devices = devices::DeviceBinding::new(catalog);
     let session_runtime = runtime.handle().clone();
-    let mode = mode::ModeBinding::new(session_runtime.clone(), Arc::clone(&dispatch));
+    let audio = audio::AudioBinding::new(session_runtime.clone(), Arc::clone(&dispatch), setup);
     let lifecycle = lifecycle::Lifecycle::spawn(
         &session_runtime,
         opener,
@@ -177,7 +202,7 @@ fn start_with_open_timeout(
         window: window.as_weak(),
         devices,
         connection,
-        mode,
+        audio,
         lifecycle,
         epoch: 0,
         runtime,
@@ -231,7 +256,7 @@ impl Pilot {
 
     fn open(&mut self, entry: devices::DeviceEntry) {
         if let Some(window) = self.window() {
-            self.mode.detach(&window);
+            self.audio.detach(&window);
             self.connection.reset(&window);
             self.devices.opening(&window, &entry);
         }
@@ -260,7 +285,7 @@ impl Pilot {
                     return;
                 }
                 self.devices.opened(&window, &entry);
-                self.mode.attach(self.epoch, handle);
+                self.audio.attach(self.epoch, handle);
             }
             Event::OpenFailed {
                 epoch,
@@ -272,7 +297,7 @@ impl Pilot {
                 }
                 self.devices.failed(&window, &entry, error);
                 self.connection.reset(&window);
-                self.mode.detach(&window);
+                self.audio.detach(&window);
             }
             Event::ViewChanged { epoch, view } => {
                 if epoch != self.epoch {
@@ -280,21 +305,30 @@ impl Pilot {
                 }
                 self.connection.apply(&window, &view);
                 let profile_ready = self.devices.apply_view(&window, &view);
-                self.mode.apply_view(&window, &view, profile_ready);
+                self.audio.apply_view(&window, &view, profile_ready);
             }
-            Event::ModeFinished { epoch, report } => {
+            Event::AudioFinished { epoch, report } => {
                 if epoch != self.epoch {
                     return;
                 }
-                self.mode.apply_report(&window, report);
+                self.audio.apply_report(&window, report);
+            }
+            Event::EqSettled {
+                epoch,
+                generation,
+                setting,
+            } => {
+                if epoch == self.epoch {
+                    self.audio.apply_settled(&window, generation, setting);
+                }
             }
         }
     }
 
     fn shutdown(mut self) {
-        // The lifecycle worker closes the session and waits for its transport release; the mode binding only
+        // The lifecycle worker closes the session and waits for its transport release; the audio binding only
         // drops its own handle and wait first.
-        self.mode.stop();
+        self.audio.stop();
         self.lifecycle.shutdown(&self.runtime);
         self.runtime.shutdown_timeout(CLOSE_TIMEOUT);
     }
@@ -318,7 +352,7 @@ fn install_actions(window: &PilotWindow) {
             let Some(window) = pilot.window() else {
                 return;
             };
-            pilot.mode.choose(&window, choice);
+            pilot.audio.choose(&window, choice);
         });
     });
     mode.on_restore(|| {
@@ -326,7 +360,58 @@ fn install_actions(window: &PilotWindow) {
             let Some(window) = pilot.window() else {
                 return;
             };
-            pilot.mode.restore(&window);
+            pilot.audio.restore(&window);
+        });
+    });
+    let eq = window.global::<PilotEq>();
+    eq.on_set_band(|index, gain| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.audio.set_band(&window, index, gain);
+        });
+    });
+    eq.on_apply(|| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.audio.apply_curve(&window);
+        });
+    });
+    let profiles = window.global::<PilotProfiles>();
+    profiles.on_save(|name| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.audio.save_profile(&window, &name);
+        });
+    });
+    profiles.on_apply(|name| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.audio.apply_profile(&window, &name);
+        });
+    });
+    let presets = window.global::<PilotPresets>();
+    presets.on_save(|name| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.audio.save_preset(&window, &name);
+        });
+    });
+    presets.on_apply(|name| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.audio.apply_preset(&window, &name);
         });
     });
     let devices = window.global::<PilotDevices>();

@@ -1,18 +1,19 @@
 //! Headless end-to-end coverage of the closed pilot's Slint path and its serialized session lifecycle.
 //!
-//! The virtual Liberty 4 Pro is opened through the window's own `PilotDevices`, `PilotConnection` and
-//! `PilotMode` globals. The device selector is exercised through the injected test transport: a saved entry
-//! switches devices, a repeated connect reopens the same one, and both are checked against the order in which
-//! the transports were opened and closed. A dropped link recovers with the last confirmed snapshot on screen,
-//! the interrupted write keeps its typed result and writes become available again only after the recovered
-//! session synchronized. A late command result from the previous connection is ignored, and a command issued
-//! between the selection and the background `Opening` never reaches the session that is about to close. An
-//! open the platform refuses before a session exists keeps its profile and typed result, and so does an open
-//! whose session fails to connect; the result stays in progress until the session confirms the profile. A hung
-//! discovery is cancelled by leaving or replaced by a queued open, and its bounded deadline produces a typed
-//! result instead of blocking the worker. Leaving the pilot closes the session and releases the virtual link,
-//! so no session task, transport half or snapshot subscription is left behind. No Bluetooth and no display are
-//! needed.
+//! The virtual Liberty 4 Pro or a model-specific virtual record is opened through the window's own `PilotDevices`,
+//! `PilotConnection`, `PilotMode`, `PilotEq`, `PilotProfiles` and `PilotPresets` globals. The device selector is
+//! exercised through the injected test transport: a saved entry switches devices, a repeated connect reopens the
+//! same one, and both are checked against the order in which the transports were opened and closed. A dropped link
+//! recovers with the last confirmed snapshot on screen, the interrupted write keeps its typed result and writes
+//! become available again only after the recovered session synchronized. A late command result from the previous
+//! connection is ignored, and a command issued between the selection and the background `Opening` never reaches
+//! the session that is about to close. An open the platform refuses before a session exists keeps its profile and
+//! typed result, and so does an open whose session fails to connect; the result stays in progress until the
+//! session confirms the profile. A hung discovery is cancelled by leaving or replaced by a queued open, and its
+//! bounded deadline produces a typed result instead of blocking the worker. The audio globals cover the mode, a
+//! live band, the discrete curve, saved profiles and quick presets, the acknowledgement-only A3909 and the
+//! refused-before-a-frame A3949. Leaving the pilot closes the session and releases the virtual link, so no session
+//! task, transport half or snapshot subscription is left behind. No Bluetooth and no display are needed.
 
 use std::{
     collections::HashMap,
@@ -27,13 +28,18 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use openscl4_models::SOUND_MODE_COMMAND;
+use openscl4_models::{
+    A3909_EQUALIZER_COMMAND, A3949_EQUALIZER_COMMAND, EQUALIZER_COMMAND, ModelDriver,
+    SOUND_MODE_COMMAND,
+};
 use openscl4_protocol::FrameDecoder;
-use openscl4_session::{CommandOutcome, ReconnectPolicy, SessionRunner};
+use openscl4_session::{
+    CommandError, CommandOutcome, ConnectionState, EqualizerSetting, ReconnectPolicy, SessionRunner,
+};
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink, TransportProvider,
 };
-use openscl4_transport_mock::{VirtualA3062, VirtualSoundcoreDevice};
+use openscl4_transport_mock::{VirtualA3062, VirtualA3909, VirtualA3949, VirtualSoundcoreDevice};
 use slint::platform::{
     Platform, PlatformError, WindowAdapter,
     software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
@@ -42,12 +48,13 @@ use slint::{ComponentHandle, Model};
 
 use super::{
     Event,
+    audio::{Area, End, Report, Setup},
     devices::{Catalog, CatalogError, DeviceEntry, DeviceSource},
     lifecycle::{OPEN_ATTEMPT_TIMEOUT, OpenError, OpenFuture, SessionOpener},
-    mode::Report,
+    profiles::Store,
     ui::{
-        PilotConnection, PilotConnectionState, PilotDevices, PilotMode, PilotModeKind,
-        PilotOutcome, PilotWindow,
+        PilotConnection, PilotConnectionState, PilotDevices, PilotEq, PilotLibraryItem, PilotMode,
+        PilotModeKind, PilotOutcome, PilotPresets, PilotProfiles, PilotWindow,
     },
 };
 
@@ -68,6 +75,13 @@ struct Ledger {
     halves_dropped: AtomicUsize,
     /// Sound-mode writes that reached a transport.
     mode_writes: AtomicUsize,
+    /// Equalizer writes a transport was asked to send, before any refusal was applied.
+    equalizer_writes: AtomicUsize,
+    /// Equalizer acknowledgements the device sent back, so a test can tell a settled position from one whose
+    /// acknowledgement has not arrived yet.
+    equalizer_acks: AtomicUsize,
+    /// Every outbound command, so a test can assert that a rejected action sent no frame at all.
+    commands: Mutex<Vec<[u8; 2]>>,
     /// Transport opens the worker started, including attempts abandoned before a link exists.
     open_attempts: AtomicUsize,
     events: Mutex<Vec<String>>,
@@ -86,6 +100,18 @@ impl Ledger {
             .lock()
             .expect("the ledger is not poisoned")
             .clone()
+    }
+
+    fn commands(&self) -> Vec<[u8; 2]> {
+        self.commands
+            .lock()
+            .expect("the ledger is not poisoned")
+            .clone()
+    }
+
+    /// How many equalizer acknowledgements the virtual device sent back.
+    fn equalizer_acks(&self) -> usize {
+        self.equalizer_acks.load(SeqCst)
     }
 
     /// Opens and closes strictly alternate: the previous transport was released before the next one opened.
@@ -134,8 +160,29 @@ struct Behavior {
     fail_connect: AtomicBool,
     /// The saved address resolves to an A3062 instead of the selected A3954.
     different_model: AtomicBool,
+    /// The virtual device this entry answers as; `None` is the Liberty 4 Pro.
+    device: Mutex<Option<TestDevice>>,
+    /// The next equalizer write is swallowed, so the device keeps its old curve and the read-back mismatches.
+    drop_equalizer: AtomicBool,
     /// Signals the currently open link to drop, so the session starts its internal recovery.
     link: Mutex<Option<tokio::sync::watch::Sender<bool>>>,
+}
+
+/// The virtual devices the injected transport can answer as.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TestDevice {
+    A3909,
+    A3949,
+}
+
+impl TestDevice {
+    /// The command the model's equalizer write uses, so the transport can count or swallow it.
+    const fn equalizer_command(self) -> [u8; 2] {
+        match self {
+            Self::A3909 => A3909_EQUALIZER_COMMAND,
+            Self::A3949 => A3949_EQUALIZER_COMMAND,
+        }
+    }
 }
 
 impl Behavior {
@@ -144,6 +191,10 @@ impl Behavior {
             .reconnect_delay
             .lock()
             .expect("the behavior is not poisoned")
+    }
+
+    fn device(&self) -> Option<TestDevice> {
+        *self.device.lock().expect("the behavior is not poisoned")
     }
 
     /// Drops the current link. The session then recovers on a new connection.
@@ -269,10 +320,13 @@ impl TransportProvider for TestProvider {
                 tokio::time::sleep(delay).await;
             }
         }
-        let inner = if self.behavior.different_model.load(SeqCst) {
-            VirtualA3062.connect(target).await?
-        } else {
-            VirtualSoundcoreDevice.connect(target).await?
+        let inner = match self.behavior.device() {
+            Some(TestDevice::A3909) => VirtualA3909.connect(target).await?,
+            Some(TestDevice::A3949) => VirtualA3949.connect(target).await?,
+            None if self.behavior.different_model.load(SeqCst) => {
+                VirtualA3062.connect(target).await?
+            }
+            None => VirtualSoundcoreDevice.connect(target).await?,
         };
         self.ledger.record(format!("open:{}", self.id));
         self.ledger.links_opened.fetch_add(1, SeqCst);
@@ -303,12 +357,14 @@ impl TransportLink for TestLink {
         let (tx, rx) = inner.split();
         let (disconnected, disconnected_at) = tokio::sync::watch::channel(false);
         behavior.watch_link(disconnected.clone());
+        let device = behavior.device();
         (
             Box::new(TestTx {
                 inner: tx,
                 id: id.clone(),
                 ledger: Arc::clone(&ledger),
                 behavior,
+                device,
                 disconnected,
                 faulted: false,
                 dropped: false,
@@ -317,6 +373,8 @@ impl TransportLink for TestLink {
                 inner: rx,
                 disconnected: disconnected_at,
                 ledger,
+                device,
+                decoder: FrameDecoder::default(),
             }),
         )
     }
@@ -327,6 +385,8 @@ struct TestTx {
     id: String,
     ledger: Arc<Ledger>,
     behavior: Arc<Behavior>,
+    /// The virtual device behind this link, so its equalizer write can be recognized.
+    device: Option<TestDevice>,
     disconnected: tokio::sync::watch::Sender<bool>,
     /// Every later request fails, as a lost link does.
     faulted: bool,
@@ -343,7 +403,27 @@ impl LinkTx for TestTx {
         if self.dropped {
             return Ok(());
         }
-        if command(&data) == Some(SOUND_MODE_COMMAND) {
+        let command = command(&data);
+        if let Some(command) = command {
+            self.ledger
+                .commands
+                .lock()
+                .expect("the ledger is not poisoned")
+                .push(command);
+        }
+        let equalizer_command = match self.device {
+            Some(device) => device.equalizer_command(),
+            None => EQUALIZER_COMMAND,
+        };
+        if command == Some(equalizer_command) {
+            self.ledger.equalizer_writes.fetch_add(1, SeqCst);
+            if self.behavior.drop_equalizer.swap(false, SeqCst) {
+                // The write never reaches the device, so its state keeps the old curve and the read-back
+                // after the missed acknowledgement mismatches the requested one.
+                return Ok(());
+            }
+        }
+        if command == Some(SOUND_MODE_COMMAND) {
             self.ledger.mode_writes.fetch_add(1, SeqCst);
             if self.behavior.drop_next_write.swap(false, SeqCst) {
                 // The write reaches the device, but the link drops before its confirmation.
@@ -379,18 +459,31 @@ struct TestRx {
     inner: Box<dyn LinkRx>,
     disconnected: tokio::sync::watch::Receiver<bool>,
     ledger: Arc<Ledger>,
+    /// The virtual device behind this link, so its equalizer acknowledgement can be recognized.
+    device: Option<TestDevice>,
+    /// Inbound frames may span reads, so one decoder follows the link for its whole life.
+    decoder: FrameDecoder,
 }
 
 #[async_trait]
 impl LinkRx for TestRx {
     async fn recv(&mut self) -> Result<Bytes, TransportError> {
-        tokio::select! {
+        let data = tokio::select! {
             biased;
             _ = self.disconnected.wait_for(|disconnected| *disconnected) => {
                 Err(TransportError::Disconnected)
             }
             data = self.inner.recv() => data,
+        }?;
+        if let Some(device) = self.device {
+            self.decoder.push(&data);
+            while let Ok(Some(frame)) = self.decoder.next_frame() {
+                if frame.command == device.equalizer_command() {
+                    self.ledger.equalizer_acks.fetch_add(1, SeqCst);
+                }
+            }
         }
+        Ok(data)
     }
 }
 
@@ -427,6 +520,67 @@ fn saved_entry(address: [u8; 6]) -> DeviceEntry {
         "Liberty 4 Pro".to_owned(),
         RedactedMac::from_octets(address),
     )
+}
+
+/// A saved record of another pilot model. The production selector only offers the Liberty 4 Pro; the tests
+/// build the entry directly so the A3949 and A3909 contract scenarios run through the same window and worker.
+fn model_entry(model: ModelDriver) -> DeviceEntry {
+    DeviceEntry {
+        id: 0,
+        label: format!("Test {}", model.code()),
+        model,
+        demo: false,
+        source: DeviceSource::Saved(RedactedMac::from_octets(SAVED_ADDRESS)),
+    }
+}
+
+/// The confirmed equalizer curve the card publishes, in tenths of a decibel.
+fn confirmed_gains(window: &PilotWindow) -> Vec<i32> {
+    let model = window.global::<PilotEq>().get_confirmed();
+    (0..model.row_count())
+        .map(|row| model.row_data(row).expect("the confirmed band exists"))
+        .collect()
+}
+
+/// The shown equalizer curve the card publishes, in tenths of a decibel.
+fn shown_gains(window: &PilotWindow) -> Vec<i32> {
+    let model = window.global::<PilotEq>().get_bands();
+    (0..model.row_count())
+        .map(|row| model.row_data(row).expect("the shown band exists").gain)
+        .collect()
+}
+
+/// The names of the saved profiles or presets the card publishes.
+fn library_names(items: slint::ModelRc<PilotLibraryItem>) -> Vec<String> {
+    (0..items.row_count())
+        .map(|row| {
+            items
+                .row_data(row)
+                .expect("the library item exists")
+                .name
+                .to_string()
+        })
+        .collect()
+}
+
+/// Events one entry of the saved profile or preset list.
+fn library_item(items: slint::ModelRc<PilotLibraryItem>, index: usize) -> PilotLibraryItem {
+    items.row_data(index).expect("the library item exists")
+}
+
+/// Applies the pilot's background events for a while, so a delayed result would be seen if one arrived.
+fn settle(events: &Receiver<Event>, duration: Duration) {
+    let deadline = Instant::now() + duration;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return;
+        }
+        match events.recv_timeout(remaining) {
+            Ok(event) => super::dispatch(event),
+            Err(_) => return,
+        }
+    }
 }
 
 /// The catalog the window starts with: the virtual device, then the given saved records.
@@ -468,8 +622,24 @@ fn with_headless_pilot_with(
     let dispatch = Arc::new(move |event| {
         let _ = dispatch.send(event);
     });
-    super::start_with_open_timeout(&window, runtime, catalog, opener, dispatch, open_timeout)
-        .expect("the pilot starts");
+    // Every test opens its own store in a temporary directory, so no test reads or writes the user's profiles.
+    let directory = tempfile::tempdir().expect("temporary profile directory");
+    let library = Store::open(openscl4_profiles::ProfileStore::new(
+        directory.path().join("profiles.json"),
+    ));
+    super::start_with_open_timeout(
+        &window,
+        runtime,
+        catalog,
+        opener,
+        dispatch,
+        open_timeout,
+        Setup {
+            library,
+            numbers: crate::equalizer::Numbers::default(),
+        },
+    )
+    .expect("the pilot starts");
     test(&window, &events);
 }
 
@@ -517,6 +687,34 @@ fn wait_for_ready(window: &PilotWindow, events: &Receiver<Event>) {
     wait(window, events, "the confirmed Liberty 4 Pro", |window| {
         window.global::<PilotConnection>().get_ready()
     });
+}
+
+/// Applies the pilot's events until the session is ready and returns the confirmed view's attempt and snapshot.
+/// A test that needs to compare a command result with the snapshot it was submitted from uses this instead of
+/// [`wait_for_ready`], which keeps no reference to the view.
+fn wait_for_confirmed_view(
+    window: &PilotWindow,
+    events: &Receiver<Event>,
+) -> (u64, Arc<openscl4_session::SessionView>) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut confirmed = None;
+    loop {
+        if window.global::<PilotConnection>().get_ready()
+            && let Some(confirmed) = confirmed.take()
+        {
+            return confirmed;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let event = events
+            .recv_timeout(remaining)
+            .unwrap_or_else(|error| panic!("waiting for the confirmed view: {error}"));
+        if let Event::ViewChanged { epoch, view } = &event
+            && matches!(view.connection, ConnectionState::Ready(_))
+        {
+            confirmed = Some((*epoch, Arc::clone(view)));
+        }
+        super::dispatch(event);
+    }
 }
 
 /// The saved entry's selector id: the virtual entry is always first.
@@ -1047,26 +1245,18 @@ fn a_late_applied_result_does_not_overwrite_a_reconnected_confirmed_view() {
 
         // Hold the command's applied result before the card sees it. A result generated before a
         // reconnect may be dispatched after the fresh view; it must not stamp the current mode.
-        let mut held = None;
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while held.is_none() {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            let event = events
-                .recv_timeout(remaining)
-                .expect("the applied mode result");
-            let applied = matches!(
-                &event,
-                Event::ModeFinished {
-                    report: Report::Outcome(outcome),
+        let held = wait_for_event(events, "the applied mode result", |event| {
+            matches!(
+                event,
+                Event::AudioFinished {
+                    report: Report {
+                        end: End::Outcome(outcome),
+                        ..
+                    },
                     ..
                 } if matches!(outcome.as_ref(), CommandOutcome::Applied(_))
-            );
-            if applied {
-                held = Some(event);
-            } else {
-                super::dispatch(event);
-            }
-        }
+            )
+        });
 
         // The link drops and the session reconnects on a new connection generation. The virtual
         // device starts its new link in noise canceling, so the fresh snapshot contradicts the
@@ -1092,7 +1282,7 @@ fn a_late_applied_result_does_not_overwrite_a_reconnected_confirmed_view() {
         assert!(mode.get_busy());
 
         // The delayed result belongs to the operation, and the fresh view owns the current mode.
-        super::dispatch(held.expect("the held command result"));
+        super::dispatch(held);
         let mode = window.global::<PilotMode>();
         assert_eq!(
             mode.get_current(),
@@ -1419,4 +1609,1054 @@ fn an_unreadable_saved_list_still_offers_the_virtual_device() {
             assert_dispatch_stopped(events);
         },
     );
+}
+/// The A3954 acceptance scenario: read the confirmed state, change the mode, move a live band, save and apply
+/// an equalizer profile, save a quick preset and apply it. The published curve and the applied mark follow the
+/// session's results, not the values the card requested.
+#[test]
+fn a_virtual_a3954_reads_changes_the_mode_saves_a_profile_and_applies_a_quick_preset() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
+        wait_for_ready(window, events);
+        let eq = window.global::<PilotEq>();
+        assert_eq!(confirmed_gains(window).len(), 10, "the confirmed curve");
+        assert!(eq.get_available(), "the confirmed model admits a curve");
+        assert!(window.global::<PilotProfiles>().get_available());
+        assert!(window.global::<PilotPresets>().get_available());
+
+        window
+            .global::<PilotMode>()
+            .invoke_choose(PilotModeKind::Normal);
+        wait(window, events, "the applied normal mode", |window| {
+            let mode = window.global::<PilotMode>();
+            mode.get_current() == PilotModeKind::Normal
+                && mode.get_outcome() == PilotOutcome::Applied
+                && !mode.get_busy()
+        });
+
+        // a live band is written by the session and the confirmed curve follows its read-back
+        window.global::<PilotEq>().invoke_set_band(0, 60);
+        wait(window, events, "the confirmed live curve", |window| {
+            confirmed_gains(window)[0] == 60 && !window.global::<PilotEq>().get_pending()
+        });
+        assert!(!window.global::<PilotEq>().get_busy());
+        let saved = confirmed_gains(window);
+
+        // the confirmed curve is saved as a profile and read back from the store
+        window
+            .global::<PilotProfiles>()
+            .invoke_save("В дороге".into());
+        wait(window, events, "the saved profile", |window| {
+            library_names(window.global::<PilotProfiles>().get_items()) == ["В дороге"]
+        });
+        assert_eq!(
+            window.global::<PilotProfiles>().get_outcome(),
+            PilotOutcome::Saved,
+            "a stored profile is a local result, not a device one"
+        );
+
+        // change the curve, then apply the saved profile: the confirmed curve returns to the saved one
+        window.global::<PilotEq>().invoke_set_band(0, -60);
+        wait(window, events, "the changed curve", |window| {
+            confirmed_gains(window) != saved && confirmed_gains(window)[0] == -60
+        });
+        window
+            .global::<PilotProfiles>()
+            .invoke_apply("В дороге".into());
+        wait(window, events, "the applied profile", |window| {
+            let profiles = window.global::<PilotProfiles>();
+            profiles.get_outcome() == PilotOutcome::Applied
+                && confirmed_gains(window) == saved
+                && !profiles.get_busy()
+        });
+        assert_eq!(
+            window.global::<PilotProfiles>().get_outcome_code().as_str(),
+            "Applied"
+        );
+
+        // the confirmed state is saved as a quick preset, then both the mode and the curve are changed
+        window.global::<PilotPresets>().invoke_save("Работа".into());
+        wait(window, events, "the saved preset", |window| {
+            library_names(window.global::<PilotPresets>().get_items()) == ["Работа"]
+        });
+        window
+            .global::<PilotMode>()
+            .invoke_choose(PilotModeKind::NoiseCanceling);
+        wait(window, events, "the changed mode", |window| {
+            window.global::<PilotMode>().get_current() == PilotModeKind::NoiseCanceling
+                && window.global::<PilotMode>().get_outcome() == PilotOutcome::Applied
+        });
+        window.global::<PilotEq>().invoke_set_band(0, 0);
+        wait(window, events, "the changed curve", |window| {
+            confirmed_gains(window)[0] == 0 && !window.global::<PilotEq>().get_pending()
+        });
+
+        window
+            .global::<PilotPresets>()
+            .invoke_apply("Работа".into());
+        wait(window, events, "the applied preset", |window| {
+            let preset = library_item(window.global::<PilotPresets>().get_items(), 0);
+            preset.applied
+                && window.global::<PilotMode>().get_current() == PilotModeKind::Normal
+                && confirmed_gains(window) == saved
+                && !window.global::<PilotEq>().get_busy()
+        });
+        let presets = window.global::<PilotPresets>();
+        assert_eq!(presets.get_outcome_code().as_str(), "Applied");
+        assert_eq!(presets.get_last_applied().as_str(), "Работа");
+        assert!(
+            library_item(presets.get_items(), 0).matches,
+            "the confirmed state matches the applied preset"
+        );
+
+        super::stop();
+        assert!(
+            ledger.mode_writes.load(SeqCst) >= 2,
+            "the chosen modes and the preset's mode field reached the device"
+        );
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// The A3949 registers no custom equalizer preset, so the core refuses a custom curve before a frame. The card
+/// learns the availability from the core, and a programmatic submission still ends with the typed refusal.
+#[test]
+fn an_a3949_refuses_a_custom_equalizer_before_a_frame() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    *opener
+        .behavior(EntryKey::Saved(SAVED_ADDRESS[5]))
+        .device
+        .lock()
+        .expect("the behavior is not poisoned") = Some(TestDevice::A3949);
+    with_headless_pilot(
+        catalog(vec![model_entry(ModelDriver::A3949)]),
+        opener,
+        |window, events| {
+            // the pilot starts on the virtual Liberty 4 Pro; open it first, then select the A3949 record
+            wait_for_ready(window, events);
+            window.global::<PilotDevices>().invoke_choose(SAVED);
+            wait(window, events, "the A3949 session", |window| {
+                window.global::<PilotConnection>().get_ready()
+                    && window.global::<PilotConnection>().get_model().as_str() == "A3949"
+            });
+            let initial = confirmed_gains(window);
+            assert_eq!(initial.len(), 10, "the measured curve the state reports");
+            assert!(
+                window.global::<PilotEq>().get_available(),
+                "the card takes availability from the core's capability and state, not from its own marker"
+            );
+
+            let before = ledger.commands().len();
+            window.global::<PilotEq>().invoke_set_band(0, 60);
+            wait(window, events, "the refused live curve", |window| {
+                let eq = window.global::<PilotEq>();
+                eq.get_outcome() == PilotOutcome::Rejected && !eq.get_busy()
+            });
+            assert!(
+                window
+                    .global::<PilotEq>()
+                    .get_outcome_code()
+                    .as_str()
+                    .contains("InvalidEqualizer"),
+                "the typed refusal names the custom curve: {}",
+                window.global::<PilotEq>().get_outcome_code()
+            );
+            assert_eq!(
+                ledger.commands().len(),
+                before,
+                "a refused live value sends no outbound frame at all"
+            );
+            assert_eq!(
+                confirmed_gains(window),
+                initial,
+                "the requested bands never become the confirmed curve"
+            );
+
+            // the discrete write of the same custom curve is refused before its frame too
+            let before_discrete = ledger.commands().len();
+            window.global::<PilotEq>().invoke_apply();
+            wait(window, events, "the refused discrete curve", |window| {
+                let eq = window.global::<PilotEq>();
+                eq.get_outcome() == PilotOutcome::Failed && !eq.get_busy()
+            });
+            assert!(
+                window
+                    .global::<PilotEq>()
+                    .get_outcome_code()
+                    .as_str()
+                    .contains("InvalidEqualizerWrite"),
+                "the session refused the custom curve: {}",
+                window.global::<PilotEq>().get_outcome_code()
+            );
+            assert_eq!(
+                ledger.commands().len(),
+                before_discrete,
+                "a refused discrete curve sends no outbound frame at all"
+            );
+            assert!(
+                !ledger.commands().contains(&A3949_EQUALIZER_COMMAND),
+                "no equalizer frame was sent"
+            );
+            assert_eq!(confirmed_gains(window), initial);
+
+            super::stop();
+            ledger.assert_released(2);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+/// The A3909 state carries only the preset id, so a custom write can be acknowledged but never read back. The
+/// session reports it as accepted, and the confirmed curve keeps what the device reports instead of the bands
+/// the card asked for.
+#[test]
+fn an_a3909_reports_an_acknowledged_curve_without_substituting_the_requested_bands() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    *opener
+        .behavior(EntryKey::Saved(SAVED_ADDRESS[5]))
+        .device
+        .lock()
+        .expect("the behavior is not poisoned") = Some(TestDevice::A3909);
+    with_headless_pilot(
+        catalog(vec![model_entry(ModelDriver::A3909)]),
+        opener,
+        |window, events| {
+            // the pilot starts on the virtual Liberty 4 Pro; open it first, then select the A3909 record
+            wait_for_ready(window, events);
+            window.global::<PilotDevices>().invoke_choose(SAVED);
+            wait(window, events, "the A3909 session", |window| {
+                window.global::<PilotConnection>().get_ready()
+                    && window.global::<PilotConnection>().get_model().as_str() == "A3909"
+            });
+            let reported = confirmed_gains(window);
+            assert!(window.global::<PilotEq>().get_available());
+            let writes = ledger.equalizer_writes.load(SeqCst);
+
+            // a live custom position, then the shown curve as one discrete write
+            window.global::<PilotEq>().invoke_set_band(0, 60);
+            window.global::<PilotEq>().invoke_apply();
+            wait(window, events, "the acknowledged curve", |window| {
+                let eq = window.global::<PilotEq>();
+                eq.get_outcome() == PilotOutcome::Accepted && !eq.get_busy()
+            });
+            assert_eq!(
+                window.global::<PilotEq>().get_outcome_code().as_str(),
+                "Accepted",
+                "an acknowledgement is not a confirmed value"
+            );
+            assert_eq!(
+                confirmed_gains(window),
+                reported,
+                "the state keeps its measured curve instead of the requested bands"
+            );
+            assert!(
+                ledger.equalizer_writes.load(SeqCst) > writes,
+                "the write reached the transport and was acknowledged"
+            );
+            assert!(!window.global::<PilotEq>().get_pending());
+
+            super::stop();
+            ledger.assert_released(2);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+/// The A3909 state carries only the preset id, so a live custom curve can be acknowledged but never read back.
+/// The card must still reconcile its shown position with the confirmed state when the attempt is over instead
+/// of leaving the pending position and disabled-looking sliders forever.
+#[test]
+fn an_a3909_live_curve_settles_back_to_the_confirmed_state() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    *opener
+        .behavior(EntryKey::Saved(SAVED_ADDRESS[5]))
+        .device
+        .lock()
+        .expect("the behavior is not poisoned") = Some(TestDevice::A3909);
+    with_headless_pilot(
+        catalog(vec![model_entry(ModelDriver::A3909)]),
+        opener,
+        |window, events| {
+            wait_for_ready(window, events);
+            window.global::<PilotDevices>().invoke_choose(SAVED);
+            wait(window, events, "the A3909 session", |window| {
+                window.global::<PilotConnection>().get_ready()
+                    && window.global::<PilotConnection>().get_model().as_str() == "A3909"
+            });
+            let reported = confirmed_gains(window);
+            let acks = ledger.equalizer_acks();
+
+            window.global::<PilotEq>().invoke_set_band(0, 60);
+            assert!(
+                window.global::<PilotEq>().get_pending(),
+                "the moved position is shown while the session writes it"
+            );
+            assert_eq!(
+                confirmed_gains(window),
+                reported,
+                "a requested band never becomes the confirmed curve"
+            );
+            assert_eq!(
+                ledger.equalizer_acks(),
+                acks,
+                "no acknowledgement can have arrived yet"
+            );
+
+            // the attempt ends without a readable band: the card returns to the confirmed curve on its own,
+            // and only after the device acknowledged the write
+            wait(window, events, "the settled curve", |window| {
+                let eq = window.global::<PilotEq>();
+                !eq.get_pending()
+                    && confirmed_gains(window) == reported
+                    && ledger.equalizer_acks() > acks
+            });
+            assert_eq!(
+                window.global::<PilotEq>().get_outcome(),
+                PilotOutcome::None,
+                "a settled live position is not a failure"
+            );
+
+            super::stop();
+            ledger.assert_released(2);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+/// The session orders a live position and a quick preset: a preset with a curve supersedes an earlier unsent
+/// live value, and a slider value moved while the preset runs waits for it instead of overtaking it.
+#[test]
+fn a_quick_preset_supersedes_a_pending_live_position_and_a_slider_waits_for_the_preset() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
+        wait_for_ready(window, events);
+        let reported = confirmed_gains(window);
+        window.global::<PilotPresets>().invoke_save("Работа".into());
+        wait(window, events, "the saved preset", |window| {
+            library_names(window.global::<PilotPresets>().get_items()) == ["Работа"]
+        });
+
+        // a live position is accepted first, then the preset: the preset's curve wins
+        window.global::<PilotEq>().invoke_set_band(0, 60);
+        assert_eq!(
+            shown_gains(window)[0],
+            60,
+            "the pending position is shown separately from the confirmed curve"
+        );
+        assert_eq!(
+            confirmed_gains(window),
+            reported,
+            "a pending position is not published as the confirmed curve"
+        );
+        window
+            .global::<PilotPresets>()
+            .invoke_apply("Работа".into());
+        wait(window, events, "the applied preset", |window| {
+            library_item(window.global::<PilotPresets>().get_items(), 0).applied
+                && confirmed_gains(window) == reported
+                && !window.global::<PilotEq>().get_busy()
+        });
+        // a superseded live position must never be written after the preset
+        settle(events, Duration::from_millis(300));
+        assert_eq!(
+            confirmed_gains(window),
+            reported,
+            "the superseded live position never reaches the device"
+        );
+
+        // a slider value moved while the preset is in flight waits for it instead of overtaking it
+        window
+            .global::<PilotPresets>()
+            .invoke_apply("Работа".into());
+        assert!(window.global::<PilotEq>().get_busy());
+        window.global::<PilotEq>().invoke_set_band(0, -60);
+        assert!(
+            !window.global::<PilotEq>().get_pending(),
+            "the slider value is not submitted while the preset runs"
+        );
+        // no second user action: once the preset finishes, the waiting position is written and confirmed
+        wait(window, events, "the waiting slider position", |window| {
+            confirmed_gains(window)[0] == -60
+                && !window.global::<PilotEq>().get_pending()
+                && !window.global::<PilotEq>().get_busy()
+        });
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A preset stops at the equalizer field when its write is not acknowledged and the read-back keeps the old
+/// curve. The session keeps the confirmed mode field, reports the typed mismatch and does not mark the preset
+/// applied.
+#[test]
+fn a_partially_applied_preset_keeps_the_confirmed_mode_and_the_reported_curve() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let virtual_behavior = opener.behavior(EntryKey::Virtual);
+    with_headless_pilot(catalog(Vec::new()), opener, move |window, events| {
+        wait_for_ready(window, events);
+        window
+            .global::<PilotMode>()
+            .invoke_choose(PilotModeKind::Normal);
+        wait(window, events, "the applied normal mode", |window| {
+            window.global::<PilotMode>().get_outcome() == PilotOutcome::Applied
+        });
+        window.global::<PilotEq>().invoke_set_band(0, 60);
+        wait(window, events, "the confirmed curve", |window| {
+            confirmed_gains(window)[0] == 60 && !window.global::<PilotEq>().get_pending()
+        });
+        window.global::<PilotPresets>().invoke_save("Работа".into());
+        wait(window, events, "the saved preset", |window| {
+            library_names(window.global::<PilotPresets>().get_items()) == ["Работа"]
+        });
+
+        // move the device away from the preset
+        window
+            .global::<PilotMode>()
+            .invoke_choose(PilotModeKind::NoiseCanceling);
+        wait(window, events, "the changed mode", |window| {
+            window.global::<PilotMode>().get_current() == PilotModeKind::NoiseCanceling
+                && window.global::<PilotMode>().get_outcome() == PilotOutcome::Applied
+        });
+        window.global::<PilotEq>().invoke_set_band(0, 0);
+        wait(window, events, "the changed curve", |window| {
+            confirmed_gains(window)[0] == 0 && !window.global::<PilotEq>().get_pending()
+        });
+
+        // the equalizer field of the preset is written but never acknowledged; the read-back shows the old curve
+        virtual_behavior.drop_equalizer.store(true, SeqCst);
+        window
+            .global::<PilotPresets>()
+            .invoke_apply("Работа".into());
+        wait(window, events, "the partial preset", |window| {
+            window.global::<PilotPresets>().get_outcome() == PilotOutcome::Failed
+                && !window.global::<PilotEq>().get_busy()
+        });
+        assert!(
+            window
+                .global::<PilotPresets>()
+                .get_outcome_code()
+                .as_str()
+                .contains("PresetMismatch"),
+            "the typed result names the mismatching field: {}",
+            window.global::<PilotPresets>().get_outcome_code()
+        );
+        assert_eq!(
+            window.global::<PilotMode>().get_current(),
+            PilotModeKind::Normal,
+            "the confirmed mode field stays applied"
+        );
+        assert_eq!(
+            confirmed_gains(window)[0],
+            0,
+            "the device's own curve stays confirmed"
+        );
+        assert!(
+            !library_item(window.global::<PilotPresets>().get_items(), 0).applied,
+            "a partially applied preset is not marked applied"
+        );
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A lost link keeps the last confirmed curve and clears the applied mark. The deferred live value is dropped
+/// with the connection, no write reaches the old session, and a fresh synchronization makes the card writable
+/// again.
+#[test]
+fn a_lost_link_keeps_the_last_confirmed_curve_and_a_fresh_sync_allows_writes() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let virtual_behavior = opener.behavior(EntryKey::Virtual);
+    *virtual_behavior
+        .reconnect_delay
+        .lock()
+        .expect("the behavior is not poisoned") = Duration::from_millis(200);
+    with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
+        wait_for_ready(window, events);
+        window.global::<PilotEq>().invoke_set_band(0, 60);
+        wait(window, events, "the confirmed curve", |window| {
+            confirmed_gains(window)[0] == 60 && !window.global::<PilotEq>().get_pending()
+        });
+        window.global::<PilotPresets>().invoke_save("Работа".into());
+        wait(window, events, "the saved preset", |window| {
+            library_names(window.global::<PilotPresets>().get_items()) == ["Работа"]
+        });
+        window
+            .global::<PilotPresets>()
+            .invoke_apply("Работа".into());
+        wait(window, events, "the applied preset", |window| {
+            library_item(window.global::<PilotPresets>().get_items(), 0).applied
+                && !window.global::<PilotEq>().get_busy()
+        });
+
+        // Apply the preset again, keeping its successful result queued until the link is lost.
+        window.global::<PilotEq>().invoke_set_band(0, 30);
+        wait(window, events, "the changed curve", |window| {
+            confirmed_gains(window)[0] == 30 && !window.global::<PilotEq>().get_pending()
+        });
+        window
+            .global::<PilotPresets>()
+            .invoke_apply("Работа".into());
+        let held = wait_for_event(events, "the second applied preset", |event| {
+            matches!(
+                event,
+                Event::AudioFinished {
+                    report: Report {
+                        area: Area::Presets,
+                        end: End::Outcome(outcome),
+                        ..
+                    },
+                    ..
+                } if matches!(outcome.as_ref(), CommandOutcome::Applied(_))
+            )
+        });
+        let Event::AudioFinished { report, .. } = &held else {
+            unreachable!("the held event is a successful preset report");
+        };
+        let generation = report.generation;
+
+        virtual_behavior.disconnect();
+        let recovering = wait_for_event(
+            events,
+            "recovery before the next connection opens",
+            |event| {
+                matches!(event, Event::ViewChanged { view, .. }
+                if view.generation == generation
+                    && matches!(view.connection, ConnectionState::Reconnecting { .. }))
+            },
+        );
+        super::dispatch(recovering);
+        super::dispatch(held);
+        {
+            let eq = window.global::<PilotEq>();
+            assert!(!eq.get_available(), "a recovering session is not writable");
+            assert_eq!(
+                confirmed_gains(window)[0],
+                60,
+                "the last confirmed curve stays on screen"
+            );
+            assert!(
+                !library_item(window.global::<PilotPresets>().get_items(), 0).applied,
+                "the applied mark clears on disconnect"
+            );
+        }
+
+        // a slider value while recovering never reaches the old session
+        let writes = ledger.equalizer_writes.load(SeqCst);
+        window.global::<PilotEq>().invoke_set_band(0, -60);
+        settle(events, Duration::from_millis(150));
+        assert_eq!(
+            ledger.equalizer_writes.load(SeqCst),
+            writes,
+            "no live write is sent during the recovery"
+        );
+        assert!(!window.global::<PilotEq>().get_pending());
+
+        // the reconnected session synchronizes fresh state, and only then accepts a write
+        wait(window, events, "the reconnected session", |window| {
+            window.global::<PilotConnection>().get_ready()
+                && window.global::<PilotEq>().get_available()
+        });
+        window.global::<PilotEq>().invoke_set_band(0, -60);
+        wait(
+            window,
+            events,
+            "the curve on the new connection",
+            |window| confirmed_gains(window)[0] == -60 && !window.global::<PilotEq>().get_pending(),
+        );
+
+        super::stop();
+        ledger.assert_released(2);
+        assert_dispatch_stopped(events);
+    });
+}
+
+#[test]
+fn the_applied_preset_mark_clears_if_the_next_view_is_already_ready() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
+        let (epoch, view) = wait_for_confirmed_view(window, events);
+        let presets = window.global::<PilotPresets>();
+        presets.invoke_save("Работа".into());
+        wait(window, events, "the saved preset", |window| {
+            library_names(window.global::<PilotPresets>().get_items()) == ["Работа"]
+        });
+
+        window.global::<PilotEq>().invoke_set_band(0, 60);
+        wait(window, events, "the changed curve", |window| {
+            confirmed_gains(window)[0] == 60 && !window.global::<PilotEq>().get_pending()
+        });
+        presets.invoke_apply("Работа".into());
+        wait(window, events, "the applied preset", |window| {
+            window.global::<PilotPresets>().get_last_applied() == "Работа"
+        });
+
+        // A watch receiver can miss every intermediate reconnect view.
+        let mut reconnected = (*view).clone();
+        reconnected.generation += 1;
+        reconnected.revision += 10;
+        super::dispatch(Event::ViewChanged {
+            epoch,
+            view: Arc::new(reconnected),
+        });
+        assert!(presets.get_last_applied().is_empty());
+        assert_eq!(library_names(presets.get_items()), ["Работа"]);
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A result generated on a previous connection is displayed as its own typed result, but cannot stamp the
+/// confirmed curve of the reconnected connection.
+#[test]
+fn a_late_equalizer_result_cannot_stamp_the_reconnected_connection() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let virtual_behavior = opener.behavior(EntryKey::Virtual);
+    *virtual_behavior
+        .reconnect_delay
+        .lock()
+        .expect("the behavior is not poisoned") = Duration::from_millis(200);
+    with_headless_pilot(catalog(Vec::new()), opener, move |window, events| {
+        wait_for_ready(window, events);
+        window.global::<PilotEq>().invoke_set_band(0, 60);
+        wait(window, events, "the confirmed curve", |window| {
+            confirmed_gains(window)[0] == 60 && !window.global::<PilotEq>().get_pending()
+        });
+
+        // request a discrete write that will be applied on the current connection and hold its result
+        window.global::<PilotEq>().invoke_set_band(0, 30);
+        window.global::<PilotEq>().invoke_apply();
+        let held = wait_for_event(events, "the applied equalizer result", |event| {
+            matches!(
+                event,
+                Event::AudioFinished {
+                    report: Report {
+                        area: Area::Equalizer,
+                        end: End::Outcome(outcome),
+                        ..
+                    },
+                    ..
+                } if matches!(outcome.as_ref(), CommandOutcome::Applied(_))
+            )
+        });
+
+        virtual_behavior.disconnect();
+        wait(
+            window,
+            events,
+            "the recovering equalizer session",
+            |window| {
+                window.global::<PilotConnection>().get_state() == PilotConnectionState::Recovering
+            },
+        );
+        wait(window, events, "the reconnected session", |window| {
+            window.global::<PilotConnection>().get_ready()
+                && window.global::<PilotEq>().get_available()
+        });
+        let fresh = confirmed_gains(window);
+        assert!(!window.global::<PilotEq>().get_pending());
+
+        super::dispatch(held);
+        assert_eq!(
+            window.global::<PilotEq>().get_outcome(),
+            PilotOutcome::Applied,
+            "the delayed result keeps its own typed outcome"
+        );
+        assert_eq!(
+            confirmed_gains(window),
+            fresh,
+            "a result of the previous connection cannot overwrite the confirmed curve"
+        );
+        assert!(!window.global::<PilotEq>().get_pending());
+
+        super::stop();
+        ledger.assert_released(2);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A band moved while a quick preset runs is applied on top of the fields the preset confirms. The preset's
+/// other bands must survive the waiting band instead of being written back to their pre-preset values.
+#[test]
+fn a_band_moved_during_a_preset_keeps_the_presets_other_bands() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
+        wait_for_ready(window, events);
+        // the preset stores a non-flat band that a whole pre-preset curve would overwrite
+        window.global::<PilotEq>().invoke_set_band(1, 30);
+        wait(window, events, "the confirmed second band", |window| {
+            confirmed_gains(window)[1] == 30 && !window.global::<PilotEq>().get_pending()
+        });
+        window.global::<PilotPresets>().invoke_save("Работа".into());
+        wait(window, events, "the saved preset", |window| {
+            library_names(window.global::<PilotPresets>().get_items()) == ["Работа"]
+        });
+        window.global::<PilotEq>().invoke_set_band(1, 0);
+        wait(window, events, "the flat second band", |window| {
+            confirmed_gains(window)[1] == 0 && !window.global::<PilotEq>().get_pending()
+        });
+
+        // the band controls stay usable while the preset runs; two different bands are moved
+        window
+            .global::<PilotPresets>()
+            .invoke_apply("Работа".into());
+        assert!(window.global::<PilotEq>().get_busy());
+        assert!(
+            window.global::<PilotEq>().get_available(),
+            "the equalizer is still available during the preset"
+        );
+        assert!(
+            window.global::<PilotEq>().get_bands_enabled(),
+            "the band controls are enabled during the preset, so their moves can wait for it"
+        );
+        window.global::<PilotEq>().invoke_set_band(0, 60);
+        window.global::<PilotEq>().invoke_set_band(2, -30);
+        assert_eq!(
+            shown_gains(window)[0],
+            60,
+            "the moved band is shown while the preset runs"
+        );
+        assert_eq!(shown_gains(window)[2], -30);
+
+        wait(
+            window,
+            events,
+            "the preset with the waiting bands",
+            |window| {
+                let eq = window.global::<PilotEq>();
+                let bands = confirmed_gains(window);
+                !eq.get_busy()
+                    && bands[0] == 60
+                    && bands[1] == 30
+                    && bands[2] == -30
+                    && !eq.get_pending()
+            },
+        );
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A band that waited for an operation of the previous connection never reaches the new one: it is dropped with
+/// the generation it was moved on, and only a fresh synchronization makes the card writable again.
+#[test]
+fn a_deferred_band_is_not_written_into_a_new_connection() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let virtual_behavior = opener.behavior(EntryKey::Virtual);
+    *virtual_behavior
+        .reconnect_delay
+        .lock()
+        .expect("the behavior is not poisoned") = Duration::from_millis(200);
+    with_headless_pilot(catalog(Vec::new()), opener, move |window, events| {
+        wait_for_ready(window, events);
+        window.global::<PilotPresets>().invoke_save("Работа".into());
+        wait(window, events, "the saved preset", |window| {
+            library_names(window.global::<PilotPresets>().get_items()) == ["Работа"]
+        });
+        window
+            .global::<PilotPresets>()
+            .invoke_apply("Работа".into());
+        assert!(window.global::<PilotEq>().get_busy());
+        window.global::<PilotEq>().invoke_set_band(0, 60);
+        // hold the preset result in the window's queue, so the link loss happens while it is still waiting
+        let held = wait_for_event(events, "the preset result", |event| {
+            matches!(
+                event,
+                Event::AudioFinished {
+                    report: Report {
+                        area: Area::Presets,
+                        ..
+                    },
+                    ..
+                }
+            )
+        });
+
+        virtual_behavior.disconnect();
+        wait(window, events, "the recovering session", |window| {
+            window.global::<PilotConnection>().get_state() == PilotConnectionState::Recovering
+        });
+        wait(window, events, "the reconnected session", |window| {
+            window.global::<PilotConnection>().get_ready()
+                && window.global::<PilotEq>().get_available()
+        });
+        let fresh = confirmed_gains(window);
+        assert_ne!(fresh[0], 60, "the new connection starts from its own state");
+        let writes = ledger.equalizer_writes.load(SeqCst);
+
+        // the held result belongs to the lost connection; the band waiting for it must not be written now
+        super::dispatch(held);
+        settle(events, Duration::from_millis(400));
+        assert_eq!(
+            ledger.equalizer_writes.load(SeqCst),
+            writes,
+            "the waiting band of the lost connection never reaches the new one"
+        );
+        assert_eq!(confirmed_gains(window), fresh);
+        assert!(!window.global::<PilotEq>().get_pending());
+
+        // a new user action on the freshly synchronized connection still works
+        window.global::<PilotEq>().invoke_set_band(0, -60);
+        wait(
+            window,
+            events,
+            "the curve on the new connection",
+            |window| confirmed_gains(window)[0] == -60 && !window.global::<PilotEq>().get_pending(),
+        );
+
+        super::stop();
+        ledger.assert_released(2);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A late result of an older connection is not allowed to unblock the operation the current connection is
+/// waiting for.
+#[test]
+fn a_late_result_does_not_unblock_the_new_connections_operation() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let virtual_behavior = opener.behavior(EntryKey::Virtual);
+    *virtual_behavior
+        .reconnect_delay
+        .lock()
+        .expect("the behavior is not poisoned") = Duration::from_millis(200);
+    with_headless_pilot(catalog(Vec::new()), opener, move |window, events| {
+        wait_for_ready(window, events);
+        window
+            .global::<PilotMode>()
+            .invoke_choose(PilotModeKind::Normal);
+        let first = wait_for_event(events, "the first mode result", |event| {
+            matches!(
+                event,
+                Event::AudioFinished {
+                    report: Report {
+                        area: Area::Mode,
+                        ..
+                    },
+                    ..
+                }
+            )
+        });
+        let (epoch, old_generation) = match &first {
+            Event::AudioFinished { epoch, report } => (*epoch, report.generation),
+            _ => panic!("the held mode result"),
+        };
+        super::dispatch(first);
+        assert!(!window.global::<PilotMode>().get_busy());
+
+        virtual_behavior.disconnect();
+        wait(window, events, "the recovering session", |window| {
+            window.global::<PilotConnection>().get_state() == PilotConnectionState::Recovering
+        });
+        wait(window, events, "the reconnected session", |window| {
+            window.global::<PilotConnection>().get_ready()
+                && window.global::<PilotEq>().get_available()
+        });
+
+        // a new operation on the current connection
+        window
+            .global::<PilotMode>()
+            .invoke_choose(PilotModeKind::Normal);
+        assert!(window.global::<PilotMode>().get_busy());
+        assert_eq!(
+            window.global::<PilotMode>().get_outcome(),
+            PilotOutcome::Pending
+        );
+
+        // a duplicate of the lost connection's result arrives while the new operation runs
+        super::dispatch(Event::AudioFinished {
+            epoch,
+            report: Report {
+                area: Area::Mode,
+                name: None,
+                generation: old_generation,
+                revision: 0,
+                end: End::Command(CommandError::Disconnected),
+            },
+        });
+        assert!(
+            window.global::<PilotMode>().get_busy(),
+            "a result of the lost connection cannot unblock the new operation"
+        );
+        assert_eq!(
+            window.global::<PilotMode>().get_outcome(),
+            PilotOutcome::Pending
+        );
+
+        // the new operation still finishes on its own
+        wait(window, events, "the new operation result", |window| {
+            let mode = window.global::<PilotMode>();
+            mode.get_current() == PilotModeKind::Normal
+                && mode.get_outcome() == PilotOutcome::Applied
+                && !mode.get_busy()
+        });
+
+        super::stop();
+        ledger.assert_released(2);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A live band moved on a generation the card still shows must not be stamped with the session's newer
+/// generation. The card keeps the previous snapshot until it processes the reconnected views, and a move in
+/// that window is refused before a frame instead of reaching the new connection.
+#[test]
+fn a_live_band_of_an_older_generation_never_reaches_the_reconnected_session() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let virtual_behavior = opener.behavior(EntryKey::Virtual);
+    *virtual_behavior
+        .reconnect_delay
+        .lock()
+        .expect("the behavior is not poisoned") = Duration::from_millis(200);
+    with_headless_pilot(catalog(Vec::new()), opener, move |window, events| {
+        let (_, view) = wait_for_confirmed_view(window, events);
+        let old_generation = view.generation;
+
+        virtual_behavior.disconnect();
+        // Let the session reconnect while the card keeps the previous generation: its views stay in the queue.
+        let mut queued = Vec::new();
+        let reconnected = loop {
+            let event = events
+                .recv_timeout(Duration::from_secs(15))
+                .expect("the reconnected view");
+            let newer_ready = matches!(
+                &event,
+                Event::ViewChanged { view, .. }
+                    if view.generation > old_generation
+                        && matches!(view.connection, ConnectionState::Ready(_))
+            );
+            if newer_ready {
+                break event;
+            }
+            queued.push(event);
+        };
+
+        // the card still shows the old generation; the session is already ready in the next one
+        let before = ledger.commands().len();
+        window.global::<PilotEq>().invoke_set_band(0, 60);
+        let eq = window.global::<PilotEq>();
+        assert_eq!(eq.get_outcome(), PilotOutcome::Rejected);
+        assert!(
+            eq.get_outcome_code().as_str().contains("StaleGeneration"),
+            "the typed refusal names the stale generation: {}",
+            eq.get_outcome_code()
+        );
+        assert!(
+            !ledger.commands().contains(&EQUALIZER_COMMAND),
+            "a live value of the old generation sends no equalizer frame"
+        );
+        assert_eq!(ledger.commands().len(), before);
+
+        // once the queued views are applied, the card follows the new generation and accepts writes again
+        for event in queued {
+            super::dispatch(event);
+        }
+        super::dispatch(reconnected);
+        wait(window, events, "the reconnected session", |window| {
+            window.global::<PilotConnection>().get_ready()
+                && window.global::<PilotEq>().get_bands_enabled()
+        });
+        window.global::<PilotEq>().invoke_set_band(0, -60);
+        wait(
+            window,
+            events,
+            "the curve on the new generation",
+            |window| confirmed_gains(window)[0] == -60 && !window.global::<PilotEq>().get_pending(),
+        );
+
+        super::stop();
+        ledger.assert_released(2);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A command result may arrive after a newer snapshot of the same connection. The confirmed state shown and
+/// used as the base of a waiting band comes from that newer snapshot, not from the snapshot the result carries.
+#[test]
+fn a_late_result_does_not_overwrite_a_newer_confirmed_snapshot() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
+        let (epoch, view) = wait_for_confirmed_view(window, events);
+        window.global::<PilotPresets>().invoke_save("Работа".into());
+        wait(window, events, "the saved preset", |window| {
+            library_names(window.global::<PilotPresets>().get_items()) == ["Работа"]
+        });
+        window
+            .global::<PilotPresets>()
+            .invoke_apply("Работа".into());
+        let held = wait_for_event(events, "the preset result", |event| {
+            matches!(
+                event,
+                Event::AudioFinished {
+                    report: Report {
+                        area: Area::Presets,
+                        ..
+                    },
+                    ..
+                }
+            )
+        });
+        let report_revision = match &held {
+            Event::AudioFinished { report, .. } => report.revision,
+            _ => panic!("the held preset result"),
+        };
+
+        // A snapshot the session published after the command had already returned reaches the window first.
+        let mut newer = (*view).clone();
+        newer.revision = report_revision + 1;
+        let mut state = newer.last_confirmed.expect("confirmed state");
+        let fresh_curve = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [55, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        };
+        state.equalizer = Some(fresh_curve);
+        state.equalizer_left = Some(fresh_curve);
+        newer.last_confirmed = Some(state);
+        super::dispatch(Event::ViewChanged {
+            epoch,
+            view: Arc::new(newer),
+        });
+        assert_eq!(
+            confirmed_gains(window)[0],
+            55,
+            "the newer snapshot is what the card shows"
+        );
+
+        super::dispatch(held);
+        assert_eq!(
+            window.global::<PilotPresets>().get_outcome(),
+            PilotOutcome::Applied
+        );
+        assert_eq!(
+            confirmed_gains(window)[0],
+            55,
+            "the delayed result cannot replace a newer confirmed snapshot"
+        );
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
 }

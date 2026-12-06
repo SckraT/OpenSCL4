@@ -181,22 +181,47 @@ fn strength_is_set_by_user(settings: &SettingMap, mode_id: SettingId) -> bool {
     }
 }
 
+/// The scale position of a mode at a strength, or None for a mode the scale does not show.
+///
+/// The strength is used as reported: a device reading outside the writable range stays outside it, exactly as
+/// `sound_mode_scale_value` read the device value before. Callers that accept the strength from stored or user
+/// input clamp it to the writable `1..=5` range themselves. A mode without a strength is at the weakest
+/// position of that mode (`7` for noise canceling, `5` for transparency), which is also what the device picks
+/// when switching to it.
+pub fn scale_position(mode: &str, strength: Option<i32>) -> Option<i32> {
+    let strength = strength.unwrap_or(1);
+    match mode {
+        ambient_mode::TRANSPARENCY => Some(SCALE_NORMAL - strength),
+        ambient_mode::NORMAL => Some(SCALE_NORMAL),
+        ambient_mode::NOISE_CANCELING => Some(SCALE_NORMAL + strength),
+        _ => None,
+    }
+}
+
+/// The mode and the strength of a scale position, or None for a position outside the scale. The strength is None
+/// for the normal mode, which has no adjustable one.
+pub fn scale_mode(position: i32) -> Option<(&'static str, Option<i32>)> {
+    match position {
+        SCALE_MIN..=5 => Some((ambient_mode::TRANSPARENCY, Some(SCALE_NORMAL - position))),
+        6 => Some((ambient_mode::NORMAL, None)),
+        7..=SCALE_MAX => Some((ambient_mode::NOISE_CANCELING, Some(position - SCALE_NORMAL))),
+        _ => None,
+    }
+}
+
 /// The scale position of the current mode, or None in other modes such as airplane mode.
 pub fn sound_mode_scale_value(settings: &SettingMap) -> Option<i32> {
     let (_, mode) = ambient(settings)?;
-    // a mode without a strength is at the weakest one, which is also what the device picks when switching to it
     let strength = |id| match settings.get(&id) {
-        Some(Setting::I32Range { value, .. }) => *value,
-        _ => 1,
-    };
-    match mode {
-        ambient_mode::TRANSPARENCY => Some(SCALE_NORMAL - strength(SettingId::ManualTransparency)),
-        ambient_mode::NORMAL => Some(SCALE_NORMAL),
-        ambient_mode::NOISE_CANCELING => {
-            Some(SCALE_NORMAL + strength(SettingId::ManualNoiseCanceling))
-        }
+        Some(Setting::I32Range { value, .. }) => Some(*value),
         _ => None,
-    }
+    };
+    let strength = match mode {
+        ambient_mode::NOISE_CANCELING => strength(SettingId::ManualNoiseCanceling),
+        ambient_mode::TRANSPARENCY => strength(SettingId::ManualTransparency),
+        _ => None,
+    };
+    scale_position(mode, strength)
 }
 
 /// The settings that put the device at a scale position, sent together.
@@ -490,5 +515,35 @@ mod tests {
             );
             assert_eq!(Some(position), sound_mode_scale_value(&values));
         }
+    }
+
+    #[test]
+    fn a_position_and_its_mode_and_strength_round_trip() {
+        for position in SCALE_MIN..=SCALE_MAX {
+            let (mode, strength) = scale_mode(position).expect("every position is on the scale");
+            assert_eq!(Some(position), scale_position(mode, strength), "{position}");
+        }
+        assert_eq!(Some((ambient_mode::NORMAL, None)), scale_mode(SCALE_NORMAL));
+        assert_eq!(None, scale_mode(SCALE_MIN - 1));
+        assert_eq!(None, scale_mode(SCALE_MAX + 1));
+        assert_eq!(None, scale_position(ambient_mode::AIRPLANE, Some(3)));
+    }
+
+    /// The device value was read without clamping before the helpers were extracted; the release clients must
+    /// not start changing an out-of-range reading.
+    #[test]
+    fn a_measured_strength_outside_the_writable_range_is_read_as_measured() {
+        assert_eq!(
+            Some(15),
+            sound_mode_scale_value(&device(ambient_mode::NOISE_CANCELING, 9, 2))
+        );
+        assert_eq!(
+            Some(6),
+            sound_mode_scale_value(&device(ambient_mode::TRANSPARENCY, 3, 0))
+        );
+        assert_eq!(
+            Some(SCALE_NORMAL + 9),
+            scale_position(ambient_mode::NOISE_CANCELING, Some(9))
+        );
     }
 }
