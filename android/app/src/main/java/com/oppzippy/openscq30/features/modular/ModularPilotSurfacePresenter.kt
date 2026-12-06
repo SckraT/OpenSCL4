@@ -44,11 +44,12 @@ interface ModularPilotSurfaceSink {
  * surfaces too. At process start it clears only stale modular surface state, leaving the legacy widget's
  * paired-device state usable.
  *
- * A revision is dropped only when its monotonic surface sequence is older than the last successfully
- * delivered one. The delivered markers move only after the sink accepted the revision; a failed delivery
- * keeps the latest revision pending and retries it until it succeeds, a newer revision replaces the pending
- * one, and a change of the legacy owner re-publishes the pending revision with the new owner. A failing
- * collection restarts the collector after a short delay, so the surfaces cannot freeze.
+ * The delivered pair (surface sequence, owner) moves only after the sink accepted the revision. The pending
+ * pair, the retry selection and the delivery are all decided under one lock: a failed revision stays the
+ * latest pending one, a newer revision or a legacy-owner change replaces it, and a retry always publishes
+ * the pair that is current when it takes the lock. A late retry therefore cannot overwrite a newer
+ * delivered revision or a newer owner of the same revision. A failing collection restarts the collector
+ * after a short delay, so the surfaces cannot freeze.
  */
 @Singleton
 class ModularPilotSurfacePresenter internal constructor(
@@ -68,6 +69,13 @@ class ModularPilotSurfacePresenter internal constructor(
     ) : this(coordinator, sink, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     private val started = AtomicBoolean(false)
+
+    /**
+     * Guards the delivered pair, the pending pair and the retry job.
+     *
+     * The selection of what to publish, the sink delivery and the update of the delivered pair are one
+     * critical section, so a retry can never publish an older pair after a newer one was delivered.
+     */
     private val updates = Mutex()
     private var lastSequence = -1L
     private var lastLegacyActive: Boolean? = null
@@ -113,81 +121,98 @@ class ModularPilotSurfacePresenter internal constructor(
     /**
      * Presents one shared revision to the system surfaces.
      *
-     * Revisions older than the last delivered sequence are dropped. A revision is marked delivered only after
-     * the sink accepted it: a failing sink keeps the latest revision pending and retries it, a newer revision
-     * replaces the pending one, and a legacy-owner change on the same revision re-publishes it with the new
-     * owner.
+     * Revisions older than the delivered pair are dropped. The delivered pair moves only after the sink
+     * accepted the revision: a failing sink keeps the revision as the latest pending pair, a newer revision
+     * or owner replaces it, and the retry loop publishes the pair that is current when it takes the lock.
      */
     internal suspend fun present(state: ModularPilotState, legacyActive: Boolean = false) {
-        // The coordinator's initial baseline is not a session event; stale surface state was reset above.
-        if (state.sequence == 0L) {
-            return
-        }
-        if (state.sequence < lastSequence) {
-            return
-        }
-        if (state.sequence == lastSequence && legacyActive == lastLegacyActive) {
-            return
-        }
-        val surface = if (legacyActive) {
-            ModularPilotSurface.Suppressed
-        } else {
-            state.view.toSurface()
-        }
-        if (!legacyActive && lastLegacyActive == true) {
-            // The legacy service sets `isRunning` to false before its final widget update and notification
-            // cleanup; let that cleanup land before the modular surfaces take the same keys over.
-            delay(handoverDelayMillis)
-        }
-        val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken)
-        if (deliver(surface, revision)) {
-            lastSequence = maxOf(lastSequence, state.sequence)
-            lastLegacyActive = legacyActive
-            pending = null
-        } else {
-            pending = PendingRevision(revision, legacyActive, surface)
-            ensureRetryLoop()
+        updates.withLock {
+            // The coordinator's initial baseline is not a session event; stale surface state was reset above.
+            if (state.sequence == 0L) {
+                return
+            }
+            if (state.sequence < lastSequence) {
+                return
+            }
+            if (state.sequence == lastSequence && legacyActive == lastLegacyActive) {
+                return
+            }
+            val surface = if (legacyActive) {
+                ModularPilotSurface.Suppressed
+            } else {
+                state.view.toSurface()
+            }
+            if (!legacyActive && lastLegacyActive == true) {
+                // The legacy service sets `isRunning` to false before its final widget update and
+                // notification cleanup; let that cleanup land before the modular surfaces take the same
+                // keys over.
+                delay(handoverDelayMillis)
+            }
+            val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken)
+            if (deliverLocked(surface, revision)) {
+                markDeliveredLocked(revision, legacyActive)
+                pending = null
+            } else {
+                pending = PendingRevision(revision, legacyActive, surface)
+                ensureRetryLoopLocked()
+            }
         }
     }
 
-    /** Delivers one surface revision, returning whether the sink accepted it. */
-    private suspend fun deliver(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean =
-        updates.withLock {
-            try {
-                sink.present(surface, revision)
-                true
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (failure: Exception) {
-                logger("the pilot surface sink failed on $surface", failure)
-                false
-            }
+    /** Delivers one surface revision; the caller holds [updates]. */
+    private suspend fun deliverLocked(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean =
+        try {
+            sink.present(surface, revision)
+            true
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            logger("the pilot surface sink failed on $surface", failure)
+            false
         }
 
+    private fun markDeliveredLocked(revision: ModularPilotSurfaceRevision, legacyActive: Boolean) {
+        lastSequence = revision.sequence
+        lastLegacyActive = legacyActive
+    }
+
+    /** Returns true when [entry] is no longer current, either because it was delivered or superseded. */
+    private fun isDeliveredLocked(entry: PendingRevision): Boolean = entry.revision.sequence < lastSequence ||
+        (entry.revision.sequence == lastSequence && entry.legacyActive == lastLegacyActive)
+
     /**
-     * Retries the latest pending revision until it is delivered or replaced.
+     * Retries the latest pending pair until it is delivered or replaced.
      *
-     * The loop re-reads [pending] on every attempt, so a newer revision or a legacy-owner change replaces
-     * the retried one instead of being lost, and an attempt of its own failure schedules the next attempt.
+     * The loop re-reads [pending] under the same lock as the delivery, so a newer revision or owner
+     * replaces the retried pair instead of being lost, a retry that already published its pair is not
+     * repeated, and a failed retry schedules the next attempt.
      */
-    private fun ensureRetryLoop() {
+    private fun ensureRetryLoopLocked() {
         if (retryJob?.isActive == true) {
             return
         }
         retryJob = scope.launch {
             while (currentCoroutineContext().isActive) {
                 delay(retryDelayMillis)
-                val revision = pending ?: return@launch
-                if (revision.revision.sequence <= lastSequence) {
-                    pending = null
-                    return@launch
-                }
-                if (deliver(revision.surface, revision.revision)) {
-                    lastSequence = maxOf(lastSequence, revision.revision.sequence)
-                    lastLegacyActive = revision.legacyActive
-                    if (pending === revision) {
-                        pending = null
+                val done = updates.withLock {
+                    val entry = pending ?: return@withLock true
+                    when {
+                        isDeliveredLocked(entry) -> {
+                            pending = null
+                            true
+                        }
+
+                        deliverLocked(entry.surface, entry.revision) -> {
+                            markDeliveredLocked(entry.revision, entry.legacyActive)
+                            pending = null
+                            true
+                        }
+
+                        // The pair is still current and the sink rejected it: keep it pending and retry.
+                        else -> false
                     }
+                }
+                if (done) {
                     return@launch
                 }
             }
