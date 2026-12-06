@@ -152,9 +152,9 @@ export global PilotEq {
     in property <bool> pending;
     in property <[PilotEqBand]> bands;
     in property <[int]> confirmed;
-    // the shared writable gain range, in tenths of a decibel
-    in property <int> minimum: -120;
-    in property <int> maximum: 134;
+    // the shared writable gain range, in tenths of a decibel; the audio binding publishes it from the core
+    in property <int> minimum;
+    in property <int> maximum;
     in property <PilotOutcome> outcome: PilotOutcome.none;
     in property <string> outcome-code;
 
@@ -205,8 +205,9 @@ export global PilotPresets {
 // only the band values. The points sit at the vertical position of their gain.
 component EqCurve inherits Rectangle {
     in property <[int]> gains;
-    in property <int> minimum: -120;
-    in property <int> maximum: 134;
+    // the range the points are placed in; the card passes the shared gain bounds it publishes
+    in property <int> minimum;
+    in property <int> maximum;
     height: 64px;
     background: Theme.container;
     border-radius: Theme.radius-chip;
