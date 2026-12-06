@@ -26,6 +26,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -669,6 +670,86 @@ class ModularPilotSurfaceTest {
         presenter.initializeWidget(publish) { legacyPublications++ }
         assertEquals(1, widgetStates.size)
         assertEquals(1, legacyPublications)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aCollectorWaitingForWidgetConfigurationPublishesTheLatestRevision() = runTest {
+        val states = MutableStateFlow(state(sequence = 1L))
+        val readyCoordinator = mockk<AutoConnectCoordinator> {
+            every { pilotState } returns states
+        }
+        val releaseRetry = CompletableDeferred<Unit>()
+        val delivered = mutableListOf<Long>()
+        var attempts = 0
+        val sink = object : ModularPilotSurfaceSink {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
+                if (attempts++ == 0) return false
+                if (revision.sequence == 1L) releaseRetry.await()
+                delivered += revision.sequence
+                return true
+            }
+
+            override suspend fun resetStaleSurfaces() = Unit
+        }
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = readyCoordinator,
+            sink = sink,
+            scope = backgroundScope,
+            retryDelayMillis = 10L,
+        )
+        presenter.ensureStarted()
+        runCurrent()
+        advanceTimeBy(10L)
+        runCurrent()
+        assertEquals(2, attempts)
+
+        val configuration = launch {
+            presenter.initializeWidget(
+                publish = { _, revision ->
+                    delivered += revision.sequence
+                    true
+                },
+                publishLegacy = { error("the pilot owns the widget") },
+            )
+        }
+        runCurrent()
+        assertFalse(configuration.isCompleted)
+
+        states.value = state(sequence = 2L)
+        runCurrent()
+        states.value = state(sequence = 3L)
+        runCurrent()
+        releaseRetry.complete(Unit)
+        runCurrent()
+        configuration.join()
+
+        assertEquals(listOf(1L, 3L, 3L), delivered)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aPendingPublicationCannotRollBackANewerConfiguredWidget() = runTest {
+        val states = MutableStateFlow(state(sequence = 1L))
+        val readyCoordinator = mockk<AutoConnectCoordinator> {
+            every { pilotState } returns states
+        }
+        val sink = RecordingSurfaceSink()
+        val presenter = testPresenter(readyCoordinator, backgroundScope, sink)
+        val unexpectedLegacy: suspend () -> Unit = { error("the pilot owns the widget") }
+
+        presenter.initializeWidget(publish = { _, _ -> false }, publishLegacy = unexpectedLegacy)
+        states.value = state(sequence = 3L)
+        presenter.initializeWidget(
+            publish = { _, revision ->
+                assertEquals(3L, revision.sequence)
+                true
+            },
+            publishLegacy = unexpectedLegacy,
+        )
+        advanceTimeBy(11L)
+
+        assertEquals(listOf(3L), sink.sequences)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

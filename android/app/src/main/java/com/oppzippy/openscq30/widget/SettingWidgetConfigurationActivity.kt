@@ -3,6 +3,8 @@ package com.oppzippy.openscq30.widget
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -60,10 +62,10 @@ import com.oppzippy.openscq30.ui.theme.OpenSCQ30Theme
 import com.oppzippy.openscq30.ui.utils.LabeledSwitch
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
 
 @AndroidEntryPoint
 class SettingWidgetConfigurationActivity : ComponentActivity() {
@@ -76,6 +78,7 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
     private val deviceServiceConnection = DeviceServiceConnection()
     private val enabledSettingIds: MutableStateFlow<Set<String>?> = MutableStateFlow(null)
     private val isCompactLayout: MutableStateFlow<Boolean?> = MutableStateFlow(null)
+    private var isCompleting by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -95,7 +98,12 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
         val appWidgetId =
             intent?.extras?.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
                 ?: AppWidgetManager.INVALID_APPWIDGET_ID
-        setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
+        val resultData = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+        setResult(RESULT_CANCELED, resultData)
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+            finish()
+            return
+        }
 
         val manager = GlanceAppWidgetManager(this)
         val glanceId = manager.getGlanceIdBy(appWidgetId)
@@ -119,33 +127,15 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
             }
         }
 
-        lifecycleScope.launch {
-            initializeWidget(widget, glanceId) {
-                updateAppWidgetState(this@SettingWidgetConfigurationActivity, glanceId) { state ->
-                    val disconnected = SettingWidgetState.Disconnected(session.pairedDevices())
-                    state[SettingWidget.STATE_KEY] = Json.encodeToString<SettingWidgetState>(disconnected)
-                }
-                widget.update(applicationContext, glanceId)
-
-                // Ask the legacy service for its current state without waiting for the service to bind.
-                sendBroadcast(
-                    Intent().apply {
-                        `package` = packageName
-                        action = DeviceService.ACTION_UPDATE_WIDGET
-                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                    },
-                )
-            }
-        }
-
         enableEdgeToEdge()
         actionBar?.hide()
         setContent {
             Content(
                 connectionStatus = deviceServiceConnection.connectionStatusFlow.collectAsState().value,
                 enabledSettingIds = enabledSettingIds.collectAsState().value,
-                onCancel = { cancel(appWidgetId) },
-                onFinish = { finish() },
+                isCompleting = isCompleting,
+                onCancel = { finish() },
+                onFinish = { completeConfiguration(widget, glanceId, appWidgetId, resultData) },
                 onSetSettingIdEnabled = { deviceModel, settingId, isEnabled ->
                     setSettingIdEnabled(
                         appWidgetId,
@@ -170,9 +160,37 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
         }
     }
 
-    fun cancel(appWidgetId: Int) {
-        setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
-        finish()
+    private fun completeConfiguration(widget: SettingWidget, glanceId: GlanceId, appWidgetId: Int, resultData: Intent) {
+        if (isCompleting) return
+        isCompleting = true
+        lifecycleScope.launch {
+            try {
+                initializeWidget(widget, glanceId) {
+                    widget.updateConnectionStatus(
+                        applicationContext,
+                        session,
+                        deviceServiceConnection.connectionStatusFlow.value,
+                        glanceId,
+                        refreshUnchanged = true,
+                    )
+                    // A legacy service that has not bound yet can publish its current state itself.
+                    sendBroadcast(
+                        Intent(DeviceService.ACTION_UPDATE_WIDGET)
+                            .setPackage(packageName)
+                            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId),
+                    )
+                }
+                setResult(RESULT_OK, resultData)
+                finish()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Exception) {
+                Log.w(SettingWidget.TAG, "widget configuration failed: " + failure.javaClass.simpleName)
+                Toast.makeText(applicationContext, R.string.widget_update_failed, Toast.LENGTH_SHORT).show()
+            } finally {
+                isCompleting = false
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -235,6 +253,7 @@ enum class Screen {
 private fun Content(
     connectionStatus: ConnectionStatus,
     enabledSettingIds: Set<String>?,
+    isCompleting: Boolean,
     onCancel: () -> Unit,
     onFinish: () -> Unit,
     onSetSettingIdEnabled: (deviceModel: String, settingId: String, isEnabled: Boolean) -> Unit,
@@ -253,7 +272,7 @@ private fun Content(
                     },
                     actions = {
                         if (connectionStatus is ConnectionStatus.Connected) {
-                            IconButton(onClick = { onFinish() }) {
+                            IconButton(enabled = !isCompleting, onClick = onFinish) {
                                 Icon(
                                     painter = painterResource(R.drawable.check_24px),
                                     contentDescription = stringResource(R.string.confirm),
@@ -335,7 +354,9 @@ private fun Content(
                         Row {
                             Button(onClick = { onCancel() }) { Text(stringResource(R.string.cancel)) }
                             Spacer(Modifier.width(8.dp))
-                            Button(onClick = { onFinish() }) { Text(stringResource(R.string.configure_later)) }
+                            Button(enabled = !isCompleting, onClick = onFinish) {
+                                Text(stringResource(if (isCompleting) R.string.loading else R.string.configure_later))
+                            }
                         }
                     }
                 }

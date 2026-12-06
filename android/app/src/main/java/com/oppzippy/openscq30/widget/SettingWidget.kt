@@ -289,6 +289,7 @@ class SettingWidget : GlanceAppWidget() {
         session: OpenScq30Session,
         connectionStatus: ConnectionStatus,
         glanceId: GlanceId,
+        refreshUnchanged: Boolean = false,
     ) {
         var isChanged = false
         updateAppWidgetState(context, glanceId) { preferences ->
@@ -342,8 +343,7 @@ class SettingWidget : GlanceAppWidget() {
                 isChanged = true
             }
         }
-        if (isChanged) {
-            Log.d(TAG, "glance widget $glanceId changed, updating")
+        if (isChanged || refreshUnchanged) {
             update(context, glanceId)
         }
     }

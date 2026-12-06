@@ -85,10 +85,13 @@ class ModularPilotSurfacePresenter internal constructor(
     private var pending: PendingRevision? = null
     private var retryJob: Job? = null
 
+    private val readPilotState = { coordinator.pilotState.value }
+    private val readLegacyOwnership = { legacyOwnership.value }
+
     private data class PendingRevision(
-        val revision: ModularPilotSurfaceRevision,
-        val surface: ModularPilotSurface,
-        val ownership: () -> LegacySurfaceOwnership.Snapshot,
+        val sequence: Long,
+        val readState: () -> ModularPilotState,
+        val readOwnership: () -> LegacySurfaceOwnership.Snapshot,
     )
 
     /** Starts observing the shared flow once for the whole process; later callers are no-ops. */
@@ -108,8 +111,8 @@ class ModularPilotSurfacePresenter internal constructor(
             }
             while (currentCoroutineContext().isActive) {
                 try {
-                    combine(coordinator.pilotState, legacyOwnership) { state, _ -> state }
-                        .collect { state -> present(state) { legacyOwnership.value } }
+                    combine(coordinator.pilotState, legacyOwnership) { _, _ -> Unit }
+                        .collect { present(readPilotState, readLegacyOwnership) }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (failure: Exception) {
@@ -128,35 +131,32 @@ class ModularPilotSurfacePresenter internal constructor(
      * or owner replaces it, and the retry loop publishes the pair that is current when it takes the lock.
      */
     internal suspend fun present(state: ModularPilotState, legacyActive: Boolean = false) =
-        present(state) { LegacySurfaceOwnership.Snapshot(held = legacyActive, generation = 0) }
+        present({ state }) { LegacySurfaceOwnership.Snapshot(held = legacyActive, generation = 0) }
 
-    private suspend fun present(state: ModularPilotState, ownership: () -> LegacySurfaceOwnership.Snapshot) {
-        updates.withLock {
-            // The coordinator's initial baseline is not a session event; stale surface state was reset above.
-            if (state.sequence == 0L) {
-                return
-            }
-            val latestSequence = pending?.revision?.sequence ?: lastSequence
-            if (state.sequence < latestSequence) {
-                return
-            }
-            val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken)
-            val entry = PendingRevision(revision, state.view.toSurface(), ownership)
-            if (publishLocked(entry)) {
-                pending = null
-            } else {
-                pending = entry
-                ensureRetryLoopLocked()
-            }
+    private suspend fun present(
+        readState: () -> ModularPilotState,
+        readOwnership: () -> LegacySurfaceOwnership.Snapshot,
+    ) = updates.withLock {
+        // A widget can have been initialized from a newer revision while this publication waited.
+        val state = readState()
+        // The coordinator's initial baseline is not a session event; stale surface state was reset above.
+        if (state.sequence == 0L || state.sequence < (pending?.sequence ?: lastSequence)) {
+            return@withLock
+        }
+        if (publishLocked(state, readOwnership())) {
+            pending = null
+        } else {
+            pending = PendingRevision(state.sequence, readState, readOwnership)
+            ensureRetryLoopLocked()
         }
     }
 
-    /** Initializes a configured widget from the current revision, serialized with live publication. */
+    /** Initializes a configured widget or transfers its refresh to the process-owned retry loop. */
     internal suspend fun initializeWidget(
         publish: suspend (ModularPilotSurface, ModularPilotSurfaceRevision) -> Boolean,
         publishLegacy: suspend () -> Unit,
     ) = updates.withLock {
-        val state = coordinator.pilotState.value
+        val state = readPilotState()
         val surface = state.view.toSurface()
         if (legacyOwnership.value.held || surface is ModularPilotSurface.Inactive) {
             publishLegacy()
@@ -164,7 +164,7 @@ class ModularPilotSurfacePresenter internal constructor(
         }
         val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken)
         if (!deliverLocked(surface, revision, publish)) {
-            pending = PendingRevision(revision, surface) { legacyOwnership.value }
+            pending = PendingRevision(state.sequence, readPilotState, readLegacyOwnership)
             ensureRetryLoopLocked()
             if (legacyOwnership.value.held) publishLegacy()
         }
@@ -184,16 +184,16 @@ class ModularPilotSurfacePresenter internal constructor(
         false
     }
 
-    private suspend fun publishLocked(entry: PendingRevision): Boolean {
-        val ownership = entry.ownership()
-        if (pending == null && entry.revision.sequence == lastSequence && ownership == lastOwnership) {
+    private suspend fun publishLocked(state: ModularPilotState, ownership: LegacySurfaceOwnership.Snapshot): Boolean {
+        if (pending == null && state.sequence == lastSequence && ownership == lastOwnership) {
             return true
         }
-        val surface = if (ownership.held) ModularPilotSurface.Suppressed else entry.surface
-        if (!deliverLocked(surface, entry.revision)) {
+        val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken)
+        val surface = if (ownership.held) ModularPilotSurface.Suppressed else state.view.toSurface()
+        if (!deliverLocked(surface, revision)) {
             return false
         }
-        lastSequence = entry.revision.sequence
+        lastSequence = state.sequence
         lastOwnership = ownership
         return true
     }
@@ -215,7 +215,7 @@ class ModularPilotSurfacePresenter internal constructor(
                 val done = updates.withLock {
                     val entry = pending
                     if (entry != null) {
-                        if (!publishLocked(entry)) {
+                        if (!publishLocked(entry.readState(), entry.readOwnership())) {
                             return@withLock false
                         }
                         pending = null
