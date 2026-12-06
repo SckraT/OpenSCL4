@@ -33,7 +33,7 @@ use openscl4_models::{
     SOUND_MODE_COMMAND,
 };
 use openscl4_protocol::FrameDecoder;
-use openscl4_session::{CommandOutcome, ReconnectPolicy, SessionRunner};
+use openscl4_session::{CommandError, CommandOutcome, ReconnectPolicy, SessionRunner};
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink, TransportProvider,
 };
@@ -75,6 +75,9 @@ struct Ledger {
     mode_writes: AtomicUsize,
     /// Equalizer writes a transport was asked to send, before any refusal was applied.
     equalizer_writes: AtomicUsize,
+    /// Equalizer acknowledgements the device sent back, so a test can tell a settled position from one whose
+    /// acknowledgement has not arrived yet.
+    equalizer_acks: AtomicUsize,
     /// Every outbound command, so a test can assert that a rejected action sent no frame at all.
     commands: Mutex<Vec<[u8; 2]>>,
     /// Transport opens the worker started, including attempts abandoned before a link exists.
@@ -102,6 +105,11 @@ impl Ledger {
             .lock()
             .expect("the ledger is not poisoned")
             .clone()
+    }
+
+    /// How many equalizer acknowledgements the virtual device sent back.
+    fn equalizer_acks(&self) -> usize {
+        self.equalizer_acks.load(SeqCst)
     }
 
     /// Opens and closes strictly alternate: the previous transport was released before the next one opened.
@@ -363,6 +371,8 @@ impl TransportLink for TestLink {
                 inner: rx,
                 disconnected: disconnected_at,
                 ledger,
+                device,
+                decoder: FrameDecoder::default(),
             }),
         )
     }
@@ -447,18 +457,31 @@ struct TestRx {
     inner: Box<dyn LinkRx>,
     disconnected: tokio::sync::watch::Receiver<bool>,
     ledger: Arc<Ledger>,
+    /// The virtual device behind this link, so its equalizer acknowledgement can be recognized.
+    device: Option<TestDevice>,
+    /// Inbound frames may span reads, so one decoder follows the link for its whole life.
+    decoder: FrameDecoder,
 }
 
 #[async_trait]
 impl LinkRx for TestRx {
     async fn recv(&mut self) -> Result<Bytes, TransportError> {
-        tokio::select! {
+        let data = tokio::select! {
             biased;
             _ = self.disconnected.wait_for(|disconnected| *disconnected) => {
                 Err(TransportError::Disconnected)
             }
             data = self.inner.recv() => data,
+        }?;
+        if let Some(device) = self.device {
+            self.decoder.push(&data);
+            while let Ok(Some(frame)) = self.decoder.next_frame() {
+                if frame.command == device.equalizer_command() {
+                    self.ledger.equalizer_acks.fetch_add(1, SeqCst);
+                }
+            }
         }
+        Ok(data)
     }
 }
 
@@ -1837,6 +1860,7 @@ fn an_a3909_live_curve_settles_back_to_the_confirmed_state() {
                     && window.global::<PilotConnection>().get_model().as_str() == "A3909"
             });
             let reported = confirmed_gains(window);
+            let acks = ledger.equalizer_acks();
 
             window.global::<PilotEq>().invoke_set_band(0, 60);
             assert!(
@@ -1848,11 +1872,19 @@ fn an_a3909_live_curve_settles_back_to_the_confirmed_state() {
                 reported,
                 "a requested band never becomes the confirmed curve"
             );
+            assert_eq!(
+                ledger.equalizer_acks(),
+                acks,
+                "no acknowledgement can have arrived yet"
+            );
 
-            // the attempt ends without a readable band: the card returns to the confirmed curve on its own
+            // the attempt ends without a readable band: the card returns to the confirmed curve on its own,
+            // and only after the device acknowledged the write
             wait(window, events, "the settled curve", |window| {
                 let eq = window.global::<PilotEq>();
-                !eq.get_pending() && confirmed_gains(window) == reported
+                !eq.get_pending()
+                    && confirmed_gains(window) == reported
+                    && ledger.equalizer_acks() > acks
             });
             assert_eq!(
                 window.global::<PilotEq>().get_outcome(),
@@ -2150,6 +2182,213 @@ fn a_late_equalizer_result_cannot_stamp_the_reconnected_connection() {
             "a result of the previous connection cannot overwrite the confirmed curve"
         );
         assert!(!window.global::<PilotEq>().get_pending());
+
+        super::stop();
+        ledger.assert_released(2);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A band moved while a quick preset runs is applied on top of the fields the preset confirms. The preset's
+/// other bands must survive the waiting band instead of being written back to their pre-preset values.
+#[test]
+fn a_band_moved_during_a_preset_keeps_the_presets_other_bands() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
+        wait_for_ready(window, events);
+        // the preset stores a non-flat band that a whole pre-preset curve would overwrite
+        window.global::<PilotEq>().invoke_set_band(1, 30);
+        wait(window, events, "the confirmed second band", |window| {
+            confirmed_gains(window)[1] == 30 && !window.global::<PilotEq>().get_pending()
+        });
+        window.global::<PilotPresets>().invoke_save("Работа".into());
+        wait(window, events, "the saved preset", |window| {
+            library_names(window.global::<PilotPresets>().get_items()) == ["Работа"]
+        });
+        window.global::<PilotEq>().invoke_set_band(1, 0);
+        wait(window, events, "the flat second band", |window| {
+            confirmed_gains(window)[1] == 0 && !window.global::<PilotEq>().get_pending()
+        });
+
+        // move a different band while the preset runs
+        window
+            .global::<PilotPresets>()
+            .invoke_apply("Работа".into());
+        assert!(window.global::<PilotEq>().get_busy());
+        window.global::<PilotEq>().invoke_set_band(0, 60);
+
+        wait(
+            window,
+            events,
+            "the preset with the waiting band",
+            |window| {
+                let eq = window.global::<PilotEq>();
+                let bands = confirmed_gains(window);
+                !eq.get_busy() && bands[0] == 60 && bands[1] == 30 && !eq.get_pending()
+            },
+        );
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A band that waited for an operation of the previous connection never reaches the new one: it is dropped with
+/// the generation it was moved on, and only a fresh synchronization makes the card writable again.
+#[test]
+fn a_deferred_band_is_not_written_into_a_new_connection() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let virtual_behavior = opener.behavior(EntryKey::Virtual);
+    *virtual_behavior
+        .reconnect_delay
+        .lock()
+        .expect("the behavior is not poisoned") = Duration::from_millis(200);
+    with_headless_pilot(catalog(Vec::new()), opener, move |window, events| {
+        wait_for_ready(window, events);
+        window.global::<PilotPresets>().invoke_save("Работа".into());
+        wait(window, events, "the saved preset", |window| {
+            library_names(window.global::<PilotPresets>().get_items()) == ["Работа"]
+        });
+        window
+            .global::<PilotPresets>()
+            .invoke_apply("Работа".into());
+        assert!(window.global::<PilotEq>().get_busy());
+        window.global::<PilotEq>().invoke_set_band(0, 60);
+        // hold the preset result in the window's queue, so the link loss happens while it is still waiting
+        let held = wait_for_event(events, "the preset result", |event| {
+            matches!(
+                event,
+                Event::AudioFinished {
+                    report: Report {
+                        area: Area::Presets,
+                        ..
+                    },
+                    ..
+                }
+            )
+        });
+
+        virtual_behavior.disconnect();
+        wait(window, events, "the recovering session", |window| {
+            window.global::<PilotConnection>().get_state() == PilotConnectionState::Recovering
+        });
+        wait(window, events, "the reconnected session", |window| {
+            window.global::<PilotConnection>().get_ready()
+                && window.global::<PilotEq>().get_available()
+        });
+        let fresh = confirmed_gains(window);
+        assert_ne!(fresh[0], 60, "the new connection starts from its own state");
+        let writes = ledger.equalizer_writes.load(SeqCst);
+
+        // the held result belongs to the lost connection; the band waiting for it must not be written now
+        super::dispatch(held);
+        settle(events, Duration::from_millis(400));
+        assert_eq!(
+            ledger.equalizer_writes.load(SeqCst),
+            writes,
+            "the waiting band of the lost connection never reaches the new one"
+        );
+        assert_eq!(confirmed_gains(window), fresh);
+        assert!(!window.global::<PilotEq>().get_pending());
+
+        // a new user action on the freshly synchronized connection still works
+        window.global::<PilotEq>().invoke_set_band(0, -60);
+        wait(
+            window,
+            events,
+            "the curve on the new connection",
+            |window| confirmed_gains(window)[0] == -60 && !window.global::<PilotEq>().get_pending(),
+        );
+
+        super::stop();
+        ledger.assert_released(2);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A late result of an older connection is not allowed to unblock the operation the current connection is
+/// waiting for.
+#[test]
+fn a_late_result_does_not_unblock_the_new_connections_operation() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let virtual_behavior = opener.behavior(EntryKey::Virtual);
+    *virtual_behavior
+        .reconnect_delay
+        .lock()
+        .expect("the behavior is not poisoned") = Duration::from_millis(200);
+    with_headless_pilot(catalog(Vec::new()), opener, move |window, events| {
+        wait_for_ready(window, events);
+        window
+            .global::<PilotMode>()
+            .invoke_choose(PilotModeKind::Normal);
+        let first = wait_for_event(events, "the first mode result", |event| {
+            matches!(
+                event,
+                Event::AudioFinished {
+                    report: Report {
+                        area: Area::Mode,
+                        ..
+                    },
+                    ..
+                }
+            )
+        });
+        let (epoch, old_generation) = match &first {
+            Event::AudioFinished { epoch, report } => (*epoch, report.generation),
+            _ => panic!("the held mode result"),
+        };
+        super::dispatch(first);
+        assert!(!window.global::<PilotMode>().get_busy());
+
+        virtual_behavior.disconnect();
+        wait(window, events, "the recovering session", |window| {
+            window.global::<PilotConnection>().get_state() == PilotConnectionState::Recovering
+        });
+        wait(window, events, "the reconnected session", |window| {
+            window.global::<PilotConnection>().get_ready()
+                && window.global::<PilotEq>().get_available()
+        });
+
+        // a new operation on the current connection
+        window
+            .global::<PilotMode>()
+            .invoke_choose(PilotModeKind::Normal);
+        assert!(window.global::<PilotMode>().get_busy());
+        assert_eq!(
+            window.global::<PilotMode>().get_outcome(),
+            PilotOutcome::Pending
+        );
+
+        // a duplicate of the lost connection's result arrives while the new operation runs
+        super::dispatch(Event::AudioFinished {
+            epoch,
+            report: Report {
+                area: Area::Mode,
+                name: None,
+                generation: old_generation,
+                end: End::Command(CommandError::Disconnected),
+            },
+        });
+        assert!(
+            window.global::<PilotMode>().get_busy(),
+            "a result of the lost connection cannot unblock the new operation"
+        );
+        assert_eq!(
+            window.global::<PilotMode>().get_outcome(),
+            PilotOutcome::Pending
+        );
+
+        // the new operation still finishes on its own
+        wait(window, events, "the new operation result", |window| {
+            let mode = window.global::<PilotMode>();
+            mode.get_current() == PilotModeKind::Normal
+                && mode.get_outcome() == PilotOutcome::Applied
+                && !mode.get_busy()
+        });
 
         super::stop();
         ledger.assert_released(2);

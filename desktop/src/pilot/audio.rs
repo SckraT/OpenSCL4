@@ -44,11 +44,13 @@ use super::{
 
 /// How long after the last live equalizer position the card stops showing it as pending.
 ///
-/// A readable model clears the pending position as soon as the confirmed curve matches, so this only decides
-/// the reconciliation of a value whose answer the state cannot carry (an acknowledgement-only custom curve):
-/// the session writes within its interval, waits for a confirmation and reads the state back, and after that
-/// the card shows the confirmed curve instead of a position the device never reports.
-const PENDING_SETTLE: Duration = Duration::from_secs(2);
+/// A readable model clears the pending position as soon as the confirmed curve matches. A value the state cannot
+/// carry (an acknowledgement-only custom curve) has no completion the pilot can observe: `set_eq_live` returns no
+/// handle and a session event is published only when the device state changes. This window covers the session's
+/// send timeout (2 s), its equalizer write interval (80 ms), its reply timeout (1.5 s) and read-back interval
+/// (100 ms), after which the card reconciles the shown position with the confirmed curve. It is a bounded
+/// fallback, not an observation of the acknowledgement; the residual limitation is documented in the PR.
+const PENDING_SETTLE: Duration = Duration::from_secs(4);
 
 /// Which part of the card an action or its result belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +99,25 @@ struct Pending {
     setting: EqualizerSetting,
 }
 
+/// One band moved while a discrete operation was in flight.
+///
+/// Only the moved band is kept: the operation in flight confirms its own fields first, and the curve it leaves
+/// is the base the waiting band is applied to. Keeping a whole curve from before the operation would write the
+/// pre-operation bands back over it.
+#[derive(Clone, Copy)]
+struct Deferred {
+    generation: u64,
+    band: usize,
+    gain: i16,
+}
+
+/// The discrete operation the card is waiting for, so a late result of an older connection cannot unblock it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Operation {
+    generation: u64,
+    area: Area,
+}
+
 /// The last result of one area, as the card shows it.
 #[derive(Clone, Default)]
 struct Outcome {
@@ -122,10 +143,12 @@ pub(super) struct AudioBinding {
     original: Option<SoundModeSetting>,
     /// The live position submitted and not yet confirmed.
     pending: Option<Pending>,
-    /// The newest position requested while a discrete operation was in flight. The session orders slider writes
-    /// after an accepted preset, so this value is submitted once that operation ends instead of being sent while
-    /// it runs or dropped.
-    deferred: Option<EqualizerSetting>,
+    /// The band moved while a discrete operation was in flight. The session orders slider writes after an
+    /// accepted preset, so the band is applied once that operation ends instead of being sent while it runs or
+    /// dropped.
+    deferred: Option<Deferred>,
+    /// The discrete operation in flight and the connection generation it belongs to.
+    operation: Option<Operation>,
     /// The task that reconciles a pending position whose answer the state cannot carry.
     settle: Option<tokio::task::JoinHandle<()>>,
     /// The profile and preset library, saved through the caller-owned store.
@@ -163,6 +186,7 @@ impl AudioBinding {
             original: None,
             pending: None,
             deferred: None,
+            operation: None,
             settle: None,
             library,
             library_code: error.map_or_else(String::new, |error| error.code()),
@@ -208,6 +232,7 @@ impl AudioBinding {
         self.original = None;
         self.pending = None;
         self.deferred = None;
+        self.operation = None;
         self.last_applied = None;
         self.busy = false;
         for task in [self.waiting.take(), self.settle.take()]
@@ -265,11 +290,19 @@ impl AudioBinding {
             // A lost or recovering link keeps the last confirmed snapshot, but a deferred live position is
             // discarded by the session and the applied mark clears.
             self.pending = None;
+            self.deferred = None;
             self.last_applied = None;
         } else if let Some(pending) = self.pending
             && (pending.generation != self.generation || self.curve() == Some(pending.setting))
         {
             self.pending = None;
+        }
+        if self
+            .deferred
+            .is_some_and(|deferred| deferred.generation != self.generation)
+        {
+            // A waiting band belongs to the connection it was moved on; a new generation cannot inherit it.
+            self.deferred = None;
         }
         if self.profile_ready
             && self.original.is_none()
@@ -313,33 +346,61 @@ impl AudioBinding {
     /// Publishes one band position as the next live equalizer value. The session coalesces rapid positions and
     /// writes the newest one after its interval and after any accepted preset.
     ///
-    /// A position moved while a preset or another discrete write is in flight waits for it: the session orders
-    /// slider writes after an accepted preset, so the newest position is remembered and submitted when that
-    /// operation ends instead of being dropped or sent while it runs.
+    /// A band moved while a preset or another discrete write is in flight waits for it: the session orders
+    /// slider writes after an accepted preset, so only the moved band is remembered and it is applied to the
+    /// curve that operation confirms when it ends. Keeping a whole curve from before the operation would write
+    /// the earlier bands back over the preset's own.
     ///
     /// The value is submitted even when the card has disabled the sliders: admission belongs to the session and
     /// a model without a custom curve answer is refused by it before a frame, which the card shows as its
     /// typed result. A lost or recovering link is the one case this binding refuses on its own, because the
     /// session would not accept a value for the new generation anyway.
     pub(super) fn set_band(&mut self, window: &PilotWindow, index: i32, gain: i32) {
-        let Some(mut setting) = self.shown_curve() else {
-            return;
-        };
         let Ok(band) = usize::try_from(index) else {
             return;
         };
-        let Some(value) = setting.volume_adjustments.get_mut(band) else {
-            return;
-        };
-        *value = i16::try_from(gain).unwrap_or_default();
-        setting.preset_id = profiles::CUSTOM_PRESET_ID;
+        let gain = i16::try_from(gain).unwrap_or_default();
         if self.busy {
-            self.deferred = Some(setting);
+            if let Some(operation) = self.operation {
+                self.deferred = Some(Deferred {
+                    generation: operation.generation,
+                    band,
+                    gain,
+                });
+            }
             return;
         }
         if !self.write_ready() {
             return;
         }
+        let Some(setting) = self.curve_with(band, gain) else {
+            return;
+        };
+        self.submit_live(window, setting);
+    }
+
+    /// Applies one moved band to the curve the card shows: the pending position, otherwise the confirmed curve.
+    fn curve_with(&self, band: usize, gain: i16) -> Option<EqualizerSetting> {
+        let mut setting = self.shown_curve()?;
+        let value = setting.volume_adjustments.get_mut(band)?;
+        *value = gain;
+        setting.preset_id = profiles::CUSTOM_PRESET_ID;
+        Some(setting)
+    }
+
+    /// Applies the band that waited for the operation which just ended, on top of its confirmed curve.
+    fn submit_deferred(&mut self, window: &PilotWindow) {
+        let Some(deferred) = self.deferred.take() else {
+            return;
+        };
+        if deferred.generation != self.generation || !self.write_ready() {
+            // A waiting band belongs to the connection it was moved on; a new generation starts from its own
+            // freshly synchronized curve and never receives the old one.
+            return;
+        }
+        let Some(setting) = self.curve_with(deferred.band, deferred.gain) else {
+            return;
+        };
         self.submit_live(window, setting);
     }
 
@@ -517,48 +578,51 @@ impl AudioBinding {
     }
 
     /// Publishes the last operation result without changing the session's confirmed state.
+    ///
+    /// A result is only applied to the card when it belongs to the one operation the card is waiting for. A
+    /// late result of another connection is shown as its own typed outcome, but it cannot unblock the operation
+    /// of the current connection, change its confirmed snapshot or write its deferred band.
     pub(super) fn apply_report(&mut self, window: &PilotWindow, report: Report) {
+        let (kind, code, confirmed) = describe(&report.end);
+        let matches_operation = self.operation
+            == Some(Operation {
+                generation: report.generation,
+                area: report.area,
+            });
+        if !matches_operation {
+            // A result of another operation is not shown while the current connection waits for its own; it
+            // would replace the pending result of the operation the card is actually waiting for.
+            if self.operation.is_none() {
+                self.set_outcome(report.area, Outcome { kind, code });
+                self.publish(window);
+            }
+            return;
+        }
+        self.operation = None;
         self.busy = false;
         self.waiting = None;
-        let (kind, code) = match report.end {
-            End::Outcome(outcome) => match *outcome {
-                CommandOutcome::Applied(_) => (PilotOutcome::Applied, "Applied".to_string()),
-                CommandOutcome::AlreadyInState(_) => {
-                    (PilotOutcome::AlreadyInState, "AlreadyInState".to_string())
-                }
-                CommandOutcome::Accepted(_) => (PilotOutcome::Accepted, "Accepted".to_string()),
-                other => (PilotOutcome::Failed, format!("Outcome({other:?})")),
-            },
-            End::Command(CommandError::Disconnected) => (
-                PilotOutcome::Disconnected,
-                "CommandError::Disconnected".to_string(),
-            ),
-            End::Command(CommandError::Unconfirmed(SessionError::Timeout(stage))) => (
-                PilotOutcome::TimedOut,
-                format!("CommandError::Unconfirmed(Timeout({stage:?}))"),
-            ),
-            End::Command(CommandError::Unconfirmed(error)) => (
-                PilotOutcome::Unconfirmed,
-                format!("CommandError::Unconfirmed({error:?})"),
-            ),
-            End::Command(CommandError::ReadTimeout(error)) => (
-                PilotOutcome::TimedOut,
-                format!("CommandError::ReadTimeout({error:?})"),
-            ),
-            End::Command(error) => (PilotOutcome::Failed, format!("CommandError::{error:?}")),
-        };
-        if report.area == Area::Presets
-            && report.generation == self.generation
-            && matches!(kind, PilotOutcome::Applied | PilotOutcome::Accepted)
-        {
-            self.last_applied = report.name;
+        let current = report.generation == self.generation;
+        if current {
+            // The outcome carries the session's confirmed snapshot, which includes the fields the operation
+            // just confirmed. The waiting band is applied to that snapshot, so a preset's other fields stay.
+            if let Some(state) = confirmed {
+                self.confirmed = Some(state);
+            }
+            if report.area == Area::Presets
+                && matches!(kind, PilotOutcome::Applied | PilotOutcome::Accepted)
+            {
+                self.last_applied = report.name;
+            }
+        } else {
+            // A result of the connection the card no longer shows cannot carry a waiting band into the new one.
+            self.deferred = None;
         }
         self.set_outcome(report.area, Outcome { kind, code });
         self.publish(window);
-        // The session orders slider writes after an accepted preset, including confirmation of its fields: the
-        // newest position moved while it ran is submitted now, with the fresh confirmed state as its base.
-        if let Some(deferred) = self.deferred.take() {
-            self.submit_live(window, deferred);
+        if current {
+            // The session orders slider writes after an accepted preset, including confirmation of its fields:
+            // the band moved while it ran is applied now, on top of the fresh confirmed curve.
+            self.submit_deferred(window);
         }
     }
 
@@ -588,10 +652,13 @@ impl AudioBinding {
                     },
                 );
                 self.publish(window);
+                // The refused operation never ran; a band that waited for it has nothing left to wait for.
+                self.submit_deferred(window);
                 return;
             }
         };
         self.busy = true;
+        self.operation = Some(Operation { generation, area });
         self.set_outcome(
             area,
             Outcome {
@@ -807,6 +874,52 @@ impl AudioBinding {
     /// Whether the confirmed model has any audio setting the card can write.
     fn mode_or_eq_available(&self) -> bool {
         self.mode_available() || self.eq_available()
+    }
+}
+
+/// The typed outcome the card shows, its stable variant and, when the session confirmed a command, the fresh
+/// confirmed snapshot that command returned.
+fn describe(end: &End) -> (PilotOutcome, String, Option<DeviceState>) {
+    match end {
+        End::Outcome(outcome) => match outcome.as_ref() {
+            CommandOutcome::Applied(state) => {
+                (PilotOutcome::Applied, "Applied".to_string(), Some(*state))
+            }
+            CommandOutcome::AlreadyInState(state) => (
+                PilotOutcome::AlreadyInState,
+                "AlreadyInState".to_string(),
+                Some(*state),
+            ),
+            CommandOutcome::Accepted(state) => {
+                (PilotOutcome::Accepted, "Accepted".to_string(), Some(*state))
+            }
+            other => (PilotOutcome::Failed, format!("Outcome({other:?})"), None),
+        },
+        End::Command(CommandError::Disconnected) => (
+            PilotOutcome::Disconnected,
+            "CommandError::Disconnected".to_string(),
+            None,
+        ),
+        End::Command(CommandError::Unconfirmed(SessionError::Timeout(stage))) => (
+            PilotOutcome::TimedOut,
+            format!("CommandError::Unconfirmed(Timeout({stage:?}))"),
+            None,
+        ),
+        End::Command(CommandError::Unconfirmed(error)) => (
+            PilotOutcome::Unconfirmed,
+            format!("CommandError::Unconfirmed({error:?})"),
+            None,
+        ),
+        End::Command(CommandError::ReadTimeout(error)) => (
+            PilotOutcome::TimedOut,
+            format!("CommandError::ReadTimeout({error:?})"),
+            None,
+        ),
+        End::Command(error) => (
+            PilotOutcome::Failed,
+            format!("CommandError::{error:?}"),
+            None,
+        ),
     }
 }
 
