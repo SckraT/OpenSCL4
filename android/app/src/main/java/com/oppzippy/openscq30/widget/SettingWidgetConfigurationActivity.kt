@@ -45,16 +45,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.Preferences
-import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.lifecycle.lifecycleScope
 import com.oppzippy.openscq30.R
-import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.lib.bindings.translateCategoryId
 import com.oppzippy.openscq30.lib.bindings.translateSettingId
 import com.oppzippy.openscq30.ui.DeviceServiceConnection
@@ -70,10 +67,7 @@ import kotlinx.coroutines.launch
 @AndroidEntryPoint
 class SettingWidgetConfigurationActivity : ComponentActivity() {
     @Inject
-    lateinit var session: OpenScq30Session
-
-    @Inject
-    lateinit var pilotSurfaces: ModularPilotSurfacePresenter
+    lateinit var widgetInitializer: SettingWidgetInitializer
 
     private val deviceServiceConnection = DeviceServiceConnection()
     private val enabledSettingIds: MutableStateFlow<Set<String>?> = MutableStateFlow(null)
@@ -135,7 +129,7 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
                 enabledSettingIds = enabledSettingIds.collectAsState().value,
                 isCompleting = isCompleting,
                 onCancel = { finish() },
-                onFinish = { completeConfiguration(widget, glanceId, appWidgetId, resultData) },
+                onFinish = { completeConfiguration(appWidgetId, resultData) },
                 onSetSettingIdEnabled = { deviceModel, settingId, isEnabled ->
                     setSettingIdEnabled(
                         appWidgetId,
@@ -160,37 +154,34 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
         }
     }
 
-    private fun completeConfiguration(widget: SettingWidget, glanceId: GlanceId, appWidgetId: Int, resultData: Intent) {
+    private fun completeConfiguration(appWidgetId: Int, resultData: Intent) {
         if (isCompleting) return
         isCompleting = true
         lifecycleScope.launch {
             try {
-                initializeWidget(widget, glanceId) {
-                    widget.updateConnectionStatus(
-                        applicationContext,
-                        session,
-                        deviceServiceConnection.connectionStatusFlow.value,
-                        glanceId,
-                        refreshUnchanged = true,
-                    )
-                    // A legacy service that has not bound yet can publish its current state itself.
-                    sendBroadcast(
-                        Intent(DeviceService.ACTION_UPDATE_WIDGET)
-                            .setPackage(packageName)
-                            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId),
-                    )
+                if (refreshWidget(appWidgetId)) {
+                    setResult(RESULT_OK, resultData)
+                    finish()
                 }
-                setResult(RESULT_OK, resultData)
-                finish()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (failure: Exception) {
-                Log.w(SettingWidget.TAG, "widget configuration failed: " + failure.javaClass.simpleName)
-                Toast.makeText(applicationContext, R.string.widget_update_failed, Toast.LENGTH_SHORT).show()
             } finally {
                 isCompleting = false
             }
         }
+    }
+
+    private suspend fun refreshWidget(appWidgetId: Int): Boolean {
+        val updated = try {
+            widgetInitializer.initialize(appWidgetId) { deviceServiceConnection.connectionStatusFlow.value }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            Log.w(SettingWidget.TAG, "widget configuration failed: " + failure.javaClass.simpleName)
+            false
+        }
+        if (!updated) {
+            Toast.makeText(applicationContext, R.string.widget_update_failed, Toast.LENGTH_SHORT).show()
+        }
+        return updated
     }
 
     override fun onDestroy() {
@@ -223,24 +214,9 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
             val preferences = widget.getAppWidgetState<Preferences>(context, glanceId)
             enabledSettingIds.value = preferences[settingIdsKey] ?: emptySet()
 
-            initializeWidget(widget, glanceId) {
-                widget.updateConnectionStatus(
-                    context,
-                    session,
-                    deviceServiceConnection.connectionStatusFlow.value,
-                    glanceId,
-                )
-            }
+            refreshWidget(appWidgetId)
         }
     }
-
-    private suspend fun initializeWidget(widget: SettingWidget, glanceId: GlanceId, publishLegacy: suspend () -> Unit) =
-        pilotSurfaces.initializeWidget(
-            publish = { surface, revision ->
-                widget.updateState(applicationContext, glanceId, surface.toWidgetState(revision))
-            },
-            publishLegacy = publishLegacy,
-        )
 }
 
 enum class Screen {

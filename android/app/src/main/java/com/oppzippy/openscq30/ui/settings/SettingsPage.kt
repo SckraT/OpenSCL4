@@ -1,8 +1,6 @@
 package com.oppzippy.openscq30.ui.settings
 
-import android.appwidget.AppWidgetManager
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -63,7 +61,7 @@ import com.oppzippy.openscq30.features.battery.SystemBatteryMode
 import com.oppzippy.openscq30.features.preferences.EarbudsColor
 import com.oppzippy.openscq30.features.preferences.SoundModesView
 import com.oppzippy.openscq30.ui.theme.ThemeType
-import com.oppzippy.openscq30.widget.SettingWidgetReceiver
+import com.oppzippy.openscq30.widget.requestPinSettingWidget
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -345,13 +343,7 @@ private fun SettingsContent(
                         description = stringResource(R.string.sound_widget_description),
                         icon = R.drawable.view_agenda_24px,
                         onClick = {
-                            val manager = AppWidgetManager.getInstance(context)
-                            val pinned = manager.isRequestPinAppWidgetSupported && manager.requestPinAppWidget(
-                                ComponentName(context, SettingWidgetReceiver::class.java),
-                                null,
-                                null,
-                            )
-                            if (!pinned) showWidgetHelp = true
+                            if (!requestPinSettingWidget(context)) showWidgetHelp = true
                         },
                     )
                     SettingsDivider()

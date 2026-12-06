@@ -151,23 +151,19 @@ class ModularPilotSurfacePresenter internal constructor(
         }
     }
 
-    /** Initializes a configured widget or transfers its refresh to the process-owned retry loop. */
+    /** Reports success only after this widget's first update has been requested. */
     internal suspend fun initializeWidget(
         publish: suspend (ModularPilotSurface, ModularPilotSurfaceRevision) -> Boolean,
         publishLegacy: suspend () -> Unit,
-    ) = updates.withLock {
+    ): Boolean = updates.withLock {
         val state = readPilotState()
         val surface = state.view.toSurface()
         if (legacyOwnership.value.held || surface is ModularPilotSurface.Inactive) {
             publishLegacy()
-            return@withLock
+            return@withLock true
         }
         val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken)
-        if (!deliverLocked(surface, revision, publish)) {
-            pending = PendingRevision(state.sequence, readPilotState, readLegacyOwnership)
-            ensureRetryLoopLocked()
-            if (legacyOwnership.value.held) publishLegacy()
-        }
+        deliverLocked(surface, revision, publish)
     }
 
     /** Delivers one surface revision; the caller holds [updates]. */

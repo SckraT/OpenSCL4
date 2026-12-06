@@ -15,6 +15,7 @@ import com.oppzippy.openscq30.widget.SettingWidgetState
 import com.oppzippy.openscq30.widget.toWidgetState
 import io.mockk.every
 import io.mockk.mockk
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
@@ -729,27 +730,70 @@ class ModularPilotSurfaceTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun aPendingPublicationCannotRollBackANewerConfiguredWidget() = runTest {
+    fun aRuntimeRetryReadsTheNewRevisionBeforeTheCollectorRuns() = runTest {
+        val states = MutableStateFlow(state(sequence = 1L))
+        val readyCoordinator = mockk<AutoConnectCoordinator> {
+            every { pilotState } returns states
+        }
+        val attempted = mutableListOf<Long>()
+        val sink = object : ModularPilotSurfaceSink {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
+                attempted += revision.sequence
+                return attempted.size > 1
+            }
+
+            override suspend fun resetStaleSurfaces() = Unit
+        }
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = readyCoordinator,
+            sink = sink,
+            scope = backgroundScope,
+            retryDelayMillis = 10L,
+        )
+        presenter.ensureStarted()
+        runCurrent()
+        assertEquals(listOf(1L), attempted)
+
+        advanceTimeBy(10L)
+        states.value = state(sequence = 2L)
+        runCurrent()
+
+        assertEquals(listOf(1L, 2L), attempted)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aFailedFirstWidgetWriteNeedsAnAddressedRetryAfterDisconnect() = runTest {
         val states = MutableStateFlow(state(sequence = 1L))
         val readyCoordinator = mockk<AutoConnectCoordinator> {
             every { pilotState } returns states
         }
         val sink = RecordingSurfaceSink()
         val presenter = testPresenter(readyCoordinator, backgroundScope, sink)
-        val unexpectedLegacy: suspend () -> Unit = { error("the pilot owns the widget") }
+        val rendered = mutableListOf<String>()
+        val publishLegacy: suspend () -> Unit = { rendered += "Disconnected" }
 
-        presenter.initializeWidget(publish = { _, _ -> false }, publishLegacy = unexpectedLegacy)
-        states.value = state(sequence = 3L)
-        presenter.initializeWidget(
-            publish = { _, revision ->
-                assertEquals(3L, revision.sequence)
-                true
-            },
-            publishLegacy = unexpectedLegacy,
+        // DataStore rejected the transaction before the widget had any persisted state.
+        assertEquals(
+            false,
+            presenter.initializeWidget(
+                publish = { _, _ -> throw IOException("the widget state could not be saved") },
+                publishLegacy = publishLegacy,
+            ),
         )
+        states.value = state(sequence = 2L, closedView(revision = 2uL).toPilotView())
         advanceTimeBy(11L)
+        assertTrue(sink.sequences.isEmpty())
+        assertTrue(rendered.isEmpty())
 
-        assertEquals(listOf(3L), sink.sequences)
+        assertEquals(
+            true,
+            presenter.initializeWidget(
+                publish = { _, _ -> error("the pilot is inactive") },
+                publishLegacy = publishLegacy,
+            ),
+        )
+        assertEquals(listOf("Disconnected"), rendered)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

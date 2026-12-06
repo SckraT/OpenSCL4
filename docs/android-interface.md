@@ -97,10 +97,12 @@ A quick preset retains the confirmed position of a supported sound mode, includi
 an ANC position below the maximum. Each new legacy ownership cycle also advances
 the ownership generation so a brief takeover still triggers modular republication.
 Adding or reconfiguring a widget seeds it from the current pilot revision while
-the pilot owns the surfaces. Configuration returns success after the first
-update is requested or handed to the process-owned retry loop. The collector
-and retry loop read the current revision after taking the publication lock so
-they cannot roll back a freshly configured widget. The widget keeps a refresh
+the pilot owns the surfaces. Manual configuration returns success after Glance
+accepts the first update. Pinning from the app uses the launcher's widget ID to
+schedule the same initialization through WorkManager. A retry rereads the
+current state, including the legacy state when the pilot has since closed. The
+collector and retry loop read the current revision after taking the publication
+lock so they cannot roll back a freshly configured widget. The widget keeps a refresh
 pending until Glance accepts it, including when a retry finds the state already
 saved.
 
