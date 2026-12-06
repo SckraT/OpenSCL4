@@ -3,7 +3,10 @@ package com.oppzippy.openscq30.widget
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceConnectionManager
 import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
+import com.oppzippy.openscq30.lib.wrapper.PairedDevice
 import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_LOST
+import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_READY
+import com.oppzippy.openscq30.widget.staleModularReset
 import io.mockk.mockk
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -95,5 +98,27 @@ class SettingWidgetStateTest {
         val json = Json.encodeToString<SettingWidgetState>(state)
         assertFalse("the widget state must not carry an identifier: $json", json.contains("AA:BB"))
         assertFalse(json.contains("DEMO"))
+    }
+
+    @Test
+    fun aStaleModularWidgetStateIsResetButALegacyStateKeepsItsPairedDevices() {
+        val modular: SettingWidgetState = SettingWidgetState.Modular(
+            deviceName = "A3954",
+            connection = MODULAR_CONNECTION_READY,
+            sequence = 7L,
+        )
+        assertEquals(SettingWidgetState.Disconnected(emptyList()), staleModularReset(modular))
+
+        val legacy: SettingWidgetState = SettingWidgetState.Disconnected(
+            pairedDevices = listOf(
+                PairedDevice(macAddress = "AA:BB:CC:DD:EE:FF", model = "SoundcoreA3954", isDemo = false),
+            ),
+        )
+        assertNull(
+            "the legacy widget must keep its paired-device list across a restart",
+            staleModularReset(legacy),
+        )
+        assertNull(staleModularReset(SettingWidgetState.Connected(deviceName = "Liberty 4 Pro")))
+        assertNull(staleModularReset(null))
     }
 }

@@ -60,7 +60,7 @@ class ModularPilotSurfaceTest {
         assertEquals(true, ready.ldac)
         assertTrue(ready.writable)
 
-        val widgetState = surface.toWidgetState(sequence = 7L)
+        val widgetState = surface.toWidgetState(revision = ModularPilotSurfaceRevision(7L, null))
         assertEquals(
             SettingWidgetState.Modular(
                 deviceName = "A3954",
@@ -74,7 +74,7 @@ class ModularPilotSurfaceTest {
             widgetState,
         )
 
-        ModularPilotTile.update(surface)
+        ModularPilotTile.update(surface, sessionToken = null)
         assertEquals(ModularLdacTileState(enabled = true, writable = true, reason = null), ModularPilotTile.state.value)
     }
 
@@ -94,7 +94,9 @@ class ModularPilotSurfaceTest {
         assertEquals(ModularPilotMode.NORMAL, reconnecting.mode)
         assertEquals(true, reconnecting.ldac)
 
-        val widgetState = surface.toWidgetState(sequence = 2L) as SettingWidgetState.Modular
+        val widgetState = surface.toWidgetState(
+            revision = ModularPilotSurfaceRevision(2L, null),
+        ) as SettingWidgetState.Modular
         assertEquals(MODULAR_CONNECTION_RECONNECTING, widgetState.connection)
         assertEquals("A3954", widgetState.deviceName)
         assertEquals(ModularPilotMode.NORMAL.name, widgetState.mode)
@@ -124,7 +126,9 @@ class ModularPilotSurfaceTest {
             lost.failure,
         )
 
-        val widgetState = surface.toWidgetState(sequence = 3L) as SettingWidgetState.Modular
+        val widgetState = surface.toWidgetState(
+            revision = ModularPilotSurfaceRevision(3L, null),
+        ) as SettingWidgetState.Modular
         assertEquals(MODULAR_CONNECTION_LOST, widgetState.connection)
         assertEquals("TRANSPORT_DISCONNECTED", widgetState.failureCode)
         val json = Json.encodeToString<SettingWidgetState>(widgetState)
@@ -136,7 +140,7 @@ class ModularPilotSurfaceTest {
 
     @Test
     fun theInactiveWidgetStateCarriesNoDeviceIdentifier() {
-        val inactive = ModularPilotSurface.Inactive.toWidgetState(sequence = 1L)
+        val inactive = ModularPilotSurface.Inactive.toWidgetState(revision = ModularPilotSurfaceRevision(1L, null))
         assertEquals(SettingWidgetState.Disconnected(pairedDevices = emptyList()), inactive)
         val json = Json.encodeToString<SettingWidgetState>(inactive)
         assertFalse(
@@ -148,7 +152,9 @@ class ModularPilotSurfaceTest {
 
     @Test
     fun aConnectingRevisionWithoutAModelKeepsTheNullFallbackNameForTheWidget() {
-        val widgetState = ModularPilotSurface.Connecting(deviceLabel = null).toWidgetState(sequence = 4L)
+        val widgetState = ModularPilotSurface.Connecting(deviceLabel = null).toWidgetState(
+            revision = ModularPilotSurfaceRevision(4L, null),
+        )
         assertEquals(
             SettingWidgetState.Modular(
                 deviceName = null,
@@ -165,7 +171,7 @@ class ModularPilotSurfaceTest {
             revision = 2L,
             ldacAvailability = ModularAvailability.ReadOnly(ModularAvailabilityReason.WRITE_NOT_ADMITTED),
         ).toSurface()
-        ModularPilotTile.update(surface)
+        ModularPilotTile.update(surface, sessionToken = null)
         assertEquals(
             ModularLdacTileState(
                 enabled = false,
@@ -174,14 +180,14 @@ class ModularPilotSurfaceTest {
             ),
             ModularPilotTile.state.value,
         )
-        ModularPilotTile.update(ModularPilotSurface.Inactive)
+        ModularPilotTile.update(ModularPilotSurface.Inactive, sessionToken = null)
         assertNull(ModularPilotTile.state.value)
     }
 
     @Test
     fun theProjectionNeverCarriesADeviceIdentifier() {
         val surface = view(revision = 1L).toSurface()
-        val widgetState = surface.toWidgetState(sequence = 1L)
+        val widgetState = surface.toWidgetState(revision = ModularPilotSurfaceRevision(1L, null))
         val representation = listOf(
             surface.toString(),
             widgetState.toString(),
@@ -230,7 +236,9 @@ class ModularPilotSurfaceTest {
             ldacAvailability = null,
             writable = false,
         )
-        val state = surface.toWidgetState(sequence = 5L) as SettingWidgetState.Modular
+        val state = surface.toWidgetState(
+            revision = ModularPilotSurfaceRevision(5L, null),
+        ) as SettingWidgetState.Modular
         assertNull("the widget fallback name is localized, the state carries no identifier", state.deviceName)
         val json = Json.encodeToString<SettingWidgetState>(state)
         assertFalse(
@@ -270,12 +278,14 @@ class ModularPilotSurfaceTest {
         val delivered = mutableListOf<Pair<ModularPilotSurface, Long>>()
         val attempts = AtomicInteger()
         val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, sequence: Long) {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
                 if (attempts.getAndIncrement() == 0) {
                     error("the system surface is temporarily unavailable")
                 }
-                delivered += surface to sequence
+                delivered += surface to revision.sequence
             }
+
+            override suspend fun resetStaleSurfaces() = Unit
         }
         val presenter = testPresenterWithSink(sink)
         presenter.present(state(sequence = 1L, mode = ModularSoundMode.NORMAL))
@@ -285,17 +295,89 @@ class ModularPilotSurfaceTest {
     }
 
     @Test
-    fun aFailedDeliveryDoesNotAdvanceTheDeliveredSequence() = runBlocking {
-        var failNext = true
+    fun consecutiveFailuresKeepOnlyTheLatestPendingRevision() = runBlocking {
+        val delivered = mutableListOf<Pair<ModularPilotSurface, Long>>()
+        val attempts = AtomicInteger()
+        val sink = object : ModularPilotSurfaceSink {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+                if (attempts.getAndIncrement() < 2) {
+                    error("the system surface is temporarily unavailable")
+                }
+                delivered += surface to revision.sequence
+            }
+
+            override suspend fun resetStaleSurfaces() = Unit
+        }
+        val presenter = testPresenterWithSink(sink)
+        presenter.present(state(sequence = 1L, mode = ModularSoundMode.NORMAL))
+        presenter.present(state(sequence = 2L, mode = ModularSoundMode.NOISE_CANCELING))
+
+        awaitSink { delivered.isNotEmpty() }
+        assertEquals("the newer revision replaces the pending one", 2L, delivered.single().second)
+        assertFalse("the superseded revision must not be delivered", delivered.any { it.second == 1L })
+    }
+
+    @Test
+    fun aFailedRetrySchedulesAnotherAttempt() = runBlocking {
+        val attempts = AtomicInteger()
         val delivered = mutableListOf<Long>()
         val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, sequence: Long) {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+                if (attempts.getAndIncrement() < 3) {
+                    error("the system surface is temporarily unavailable")
+                }
+                delivered += revision.sequence
+            }
+
+            override suspend fun resetStaleSurfaces() = Unit
+        }
+        val presenter = testPresenterWithSink(sink)
+        presenter.present(state(sequence = 4L, mode = ModularSoundMode.NORMAL))
+
+        awaitSink { delivered.isNotEmpty() }
+        assertTrue("a failed retry must schedule the next attempt: ${attempts.get()}", attempts.get() >= 4)
+    }
+
+    @Test
+    fun anOwnerChangeOnTheSameRevisionIsRepublished() = runBlocking {
+        val delivered = mutableListOf<Pair<ModularPilotSurface, Long>>()
+        var failNext = true
+        val sink = object : ModularPilotSurfaceSink {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
                 if (failNext) {
                     failNext = false
                     error("the system surface is temporarily unavailable")
                 }
-                delivered += sequence
+                delivered += surface to revision.sequence
             }
+
+            override suspend fun resetStaleSurfaces() = Unit
+        }
+        val presenter = testPresenterWithSink(sink)
+        val current = state(sequence = 6L, mode = ModularSoundMode.NORMAL)
+        presenter.present(current, legacyActive = true)
+        presenter.present(current, legacyActive = false)
+
+        awaitSink { delivered.isNotEmpty() }
+        val (surface, sequence) = delivered.single()
+        assertEquals(6L, sequence)
+        assertTrue("the latest legacy-owner state is retried: $surface", surface is ModularPilotSurface.Ready)
+    }
+
+    @Test
+    fun aFailedDeliveryDoesNotAdvanceTheDeliveredSequence() = runBlocking {
+        var failNext = true
+        val delivered = mutableListOf<Long>()
+        val sink = object : ModularPilotSurfaceSink {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+                if (failNext) {
+                    failNext = false
+                    error("the system surface is temporarily unavailable")
+                }
+                delivered += revision.sequence
+            }
+
+            override suspend fun resetStaleSurfaces() = Unit
         }
         val presenter = ModularPilotSurfacePresenter(
             coordinator = coordinator,
@@ -329,12 +411,13 @@ class ModularPilotSurfaceTest {
     }
 
     @Test
-    fun thePresenterResetsStaleSurfacesBeforeTheFirstRevision() = runBlocking {
+    fun thePresenterClearsStaleModularSurfacesBeforeTheFirstRevision() = runBlocking {
         val sink = RecordingSurfaceSink()
         val presenter = testPresenter(coordinator, scope, sink)
         presenter.ensureStarted()
-        awaitSink { sink.surfaces.contains(ModularPilotSurface.Inactive) }
-        assertEquals(0L, sink.sequences.first())
+        awaitSink { sink.resetCount == 1 }
+        // The reset clears only the persisted modular state, and never waits for a session revision to run.
+        assertEquals("reset", sink.events.first())
     }
 
     @Test

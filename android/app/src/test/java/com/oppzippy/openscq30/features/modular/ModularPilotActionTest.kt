@@ -68,7 +68,7 @@ class ModularPilotActionTest {
         val handler = ModularPilotActionHandler(
             currentSequence = { 5L },
             processId = "process",
-            disconnect = { delay(10_000) },
+            disconnect = { _: ModularPilotActionRequest -> delay(10_000) },
             retry = {},
             timeoutMillis = 20L,
         )
@@ -97,10 +97,63 @@ class ModularPilotActionTest {
         assertEquals("p", request?.processId)
     }
 
+    @Test
+    fun theHandlerPassesTheRequestToTheCoordinator() = runBlocking {
+        var received: ModularPilotActionRequest? = null
+        val handler = ModularPilotActionHandler(
+            currentSequence = { 9L },
+            processId = "process",
+            disconnect = { request -> received = request },
+            retry = {},
+            timeoutMillis = 1_000L,
+        )
+        val request = request(
+            ModularPilotAction.DISCONNECT,
+            sequence = 9L,
+            sessionGeneration = 42L,
+        )
+
+        assertEquals(ModularPilotActionHandler.Result.Accepted, handler.handle(request))
+        assertEquals(request, received)
+        assertEquals(42L, received?.sessionGeneration)
+    }
+
+    @Test
+    fun everyRevisionAndSessionGetsADistinctIntentIdentity() {
+        val base = request(ModularPilotAction.DISCONNECT, sequence = 5L)
+        val otherRevision = base.copy(sequence = 6L)
+        val otherSession = base.copy(sessionGeneration = 42L)
+        val otherAction = base.copy(action = ModularPilotAction.RETRY)
+        val otherProcess = base.copy(processId = "previous")
+        val identities = listOf(base, otherRevision, otherSession, otherAction, otherProcess).map {
+            it.identityKey()
+        }
+        assertEquals(identities.size, identities.toSet().size)
+        assertTrue(identities.first().startsWith("openscl4://modular-pilot/action/"))
+    }
+
+    @Test
+    fun theIntentContractKeepsTheSessionGeneration() {
+        val request = ModularPilotActionRequest.fromExtras(
+            action = ModularPilotActionRequest.ACTION_DISCONNECT_NAME,
+            sequence = 7L,
+            processId = "p",
+            sessionGeneration = 11L,
+        )
+        assertEquals(11L, request?.sessionGeneration)
+        assertNull(
+            ModularPilotActionRequest.fromExtras(
+                action = ModularPilotActionRequest.ACTION_DISCONNECT_NAME,
+                sequence = 7L,
+                processId = "p",
+                sessionGeneration = ModularPilotActionRequest.NO_SESSION_GENERATION,
+            )?.sessionGeneration,
+        )
+    }
     private fun handler(
         currentSequence: Long,
-        disconnect: suspend () -> Unit = {},
-        retry: suspend () -> Unit = {},
+        disconnect: suspend (ModularPilotActionRequest) -> Unit = {},
+        retry: suspend (ModularPilotActionRequest) -> Unit = {},
         processId: String = "process",
     ) = ModularPilotActionHandler(
         currentSequence = { currentSequence },
@@ -110,6 +163,15 @@ class ModularPilotActionTest {
         timeoutMillis = 1_000L,
     )
 
-    private fun request(action: ModularPilotAction, sequence: Long, processId: String = "process") =
-        ModularPilotActionRequest(action = action, sequence = sequence, processId = processId)
+    private fun request(
+        action: ModularPilotAction,
+        sequence: Long,
+        processId: String = "process",
+        sessionGeneration: Long? = null,
+    ) = ModularPilotActionRequest(
+        action = action,
+        sequence = sequence,
+        processId = processId,
+        sessionGeneration = sessionGeneration,
+    )
 }

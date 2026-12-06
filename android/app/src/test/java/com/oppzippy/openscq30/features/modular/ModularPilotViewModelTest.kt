@@ -100,7 +100,10 @@ class ModularPilotViewModelTest {
     private suspend fun awaitState(
         viewModel: ModularPilotViewModel,
         predicate: (ModularPilotUiState) -> Boolean,
-    ): ModularPilotUiState = withTimeout(30.seconds) {
+    ): ModularPilotUiState = withTimeoutOrNull(30.seconds) {
         viewModel.uiState.first(predicate)
-    }
+    } ?: error(
+        "state=${viewModel.uiState.value} pilot=${coordinator.pilotState.value} " +
+            "open=${service.isOpen} published=${service.publishedSession.value}",
+    )
 }

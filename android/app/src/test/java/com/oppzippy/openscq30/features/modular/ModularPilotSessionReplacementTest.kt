@@ -143,6 +143,52 @@ class ModularPilotSessionReplacementTest {
         assertNull("a new action clears the previous cycle result", state.cycle)
     }
 
+    @Test
+    fun aDisconnectOfAReplacedSessionDoesNotCloseTheNewOne() = runBlocking {
+        val viewModel = viewModel()
+        awaitReady(viewModel)
+        val displayedA = viewModel.uiState.value
+        val tokenA = requireNotNull(displayedA.sessionToken)
+        val sequenceA = displayedA.sequence
+
+        coordinator.disconnectSession()
+        coordinator.requestSessionOpen()
+        val bridgeB = awaitNewSubscription(expectedBridges = 2)
+        bridgeB.emitReady()
+        withTimeout(10.seconds) {
+            while (coordinator.pilotState.value.sessionToken == tokenA) {
+                delay(5)
+            }
+        }
+
+        // The action of the replaced A revision is stale: it must not close the session B on screen now.
+        coordinator.disconnectSession(expectedSession = tokenA, expectedRevision = sequenceA)
+
+        assertTrue("the new session must stay open", service.isOpen)
+        assertTrue(service.publishedSession.value.token != tokenA)
+    }
+
+    @Test
+    fun aStaleQueuedDisconnectWithAnOldRevisionIsDropped() = runBlocking {
+        val viewModel = viewModel()
+        awaitReady(viewModel)
+        val sequenceA = viewModel.uiState.value.sequence
+
+        coordinator.disconnectSession()
+        coordinator.requestSessionOpen()
+        val bridgeB = awaitNewSubscription(expectedBridges = 2)
+        bridgeB.emitReady()
+        withTimeout(10.seconds) {
+            while (coordinator.pilotState.value.sequence <= sequenceA) {
+                delay(5)
+            }
+        }
+
+        // The revision moved on while the action waited; the coordinator drops it instead of disconnecting B.
+        coordinator.disconnectSession(expectedRevision = sequenceA)
+
+        assertTrue("a stale queued disconnect must not close the newer session", service.isOpen)
+    }
     private fun viewModel(): ModularPilotViewModel = ModularPilotViewModel(service, coordinator)
 
     private suspend fun awaitReady(viewModel: ModularPilotViewModel) {

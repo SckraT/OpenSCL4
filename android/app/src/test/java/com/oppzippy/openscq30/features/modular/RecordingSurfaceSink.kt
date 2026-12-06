@@ -6,12 +6,26 @@ import kotlinx.coroutines.CoroutineScope
 /** Collects the surface revisions the presenter hands to the system surfaces. */
 internal class RecordingSurfaceSink : ModularPilotSurfaceSink {
     val surfaces = mutableListOf<ModularPilotSurface>()
-    val sequences = mutableListOf<Long>()
+    val revisions = mutableListOf<ModularPilotSurfaceRevision>()
 
-    override suspend fun present(surface: ModularPilotSurface, sequence: Long) {
+    /** The order of reset and present calls, so a test can prove the reset runs before any revision. */
+    val events = mutableListOf<String>()
+    var resetCount = 0
+        private set
+
+    override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+        events += "present"
         surfaces += surface
-        sequences += sequence
+        revisions += revision
     }
+
+    override suspend fun resetStaleSurfaces() {
+        events += "reset"
+        resetCount += 1
+    }
+
+    val sequences: List<Long>
+        get() = revisions.map { it.sequence }
 }
 
 /** A presenter with an observable sink and a caller-owned scope, for deterministic JVM tests. */

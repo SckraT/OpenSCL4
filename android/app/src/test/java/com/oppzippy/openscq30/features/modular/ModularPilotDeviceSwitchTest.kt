@@ -67,7 +67,7 @@ class ModularPilotDeviceSwitchTest {
                 connection = MODULAR_CONNECTION_READY,
                 sequence = firstPublish.sequence,
             ),
-            first.toWidgetState(sequence = firstPublish.sequence),
+            first.toWidgetState(revision = ModularPilotSurfaceRevision(firstPublish.sequence, null)),
         )
 
         coordinator.disconnectSession()
@@ -82,7 +82,9 @@ class ModularPilotDeviceSwitchTest {
         // so the surface can still order the new session after the old one.
         assertEquals(1L, switchedPublish.view.generation)
         assertTrue(switchedPublish.sequence > firstPublish.sequence)
-        val switched = second.toWidgetState(sequence = switchedPublish.sequence) as SettingWidgetState.Modular
+        val switched = second.toWidgetState(
+            revision = ModularPilotSurfaceRevision(switchedPublish.sequence, null),
+        ) as SettingWidgetState.Modular
         assertEquals("A3062", switched.deviceName)
         assertEquals(switchedPublish.sequence, switched.sequence)
         assertNull("the previous firmware does not survive the switch", switched.firmware)
