@@ -90,7 +90,7 @@ confirmed-state predicates and typed errors; the pilot offers no writable
 transparency position because the core names none. The quick-preset action
 captures the confirmed fields and applies them through `ApplyQuickPreset`; named
 quick presets with stored slots remain the existing storage path and the 1.x
-migration (#274). The LDAC tile submits the typed setting write through the
+migration (#274). The notification is built by the pilot itself because the legacy builder belongs to the legacy foreground service and its connection model, and the modular pilot has no foreground service before #276/#278; it reuses the same channel and id. At process start the presenter publishes the inactive surface, so a Ready widget state cached by the previous process cannot survive without a live session. A notification or widget action carries the surface revision and the process identity it was built for; an action of a replaced session or of a previous process is ignored, and a slow action ends at the broadcast budget. Reopening the pilot screen after a typed loss does not start another attempt; Retry remains the explicit action. The settings projection keeps the model's measured band count in the quick preset while the session's shared equalizer setting is padded to ten bands by the core rule. The LDAC tile submits the typed setting write through the
 service while a modular session is open and keeps the legacy path otherwise.
 Deterministic lifecycle tests
 deliver the listener events in a controlled order: a revision of a replaced
