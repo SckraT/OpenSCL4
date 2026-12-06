@@ -258,7 +258,12 @@ class DeviceService : LifecycleService() {
                         intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
                     if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                         val manager = GlanceAppWidgetManager(applicationContext)
-                        val glanceId = manager.getGlanceIdBy(appWidgetId)
+                        val glanceId = try {
+                            manager.getGlanceIdBy(appWidgetId)
+                        } catch (_: IllegalArgumentException) {
+                            // The launcher can remove the widget while this broadcast is queued.
+                            return
+                        }
                         lifecycleScope.launch {
                             SettingWidget().updateConnectionStatus(
                                 applicationContext,
