@@ -1,8 +1,8 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
+import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ModularBattery
-import com.oppzippy.openscq30.lib.bindings.ModularCapabilities
 import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
@@ -34,6 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class FakeModularSessionBridge(
     private val initialMode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING,
     private val model: String = "A3954",
+    internal val generation: Long = 1L,
 ) : ModularSessionBridge {
     var openCount = 0
         private set
@@ -61,7 +62,7 @@ internal class FakeModularSessionBridge(
     var listener: ModularSessionListener? = null
         private set
 
-    var current: ModularSessionView = closedView(0uL)
+    var current: ModularSessionView = closedView(0uL, generation.toULong())
         private set
 
     /** Settings writes the screen submitted, in order. */
@@ -155,7 +156,7 @@ internal class FakeModularSessionBridge(
 
     /** Publishes a ready revision in the given mode. */
     fun emitReady(revision: ULong = current.revision + 1uL, mode: ModularSoundMode = initialMode) {
-        emit(readyView(revision, mode, model = model))
+        emit(readyView(revision, mode, model = model, generation = generation.toULong()))
     }
 
     /** Delivers a revision to the registered listener without publishing it. */
@@ -166,7 +167,7 @@ internal class FakeModularSessionBridge(
     override fun open() {
         openCount++
         openFailure?.let { throw it }
-        current = connectingView(1uL)
+        current = connectingView(1uL, generation.toULong())
     }
 
     override fun currentView(): ModularSessionView = current
@@ -248,9 +249,9 @@ internal class FakeModularSessionBridge(
         val failure = closeFailure
         val confirmed = lastConfirmedSnapshot()
         current = if (failure == null) {
-            closedView(current.revision + 1uL)
+            closedView(current.revision + 1uL, generation.toULong())
         } else {
-            failedView(current.revision + 1uL, failure, confirmed)
+            failedView(current.revision + 1uL, failure, confirmed, generation.toULong())
         }
         listener?.onView(current)
         if (failure != null) {
@@ -317,9 +318,9 @@ internal val DISCONNECTED_FAILURE = ModularSessionFailure.Transport(
     failure = ModularTransportFailure.DISCONNECTED,
 )
 
-internal fun closedView(revision: ULong): ModularSessionView = ModularSessionView(
+internal fun closedView(revision: ULong, generation: ULong = 0uL): ModularSessionView = ModularSessionView(
     revision = revision,
-    generation = 0uL,
+    generation = generation,
     connection = ModularConnection.Closed,
 )
 
@@ -327,15 +328,16 @@ internal fun failedView(
     revision: ULong,
     failure: ModularSessionFailure,
     lastConfirmed: ModularSnapshot?,
+    generation: ULong = 1uL,
 ): ModularSessionView = ModularSessionView(
     revision = revision,
-    generation = 1uL,
+    generation = generation,
     connection = ModularConnection.Failed(failure = failure, lastConfirmed = lastConfirmed),
 )
 
-internal fun connectingView(revision: ULong): ModularSessionView = ModularSessionView(
+internal fun connectingView(revision: ULong, generation: ULong = 1uL): ModularSessionView = ModularSessionView(
     revision = revision,
-    generation = 1uL,
+    generation = generation,
     connection = ModularConnection.Connecting,
 )
 
@@ -343,9 +345,10 @@ internal fun readyView(
     revision: ULong,
     mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING,
     model: String = "A3954",
+    generation: ULong = 1uL,
 ): ModularSessionView = ModularSessionView(
     revision = revision,
-    generation = 1uL,
+    generation = generation,
     connection = ModularConnection.Ready(snapshot(mode, model = model)),
 )
 
@@ -356,9 +359,12 @@ internal fun snapshot(
     equalizerAvailability: ModularAvailability = ModularAvailability.Available,
     ldacAvailability: ModularAvailability = ModularAvailability.Available,
     model: String = "A3954",
-    capabilities: ModularCapabilities = defaultCapabilities(),
-    modeAvailability: ModularAvailability = ModularAvailability.Available,
-    modeOptions: List<ModularSoundModeSetting> = defaultModeOptions(),
+    modeAvailability: ModularAvailability = if (model == "A3954") {
+        ModularAvailability.Available
+    } else {
+        ModularAvailability.Unavailable(ModularAvailabilityReason.MODEL_WITHOUT_WRITE)
+    },
+    modeOptions: List<ModularSoundModeSetting> = if (model == "A3954") defaultModeOptions() else emptyList(),
 ): ModularSnapshot = ModularSnapshot(
     model = model,
     firmware = if (model == "A3954") "04.29" else null,
@@ -366,12 +372,11 @@ internal fun snapshot(
     charging = false,
     mode = mode,
     modePosition = position,
-    capabilities = capabilities,
     modeAvailability = modeAvailability,
     modeOptions = modeOptions,
     equalizer = ModularEqualizer(
         presetId = 0xfefe.toUShort(),
-        gainsTenths = listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+        gainsTenths = List(10) { 0 },
         minGainTenths = -120,
         maxGainTenths = 134,
         availability = equalizerAvailability,
@@ -379,22 +384,9 @@ internal fun snapshot(
     ldac = ModularToggleSetting(enabled = ldac, availability = ldacAvailability),
 )
 
-internal fun defaultCapabilities(): ModularCapabilities = ModularCapabilities(
-    positionedSoundModeWrite = true,
-    equalizerWrite = true,
-    ldacWrite = true,
-)
-
 internal fun defaultModeOptions(): List<ModularSoundModeSetting> = listOf(
     ModularSoundModeSetting(ModularSoundMode.NORMAL, 6),
     ModularSoundModeSetting(ModularSoundMode.NOISE_CANCELING, 11),
-)
-
-/** The projection of a model without a positioned mode write, used by the device-switch scenario. */
-internal fun unpositionedCapabilities(): ModularCapabilities = ModularCapabilities(
-    positionedSoundModeWrite = false,
-    equalizerWrite = true,
-    ldacWrite = false,
 )
 
 /**
@@ -403,20 +395,25 @@ internal fun unpositionedCapabilities(): ModularCapabilities = ModularCapabiliti
  * A test can make the next bridge fail its open call and publish failures to the latest bridge, so the
  * coordinator tests control the exact event order.
  */
-internal class FakeModularSessions(private val models: List<String> = emptyList()) : () -> ModularSessionBridge {
+internal class FakeModularSessions(
+    private val models: List<String> = emptyList(),
+    private val generations: List<Long> = emptyList(),
+) : () -> ModularSessionBridge {
     val created = mutableListOf<FakeModularSessionBridge>()
     private var nextOpenFailure: Exception? = null
     private var nextModelIndex = 0
 
-    override fun invoke(): ModularSessionBridge =
-        FakeModularSessionBridge(model = models.getOrNull(nextModelIndex) ?: "A3954").also { bridge ->
-            nextModelIndex += 1
-            created += bridge
-            nextOpenFailure?.let { failure ->
-                bridge.failOpenWith(failure)
-                nextOpenFailure = null
-            }
+    override fun invoke(): ModularSessionBridge = FakeModularSessionBridge(
+        model = models.getOrNull(nextModelIndex) ?: "A3954",
+        generation = generations.getOrNull(nextModelIndex) ?: 1L,
+    ).also { bridge ->
+        nextModelIndex += 1
+        created += bridge
+        nextOpenFailure?.let { failure ->
+            bridge.failOpenWith(failure)
+            nextOpenFailure = null
         }
+    }
 
     fun last(): FakeModularSessionBridge = created.last()
 
@@ -431,6 +428,6 @@ internal class FakeModularSessions(private val models: List<String> = emptyList(
         lastConfirmed: ModularSnapshot? = snapshot(),
     ) {
         val bridge = last()
-        bridge.emit(failedView(bridge.current.revision + 1uL, failure, lastConfirmed))
+        bridge.emit(failedView(bridge.current.revision + 1uL, failure, lastConfirmed, bridge.generation.toULong()))
     }
 }

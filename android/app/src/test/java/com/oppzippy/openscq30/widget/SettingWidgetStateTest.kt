@@ -3,6 +3,7 @@ package com.oppzippy.openscq30.widget
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceConnectionManager
 import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
+import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_LOST
 import io.mockk.mockk
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -78,5 +79,21 @@ class SettingWidgetStateTest {
             "the cached modular widget state must not carry an identifier: $json",
             Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}").containsMatchIn(json) || json.contains("DEMO"),
         )
+    }
+
+    @Test
+    fun modularWidgetStateKeepsTheSurfaceRevisionAndTheTypedFailureCode() {
+        val modular = SettingWidgetState.Modular(
+            deviceName = "A3954",
+            connection = MODULAR_CONNECTION_LOST,
+            sequence = 42L,
+            failureCode = "TRANSPORT_DISCONNECTED",
+        )
+        val state: SettingWidgetState = modular
+        val decoded = Json.decodeFromString<SettingWidgetState>(Json.encodeToString(state))
+        assertEquals(state, decoded)
+        val json = Json.encodeToString<SettingWidgetState>(state)
+        assertFalse("the widget state must not carry an identifier: $json", json.contains("AA:BB"))
+        assertFalse(json.contains("DEMO"))
     }
 }

@@ -131,7 +131,9 @@ class ModularPilotSettingsTest {
         // session and must not be shown for the new one.
         coordinator.disconnectSession()
         bridge.releaseWrites(1)
-        delay(200)
+        withTimeout(10.seconds) {
+            viewModel.uiState.first { state -> !state.busy }
+        }
 
         assertNull(viewModel.uiState.value.lastWrite)
         assertEquals(1, bridge.ldacWrites.size)

@@ -15,6 +15,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -27,7 +28,10 @@ import org.junit.Test
  */
 class ModularPilotDeviceSwitchTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val sessions = FakeModularSessions(models = listOf("A3954", "A3062"))
+    private val sessions = FakeModularSessions(
+        models = listOf("A3954", "A3062"),
+        generations = listOf(2L, 1L),
+    )
     private val service = ModularDeviceService(Dispatchers.IO) { sessions() }
     private val coordinator = AutoConnectCoordinator(
         session = service,
@@ -35,7 +39,7 @@ class ModularPilotDeviceSwitchTest {
         scope = scope,
     )
     private val sink = RecordingSurfaceSink()
-    private val presenter = ModularPilotSurfacePresenter(coordinator, sink, scope).also { it.ensureStarted() }
+    private val presenter = testPresenter(coordinator, scope, sink).also { it.ensureStarted() }
 
     @After
     fun close() = runBlocking {
@@ -49,6 +53,10 @@ class ModularPilotDeviceSwitchTest {
         openSession(expectedSessions = 1)
         val first = awaitReady("A3954")
         assertEquals("A3954", first.deviceLabel)
+        val firstPublish = coordinator.pilotState.value
+        // The fake first session reports a later connection generation; the replacement starts from one
+        // again, exactly like a new SessionRunner.
+        assertEquals(2L, firstPublish.view.generation)
         assertEquals(
             SettingWidgetState.Modular(
                 deviceName = "A3954",
@@ -57,8 +65,9 @@ class ModularPilotDeviceSwitchTest {
                 equalizerGains = first.equalizerGains,
                 ldac = false,
                 connection = MODULAR_CONNECTION_READY,
+                sequence = firstPublish.sequence,
             ),
-            first.toWidgetState(),
+            first.toWidgetState(sequence = firstPublish.sequence),
         )
 
         coordinator.disconnectSession()
@@ -68,8 +77,14 @@ class ModularPilotDeviceSwitchTest {
         val second = awaitReady("A3062")
         assertEquals("A3062", second.deviceLabel)
         assertEquals(ModularPilotMode.NOISE_CANCELING, second.mode)
-        val switched = second.toWidgetState() as SettingWidgetState.Modular
+        val switchedPublish = coordinator.pilotState.value
+        // The replacement restarts the connection generation from one; the surface sequence keeps growing,
+        // so the surface can still order the new session after the old one.
+        assertEquals(1L, switchedPublish.view.generation)
+        assertTrue(switchedPublish.sequence > firstPublish.sequence)
+        val switched = second.toWidgetState(sequence = switchedPublish.sequence) as SettingWidgetState.Modular
         assertEquals("A3062", switched.deviceName)
+        assertEquals(switchedPublish.sequence, switched.sequence)
         assertNull("the previous firmware does not survive the switch", switched.firmware)
 
         // A delayed revision of the replaced A3954 session must not overwrite the A3062 surface.
@@ -80,7 +95,13 @@ class ModularPilotDeviceSwitchTest {
                 revision = previous.current.revision + 1uL,
             ),
         )
-        delay(200)
+        withTimeout(10.seconds) {
+            while (sink.surfaces.last() !is ModularPilotSurface.Ready ||
+                (sink.surfaces.last() as ModularPilotSurface.Ready).deviceLabel != "A3062"
+            ) {
+                delay(5)
+            }
+        }
         assertEquals("A3062", (sink.surfaces.last() as ModularPilotSurface.Ready).deviceLabel)
     }
 

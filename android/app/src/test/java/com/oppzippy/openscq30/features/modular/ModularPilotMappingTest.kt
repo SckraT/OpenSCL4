@@ -3,7 +3,6 @@ package com.oppzippy.openscq30.features.modular
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ModularBattery
-import com.oppzippy.openscq30.lib.bindings.ModularCapabilities
 import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
@@ -147,7 +146,7 @@ class ModularPilotMappingTest {
     }
 
     @Test
-    fun readyViewMapsCapabilitiesAvailabilityEqualizerAndLdac() {
+    fun readyViewMapsAvailabilityEqualizerAndLdac() {
         val view = ModularSessionView(
             revision = 9uL,
             generation = 1uL,
@@ -155,14 +154,6 @@ class ModularPilotMappingTest {
         ).toPilotView()
 
         val ready = view.connection as ModularPilotConnection.Ready
-        assertEquals(
-            ModularPilotCapabilities(
-                positionedSoundModeWrite = true,
-                equalizerWrite = true,
-                ldacWrite = true,
-            ),
-            ready.snapshot.capabilities,
-        )
         assertEquals(ModularPilotAvailability.Available, ready.snapshot.modeAvailability)
         assertEquals(
             listOf(
@@ -221,11 +212,6 @@ class ModularPilotMappingTest {
         charging = false,
         mode = mode,
         modePosition = position,
-        capabilities = ModularCapabilities(
-            positionedSoundModeWrite = true,
-            equalizerWrite = true,
-            ldacWrite = true,
-        ),
         modeAvailability = ModularAvailability.Available,
         modeOptions = listOf(
             ModularSoundModeSetting(ModularSoundMode.NORMAL, 6),

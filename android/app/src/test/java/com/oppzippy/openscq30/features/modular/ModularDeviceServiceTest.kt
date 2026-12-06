@@ -121,8 +121,6 @@ class ModularDeviceServiceTest {
         service.openSession()
         val ready = awaitReady()
         val snapshot = (ready.connection as ModularConnection.Ready).snapshot
-        assertTrue(snapshot.capabilities.equalizerWrite)
-        assertTrue(snapshot.capabilities.ldacWrite)
         assertEquals(ModularAvailability.Available, snapshot.modeAvailability)
         assertEquals(2, snapshot.modeOptions.size)
         assertEquals(10, requireNotNull(snapshot.equalizer).gainsTenths.size)
