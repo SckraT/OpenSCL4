@@ -112,7 +112,7 @@ install path:
     just gui::install '{{ path }}'
     just cli::install '{{ path }}'
 
-[doc("Uninstall openscq30-gui and the openscl4 command line from the specified path.")]
+[doc("Uninstall openscq30-gui (legacy) and the headless openscl4-cli command line from the specified path.")]
 [linux]
 uninstall path:
     just gui::uninstall '{{ path }}'

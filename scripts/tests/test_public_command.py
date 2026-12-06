@@ -28,7 +28,9 @@ STALE_COMMAND_EXEMPT = {"docs/history/upstream-changelog.md"}
 
 def documented_files() -> list[Path]:
     paths = [ROOT / "README.md", ROOT / "README.ru.md"]
-    paths += list((ROOT / "docs").glob("*.md"))
+    # Every checked-in documentation page and data snapshot, including docs/history and docs/*.json.
+    paths += list((ROOT / "docs").rglob("*.md"))
+    paths += list((ROOT / "docs").rglob("*.json"))
     paths += list((ROOT / ".agents/skills").glob("*/SKILL.md"))
     paths += list((ROOT / ".github/workflows").glob("*.yml"))
     paths += list((ROOT / "scripts").glob("*"))
@@ -92,13 +94,17 @@ class PublicCommandTest(unittest.TestCase):
                     offenders.append(f"{relative}:{line}: {match.group(0)}")
         self.assertEqual([], offenders, "Update these uses of the former command name")
 
-    def test_ci_checks_the_windows_console_path_and_the_package_catalog(self):
+    def test_ci_checks_the_windows_console_output_and_exit_codes(self):
         build = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         self.assertIn(
             "cargo test --locked -p openscq30-desktop --test windows_console", build
         )
-        self.assertIn("Run the portable command line without redirecting it", build)
-        self.assertIn("-Wait -PassThru -NoNewWindow", build)
+        # The packaged release program is what the console test runs in CI.
+        self.assertIn("OPENSCL4_TEST_BINARY", build)
+        # Interactive cmd must keep the exit code of a rejected and of a successful command.
+        self.assertIn("cmd /v:on /k", build)
+        self.assertIn("BAD=2", build)
+        self.assertIn("GOOD=0", build)
         self.assertIn("scripts/check-model-catalog.py", build)
 
 
