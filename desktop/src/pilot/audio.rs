@@ -26,8 +26,8 @@ use std::{collections::BTreeMap, time::Duration};
 
 use openscl4_models::{EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting};
 use openscl4_session::{
-    CommandError, CommandOutcome, ConnectionState, DeviceState, QuickPresetValues, SessionCommand,
-    SessionError, SessionHandle, SessionView, SoundMode, SoundModeSetting,
+    CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, QuickPresetValues,
+    SessionCommand, SessionError, SessionHandle, SessionView, SoundMode, SoundModeSetting,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -425,30 +425,15 @@ impl AudioBinding {
 
     /// Submits one live position and remembers it as pending until the session confirms or settles it.
     ///
-    /// Live submission has no expected-generation argument of its own, so admission compares the session's
-    /// current snapshot with the generation the card shows right before publishing the value. A value moved on
-    /// an older generation is refused here instead of being stamped with the session's newer generation. The
-    /// discrete commands check the same boundary inside `dispatch_in_generation`.
+    /// The session checks the expected generation and publishes the value under its own submission order
+    /// (`set_eq_live_in_generation`, the live counterpart of `dispatch_in_generation`), so the pilot never holds
+    /// a watch borrow while the session might be writing the same channel. A value moved on a generation the
+    /// card no longer shows is refused with the session's typed `NotReady` before any frame.
     fn submit_live(&mut self, window: &PilotWindow, setting: EqualizerSetting) {
         let Some(handle) = self.handle.as_ref() else {
             return;
         };
-        let live_view = handle.subscribe();
-        let live_view = live_view.borrow();
-        if live_view.generation != self.generation
-            || !matches!(live_view.connection, ConnectionState::Ready(_))
-        {
-            self.set_outcome(
-                Area::Equalizer,
-                Outcome {
-                    kind: PilotOutcome::Rejected,
-                    code: "DispatchError::StaleGeneration".to_string(),
-                },
-            );
-            self.publish_eq(window);
-            return;
-        }
-        match handle.set_eq_live(setting) {
+        match handle.set_eq_live_in_generation(setting, self.generation) {
             Ok(()) => {
                 self.pending = Some(Pending {
                     generation: self.generation,
@@ -461,7 +446,12 @@ impl AudioBinding {
                 Area::Equalizer,
                 Outcome {
                     kind: PilotOutcome::Rejected,
-                    code: format!("DispatchError::{error:?}"),
+                    // A refused expected generation is the stale card case; every other refusal keeps its
+                    // dispatch variant.
+                    code: match error {
+                        DispatchError::NotReady => "DispatchError::StaleGeneration".to_string(),
+                        error => format!("DispatchError::{error:?}"),
+                    },
                 },
             ),
         }
@@ -684,7 +674,6 @@ impl AudioBinding {
         };
         // The command completion publishes its confirmed view before the result is sent, so the session's
         // latest revision right after the wait is the revision the outcome's snapshot belongs to.
-        let session = handle.clone();
         let generation = self.generation;
         let pending = match handle.dispatch_in_generation(command, generation) {
             Ok(pending) => pending,
@@ -715,11 +704,10 @@ impl AudioBinding {
         let dispatch = self.dispatch.clone();
         let epoch = self.epoch;
         self.waiting = Some(self.runtime.spawn(async move {
-            let end = match pending.wait().await {
-                Ok(outcome) => End::Outcome(Box::new(outcome)),
-                Err(error) => End::Command(error),
+            let (end, revision) = match pending.wait_with_revision().await {
+                (Ok(outcome), revision) => (End::Outcome(Box::new(outcome)), revision),
+                (Err(error), revision) => (End::Command(error), revision),
             };
-            let revision = session.subscribe().borrow().revision;
             dispatch(Event::AudioFinished {
                 epoch,
                 report: Report {
