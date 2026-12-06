@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -243,8 +244,13 @@ class SettingWidget : GlanceAppWidget() {
      * device name null and the widget renders its localized fallback name. The widget offers the explicit
      * Disconnect and Retry actions through the modular action receiver, the same owner the notification uses.
      */
-    internal suspend fun updateState(context: Context, state: SettingWidgetState): Boolean =
-        updateModularWidgetState(context) { Json.encodeToString<SettingWidgetState>(state) }
+    internal suspend fun updateState(context: Context, state: SettingWidgetState): Boolean {
+        val json = Json.encodeToString<SettingWidgetState>(state)
+        return updateModularWidgetState(context) { json }
+    }
+
+    internal suspend fun updateState(context: Context, glanceId: GlanceId, state: SettingWidgetState): Boolean =
+        updateModularWidgetState(context, glanceId) { Json.encodeToString<SettingWidgetState>(state) }
 
     /**
      * Clears a modular widget state cached by a previous process.
@@ -263,25 +269,20 @@ class SettingWidget : GlanceAppWidget() {
     private suspend fun updateModularWidgetState(context: Context, replacement: (String?) -> String?): Boolean {
         val manager = GlanceAppWidgetManager(context)
         for (glanceId in manager.getGlanceIds(javaClass)) {
-            var skipped = false
-            var isChanged = false
-            updateAppWidgetState(context, glanceId) { preferences ->
-                if (DeviceService.ownsSystemSurfaces.value) {
-                    skipped = true
-                    return@updateAppWidgetState
-                }
-                val current = preferences[STATE_KEY]
-                val next = replacement(current)
-                if (next != null && next != current) {
-                    preferences[STATE_KEY] = next
-                    isChanged = true
-                }
-            }
-            if (skipped) return false
-            if (isChanged) update(context, glanceId)
+            if (!updateModularWidgetState(context, glanceId, replacement)) return false
         }
         return true
     }
+
+    private suspend fun updateModularWidgetState(
+        context: Context,
+        glanceId: GlanceId,
+        replacement: (String?) -> String?,
+    ): Boolean = publishModularWidgetState(
+        edit = { change -> updateAppWidgetState(context, glanceId) { change(it) } },
+        render = { update(context, glanceId) },
+        replacement = replacement,
+    )
 
     suspend fun updateConnectionStatus(
         context: Context,
@@ -601,6 +602,37 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular) 
             )
         }
     }
+}
+
+private val modularRenderPendingKey = booleanPreferencesKey("modularRenderPending")
+
+/** Writes one widget's projection and keeps its render pending until the host accepts the refresh. */
+internal suspend fun publishModularWidgetState(
+    edit: suspend ((MutablePreferences) -> Unit) -> Unit,
+    render: suspend () -> Unit,
+    replacement: (String?) -> String?,
+): Boolean {
+    var skipped = false
+    var renderPending = false
+    edit { preferences ->
+        if (DeviceService.systemSurfaceOwnership.value.held) {
+            skipped = true
+            return@edit
+        }
+        val current = preferences[SettingWidget.STATE_KEY]
+        val next = replacement(current)
+        if (next != null && next != current) {
+            preferences[SettingWidget.STATE_KEY] = next
+            preferences[modularRenderPendingKey] = true
+        }
+        renderPending = preferences[modularRenderPendingKey] == true
+    }
+    if (skipped) return false
+    if (renderPending) {
+        render()
+        edit { it.remove(modularRenderPendingKey) }
+    }
+    return true
 }
 
 /**

@@ -45,7 +45,7 @@ class AndroidModularPilotSurfaceSink @Inject constructor(@ApplicationContext pri
             ModularPilotTile.update(surface, null)
             return true
         }
-        if (DeviceService.ownsSystemSurfaces.value) return false
+        if (DeviceService.systemSurfaceOwnership.value.held) return false
         val widget = SettingWidget()
         val widgetPublished = if (surface is ModularPilotSurface.Inactive) {
             widget.resetStaleModularState(context)
@@ -56,7 +56,7 @@ class AndroidModularPilotSurfaceSink @Inject constructor(@ApplicationContext pri
 
         // Review ownership and publish without suspending on the legacy lifecycle thread.
         return withContext(Dispatchers.Main.immediate) {
-            if (DeviceService.ownsSystemSurfaces.value) return@withContext false
+            if (DeviceService.systemSurfaceOwnership.value.held) return@withContext false
             ModularPilotTile.update(surface, revision.sessionToken)
             presentNotification(surface, revision)
             LdacTileService.requestUpdate(context)

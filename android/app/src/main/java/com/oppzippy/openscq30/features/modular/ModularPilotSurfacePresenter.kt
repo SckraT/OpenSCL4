@@ -3,6 +3,7 @@ package com.oppzippy.openscq30.features.modular
 import android.util.Log
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
+import com.oppzippy.openscq30.features.soundcoredevice.service.LegacySurfaceOwnership
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -62,7 +63,7 @@ class ModularPilotSurfacePresenter internal constructor(
         Log.w(TAG, message, failure)
     },
     private val retryDelayMillis: Long = RETRY_DELAY_MILLIS,
-    private val legacyOwnsSurfaces: StateFlow<Boolean> = DeviceService.ownsSystemSurfaces,
+    private val legacyOwnership: StateFlow<LegacySurfaceOwnership.Snapshot> = DeviceService.systemSurfaceOwnership,
 ) {
     @Inject
     constructor(
@@ -80,14 +81,14 @@ class ModularPilotSurfacePresenter internal constructor(
      */
     private val updates = Mutex()
     private var lastSequence = -1L
-    private var lastLegacyActive: Boolean? = null
+    private var lastOwnership: LegacySurfaceOwnership.Snapshot? = null
     private var pending: PendingRevision? = null
     private var retryJob: Job? = null
 
     private data class PendingRevision(
         val revision: ModularPilotSurfaceRevision,
         val surface: ModularPilotSurface,
-        val isLegacyActive: () -> Boolean,
+        val ownership: () -> LegacySurfaceOwnership.Snapshot,
     )
 
     /** Starts observing the shared flow once for the whole process; later callers are no-ops. */
@@ -107,8 +108,8 @@ class ModularPilotSurfacePresenter internal constructor(
             }
             while (currentCoroutineContext().isActive) {
                 try {
-                    combine(coordinator.pilotState, legacyOwnsSurfaces) { state, _ -> state }
-                        .collect { state -> present(state) { legacyOwnsSurfaces.value } }
+                    combine(coordinator.pilotState, legacyOwnership) { state, _ -> state }
+                        .collect { state -> present(state) { legacyOwnership.value } }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (failure: Exception) {
@@ -127,9 +128,9 @@ class ModularPilotSurfacePresenter internal constructor(
      * or owner replaces it, and the retry loop publishes the pair that is current when it takes the lock.
      */
     internal suspend fun present(state: ModularPilotState, legacyActive: Boolean = false) =
-        present(state) { legacyActive }
+        present(state) { LegacySurfaceOwnership.Snapshot(held = legacyActive, generation = 0) }
 
-    private suspend fun present(state: ModularPilotState, isLegacyActive: () -> Boolean) {
+    private suspend fun present(state: ModularPilotState, ownership: () -> LegacySurfaceOwnership.Snapshot) {
         updates.withLock {
             // The coordinator's initial baseline is not a session event; stale surface state was reset above.
             if (state.sequence == 0L) {
@@ -140,7 +141,7 @@ class ModularPilotSurfacePresenter internal constructor(
                 return
             }
             val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken)
-            val entry = PendingRevision(revision, state.view.toSurface(), isLegacyActive)
+            val entry = PendingRevision(revision, state.view.toSurface(), ownership)
             if (publishLocked(entry)) {
                 pending = null
             } else {
@@ -150,33 +151,51 @@ class ModularPilotSurfacePresenter internal constructor(
         }
     }
 
-    /** Delivers one surface revision; the caller holds [updates]. */
-    private suspend fun deliverLocked(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean =
-        try {
-            sink.present(surface, revision)
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (failure: Exception) {
-            logger("the pilot surface sink failed on $surface", failure)
-            false
+    /** Initializes a configured widget from the current revision, serialized with live publication. */
+    internal suspend fun initializeWidget(
+        publish: suspend (ModularPilotSurface, ModularPilotSurfaceRevision) -> Boolean,
+        publishLegacy: suspend () -> Unit,
+    ) = updates.withLock {
+        val state = coordinator.pilotState.value
+        val surface = state.view.toSurface()
+        if (legacyOwnership.value.held || surface is ModularPilotSurface.Inactive) {
+            publishLegacy()
+            return@withLock
         }
+        val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken)
+        if (!deliverLocked(surface, revision, publish)) {
+            pending = PendingRevision(revision, surface) { legacyOwnership.value }
+            ensureRetryLoopLocked()
+            if (legacyOwnership.value.held) publishLegacy()
+        }
+    }
+
+    /** Delivers one surface revision; the caller holds [updates]. */
+    private suspend fun deliverLocked(
+        surface: ModularPilotSurface,
+        revision: ModularPilotSurfaceRevision,
+        publish: suspend (ModularPilotSurface, ModularPilotSurfaceRevision) -> Boolean = sink::present,
+    ): Boolean = try {
+        publish(surface, revision)
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (failure: Exception) {
+        logger("the pilot surface sink failed on $surface", failure)
+        false
+    }
 
     private suspend fun publishLocked(entry: PendingRevision): Boolean {
-        val legacyActive = entry.isLegacyActive()
-        if (pending == null && entry.revision.sequence == lastSequence && legacyActive == lastLegacyActive) {
+        val ownership = entry.ownership()
+        if (pending == null && entry.revision.sequence == lastSequence && ownership == lastOwnership) {
             return true
         }
-        val surface = if (legacyActive) ModularPilotSurface.Suppressed else entry.surface
+        val surface = if (ownership.held) ModularPilotSurface.Suppressed else entry.surface
         if (!deliverLocked(surface, entry.revision)) {
             return false
         }
-        markDeliveredLocked(entry.revision, legacyActive)
+        lastSequence = entry.revision.sequence
+        lastOwnership = ownership
         return true
-    }
-
-    private fun markDeliveredLocked(revision: ModularPilotSurfaceRevision, legacyActive: Boolean) {
-        lastSequence = revision.sequence
-        lastLegacyActive = legacyActive
     }
 
     /**

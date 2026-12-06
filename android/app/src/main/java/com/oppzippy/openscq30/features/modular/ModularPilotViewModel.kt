@@ -202,7 +202,9 @@ class ModularPilotViewModel @Inject constructor(
     /** Captures the confirmed mode and curve as the quick preset to apply later. */
     fun captureQuickPreset() {
         val snapshot = _uiState.value.snapshot ?: return
-        val mode = snapshot.modeOptions.firstOrNull { it.mode == snapshot.mode }
+        val mode = snapshot.modePosition?.let { position ->
+            snapshot.modeOptions.firstOrNull { it.mode == snapshot.mode }?.copy(position = position)
+        }
         val equalizer = snapshot.equalizer?.let { curve ->
             ModularPilotEqualizerCurve(presetId = curve.presetId, gainsTenths = curve.gainsTenths)
         }

@@ -1,6 +1,7 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import com.oppzippy.openscq30.test.MainDispatcherRule
@@ -102,6 +103,20 @@ class ModularPilotSettingsTest {
         val state = awaitState(viewModel) { it.quickPresetResult != null }
         assertTrue(state.quickPresetResult is ModularPilotWriteOutcome.Applied)
         assertEquals(1, bridge.quickPresetWrites.size)
+    }
+
+    @Test
+    fun aCapturedQuickPresetPreservesTheConfirmedAncPosition() = runBlocking {
+        val viewModel = viewModel()
+        awaitReady(viewModel)
+        bridge.emit(readyView(revision = 100uL).copy(connection = ModularConnection.Ready(snapshot(position = 8))))
+        awaitState(viewModel) { it.snapshot?.modePosition == 8 }
+
+        viewModel.captureQuickPreset()
+        viewModel.applyQuickPreset()
+        awaitState(viewModel) { it.quickPresetResult != null }
+
+        assertEquals(8, bridge.quickPresetWrites.single().soundMode?.position)
     }
 
     @Test

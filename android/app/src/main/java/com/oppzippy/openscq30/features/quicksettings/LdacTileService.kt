@@ -61,8 +61,8 @@ class LdacTileService : TileService() {
             combine(
                 DeviceService.ldacState,
                 ModularPilotTile.state,
-                DeviceService.ownsSystemSurfaces,
-            ) { legacy, modular, legacyRunning -> Triple(legacy, modular, legacyRunning) }
+                DeviceService.systemSurfaceOwnership,
+            ) { legacy, modular, ownership -> Triple(legacy, modular, ownership.held) }
                 .collect { (legacy, modular, legacyRunning) -> update(modular, legacy, legacyRunning) }
         }
     }
@@ -83,7 +83,7 @@ class LdacTileService : TileService() {
         super.onClick()
         // The legacy service owns the device tile while it runs; the presenter suppresses the modular
         // surfaces then, so one rule decides who may act.
-        val modular = if (DeviceService.ownsSystemSurfaces.value) null else ModularPilotTile.state.value
+        val modular = if (DeviceService.systemSurfaceOwnership.value.held) null else ModularPilotTile.state.value
         if (modular != null) {
             if (!modular.writable) return
             val sessionToken = modular.sessionToken

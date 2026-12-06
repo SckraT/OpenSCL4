@@ -13,6 +13,8 @@ import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_READY
 import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_RECONNECTING
 import com.oppzippy.openscq30.widget.SettingWidgetState
 import com.oppzippy.openscq30.widget.toWidgetState
+import io.mockk.every
+import io.mockk.mockk
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
@@ -23,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -635,6 +638,68 @@ class ModularPilotSurfaceTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun widgetConfigurationUsesTheCurrentRevisionWithoutAnotherSessionUpdate() = runTest {
+        val ownership = LegacySurfaceOwnership()
+        val ready = state(sequence = 4L)
+        val readyCoordinator = mockk<AutoConnectCoordinator> {
+            every { pilotState } returns MutableStateFlow(ready)
+        }
+        val sink = RecordingSurfaceSink()
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = readyCoordinator,
+            sink = sink,
+            scope = backgroundScope,
+            legacyOwnership = ownership.state,
+        )
+        presenter.ensureStarted()
+        runCurrent()
+
+        val widgetStates = mutableListOf<SettingWidgetState>()
+        val publish: suspend (ModularPilotSurface, ModularPilotSurfaceRevision) -> Boolean = { surface, revision ->
+            widgetStates += surface.toWidgetState(revision)
+            true
+        }
+        var legacyPublications = 0
+        presenter.initializeWidget(publish) { legacyPublications++ }
+        assertEquals(4L, (widgetStates.single() as SettingWidgetState.Modular).sequence)
+        assertEquals(listOf(4L), sink.sequences)
+        assertEquals(0, legacyPublications)
+
+        ownership.acquire()
+        presenter.initializeWidget(publish) { legacyPublications++ }
+        assertEquals(1, widgetStates.size)
+        assertEquals(1, legacyPublications)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aWholeLegacyHandoverBetweenCollectorTurnsRepublishesTheSameRevision() = runTest {
+        val ownership = LegacySurfaceOwnership()
+        val sink = RecordingSurfaceSink()
+        val ready = state(sequence = 4L)
+        val readyCoordinator = mockk<AutoConnectCoordinator> {
+            every { pilotState } returns MutableStateFlow(ready)
+        }
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = readyCoordinator,
+            sink = sink,
+            scope = backgroundScope,
+            legacyOwnership = ownership.state,
+        )
+        presenter.ensureStarted()
+        runCurrent()
+        assertEquals(listOf(4L), sink.sequences)
+
+        ownership.acquire()
+        ownership.releaseAfter { }
+        runCurrent()
+
+        assertEquals(listOf(4L, 4L), sink.sequences)
+        assertTrue(sink.surfaces.all { it is ModularPilotSurface.Ready })
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun theSurfacesStaySuppressedUntilTheLastLegacyWidgetCleanupFinishes() = runTest {
         val ownership = LegacySurfaceOwnership()
         val sink = RecordingSurfaceSink()
@@ -646,7 +711,7 @@ class ModularPilotSurfaceTest {
             ),
             sink = sink,
             scope = backgroundScope,
-            legacyOwnsSurfaces = ownership.held,
+            legacyOwnership = ownership.state,
         )
         ownership.acquire()
         presenter.ensureStarted()

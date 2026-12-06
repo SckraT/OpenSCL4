@@ -6,14 +6,19 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** A legacy service retains the shared surfaces until its last widget write completes. */
 internal class LegacySurfaceOwnership {
+    /** Each acquisition from idle gets a new generation, even if a collector misses the full cycle. */
+    data class Snapshot(val held: Boolean, val generation: Long)
+
     private var owners = 0
-    private val _held = MutableStateFlow(false)
-    val held = _held.asStateFlow()
+    private val _state = MutableStateFlow(Snapshot(held = false, generation = 0))
+    val state = _state.asStateFlow()
 
     @MainThread
     fun acquire() {
         owners += 1
-        _held.value = true
+        if (owners == 1) {
+            _state.value = Snapshot(held = true, generation = _state.value.generation + 1)
+        }
     }
 
     @MainThread
@@ -23,7 +28,7 @@ internal class LegacySurfaceOwnership {
         } finally {
             // A replacement service may have acquired the surfaces while cleanup was suspended.
             owners -= 1
-            _held.value = owners > 0
+            if (owners == 0) _state.value = _state.value.copy(held = false)
         }
     }
 }

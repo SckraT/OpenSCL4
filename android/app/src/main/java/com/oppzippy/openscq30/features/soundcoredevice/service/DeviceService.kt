@@ -91,7 +91,7 @@ class DeviceService : LifecycleService() {
         private val _isRunning = MutableStateFlow(false)
         val isRunning = _isRunning.asStateFlow()
         private val surfaceOwnership = LegacySurfaceOwnership()
-        internal val ownsSystemSurfaces = surfaceOwnership.held
+        internal val systemSurfaceOwnership = surfaceOwnership.state
 
         // A running service is not a connected one: autoconnect needs to tell the two apart to know when to hand
         // its foreground notification over.

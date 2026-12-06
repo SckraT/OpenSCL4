@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.widget
 
+import androidx.datastore.preferences.core.mutablePreferencesOf
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceConnectionManager
 import com.oppzippy.openscq30.lib.bindings.SessionFailureReason
@@ -8,14 +9,70 @@ import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_LOST
 import com.oppzippy.openscq30.widget.MODULAR_CONNECTION_READY
 import com.oppzippy.openscq30.widget.staleModularReset
 import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingWidgetStateTest {
     private val manager = mockk<DeviceConnectionManager>(relaxed = true)
+
+    @Test
+    fun retryRendersAnAlreadyPersistedReadyWidget() = runTest {
+        val ready = SettingWidgetState.Modular(deviceName = "A3954", connection = MODULAR_CONNECTION_READY)
+        assertWidgetRenderRetried(initial = null, expected = ready) { ready }
+    }
+
+    @Test
+    fun retryRendersAnAlreadyPersistedWidgetReset() = runTest {
+        val ready = SettingWidgetState.Modular(deviceName = "A3954", connection = MODULAR_CONNECTION_READY)
+        assertWidgetRenderRetried(
+            initial = ready,
+            expected = SettingWidgetState.Disconnected(emptyList()),
+            replacement = ::staleModularReset,
+        )
+    }
+
+    private suspend fun assertWidgetRenderRetried(
+        initial: SettingWidgetState?,
+        expected: SettingWidgetState,
+        replacement: (SettingWidgetState?) -> SettingWidgetState?,
+    ) {
+        val preferences = mutablePreferencesOf()
+        val failure = IllegalStateException("the launcher update failed")
+        var rendered: SettingWidgetState? = initial
+        var attempts = 0
+
+        initial?.let { preferences[SettingWidget.STATE_KEY] = Json.encodeToString<SettingWidgetState>(it) }
+        suspend fun publish() = publishModularWidgetState(
+            edit = { change -> change(preferences) },
+            render = {
+                if (attempts++ == 0) throw failure
+                val json = requireNotNull(preferences[SettingWidget.STATE_KEY])
+                rendered = Json.decodeFromString<SettingWidgetState>(json)
+            },
+            replacement = { json ->
+                val current = json?.let { Json.decodeFromString<SettingWidgetState>(it) }
+                replacement(current)?.let { Json.encodeToString<SettingWidgetState>(it) }
+            },
+        )
+
+        assertSame(failure, runCatching { publish() }.exceptionOrNull())
+        assertEquals(initial, rendered)
+        assertEquals(
+            expected,
+            Json.decodeFromString<SettingWidgetState>(requireNotNull(preferences[SettingWidget.STATE_KEY])),
+        )
+        assertTrue(publish())
+        assertEquals(expected, rendered)
+
+        assertTrue(publish())
+        assertEquals(2, attempts)
+    }
 
     @Test
     fun recoveringMapsToTheRecoveringWidgetState() {

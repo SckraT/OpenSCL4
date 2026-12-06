@@ -43,11 +43,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.Preferences
+import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.lifecycle.lifecycleScope
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
@@ -67,6 +69,9 @@ import kotlinx.serialization.json.Json
 class SettingWidgetConfigurationActivity : ComponentActivity() {
     @Inject
     lateinit var session: OpenScq30Session
+
+    @Inject
+    lateinit var pilotSurfaces: ModularPilotSurfacePresenter
 
     private val deviceServiceConnection = DeviceServiceConnection()
     private val enabledSettingIds: MutableStateFlow<Set<String>?> = MutableStateFlow(null)
@@ -115,21 +120,22 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
-            updateAppWidgetState(this@SettingWidgetConfigurationActivity, glanceId) { state ->
-                state[SettingWidget.STATE_KEY] =
-                    Json.encodeToString<SettingWidgetState>(SettingWidgetState.Disconnected(session.pairedDevices()))
-            }
-            widget.update(applicationContext, glanceId)
+            initializeWidget(widget, glanceId) {
+                updateAppWidgetState(this@SettingWidgetConfigurationActivity, glanceId) { state ->
+                    val disconnected = SettingWidgetState.Disconnected(session.pairedDevices())
+                    state[SettingWidget.STATE_KEY] = Json.encodeToString<SettingWidgetState>(disconnected)
+                }
+                widget.update(applicationContext, glanceId)
 
-            // we want to exit this activity as quickly as possible, so do this in the background rather than waiting for
-            // the service to bind
-            sendBroadcast(
-                Intent().apply {
-                    `package` = packageName
-                    action = DeviceService.ACTION_UPDATE_WIDGET
-                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                },
-            )
+                // Ask the legacy service for its current state without waiting for the service to bind.
+                sendBroadcast(
+                    Intent().apply {
+                        `package` = packageName
+                        action = DeviceService.ACTION_UPDATE_WIDGET
+                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                    },
+                )
+            }
         }
 
         enableEdgeToEdge()
@@ -199,14 +205,24 @@ class SettingWidgetConfigurationActivity : ComponentActivity() {
             val preferences = widget.getAppWidgetState<Preferences>(context, glanceId)
             enabledSettingIds.value = preferences[settingIdsKey] ?: emptySet()
 
-            widget.updateConnectionStatus(
-                context,
-                session,
-                deviceServiceConnection.connectionStatusFlow.value,
-                glanceId,
-            )
+            initializeWidget(widget, glanceId) {
+                widget.updateConnectionStatus(
+                    context,
+                    session,
+                    deviceServiceConnection.connectionStatusFlow.value,
+                    glanceId,
+                )
+            }
         }
     }
+
+    private suspend fun initializeWidget(widget: SettingWidget, glanceId: GlanceId, publishLegacy: suspend () -> Unit) =
+        pilotSurfaces.initializeWidget(
+            publish = { surface, revision ->
+                widget.updateState(applicationContext, glanceId, surface.toWidgetState(revision))
+            },
+            publishLegacy = publishLegacy,
+        )
 }
 
 enum class Screen {
