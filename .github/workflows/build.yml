@@ -213,6 +213,9 @@ jobs:
           # Interactive cmd does not wait for a windowed program, so a windowed build would leave the previous
           # ERRORLEVEL in this script. The release program is a console application, so cmd waits and the exit
           # codes arrive: 2 for the rejected command and 0 for the successful one.
+          # GitHub's pwsh wrapper makes a native command's non-zero exit a terminating error; this script reads the
+          # exit codes itself, so that wrapper setting is turned off for it.
+          $PSNativeCommandUseErrorActionPreference = $false
           $portable = (Get-ChildItem build-output/openscl4-*-windows-x86_64.exe | Where-Object { $_.Name -notlike '*-setup.exe' }).FullName
           # Run the packaged program directly, without a wrapper that waits for it: interactive cmd is the shell
           # that must keep the exit codes. The previous ERRORLEVEL is set first so a stale value cannot pass.
