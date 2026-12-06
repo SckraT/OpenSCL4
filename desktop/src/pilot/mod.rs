@@ -103,17 +103,6 @@ fn with_pilot(f: impl FnOnce(&mut Pilot)) {
     });
 }
 
-/// Whether the arguments select the closed pilot instead of the normal window.
-pub fn requested<I>(arguments: I) -> bool
-where
-    I: IntoIterator,
-    I::Item: AsRef<str>,
-{
-    arguments
-        .into_iter()
-        .any(|argument| argument.as_ref() == "--desktop-pilot")
-}
-
 /// Opens the closed pilot window and runs it until it is closed.
 ///
 /// The selector always offers the virtual Liberty 4 Pro, which needs no Bluetooth, and every saved Liberty 4

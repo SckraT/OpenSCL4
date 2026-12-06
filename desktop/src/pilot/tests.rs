@@ -1610,7 +1610,6 @@ fn an_unreadable_saved_list_still_offers_the_virtual_device() {
         },
     );
 }
-
 /// The A3954 acceptance scenario: read the confirmed state, change the mode, move a live band, save and apply
 /// an equalizer profile, save a quick preset and apply it. The published curve and the applied mark follow the
 /// session's results, not the values the card requested.
@@ -2588,16 +2587,4 @@ fn a_late_result_does_not_overwrite_a_newer_confirmed_snapshot() {
         ledger.assert_released(1);
         assert_dispatch_stopped(events);
     });
-}
-
-#[test]
-fn the_pilot_is_a_separate_entry_point_from_the_normal_window() {
-    assert!(super::requested(["openscl4", "--desktop-pilot"]));
-    assert!(!super::requested(["openscl4"]));
-    assert!(!super::requested(["openscl4", "--pilot"]));
-    assert!(!super::requested(std::iter::empty::<&str>()));
-    // the normal startup arguments must not select the pilot
-    assert!(!super::requested([
-        "C:\\Program Files\\OpenSCL4\\openscl4.exe"
-    ]));
 }

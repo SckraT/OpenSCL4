@@ -12,9 +12,9 @@ Add the device using the development-information model and grant the required Bl
 
 ## CLI
 
-The retained CLI executable is still `openscq30`. Set `OPENSCQ30_DATABASE_PATH` to an isolated database if you do not want to use its legacy default data directory. These commands use a system-paired device:
+The public `openscl4` command runs the command line for every argument list; the `openscl4-cli` build of the same command line is the headless variant used by CI. Set `OPENSCQ30_DATABASE_PATH` to an isolated database if you do not want to use its legacy default data directory. These commands use a system-paired device:
 
 ```bash
-openscq30 paired-devices add --mac-address YOUR_SOUNDCORE_DEVICE_MAC_ADDRESS --model SoundcoreDevelopment
-openscq30 device --mac-address YOUR_SOUNDCORE_DEVICE_MAC_ADDRESS setting --get stateUpdatePacket --json
+openscl4 paired-devices add --mac-address YOUR_SOUNDCORE_DEVICE_MAC_ADDRESS --model SoundcoreDevelopment
+openscl4 device --mac-address YOUR_SOUNDCORE_DEVICE_MAC_ADDRESS setting --get stateUpdatePacket --json
 ```

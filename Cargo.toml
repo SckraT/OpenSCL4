@@ -72,6 +72,7 @@ openscq30-lib-has = { path = "./lib-has" }
 openscq30-lib-macros = { path = "./lib-macros" }
 openscq30-i18n = { path = "./i18n" }
 openscq30-i18n-macros = { path = "./i18n-macros" }
+openscq30-cli = { path = "./cli" }
 openscl4-protocol = { path = "core/crates/protocol" }
 openscl4-transport = { path = "core/crates/transport" }
 openscl4-models = { path = "core/crates/models" }

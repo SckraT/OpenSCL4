@@ -4,7 +4,7 @@ OpenSCL4 is an independent fork of [OpenSCQ30](https://github.com/Oppzippy/OpenS
 
 ## What remains under upstream names
 
-- Rust crates, the CLI executable and Kotlin source packages retain `openscq30` / `com.oppzippy.openscq30` names. Their names do not determine the installed application's identity.
+- Rust crates and Kotlin source packages retain `openscq30` / `com.oppzippy.openscq30` names. The command line target is `openscl4-cli` and the public command is `openscl4`; those names do not determine the installed application's identity.
 - `gui/` is the inherited libcosmic GUI. Its `com.oppzippy.OpenSCQ30` AppStream/desktop resources, Windows version resources and install recipes describe that client, not the Slint release. Its AppStream CI check is a legacy metadata check.
 - The old release record is preserved in [upstream-changelog.md](upstream-changelog.md). It includes the case-battery entry recovered during branch cleanup. Its version numbers do not prove that this fork published those releases.
 - `fastlane/metadata/android/en-US/changelogs/` and its screenshots are inherited store history/assets. The current English title/descriptions identify OpenSCL4, but the directory is not a ready-to-publish store listing; see [its notes](../../fastlane/README.md).

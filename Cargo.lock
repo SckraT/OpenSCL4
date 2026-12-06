@@ -5707,6 +5707,7 @@ dependencies = [
  "openscl4-transport-bluez",
  "openscl4-transport-mock",
  "openscl4-transport-windows",
+ "openscq30-cli",
  "openscq30-i18n",
  "openscq30-lib",
  "rfd",
