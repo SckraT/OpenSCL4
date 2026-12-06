@@ -13,10 +13,11 @@ internal class RecordingSurfaceSink : ModularPilotSurfaceSink {
     var resetCount = 0
         private set
 
-    override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+    override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
         events += "present"
         surfaces += surface
         revisions += revision
+        return true
     }
 
     override suspend fun resetStaleSurfaces() {
@@ -33,13 +34,11 @@ internal fun testPresenter(
     coordinator: AutoConnectCoordinator,
     scope: CoroutineScope,
     sink: RecordingSurfaceSink = RecordingSurfaceSink(),
-    handoverDelayMillis: Long = 0L,
     retryDelayMillis: Long = 10L,
 ): ModularPilotSurfacePresenter = ModularPilotSurfacePresenter(
     coordinator = coordinator,
     sink = sink,
     scope = scope,
     logger = { _, _ -> },
-    handoverDelayMillis = handoverDelayMillis,
     retryDelayMillis = retryDelayMillis,
 )

@@ -90,6 +90,8 @@ class DeviceService : LifecycleService() {
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning = _isRunning.asStateFlow()
+        private val surfaceOwnership = LegacySurfaceOwnership()
+        internal val ownsSystemSurfaces = surfaceOwnership.held
 
         // A running service is not a connected one: autoconnect needs to tell the two apart to know when to hand
         // its foreground notification over.
@@ -295,6 +297,7 @@ class DeviceService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
+        surfaceOwnership.acquire()
         createNotificationChannel()
 
         lifecycleScope.launch { quickPresetNames.collectLatest { sendNotification() } }
@@ -429,7 +432,9 @@ class DeviceService : LifecycleService() {
         lostRetentionJob?.cancel()
         connectionController.close()
         MainScope().launch {
-            SettingWidget().updateAllConnectionStatus(applicationContext, session, ConnectionStatus.Disconnected)
+            surfaceOwnership.releaseAfter {
+                SettingWidget().updateAllConnectionStatus(applicationContext, session, ConnectionStatus.Disconnected)
+            }
         }
         _ldacState.value = null
         LdacTileService.requestUpdate(applicationContext)

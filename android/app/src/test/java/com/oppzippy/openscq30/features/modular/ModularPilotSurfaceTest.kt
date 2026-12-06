@@ -1,6 +1,7 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.features.soundcoredevice.service.LegacySurfaceOwnership
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
@@ -22,7 +23,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -285,11 +285,12 @@ class ModularPilotSurfaceTest {
         val delivered = mutableListOf<Pair<ModularPilotSurface, Long>>()
         val attempts = AtomicInteger()
         val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
                 if (attempts.getAndIncrement() == 0) {
                     error("the system surface is temporarily unavailable")
                 }
                 delivered += surface to revision.sequence
+                return true
             }
 
             override suspend fun resetStaleSurfaces() = Unit
@@ -301,16 +302,44 @@ class ModularPilotSurfaceTest {
         assertEquals(ModularPilotMode.NORMAL, (delivered.single().first as ModularPilotSurface.Ready).mode)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aSkippedPublicationIsRetriedWithoutAnotherRevision() = runTest {
+        val delivered = mutableListOf<Long>()
+        var attempts = 0
+        val sink = object : ModularPilotSurfaceSink {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
+                if (attempts++ == 0) return false
+                delivered += revision.sequence
+                return true
+            }
+
+            override suspend fun resetStaleSurfaces() = Unit
+        }
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = coordinator,
+            sink = sink,
+            scope = backgroundScope,
+            retryDelayMillis = 10L,
+        )
+
+        presenter.present(state(sequence = 4L))
+        advanceTimeBy(11L)
+
+        assertEquals(listOf(4L), delivered)
+    }
+
     @Test
     fun consecutiveFailuresKeepOnlyTheLatestPendingRevision() = runBlocking {
         val delivered = mutableListOf<Pair<ModularPilotSurface, Long>>()
         val attempts = AtomicInteger()
         val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
                 if (attempts.getAndIncrement() < 2) {
                     error("the system surface is temporarily unavailable")
                 }
                 delivered += surface to revision.sequence
+                return true
             }
 
             override suspend fun resetStaleSurfaces() = Unit
@@ -329,11 +358,12 @@ class ModularPilotSurfaceTest {
         val attempts = AtomicInteger()
         val delivered = mutableListOf<Long>()
         val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
                 if (attempts.getAndIncrement() < 3) {
                     error("the system surface is temporarily unavailable")
                 }
                 delivered += revision.sequence
+                return true
             }
 
             override suspend fun resetStaleSurfaces() = Unit
@@ -350,12 +380,13 @@ class ModularPilotSurfaceTest {
         val delivered = mutableListOf<Pair<ModularPilotSurface, Long>>()
         var failNext = true
         val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
                 if (failNext) {
                     failNext = false
                     error("the system surface is temporarily unavailable")
                 }
                 delivered += surface to revision.sequence
+                return true
             }
 
             override suspend fun resetStaleSurfaces() = Unit
@@ -376,12 +407,13 @@ class ModularPilotSurfaceTest {
         var failNext = true
         val delivered = mutableListOf<Long>()
         val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
                 if (failNext) {
                     failNext = false
                     error("the system surface is temporarily unavailable")
                 }
                 delivered += revision.sequence
+                return true
             }
 
             override suspend fun resetStaleSurfaces() = Unit
@@ -391,7 +423,6 @@ class ModularPilotSurfaceTest {
             sink = sink,
             scope = scope,
             logger = { _, _ -> },
-            handoverDelayMillis = 0L,
             retryDelayMillis = 10L,
         )
         presenter.present(state(sequence = 1L))
@@ -406,12 +437,13 @@ class ModularPilotSurfaceTest {
         val delivered = mutableListOf<Pair<ModularPilotSurface, Long>>()
         var failNext = false
         val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
                 if (failNext) {
                     failNext = false
                     error("the system surface is temporarily unavailable")
                 }
                 delivered += surface to revision.sequence
+                return true
             }
 
             override suspend fun resetStaleSurfaces() = Unit
@@ -439,12 +471,13 @@ class ModularPilotSurfaceTest {
         val delivered = mutableListOf<Pair<ModularPilotSurface, Long>>()
         var failures = 2
         val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
                 if (failures > 0) {
                     failures -= 1
                     error("the system surface is temporarily unavailable")
                 }
                 delivered += surface to revision.sequence
+                return true
             }
 
             override suspend fun resetStaleSurfaces() = Unit
@@ -468,12 +501,13 @@ class ModularPilotSurfaceTest {
         val delivered = mutableListOf<ModularPilotSurface>()
         var failNext = false
         val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
                 if (failNext) {
                     failNext = false
                     error("the system surface is temporarily unavailable")
                 }
                 delivered += surface
+                return true
             }
 
             override suspend fun resetStaleSurfaces() = Unit
@@ -483,7 +517,6 @@ class ModularPilotSurfaceTest {
             sink = sink,
             scope = backgroundScope,
             logger = { _, _ -> },
-            handoverDelayMillis = 0L,
             retryDelayMillis = 10L,
         )
         val current = state(sequence = 6L)
@@ -505,7 +538,7 @@ class ModularPilotSurfaceTest {
         var firstAttempts = 0
         var newerAttempts = 0
         val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
                 if (revision.sequence == 1L) {
                     if (firstAttempts++ == 0) error("the first publication failed")
                     retryStarted.complete(Unit)
@@ -514,6 +547,7 @@ class ModularPilotSurfaceTest {
                     if (newerAttempts++ == 0) error("the newer publication failed")
                     newerDelivered.complete(Unit)
                 }
+                return true
             }
 
             override suspend fun resetStaleSurfaces() = Unit
@@ -537,7 +571,7 @@ class ModularPilotSurfaceTest {
         val releaseNewer = CompletableDeferred<Unit>()
         var failedFirstRevision = false
         val sink = object : ModularPilotSurfaceSink {
-            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
+            override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
                 if (revision.sequence == 1L && !failedFirstRevision) {
                     failedFirstRevision = true
                     error("the system surface is temporarily unavailable")
@@ -547,6 +581,7 @@ class ModularPilotSurfaceTest {
                     releaseNewer.await()
                 }
                 delivered += revision.sequence
+                return true
             }
 
             override suspend fun resetStaleSurfaces() = Unit
@@ -556,7 +591,6 @@ class ModularPilotSurfaceTest {
             sink = sink,
             scope = scope,
             logger = { _, _ -> },
-            handoverDelayMillis = 0L,
             retryDelayMillis = 300L,
         )
         // Revision 1 is pending; the retry is scheduled after a delay.
@@ -601,8 +635,8 @@ class ModularPilotSurfaceTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun aLegacyRestartDuringHandoverKeepsTheSurfacesSuppressed() = runTest {
-        val legacyRunning = MutableStateFlow(true)
+    fun theSurfacesStaySuppressedUntilTheLastLegacyWidgetCleanupFinishes() = runTest {
+        val ownership = LegacySurfaceOwnership()
         val sink = RecordingSurfaceSink()
         val presenter = ModularPilotSurfacePresenter(
             coordinator = AutoConnectCoordinator(
@@ -612,35 +646,28 @@ class ModularPilotSurfaceTest {
             ),
             sink = sink,
             scope = backgroundScope,
-            handoverDelayMillis = 250L,
-            legacyServiceRunning = legacyRunning,
+            legacyOwnsSurfaces = ownership.held,
         )
+        ownership.acquire()
         presenter.ensureStarted()
         runCurrent()
+
+        val finishFirstCleanup = CompletableDeferred<Unit>()
+        val firstStop = backgroundScope.async {
+            ownership.releaseAfter { finishFirstCleanup.await() }
+        }
+        advanceTimeBy(1_000L)
         assertEquals(listOf(ModularPilotSurface.Suppressed), sink.surfaces)
 
-        legacyRunning.value = false
+        ownership.acquire()
+        finishFirstCleanup.complete(Unit)
+        firstStop.await()
         runCurrent()
-        advanceTimeBy(100L)
-        legacyRunning.value = true
-        advanceTimeBy(200L)
-
         assertEquals(listOf(ModularPilotSurface.Suppressed), sink.surfaces)
-    }
 
-    @Test
-    fun theSurfaceHandoverWaitsForTheLegacyCleanup() = runBlocking {
-        val sink = RecordingSurfaceSink()
-        val presenter = testPresenter(coordinator, scope, sink, handoverDelayMillis = 40L)
-        val current = state(sequence = 4L)
-        presenter.present(current, legacyActive = true)
-
-        val started = System.nanoTime()
-        presenter.present(current, legacyActive = false)
-        val elapsedMillis = (System.nanoTime() - started) / 1_000_000
-
-        assertTrue("the modular surfaces must wait for the legacy cleanup: $elapsedMillis ms", elapsedMillis >= 35)
-        assertTrue(sink.surfaces.last() is ModularPilotSurface.Ready)
+        ownership.releaseAfter { }
+        runCurrent()
+        assertEquals(listOf(ModularPilotSurface.Suppressed, ModularPilotSurface.Inactive), sink.surfaces)
     }
 
     private suspend fun awaitSink(predicate: () -> Boolean) = withTimeout(5.seconds) {
@@ -655,7 +682,6 @@ class ModularPilotSurfaceTest {
             sink = sink,
             scope = scope,
             logger = { _, _ -> },
-            handoverDelayMillis = 0L,
             retryDelayMillis = 10L,
         )
 

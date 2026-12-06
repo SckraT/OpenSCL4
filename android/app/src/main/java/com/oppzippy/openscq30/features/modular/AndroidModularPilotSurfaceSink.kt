@@ -40,26 +40,27 @@ class AndroidModularPilotSurfaceSink @Inject constructor(@ApplicationContext pri
     ModularPilotSurfaceSink {
     private val notificationManager = context.getSystemService(NotificationManager::class.java)
 
-    override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
-        if (surface is ModularPilotSurface.Suppressed || DeviceService.isRunning.value) {
-            // The legacy device service owns the notification, the widget and the tile while it runs.
-            ModularPilotTile.update(ModularPilotSurface.Suppressed, null)
-            return
+    override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean {
+        if (surface is ModularPilotSurface.Suppressed) {
+            ModularPilotTile.update(surface, null)
+            return true
         }
-        ModularPilotTile.update(surface, revision.sessionToken)
+        if (DeviceService.ownsSystemSurfaces.value) return false
         val widget = SettingWidget()
-        if (surface is ModularPilotSurface.Inactive) {
+        val widgetPublished = if (surface is ModularPilotSurface.Inactive) {
             widget.resetStaleModularState(context)
         } else {
             widget.updateState(context, surface.toWidgetState(revision))
         }
-        // The widget update can suspend across a legacy service start. Check and update the
-        // notification together on the thread that runs that service's lifecycle.
-        withContext(Dispatchers.Main.immediate) {
-            if (!DeviceService.isRunning.value) {
-                presentNotification(surface, revision)
-                LdacTileService.requestUpdate(context)
-            }
+        if (!widgetPublished) return false
+
+        // Review ownership and publish without suspending on the legacy lifecycle thread.
+        return withContext(Dispatchers.Main.immediate) {
+            if (DeviceService.ownsSystemSurfaces.value) return@withContext false
+            ModularPilotTile.update(surface, revision.sessionToken)
+            presentNotification(surface, revision)
+            LdacTileService.requestUpdate(context)
+            true
         }
     }
 

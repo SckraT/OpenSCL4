@@ -243,23 +243,8 @@ class SettingWidget : GlanceAppWidget() {
      * device name null and the widget renders its localized fallback name. The widget offers the explicit
      * Disconnect and Retry actions through the modular action receiver, the same owner the notification uses.
      */
-    internal suspend fun updateState(context: Context, state: SettingWidgetState) {
-        val manager = GlanceAppWidgetManager(context)
-        manager.getGlanceIds(javaClass).forEach { glanceId ->
-            var isChanged = false
-            updateAppWidgetState(context, glanceId) { preferences ->
-                if (DeviceService.isRunning.value) return@updateAppWidgetState
-                val json = Json.encodeToString<SettingWidgetState>(state)
-                if (json != preferences[STATE_KEY]) {
-                    preferences[STATE_KEY] = json
-                    isChanged = true
-                }
-            }
-            if (isChanged) {
-                update(context, glanceId)
-            }
-        }
-    }
+    internal suspend fun updateState(context: Context, state: SettingWidgetState): Boolean =
+        updateModularWidgetState(context) { Json.encodeToString<SettingWidgetState>(state) }
 
     /**
      * Clears a modular widget state cached by a previous process.
@@ -267,23 +252,35 @@ class SettingWidget : GlanceAppWidget() {
      * Only a persisted [SettingWidgetState.Modular] state is replaced; a legacy widget state keeps its
      * paired-device list and connection controls. The replacement state carries no device identifier.
      */
-    internal suspend fun resetStaleModularState(context: Context) {
+    internal suspend fun resetStaleModularState(context: Context): Boolean =
+        updateModularWidgetState(context) { previous ->
+            val current = previous?.let { json ->
+                runCatching { Json.decodeFromString<SettingWidgetState>(json) }.getOrNull()
+            }
+            staleModularReset(current)?.let { Json.encodeToString<SettingWidgetState>(it) }
+        }
+
+    private suspend fun updateModularWidgetState(context: Context, replacement: (String?) -> String?): Boolean {
         val manager = GlanceAppWidgetManager(context)
-        manager.getGlanceIds(javaClass).forEach { glanceId ->
+        for (glanceId in manager.getGlanceIds(javaClass)) {
+            var skipped = false
             var isChanged = false
             updateAppWidgetState(context, glanceId) { preferences ->
-                if (DeviceService.isRunning.value) return@updateAppWidgetState
-                val current = preferences[STATE_KEY]?.let { json ->
-                    runCatching { Json.decodeFromString<SettingWidgetState>(json) }.getOrNull()
+                if (DeviceService.ownsSystemSurfaces.value) {
+                    skipped = true
+                    return@updateAppWidgetState
                 }
-                val reset = staleModularReset(current) ?: return@updateAppWidgetState
-                preferences[STATE_KEY] = Json.encodeToString<SettingWidgetState>(reset)
-                isChanged = true
+                val current = preferences[STATE_KEY]
+                val next = replacement(current)
+                if (next != null && next != current) {
+                    preferences[STATE_KEY] = next
+                    isChanged = true
+                }
             }
-            if (isChanged) {
-                update(context, glanceId)
-            }
+            if (skipped) return false
+            if (isChanged) update(context, glanceId)
         }
+        return true
     }
 
     suspend fun updateConnectionStatus(

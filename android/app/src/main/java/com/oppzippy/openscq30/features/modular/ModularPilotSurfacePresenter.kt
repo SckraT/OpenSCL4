@@ -30,7 +30,8 @@ data class ModularPilotSurfaceRevision(val sequence: Long, val sessionToken: Mod
 
 /** Receives the surface projection of the one shared pilot state flow with its published revision. */
 interface ModularPilotSurfaceSink {
-    suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision)
+    /** Returns false if ownership changed before all surfaces could be published. */
+    suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean
 
     /** Clears stale modular surfaces of a previous process without touching the legacy widget state. */
     suspend fun resetStaleSurfaces()
@@ -60,9 +61,8 @@ class ModularPilotSurfacePresenter internal constructor(
     private val logger: (String, Throwable) -> Unit = { message, failure ->
         Log.w(TAG, message, failure)
     },
-    private val handoverDelayMillis: Long = LEGACY_HANDOVER_DELAY_MILLIS,
     private val retryDelayMillis: Long = RETRY_DELAY_MILLIS,
-    private val legacyServiceRunning: StateFlow<Boolean> = DeviceService.isRunning,
+    private val legacyOwnsSurfaces: StateFlow<Boolean> = DeviceService.ownsSystemSurfaces,
 ) {
     @Inject
     constructor(
@@ -107,8 +107,8 @@ class ModularPilotSurfacePresenter internal constructor(
             }
             while (currentCoroutineContext().isActive) {
                 try {
-                    combine(coordinator.pilotState, legacyServiceRunning) { state, _ -> state }
-                        .collect { state -> present(state) { legacyServiceRunning.value } }
+                    combine(coordinator.pilotState, legacyOwnsSurfaces) { state, _ -> state }
+                        .collect { state -> present(state) { legacyOwnsSurfaces.value } }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (failure: Exception) {
@@ -154,7 +154,6 @@ class ModularPilotSurfacePresenter internal constructor(
     private suspend fun deliverLocked(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision): Boolean =
         try {
             sink.present(surface, revision)
-            true
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {
@@ -163,11 +162,6 @@ class ModularPilotSurfacePresenter internal constructor(
         }
 
     private suspend fun publishLocked(entry: PendingRevision): Boolean {
-        if (lastLegacyActive == true && !entry.isLegacyActive()) {
-            // Give the stopped legacy service time to finish updating the shared widget.
-            delay(handoverDelayMillis)
-        }
-        // The legacy service may have restarted while the handover was suspended.
         val legacyActive = entry.isLegacyActive()
         if (pending == null && entry.revision.sequence == lastSequence && legacyActive == lastLegacyActive) {
             return true
@@ -223,9 +217,6 @@ class ModularPilotSurfacePresenter internal constructor(
 
         /** The delay before a failed collection is restarted. */
         const val RESTART_DELAY_MILLIS = 500L
-
-        /** The delay that lets the legacy service finish its final surface cleanup after it stops. */
-        const val LEGACY_HANDOVER_DELAY_MILLIS = 250L
 
         /** The delay before a rejected surface revision is retried. */
         const val RETRY_DELAY_MILLIS = 100L
