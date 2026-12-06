@@ -252,7 +252,6 @@
     <string name="modular_pilot_widget_mode">Mode</string>
     <string name="modular_pilot_widget_equalizer">Equalizer</string>
     <string name="modular_pilot_widget_ldac">LDAC</string>
-    <string name="modular_pilot_action_failed">The device action failed</string>
     <string name="modular_pilot_tile_unavailable">No modular session</string>
     <string name="modular_pilot_tile_rejected">The device rejected the LDAC change</string>
 </resources>

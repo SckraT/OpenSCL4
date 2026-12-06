@@ -88,7 +88,7 @@ class LdacTileService : TileService() {
             if (!modular.writable) return
             scope.launch {
                 val outcome = try {
-                    modularService.setLdac(!modular.enabled)
+                    modularService.setLdac(!modular.enabled, expectedSession = modularService.activeSessionToken)
                 } catch (_: Exception) {
                     null
                 }

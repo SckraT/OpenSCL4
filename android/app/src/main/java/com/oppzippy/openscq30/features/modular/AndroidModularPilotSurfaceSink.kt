@@ -1,5 +1,6 @@
 package com.oppzippy.openscq30.features.modular
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -10,59 +11,47 @@ import com.oppzippy.openscq30.MainActivity
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.quicksettings.LdacTileService
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
-import com.oppzippy.openscq30.lib.bindings.OpenScq30Session
 import com.oppzippy.openscq30.widget.SettingWidget
-import com.oppzippy.openscq30.widget.SettingWidgetState
 import com.oppzippy.openscq30.widget.toWidgetState
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
  * The Android sink of the shared pilot surface projection.
  *
- * It reuses the device notification, the existing settings widget and the existing LDAC tile; no new
- * user-facing surface is created. The notification uses the device service's channel and id, so at most one
- * device notification exists: while the legacy service runs it owns that id and the presenter suppresses the
- * modular surfaces; when it stops, the presenter presents the current shared state again. The notification
- * is not ongoing, so a stale notification cannot outlive the process that owns the session.
+ * It reuses the device notification channel and id, the existing settings widget and the existing LDAC
+ * tile; no new user-facing surface is created. The modular pilot has no foreground service before
+ * #276/#278, so the legacy `NotificationBuilder` (scoped to the legacy foreground service and its
+ * `ConnectionStatus` model) cannot carry this state; this sink renders the same device notification on the
+ * same channel and id while the legacy service is stopped. While the legacy service runs, the presenter
+ * sends [ModularPilotSurface.Suppressed] and this sink leaves the notification, widget and tile to it.
  *
- * The notification and the widget expose the explicit Disconnect action and the Retry action of a lost
- * session through [ModularPilotActionReceiver], which hands them to the coordinator that owns the session
- * and publishes the resulting typed state through the same shared flow. Addresses and serial numbers never
- * enter the projection, so none of the surfaces can reveal one.
+ * The notification and the widget expose the explicit Disconnect action and, for a lost session, the Retry
+ * action through [ModularPilotActionReceiver]. Each request carries the surface sequence it was built for,
+ * so an action from a notification of a replaced session cannot close or replace the current one. The
+ * notification is not ongoing so the user can dismiss a leftover after the process that owned the session
+ * is gone; the presenter also resets stale surface state at process start.
+ *
+ * Only the public model code and confirmed setting values enter the projection; a widget state never
+ * carries a Bluetooth address or serial number, and the fallback names are localized resources.
  */
-class AndroidModularPilotSurfaceSink @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val session: OpenScq30Session,
-) : ModularPilotSurfaceSink {
+class AndroidModularPilotSurfaceSink @Inject constructor(@ApplicationContext private val context: Context) :
+    ModularPilotSurfaceSink {
     private val notificationManager = context.getSystemService(NotificationManager::class.java)
 
-    override suspend fun present(surface: ModularPilotSurface) {
+    override suspend fun present(surface: ModularPilotSurface, sequence: Long) {
         ModularPilotTile.update(surface)
         if (surface is ModularPilotSurface.Suppressed) {
             // The legacy device service owns the notification, the widget and the tile while it runs.
             return
         }
-        updateWidget(surface)
-        presentNotification(surface)
+        SettingWidget().updateState(context, surface.toWidgetState(sequence))
+        presentNotification(surface, sequence)
         LdacTileService.requestUpdate(context)
     }
 
-    private suspend fun updateWidget(surface: ModularPilotSurface) {
-        val state = if (surface is ModularPilotSurface.Inactive) {
-            SettingWidgetState.Disconnected(
-                pairedDevices = withContext(Dispatchers.IO) { session.pairedDevices() },
-            )
-        } else {
-            surface.toWidgetState()
-        }
-        SettingWidget().updateState(context, state)
-    }
-
-    private fun presentNotification(surface: ModularPilotSurface) {
-        val notification = notificationFor(surface)
+    private fun presentNotification(surface: ModularPilotSurface, sequence: Long) {
+        val notification = notificationFor(surface, sequence)
         if (notification == null) {
             notificationManager.cancel(DeviceService.NOTIFICATION_ID)
             return
@@ -71,7 +60,7 @@ class AndroidModularPilotSurfaceSink @Inject constructor(
         notificationManager.notify(DeviceService.NOTIFICATION_ID, notification)
     }
 
-    private fun notificationFor(surface: ModularPilotSurface): android.app.Notification? {
+    private fun notificationFor(surface: ModularPilotSurface, sequence: Long): Notification? {
         val label = surface.deviceLabel ?: context.getString(R.string.modular_pilot_surface_unknown_device)
         val title = when (surface) {
             is ModularPilotSurface.Inactive -> return null
@@ -91,7 +80,7 @@ class AndroidModularPilotSurfaceSink @Inject constructor(
         val confirmedValues = when (surface) {
             is ModularPilotSurface.Ready -> surface.confirmedValueLines()
 
-            is ModularPilotSurface.Reconnecting -> surface.confirmedValueLines()
+            is ModularPilotSurface.Reconnecting -> surface.confirmedValueLines() + surface.failure.failureLine()
 
             is ModularPilotSurface.Inactive,
             is ModularPilotSurface.Suppressed,
@@ -102,9 +91,7 @@ class AndroidModularPilotSurfaceSink @Inject constructor(
         val status = when (surface) {
             is ModularPilotSurface.Reconnecting -> context.getString(R.string.modular_pilot_status_reconnecting)
 
-            is ModularPilotSurface.Lost -> context.getString(
-                R.string.modular_pilot_status_failed,
-            ) + surface.failure.failureLine()
+            is ModularPilotSurface.Lost -> context.getString(R.string.modular_pilot_status_failed)
 
             is ModularPilotSurface.Connecting -> context.getString(R.string.modular_pilot_status_connecting)
 
@@ -133,7 +120,7 @@ class AndroidModularPilotSurfaceSink @Inject constructor(
                 PendingIntent.getBroadcast(
                     context,
                     ACTION_REQUEST_DISCONNECT,
-                    ModularPilotActionReceiver.disconnectIntent(context),
+                    ModularPilotActionReceiver.disconnectIntent(context, sequence),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
             )
@@ -144,7 +131,7 @@ class AndroidModularPilotSurfaceSink @Inject constructor(
                 PendingIntent.getBroadcast(
                     context,
                     ACTION_REQUEST_RETRY,
-                    ModularPilotActionReceiver.retryIntent(context),
+                    ModularPilotActionReceiver.retryIntent(context, sequence),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
             )
@@ -174,7 +161,6 @@ class AndroidModularPilotSurfaceSink @Inject constructor(
                 context.getString(if (it) R.string.modular_pilot_ldac_on else R.string.modular_pilot_ldac_off),
             )
         },
-        failure.failureLine().trim().ifBlank { null },
     )
 
     private fun ModularPilotFailure.failureLine(): String = "\n" + context.getString(summaryRes())

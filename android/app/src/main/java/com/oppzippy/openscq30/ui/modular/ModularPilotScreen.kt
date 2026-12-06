@@ -42,6 +42,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotCycle
 import com.oppzippy.openscq30.features.modular.ModularPilotEqualizer
 import com.oppzippy.openscq30.features.modular.ModularPilotFailure
+import com.oppzippy.openscq30.features.modular.ModularPilotMode
 import com.oppzippy.openscq30.features.modular.ModularPilotModeOption
 import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
 import com.oppzippy.openscq30.features.modular.ModularPilotQuickPreset
@@ -485,6 +486,19 @@ private fun WriteResultCard(
             }
         }
     }
+}
+
+private fun ModularPilotWriteOutcome.confirmedMode(): ModularPilotMode? = when (this) {
+    is ModularPilotWriteOutcome.Applied -> snapshot.mode
+
+    is ModularPilotWriteOutcome.AlreadyInState -> snapshot.mode
+
+    is ModularPilotWriteOutcome.Accepted -> snapshot.mode
+
+    is ModularPilotWriteOutcome.Rejected,
+    is ModularPilotWriteOutcome.Failed,
+    is ModularPilotWriteOutcome.UnsupportedOutcome,
+    -> null
 }
 
 @Composable

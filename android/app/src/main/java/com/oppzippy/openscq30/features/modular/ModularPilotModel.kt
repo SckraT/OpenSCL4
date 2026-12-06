@@ -2,7 +2,6 @@ package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.lib.bindings.ModularAvailability
 import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
-import com.oppzippy.openscq30.lib.bindings.ModularCapabilities
 import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
@@ -49,18 +48,10 @@ data class ModularPilotSnapshot(
     val charging: Boolean?,
     val mode: ModularPilotMode?,
     val modePosition: Int?,
-    val capabilities: ModularPilotCapabilities = ModularPilotCapabilities(),
     val modeAvailability: ModularPilotAvailability = ModularPilotAvailability.Available,
     val modeOptions: List<ModularPilotModeOption> = emptyList(),
     val equalizer: ModularPilotEqualizer? = null,
     val ldac: ModularPilotToggle? = null,
-)
-
-/** Writes the connected model's driver declares in the shared core. */
-data class ModularPilotCapabilities(
-    val positionedSoundModeWrite: Boolean = false,
-    val equalizerWrite: Boolean = false,
-    val ldacWrite: Boolean = false,
 )
 
 /** One selectable mode of a model with a positioned sound-mode scale. */
@@ -263,17 +254,10 @@ internal fun ModularSnapshot.toPilotSnapshot(): ModularPilotSnapshot = ModularPi
     charging = charging,
     mode = mode?.toPilotMode(),
     modePosition = modePosition,
-    capabilities = capabilities.toPilotCapabilities(),
     modeAvailability = modeAvailability.toPilotAvailability(),
     modeOptions = modeOptions.map { it.toPilotModeOption() },
     equalizer = equalizer?.toPilotEqualizer(),
     ldac = ldac?.toPilotToggle(),
-)
-
-internal fun ModularCapabilities.toPilotCapabilities(): ModularPilotCapabilities = ModularPilotCapabilities(
-    positionedSoundModeWrite = positionedSoundModeWrite,
-    equalizerWrite = equalizerWrite,
-    ldacWrite = ldacWrite,
 )
 
 internal fun ModularSoundModeSetting.toPilotModeOption(): ModularPilotModeOption = ModularPilotModeOption(

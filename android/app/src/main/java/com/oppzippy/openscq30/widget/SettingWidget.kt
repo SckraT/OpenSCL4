@@ -61,7 +61,9 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import com.oppzippy.openscq30.R
 import com.oppzippy.openscq30.features.modular.ModularPilotActionReceiver
+import com.oppzippy.openscq30.features.modular.ModularPilotFailure
 import com.oppzippy.openscq30.features.modular.ModularPilotSurface
+import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
 import com.oppzippy.openscq30.features.modular.deviceLabel
 import com.oppzippy.openscq30.features.modular.formatGainTenths
 import com.oppzippy.openscq30.features.modular.modularModeSummaryRes
@@ -138,10 +140,15 @@ internal sealed class SettingWidgetState {
         val equalizerGains: List<Int>? = null,
         val ldac: Boolean? = null,
         val connection: String = MODULAR_CONNECTION_READY,
+        /** The surface revision the actions in this widget state are addressed to. */
+        val sequence: Long = 0L,
+        /** The typed loss cause code, when the session is lost. */
+        val failureCode: String? = null,
     ) : SettingWidgetState()
 }
 
 /** Connection codes of [SettingWidgetState.Modular]. */
+internal const val MODULAR_CONNECTION_CONNECTING = "CONNECTING"
 internal const val MODULAR_CONNECTION_READY = "READY"
 internal const val MODULAR_CONNECTION_RECONNECTING = "RECONNECTING"
 internal const val MODULAR_CONNECTION_LOST = "LOST"
@@ -500,16 +507,17 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular) 
     Column(
         modifier = GlanceModifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        if (state.connection == MODULAR_CONNECTION_RECONNECTING) {
-            Text(
-                context.getString(R.string.modular_pilot_status_reconnecting),
-                style = defaultTextStyle(),
-            )
-        } else if (state.connection == MODULAR_CONNECTION_LOST) {
-            Text(
-                context.getString(R.string.sound_overview_disconnected),
-                style = defaultTextStyle(),
-            )
+        val status = when (state.connection) {
+            MODULAR_CONNECTION_CONNECTING -> context.getString(R.string.modular_pilot_status_connecting)
+            MODULAR_CONNECTION_RECONNECTING -> context.getString(R.string.modular_pilot_status_reconnecting)
+            MODULAR_CONNECTION_LOST -> context.getString(R.string.sound_overview_disconnected)
+            else -> null
+        }
+        status?.let { Text(it, style = defaultTextStyle()) }
+        state.failureCode?.let { code ->
+            modularFailureSummaryRes(code)?.let { failureRes ->
+                Text(context.getString(failureRes), style = defaultTextStyle())
+            }
         }
         state.firmware?.let { firmware ->
             Text(
@@ -544,13 +552,17 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular) 
             if (state.connection == MODULAR_CONNECTION_LOST) {
                 Button(
                     text = context.getString(R.string.sound_overview_retry),
-                    onClick = actionSendBroadcast(ModularPilotActionReceiver.retryIntent(context)),
+                    onClick = actionSendBroadcast(
+                        ModularPilotActionReceiver.retryIntent(context, state.sequence),
+                    ),
                     modifier = GlanceModifier.defaultWeight(),
                 )
             }
             Button(
                 text = context.getString(R.string.disconnect),
-                onClick = actionSendBroadcast(ModularPilotActionReceiver.disconnectIntent(context)),
+                onClick = actionSendBroadcast(
+                    ModularPilotActionReceiver.disconnectIntent(context, state.sequence),
+                ),
                 modifier = GlanceModifier.defaultWeight(),
             )
         }
@@ -558,8 +570,12 @@ private fun ModularContent(context: Context, state: SettingWidgetState.Modular) 
 }
 
 /** The persisted widget state of one modular surface revision. */
-internal fun ModularPilotSurface.toWidgetState(): SettingWidgetState = when (this) {
-    is ModularPilotSurface.Connecting -> SettingWidgetState.Connecting(deviceName = deviceLabel.orEmpty())
+internal fun ModularPilotSurface.toWidgetState(sequence: Long): SettingWidgetState = when (this) {
+    is ModularPilotSurface.Connecting -> SettingWidgetState.Modular(
+        deviceName = deviceLabel,
+        connection = MODULAR_CONNECTION_CONNECTING,
+        sequence = sequence,
+    )
 
     is ModularPilotSurface.Ready -> SettingWidgetState.Modular(
         deviceName = deviceLabel,
@@ -568,6 +584,7 @@ internal fun ModularPilotSurface.toWidgetState(): SettingWidgetState = when (thi
         equalizerGains = equalizerGains,
         ldac = ldac,
         connection = MODULAR_CONNECTION_READY,
+        sequence = sequence,
     )
 
     is ModularPilotSurface.Reconnecting -> SettingWidgetState.Modular(
@@ -577,16 +594,51 @@ internal fun ModularPilotSurface.toWidgetState(): SettingWidgetState = when (thi
         equalizerGains = equalizerGains,
         ldac = ldac,
         connection = MODULAR_CONNECTION_RECONNECTING,
+        sequence = sequence,
+        failureCode = failure.failureCode(),
     )
 
     is ModularPilotSurface.Lost -> SettingWidgetState.Modular(
         deviceName = deviceLabel,
         connection = MODULAR_CONNECTION_LOST,
+        sequence = sequence,
+        failureCode = failure.failureCode(),
     )
 
     is ModularPilotSurface.Inactive,
     is ModularPilotSurface.Suppressed,
+    // The inactive widget state carries no paired-device list: that legacy list contains raw Bluetooth
+    // addresses, which the masked modular surfaces never expose.
     -> SettingWidgetState.Disconnected(pairedDevices = emptyList())
+}
+
+/** The stable code of a typed pilot failure, persisted instead of a localized string. */
+internal fun ModularPilotFailure.failureCode(): String = when (this) {
+    is ModularPilotFailure.Transport -> when (failure) {
+        ModularPilotTransportFailure.DISCONNECTED -> "TRANSPORT_DISCONNECTED"
+        ModularPilotTransportFailure.ACCESS_DENIED -> "TRANSPORT_ACCESS_DENIED"
+        else -> "TRANSPORT"
+    }
+
+    is ModularPilotFailure.Timeout -> "TIMEOUT"
+
+    is ModularPilotFailure.Encode -> "ENCODE"
+
+    is ModularPilotFailure.Model -> "MODEL"
+
+    is ModularPilotFailure.Closed -> "CLOSED"
+}
+
+/** Resource of a persisted failure code used by the widget, or null for an unknown code. */
+internal fun modularFailureSummaryRes(code: String): Int? = when (code) {
+    "TRANSPORT_DISCONNECTED" -> R.string.modular_pilot_failure_disconnected
+    "TRANSPORT_ACCESS_DENIED" -> R.string.modular_pilot_failure_access_denied
+    "TRANSPORT" -> R.string.modular_pilot_failure_transport
+    "TIMEOUT" -> R.string.modular_pilot_failure_timeout
+    "ENCODE" -> R.string.modular_pilot_failure_encode
+    "MODEL" -> R.string.modular_pilot_failure_model
+    "CLOSED" -> R.string.modular_pilot_failure_closed
+    else -> null
 }
 
 @Composable
