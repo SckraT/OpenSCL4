@@ -296,12 +296,16 @@ fn saved_curve(gains: &[i16]) -> EqualizerSetting {
 /// The enabled quick-preset fields that apply to the session.
 ///
 /// The shared scale positions decide what the mode fields mean; unknown ids, disabled fields and values of the
-/// wrong kind are skipped rather than turned into a device write. The equalizer field keeps the custom marker,
-/// which is the only curve a saved profile or preset carries.
+/// wrong kind are skipped rather than turned into a device write. Each manual strength is kept separately, so
+/// a preset that carries both applies the one its mode uses. A strength outside the writable range is clamped
+/// here, in the client layer, so the shared scale keeps reading a measured device value exactly as it did
+/// before the pilot reused it. The equalizer field keeps the custom marker, which is the only curve a saved
+/// profile or preset carries.
 fn preset_values(fields: &[QuickPresetField]) -> QuickPresetValues {
     let mut values = QuickPresetValues::default();
     let mut mode = None;
-    let mut strength = None;
+    let mut noise_canceling = None;
+    let mut transparency = None;
     for field in fields.iter().filter(|field| field.is_enabled) {
         match field.setting_id.parse::<SettingId>() {
             Ok(SettingId::AmbientSoundMode) => {
@@ -312,9 +316,14 @@ fn preset_values(fields: &[QuickPresetField]) -> QuickPresetValues {
                 };
                 mode = name.and_then(shared_mode);
             }
-            Ok(SettingId::ManualNoiseCanceling | SettingId::ManualTransparency) => {
+            Ok(SettingId::ManualNoiseCanceling) => {
                 if let PresetValue::I32(value) = field.value {
-                    strength = Some(value);
+                    noise_canceling = Some(value);
+                }
+            }
+            Ok(SettingId::ManualTransparency) => {
+                if let PresetValue::I32(value) = field.value {
+                    transparency = Some(value);
                 }
             }
             Ok(SettingId::VolumeAdjustments) => {
@@ -326,6 +335,12 @@ fn preset_values(fields: &[QuickPresetField]) -> QuickPresetValues {
         }
     }
     values.sound_mode = mode.and_then(|mode| {
+        let strength = match mode {
+            SoundMode::NoiseCanceling => noise_canceling,
+            SoundMode::Transparency => transparency,
+            SoundMode::Normal | SoundMode::AirplaneMode => None,
+        }
+        .map(|strength| strength.clamp(1, 5));
         let position = scale_position(shared_mode_name(mode), strength)?;
         Some(SoundModeSetting {
             mode,
@@ -729,6 +744,75 @@ mod tests {
             Some(SoundModeSetting {
                 mode: SoundMode::NoiseCanceling,
                 position: 9,
+            })
+        );
+    }
+
+    #[test]
+    fn a_preset_with_both_manual_strengths_uses_the_one_for_its_mode() {
+        // the strength of the other mode is carried too; the last enabled field must not decide
+        let fields = [
+            field(
+                SettingId::AmbientSoundMode,
+                PresetValue::String(ambient_mode::NOISE_CANCELING.into()),
+            ),
+            field(SettingId::ManualNoiseCanceling, PresetValue::I32(2)),
+            field(SettingId::ManualTransparency, PresetValue::I32(5)),
+        ];
+        assert_eq!(
+            preset_values(&fields).sound_mode,
+            Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 8,
+            })
+        );
+        let fields = [
+            field(
+                SettingId::AmbientSoundMode,
+                PresetValue::String(ambient_mode::TRANSPARENCY.into()),
+            ),
+            field(SettingId::ManualTransparency, PresetValue::I32(5)),
+            field(SettingId::ManualNoiseCanceling, PresetValue::I32(2)),
+        ];
+        assert_eq!(
+            preset_values(&fields).sound_mode,
+            Some(SoundModeSetting {
+                mode: SoundMode::Transparency,
+                position: 1,
+            })
+        );
+    }
+
+    #[test]
+    fn an_out_of_range_stored_strength_is_clamped_for_the_write() {
+        // the shared scale reads a measured device value as measured; a stored preset strength is user input
+        // and is clamped in the client layer to the writable range
+        let fields = [
+            field(
+                SettingId::AmbientSoundMode,
+                PresetValue::String(ambient_mode::NOISE_CANCELING.into()),
+            ),
+            field(SettingId::ManualNoiseCanceling, PresetValue::I32(9)),
+        ];
+        assert_eq!(
+            preset_values(&fields).sound_mode,
+            Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 11,
+            })
+        );
+        let fields = [
+            field(
+                SettingId::AmbientSoundMode,
+                PresetValue::String(ambient_mode::TRANSPARENCY.into()),
+            ),
+            field(SettingId::ManualTransparency, PresetValue::I32(0)),
+        ];
+        assert_eq!(
+            preset_values(&fields).sound_mode,
+            Some(SoundModeSetting {
+                mode: SoundMode::Transparency,
+                position: 5,
             })
         );
     }

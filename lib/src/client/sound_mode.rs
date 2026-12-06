@@ -183,10 +183,13 @@ fn strength_is_set_by_user(settings: &SettingMap, mode_id: SettingId) -> bool {
 
 /// The scale position of a mode at a strength, or None for a mode the scale does not show.
 ///
-/// A mode without a strength is at the weakest position of that mode (`7` for noise canceling, `5` for
-/// transparency), which is also what the device picks when switching to it.
+/// The strength is used as reported: a device reading outside the writable range stays outside it, exactly as
+/// `sound_mode_scale_value` read the device value before. Callers that accept the strength from stored or user
+/// input clamp it to the writable `1..=5` range themselves. A mode without a strength is at the weakest
+/// position of that mode (`7` for noise canceling, `5` for transparency), which is also what the device picks
+/// when switching to it.
 pub fn scale_position(mode: &str, strength: Option<i32>) -> Option<i32> {
-    let strength = strength.map_or(1, |strength| strength.clamp(1, 5));
+    let strength = strength.unwrap_or(1);
     match mode {
         ambient_mode::TRANSPARENCY => Some(SCALE_NORMAL - strength),
         ambient_mode::NORMAL => Some(SCALE_NORMAL),
@@ -524,14 +527,23 @@ mod tests {
         assert_eq!(None, scale_mode(SCALE_MIN - 1));
         assert_eq!(None, scale_mode(SCALE_MAX + 1));
         assert_eq!(None, scale_position(ambient_mode::AIRPLANE, Some(3)));
-        // a strength outside the writable range is clamped the way the device clamps it
+    }
+
+    /// The device value was read without clamping before the helpers were extracted; the release clients must
+    /// not start changing an out-of-range reading.
+    #[test]
+    fn a_measured_strength_outside_the_writable_range_is_read_as_measured() {
         assert_eq!(
-            Some(SCALE_NORMAL + 5),
-            scale_position(ambient_mode::NOISE_CANCELING, Some(9))
+            Some(15),
+            sound_mode_scale_value(&device(ambient_mode::NOISE_CANCELING, 9, 2))
         );
         assert_eq!(
-            Some(SCALE_NORMAL - 1),
-            scale_position(ambient_mode::TRANSPARENCY, Some(0))
+            Some(6),
+            sound_mode_scale_value(&device(ambient_mode::TRANSPARENCY, 3, 0))
+        );
+        assert_eq!(
+            Some(SCALE_NORMAL + 9),
+            scale_position(ambient_mode::NOISE_CANCELING, Some(9))
         );
     }
 }
