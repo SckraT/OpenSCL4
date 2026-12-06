@@ -375,6 +375,18 @@ impl ModularSessionService {
         &self,
         preset: ModularQuickPreset,
     ) -> Result<ModularWriteResult, ModularServiceError> {
+        // A curve must carry exactly the bands the connected model measures: the
+        // projection publishes that many, and the shared setting pads the tail by
+        // the core's rule. This keeps a curve for another model from being
+        // silently padded into a value this model did not publish.
+        if let Some(expected_bands) = self.confirmed_equalizer_bands()
+            && let Some(equalizer) = &preset.equalizer
+            && equalizer.gains_tenths.len() != expected_bands
+        {
+            return Ok(ModularWriteResult::Rejected {
+                reason: ModularRejection::InvalidValue,
+            });
+        }
         let values = match quick_preset_values(&preset) {
             Ok(values) => values,
             Err(reason) => return Ok(ModularWriteResult::Rejected { reason }),
@@ -455,6 +467,20 @@ impl ModularSessionService {
 }
 
 impl ModularSessionService {
+    /// The number of equalizer bands the connected model measures, when the session is ready.
+    fn confirmed_equalizer_bands(&self) -> Option<usize> {
+        let handle = {
+            let state = lock(&self.inner.state);
+            state.session.as_ref()?.handle.clone()
+        };
+        let view = handle.subscribe();
+        let view = view.borrow();
+        match &view.connection {
+            ConnectionState::Ready(device) => Some(device.model.equalizer_bands()),
+            _ => None,
+        }
+    }
+
     /// Dispatches one write under the shared execution right and maps its result.
     ///
     /// The write shares the execution right with [`Self::cycle_sound_mode`], so

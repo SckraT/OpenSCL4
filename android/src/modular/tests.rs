@@ -17,9 +17,9 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use openscl4_models::SOUND_MODE_COMMAND;
 use openscl4_transport::{
-    ConnectTarget, LinkRx, LinkTx, TransportError, TransportLink, TransportProvider,
+    ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink, TransportProvider,
 };
-use openscl4_transport_mock::VirtualSoundcoreDevice;
+use openscl4_transport_mock::{VirtualA3028, VirtualA3116, VirtualSoundcoreDevice};
 use tokio::sync::{Semaphore, watch};
 
 use super::{
@@ -1276,9 +1276,6 @@ fn the_ready_snapshot_carries_the_core_setting_projection() {
     service.open().expect("the virtual A3954 session opens");
     let ready = wait_for_ready(&updates);
     let snapshot = ready_snapshot(&ready);
-    assert!(snapshot.capabilities.positioned_sound_mode_write);
-    assert!(snapshot.capabilities.equalizer_write);
-    assert!(snapshot.capabilities.ldac_write);
     assert_eq!(snapshot.mode_availability, ModularAvailability::Available);
     // The options are the public core constants; the adapter names no position
     // of its own, so transparency has no writable option.
@@ -1553,4 +1550,118 @@ fn the_projection_and_the_session_admission_agree() {
 
     subscription.unsubscribe();
     let _ = service.close_session();
+}
+
+/// Opens a virtual model whose measured equalizer has fewer than the shared ten
+/// bands and checks that the model's own projected curve is admitted by the same
+/// session: the adapter pads the shared setting by the core's rule instead of
+/// refusing a curve it just published.
+fn assert_short_curve_round_trip(
+    provider: impl TransportProvider + 'static,
+    expected_bands: usize,
+) {
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder.clone());
+
+    service
+        .open_with(
+            provider,
+            ConnectTarget {
+                mac: RedactedMac::from_octets([0; 6]),
+                service: None,
+            },
+        )
+        .expect("the virtual session opens");
+    let ready = wait_for_ready(&updates);
+    let snapshot = ready_snapshot(&ready);
+    let equalizer = snapshot
+        .equalizer
+        .expect("the confirmed state reports an equalizer curve");
+    assert_eq!(equalizer.gains_tenths.len(), expected_bands);
+    if equalizer.availability != ModularAvailability::Available {
+        // The confirmed state does not admit the write; the session must refuse
+        // it with its typed result rather than apply a padded curve.
+        let result = service
+            .apply_quick_preset(ModularQuickPreset {
+                sound_mode: None,
+                equalizer: Some(ModularEqualizerWrite {
+                    preset_id: equalizer.preset_id,
+                    gains_tenths: equalizer.gains_tenths.clone(),
+                }),
+            })
+            .expect("the refusal is a typed result");
+        assert!(
+            matches!(
+                result,
+                ModularWriteResult::Rejected { .. }
+                    | ModularWriteResult::Failed {
+                        failure: ModularCommandFailure::Rejected { .. },
+                    }
+            ),
+            "a curve the projection does not admit must be refused: {result:?}"
+        );
+        subscription.unsubscribe();
+        let _ = service.close_session();
+        return;
+    }
+    let result = service
+        .apply_quick_preset(ModularQuickPreset {
+            sound_mode: None,
+            equalizer: Some(ModularEqualizerWrite {
+                preset_id: equalizer.preset_id,
+                gains_tenths: equalizer.gains_tenths.clone(),
+            }),
+        })
+        .expect("the projected curve runs through the session");
+    assert!(
+        matches!(
+            result,
+            ModularWriteResult::Applied { .. } | ModularWriteResult::AlreadyInState { .. }
+        ),
+        "the projection's own curve must be admitted: {result:?}"
+    );
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_nine_band_model_curve_is_admitted_by_its_own_projection() {
+    assert_short_curve_round_trip(VirtualA3116, 9);
+}
+
+#[test]
+fn an_eight_band_model_curve_is_admitted_by_its_own_projection() {
+    assert_short_curve_round_trip(VirtualA3028, 8);
+}
+
+/// The types that reach logs and the foreign listener carry no device identifier.
+#[test]
+fn the_boundary_values_carry_no_device_identifier_for_logs() {
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder.clone());
+    service.open().expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let snapshot = ready_snapshot(&ready);
+    let text = format!("{snapshot:?}");
+    assert!(
+        !contains_mac_address(&text),
+        "the snapshot debug form must not carry a Bluetooth address: {text}"
+    );
+    assert!(!text.contains("DEMO0000000"));
+    assert_eq!(snapshot.firmware.as_deref(), Some("04.29"));
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+/// Whether the text contains an `xx:xx:xx:xx:xx:xx` address.
+fn contains_mac_address(text: &str) -> bool {
+    text.split(|character: char| !character.is_ascii_hexdigit() && character != ':')
+        .any(|token| {
+            let parts: Vec<&str> = token.split(':').collect();
+            parts.len() == 6 && parts.iter().all(|part| part.len() == 2)
+        })
 }

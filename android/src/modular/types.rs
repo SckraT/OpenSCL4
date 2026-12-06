@@ -99,17 +99,6 @@ pub enum ModularAvailabilityReason {
     WriteNotAdmitted,
 }
 
-/// Writes the connected model's driver declares in the shared core.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct ModularCapabilities {
-    /// The model can confirm a sound-mode write with its scale position.
-    pub positioned_sound_mode_write: bool,
-    /// The model can confirm an equalizer curve write.
-    pub equalizer_write: bool,
-    /// The model can confirm an LDAC flag write.
-    pub ldac_write: bool,
-}
-
 /// One measured sound mode and its position on the device's scale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ModularSoundModeSetting {
@@ -185,8 +174,6 @@ pub struct ModularSnapshot {
     pub mode: Option<ModularSoundMode>,
     /// Position of the mode on the device's sound-mode scale, when it has one.
     pub mode_position: Option<i32>,
-    /// Writes the connected model's driver declares.
-    pub capabilities: ModularCapabilities,
     /// Whether the confirmed mode can be changed now.
     pub mode_availability: ModularAvailability,
     /// Modes the model exposes on its positioned scale, in display order.
@@ -589,7 +576,6 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for ModularListenerError {
 /// confirmed [`DeviceState`]; this mapping is the Android boundary adapter and
 /// keeps no client-side copy of the core rules.
 pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
-    let capabilities = state.model.capabilities();
     ModularSnapshot {
         model: state.model.code().to_owned(),
         firmware: state
@@ -609,11 +595,6 @@ pub fn snapshot_from_state(state: DeviceState) -> ModularSnapshot {
         mode_position: state
             .sound_mode_setting()
             .map(|setting| i32::from(setting.position)),
-        capabilities: ModularCapabilities {
-            positioned_sound_mode_write: capabilities.positioned_sound_mode_write,
-            equalizer_write: capabilities.equalizer_write,
-            ldac_write: capabilities.ldac_write,
-        },
         mode_availability: mode_availability(state),
         mode_options: mode_options(state),
         equalizer: state.equalizer.map(|curve| ModularEqualizer {
@@ -728,8 +709,8 @@ pub fn sound_mode_setting(
 /// Converts a submitted quick preset onto the session's typed fields.
 ///
 /// A preset without any enabled field confirms the current state, exactly as
-/// the session contract defines. A curve whose band count does not match the
-/// shared measured curve is refused before any frame.
+/// the session contract defines. A curve whose band count exceeds the shared
+/// measured curve is refused before any frame.
 pub fn quick_preset_values(
     preset: &ModularQuickPreset,
 ) -> Result<QuickPresetValues, ModularRejection> {
@@ -747,9 +728,16 @@ pub fn quick_preset_values(
 }
 
 /// Converts one submitted equalizer curve onto the session's measured setting.
+///
+/// The shared [`EqualizerSetting`] always carries [`EQUALIZER_BANDS`] values while
+/// a model may measure fewer bands. The submitted curve comes from the same
+/// projection, so its values fill the leading bands and the core's padding rule
+/// keeps the remaining bands at zero; a curve longer than the shared setting or
+/// a non-zero band the model does not carry is refused by the session's own
+/// admission (`equalizer_is_writable`), never rewritten here.
 fn equalizer_setting(write: &ModularEqualizerWrite) -> Result<EqualizerSetting, ModularRejection> {
     let mut volume_adjustments = [0_i16; EQUALIZER_BANDS];
-    if write.gains_tenths.len() != EQUALIZER_BANDS {
+    if write.gains_tenths.is_empty() || write.gains_tenths.len() > EQUALIZER_BANDS {
         return Err(ModularRejection::InvalidValue);
     }
     for (slot, gain) in volume_adjustments.iter_mut().zip(&write.gains_tenths) {
