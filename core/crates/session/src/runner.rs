@@ -31,7 +31,9 @@ use crate::{
 const COMMAND_CAPACITY: usize = 8;
 
 struct PendingReply {
-    result: oneshot::Sender<CommandResult>,
+    /// The command result and the revision of the session view that confirmed it. Both are produced at the
+    /// same completion point, so a caller can tell whether its outcome is fresher than a view it already shows.
+    result: oneshot::Sender<(CommandResult, u64)>,
     _slot: OwnedSemaphorePermit,
 }
 
@@ -272,8 +274,34 @@ impl SessionHandle {
     /// after confirmation from device state.
     /// Model support and gain bounds are checked before publication.
     pub fn set_eq_live(&self, setting: EqualizerSetting) -> Result<(), DispatchError> {
+        self.set_eq_live_for_generation(setting, None)
+    }
+
+    /// Publishes the latest live-equalizer curve only while the session is in `expected_generation`.
+    ///
+    /// The generation check and the publication happen under the same submission order as
+    /// [`Self::dispatch_in_generation`], so a value moved on a generation the caller no longer shows is
+    /// refused with [`DispatchError::NotReady`] before any frame instead of being stamped with the session's
+    /// newer generation. The caller never needs to hold a watch borrow while calling this method.
+    pub fn set_eq_live_in_generation(
+        &self,
+        setting: EqualizerSetting,
+        expected_generation: u64,
+    ) -> Result<(), DispatchError> {
+        self.set_eq_live_for_generation(setting, Some(expected_generation))
+    }
+
+    fn set_eq_live_for_generation(
+        &self,
+        setting: EqualizerSetting,
+        expected_generation: Option<u64>,
+    ) -> Result<(), DispatchError> {
+        // Discrete admission and live publication share an order across cloned handles.
         let last_command = self.last_command.lock().expect("session submission order");
         let (generation, device) = self.ready_device()?;
+        if expected_generation.is_some_and(|expected| expected != generation) {
+            return Err(DispatchError::NotReady);
+        }
         if !device.model.capabilities().equalizer_write {
             return Err(DispatchError::UnsupportedEqualizer);
         }
@@ -315,7 +343,7 @@ impl SessionHandle {
 /// An accepted command and its completion result.
 pub struct PendingCommand {
     id: CommandId,
-    outcome: oneshot::Receiver<CommandResult>,
+    outcome: oneshot::Receiver<(CommandResult, u64)>,
     _session: watch::Sender<bool>,
     _commands: mpsc::Sender<Dispatch>,
 }
@@ -335,12 +363,26 @@ impl PendingCommand {
             .map_err(CommandError::without_admission)
     }
 
+    /// Waits for the command and returns the revision of the confirmed session view it completed on.
+    ///
+    /// The result and the revision are captured at the same completion point, so a caller can compare the
+    /// revision with a snapshot it already shows without pairing an older snapshot with a newer revision.
+    pub async fn wait_with_revision(self) -> (CommandResult, u64) {
+        let (result, revision) = self.wait_with_admission_and_revision().await;
+        (result.map_err(CommandError::without_admission), revision)
+    }
+
     /// Waits for the command and distinguishes a pre-write refusal from a
     /// model error after a write was attempted.
     pub async fn wait_with_admission(self) -> CommandResult {
+        self.wait_with_admission_and_revision().await.0
+    }
+
+    /// Waits for the command with the admission distinction and the completion revision.
+    pub async fn wait_with_admission_and_revision(self) -> (CommandResult, u64) {
         self.outcome
             .await
-            .unwrap_or_else(|_| Err(SessionError::Closed.into()))
+            .unwrap_or_else(|_| (Err(SessionError::Closed.into()), 0))
     }
 }
 
@@ -554,11 +596,13 @@ impl SessionRunner {
                             Input::Command(dispatch.command)
                         }
                         ReceivedInput::Dispatch(dispatch) => {
+                            let revision = self.machine.view().revision;
                             Self::complete(
                                 &self.events,
                                 dispatch.command.id,
                                 dispatch.reply,
                                 Err(CommandError::Disconnected),
+                                revision,
                             );
                             effect = Effect::Receive(deadline);
                             continue;
@@ -569,7 +613,8 @@ impl SessionRunner {
                 Effect::Complete(id, result) => {
                     self.publish();
                     if let Some(reply) = self.replies.remove(&id) {
-                        Self::complete(&self.events, id, reply, result);
+                        let revision = self.machine.view().revision;
+                        Self::complete(&self.events, id, reply, result, revision);
                     }
                     effect = self.machine.next_effect(started.elapsed());
                     continue;
@@ -591,6 +636,7 @@ impl SessionRunner {
         self.publish();
         self.commands.close();
         let generation = self.machine.view().generation;
+        let revision = self.machine.view().revision;
         while let Ok(dispatch) = self.commands.try_recv() {
             Self::complete(
                 &self.events,
@@ -603,6 +649,7 @@ impl SessionRunner {
                         CommandError::Disconnected
                     },
                 ),
+                revision,
             );
         }
         for (id, reply) in std::mem::take(&mut self.replies) {
@@ -611,6 +658,7 @@ impl SessionRunner {
                 id,
                 reply,
                 Err(self.machine.terminal_command_error(id)),
+                revision,
             );
         }
     }
@@ -629,12 +677,13 @@ impl SessionRunner {
         &mut self,
         interrupted_preset: Option<(CommandId, CommandError)>,
     ) {
+        let revision = self.machine.view().revision;
         for (id, reply) in std::mem::take(&mut self.replies) {
             let error = match &interrupted_preset {
                 Some((preset_id, error)) if id == *preset_id => error.clone(),
                 _ => CommandError::Disconnected,
             };
-            Self::complete(&self.events, id, reply, Err(error));
+            Self::complete(&self.events, id, reply, Err(error), revision);
         }
         while let Ok(dispatch) = self.commands.try_recv() {
             Self::complete(
@@ -642,6 +691,7 @@ impl SessionRunner {
                 dispatch.command.id,
                 dispatch.reply,
                 Err(CommandError::Disconnected),
+                revision,
             );
         }
     }
@@ -651,14 +701,16 @@ impl SessionRunner {
         id: CommandId,
         reply: PendingReply,
         result: CommandResult,
+        revision: u64,
     ) {
         let PendingReply {
             result: sender,
             _slot: slot,
         } = reply;
         drop(slot);
-        // The submitter and the event subscribers each receive the outcome.
-        let _ = sender.send(result.clone());
+        // The submitter and the event subscribers each receive the outcome. The submitter also learns the
+        // revision of the view the outcome was completed on, captured at this same point.
+        let _ = sender.send((result.clone(), revision));
         let _ = events.send(SessionEvent::CommandCompleted {
             id,
             result: result.map_err(CommandError::without_admission),

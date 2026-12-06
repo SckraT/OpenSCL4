@@ -17,6 +17,8 @@ workspace = true
 
 [dependencies]
 openscq30-lib = { workspace = true }
+openscl4-models = { workspace = true }
+openscl4-profiles = { workspace = true }
 # The public command runs the command line for every argument list except the window's own starts.
 openscq30-cli = { workspace = true }
 openscl4-session = { workspace = true }
@@ -42,7 +44,6 @@ rfd = { workspace = true, features = ["xdg-portal", "tokio"] }
 [dev-dependencies]
 async-trait = { workspace = true }
 bytes = { workspace = true }
-openscl4-models = { workspace = true }
 openscl4-protocol = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tempfile = { workspace = true }

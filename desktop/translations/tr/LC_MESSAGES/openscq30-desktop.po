@@ -1130,3 +1130,6 @@ msgstr "Masaüstü ve hızlı erişim"
 
 msgid "The notification area icon is unavailable. Closing the window quits the app."
 msgstr "The notification area icon is unavailable. Closing the window quits the app."
+
+msgid "Accepted"
+msgstr "Kabul edildi"
