@@ -15,6 +15,8 @@ import com.oppzippy.openscq30.widget.SettingWidget
 import com.oppzippy.openscq30.widget.toWidgetState
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The Android sink of the shared pilot surface projection.
@@ -39,21 +41,26 @@ class AndroidModularPilotSurfaceSink @Inject constructor(@ApplicationContext pri
     private val notificationManager = context.getSystemService(NotificationManager::class.java)
 
     override suspend fun present(surface: ModularPilotSurface, revision: ModularPilotSurfaceRevision) {
-        ModularPilotTile.update(surface, revision.sessionToken)
-        if (surface is ModularPilotSurface.Suppressed) {
+        if (surface is ModularPilotSurface.Suppressed || DeviceService.isRunning.value) {
             // The legacy device service owns the notification, the widget and the tile while it runs.
+            ModularPilotTile.update(ModularPilotSurface.Suppressed, null)
             return
         }
+        ModularPilotTile.update(surface, revision.sessionToken)
+        val widget = SettingWidget()
         if (surface is ModularPilotSurface.Inactive) {
-            // Only a stale modular widget state is cleared; a legacy state keeps its paired-device list.
-            SettingWidget().resetStaleModularState(context)
-            notificationManager.cancel(DeviceService.NOTIFICATION_ID)
-            LdacTileService.requestUpdate(context)
-            return
+            widget.resetStaleModularState(context)
+        } else {
+            widget.updateState(context, surface.toWidgetState(revision))
         }
-        SettingWidget().updateState(context, surface.toWidgetState(revision))
-        presentNotification(surface, revision)
-        LdacTileService.requestUpdate(context)
+        // The widget update can suspend across a legacy service start. Check and update the
+        // notification together on the thread that runs that service's lifecycle.
+        withContext(Dispatchers.Main.immediate) {
+            if (!DeviceService.isRunning.value) {
+                presentNotification(surface, revision)
+                LdacTileService.requestUpdate(context)
+            }
+        }
     }
 
     override suspend fun resetStaleSurfaces() {

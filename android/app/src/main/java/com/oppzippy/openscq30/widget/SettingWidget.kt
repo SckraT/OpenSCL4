@@ -248,6 +248,7 @@ class SettingWidget : GlanceAppWidget() {
         manager.getGlanceIds(javaClass).forEach { glanceId ->
             var isChanged = false
             updateAppWidgetState(context, glanceId) { preferences ->
+                if (DeviceService.isRunning.value) return@updateAppWidgetState
                 val json = Json.encodeToString<SettingWidgetState>(state)
                 if (json != preferences[STATE_KEY]) {
                     preferences[STATE_KEY] = json
@@ -271,6 +272,7 @@ class SettingWidget : GlanceAppWidget() {
         manager.getGlanceIds(javaClass).forEach { glanceId ->
             var isChanged = false
             updateAppWidgetState(context, glanceId) { preferences ->
+                if (DeviceService.isRunning.value) return@updateAppWidgetState
                 val current = preferences[STATE_KEY]?.let { json ->
                     runCatching { Json.decodeFromString<SettingWidgetState>(json) }.getOrNull()
                 }

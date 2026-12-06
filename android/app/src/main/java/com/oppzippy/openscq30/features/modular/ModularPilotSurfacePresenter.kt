@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -61,6 +62,7 @@ class ModularPilotSurfacePresenter internal constructor(
     },
     private val handoverDelayMillis: Long = LEGACY_HANDOVER_DELAY_MILLIS,
     private val retryDelayMillis: Long = RETRY_DELAY_MILLIS,
+    private val legacyServiceRunning: StateFlow<Boolean> = DeviceService.isRunning,
 ) {
     @Inject
     constructor(
@@ -84,8 +86,8 @@ class ModularPilotSurfacePresenter internal constructor(
 
     private data class PendingRevision(
         val revision: ModularPilotSurfaceRevision,
-        val legacyActive: Boolean,
         val surface: ModularPilotSurface,
+        val isLegacyActive: () -> Boolean,
     )
 
     /** Starts observing the shared flow once for the whole process; later callers are no-ops. */
@@ -105,9 +107,8 @@ class ModularPilotSurfacePresenter internal constructor(
             }
             while (currentCoroutineContext().isActive) {
                 try {
-                    combine(coordinator.pilotState, DeviceService.isRunning) { state, legacy ->
-                        state to legacy
-                    }.collect { (state, legacyActive) -> present(state, legacyActive) }
+                    combine(coordinator.pilotState, legacyServiceRunning) { state, _ -> state }
+                        .collect { state -> present(state) { legacyServiceRunning.value } }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (failure: Exception) {
@@ -125,7 +126,10 @@ class ModularPilotSurfacePresenter internal constructor(
      * accepted the revision: a failing sink keeps the revision as the latest pending pair, a newer revision
      * or owner replaces it, and the retry loop publishes the pair that is current when it takes the lock.
      */
-    internal suspend fun present(state: ModularPilotState, legacyActive: Boolean = false) {
+    internal suspend fun present(state: ModularPilotState, legacyActive: Boolean = false) =
+        present(state) { legacyActive }
+
+    private suspend fun present(state: ModularPilotState, isLegacyActive: () -> Boolean) {
         updates.withLock {
             // The coordinator's initial baseline is not a session event; stale surface state was reset above.
             if (state.sequence == 0L) {
@@ -135,27 +139,12 @@ class ModularPilotSurfacePresenter internal constructor(
             if (state.sequence < latestSequence) {
                 return
             }
-            // A failed publication may have changed some surfaces before it threw.
-            if (pending == null && state.sequence == lastSequence && legacyActive == lastLegacyActive) {
-                return
-            }
-            val surface = if (legacyActive) {
-                ModularPilotSurface.Suppressed
-            } else {
-                state.view.toSurface()
-            }
-            if (!legacyActive && lastLegacyActive == true) {
-                // The legacy service sets `isRunning` to false before its final widget update and
-                // notification cleanup; let that cleanup land before the modular surfaces take the same
-                // keys over.
-                delay(handoverDelayMillis)
-            }
             val revision = ModularPilotSurfaceRevision(state.sequence, state.sessionToken)
-            if (deliverLocked(surface, revision)) {
-                markDeliveredLocked(revision, legacyActive)
+            val entry = PendingRevision(revision, state.view.toSurface(), isLegacyActive)
+            if (publishLocked(entry)) {
                 pending = null
             } else {
-                pending = PendingRevision(revision, legacyActive, surface)
+                pending = entry
                 ensureRetryLoopLocked()
             }
         }
@@ -172,6 +161,24 @@ class ModularPilotSurfacePresenter internal constructor(
             logger("the pilot surface sink failed on $surface", failure)
             false
         }
+
+    private suspend fun publishLocked(entry: PendingRevision): Boolean {
+        if (lastLegacyActive == true && !entry.isLegacyActive()) {
+            // Give the stopped legacy service time to finish updating the shared widget.
+            delay(handoverDelayMillis)
+        }
+        // The legacy service may have restarted while the handover was suspended.
+        val legacyActive = entry.isLegacyActive()
+        if (pending == null && entry.revision.sequence == lastSequence && legacyActive == lastLegacyActive) {
+            return true
+        }
+        val surface = if (legacyActive) ModularPilotSurface.Suppressed else entry.surface
+        if (!deliverLocked(surface, entry.revision)) {
+            return false
+        }
+        markDeliveredLocked(entry.revision, legacyActive)
+        return true
+    }
 
     private fun markDeliveredLocked(revision: ModularPilotSurfaceRevision, legacyActive: Boolean) {
         lastSequence = revision.sequence
@@ -195,10 +202,9 @@ class ModularPilotSurfacePresenter internal constructor(
                 val done = updates.withLock {
                     val entry = pending
                     if (entry != null) {
-                        if (!deliverLocked(entry.surface, entry.revision)) {
+                        if (!publishLocked(entry)) {
                             return@withLock false
                         }
-                        markDeliveredLocked(entry.revision, entry.legacyActive)
                         pending = null
                     }
                     // A publication woken by unlock must be able to schedule its own retry.

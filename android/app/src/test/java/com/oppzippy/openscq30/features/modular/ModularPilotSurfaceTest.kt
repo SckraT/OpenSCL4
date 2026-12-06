@@ -22,8 +22,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -595,6 +597,35 @@ class ModularPilotSurfaceTest {
         awaitSink { sink.resetCount == 1 }
         // The reset clears only the persisted modular state, and never waits for a session revision to run.
         assertEquals("reset", sink.events.first())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aLegacyRestartDuringHandoverKeepsTheSurfacesSuppressed() = runTest {
+        val legacyRunning = MutableStateFlow(true)
+        val sink = RecordingSurfaceSink()
+        val presenter = ModularPilotSurfacePresenter(
+            coordinator = AutoConnectCoordinator(
+                session = service,
+                isAutoConnectEnabled = { true },
+                scope = backgroundScope,
+            ),
+            sink = sink,
+            scope = backgroundScope,
+            handoverDelayMillis = 250L,
+            legacyServiceRunning = legacyRunning,
+        )
+        presenter.ensureStarted()
+        runCurrent()
+        assertEquals(listOf(ModularPilotSurface.Suppressed), sink.surfaces)
+
+        legacyRunning.value = false
+        runCurrent()
+        advanceTimeBy(100L)
+        legacyRunning.value = true
+        advanceTimeBy(200L)
+
+        assertEquals(listOf(ModularPilotSurface.Suppressed), sink.surfaces)
     }
 
     @Test
