@@ -2,9 +2,12 @@ package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
 import com.oppzippy.openscq30.lib.bindings.ModularSessionService
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
+import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
+import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -42,6 +45,15 @@ class ModularDeviceService internal constructor(
 
     private val _sessionView = MutableStateFlow(closedView())
     val sessionView: StateFlow<ModularSessionView> = _sessionView.asStateFlow()
+
+    /**
+     * The published view with the identity of the session that produced it.
+     *
+     * A surface renders the snapshot and binds its actions to exactly this token, so an action decided from
+     * a displayed snapshot can never reach a session that replaced it.
+     */
+    private val _publishedSession = MutableStateFlow(ModularPublishedSession(closedView(), null))
+    val publishedSession: StateFlow<ModularPublishedSession> = _publishedSession.asStateFlow()
 
     private var session: ActiveSession? = null
     private var nextGeneration = 0L
@@ -86,14 +98,71 @@ class ModularDeviceService internal constructor(
      * from a re-entered screen waits instead of turning another cycle's intermediate mode into the
      * original. Leaving the screen does not cancel an accepted cycle; an explicit close does.
      */
-    suspend fun cycleSoundMode(): ModularModeCycle = withContext(NonCancellable + dispatcher) {
-        cycle.withLock {
-            val opened = synchronized(lock) { session } ?: throw ModularSessionNotOpenException()
-            if (opened.closing) {
-                throw ModularSessionNotOpenException()
+    suspend fun cycleSoundMode(expectedSession: ModularSessionToken? = null): ModularModeCycle =
+        withContext(NonCancellable + dispatcher) {
+            cycle.withLock {
+                val opened = requireActiveSession(expectedSession)
+                opened.bridge.cycleSoundMode()
             }
-            opened.bridge.cycleSoundMode()
         }
+
+    /**
+     * Changes the confirmed sound mode to one of the snapshot's mode options.
+     *
+     * The Rust bridge validates the request against the session's confirmed state and returns the session's
+     * typed result; a refusal is a value of [ModularWriteResult], not an exception. A write submitted while
+     * no session is open is a [ModularSessionNotOpenException].
+     */
+    suspend fun setSoundMode(
+        setting: ModularSoundModeSetting,
+        expectedSession: ModularSessionToken? = null,
+    ): ModularWriteResult = writeToActiveSession(expectedSession) { it.setSoundMode(setting) }
+
+    /**
+     * Applies the enabled fields of one quick preset.
+     *
+     * The session writes the fields one at a time in its acceptance order and reports the last confirmed
+     * snapshot or its typed interruption. The screen displays that result, never the requested values.
+     */
+    suspend fun applyQuickPreset(
+        preset: ModularQuickPreset,
+        expectedSession: ModularSessionToken? = null,
+    ): ModularWriteResult = writeToActiveSession(expectedSession) { it.applyQuickPreset(preset) }
+
+    /** Enables or disables LDAC and returns the session's typed result. */
+    suspend fun setLdac(enabled: Boolean, expectedSession: ModularSessionToken? = null): ModularWriteResult =
+        writeToActiveSession(expectedSession) { it.setLdac(enabled) }
+
+    /**
+     * Runs one write against the session that is open now.
+     *
+     * The Rust service serializes every write and the lifecycle, so a write submitted during an explicit
+     * close returns the session's typed `Closed` result instead of touching the next session. The caller
+     * keeps the session identity it observed so a late result of a replaced session can be dropped.
+     */
+    private suspend fun writeToActiveSession(
+        expectedSession: ModularSessionToken?,
+        write: (ModularSessionBridge) -> ModularWriteResult,
+    ): ModularWriteResult = withContext(NonCancellable + dispatcher) {
+        write(requireActiveSession(expectedSession).bridge)
+    }
+
+    /**
+     * The session the caller observed, or a typed refusal when it is gone or was replaced.
+     *
+     * A write that was decided for one device must never reach the next one: the session generation is
+     * checked under the same lock that selects it, so an EQ restore queued before a device switch cannot be
+     * applied to the new device.
+     */
+    private fun requireActiveSession(expectedSession: ModularSessionToken?): ActiveSession {
+        val opened = synchronized(lock) { session } ?: throw ModularSessionNotOpenException()
+        if (opened.closing) {
+            throw ModularSessionNotOpenException()
+        }
+        if (expectedSession != null && opened.generation != expectedSession.generation) {
+            throw ModularSessionReplacedException()
+        }
+        return opened
     }
 
     /**
@@ -154,7 +223,7 @@ class ModularDeviceService internal constructor(
                 val registrationId = nextRegistrationId
                 nextRegistrationId += 1
                 active.registrationId = registrationId
-                _sessionView.value = initial
+                publishLocked(initial, ModularSessionToken(generation))
                 registrationId
             }
             // The bridge delivers the cached revision before subscribe returns; it is ignored as a
@@ -167,6 +236,7 @@ class ModularDeviceService internal constructor(
             synchronized(lock) {
                 if (session?.generation == generation) {
                     session = null
+                    publishLocked(closedView(), null)
                 }
             }
             runCatching { opened.destroy() }
@@ -187,7 +257,7 @@ class ModularDeviceService internal constructor(
         val registration = synchronized(lock) {
             if (session?.generation == closing.generation) {
                 session = null
-                _sessionView.value = finalView
+                publishLocked(finalView, null)
             }
             closing.registration
         }
@@ -214,8 +284,16 @@ class ModularDeviceService internal constructor(
                 return
             }
             active.lastRevision = view.revision
-            _sessionView.value = view
+            publishLocked(view, ModularSessionToken(active.generation))
         }
+    }
+
+    /** Publishes one revision and the session token that owns it under the state lock. */
+    private fun publishLocked(view: ModularSessionView, token: ModularSessionToken?) {
+        // The pair is published before the view-only flow, so a collector of either one never observes a
+        // view whose token has not been published yet.
+        _publishedSession.value = ModularPublishedSession(view, token)
+        _sessionView.value = view
     }
 
     private inner class SessionListener(private val generation: Long, private val registrationId: Long) :
@@ -243,6 +321,16 @@ class ModularDeviceService internal constructor(
 /** The service has no open session; the caller must open one before writing. */
 class ModularSessionNotOpenException : IllegalStateException("the modular session is not open")
 
+/** One published session view with the identity of the session that produced it. */
+data class ModularPublishedSession(val view: ModularSessionView, val token: ModularSessionToken?)
+
+/**
+ * The session a caller observed was replaced before its write reached the bridge.
+ *
+ * The action was decided for one device; refusing the write keeps it from reaching the next device.
+ */
+class ModularSessionReplacedException : IllegalStateException("the modular session was replaced")
+
 /**
  * Identifies one open session of a [ModularDeviceService].
  *
@@ -250,4 +338,8 @@ class ModularSessionNotOpenException : IllegalStateException("the modular sessio
  * replaced session never matches a newer one. It is opaque: callers capture it from the service and pass it
  * back to the session-bound close instead of reading it.
  */
-internal class ModularSessionToken(val generation: Long)
+class ModularSessionToken internal constructor(val generation: Long) {
+    override fun equals(other: Any?): Boolean = other is ModularSessionToken && other.generation == generation
+
+    override fun hashCode(): Int = generation.hashCode()
+}

@@ -64,14 +64,58 @@ The modular pilot's JVM tests cover the virtual A3954 session through the UniFFI
 bridge: the confirmed battery and mode snapshot, the typed change and restore
 results, keeping the session when the screen is left, re-subscribing to the
 service on re-entry, releasing the subscription when the service is closed, and
-releasing it from inside the listener callback. Deterministic lifecycle tests
+releasing it from inside the listener callback. The same shared state flow feeds
+the pilot's Compose screen, notification, settings widget and LDAC tile. The
+projection carries the confirmed model, firmware, battery, sound mode,
+equalizer curve and LDAC flag together with the write admission the Rust adapter
+derives from the shared core; the screen renders the mode options, curve and
+LDAC value only from that projection, and each action shows the session's typed
+result instead of the requested value. Leaving and re-entering the screen shows
+the revision the service published meanwhile, a revision of a replaced session
+never reaches a surface, and no surface representation carries a MAC address or
+serial number: the card shows the model and firmware, the widget uses the
+public model code (or its localized fallback name) and the notification shows
+the same model. The notification and the widget offer explicit Disconnect and
+Retry actions that go through the modular action receiver to the same coordinator
+that owns opening and reconnecting; the resulting typed state is published
+through the shared flow and updates every surface. The notification reuses the
+device service channel and notification id and is not ongoing; while the legacy
+device service runs it owns the device notification, widget state and tile value,
+and the modular surfaces stay suppressed until it stops. Revisions are ordered by
+the coordinator's monotonic surface sequence rather than by the per-connection
+generation, so a replaced session that restarts its generation from one is still
+the newest revision and a delayed revision or write result is dropped. The
+settings projection only translates the shared core's public capabilities,
+confirmed-state predicates and typed errors; the pilot offers no writable
+transparency position because the core names none. The quick-preset action
+captures the confirmed fields and applies them through `ApplyQuickPreset`; named
+quick presets with stored slots remain the existing storage path and the 1.x
+migration (#274). The notification is built by the pilot itself because the legacy builder belongs to the legacy foreground service and its connection model, and the modular pilot has no foreground service before #276/#278; it reuses the same channel and id. At process start the presenter publishes the inactive surface, so a Ready widget state cached by the previous process cannot survive without a live session. A notification or widget action carries the surface revision and the process identity it was built for; an action of a replaced session or of a previous process is ignored, and a slow action ends at the broadcast budget. Reopening the pilot screen after a typed loss does not start another attempt; Retry remains the explicit action. The settings projection keeps the model's measured band count in the quick preset while the session's shared equalizer setting is padded to ten bands by the core rule. Each action carries the session token and surface revision of the snapshot it was built from: a write decided from snapshot A is refused when session B replaced it, a disconnect or retry of a replaced revision is ignored even when it was already queued, and a displayed snapshot without a session is a typed refusal. The legacy service retains the shared surfaces until its final widget write completes, including when a replacement service starts during cleanup. A failed or skipped publication keeps the latest pending revision and retries it; the selection of the pending pair, its owner and the delivery share one lock, so a late retry cannot publish over a newer revision. Cancelling a recovery attempt releases the socket the attempt opened, and an explicit Disconnect is preserved when the screen is re-entered, with Connect remaining the explicit way out. A process start clears only a stale modular widget state so the legacy widget keeps its paired-device list. The LDAC tile submits the typed setting write through the
+service while a modular session is open and keeps the legacy path otherwise.
+
+A quick preset retains the confirmed position of a supported sound mode, including
+an ANC position below the maximum. Each new legacy ownership cycle also advances
+the ownership generation so a brief takeover still triggers modular republication.
+Adding or reconfiguring a widget seeds it from the current pilot revision while
+the pilot owns the surfaces. Manual configuration returns success after Glance
+accepts the first update. Pinning from the app uses the launcher's widget ID to
+schedule the same initialization through WorkManager. A retry rereads the
+current state, including the legacy state when the pilot has since closed. The
+collector and retry loop read the current revision after taking the publication
+lock so they cannot roll back a freshly configured widget. The widget keeps a refresh
+pending until Glance accepts it, including when a retry finds the state already
+saved.
+
+Deterministic lifecycle tests
 deliver the listener events in a controlled order: a revision of a replaced
 registration and a delayed initial snapshot of one registration are ignored, a
 reopen waits for the previous link and registration, and a screen that leaves
 during an accepted cycle lets the cycle finish. An explicit close ends the
 queue before it waits for the accepted cycle, so the cycle reports typed results
 and writes no restore frame after the click. The Rust bridge tests cover the
-ordered initial snapshot, concurrent mode cycles restoring the confirmed
+ordered initial snapshot, the confirmed settings projection and its availability,
+the quick-preset, sound-mode and LDAC writes with their typed results, a typed
+refusal before any frame, concurrent mode cycles restoring the confirmed
 original mode, an explicit close during a held mode write, a subscription
 released from the listener callback, and the external reconnect policy that
 reports a lost link as a typed failure without another attempt.

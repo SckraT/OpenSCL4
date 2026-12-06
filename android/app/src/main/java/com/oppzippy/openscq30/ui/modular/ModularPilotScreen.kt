@@ -1,6 +1,5 @@
 package com.oppzippy.openscq30.ui.modular
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -37,16 +36,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
 import com.oppzippy.openscq30.features.modular.ModularPilotBattery
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
 import com.oppzippy.openscq30.features.modular.ModularPilotCycle
+import com.oppzippy.openscq30.features.modular.ModularPilotEqualizer
 import com.oppzippy.openscq30.features.modular.ModularPilotFailure
+import com.oppzippy.openscq30.features.modular.ModularPilotMode
+import com.oppzippy.openscq30.features.modular.ModularPilotModeOption
 import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
+import com.oppzippy.openscq30.features.modular.ModularPilotQuickPreset
 import com.oppzippy.openscq30.features.modular.ModularPilotSnapshot
+import com.oppzippy.openscq30.features.modular.ModularPilotToggle
 import com.oppzippy.openscq30.features.modular.ModularPilotUiState
 import com.oppzippy.openscq30.features.modular.ModularPilotViewModel
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
 import com.oppzippy.openscq30.features.modular.failureRes
+import com.oppzippy.openscq30.features.modular.formatGainTenths
 import com.oppzippy.openscq30.features.modular.statusRes
 import com.oppzippy.openscq30.features.modular.summaryRes
 
@@ -54,7 +60,9 @@ import com.oppzippy.openscq30.features.modular.summaryRes
  * Pilot screen of the modular session.
  *
  * The screen only renders the service state; the session itself is owned by `ModularDeviceService` and
- * survives the screen being left.
+ * survives the screen being left. Setting controls are enabled only from the write admission the shared
+ * state projection carries, and every action renders the session's typed result instead of assuming that
+ * the requested value was applied.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,8 +102,45 @@ fun ModularPilotScreen(onBackClick: () -> Unit, viewModel: ModularPilotViewModel
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { StatusCard(state) }
-            item { SnapshotCard(state.snapshot()) }
-            item { WriteResultCard(state.cycle) }
+            item {
+                ModeCard(
+                    state = state,
+                    onChangeMode = viewModel::changeMode,
+                    onChangeAndRestore = viewModel::changeModeAndRestore,
+                )
+            }
+            item { SnapshotCard(state.snapshot) }
+            item {
+                EqualizerCard(
+                    equalizer = state.snapshot?.equalizer,
+                    writable = state.canChangeEqualizer,
+                    onChangeAndRestore = viewModel::changeEqualizerAndRestore,
+                )
+            }
+            item {
+                LdacCard(
+                    ldac = state.snapshot?.ldac,
+                    writable = state.canToggleLdac,
+                    onToggle = viewModel::toggleLdac,
+                )
+            }
+            item {
+                QuickPresetCard(
+                    preset = state.quickPreset,
+                    result = state.quickPresetResult,
+                    canCapture = state.canCaptureQuickPreset,
+                    canApply = state.canApplyQuickPreset,
+                    onCapture = viewModel::captureQuickPreset,
+                    onApply = viewModel::applyQuickPreset,
+                )
+            }
+            item {
+                WriteResultCard(
+                    lastWrite = state.lastWrite,
+                    cycle = state.cycle,
+                    equalizerCycle = state.equalizerCycle,
+                )
+            }
             state.operationError?.let { error ->
                 item { OperationErrorCard(error) }
             }
@@ -104,7 +149,6 @@ fun ModularPilotScreen(onBackClick: () -> Unit, viewModel: ModularPilotViewModel
                     state = state,
                     onOpenSession = viewModel::openSession,
                     onRetrySession = viewModel::retrySession,
-                    onChangeMode = viewModel::changeModeAndRestore,
                     onCloseSession = viewModel::closeSession,
                 )
             }
@@ -177,6 +221,49 @@ private fun FailureStage(failure: ModularPilotFailure) {
 }
 
 @Composable
+private fun ModeCard(
+    state: ModularPilotUiState,
+    onChangeMode: (ModularPilotModeOption) -> Unit,
+    onChangeAndRestore: () -> Unit,
+) {
+    val snapshot = state.snapshot ?: return
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle(stringResource(R.string.modular_pilot_mode_section))
+            if (snapshot.modeOptions.isEmpty()) {
+                AvailabilityText(snapshot.modeAvailability)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    snapshot.modeOptions.forEach { option ->
+                        OutlinedButton(
+                            onClick = { onChangeMode(option) },
+                            enabled = state.canChangeMode,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(option.mode.summaryRes()), maxLines = 1)
+                        }
+                    }
+                }
+                if (state.canChangeMode) {
+                    Button(
+                        onClick = onChangeAndRestore,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.modular_pilot_change_and_restore))
+                    }
+                } else {
+                    AvailabilityText(snapshot.modeAvailability)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SnapshotCard(snapshot: ModularPilotSnapshot?) {
     if (snapshot == null) {
         Text(
@@ -192,15 +279,8 @@ private fun SnapshotCard(snapshot: ModularPilotSnapshot?) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                stringResource(R.string.modular_pilot_confirmed_state),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            LabeledValue(
-                stringResource(R.string.modular_pilot_model),
-                snapshot.model,
-            )
+            SectionTitle(stringResource(R.string.modular_pilot_confirmed_state))
+            LabeledValue(stringResource(R.string.modular_pilot_model), snapshot.model)
             snapshot.firmware?.let { firmware ->
                 LabeledValue(stringResource(R.string.modular_pilot_firmware), firmware)
             }
@@ -222,50 +302,203 @@ private fun SnapshotCard(snapshot: ModularPilotSnapshot?) {
 }
 
 @Composable
-private fun BatteryRows(battery: ModularPilotBattery) {
-    val rows = listOfNotNull(
-        battery.left?.let { stringResource(R.string.modular_pilot_battery_left) to it },
-        battery.right?.let { stringResource(R.string.modular_pilot_battery_right) to it },
-        battery.case?.let { stringResource(R.string.modular_pilot_battery_case) to it },
-        battery.device?.let { stringResource(R.string.modular_pilot_battery_device) to it },
-    )
-    if (rows.isEmpty()) {
-        return
+private fun EqualizerCard(equalizer: ModularPilotEqualizer?, writable: Boolean, onChangeAndRestore: () -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle(stringResource(R.string.modular_pilot_equalizer_section))
+            if (equalizer == null) {
+                Text(
+                    stringResource(R.string.modular_pilot_equalizer_absent),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    stringResource(
+                        R.string.modular_pilot_equalizer_summary,
+                        equalizer.gainsTenths.size,
+                        equalizer.presetId,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    stringResource(
+                        R.string.modular_pilot_equalizer_gains,
+                        equalizer.gainsTenths.joinToString(" · ") { formatGainTenths(it) },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (writable) {
+                    Button(
+                        onClick = onChangeAndRestore,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.modular_pilot_change_equalizer_and_restore))
+                    }
+                } else {
+                    AvailabilityText(equalizer.availability)
+                }
+            }
+        }
     }
-    LabeledValue(
-        stringResource(R.string.modular_pilot_battery),
-        rows.joinToString(" · ") { (label, level) ->
-            "$label $level%"
-        },
-    )
 }
 
 @Composable
-private fun WriteResultCard(cycle: ModularPilotCycle?) {
+private fun LdacCard(ldac: ModularPilotToggle?, writable: Boolean, onToggle: () -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle(stringResource(R.string.modular_pilot_ldac_section))
+            if (ldac == null) {
+                Text(
+                    stringResource(R.string.modular_pilot_ldac_absent),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                LabeledValue(
+                    stringResource(R.string.modular_pilot_ldac_section),
+                    stringResource(
+                        if (ldac.enabled) {
+                            R.string.modular_pilot_ldac_on
+                        } else {
+                            R.string.modular_pilot_ldac_off
+                        },
+                    ),
+                )
+                if (writable) {
+                    OutlinedButton(
+                        onClick = onToggle,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.modular_pilot_ldac_toggle))
+                    }
+                } else {
+                    AvailabilityText(ldac.availability)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickPresetCard(
+    preset: ModularPilotQuickPreset?,
+    result: ModularPilotWriteOutcome?,
+    canCapture: Boolean,
+    canApply: Boolean,
+    onCapture: () -> Unit,
+    onApply: () -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle(stringResource(R.string.modular_pilot_quick_preset_section))
+            if (preset == null) {
+                Text(
+                    stringResource(R.string.modular_pilot_quick_preset_none),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    stringResource(R.string.modular_pilot_quick_preset_captured, description(preset)),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onCapture,
+                    enabled = canCapture,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.modular_pilot_quick_preset_capture), maxLines = 1)
+                }
+                Button(
+                    onClick = onApply,
+                    enabled = canApply,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.modular_pilot_quick_preset_apply), maxLines = 1)
+                }
+            }
+            result?.let { WriteResultRow(stringResource(R.string.modular_pilot_action_result), it) }
+        }
+    }
+}
+
+@Composable
+private fun description(preset: ModularPilotQuickPreset): String = when {
+    preset.mode != null && preset.equalizer != null -> stringResource(
+        R.string.modular_pilot_quick_preset_mode_and_equalizer,
+        stringResource(preset.mode.mode.summaryRes()),
+    )
+
+    preset.mode != null -> stringResource(
+        R.string.modular_pilot_quick_preset_mode_only,
+        stringResource(preset.mode.mode.summaryRes()),
+    )
+
+    else -> stringResource(R.string.modular_pilot_quick_preset_equalizer_only)
+}
+
+@Composable
+private fun WriteResultCard(
+    lastWrite: ModularPilotWriteOutcome?,
+    cycle: ModularPilotCycle?,
+    equalizerCycle: ModularPilotCycle?,
+) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                stringResource(R.string.modular_pilot_write_result),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            if (cycle == null) {
-                Text(
+            SectionTitle(stringResource(R.string.modular_pilot_write_result))
+            when {
+                // The action that ran last is the one the screen shows; a previous cycle result is cleared
+                // when a new action starts, so a refusal of a single write is never hidden behind it.
+                lastWrite != null ->
+                    WriteResultRow(stringResource(R.string.modular_pilot_action_result), lastWrite)
+
+                cycle != null || equalizerCycle != null -> {
+                    val results = cycle ?: requireNotNull(equalizerCycle)
+                    WriteResultRow(stringResource(R.string.modular_pilot_changed), results.changed)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
+                    WriteResultRow(stringResource(R.string.modular_pilot_restored), results.restored)
+                }
+
+                else -> Text(
                     stringResource(R.string.modular_pilot_no_write),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                return@Column
             }
-            WriteResultRow(stringResource(R.string.modular_pilot_changed), cycle.changed)
-            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
-            WriteResultRow(stringResource(R.string.modular_pilot_restored), cycle.restored)
         }
     }
+}
+
+private fun ModularPilotWriteOutcome.confirmedMode(): ModularPilotMode? = when (this) {
+    is ModularPilotWriteOutcome.Applied -> snapshot.mode
+
+    is ModularPilotWriteOutcome.AlreadyInState -> snapshot.mode
+
+    is ModularPilotWriteOutcome.Accepted -> snapshot.mode
+
+    is ModularPilotWriteOutcome.Rejected,
+    is ModularPilotWriteOutcome.Failed,
+    is ModularPilotWriteOutcome.UnsupportedOutcome,
+    -> null
 }
 
 @Composable
@@ -302,18 +535,43 @@ private fun WriteResultRow(label: String, outcome: ModularPilotWriteOutcome) {
 }
 
 @Composable
+private fun BatteryRows(battery: ModularPilotBattery) {
+    val rows = listOfNotNull(
+        battery.left?.let { stringResource(R.string.modular_pilot_battery_left) to it },
+        battery.right?.let { stringResource(R.string.modular_pilot_battery_right) to it },
+        battery.case?.let { stringResource(R.string.modular_pilot_battery_case) to it },
+        battery.device?.let { stringResource(R.string.modular_pilot_battery_device) to it },
+    )
+    if (rows.isEmpty()) {
+        return
+    }
+    LabeledValue(
+        stringResource(R.string.modular_pilot_battery),
+        rows.joinToString(" · ") { (label, level) ->
+            "$label $level%"
+        },
+    )
+}
+
+@Composable
 private fun OperationErrorCard(error: ModularPilotOperationError) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.errorContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
-            stringResource(error.summaryRes()),
-            modifier = Modifier.padding(16.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onErrorContainer,
-        )
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(R.string.modular_pilot_operation_error),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Text(
+                stringResource(error.summaryRes()),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+        }
     }
 }
 
@@ -322,7 +580,6 @@ private fun Actions(
     state: ModularPilotUiState,
     onOpenSession: () -> Unit,
     onRetrySession: () -> Unit,
-    onChangeMode: () -> Unit,
     onCloseSession: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -357,13 +614,6 @@ private fun Actions(
             }
 
             else -> {
-                Button(
-                    onClick = onChangeMode,
-                    enabled = state.canChangeMode,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.modular_pilot_change_and_restore))
-                }
                 OutlinedButton(
                     onClick = onCloseSession,
                     enabled = !state.busy,
@@ -374,6 +624,25 @@ private fun Actions(
             }
         }
     }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+@Composable
+private fun AvailabilityText(availability: ModularPilotAvailability) {
+    val reason = availability.summaryRes() ?: return
+    Text(
+        stringResource(R.string.modular_pilot_setting_read_only, stringResource(reason)),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -390,13 +659,4 @@ private fun LabeledValue(label: String, value: String) {
         Spacer(Modifier.weight(1f))
         Text(value, style = MaterialTheme.typography.bodyMedium)
     }
-}
-
-/** The confirmed snapshot the screen displays, retained through link loss. */
-private fun ModularPilotUiState.snapshot(): ModularPilotSnapshot? = when (val connection = view.connection) {
-    is ModularPilotConnection.Ready -> connection.snapshot
-    is ModularPilotConnection.Reconnecting -> connection.lastConfirmed
-    is ModularPilotConnection.ReadOnly -> connection.lastConfirmed
-    is ModularPilotConnection.Failed -> connection.lastConfirmed
-    else -> null
 }

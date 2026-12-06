@@ -1,9 +1,14 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.lib.bindings.ModularAvailability
+import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
+import com.oppzippy.openscq30.lib.bindings.ModularEqualizerWrite
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularReadOnlyReason
 import com.oppzippy.openscq30.lib.bindings.ModularRejection
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
@@ -11,8 +16,11 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
+import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
+import com.oppzippy.openscq30.lib.bindings.ModularToggleSetting
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
+import java.math.BigDecimal
 
 /**
  * Typed pilot state of the modular session, independent of the generated bindings.
@@ -22,6 +30,26 @@ import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
  */
 data class ModularPilotView(val revision: Long, val generation: Long, val connection: ModularPilotConnection)
 
+/**
+ * One published pilot revision with a monotonically increasing surface sequence.
+ *
+ * The sequence belongs to the coordinator and never restarts, unlike the session
+ * generation which each new `SessionRunner` starts from one. Consumers that must
+ * drop a delayed revision use this value, so a replaced session with a lower
+ * generation is still accepted as the new state.
+ */
+data class ModularPilotState(
+    val sequence: Long,
+    val view: ModularPilotView,
+    /**
+     * The session that published [view], or null when no session owns it.
+     *
+     * An action decided from this state carries this token, so it can never reach a session that replaced
+     * the displayed snapshot.
+     */
+    val sessionToken: ModularSessionToken? = null,
+)
+
 /** Confirmed device snapshot of the modular session. */
 data class ModularPilotSnapshot(
     val model: String,
@@ -30,7 +58,56 @@ data class ModularPilotSnapshot(
     val charging: Boolean?,
     val mode: ModularPilotMode?,
     val modePosition: Int?,
+    val modeAvailability: ModularPilotAvailability = ModularPilotAvailability.Available,
+    val modeOptions: List<ModularPilotModeOption> = emptyList(),
+    val equalizer: ModularPilotEqualizer? = null,
+    val ldac: ModularPilotToggle? = null,
 )
+
+/** One selectable mode of a model with a positioned sound-mode scale. */
+data class ModularPilotModeOption(val mode: ModularPilotMode, val position: Int)
+
+/** Confirmed equalizer curve and its current write admission. */
+data class ModularPilotEqualizer(
+    val presetId: Int,
+    val gainsTenths: List<Int>,
+    val minGainTenths: Int,
+    val maxGainTenths: Int,
+    val availability: ModularPilotAvailability,
+)
+
+/** Confirmed value of a boolean setting and its current write admission. */
+data class ModularPilotToggle(val enabled: Boolean, val availability: ModularPilotAvailability)
+
+/**
+ * Whether the confirmed state admits a write of one setting.
+ *
+ * Derived in the Rust adapter from the shared core's capabilities and confirmed
+ * state; the Kotlin screen only renders the value and the reason.
+ */
+sealed interface ModularPilotAvailability {
+    data object Available : ModularPilotAvailability
+
+    data class ReadOnly(val reason: ModularPilotAvailabilityReason) : ModularPilotAvailability
+
+    data class Unavailable(val reason: ModularPilotAvailabilityReason) : ModularPilotAvailability
+}
+
+/** Why a setting has no writable value in the confirmed state. */
+enum class ModularPilotAvailabilityReason {
+    MODEL_WITHOUT_WRITE,
+    NOT_REPORTED,
+    WRITE_NOT_ADMITTED,
+}
+
+/** A band gain in tenths of a decibel as a plain decimal, without device precision loss. */
+internal fun formatGainTenths(tenths: Int): String = BigDecimal.valueOf(tenths.toLong(), 1).toPlainString()
+
+/** One quick preset submitted to the session: mode and/or curve. */
+data class ModularPilotQuickPreset(val mode: ModularPilotModeOption?, val equalizer: ModularPilotEqualizerCurve?)
+
+/** One equalizer curve a quick preset writes. */
+data class ModularPilotEqualizerCurve(val presetId: Int, val gainsTenths: List<Int>)
 
 /** Battery percentages reported by the device. */
 data class ModularPilotBattery(val device: Int?, val left: Int?, val right: Int?, val case: Int?)
@@ -151,6 +228,8 @@ sealed interface ModularPilotCommandFailure {
     data class ConfirmationInterrupted(val failure: ModularPilotFailure) : ModularPilotCommandFailure
 
     data object Unconfirmed : ModularPilotCommandFailure
+
+    data class Rejected(val reason: ModularPilotRejection) : ModularPilotCommandFailure
 }
 
 /** Both writes of the reversible mode cycle. */
@@ -185,7 +264,68 @@ internal fun ModularSnapshot.toPilotSnapshot(): ModularPilotSnapshot = ModularPi
     charging = charging,
     mode = mode?.toPilotMode(),
     modePosition = modePosition,
+    modeAvailability = modeAvailability.toPilotAvailability(),
+    modeOptions = modeOptions.map { it.toPilotModeOption() },
+    equalizer = equalizer?.toPilotEqualizer(),
+    ldac = ldac?.toPilotToggle(),
 )
+
+internal fun ModularSoundModeSetting.toPilotModeOption(): ModularPilotModeOption = ModularPilotModeOption(
+    mode = mode.toPilotMode(),
+    position = position,
+)
+
+internal fun ModularAvailability.toPilotAvailability(): ModularPilotAvailability = when (this) {
+    is ModularAvailability.Available -> ModularPilotAvailability.Available
+
+    is ModularAvailability.ReadOnly ->
+        ModularPilotAvailability.ReadOnly(reason.toPilotAvailabilityReason())
+
+    is ModularAvailability.Unavailable ->
+        ModularPilotAvailability.Unavailable(reason.toPilotAvailabilityReason())
+}
+
+internal fun ModularAvailabilityReason.toPilotAvailabilityReason(): ModularPilotAvailabilityReason = when (this) {
+    ModularAvailabilityReason.MODEL_WITHOUT_WRITE -> ModularPilotAvailabilityReason.MODEL_WITHOUT_WRITE
+    ModularAvailabilityReason.NOT_REPORTED -> ModularPilotAvailabilityReason.NOT_REPORTED
+    ModularAvailabilityReason.WRITE_NOT_ADMITTED -> ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED
+}
+
+internal fun ModularEqualizer.toPilotEqualizer(): ModularPilotEqualizer = ModularPilotEqualizer(
+    presetId = presetId.toInt(),
+    gainsTenths = gainsTenths,
+    minGainTenths = minGainTenths,
+    maxGainTenths = maxGainTenths,
+    availability = availability.toPilotAvailability(),
+)
+
+internal fun ModularToggleSetting.toPilotToggle(): ModularPilotToggle = ModularPilotToggle(
+    enabled = enabled,
+    availability = availability.toPilotAvailability(),
+)
+
+/**
+ * The submitted shape of one quick preset.
+ *
+ * The session re-checks every field against its confirmed state and returns its
+ * own typed result, so the screen displays what was confirmed rather than what
+ * was requested. This shape only carries the request to the bridge.
+ */
+internal fun ModularPilotQuickPreset.toBinding(): ModularQuickPreset = ModularQuickPreset(
+    soundMode = mode?.let { option ->
+        ModularSoundModeSetting(mode = option.mode.toBindingMode(), position = option.position)
+    },
+    equalizer = equalizer?.let { curve ->
+        ModularEqualizerWrite(presetId = curve.presetId.toUShort(), gainsTenths = curve.gainsTenths)
+    },
+)
+
+internal fun ModularPilotMode.toBindingMode(): ModularSoundMode = when (this) {
+    ModularPilotMode.NORMAL -> ModularSoundMode.NORMAL
+    ModularPilotMode.NOISE_CANCELING -> ModularSoundMode.NOISE_CANCELING
+    ModularPilotMode.TRANSPARENCY -> ModularSoundMode.TRANSPARENCY
+    ModularPilotMode.AIRPLANE_MODE -> ModularSoundMode.AIRPLANE_MODE
+}
 
 internal fun ModularSoundMode.toPilotMode(): ModularPilotMode = when (this) {
     ModularSoundMode.NORMAL -> ModularPilotMode.NORMAL
@@ -310,6 +450,8 @@ internal fun ModularCommandFailure.toPilotCommandFailure(): ModularPilotCommandF
         ModularPilotCommandFailure.ConfirmationInterrupted(failure.toPilotFailure())
 
     is ModularCommandFailure.Unconfirmed -> ModularPilotCommandFailure.Unconfirmed
+
+    is ModularCommandFailure.Rejected -> ModularPilotCommandFailure.Rejected(reason.toPilotRejection())
 }
 
 /** Maps a typed bridge lifecycle failure onto the pilot vocabulary. */

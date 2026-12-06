@@ -1,10 +1,13 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
+import com.oppzippy.openscq30.lib.bindings.ModularQuickPreset
 import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
 import com.oppzippy.openscq30.lib.bindings.ModularSessionService
 import com.oppzippy.openscq30.lib.bindings.ModularSessionSubscription
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
+import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
+import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 
 /**
  * The synchronous surface of the generated modular-session service.
@@ -21,6 +24,12 @@ internal interface ModularSessionBridge {
     fun subscribe(listener: ModularSessionListener): ModularSessionRegistration
 
     fun cycleSoundMode(): ModularModeCycle
+
+    fun setSoundMode(setting: ModularSoundModeSetting): ModularWriteResult
+
+    fun applyQuickPreset(preset: ModularQuickPreset): ModularWriteResult
+
+    fun setLdac(enabled: Boolean): ModularWriteResult
 
     fun closeSession()
 
@@ -44,6 +53,12 @@ internal class UniFfiModularSessionBridge(private val service: ModularSessionSer
         UniFfiModularSessionRegistration(service.subscribe(listener))
 
     override fun cycleSoundMode(): ModularModeCycle = service.cycleSoundMode()
+
+    override fun setSoundMode(setting: ModularSoundModeSetting): ModularWriteResult = service.setSoundMode(setting)
+
+    override fun applyQuickPreset(preset: ModularQuickPreset): ModularWriteResult = service.applyQuickPreset(preset)
+
+    override fun setLdac(enabled: Boolean): ModularWriteResult = service.setLdac(enabled)
 
     override fun closeSession() = service.closeSession()
 

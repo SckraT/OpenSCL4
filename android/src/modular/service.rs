@@ -38,8 +38,9 @@ use tracing::warn;
 
 use super::types::{
     ModularCommandFailure, ModularConnection, ModularListenerError, ModularModeCycle,
-    ModularRejection, ModularServiceError, ModularSessionView, ModularWriteResult, session_failure,
-    view_from_session,
+    ModularQuickPreset, ModularRejection, ModularServiceError, ModularSessionView,
+    ModularSoundModeSetting, ModularWriteResult, quick_preset_values, session_failure,
+    sound_mode_setting, view_from_session,
 };
 
 /// The delay in which the view mirror delivers the final revision after a close.
@@ -106,8 +107,11 @@ struct Inner {
     /// Serializes open and close, including the time a close spends waiting
     /// for the link to be released.
     lifecycle: Mutex<()>,
-    /// Serializes the whole change-and-restore cycle.
-    cycle: Mutex<()>,
+    /// Serializes every session write: the mode cycle and the single-setting
+    /// writes share one execution right, so two submitted writes never
+    /// interleave their frames and the cycle's original mode is read only when
+    /// no other write can change it.
+    writes: Mutex<()>,
 }
 
 struct ServiceState {
@@ -254,7 +258,7 @@ impl ModularSessionService {
                 }),
                 callbacks: CallbackGate::new(),
                 lifecycle: Mutex::new(()),
-                cycle: Mutex::new(()),
+                writes: Mutex::new(()),
             }),
         })
     }
@@ -325,7 +329,7 @@ impl ModularSessionService {
             .inner
             .existing_runtime()
             .ok_or(ModularServiceError::NotOpen)?;
-        let _cycle = lock(&self.inner.cycle);
+        let _write = lock(&self.inner.writes);
         let handle = {
             let state = lock(&self.inner.state);
             state
@@ -340,6 +344,59 @@ impl ModularSessionService {
         let changed = apply_mode(&runtime, &handle, target);
         let restored = apply_mode(&runtime, &handle, original);
         Ok(ModularModeCycle { changed, restored })
+    }
+
+    /// Changes the confirmed sound mode to one of the snapshot's mode options.
+    ///
+    /// The submitted position is one [`super::types::ModularSnapshot::mode_options`]
+    /// offered for that mode; the session validates the write against its own
+    /// confirmed state and returns its typed result. Unlike [`Self::cycle_sound_mode`]
+    /// this is one user action: no restore frame is sent. A request outside the
+    /// boundary vocabulary is a typed rejection, not a service error.
+    pub fn set_sound_mode(
+        &self,
+        setting: ModularSoundModeSetting,
+    ) -> Result<ModularWriteResult, ModularServiceError> {
+        let setting = match sound_mode_setting(setting) {
+            Ok(setting) => setting,
+            Err(reason) => return Ok(ModularWriteResult::Rejected { reason }),
+        };
+        self.write(SessionCommand::SetSoundMode(setting))
+    }
+
+    /// Applies the enabled fields of one quick preset.
+    ///
+    /// The session writes the fields one at a time in its acceptance order and
+    /// returns the last confirmed snapshot or its typed interruption, so the
+    /// client displays the result the session produced instead of assuming the
+    /// requested values. A preset without enabled fields confirms the current
+    /// state without a frame, as the session contract defines.
+    pub fn apply_quick_preset(
+        &self,
+        preset: ModularQuickPreset,
+    ) -> Result<ModularWriteResult, ModularServiceError> {
+        // A curve must carry exactly the bands the connected model measures: the
+        // projection publishes that many, and the shared setting pads the tail by
+        // the core's rule. This keeps a curve for another model from being
+        // silently padded into a value this model did not publish.
+        if let Some(expected_bands) = self.confirmed_equalizer_bands()
+            && let Some(equalizer) = &preset.equalizer
+            && equalizer.gains_tenths.len() != expected_bands
+        {
+            return Ok(ModularWriteResult::Rejected {
+                reason: ModularRejection::InvalidValue,
+            });
+        }
+        let values = match quick_preset_values(&preset) {
+            Ok(values) => values,
+            Err(reason) => return Ok(ModularWriteResult::Rejected { reason }),
+        };
+        self.write(SessionCommand::ApplyQuickPreset(values))
+    }
+
+    /// Enables or disables LDAC and returns the session's typed result.
+    pub fn set_ldac(&self, enabled: bool) -> Result<ModularWriteResult, ModularServiceError> {
+        self.write(SessionCommand::SetLdac(enabled))
     }
 
     /// Closes the session and releases its listener and link.
@@ -386,7 +443,7 @@ impl ModularSessionService {
         // The cancelled cycle still holds the execution right while it unwinds;
         // waiting for it before the final state is published keeps its tail
         // (and a reopen's fresh session) strictly after the explicit close.
-        let _cycle = lock(&self.inner.cycle);
+        let _write = lock(&self.inner.writes);
         drain_mirror(&runtime, mirror);
         let final_view = {
             let view = handle.subscribe();
@@ -410,6 +467,58 @@ impl ModularSessionService {
 }
 
 impl ModularSessionService {
+    /// The number of equalizer bands the connected model measures, when the session is ready.
+    fn confirmed_equalizer_bands(&self) -> Option<usize> {
+        let handle = {
+            let state = lock(&self.inner.state);
+            state.session.as_ref()?.handle.clone()
+        };
+        let view = handle.subscribe();
+        let view = view.borrow();
+        match &view.connection {
+            ConnectionState::Ready(device) => Some(device.model.equalizer_bands()),
+            _ => None,
+        }
+    }
+
+    /// Dispatches one write under the shared execution right and maps its result.
+    ///
+    /// The write shares the execution right with [`Self::cycle_sound_mode`], so
+    /// two submitted writes never interleave and a cycle's original mode is
+    /// read only when no other write can change it. Every admission and
+    /// confirmation failure is the session's typed result; only a service
+    /// without an open session or runtime is a service error.
+    fn write(&self, command: SessionCommand) -> Result<ModularWriteResult, ModularServiceError> {
+        let runtime = self
+            .inner
+            .existing_runtime()
+            .ok_or(ModularServiceError::NotOpen)?;
+        let _write = lock(&self.inner.writes);
+        let handle = {
+            let state = lock(&self.inner.state);
+            state
+                .session
+                .as_ref()
+                .ok_or(ModularServiceError::NotOpen)?
+                .handle
+                .clone()
+        };
+        let pending = match handle.dispatch(command) {
+            Ok(pending) => pending,
+            Err(error) => {
+                return Ok(ModularWriteResult::Rejected {
+                    reason: ModularRejection::from(error),
+                });
+            }
+        };
+        Ok(match runtime.block_on(pending.wait()) {
+            Ok(outcome) => ModularWriteResult::from(outcome),
+            Err(error) => ModularWriteResult::Failed {
+                failure: ModularCommandFailure::from(error),
+            },
+        })
+    }
+
     /// Starts a session for an explicit transport provider.
     ///
     /// The platform path uses the virtual A3954; tests use this seam for fault

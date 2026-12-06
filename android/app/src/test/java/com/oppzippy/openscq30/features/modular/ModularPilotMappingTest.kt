@@ -1,8 +1,11 @@
 package com.oppzippy.openscq30.features.modular
 
+import com.oppzippy.openscq30.lib.bindings.ModularAvailability
+import com.oppzippy.openscq30.lib.bindings.ModularAvailabilityReason
 import com.oppzippy.openscq30.lib.bindings.ModularBattery
 import com.oppzippy.openscq30.lib.bindings.ModularCommandFailure
 import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularEqualizer
 import com.oppzippy.openscq30.lib.bindings.ModularIoStage
 import com.oppzippy.openscq30.lib.bindings.ModularModeCycle
 import com.oppzippy.openscq30.lib.bindings.ModularReadOnlyReason
@@ -12,6 +15,8 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionFailure
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
+import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
+import com.oppzippy.openscq30.lib.bindings.ModularToggleSetting
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import org.junit.Assert.assertEquals
@@ -140,13 +145,87 @@ class ModularPilotMappingTest {
         assertFalse(ModularPilotUiState().canChangeMode)
     }
 
-    private fun snapshot(mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING, position: Int = 11) =
-        ModularSnapshot(
-            model = "A3954",
-            firmware = "04.29",
-            battery = ModularBattery(device = null, left = 96, right = 98, case = 100),
-            charging = false,
-            mode = mode,
-            modePosition = position,
+    @Test
+    fun readyViewMapsAvailabilityEqualizerAndLdac() {
+        val view = ModularSessionView(
+            revision = 9uL,
+            generation = 1uL,
+            connection = ModularConnection.Ready(snapshot(ldac = true)),
+        ).toPilotView()
+
+        val ready = view.connection as ModularPilotConnection.Ready
+        assertEquals(ModularPilotAvailability.Available, ready.snapshot.modeAvailability)
+        assertEquals(
+            listOf(
+                ModularPilotModeOption(ModularPilotMode.NORMAL, 6),
+                ModularPilotModeOption(ModularPilotMode.NOISE_CANCELING, 11),
+            ),
+            ready.snapshot.modeOptions,
         )
+        val equalizer = requireNotNull(ready.snapshot.equalizer)
+        assertEquals(10, equalizer.gainsTenths.size)
+        assertEquals(-120, equalizer.minGainTenths)
+        assertEquals(134, equalizer.maxGainTenths)
+        assertEquals(ModularPilotAvailability.Available, equalizer.availability)
+        assertEquals(true, requireNotNull(ready.snapshot.ldac).enabled)
+    }
+
+    @Test
+    fun readOnlyAndUnavailableAvailabilityKeepTheirReason() {
+        val equalizer = ModularEqualizer(
+            presetId = 0xfefe.toUShort(),
+            gainsTenths = List(10) { 0 },
+            minGainTenths = -120,
+            maxGainTenths = 134,
+            availability = ModularAvailability.ReadOnly(ModularAvailabilityReason.WRITE_NOT_ADMITTED),
+        )
+        val view = ModularSessionView(
+            revision = 10uL,
+            generation = 1uL,
+            connection = ModularConnection.Ready(snapshot(equalizer = equalizer)),
+        ).toPilotView()
+
+        val ready = view.connection as ModularPilotConnection.Ready
+        assertEquals(
+            ModularPilotAvailability.ReadOnly(ModularPilotAvailabilityReason.WRITE_NOT_ADMITTED),
+            ready.snapshot.equalizer?.availability,
+        )
+    }
+
+    @Test
+    fun aRejectedCommandFailureKeepsItsTypedReason() {
+        val failure = ModularCommandFailure.Rejected(ModularRejection.INVALID_VALUE).toPilotCommandFailure()
+        assertEquals(
+            ModularPilotCommandFailure.Rejected(ModularPilotRejection.INVALID_VALUE),
+            failure,
+        )
+    }
+    private fun snapshot(
+        mode: ModularSoundMode = ModularSoundMode.NOISE_CANCELING,
+        position: Int = 11,
+        ldac: Boolean = false,
+        equalizer: ModularEqualizer? = defaultEqualizer(),
+    ) = ModularSnapshot(
+        model = "A3954",
+        firmware = "04.29",
+        battery = ModularBattery(device = null, left = 96, right = 98, case = 100),
+        charging = false,
+        mode = mode,
+        modePosition = position,
+        modeAvailability = ModularAvailability.Available,
+        modeOptions = listOf(
+            ModularSoundModeSetting(ModularSoundMode.NORMAL, 6),
+            ModularSoundModeSetting(ModularSoundMode.NOISE_CANCELING, 11),
+        ),
+        equalizer = equalizer,
+        ldac = ModularToggleSetting(enabled = ldac, availability = ModularAvailability.Available),
+    )
+
+    private fun defaultEqualizer(): ModularEqualizer = ModularEqualizer(
+        presetId = 0xfefe.toUShort(),
+        gainsTenths = List(10) { 0 },
+        minGainTenths = -120,
+        maxGainTenths = 134,
+        availability = ModularAvailability.Available,
+    )
 }

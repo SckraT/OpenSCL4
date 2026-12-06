@@ -90,6 +90,8 @@ class DeviceService : LifecycleService() {
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning = _isRunning.asStateFlow()
+        private val surfaceOwnership = LegacySurfaceOwnership()
+        internal val systemSurfaceOwnership = surfaceOwnership.state
 
         // A running service is not a connected one: autoconnect needs to tell the two apart to know when to hand
         // its foreground notification over.
@@ -256,7 +258,12 @@ class DeviceService : LifecycleService() {
                         intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
                     if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                         val manager = GlanceAppWidgetManager(applicationContext)
-                        val glanceId = manager.getGlanceIdBy(appWidgetId)
+                        val glanceId = try {
+                            manager.getGlanceIdBy(appWidgetId)
+                        } catch (_: IllegalArgumentException) {
+                            // The launcher can remove the widget while this broadcast is queued.
+                            return
+                        }
                         lifecycleScope.launch {
                             SettingWidget().updateConnectionStatus(
                                 applicationContext,
@@ -295,6 +302,7 @@ class DeviceService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
+        surfaceOwnership.acquire()
         createNotificationChannel()
 
         lifecycleScope.launch { quickPresetNames.collectLatest { sendNotification() } }
@@ -429,7 +437,9 @@ class DeviceService : LifecycleService() {
         lostRetentionJob?.cancel()
         connectionController.close()
         MainScope().launch {
-            SettingWidget().updateAllConnectionStatus(applicationContext, session, ConnectionStatus.Disconnected)
+            surfaceOwnership.releaseAfter {
+                SettingWidget().updateAllConnectionStatus(applicationContext, session, ConnectionStatus.Disconnected)
+            }
         }
         _ldacState.value = null
         LdacTileService.requestUpdate(applicationContext)

@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -60,6 +61,14 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.modular.ModularPilotActionReceiver
+import com.oppzippy.openscq30.features.modular.ModularPilotFailure
+import com.oppzippy.openscq30.features.modular.ModularPilotSurface
+import com.oppzippy.openscq30.features.modular.ModularPilotSurfaceRevision
+import com.oppzippy.openscq30.features.modular.ModularPilotTransportFailure
+import com.oppzippy.openscq30.features.modular.deviceLabel
+import com.oppzippy.openscq30.features.modular.formatGainTenths
+import com.oppzippy.openscq30.features.modular.modularModeSummaryRes
 import com.oppzippy.openscq30.features.soundcoredevice.service.ConnectionStatus
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceService
 import com.oppzippy.openscq30.lib.bindings.AvailabilityReason
@@ -115,7 +124,38 @@ internal sealed class SettingWidgetState {
         // Older cached snapshots lack rows. Wait for fresh device data before offering controls.
         val rows: List<WidgetSetting> = emptyList(),
     ) : SettingWidgetState()
+
+    /**
+     * The modular pilot's confirmed state.
+     *
+     * Only the public model code, firmware-independent values and write admission codes are persisted; the
+     * modular boundary carries no MAC address or serial number, so the widget cannot reveal one. A missing
+     * [deviceName] renders the localized fallback name instead of any identifier.
+     */
+    @Serializable
+    @OptIn(ExperimentalSerializationApi::class)
+    @JsonIgnoreUnknownKeys
+    data class Modular(
+        val deviceName: String? = null,
+        val firmware: String? = null,
+        val mode: String? = null,
+        val equalizerGains: List<Int>? = null,
+        val ldac: Boolean? = null,
+        val connection: String = MODULAR_CONNECTION_READY,
+        /** The surface revision the actions in this widget state are addressed to. */
+        val sequence: Long = 0L,
+        /** The session that published the revision, so an action of a replaced session is rejected. */
+        val sessionTokenGeneration: Long? = null,
+        /** The typed loss cause code, when the session is lost. */
+        val failureCode: String? = null,
+    ) : SettingWidgetState()
 }
+
+/** Connection codes of [SettingWidgetState.Modular]. */
+internal const val MODULAR_CONNECTION_CONNECTING = "CONNECTING"
+internal const val MODULAR_CONNECTION_READY = "READY"
+internal const val MODULAR_CONNECTION_RECONNECTING = "RECONNECTING"
+internal const val MODULAR_CONNECTION_LOST = "LOST"
 
 class SettingWidget : GlanceAppWidget() {
     companion object {
@@ -196,11 +236,60 @@ class SettingWidget : GlanceAppWidget() {
         }
     }
 
+    /**
+     * Publishes one modular pilot surface state to every placed widget.
+     *
+     * The state carries only the public model code and confirmed setting values, never a Bluetooth address
+     * or serial number, so the cached widget state cannot reveal one. A missing model name keeps the state's
+     * device name null and the widget renders its localized fallback name. The widget offers the explicit
+     * Disconnect and Retry actions through the modular action receiver, the same owner the notification uses.
+     */
+    internal suspend fun updateState(context: Context, state: SettingWidgetState): Boolean {
+        val json = Json.encodeToString<SettingWidgetState>(state)
+        return updateModularWidgetState(context) { json }
+    }
+
+    internal suspend fun updateState(context: Context, glanceId: GlanceId, state: SettingWidgetState): Boolean =
+        updateModularWidgetState(context, glanceId) { Json.encodeToString<SettingWidgetState>(state) }
+
+    /**
+     * Clears a modular widget state cached by a previous process.
+     *
+     * Only a persisted [SettingWidgetState.Modular] state is replaced; a legacy widget state keeps its
+     * paired-device list and connection controls. The replacement state carries no device identifier.
+     */
+    internal suspend fun resetStaleModularState(context: Context): Boolean =
+        updateModularWidgetState(context) { previous ->
+            val current = previous?.let { json ->
+                runCatching { Json.decodeFromString<SettingWidgetState>(json) }.getOrNull()
+            }
+            staleModularReset(current)?.let { Json.encodeToString<SettingWidgetState>(it) }
+        }
+
+    private suspend fun updateModularWidgetState(context: Context, replacement: (String?) -> String?): Boolean {
+        val manager = GlanceAppWidgetManager(context)
+        for (glanceId in manager.getGlanceIds(javaClass)) {
+            if (!updateModularWidgetState(context, glanceId, replacement)) return false
+        }
+        return true
+    }
+
+    private suspend fun updateModularWidgetState(
+        context: Context,
+        glanceId: GlanceId,
+        replacement: (String?) -> String?,
+    ): Boolean = publishModularWidgetState(
+        edit = { change -> updateAppWidgetState(context, glanceId) { change(it) } },
+        render = { update(context, glanceId) },
+        replacement = replacement,
+    )
+
     suspend fun updateConnectionStatus(
         context: Context,
         session: OpenScq30Session,
         connectionStatus: ConnectionStatus,
         glanceId: GlanceId,
+        refreshUnchanged: Boolean = false,
     ) {
         var isChanged = false
         updateAppWidgetState(context, glanceId) { preferences ->
@@ -254,8 +343,7 @@ class SettingWidget : GlanceAppWidget() {
                 isChanged = true
             }
         }
-        if (isChanged) {
-            Log.d(TAG, "glance widget $glanceId changed, updating")
+        if (isChanged || refreshUnchanged) {
             update(context, glanceId)
         }
     }
@@ -274,10 +362,19 @@ private fun Content(
             titleBar = {
                 val titleText = when (state) {
                     is SettingWidgetState.Connected -> state.deviceName
+
                     is SettingWidgetState.ConnectedUnconfigured -> state.deviceName
+
                     is SettingWidgetState.Connecting -> state.deviceName
+
                     is SettingWidgetState.Recovering -> state.deviceName
+
                     is SettingWidgetState.Lost -> state.deviceName
+
+                    is SettingWidgetState.Modular ->
+                        state.deviceName
+                            ?: context.getString(R.string.modular_pilot_surface_unknown_device)
+
                     is SettingWidgetState.Disconnected, null -> context.getString(R.string.disconnected)
                 }
 
@@ -363,6 +460,8 @@ private fun Content(
                         rows = state.rows,
                         isCompactLayout = isCompactLayout,
                     )
+
+                    is SettingWidgetState.Modular -> ModularContent(context, state)
                 }
             }
         }
@@ -428,6 +527,200 @@ private fun Lost(context: Context) {
             ),
         )
     }
+}
+
+@Composable
+private fun ModularContent(context: Context, state: SettingWidgetState.Modular) {
+    Column(
+        modifier = GlanceModifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        val status = when (state.connection) {
+            MODULAR_CONNECTION_CONNECTING -> context.getString(R.string.modular_pilot_status_connecting)
+            MODULAR_CONNECTION_RECONNECTING -> context.getString(R.string.modular_pilot_status_reconnecting)
+            MODULAR_CONNECTION_LOST -> context.getString(R.string.sound_overview_disconnected)
+            else -> null
+        }
+        status?.let { Text(it, style = defaultTextStyle()) }
+        state.failureCode?.let { code ->
+            modularFailureSummaryRes(code)?.let { failureRes ->
+                Text(context.getString(failureRes), style = defaultTextStyle())
+            }
+        }
+        state.firmware?.let { firmware ->
+            Text(
+                context.getString(R.string.modular_pilot_firmware) + ": " + firmware,
+                style = defaultTextStyle(),
+            )
+        }
+        state.mode?.let { mode ->
+            modularModeSummaryRes(mode)?.let { modeRes ->
+                Text(
+                    context.getString(R.string.modular_pilot_widget_mode) + ": " + context.getString(modeRes),
+                    style = defaultTextStyle(),
+                )
+            }
+        }
+        state.equalizerGains?.let { gains ->
+            Text(
+                context.getString(R.string.modular_pilot_widget_equalizer) + ": " +
+                    gains.joinToString(" · ") { formatGainTenths(it) },
+                style = defaultTextStyle(),
+            )
+        }
+        state.ldac?.let { enabled ->
+            Text(
+                context.getString(R.string.modular_pilot_widget_ldac) + ": " +
+                    context.getString(if (enabled) R.string.modular_pilot_ldac_on else R.string.modular_pilot_ldac_off),
+                style = defaultTextStyle(),
+            )
+        }
+        Spacer(GlanceModifier.height(6.dp))
+        Row(modifier = GlanceModifier.fillMaxWidth()) {
+            if (state.connection == MODULAR_CONNECTION_LOST) {
+                Button(
+                    text = context.getString(R.string.sound_overview_retry),
+                    onClick = actionSendBroadcast(
+                        ModularPilotActionReceiver.retryIntent(
+                            context,
+                            state.sequence,
+                            state.sessionTokenGeneration,
+                        ),
+                    ),
+                    modifier = GlanceModifier.defaultWeight(),
+                )
+            }
+            Button(
+                text = context.getString(R.string.disconnect),
+                onClick = actionSendBroadcast(
+                    ModularPilotActionReceiver.disconnectIntent(
+                        context,
+                        state.sequence,
+                        state.sessionTokenGeneration,
+                    ),
+                ),
+                modifier = GlanceModifier.defaultWeight(),
+            )
+        }
+    }
+}
+
+private val modularRenderPendingKey = booleanPreferencesKey("modularRenderPending")
+
+/** Writes one widget's projection and keeps its render pending until the host accepts the refresh. */
+internal suspend fun publishModularWidgetState(
+    edit: suspend ((MutablePreferences) -> Unit) -> Unit,
+    render: suspend () -> Unit,
+    replacement: (String?) -> String?,
+): Boolean {
+    var skipped = false
+    var renderPending = false
+    edit { preferences ->
+        if (DeviceService.systemSurfaceOwnership.value.held) {
+            skipped = true
+            return@edit
+        }
+        val current = preferences[SettingWidget.STATE_KEY]
+        val next = replacement(current)
+        if (next != null && next != current) {
+            preferences[SettingWidget.STATE_KEY] = next
+            preferences[modularRenderPendingKey] = true
+        }
+        renderPending = preferences[modularRenderPendingKey] == true
+    }
+    if (skipped) return false
+    if (renderPending) {
+        render()
+        edit { it.remove(modularRenderPendingKey) }
+    }
+    return true
+}
+
+/**
+ * The state a stale modular widget state is replaced with, or null when [state] is not modular and must be
+ * preserved (the legacy widget keeps its paired-device list and connection controls across a restart).
+ */
+internal fun staleModularReset(state: SettingWidgetState?): SettingWidgetState? =
+    if (state is SettingWidgetState.Modular) {
+        SettingWidgetState.Disconnected(pairedDevices = emptyList())
+    } else {
+        null
+    }
+
+/** The persisted widget state of one modular surface revision. */
+internal fun ModularPilotSurface.toWidgetState(revision: ModularPilotSurfaceRevision): SettingWidgetState =
+    when (this) {
+        is ModularPilotSurface.Connecting -> SettingWidgetState.Modular(
+            deviceName = deviceLabel,
+            connection = MODULAR_CONNECTION_CONNECTING,
+            sequence = revision.sequence,
+            sessionTokenGeneration = revision.sessionToken?.generation,
+        )
+
+        is ModularPilotSurface.Ready -> SettingWidgetState.Modular(
+            deviceName = deviceLabel,
+            firmware = firmware,
+            mode = mode?.name,
+            equalizerGains = equalizerGains,
+            ldac = ldac,
+            connection = MODULAR_CONNECTION_READY,
+            sequence = revision.sequence,
+            sessionTokenGeneration = revision.sessionToken?.generation,
+        )
+
+        is ModularPilotSurface.Reconnecting -> SettingWidgetState.Modular(
+            deviceName = deviceLabel,
+            firmware = firmware,
+            mode = mode?.name,
+            equalizerGains = equalizerGains,
+            ldac = ldac,
+            connection = MODULAR_CONNECTION_RECONNECTING,
+            sequence = revision.sequence,
+            sessionTokenGeneration = revision.sessionToken?.generation,
+            failureCode = failure.failureCode(),
+        )
+
+        is ModularPilotSurface.Lost -> SettingWidgetState.Modular(
+            deviceName = deviceLabel,
+            connection = MODULAR_CONNECTION_LOST,
+            sequence = revision.sequence,
+            sessionTokenGeneration = revision.sessionToken?.generation,
+            failureCode = failure.failureCode(),
+        )
+
+        is ModularPilotSurface.Inactive,
+        is ModularPilotSurface.Suppressed,
+        // The inactive widget state carries no paired-device list: that legacy list contains raw Bluetooth
+        // addresses, which the masked modular surfaces never expose.
+        -> SettingWidgetState.Disconnected(pairedDevices = emptyList())
+    }
+
+/** The stable code of a typed pilot failure, persisted instead of a localized string. */
+internal fun ModularPilotFailure.failureCode(): String = when (this) {
+    is ModularPilotFailure.Transport -> when (failure) {
+        ModularPilotTransportFailure.DISCONNECTED -> "TRANSPORT_DISCONNECTED"
+        ModularPilotTransportFailure.ACCESS_DENIED -> "TRANSPORT_ACCESS_DENIED"
+        else -> "TRANSPORT"
+    }
+
+    is ModularPilotFailure.Timeout -> "TIMEOUT"
+
+    is ModularPilotFailure.Encode -> "ENCODE"
+
+    is ModularPilotFailure.Model -> "MODEL"
+
+    is ModularPilotFailure.Closed -> "CLOSED"
+}
+
+/** Resource of a persisted failure code used by the widget, or null for an unknown code. */
+internal fun modularFailureSummaryRes(code: String): Int? = when (code) {
+    "TRANSPORT_DISCONNECTED" -> R.string.modular_pilot_failure_disconnected
+    "TRANSPORT_ACCESS_DENIED" -> R.string.modular_pilot_failure_access_denied
+    "TRANSPORT" -> R.string.modular_pilot_failure_transport
+    "TIMEOUT" -> R.string.modular_pilot_failure_timeout
+    "ENCODE" -> R.string.modular_pilot_failure_encode
+    "MODEL" -> R.string.modular_pilot_failure_model
+    "CLOSED" -> R.string.modular_pilot_failure_closed
+    else -> null
 }
 
 @Composable
