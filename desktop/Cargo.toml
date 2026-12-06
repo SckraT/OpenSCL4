@@ -17,6 +17,8 @@ workspace = true
 
 [dependencies]
 openscq30-lib = { workspace = true }
+# The public command runs the command line for every argument list except the window's own starts.
+openscq30-cli = { workspace = true }
 openscl4-session = { workspace = true }
 openscl4-transport = { workspace = true }
 openscl4-transport-mock = { workspace = true }
@@ -48,7 +50,7 @@ roxmltree = { workspace = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 openscl4-transport-windows = { workspace = true }
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell"] }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 openscl4-transport-bluez = { workspace = true }

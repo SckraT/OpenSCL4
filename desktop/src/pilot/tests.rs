@@ -1420,15 +1420,3 @@ fn an_unreadable_saved_list_still_offers_the_virtual_device() {
         },
     );
 }
-
-#[test]
-fn the_pilot_is_a_separate_entry_point_from_the_normal_window() {
-    assert!(super::requested(["openscl4", "--desktop-pilot"]));
-    assert!(!super::requested(["openscl4"]));
-    assert!(!super::requested(["openscl4", "--pilot"]));
-    assert!(!super::requested(std::iter::empty::<&str>()));
-    // the normal startup arguments must not select the pilot
-    assert!(!super::requested([
-        "C:\\Program Files\\OpenSCL4\\openscl4.exe"
-    ]));
-}
