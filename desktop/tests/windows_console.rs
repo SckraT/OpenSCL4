@@ -1,18 +1,18 @@
-//! The windowed release build has no console of its own, so the Windows command line has to attach to the terminal
-//! that started it. A non-interactive CI runner has no visible terminal for a subprocess, so this test allocates a
-//! console in the test process, points the process standard streams at it (as a terminal does for its children),
-//! starts the public binary as a child of that console, and reads the console screen buffer back. That asserts the
-//! attachment itself without a display and without redirecting the child.
+//! The command line prints into the console that started it, and a terminal keeps the exit code of a console
+//! program. A non-interactive CI runner has no terminal for a subprocess, so this test allocates a console in the
+//! test process, points the process standard streams at it (as a terminal does for its children), starts the
+//! public binary as a child of that console and reads the console screen buffer back.
 //!
-//! The test changes the process standard handles, so it is a single test: the test harness must not print through a
-//! console handle that is about to disappear.
+//! The default binary is the test build. CI points `OPENSCL4_TEST_BINARY` at the packaged Windows program, so the
+//! release build (the one users run) is checked too. The test changes the process standard handles, so it is a
+//! single test: the test harness must not print through a console handle that is about to disappear.
 #![cfg(windows)]
 
 #[cfg(test)]
 mod tests {
     use std::{
-        fs::OpenOptions, os::windows::io::AsRawHandle, process::Command, thread::sleep,
-        time::Duration,
+        fs::OpenOptions, os::windows::io::AsRawHandle, path::PathBuf, process::Command,
+        thread::sleep, time::Duration,
     };
 
     use windows::Win32::{
@@ -23,6 +23,14 @@ mod tests {
             STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetConsoleCursorPosition, SetStdHandle,
         },
     };
+
+    /// The public program to run: the packaged one when CI names it, the test build otherwise.
+    fn program() -> PathBuf {
+        std::env::var_os("OPENSCL4_TEST_BINARY").map_or_else(
+            || PathBuf::from(env!("CARGO_BIN_EXE_openscl4")),
+            PathBuf::from,
+        )
+    }
 
     /// The console this test made the process use, restoring the standard handles when it is dropped.
     struct Console {
@@ -77,10 +85,14 @@ mod tests {
             }
         }
 
-        /// The screen text, read after the command wrote it.
+        /// The console screen text, read for the console's reported buffer size.
         fn text(&self) -> String {
             unsafe {
-                let mut buffer = [0u16; 120 * 30];
+                let mut info = CONSOLE_SCREEN_BUFFER_INFO::default();
+                GetConsoleScreenBufferInfo(self.handle, &mut info).expect("the console size");
+                let width = usize::try_from(info.dwSize.X).unwrap_or(0);
+                let height = usize::try_from(info.dwSize.Y).unwrap_or(0);
+                let mut buffer = vec![0u16; width * height];
                 let mut read = 0;
                 let _ = ReadConsoleOutputCharacterW(
                     self.handle,
@@ -88,14 +100,18 @@ mod tests {
                     COORD { X: 0, Y: 0 },
                     &mut read,
                 );
-                String::from_utf16_lossy(&buffer[..read as usize])
+                buffer
+                    .iter()
+                    .take(usize::try_from(read).unwrap_or(0))
+                    .map(|character| char::from_u32(u32::from(*character)).unwrap_or(' '))
+                    .collect()
             }
         }
 
         /// Runs the public command as a console child and waits until `expected` reaches the screen.
         fn run(&self, arguments: &[&str], expected: &str) -> String {
             self.reset();
-            let status = Command::new(env!("CARGO_BIN_EXE_openscl4"))
+            let status = Command::new(program())
                 .args(arguments)
                 .status()
                 .expect("start the public command in the console");
@@ -122,7 +138,7 @@ mod tests {
     }
 
     #[test]
-    fn the_windowed_binary_prints_into_the_console_that_started_it() {
+    fn the_command_line_prints_into_the_console_that_started_it() {
         let console = Console::open();
 
         let version = console.run(&["--version"], "openscl4 ");

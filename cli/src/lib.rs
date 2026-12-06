@@ -23,21 +23,22 @@ use tracing_subscriber::{EnvFilter, filter::filter_fn, prelude::*};
 /// Runs the command line from the process arguments and returns the exit code the process should end with.
 ///
 /// `program_name` is what help, usage errors, the version and completions call the command: the public desktop
-/// binary passes `openscl4`, the headless binary `openscl4-cli`.
-pub fn main_entry(program_name: &'static str) -> ExitCode {
-    run(program_name, std::env::args_os())
+/// binary passes `openscl4`, the headless binary `openscl4-cli`. `has_window` tells the help which kind of build
+/// this is: the desktop command opens a window when it is started without arguments, the headless build does not.
+pub fn main_entry(program_name: &'static str, has_window: bool) -> ExitCode {
+    run(program_name, has_window, std::env::args_os())
 }
 
 /// Parses `arguments` (the program name first) and runs the selected subcommand.
 ///
 /// `--help`, `--version` and argument errors keep clap's exit codes: 0 after printing help or the version, 2 for
 /// a usage error.
-fn run<I, T>(program_name: &'static str, arguments: I) -> ExitCode
+fn run<I, T>(program_name: &'static str, has_window: bool, arguments: I) -> ExitCode
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    let matches = match cli::build(program_name).try_get_matches_from(arguments) {
+    let matches = match cli::build(program_name, has_window).try_get_matches_from(arguments) {
         Ok(matches) => matches,
         Err(error) => {
             let exit_code = error.exit_code();
@@ -45,6 +46,10 @@ where
             return ExitCode::from(u8::try_from(exit_code).unwrap_or(1));
         }
     };
+    // Keep the multi-thread runtime the command line had as a binary: the session commands drive transports and
+    // their tasks from it, and the desktop command line shares this entry point.
+    // Keep the multi-thread runtime the command line had as a binary: the session commands drive transports and
+    // their tasks from it, and the desktop command line shares this entry point.
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -55,16 +60,20 @@ where
             return ExitCode::FAILURE;
         }
     };
-    runtime.block_on(run_matches(&matches, program_name))
+    runtime.block_on(run_matches(&matches, program_name, has_window))
 }
 
-async fn run_matches(matches: &ArgMatches, program_name: &'static str) -> ExitCode {
+async fn run_matches(
+    matches: &ArgMatches,
+    program_name: &'static str,
+    has_window: bool,
+) -> ExitCode {
     if let Err(err) = initialize_logging(matches) {
         eprintln!("Logging error: {err:?}");
         return ExitCode::FAILURE;
     }
 
-    if let Err(err) = cli::handle(matches, program_name).await {
+    if let Err(err) = cli::handle(matches, program_name, has_window).await {
         if matches.get_count("verbose") > 0 || matches.get_flag("debug-errors") {
             eprintln!("Error: {err:?}");
         } else {

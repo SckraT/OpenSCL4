@@ -9,7 +9,7 @@ use macaddr::MacAddr6;
 use openscl4_session::{ModelDriver, registry};
 use openscq30_lib::DeviceModel;
 
-pub fn build(program_name: &'static str) -> Command {
+pub fn build(program_name: &'static str, has_window: bool) -> Command {
     let mac_address_arg = arg!(-a --"mac-address" <MAC_ADDRESS> "Device's mac address")
         .required(true)
         .value_parser(value_parser!(MacAddr6));
@@ -22,13 +22,7 @@ pub fn build(program_name: &'static str) -> Command {
         .version(env!("CARGO_PKG_VERSION"))
         .about("Application for managing Soundcore's bluetooth headphones, earbuds, and speakers")
         .max_term_width(100) // Width is 100 by default in clap v5, so remove this when it releases
-        .after_help(
-"The public openscl4 command opens the desktop window when it is started without arguments; the subcommands below run in the terminal.
-
-A device must first be paired with openscl4. This is not the same as bluetooth pairing. This refers to informing openscl4 of the mac address and model of the device. See `openscl4 paired-devices`.
-
-Once the device is paired, see `openscl4 device` to interact with device settings."
-        )
+        .after_help(after_help(program_name, has_window))
         .arg(
             arg!(--"debug-errors" "Displays additional information with errors for debugging purposes. Deprecated, use --verbose instead.")
                 .hide(true)
@@ -254,11 +248,32 @@ Equalizers: All bands must be specified, and numbers should be separated with ',
         )
 }
 
-pub async fn handle(matches: &ArgMatches, program_name: &'static str) -> anyhow::Result<()> {
+/// The help text below the options. The desktop command also opens a window; the headless build says so
+/// instead of describing the desktop command's window as its own behaviour.
+fn after_help(program_name: &'static str, has_window: bool) -> String {
+    let introduction = if has_window {
+        "Started without arguments, this command opens the desktop window; the subcommands below run in the terminal."
+    } else {
+        "This is the headless build of the openscl4 command line; the desktop command opens the window when it is started without arguments. The subcommands below run in the terminal."
+    };
+    format!(
+        "{introduction}
+
+A device must first be paired with {program_name}. This is not the same as bluetooth pairing. This refers to informing {program_name} of the mac address and model of the device. See `{program_name} paired-devices`.
+
+Once the device is paired, see `{program_name} device` to interact with device settings."
+    )
+}
+
+pub async fn handle(
+    matches: &ArgMatches,
+    program_name: &'static str,
+    has_window: bool,
+) -> anyhow::Result<()> {
     match matches.subcommand().unwrap() {
         ("paired-devices", matches) => pair::handle(matches).await?,
         ("device", matches) => device::handle(matches).await?,
-        ("completions", matches) => completions::handle(matches, program_name)?,
+        ("completions", matches) => completions::handle(matches, program_name, has_window)?,
         ("list-models", matches) => list_models::handle(matches)?,
         ("pilot", options) => {
             let device = options.get_one::<String>("bluetooth").map(String::as_str);

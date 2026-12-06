@@ -172,7 +172,7 @@ jobs:
       - run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
       - run: cargo test --locked -p openscq30-lib -p openscq30-desktop
-      - name: Check the command line attaches to a terminal console
+      - name: Check the command line prints into a console
         run: cargo test --locked -p openscq30-desktop --test windows_console
       - name: Locate installer compiler
         shell: pwsh
@@ -200,18 +200,31 @@ jobs:
           $started = Start-Process -FilePath $portable -ArgumentList 'list-models', '--json' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $models
           if ($started.ExitCode -ne 0) { throw "the portable list-models exited $($started.ExitCode)" }
           python scripts/check-model-catalog.py $models
-      - name: Run the portable command line without redirecting it
+      - name: Check the packaged command line in a console
         shell: pwsh
         run: |
-          # A terminal user starts the program without redirecting the output. A non-interactive runner has no
-          # terminal for a subprocess, so the output itself is asserted by `desktop/tests/windows_console.rs`
-          # (run above): it allocates a console, starts the command line as its child and reads the screen back.
-          # This step checks that the packaged program also starts without any redirection.
+          # `windows_console` allocates a console, starts the program as its child and reads the output back. Point
+          # it at the packaged release program so the shipped binary, not only the test build, is checked.
+          $env:OPENSCL4_TEST_BINARY = (Get-ChildItem build-output/openscl4-*-windows-x86_64.exe | Where-Object { $_.Name -notlike '*-setup.exe' }).FullName
+          cargo test --locked -p openscq30-desktop --test windows_console
+      - name: Check the command line exit code in an interactive cmd
+        shell: pwsh
+        run: |
+          # Interactive cmd does not wait for a windowed program, so a windowed build would leave the previous
+          # ERRORLEVEL in this script. The release program is a console application, so cmd waits and the exit
+          # codes arrive: 2 for the rejected command and 0 for the successful one.
           $portable = (Get-ChildItem build-output/openscl4-*-windows-x86_64.exe | Where-Object { $_.Name -notlike '*-setup.exe' }).FullName
-          $started = Start-Process -FilePath $portable -ArgumentList '--version' -Wait -PassThru -NoNewWindow
-          if ($started.ExitCode -ne 0) { throw "the portable --version without redirected output exited $($started.ExitCode)" }
-          $started = Start-Process -FilePath $portable -ArgumentList 'list-models', '--json' -Wait -PassThru -NoNewWindow
-          if ($started.ExitCode -ne 0) { throw "the portable list-models without redirected output exited $($started.ExitCode)" }
+          $input = @"
+          cmd /c exit 37
+          "$portable" definitely-not-a-command
+          echo BAD=!ERRORLEVEL!
+          "$portable" --version
+          echo GOOD=!ERRORLEVEL!
+          exit
+          "@
+          $output = ($input | cmd /v:on /k 2>&1 | Out-String)
+          if ($output -notmatch 'BAD=2') { throw "the rejected command kept the previous exit code: $output" }
+          if ($output -notmatch 'GOOD=0') { throw "the successful command did not report exit code 0: $output" }
       - name: Install and check the installed program
         shell: pwsh
         run: |

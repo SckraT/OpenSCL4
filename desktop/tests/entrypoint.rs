@@ -45,6 +45,11 @@ mod tests {
         assert!(output.status.success(), "{}", stderr(&output));
         let help = stdout(&output);
         assert!(help.contains("Usage: openscl4"), "{help}");
+        // The desktop command's help describes its own window, unlike the headless build's.
+        assert!(
+            help.contains("Started without arguments, this command opens the desktop window"),
+            "{help}"
+        );
         for subcommand in [
             "paired-devices",
             "device",

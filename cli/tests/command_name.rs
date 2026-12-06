@@ -40,6 +40,22 @@ mod tests {
     }
 
     #[test]
+    fn the_help_describes_the_headless_build_not_a_window() {
+        let output = headless(&["--help"]);
+        assert!(output.status.success());
+        let help = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            help.contains("This is the headless build of the openscl4 command line"),
+            "{help}"
+        );
+        // It may point at the desktop command, but it must not describe a window as its own behaviour.
+        assert!(
+            !help.contains("Started without arguments, this command opens the desktop window"),
+            "{help}"
+        );
+    }
+
+    #[test]
     fn shell_completions_name_the_headless_command() {
         let output = headless(&["completions", "--shell", "bash"]);
         assert!(

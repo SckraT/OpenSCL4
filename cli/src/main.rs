@@ -2,5 +2,5 @@
 //! runs the same crate, with the Slint window as its no-argument action.
 
 fn main() -> std::process::ExitCode {
-    openscq30_cli::main_entry("openscl4-cli")
+    openscq30_cli::main_entry("openscl4-cli", false)
 }
