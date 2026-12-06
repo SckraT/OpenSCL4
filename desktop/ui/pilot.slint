@@ -148,6 +148,9 @@ export global PilotMode {
 // the curve the session last confirmed, which never contains the requested bands of an unconfirmed write.
 export global PilotEq {
     in property <bool> available;
+    // the band sliders accept moves even while a preset waits for its confirmed fields: a moved band is
+    // queued and applied after it, so only an unavailable equalizer disables them
+    in property <bool> bands-enabled;
     in property <bool> busy;
     in property <bool> pending;
     in property <[PilotEqBand]> bands;
@@ -519,7 +522,7 @@ export component PilotWindow inherits Window {
                             maximum: PilotEq.maximum;
                             step: 1;
                             value: band.gain;
-                            enabled: PilotEq.available && !PilotEq.busy;
+                            enabled: PilotEq.bands-enabled;
                             label: "\{band.index + 1}";
                             committed(gain) => { PilotEq.set-band(band.index, gain); }
                         }

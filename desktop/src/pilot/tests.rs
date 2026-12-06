@@ -33,7 +33,9 @@ use openscl4_models::{
     SOUND_MODE_COMMAND,
 };
 use openscl4_protocol::FrameDecoder;
-use openscl4_session::{CommandError, CommandOutcome, ReconnectPolicy, SessionRunner};
+use openscl4_session::{
+    CommandError, CommandOutcome, ConnectionState, EqualizerSetting, ReconnectPolicy, SessionRunner,
+};
 use openscl4_transport::{
     ConnectTarget, LinkRx, LinkTx, RedactedMac, TransportError, TransportLink, TransportProvider,
 };
@@ -685,6 +687,34 @@ fn wait_for_ready(window: &PilotWindow, events: &Receiver<Event>) {
     wait(window, events, "the confirmed Liberty 4 Pro", |window| {
         window.global::<PilotConnection>().get_ready()
     });
+}
+
+/// Applies the pilot's events until the session is ready and returns the confirmed view's attempt and snapshot.
+/// A test that needs to compare a command result with the snapshot it was submitted from uses this instead of
+/// [`wait_for_ready`], which keeps no reference to the view.
+fn wait_for_confirmed_view(
+    window: &PilotWindow,
+    events: &Receiver<Event>,
+) -> (u64, Arc<openscl4_session::SessionView>) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut confirmed = None;
+    loop {
+        if window.global::<PilotConnection>().get_ready()
+            && let Some(confirmed) = confirmed.take()
+        {
+            return confirmed;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let event = events
+            .recv_timeout(remaining)
+            .unwrap_or_else(|error| panic!("waiting for the confirmed view: {error}"));
+        if let Event::ViewChanged { epoch, view } = &event
+            && matches!(view.connection, ConnectionState::Ready(_))
+        {
+            confirmed = Some((*epoch, Arc::clone(view)));
+        }
+        super::dispatch(event);
+    }
 }
 
 /// The saved entry's selector id: the virtual entry is always first.
@@ -2211,21 +2241,40 @@ fn a_band_moved_during_a_preset_keeps_the_presets_other_bands() {
             confirmed_gains(window)[1] == 0 && !window.global::<PilotEq>().get_pending()
         });
 
-        // move a different band while the preset runs
+        // the band controls stay usable while the preset runs; two different bands are moved
         window
             .global::<PilotPresets>()
             .invoke_apply("Работа".into());
         assert!(window.global::<PilotEq>().get_busy());
+        assert!(
+            window.global::<PilotEq>().get_available(),
+            "the equalizer is still available during the preset"
+        );
+        assert!(
+            window.global::<PilotEq>().get_bands_enabled(),
+            "the band controls are enabled during the preset, so their moves can wait for it"
+        );
         window.global::<PilotEq>().invoke_set_band(0, 60);
+        window.global::<PilotEq>().invoke_set_band(2, -30);
+        assert_eq!(
+            shown_gains(window)[0],
+            60,
+            "the moved band is shown while the preset runs"
+        );
+        assert_eq!(shown_gains(window)[2], -30);
 
         wait(
             window,
             events,
-            "the preset with the waiting band",
+            "the preset with the waiting bands",
             |window| {
                 let eq = window.global::<PilotEq>();
                 let bands = confirmed_gains(window);
-                !eq.get_busy() && bands[0] == 60 && bands[1] == 30 && !eq.get_pending()
+                !eq.get_busy()
+                    && bands[0] == 60
+                    && bands[1] == 30
+                    && bands[2] == -30
+                    && !eq.get_pending()
             },
         );
 
@@ -2370,6 +2419,7 @@ fn a_late_result_does_not_unblock_the_new_connections_operation() {
                 area: Area::Mode,
                 name: None,
                 generation: old_generation,
+                revision: 0,
                 end: End::Command(CommandError::Disconnected),
             },
         });
@@ -2392,6 +2442,150 @@ fn a_late_result_does_not_unblock_the_new_connections_operation() {
 
         super::stop();
         ledger.assert_released(2);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A live band moved on a generation the card still shows must not be stamped with the session's newer
+/// generation. The card keeps the previous snapshot until it processes the reconnected views, and a move in
+/// that window is refused before a frame instead of reaching the new connection.
+#[test]
+fn a_live_band_of_an_older_generation_never_reaches_the_reconnected_session() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let virtual_behavior = opener.behavior(EntryKey::Virtual);
+    *virtual_behavior
+        .reconnect_delay
+        .lock()
+        .expect("the behavior is not poisoned") = Duration::from_millis(200);
+    with_headless_pilot(catalog(Vec::new()), opener, move |window, events| {
+        let (_, view) = wait_for_confirmed_view(window, events);
+        let old_generation = view.generation;
+
+        virtual_behavior.disconnect();
+        // Let the session reconnect while the card keeps the previous generation: its views stay in the queue.
+        let mut queued = Vec::new();
+        let reconnected = loop {
+            let event = events
+                .recv_timeout(Duration::from_secs(15))
+                .expect("the reconnected view");
+            let newer_ready = matches!(
+                &event,
+                Event::ViewChanged { view, .. }
+                    if view.generation > old_generation
+                        && matches!(view.connection, ConnectionState::Ready(_))
+            );
+            if newer_ready {
+                break event;
+            }
+            queued.push(event);
+        };
+
+        // the card still shows the old generation; the session is already ready in the next one
+        let before = ledger.commands().len();
+        window.global::<PilotEq>().invoke_set_band(0, 60);
+        let eq = window.global::<PilotEq>();
+        assert_eq!(eq.get_outcome(), PilotOutcome::Rejected);
+        assert!(
+            eq.get_outcome_code().as_str().contains("StaleGeneration"),
+            "the typed refusal names the stale generation: {}",
+            eq.get_outcome_code()
+        );
+        assert!(
+            !ledger.commands().contains(&EQUALIZER_COMMAND),
+            "a live value of the old generation sends no equalizer frame"
+        );
+        assert_eq!(ledger.commands().len(), before);
+
+        // once the queued views are applied, the card follows the new generation and accepts writes again
+        for event in queued {
+            super::dispatch(event);
+        }
+        super::dispatch(reconnected);
+        wait(window, events, "the reconnected session", |window| {
+            window.global::<PilotConnection>().get_ready()
+                && window.global::<PilotEq>().get_bands_enabled()
+        });
+        window.global::<PilotEq>().invoke_set_band(0, -60);
+        wait(
+            window,
+            events,
+            "the curve on the new generation",
+            |window| confirmed_gains(window)[0] == -60 && !window.global::<PilotEq>().get_pending(),
+        );
+
+        super::stop();
+        ledger.assert_released(2);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A command result may arrive after a newer snapshot of the same connection. The confirmed state shown and
+/// used as the base of a waiting band comes from that newer snapshot, not from the snapshot the result carries.
+#[test]
+fn a_late_result_does_not_overwrite_a_newer_confirmed_snapshot() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
+        let (epoch, view) = wait_for_confirmed_view(window, events);
+        window.global::<PilotPresets>().invoke_save("Работа".into());
+        wait(window, events, "the saved preset", |window| {
+            library_names(window.global::<PilotPresets>().get_items()) == ["Работа"]
+        });
+        window
+            .global::<PilotPresets>()
+            .invoke_apply("Работа".into());
+        let held = wait_for_event(events, "the preset result", |event| {
+            matches!(
+                event,
+                Event::AudioFinished {
+                    report: Report {
+                        area: Area::Presets,
+                        ..
+                    },
+                    ..
+                }
+            )
+        });
+        let report_revision = match &held {
+            Event::AudioFinished { report, .. } => report.revision,
+            _ => panic!("the held preset result"),
+        };
+
+        // A snapshot the session published after the command had already returned reaches the window first.
+        let mut newer = (*view).clone();
+        newer.revision = report_revision + 1;
+        let mut state = newer.last_confirmed.expect("confirmed state");
+        let fresh_curve = EqualizerSetting {
+            preset_id: 0xfefe,
+            volume_adjustments: [55, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        };
+        state.equalizer = Some(fresh_curve);
+        state.equalizer_left = Some(fresh_curve);
+        newer.last_confirmed = Some(state);
+        super::dispatch(Event::ViewChanged {
+            epoch,
+            view: Arc::new(newer),
+        });
+        assert_eq!(
+            confirmed_gains(window)[0],
+            55,
+            "the newer snapshot is what the card shows"
+        );
+
+        super::dispatch(held);
+        assert_eq!(
+            window.global::<PilotPresets>().get_outcome(),
+            PilotOutcome::Applied
+        );
+        assert_eq!(
+            confirmed_gains(window)[0],
+            55,
+            "the delayed result cannot replace a newer confirmed snapshot"
+        );
+
+        super::stop();
+        ledger.assert_released(1);
         assert_dispatch_stopped(events);
     });
 }

@@ -22,7 +22,7 @@
 //! [`ModelDriver::capabilities`]: openscl4_session::ModelDriver::capabilities
 //! [`ProfileStore`]: openscl4_profiles::ProfileStore
 
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 use openscl4_models::{EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting};
 use openscl4_session::{
@@ -89,6 +89,9 @@ pub(super) struct Report {
     pub(super) name: Option<String>,
     /// The connection generation the action was accepted for.
     pub(super) generation: u64,
+    /// The confirmed snapshot revision the session had when the command completed. A view newer than this one
+    /// carries a fresher confirmed state than the snapshot the command's outcome carries.
+    pub(super) revision: u64,
     pub(super) end: End,
 }
 
@@ -99,16 +102,14 @@ struct Pending {
     setting: EqualizerSetting,
 }
 
-/// One band moved while a discrete operation was in flight.
+/// One or more bands moved while a discrete operation was in flight.
 ///
-/// Only the moved band is kept: the operation in flight confirms its own fields first, and the curve it leaves
-/// is the base the waiting band is applied to. Keeping a whole curve from before the operation would write the
-/// pre-operation bands back over it.
-#[derive(Clone, Copy)]
+/// Only the moved bands are kept: the operation in flight confirms its own fields first, and the curve it
+/// leaves is the base these bands are applied to. Keeping a whole curve from before the operation would write
+/// the pre-operation bands back over it. The set is bound to the generation it was moved on.
 struct Deferred {
     generation: u64,
-    band: usize,
-    gain: i16,
+    bands: BTreeMap<usize, i16>,
 }
 
 /// The discrete operation the card is waiting for, so a late result of an older connection cannot unblock it.
@@ -157,6 +158,9 @@ pub(super) struct AudioBinding {
     library_code: String,
     /// The name of the preset the session last applied on the current connection.
     last_applied: Option<String>,
+    /// The revision of the confirmed snapshot the card shows. A command's outcome is only allowed to replace it
+    /// when no newer snapshot has arrived since the command was submitted.
+    revision: u64,
     /// How the language writes the band values.
     numbers: Numbers,
     busy: bool,
@@ -191,6 +195,7 @@ impl AudioBinding {
             library,
             library_code: error.map_or_else(String::new, |error| error.code()),
             last_applied: None,
+            revision: 0,
             numbers,
             busy: false,
             waiting: None,
@@ -234,6 +239,7 @@ impl AudioBinding {
         self.deferred = None;
         self.operation = None;
         self.last_applied = None;
+        self.revision = 0;
         self.busy = false;
         for task in [self.waiting.take(), self.settle.take()]
             .into_iter()
@@ -254,6 +260,7 @@ impl AudioBinding {
         mode.set_outcome_code(String::new().into());
         let eq = window.global::<PilotEq>();
         eq.set_available(false);
+        eq.set_bands_enabled(false);
         eq.set_busy(false);
         eq.set_pending(false);
         eq.set_bands(ModelRc::new(VecModel::from(Vec::new())));
@@ -283,6 +290,7 @@ impl AudioBinding {
         profile_ready: bool,
     ) {
         self.generation = view.generation;
+        self.revision = view.revision;
         self.profile_ready = profile_ready;
         self.connection_ready = matches!(view.connection, ConnectionState::Ready(_));
         self.confirmed = view.last_confirmed;
@@ -299,9 +307,10 @@ impl AudioBinding {
         }
         if self
             .deferred
+            .as_ref()
             .is_some_and(|deferred| deferred.generation != self.generation)
         {
-            // A waiting band belongs to the connection it was moved on; a new generation cannot inherit it.
+            // Waiting bands belong to the connection they were moved on; a new generation cannot inherit them.
             self.deferred = None;
         }
         if self.profile_ready
@@ -347,9 +356,10 @@ impl AudioBinding {
     /// writes the newest one after its interval and after any accepted preset.
     ///
     /// A band moved while a preset or another discrete write is in flight waits for it: the session orders
-    /// slider writes after an accepted preset, so only the moved band is remembered and it is applied to the
-    /// curve that operation confirms when it ends. Keeping a whole curve from before the operation would write
-    /// the earlier bands back over the preset's own.
+    /// slider writes after an accepted preset, so only the moved bands are remembered and they are applied to
+    /// the curve that operation confirms when it ends. Keeping a whole curve from before the operation would
+    /// write the earlier bands back over the preset's own. Several bands moved during one operation are kept
+    /// together, so the last position of each touched band wins.
     ///
     /// The value is submitted even when the card has disabled the sliders: admission belongs to the session and
     /// a model without a custom curve answer is refused by it before a frame, which the card shows as its
@@ -362,53 +372,82 @@ impl AudioBinding {
         let gain = i16::try_from(gain).unwrap_or_default();
         if self.busy {
             if let Some(operation) = self.operation {
-                self.deferred = Some(Deferred {
+                let deferred = self.deferred.get_or_insert_with(|| Deferred {
                     generation: operation.generation,
-                    band,
-                    gain,
+                    bands: BTreeMap::new(),
                 });
+                deferred.bands.insert(band, gain);
+                // show the moved band while the operation runs, on top of the curve the card confirms
+                self.publish_eq(window);
             }
             return;
         }
         if !self.write_ready() {
             return;
         }
-        let Some(setting) = self.curve_with(band, gain) else {
+        let Some(setting) = self.curve_with(&[(band, gain)]) else {
             return;
         };
         self.submit_live(window, setting);
     }
 
-    /// Applies one moved band to the curve the card shows: the pending position, otherwise the confirmed curve.
-    fn curve_with(&self, band: usize, gain: i16) -> Option<EqualizerSetting> {
+    /// Applies the moved bands to the curve the card shows: the pending position, the confirmed curve while a
+    /// discrete operation runs, or the confirmed curve.
+    fn curve_with(&self, bands: &[(usize, i16)]) -> Option<EqualizerSetting> {
         let mut setting = self.shown_curve()?;
-        let value = setting.volume_adjustments.get_mut(band)?;
-        *value = gain;
+        for (band, gain) in bands {
+            let value = setting.volume_adjustments.get_mut(*band)?;
+            *value = *gain;
+        }
         setting.preset_id = profiles::CUSTOM_PRESET_ID;
         Some(setting)
     }
 
-    /// Applies the band that waited for the operation which just ended, on top of its confirmed curve.
+    /// Applies the bands that waited for the operation which just ended, on top of its confirmed curve.
+    ///
+    /// The bands are one live value, so untouched bands keep the operation's confirmed value and only the
+    /// bands the user moved differ from it.
     fn submit_deferred(&mut self, window: &PilotWindow) {
         let Some(deferred) = self.deferred.take() else {
             return;
         };
         if deferred.generation != self.generation || !self.write_ready() {
-            // A waiting band belongs to the connection it was moved on; a new generation starts from its own
+            // Waiting bands belong to the connection they were moved on; a new generation starts from its own
             // freshly synchronized curve and never receives the old one.
             return;
         }
-        let Some(setting) = self.curve_with(deferred.band, deferred.gain) else {
+        let bands = deferred.bands.into_iter().collect::<Vec<_>>();
+        let Some(setting) = self.curve_with(&bands) else {
             return;
         };
         self.submit_live(window, setting);
     }
 
     /// Submits one live position and remembers it as pending until the session confirms or settles it.
+    ///
+    /// Live submission has no expected-generation argument of its own, so admission compares the session's
+    /// current snapshot with the generation the card shows right before publishing the value. A value moved on
+    /// an older generation is refused here instead of being stamped with the session's newer generation. The
+    /// discrete commands check the same boundary inside `dispatch_in_generation`.
     fn submit_live(&mut self, window: &PilotWindow, setting: EqualizerSetting) {
         let Some(handle) = self.handle.as_ref() else {
             return;
         };
+        let live_view = handle.subscribe();
+        let live_view = live_view.borrow();
+        if live_view.generation != self.generation
+            || !matches!(live_view.connection, ConnectionState::Ready(_))
+        {
+            self.set_outcome(
+                Area::Equalizer,
+                Outcome {
+                    kind: PilotOutcome::Rejected,
+                    code: "DispatchError::StaleGeneration".to_string(),
+                },
+            );
+            self.publish_eq(window);
+            return;
+        }
         match handle.set_eq_live(setting) {
             Ok(()) => {
                 self.pending = Some(Pending {
@@ -604,8 +643,11 @@ impl AudioBinding {
         let current = report.generation == self.generation;
         if current {
             // The outcome carries the session's confirmed snapshot, which includes the fields the operation
-            // just confirmed. The waiting band is applied to that snapshot, so a preset's other fields stay.
-            if let Some(state) = confirmed {
+            // just confirmed. A view newer than the snapshot the command completed on is fresher than that
+            // outcome, so the outcome is not allowed to replace it; the waiting bands use the fresh view.
+            if let Some(state) = confirmed
+                && report.revision >= self.revision
+            {
                 self.confirmed = Some(state);
             }
             if report.area == Area::Presets
@@ -640,6 +682,9 @@ impl AudioBinding {
         let Some(handle) = self.handle.as_ref() else {
             return;
         };
+        // The command completion publishes its confirmed view before the result is sent, so the session's
+        // latest revision right after the wait is the revision the outcome's snapshot belongs to.
+        let session = handle.clone();
         let generation = self.generation;
         let pending = match handle.dispatch_in_generation(command, generation) {
             Ok(pending) => pending,
@@ -674,12 +719,14 @@ impl AudioBinding {
                 Ok(outcome) => End::Outcome(Box::new(outcome)),
                 Err(error) => End::Command(error),
             };
+            let revision = session.subscribe().borrow().revision;
             dispatch(Event::AudioFinished {
                 epoch,
                 report: Report {
                     area,
                     name,
                     generation,
+                    revision,
                     end,
                 },
             });
@@ -754,6 +801,9 @@ impl AudioBinding {
         global.set_confirmed(ModelRc::new(VecModel::from(confirmed)));
         global.set_pending(self.pending.is_some());
         global.set_available(self.eq_available());
+        // The band controls stay usable while a preset or a profile apply runs: their moves wait for it
+        // instead of being refused, so the card only disables them when the equalizer itself is unavailable.
+        global.set_bands_enabled(self.eq_available());
         global.set_busy(self.busy);
         global.set_minimum(i32::from(EQUALIZER_MIN_GAIN));
         global.set_maximum(i32::from(EQUALIZER_MAX_GAIN));
@@ -814,17 +864,33 @@ impl AudioBinding {
         state.equalizer.or(state.equalizer_left)
     }
 
-    /// The curve the sliders show: the live position until it is confirmed, otherwise the confirmed curve.
+    /// The curve the sliders show: the pending position, the confirmed curve with the bands moved while a
+    /// discrete operation runs, otherwise the confirmed curve.
     fn shown_curve(&self) -> Option<EqualizerSetting> {
-        self.pending
-            .map(|pending| pending.setting)
-            .or_else(|| self.curve())
-            .or_else(|| {
-                self.confirmed.as_ref().map(|_| EqualizerSetting {
-                    preset_id: profiles::CUSTOM_PRESET_ID,
-                    volume_adjustments: [0; EQUALIZER_BANDS],
-                })
+        if let Some(pending) = self.pending {
+            return Some(pending.setting);
+        }
+        if self.busy
+            && let Some(deferred) = self.deferred.as_ref()
+        {
+            let mut setting = self.curve().unwrap_or(EqualizerSetting {
+                preset_id: profiles::CUSTOM_PRESET_ID,
+                volume_adjustments: [0; EQUALIZER_BANDS],
+            });
+            for (band, gain) in &deferred.bands {
+                if let Some(value) = setting.volume_adjustments.get_mut(*band) {
+                    *value = *gain;
+                }
+            }
+            setting.preset_id = profiles::CUSTOM_PRESET_ID;
+            return Some(setting);
+        }
+        self.curve().or_else(|| {
+            self.confirmed.as_ref().map(|_| EqualizerSetting {
+                preset_id: profiles::CUSTOM_PRESET_ID,
+                volume_adjustments: [0; EQUALIZER_BANDS],
             })
+        })
     }
 
     /// The confirmed mode and curve, as a new profile or preset saves them.
