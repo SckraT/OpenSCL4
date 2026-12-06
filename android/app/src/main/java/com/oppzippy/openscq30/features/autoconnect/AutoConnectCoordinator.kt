@@ -184,6 +184,15 @@ class AutoConnectCoordinator private constructor(
         pilotSession().disconnect(expectedSession, expectedRevision)
 
     /**
+     * Whether the last session ended because the user explicitly disconnected it.
+     *
+     * A screen that is entered after an explicit disconnect shows the closed session and offers Connect; it
+     * must not silently open a new session on its own. The flag clears as soon as a manual or system request
+     * starts an attempt, so the explicit Connect action still works.
+     */
+    fun wasExplicitlyDisconnected(): Boolean = pilot?.wasExplicitlyDisconnected() ?: false
+
+    /**
      * The one rule for OS-event starts: the autoconnect toggle. Manual and recovery requests are the user
      * and the owned session asking, so they are never gated; extracting the rule keeps the legacy path and
      * the pilot from drifting apart.
@@ -259,6 +268,10 @@ class AutoConnectCoordinator private constructor(
         private var retryJob: Job? = null
         private var windowJob: Job? = null
 
+        /** Set by an explicit disconnect and cleared by any manual or system attempt request. */
+        @Volatile
+        private var explicitlyDisconnected = false
+
         init {
             scope.launch {
                 service.publishedSession.collect { events.send(Event.SessionChanged) }
@@ -328,6 +341,8 @@ class AutoConnectCoordinator private constructor(
 
         private fun pilotSequence(): Long = _pilotState.value.sequence
 
+        fun wasExplicitlyDisconnected(): Boolean = explicitlyDisconnected
+
         private fun canStart(): Boolean = phase == Phase.Idle || phase == Phase.Lost
 
         private fun onManualOpen() {
@@ -356,6 +371,8 @@ class AutoConnectCoordinator private constructor(
         }
 
         private fun beginCampaign() {
+            // A manual or system request is the explicit way out of the disconnected state.
+            explicitlyDisconnected = false
             phase = Phase.Opening
             retryIndex = 0
             lastFailure = null
@@ -403,6 +420,7 @@ class AutoConnectCoordinator private constructor(
                     ) {
                         // A session that was already open when the coordinator was created is adopted.
                         phase = Phase.Active
+                        explicitlyDisconnected = false
                     }
                     publishServiceView(view, published.token)
                 }
@@ -466,6 +484,7 @@ class AutoConnectCoordinator private constructor(
 
         private fun activate(view: ModularSessionView, confirmed: ModularSnapshot?, token: ModularSessionToken?) {
             phase = Phase.Active
+            explicitlyDisconnected = false
             if (confirmed != null) {
                 lastConfirmed = confirmed
             }
@@ -539,11 +558,20 @@ class AutoConnectCoordinator private constructor(
                 retryJob = null
                 windowJob?.cancel()
                 windowJob = null
+                // The attempt may already have opened its own socket before it is cancelled. The expected
+                // session token belongs to the snapshot the action was built from, which can be the previous
+                // session; closing only that token would leave the attempt's socket open.
+                val cancellingAttempt = attemptJob != null
                 attemptJob?.cancelAndJoin()
                 attemptJob = null
                 cleanupJob?.join()
                 cleanupJob = null
-                releaseForStop(expectedSession)
+                if (cancellingAttempt) {
+                    releaseForStop()
+                } else {
+                    releaseForStop(expectedSession)
+                }
+                explicitlyDisconnected = true
                 lastFailure = null
                 lastConfirmed = null
                 val remaining = service.publishedSession.value

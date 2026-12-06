@@ -118,10 +118,14 @@ class ModularPilotViewModel @Inject constructor(
                 }
             }
         }
-        // A screen that shows a closed session asks for one; a session that ended with a typed cause keeps
-        // its cause and the Retry action, so reopening the screen never bypasses either decision.
+        // A screen that shows a closed session asks for one on first entry; after an explicit Disconnect it
+        // keeps the closed session and offers Connect, and a session that ended with a typed cause keeps its
+        // cause and the Retry action. Reopening the screen never bypasses either decision.
         val displayed = coordinator.pilotState.value
-        if (displayed.view.connection is ModularPilotConnection.Closed && displayed.sessionToken == null) {
+        if (displayed.view.connection is ModularPilotConnection.Closed &&
+            displayed.sessionToken == null &&
+            !coordinator.wasExplicitlyDisconnected()
+        ) {
             coordinator.requestSessionOpen()
         }
     }
