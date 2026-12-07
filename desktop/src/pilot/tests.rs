@@ -14,7 +14,8 @@
 //! live band, the discrete curve, saved profiles and quick presets, the acknowledgement-only A3909 and the
 //! refused-before-a-frame A3949. The window lifecycle is driven through the injected notification-area presence:
 //! a close with a hosted tray hides the window and keeps the one session, a restore and a second start show the
-//! fresh confirmed snapshot without another connection, losing the tray host brings a hidden window back, and a
+//! fresh confirmed snapshot without another connection, losing the tray host brings back only a window the user
+//! closed into the tray (a visible, background or hand-minimized window is not shown, raised or un-minimized), and a
 //! close without a hosted tray or the tray's Quit ends the app, after which stopping it releases the virtual link,
 //! so no session task, transport half or snapshot subscription is left behind. No Bluetooth and no display are
 //! needed.
@@ -67,6 +68,17 @@ use super::{
         PilotModeKind, PilotOutcome, PilotPresets, PilotProfiles, PilotWindow,
     },
 };
+
+thread_local! {
+    /// How often the pilot asked the platform to present its window (show, un-minimize and focus). A headless window
+    /// has no window manager and no focus, so a lifecycle test observes the request instead of the raised window.
+    static PRESENTATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// How many times the pilot asked the platform to present its window.
+fn presentations() -> usize {
+    PRESENTATIONS.with(Cell::get)
+}
 
 /// How the injected transport identifies one entry in the recorded open/close order. The window never sees it;
 /// it only keeps the two saved records of a test apart.
@@ -681,6 +693,7 @@ fn run_headless_pilot(
         events,
         dispatch,
     } = headless_window();
+    PRESENTATIONS.with(|count| count.set(0));
     let runtime = super::build_runtime().expect("the pilot runtime starts");
     // Every test opens its own store in a temporary directory, so no test reads or writes the user's profiles.
     let directory = tempfile::tempdir().expect("temporary profile directory");
@@ -701,6 +714,12 @@ fn run_headless_pilot(
                 numbers: crate::equalizer::Numbers::default(),
             },
             end_event_loop: Box::new(|| {}),
+            // A restore shows the window and asks the platform to raise it; the request is what the headless tests
+            // can observe of the focus a real window would get.
+            present: Box::new(|window| {
+                PRESENTATIONS.with(|count| count.set(count.get() + 1));
+                super::present_window(window);
+            }),
         },
     )
     .expect("the pilot starts");
@@ -1092,6 +1111,7 @@ fn restoring_the_window_shows_the_fresh_confirmed_snapshot_without_another_conne
             // The tray's Open item and a second start of the app both come through this callback.
             super::show_from_elsewhere();
             assert!(window.window().is_visible(), "the window is shown again");
+            assert_eq!(presentations(), 1, "restoring presents the window once");
             assert!(window.global::<PilotConnection>().get_ready());
             assert_eq!(
                 window.global::<PilotConnection>().get_left_battery(),
@@ -1109,6 +1129,19 @@ fn restoring_the_window_shows_the_fresh_confirmed_snapshot_without_another_conne
                 "restoring reuses the open session"
             );
             assert_eq!(ledger.closes.load(SeqCst), 0);
+
+            // The window is the app's again after it was shown: a later lost host must not present it a second
+            // time and take the focus from the user.
+            super::dispatch(Event::TrayStatus(TrayStatus {
+                host: false,
+                registered: false,
+            }));
+            assert!(window.window().is_visible());
+            assert_eq!(
+                presentations(),
+                1,
+                "a window the app already showed is not restored again"
+            );
 
             super::stop();
             ledger.assert_released(1);
@@ -1165,6 +1198,15 @@ fn quitting_from_the_tray_ends_the_app_and_releases_the_session() {
             super::quit_from_tray();
             assert!(exit_requested(), "Quit asks the event loop to end");
             assert!(!window.window().is_visible());
+
+            // An explicit quit is not a hide into the notification area: a late host loss cannot bring the window
+            // back while the app leaves.
+            super::dispatch(Event::TrayStatus(TrayStatus {
+                host: false,
+                registered: false,
+            }));
+            assert!(!window.window().is_visible());
+            assert_eq!(presentations(), 0, "a quit is not a tray restore");
 
             super::stop();
             ledger.assert_released(1);
@@ -1246,6 +1288,7 @@ fn losing_the_tray_host_shows_the_hidden_window_again() {
                 window.window().is_visible(),
                 "the window comes back when the tray host is lost"
             );
+            assert_eq!(presentations(), 1, "the hidden window is presented once");
             assert!(!exit_requested());
             assert_eq!(
                 ledger.links_opened.load(SeqCst),
@@ -1258,6 +1301,99 @@ fn losing_the_tray_host_shows_the_hidden_window_again() {
             // With the host gone the next close has nowhere to hide the window and ends the app.
             close_window(window);
             assert!(exit_requested());
+
+            super::stop();
+            ledger.assert_released(1);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+#[test]
+fn a_visible_window_keeps_its_state_and_focus_when_the_tray_host_is_lost() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot_and_tray(
+        catalog(Vec::new()),
+        opener,
+        TrayBinding::presence(true, true, true),
+        |window, events| {
+            window.show().expect("the pilot window is shown");
+            wait_for_ready(window, events);
+            assert!(window.window().is_visible());
+            assert_eq!(presentations(), 0, "a start is not a restore");
+
+            // The host drops the icon while the user's window is on screen. The app did not hide it into the
+            // notification area, so showing or raising it would take the focus from whatever the user is doing.
+            super::dispatch(Event::TrayStatus(TrayStatus {
+                host: false,
+                registered: false,
+            }));
+
+            assert!(
+                window.window().is_visible(),
+                "the window stays where the user has it"
+            );
+            assert_eq!(
+                presentations(),
+                0,
+                "a visible window is not shown or raised again"
+            );
+            assert!(!exit_requested(), "the app keeps running");
+            assert!(window.global::<PilotConnection>().get_ready());
+            assert_eq!(
+                ledger.links_opened.load(SeqCst),
+                1,
+                "the session is untouched"
+            );
+            assert_eq!(ledger.closes.load(SeqCst), 0);
+
+            // The tray is gone, so the next close ends the app and releases the one session.
+            close_window(window);
+            assert!(exit_requested());
+
+            super::stop();
+            ledger.assert_released(1);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+#[test]
+fn a_hand_minimized_window_stays_minimized_when_the_tray_host_is_lost() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot_and_tray(
+        catalog(Vec::new()),
+        opener,
+        TrayBinding::presence(true, true, true),
+        |window, events| {
+            window.show().expect("the pilot window is shown");
+            wait_for_ready(window, events);
+            // The user minimized the window by hand; it is not in the notification area, so the pilot must not
+            // restore, raise or un-minimize it behind the user's back.
+            window.window().set_minimized(true);
+            assert!(window.window().is_minimized());
+
+            super::dispatch(Event::TrayStatus(TrayStatus {
+                host: false,
+                registered: false,
+            }));
+
+            assert!(window.window().is_minimized(), "the window stays minimized");
+            assert_eq!(
+                presentations(),
+                0,
+                "a minimized window the app did not hide is not restored"
+            );
+            assert!(!exit_requested());
+            assert!(window.global::<PilotConnection>().get_ready());
+            assert_eq!(
+                ledger.links_opened.load(SeqCst),
+                1,
+                "the session is untouched"
+            );
+            assert_eq!(ledger.closes.load(SeqCst), 0);
 
             super::stop();
             ledger.assert_released(1);

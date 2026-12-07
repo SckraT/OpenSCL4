@@ -141,8 +141,8 @@ pub struct TrayHandlers {
 ///
 /// The window only asks [`Self::can_hide`], publishes its [`TraySession`] and passes the platform's reports along;
 /// the rules stay here. Windows takes the icon when it is created, while Linux has no guaranteed host: its
-/// StatusNotifier watcher says whether one registered the item, and a lost host is reported so the window comes back
-/// instead of being left unreachable.
+/// StatusNotifier watcher says whether one registered the item, and a lost host is reported so a window the app hid
+/// there comes back instead of being left unreachable.
 pub struct TrayBinding {
     /// The icon, while the settings show it. Dropping it takes the icon away.
     icon: Option<Tray>,
@@ -218,7 +218,8 @@ impl TrayBinding {
     }
 
     /// Applies what the platform reports about the icon and says whether the shell stopped hosting it. A hidden
-    /// window then has nowhere to come back from, so it is shown again.
+    /// window then has nowhere to come back from; the window decides whether it was hidden there, and only such a
+    /// window is shown again ([`TrayPresence::keeps_app`] stays the close rule).
     pub fn apply(&mut self, status: TrayStatus) -> bool {
         let was_hosted = self.hosted();
         self.presence.host = status.host;

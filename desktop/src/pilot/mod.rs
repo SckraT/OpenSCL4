@@ -14,10 +14,12 @@
 //! transports or leak a socket, subscription or task.
 //!
 //! Its window lifecycle belongs to the notification area ([`crate::app::tray`]): while a host shows the tray
-//! icon and `closeToTray` is on, closing the window hides it and keeps the open session, the tray's Open and
-//! Connect items show or reopen the window without a second session, and the tray's Quit ends the app after which
-//! [`stop`] closes the session and releases its transport. Without a hosted icon or with `closeToTray = false`,
-//! closing the window ends the app instead. The platform's answer about the icon stays in the tray binding.
+//! icon and `closeToTray` is on, closing the window hides it into the tray and keeps the open session, the tray's
+//! Open and Connect items show or reopen the window without a second session, and the tray's Quit ends the app after
+//! which [`stop`] closes the session and releases its transport. Without a hosted icon or with `closeToTray = false`,
+//! closing the window ends the app instead. Losing the host shows the window again only when the user closed it into
+//! the tray; a window that is visible, in the background or minimized by hand was never hidden by the app and keeps
+//! its state and focus. The platform's answer about the icon stays in the tray binding.
 
 mod audio;
 mod connection;
@@ -47,6 +49,11 @@ use ui::{
 /// Sends what the background worker and the bindings learn to the UI thread. `src/pilot/tests.rs` substitutes
 /// a channel for it.
 type Dispatch = Arc<dyn Fn(Event) + Send + Sync>;
+
+/// Presents the window after the app hid it into the notification area: showing it, un-minimizing it and focusing it
+/// are one platform operation. The production value is [`present_window`]; the headless tests record the request,
+/// because a software window has no focus and no window manager to observe.
+type Present = Box<dyn Fn(&PilotWindow)>;
 
 /// What the background session worker and the bindings tell the window. Every session event carries the open
 /// attempt (`epoch`) that produced it, so an event from a session that was already closed is ignored.
@@ -99,8 +106,14 @@ struct Pilot {
     /// Ends the Slint event loop. The production one calls `slint::quit_event_loop`; the tests record the request,
     /// so leaving the app is observable on a platform without an event loop.
     end_event_loop: Box<dyn Fn()>,
+    /// Shows and raises the window once the app restores it from the notification area.
+    present: Present,
     /// The event loop has been asked to end; a late tray report must not show the window again.
     exiting: bool,
+    /// Whether the window is off screen because the user closed it while a notification-area host showed the icon.
+    /// Only such a window is shown again when the host goes away ([`Event::TrayStatus`]): a visible, background or
+    /// hand-minimized window keeps its state and focus, because the app never hid it.
+    hidden_to_tray: bool,
     /// The open attempt the window currently shows; events of any other attempt are stale.
     epoch: u64,
     runtime: tokio::runtime::Runtime,
@@ -266,6 +279,7 @@ fn launch(
             tray,
             audio: audio::Setup { library, numbers },
             end_event_loop: environment.end_event_loop(),
+            present: Box::new(present_window),
         },
     )?;
     Ok(true)
@@ -288,12 +302,14 @@ fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
         .build()?)
 }
 
-/// What the pilot window needs besides the session: its notification area, its local profile and preset store and
-/// the end of the event loop.
+/// What the pilot window needs besides the session: its notification area, its local profile and preset store, the
+/// end of the event loop and how it is presented when restored from the notification area.
 struct WindowSetup {
     tray: TrayBinding,
     audio: audio::Setup,
     end_event_loop: Box<dyn Fn()>,
+    /// Shows and raises the window when the app restores it from the notification area.
+    present: Present,
 }
 
 /// Opens the pilot window against a loaded device list and `opener`. `dispatch` is called from the worker's
@@ -332,6 +348,7 @@ fn start_with_open_timeout(
         tray,
         audio: audio_setup,
         end_event_loop,
+        present,
     } = setup;
     let connection = connection::ConnectionBinding::new();
     let devices = devices::DeviceBinding::new(catalog);
@@ -353,7 +370,9 @@ fn start_with_open_timeout(
         lifecycle,
         tray,
         end_event_loop,
+        present,
         exiting: false,
+        hidden_to_tray: false,
         epoch: 0,
         runtime,
     };
@@ -395,6 +414,21 @@ fn show_from_elsewhere() {
 /// Ends the app from the notification area's Quit item. [`stop`] closes the session once the event loop returns.
 fn quit_from_tray() {
     with_pilot(Pilot::quit);
+}
+
+/// Presents the window after the app hid it into the notification area: shows it, un-minimizes it and gives it the
+/// focus, so the tray's Open item, a second start and a lost tray host bring it back to the user.
+fn present_window(window: &PilotWindow) {
+    if let Err(error) = window.show() {
+        tracing::warn!("could not show the pilot window: {error}");
+        return;
+    }
+    use slint::winit_030::WinitWindowAccessor;
+    window.window().with_winit_window(|window| {
+        window.set_minimized(false);
+        window.focus_window();
+    });
+    window.window().request_redraw();
 }
 
 /// Opens the selected session again from the notification area's Connect item, after the link was lost.
@@ -442,38 +476,39 @@ impl Pilot {
     /// otherwise the app ends and [`stop`] closes the session once the event loop returns.
     fn close_requested(&mut self) {
         if self.tray.can_hide() {
-            self.hide_window();
+            // Only a window the platform actually hid is in the notification area. A failed hide leaves the app on
+            // screen, and a tray report has nothing to restore.
+            if self.hide_window() {
+                self.hidden_to_tray = true;
+            }
         } else {
             self.quit();
         }
     }
 
-    /// Takes the window off screen without touching the session: the notification area keeps the app running.
-    fn hide_window(&self) {
+    /// Takes the window off screen without touching the session. Returns whether the platform hid it.
+    fn hide_window(&self) -> bool {
         let Some(window) = self.window() else {
-            return;
+            return false;
         };
-        if let Err(error) = window.hide() {
-            tracing::warn!("could not hide the pilot window: {error}");
+        match window.hide() {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::warn!("could not hide the pilot window: {error}");
+                false
+            }
         }
     }
 
     /// Shows the window on the last confirmed snapshot the bindings published, without opening a connection. The
     /// notification area's Open item and a second start of the app both ask for this; the open session never notices.
+    /// The window is the app's again, so a later tray report does not present it a second time.
     fn show_window(&mut self) {
         let Some(window) = self.window() else {
             return;
         };
-        if let Err(error) = window.show() {
-            tracing::warn!("could not show the pilot window: {error}");
-            return;
-        }
-        use slint::winit_030::WinitWindowAccessor;
-        window.window().with_winit_window(|window| {
-            window.set_minimized(false);
-            window.focus_window();
-        });
-        window.window().request_redraw();
+        self.hidden_to_tray = false;
+        (self.present)(&window);
     }
 
     /// Publishes the confirmed session to the notification area's menu. A confirmed model makes it a device menu
@@ -498,12 +533,14 @@ impl Pilot {
     }
 
     /// Ends the app from the notification area's Quit item: the icon goes, then the event loop, after which
-    /// [`stop`] closes the session and waits for the transport to be released.
+    /// [`stop`] closes the session and waits for the transport to be released. An explicit quit is not a hide into
+    /// the notification area, so a late tray report cannot bring the window back.
     fn quit(&mut self) {
         if self.exiting {
             return;
         }
         self.exiting = true;
+        self.hidden_to_tray = false;
         self.tray.remove();
         self.hide_window();
         (self.end_event_loop)();
@@ -566,10 +603,13 @@ impl Pilot {
                     self.audio.apply_settled(&window, generation, setting);
                 }
             }
-            // The shell stopped showing the icon: a hidden window would have nowhere to come back from, so it is
-            // shown again. The session is not touched, so the restore never opens a second connection.
+            // The shell stopped showing the icon: only a window the pilot hid into the notification area has nowhere
+            // to come back from, so only that window is shown again. A window that is visible, in the background or
+            // minimized by hand keeps its state and focus. The session is not touched, so the restore never opens a
+            // second connection.
             Event::TrayStatus(status) => {
-                if !self.exiting && self.tray.apply(status) {
+                let lost = self.tray.apply(status);
+                if lost && self.hidden_to_tray && !self.exiting {
                     self.show_window();
                 }
             }
