@@ -75,8 +75,7 @@ pub enum Failure {
 
 #[derive(Debug)]
 pub enum Event {
-    #[cfg(target_os = "linux")]
-    TrayStatus(crate::linux_tray::TrayStatus),
+    TrayStatus(crate::app::tray::TrayStatus),
     /// Whether the desktop prefers dark: once known, then on every change.
     #[cfg(target_os = "linux")]
     SystemDark(bool),
@@ -159,12 +158,14 @@ impl Controller {
         let session = Arc::new(runtime.block_on(OpenSCQ30Session::new(database))?);
         let (messages, inbox) = mpsc::unbounded_channel();
         let emit: Arc<dyn Fn(Event) + Send + Sync> = Arc::new(emit);
+        // Both windows subscribe to the notification area through the tray binding's one watcher; on a platform
+        // without a host to ask it reports nothing.
+        let tray = emit.clone();
+        let _ = crate::app::tray::watch_host(runtime.handle(), move |status| {
+            tray(Event::TrayStatus(status));
+        });
         #[cfg(target_os = "linux")]
         {
-            let tray = emit.clone();
-            runtime.spawn(crate::linux_tray::watch(move |status| {
-                tray(Event::TrayStatus(status));
-            }));
             let appearance = emit.clone();
             runtime.spawn(crate::linux_appearance::watch(move |dark| {
                 appearance(Event::SystemDark(dark));
