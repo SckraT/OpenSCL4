@@ -149,9 +149,17 @@ pub(super) fn run() -> anyhow::Result<()> {
     presentation.apply_title_bar(&window, &mut title_bar);
     let color = art_color(presentation.dark(), config.settings.earbuds_color);
 
-    // The first start carries the 1.x profiles and presets over before the catalog opens the same database; a
-    // later start opens the already active store. The library and its unavailable reason are published on the pages.
-    let library = super::open_library(&config_dir);
+    // One app for one config folder, and only that app writes the first-start import: a later start asks the running
+    // window to show and ends before it opens the store or the migration marker, so the single writer rule of #268
+    // and #273 holds. The claim therefore comes before `open_library`; the migration itself still runs before the
+    // catalog opens the same database.
+    #[cfg(windows)]
+    crate::single_instance::hold_setup_mutex();
+    let Some(library) = claim_and_import(&config_dir, || {
+        crate::single_instance::claim(&config_dir, show_from_elsewhere)
+    }) else {
+        return Ok(());
+    };
     let mut catalog = runtime.block_on(devices::load(&config_dir));
     let opener: Arc<dyn SessionOpener> = if test_opener_enabled() {
         // Debug-only UI Automation seam: a saved record opens through the virtual responder, so the saved-record
@@ -164,13 +172,6 @@ pub(super) fn run() -> anyhow::Result<()> {
     } else {
         Arc::new(PlatformOpener)
     };
-
-    // One app for one config folder: a later start asks the running window to show and ends without a session.
-    #[cfg(windows)]
-    crate::single_instance::hold_setup_mutex();
-    if !crate::single_instance::claim(&config_dir, show_from_elsewhere) {
-        return Ok(());
-    }
     // The notification area for the saved settings. Whether a host shows the icon is asked before the window may
     // hide; the platform's answer stays in the tray binding.
     let tray = TrayBinding::platform(
@@ -225,6 +226,22 @@ pub(super) fn run() -> anyhow::Result<()> {
     drop(watching.take());
     let _ = title_bar;
     result
+}
+
+/// Claims the one app for the config folder and, only when the claim is won, opens the versioned profile and preset
+/// library that the first-start 1.x import writes.
+///
+/// A later start loses the claim and returns `None` without touching `profiles.json` or the completion marker, so it
+/// can neither run the merge nor write the marker of the app that owns the folder. The claim runs before the import
+/// and the first start runs the import before the catalog opens the same database.
+fn claim_and_import(
+    config_dir: &Path,
+    claim: impl FnOnce() -> bool,
+) -> Option<super::profiles::Store> {
+    if !claim() {
+        return None;
+    }
+    Some(super::open_library(config_dir))
 }
 
 /// Whether the debug-only test opener is asked for by the UI Automation scenario.
@@ -2618,5 +2635,252 @@ mod tests {
                 "leaving the app released its session"
             );
         }
+    }
+
+    /// The row of a published panel page, after navigating there.
+    fn setting_row(window: &AppWindow, page: Page, id: &str) -> Option<crate::SettingRow> {
+        window.global::<Actions>().invoke_navigate(page);
+        let panels = window.global::<AppState>().get_panels();
+        for panel in panels.iter() {
+            for row in panel.rows.iter() {
+                if row.id.as_str() == id {
+                    return Some(row);
+                }
+            }
+        }
+        None
+    }
+
+    /// The rows of one panel page, after navigating there.
+    fn page_rows(window: &AppWindow, page: Page) -> Vec<crate::SettingRow> {
+        window.global::<Actions>().invoke_navigate(page);
+        window
+            .global::<AppState>()
+            .get_panels()
+            .iter()
+            .flat_map(|panel| panel.rows.iter().collect::<Vec<_>>())
+            .collect()
+    }
+
+    #[test]
+    fn a_later_start_imports_nothing_after_the_claim() {
+        use crate::pilot::migration::{
+            DATABASE_FILE, MARKER_FILE, STORE_FILE, fixture::legacy_database,
+        };
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        drop(legacy_database(&directory.path().join(DATABASE_FILE)));
+        let marker = directory.path().join(MARKER_FILE);
+        let store = directory.path().join(STORE_FILE);
+
+        // A later start loses the one-app claim before it opens the store or runs the import: it writes neither the
+        // marker nor the store of the app that owns the folder.
+        assert!(
+            claim_and_import(directory.path(), || false).is_none(),
+            "a later start opens no library"
+        );
+        assert!(!store.exists(), "a later start writes no store");
+        assert!(
+            !marker.exists(),
+            "a later start writes no completion marker"
+        );
+
+        // The first start claims the folder first and only then imports the 1.x data.
+        assert!(
+            claim_and_import(directory.path(), || true).is_some(),
+            "the first start opens the imported library"
+        );
+        assert!(store.exists(), "the first start publishes the store");
+        assert!(
+            marker.exists(),
+            "the first start records the completed import"
+        );
+    }
+
+    #[test]
+    fn an_ldac_write_and_a_case_feature_write_are_confirmed_through_the_appwindow() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+
+        let ldac = setting_row(&window, Page::Effects, "ldac").expect("the LDAC row");
+        let target = !ldac.checked;
+        window
+            .global::<Actions>()
+            .invoke_set_toggle("ldac".into(), target);
+        wait(&window, &events, "the confirmed LDAC value", |window| {
+            setting_row(window, Page::Effects, "ldac")
+                .is_some_and(|row| row.checked == target && row.enabled)
+        });
+
+        let atmospheric =
+            setting_row(&window, Page::Case, "atmospheric").expect("the atmospheric row");
+        let target = !atmospheric.checked;
+        window
+            .global::<Actions>()
+            .invoke_set_toggle("atmospheric".into(), target);
+        wait(
+            &window,
+            &events,
+            "the confirmed charging-case feature",
+            |window| {
+                setting_row(window, Page::Case, "atmospheric")
+                    .is_some_and(|row| row.checked == target && row.enabled)
+            },
+        );
+
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the settings writes use the one session already open"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_case_language_select_writes_through_the_one_session() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+
+        let row =
+            setting_row(&window, Page::Case, "caseLanguage").expect("the prompt language row");
+        assert_eq!(3, row.options.row_count());
+        let target = (row.index + 1).rem_euclid(3);
+        window
+            .global::<Actions>()
+            .invoke_set_option("caseLanguage".into(), target);
+        wait(
+            &window,
+            &events,
+            "the confirmed prompt language",
+            |window| {
+                setting_row(window, Page::Case, "caseLanguage")
+                    .is_some_and(|row| row.index == target)
+            },
+        );
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    #[test]
+    fn a_remembered_source_action_reaches_the_one_session() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+
+        let sources = setting_row(&window, Page::Connections, "dualConnectionsDevices")
+            .expect("the remembered sources row");
+        let before = sources.options.row_count();
+        if before > 0 {
+            window
+                .global::<Actions>()
+                .invoke_remove_item("dualConnectionsDevices".into(), 0);
+            wait(&window, &events, "the confirmed source list", |window| {
+                setting_row(window, Page::Connections, "dualConnectionsDevices")
+                    .is_some_and(|row| row.options.row_count() < before)
+            });
+        } else {
+            // A confirmed multipoint-off state has no list; the multipoint flag itself is still a typed write.
+            let row = setting_row(&window, Page::Connections, "dualConnections")
+                .expect("the multipoint row");
+            let target = !row.checked;
+            window
+                .global::<Actions>()
+                .invoke_set_toggle("dualConnections".into(), target);
+            wait(
+                &window,
+                &events,
+                "the confirmed multipoint flag",
+                |window| {
+                    setting_row(window, Page::Connections, "dualConnections")
+                        .is_some_and(|row| row.checked == target)
+                },
+            );
+        }
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    #[test]
+    fn a_lost_link_keeps_the_confirmed_rows_visible_and_disables_their_inputs() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+
+        let confirmed = a3954_state();
+        let recovering = view(
+            ConnectionState::Reconnecting {
+                last_confirmed: confirmed,
+                reason: SessionError::Closed,
+            },
+            Some(confirmed),
+        );
+        with_backend(|backend| backend.publish(&recovering));
+
+        let rows = page_rows(&window, Page::Case);
+        assert!(!rows.is_empty(), "the confirmed case rows stay published");
+        assert!(
+            rows.iter().all(|row| !row.enabled),
+            "a recovering link disables the settings inputs instead of emptying the page"
+        );
+        assert!(
+            rows.iter().any(|row| row.checked),
+            "the confirmed values stay visible while the link recovers"
+        );
+        let ldac = setting_row(&window, Page::Effects, "ldac").expect("the LDAC row");
+        assert!(!ldac.enabled, "the LDAC input is closed");
+        assert_eq!(
+            a3954_state().ldac_enabled(),
+            Some(ldac.checked),
+            "the confirmed LDAC value is still shown"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn a_settings_write_on_a_stale_generation_is_refused_before_a_frame() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+
+        // A snapshot from a connection generation the live session no longer has: admission must refuse the write
+        // before any frame, and the banner must name the typed refusal.
+        let confirmed = a3954_state();
+        let stale = SessionView {
+            revision: 9,
+            generation: 99,
+            connection: ConnectionState::Ready(confirmed),
+            last_confirmed: Some(confirmed),
+            peers: None,
+        };
+        with_backend(|backend| backend.publish(&stale));
+        let row = setting_row(&window, Page::Effects, "ldac").expect("the LDAC row");
+        let target = !row.checked;
+        window
+            .global::<Actions>()
+            .invoke_set_toggle("ldac".into(), target);
+        let state = window.global::<AppState>();
+        assert_eq!(
+            SettingId::Ldac.translate(),
+            state.get_error_label().to_string(),
+            "the refusal is a typed banner for the changed setting"
+        );
+        assert!(
+            !state.get_error_unconfirmed(),
+            "an admission refusal before a frame says the device kept its previous value"
+        );
+        let row = setting_row(&window, Page::Effects, "ldac").expect("the LDAC row");
+        assert_eq!(
+            confirmed.ldac_enabled(),
+            Some(row.checked),
+            "the refused request never becomes the confirmed value"
+        );
+        super::stop();
     }
 }

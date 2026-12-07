@@ -104,6 +104,24 @@ closeToTray = false
 $checks = New-Object System.Collections.Generic.List[string]
 $failures = New-Object System.Collections.Generic.List[string]
 $log = New-Object System.Collections.Generic.List[string]
+# The committed evidence must not name this machine: absolute worktree, configuration, output and temporary paths
+# become placeholders, and the diagnostics archive is already named by its file name only.
+function Scrub([string]$text) {
+    if ([string]::IsNullOrEmpty($text)) { return $text }
+    $result = $text
+    foreach ($pair in @(
+        @($OutDir, '<out>'),
+        @($configDirectory, '<config>'),
+        @($repoRoot, '<worktree>'),
+        @((Get-Location).Path, '<worktree>'),
+        @([System.IO.Path]::GetTempPath(), '<temp>')
+    )) {
+        if (-not [string]::IsNullOrEmpty($pair[0])) {
+            $result = $result.Replace($pair[0], $pair[1])
+        }
+    }
+    return $result
+}
 function Check([string]$name, [bool]$condition) {
     if ($condition) { $checks.Add("PASS $name"); Write-Output "PASS $name" }
     else { $checks.Add("FAIL $name"); $failures.Add($name); Write-Output "FAIL $name" }
@@ -330,7 +348,9 @@ try {
     # the virtual responder, so the saved-record card path runs without Bluetooth.
     $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
     # The diagnostics export uses this path instead of a save dialog the scenario could not drive.
-    $env:OPENSCL4_PILOT_TEST_EXPORT_PATH = Join-Path $OutDir "diagnostics-$Language.zip"
+    # The seam is given a file name, not an absolute path: the window's result row (and so the committed screenshot
+    # and UIA log) shows no machine path, and the archive is written to the process working directory, the repository.
+    $env:OPENSCL4_PILOT_TEST_EXPORT_PATH = "diagnostics-$Language.zip"
     $process = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
     function Find-Window {
         $script:foundWindow = [IntPtr]::Zero
@@ -406,7 +426,7 @@ try {
     $devicesConnected = Wait-Tree-Condition $connectedCondition
     $devicesAfterConnect = Dump-Tree 'My devices page after connecting the saved record'
     Save-Screenshot 'devices-saved-connected'
-    Check 'the saved record connects through the existing catalog and one session owner' ($devicesConnected -match [regex]::Escape("Text name='$connectedLabel'"))
+    Check 'the saved record connects through the existing catalog and the test opener' ($devicesConnected -match [regex]::Escape("Text name='$connectedLabel'"))
     Check 'the connected saved card shows its confirmed firmware' ($devicesAfterConnect -match $firmware)
     Check 'the virtual device card now offers Connect again' ($devicesAfterConnect -match [regex]::Escape("Button name='$connectName'"))
     Check 'the saved-record switch kept the one window and process' (($null -ne (Find-Window)) -and (-not $process.HasExited))
@@ -553,7 +573,7 @@ try {
     }
 
     # --- the local diagnostics export, from the same session and through the debug-only path chooser ---
-    $exportPath = $env:OPENSCL4_PILOT_TEST_EXPORT_PATH
+    $exportPath = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_EXPORT_PATH
     if (Test-Path $exportPath) { Remove-Item -Force $exportPath }
     Check 'the capture toggle can be toggled from the About page' (Toggle-Named "^$capture$")
     # a write gives the capture frames to record before the export
@@ -676,7 +696,7 @@ closeToTray = true
         if ([PilotApp]::IsWindowVisible($trayHandle)) { $restored = $true; break }
     }
     Check 'a second start restores the hidden window' $restored
-    Check 'the restore kept the one process and its session' (-not $trayProcess.HasExited)
+    Check 'the restore kept the one process and window' (-not $trayProcess.HasExited)
     $trayLog = Join-Path $trayConfig 'logs/openscl4.log'
     $traySessionEvents = @()
     if (Test-Path $trayLog) {
@@ -699,8 +719,10 @@ closeToTray = true
 finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     Remove-Item -Recurse -Force $configDirectory -ErrorAction SilentlyContinue
-    Set-Content -Path (Join-Path $OutDir "$Language-uia.txt") -Value ($log -join "`r`n") -Encoding utf8
-    Set-Content -Path (Join-Path $OutDir "$Language-checks.txt") -Value ($checks -join "`r`n") -Encoding utf8
+    Set-Content -Path (Join-Path $OutDir "$Language-uia.txt") -Value (Scrub ($log -join "`r`n")) -Encoding utf8
+    Set-Content -Path (Join-Path $OutDir "$Language-checks.txt") -Value (Scrub ($checks -join "`r`n")) -Encoding utf8
+    $relativeExport = Join-Path (Get-Location) "diagnostics-$Language.zip"
+    if (Test-Path $relativeExport) { Remove-Item -Force $relativeExport -ErrorAction SilentlyContinue }
 }
 if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
 Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"

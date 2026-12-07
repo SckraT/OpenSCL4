@@ -612,7 +612,7 @@ saved ru-about.png
   Image name=''
   Text name='Экспорт'
   Text name='Диагностика'
-  Text name='D:\OpenSCL4-wt\integration-1.3-desktop-review\.local\pilot-app-check\ru\diagnostics-ru.zip'
+  Text name='diagnostics-ru.zip'
   Image name=''
   Text name='SOUNDCORE · A3954'
   Text name='Liberty 4 Pro'

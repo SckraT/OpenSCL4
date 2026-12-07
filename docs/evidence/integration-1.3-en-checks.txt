@@ -6,7 +6,7 @@ PASS the unwired Add device action is hidden
 PASS the unwired Forget action is hidden
 PASS the pilot offers no Cancel action it does not install
 PASS Connect can be focused with the keyboard
-PASS the saved record connects through the existing catalog and one session owner
+PASS the saved record connects through the existing catalog and the test opener
 PASS the connected saved card shows its confirmed firmware
 PASS the virtual device card now offers Connect again
 PASS the saved-record switch kept the one window and process
@@ -91,5 +91,5 @@ PASS the tray phase opened its window
 PASS closing with a hosted tray keeps the app running
 PASS closing with a hosted tray hides the window
 PASS a second start restores the hidden window
-PASS the restore kept the one process and its session
+PASS the restore kept the one process and window
 PASS the restore opened no second session
