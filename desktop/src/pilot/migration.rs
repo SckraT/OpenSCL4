@@ -11,9 +11,11 @@
 //! carried over. While the marker is absent the import merges into the store: 1.x records whose model and
 //! name are missing are added, and a record the 2.0 store already has wins the conflict and stays exactly as
 //! the user saved it, so an update never replaces newer data. The merged store is validated and published
-//! atomically; the marker is written after it. A start interrupted before the marker repeats the merge, which
-//! adds nothing that exists. A retained snapshot from an interrupted start finishes the import even when the
-//! source has since gone.
+//! atomically; the marker is written after it through a temporary file and one rename, and its version is read
+//! before its shape, so a marker a newer build wrote is reported as unsupported instead of being taken for a
+//! partial one and overwritten. A start interrupted before the marker repeats the merge, which adds nothing
+//! that exists. A retained snapshot from an interrupted start finishes the import even when the source has
+//! since gone.
 //!
 //! A failed import activates nothing: the source and any retained copy stay as they are, the reason becomes
 //! the library's stable code on the card, and the profile and preset areas stay read-only until the next
@@ -26,13 +28,14 @@
 //! [ADR-0003]: https://github.com/SckraT/OpenSCL4/blob/master/docs/adr/0003-separate-application-identity.md
 
 use std::{
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
 use openscl4_profiles::ProfileStore;
 use openscq30_lib::storage::{ProfileMigrationError, merge_legacy_profiles};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 /// The SQLite database the 1.x client keeps its saved devices, equalizer profiles and quick presets in,
 /// under the configuration directory. The release client and the pilot keep reading their devices from it.
@@ -115,7 +118,7 @@ enum Completion {
     /// This build completed the import.
     Completed,
     /// A marker of a newer format: it is reported instead of being overwritten or ignored.
-    Unsupported(u32),
+    Unsupported(u64),
 }
 
 /// Imports the 1.x profiles and quick presets on the first start under `config_dir`.
@@ -196,6 +199,9 @@ pub(super) fn run(config_dir: &Path) -> Result<Outcome, Error> {
 }
 
 /// Reads the completion marker. A missing or partially written marker means the import is still pending.
+///
+/// The version is read before the rest of the marker's shape, so a marker a newer build wrote with a different
+/// shape is reported as unsupported instead of being taken for a partial one and overwritten by the merge.
 fn completion(marker: &Path) -> Result<Completion, Error> {
     let text = match fs::read_to_string(marker) {
         Ok(text) => text,
@@ -205,26 +211,46 @@ fn completion(marker: &Path) -> Result<Completion, Error> {
             return Err(Error::Marker);
         }
     };
-    match serde_json::from_str::<Marker>(&text) {
-        Ok(marker) if marker.schema_version == MARKER_SCHEMA_VERSION => Ok(Completion::Completed),
-        Ok(marker) => Ok(Completion::Unsupported(marker.schema_version)),
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
         // A partial marker from an interrupted write says nothing: the merge is idempotent and rewrites it.
-        Err(_) => Ok(Completion::Pending),
+        return Ok(Completion::Pending);
+    };
+    let Some(version) = value
+        .get("schema_version")
+        .and_then(serde_json::Value::as_u64)
+    else {
+        // A marker of a shape this build cannot date is repaired like a partial one.
+        return Ok(Completion::Pending);
+    };
+    if version == u64::from(MARKER_SCHEMA_VERSION) {
+        Ok(Completion::Completed)
+    } else {
+        Ok(Completion::Unsupported(version))
     }
 }
 
 /// Records that the store now holds the imported records.
+///
+/// The marker is written through a temporary file and published with one rename, like the store it records,
+/// so a crash leaves either the previous marker or the complete one, never a half-written file.
 fn record_completion(marker: &Path) -> io::Result<()> {
     let text = serde_json::to_string(&Marker {
         schema_version: MARKER_SCHEMA_VERSION,
     })
     .map_err(io::Error::other)?;
-    fs::write(marker, text)
+    let directory = marker
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
+    temporary.write_all(text.as_bytes())?;
+    temporary.as_file().sync_all()?;
+    temporary.persist(marker).map_err(|error| error.error)?;
+    Ok(())
 }
 
 /// The version of the completion marker this build writes.
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Serialize)]
 struct Marker {
     schema_version: u32,
 }
@@ -471,7 +497,59 @@ mod tests {
                 .len(),
             2
         );
+        let leftovers = fs::read_dir(directory.path())
+            .expect("the configuration directory is readable")
+            .map(|entry| {
+                entry
+                    .expect("a directory entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .filter(|name| name.starts_with(".tmp"))
+            .collect::<Vec<_>>();
+        assert!(
+            leftovers.is_empty(),
+            "the atomic marker write leaves no temporary file: {leftovers:?}"
+        );
         assert_eq!(run(directory.path()), Ok(Outcome::AlreadyActive));
+    }
+
+    #[test]
+    fn a_marker_of_an_unknown_shape_is_repaired() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        drop(legacy_database(&directory.path().join(DATABASE_FILE)));
+        // valid JSON, but no version this build can date: a partial/foreign marker is retried and replaced
+        fs::write(
+            completion_marker(directory.path()),
+            br#"{"format":"future"}"#,
+        )
+        .expect("write a marker of an unknown shape");
+
+        assert_eq!(run(directory.path()), Ok(Outcome::Imported));
+        let marker = fs::read_to_string(completion_marker(directory.path()))
+            .expect("the marker was repaired");
+        assert!(marker.contains("\"schema_version\":1"), "{marker}");
+        assert_eq!(run(directory.path()), Ok(Outcome::AlreadyActive));
+    }
+
+    #[test]
+    fn a_completed_marker_with_unknown_fields_is_still_completed() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        drop(legacy_database(&directory.path().join(DATABASE_FILE)));
+        assert_eq!(run(directory.path()), Ok(Outcome::Imported));
+        let marker = completion_marker(directory.path());
+        // this build's version with a field it does not know: the version decides, the field is ignored
+        fs::write(&marker, br#"{"schema_version":1,"future":true}"#)
+            .expect("write a forward-compatible marker");
+        let bytes = fs::read(&marker).expect("read the marker");
+
+        assert_eq!(run(directory.path()), Ok(Outcome::AlreadyActive));
+        assert_eq!(
+            fs::read(&marker).expect("the marker is kept"),
+            bytes,
+            "a completed marker is never rewritten by a later start"
+        );
     }
 
     #[test]
@@ -542,7 +620,12 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
         let marker = completion_marker(directory.path());
-        fs::write(&marker, br#"{"schema_version":2}"#).expect("write a newer marker");
+        // a newer build's marker: a different shape and a version this build does not understand
+        fs::write(
+            &marker,
+            br#"{"schema_version":2,"source":"database.sqlite","records":{"profiles":2}}"#,
+        )
+        .expect("write a newer marker");
         let bytes = fs::read(&marker).expect("read the newer marker");
 
         assert_eq!(run(directory.path()), Err(Error::Marker));
