@@ -1145,3 +1145,77 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 
 msgid "Accepted"
 msgstr "تم القبول"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "قطع الاتصال"
+
+msgid "Capture frames"
+msgstr "تسجيل الإطارات"
+
+msgid "Atmospheric pressure"
+msgstr "الضغط الجوي"
+
+msgid "Remote camera"
+msgstr "كاميرا عن بُعد"
+
+msgid "Find device"
+msgstr "العثور على الجهاز"
+
+msgid "Spatial audio on the case"
+msgstr "الصوت المكاني على العلبة"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Volume up"
+
+msgid "Volume down"
+msgstr "Volume down"
+
+msgid "Previous song"
+msgstr "Previous song"
+
+msgid "Next song"
+msgstr "Next song"
+
+msgid "Ambient sound mode"
+msgstr "وضع الصوت المحيط"
+
+msgid "Voice assistant"
+msgstr "Voice assistant"
+
+msgid "Play/pause"
+msgstr "Play/pause"
+
+msgid "Bass up"
+msgstr "Bass up"
+
+msgid "Gaming mode"
+msgstr "Gaming mode"
+
+msgid "Disabled"
+msgstr "Disabled"
+
+msgid "Action {}"
+msgstr "إجراء {}"
+
+msgid "Reset buttons"
+msgstr "Reset buttons"
+
+msgid "Device {}"
+msgstr "الجهاز {}"
+
+msgid "Case language"
+msgstr "لغة الكيس"
+
+msgid "Japanese"
+msgstr "اليابانية"
+
+msgid "English"
+msgstr "الإنجليزية"
+
+msgid "Chinese"
+msgstr "الصينية"

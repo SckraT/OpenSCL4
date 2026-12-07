@@ -48,6 +48,7 @@ openscl4-protocol = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tempfile = { workspace = true }
 roxmltree = { workspace = true }
+zip = { version = "9.1", default-features = false }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 openscl4-transport-windows = { workspace = true }

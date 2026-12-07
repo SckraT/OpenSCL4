@@ -1133,3 +1133,77 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 
 msgid "Accepted"
 msgstr "התקבל"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "התנתקות"
+
+msgid "Capture frames"
+msgstr "לכידת פריימים"
+
+msgid "Atmospheric pressure"
+msgstr "לחץ אטמוספרי"
+
+msgid "Remote camera"
+msgstr "מצלמה מרחוק"
+
+msgid "Find device"
+msgstr "איתור המכשיר"
+
+msgid "Spatial audio on the case"
+msgstr "שמע מרחבי בכיסוי"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "הגברת עוצמת שמע"
+
+msgid "Volume down"
+msgstr "הנמכת עוצמת שמע"
+
+msgid "Previous song"
+msgstr "שיר קודם"
+
+msgid "Next song"
+msgstr "שיר הבא"
+
+msgid "Ambient sound mode"
+msgstr "מצב צליל סביבתי"
+
+msgid "Voice assistant"
+msgstr "עוזרת קולית"
+
+msgid "Play/pause"
+msgstr "הפעלה/השהיה"
+
+msgid "Bass up"
+msgstr "הגברת בס"
+
+msgid "Gaming mode"
+msgstr "מצב גיימינג"
+
+msgid "Disabled"
+msgstr "מושבת"
+
+msgid "Action {}"
+msgstr "פעולה {}"
+
+msgid "Reset buttons"
+msgstr "אפס לחצנים לברירת מחדל"
+
+msgid "Device {}"
+msgstr "מכשיר {}"
+
+msgid "Case language"
+msgstr "שפת הנרתיק"
+
+msgid "Japanese"
+msgstr "יפנית"
+
+msgid "English"
+msgstr "אנגלית"
+
+msgid "Chinese"
+msgstr "סינית"

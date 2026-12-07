@@ -110,9 +110,11 @@ fn publish(global: &PilotConnection<'_>, state: &DeviceState) {
     global.set_device_battery(percent(state.battery.device));
 }
 
-/// The confirmed firmware versions in the card's order: earbud versions and the case, when the model reports them.
+/// The confirmed firmware versions in the card's order: the device version of a single-battery model, then the
+/// earbud versions and the case, when the model reports them.
 fn firmware(state: &DeviceState) -> String {
     [
+        state.firmware_device,
         state.firmware_left,
         state.firmware_right,
         state.firmware_case,

@@ -1133,3 +1133,77 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 
 msgid "Accepted"
 msgstr "গৃহীত"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "সংযোগ বিচ্ছিন্ন করুন"
+
+msgid "Capture frames"
+msgstr "ফ্রেম ক্যাপচার"
+
+msgid "Atmospheric pressure"
+msgstr "বায়ুমণ্ডলীয় চাপ"
+
+msgid "Remote camera"
+msgstr "রিমোট ক্যামেরা"
+
+msgid "Find device"
+msgstr "ডিভাইস খুঁজুন"
+
+msgid "Spatial audio on the case"
+msgstr "কেসে স্পেশাল অডিও"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Volume up"
+
+msgid "Volume down"
+msgstr "Volume down"
+
+msgid "Previous song"
+msgstr "Previous song"
+
+msgid "Next song"
+msgstr "Next song"
+
+msgid "Ambient sound mode"
+msgstr "Ambient sound mode"
+
+msgid "Voice assistant"
+msgstr "Voice assistant"
+
+msgid "Play/pause"
+msgstr "Play/pause"
+
+msgid "Bass up"
+msgstr "Bass up"
+
+msgid "Gaming mode"
+msgstr "Gaming mode"
+
+msgid "Disabled"
+msgstr "Disabled"
+
+msgid "Action {}"
+msgstr "কাজ {}"
+
+msgid "Reset buttons"
+msgstr "Reset buttons"
+
+msgid "Device {}"
+msgstr "ডিভাইস {}"
+
+msgid "Case language"
+msgstr "কেসের ভাষা"
+
+msgid "Japanese"
+msgstr "জাপানি"
+
+msgid "English"
+msgstr "ইংরেজি"
+
+msgid "Chinese"
+msgstr "চীনা"

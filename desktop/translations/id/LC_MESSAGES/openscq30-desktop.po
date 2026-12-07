@@ -1130,3 +1130,77 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 
 msgid "Accepted"
 msgstr "Diterima"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "Putuskan"
+
+msgid "Capture frames"
+msgstr "Tangkap bingkai"
+
+msgid "Atmospheric pressure"
+msgstr "Tekanan atmosfer"
+
+msgid "Remote camera"
+msgstr "Kamera jarak jauh"
+
+msgid "Find device"
+msgstr "Cari perangkat"
+
+msgid "Spatial audio on the case"
+msgstr "Audio spasial di case"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Naikkan Volume"
+
+msgid "Volume down"
+msgstr "Turunkan Volume"
+
+msgid "Previous song"
+msgstr "Lagu Sebelumnya"
+
+msgid "Next song"
+msgstr "Lagu Berikutnya"
+
+msgid "Ambient sound mode"
+msgstr "Mode Suara Ambient"
+
+msgid "Voice assistant"
+msgstr "Asisten Suara"
+
+msgid "Play/pause"
+msgstr "Putar Jeda"
+
+msgid "Bass up"
+msgstr "Bass up"
+
+msgid "Gaming mode"
+msgstr "Mode Gaming"
+
+msgid "Disabled"
+msgstr "Dinonaktifkan"
+
+msgid "Action {}"
+msgstr "Tindakan {}"
+
+msgid "Reset buttons"
+msgstr "Reset Tombol ke Default"
+
+msgid "Device {}"
+msgstr "Perangkat {}"
+
+msgid "Case language"
+msgstr "Bahasa casing"
+
+msgid "Japanese"
+msgstr "Jepang"
+
+msgid "English"
+msgstr "Inggris"
+
+msgid "Chinese"
+msgstr "Tionghoa"

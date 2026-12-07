@@ -1133,3 +1133,77 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 
 msgid "Accepted"
 msgstr "Accettato"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "Disconnetti"
+
+msgid "Capture frames"
+msgstr "Cattura frame"
+
+msgid "Atmospheric pressure"
+msgstr "Pressione atmosferica"
+
+msgid "Remote camera"
+msgstr "Fotocamera remota"
+
+msgid "Find device"
+msgstr "Trova dispositivo"
+
+msgid "Spatial audio on the case"
+msgstr "Audio spaziale sulla custodia"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Alza il volume"
+
+msgid "Volume down"
+msgstr "Abbassa il volume"
+
+msgid "Previous song"
+msgstr "Brano precedente"
+
+msgid "Next song"
+msgstr "Brano successivo"
+
+msgid "Ambient sound mode"
+msgstr "Modalità Suono ambientale"
+
+msgid "Voice assistant"
+msgstr "Assistente vocale"
+
+msgid "Play/pause"
+msgstr "Riproduzione/Pausa"
+
+msgid "Bass up"
+msgstr "Bass up"
+
+msgid "Gaming mode"
+msgstr "Modalità gioco"
+
+msgid "Disabled"
+msgstr "Disabilitato"
+
+msgid "Action {}"
+msgstr "Azione {}"
+
+msgid "Reset buttons"
+msgstr "Reimposta i comandi predefiniti"
+
+msgid "Device {}"
+msgstr "Dispositivo {}"
+
+msgid "Case language"
+msgstr "Lingua della custodia"
+
+msgid "Japanese"
+msgstr "Giapponese"
+
+msgid "English"
+msgstr "Inglese"
+
+msgid "Chinese"
+msgstr "Cinese"
