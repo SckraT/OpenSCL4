@@ -32,6 +32,15 @@ export global EqText {
         return @tr("Values outside this device’s range");
     }
 
+    // The band the controls show: the accepted live position while the device confirms it (published separately as
+    // eq-pending-bands), otherwise the confirmed band. The chart and the curve never use this position.
+    public pure function shown-band(index: int, confirmed: EqBand) -> EqBand {
+        if AppState.eq-pending && index < AppState.eq-pending-bands.length {
+            return AppState.eq-pending-bands[index];
+        }
+        return confirmed;
+    }
+
     // Why the session refused the requested equalizer value; each typed cause has the window's own words.
     public pure function outcome(outcome: EqOutcome) -> string {
         if outcome == EqOutcome.unsupported { return @tr("Equalizer values are unavailable for this device."); }
@@ -290,6 +299,9 @@ component BandsPanel inherits Panel {
     if !AppState.eq-read-only: HorizontalLayout {
         padding-top: 14px;
         spacing: 0px;
+        // While a live position waits for the device's confirmed snapshot, the fields and sliders show it dimmed:
+        // it is the request being confirmed, not the confirmed curve above.
+        opacity: AppState.eq-pending ? 0.72 : 1;
         for band[index] in AppState.eq-bands: VerticalLayout {
             horizontal-stretch: 1;
             preferred-width: 0px;
@@ -299,13 +311,13 @@ component BandsPanel inherits Panel {
             spacing: 10px;
             BandField {
                 index: index;
-                band: band;
+                band: EqText.shown-band(index, band);
             }
             HorizontalLayout {
                 alignment: center;
                 BandSlider {
                     index: index;
-                    band: band;
+                    band: EqText.shown-band(index, band);
                 }
             }
             Text {

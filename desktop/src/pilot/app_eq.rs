@@ -116,18 +116,28 @@ impl EqState {
         state.equalizer.or(state.equalizer_left)
     }
 
-    /// The curve the page shows: the pending position, otherwise the confirmed curve as a user-defined edit.
+    /// The confirmed curve as the page shows it: the confirmed curve, marked as the user's own edit.
+    ///
+    /// A pending live value never enters this curve: the page's bands, chart and curve are the confirmed state only.
     fn shown_curve(&self) -> Option<EqualizerSetting> {
-        self.pending.map(|pending| pending.setting).or_else(|| {
-            let mut curve = self.confirmed_curve()?;
-            curve.preset_id = equalizer::CUSTOM_PRESET_ID;
-            Some(curve)
-        })
+        let mut curve = self.confirmed_curve()?;
+        curve.preset_id = equalizer::CUSTOM_PRESET_ID;
+        Some(curve)
     }
 
-    /// The shown curve with one band moved, as the session's live value.
+    /// The accepted live position the confirmed state has not reported yet, shown separately from the confirmed
+    /// curve until a fresh snapshot reports it or the settle deadline drops it.
+    fn pending_curve(&self) -> Option<EqualizerSetting> {
+        self.pending.map(|pending| pending.setting)
+    }
+
+    /// The next live curve with one band moved.
+    ///
+    /// While an accepted position awaits confirmation, a further step starts from that position, so rapid keyboard
+    /// steps accumulate instead of each one replacing the last with the same target. The result is still only a
+    /// request: it is published as pending and never as the confirmed curve.
     fn curve_with(&self, band: usize, gain: i16) -> Option<EqualizerSetting> {
-        let mut curve = self.shown_curve()?;
+        let mut curve = self.pending_curve().or_else(|| self.shown_curve())?;
         *curve.volume_adjustments.get_mut(band)? = gain;
         curve.preset_id = equalizer::CUSTOM_PRESET_ID;
         Some(curve)
@@ -145,7 +155,11 @@ impl EqState {
     }
 
     /// Whether the confirmed curve can be shown: the device reports one, the model has a measured visible band
-    /// layout and both earbuds are connected (the shared equalizer availability rule of the measured layouts).
+    /// layout and both earbuds are connected.
+    ///
+    /// This is the modular form of the shared one-earbud equalizer rule (`lib/src/client/availability.rs`); the
+    /// library helper reads the legacy settings snapshot, which the modular session does not carry, so the same rule
+    /// is applied to the state's own `tws_connected` flag instead of a client-side list.
     fn available(&self) -> bool {
         self.confirmed_curve().is_some()
             && self.model().and_then(equalizer::core_equalizer).is_some()
@@ -182,6 +196,19 @@ fn settle_is_current(pending: Option<Pending>, generation: u64, setting: Equaliz
             generation,
             setting,
         })
+}
+
+/// Clears the pending position a settle deadline was scheduled for, returning whether it did.
+///
+/// This is the acknowledgement-only case: no confirmed snapshot ever reports the curve, so the deadline gives the
+/// page back to the device's own state instead of showing the request forever. A newer value, a cleared position or
+/// another connection's position is left alone.
+fn settle_expiry(state: &mut EqState, generation: u64, setting: EqualizerSetting) -> bool {
+    if !settle_is_current(state.pending, generation, setting) {
+        return false;
+    }
+    state.pending = None;
+    true
 }
 
 /// The Equalizer page's actions and publication, tied to one session handle.
@@ -404,12 +431,12 @@ impl EqBinding {
         let numbers = self.numbers;
         let task = self.runtime.spawn(async move {
             tokio::time::sleep(PENDING_SETTLE).await;
-            {
+            let expired = {
                 let mut state = state.lock().unwrap_or_else(|poison| poison.into_inner());
-                if !settle_is_current(state.pending, generation, setting) {
-                    return;
-                }
-                state.pending = None;
+                settle_expiry(&mut state, generation, setting)
+            };
+            if !expired {
+                return;
             }
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(window) = weak.upgrade() {
@@ -428,6 +455,9 @@ pub(super) fn equalizer_setting_label() -> String {
 }
 
 /// Publishes the page's `AppState.eq-*` values from the confirmed state; nothing here is a requested value.
+///
+/// A live value the session accepted but the device has not confirmed is published separately, as
+/// `eq-pending-bands`/`eq-pending`: the bands, the chart and the curve above are the confirmed state only.
 fn publish_eq(window: &AppWindow, state: &EqState, numbers: Numbers) {
     let app = window.global::<AppState>();
     let equalizer = state.model().and_then(equalizer::core_equalizer);
@@ -493,6 +523,20 @@ fn publish_eq(window: &AppWindow, state: &EqState, numbers: Numbers) {
             );
         }
     }
+    // The accepted live position is a separate field: the page can show it as the position being confirmed, and it
+    // never enters the confirmed bands, chart or curve above.
+    let pending = state.pending_curve().filter(|_| state.available());
+    let pending_bands = match (equalizer.as_ref(), pending.as_ref()) {
+        (Some(equalizer), Some(curve)) => {
+            let values = equalizer::visible_values(curve, equalizer);
+            equalizer::bands(equalizer, &values, numbers)
+        }
+        _ => Vec::new(),
+    };
+    if let Some(model) = crate::models::updated(&app.get_eq_pending_bands(), pending_bands) {
+        app.set_eq_pending_bands(model);
+    }
+    app.set_eq_pending(pending.is_some());
     app.set_eq_available(state.available());
     app.set_eq_read_only(state.read_only());
     app.set_eq_outcome(state.outcome);
@@ -524,6 +568,9 @@ pub(super) fn publish_snapshot(window: &AppWindow, view: &SessionView, numbers: 
 mod tests {
     use openscl4_models::{EQUALIZER_BANDS, ModelDriver};
     use openscl4_protocol::FrameDecoder;
+    use openscl4_session::{ReconnectPolicy, SessionRunner};
+    use openscl4_transport::{ConnectTarget, RedactedMac};
+    use openscl4_transport_mock::{VirtualA3909, VirtualA3949};
 
     use super::*;
 
@@ -543,22 +590,6 @@ mod tests {
             .expect("the measured state is valid for the A3954 driver")
     }
 
-    fn a3949_state() -> DeviceState {
-        let bytes = include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../core/data/a3949-pilot-state.bin"
-        ));
-        let mut decoder = FrameDecoder::default();
-        decoder.push(bytes);
-        let frame = decoder
-            .next_frame()
-            .expect("the fixture frame decodes")
-            .expect("a complete frame");
-        ModelDriver::A3949
-            .decode_state(&frame.body)
-            .expect("the measured state is valid for the A3949 driver")
-    }
-
     fn view(connection: ConnectionState, last_confirmed: Option<DeviceState>) -> SessionView {
         SessionView {
             revision: 1,
@@ -571,6 +602,28 @@ mod tests {
 
     fn ready(state: DeviceState) -> SessionView {
         view(ConnectionState::Ready(state), Some(state))
+    }
+
+    /// The virtual device's target address: the mock transports identify the model from the state response.
+    fn target() -> ConnectTarget {
+        ConnectTarget {
+            mac: RedactedMac::from_octets([0; 6]),
+            service: None,
+        }
+    }
+
+    /// Waits for the session's first confirmed snapshot.
+    async fn confirmed_view(handle: &SessionHandle) -> Arc<SessionView> {
+        tokio::time::timeout(Duration::from_secs(3), handle.confirmed_view())
+            .await
+            .expect("the session confirms a snapshot in time")
+            .expect("the session stays open")
+    }
+
+    /// The session's current snapshot, without waiting for a new one.
+    fn snapshot(handle: &SessionHandle) -> Arc<SessionView> {
+        let view = handle.subscribe();
+        Arc::clone(&view.borrow())
     }
 
     #[test]
@@ -591,23 +644,35 @@ mod tests {
     }
 
     #[test]
-    fn a_pending_value_is_shown_until_the_confirmed_curve_reports_it() {
+    fn a_pending_value_is_separate_from_the_confirmed_curve() {
         let state = a3954_state();
         let mut eq = EqState::new();
         eq.apply_view(&ready(state));
+        let reported = eq.shown_curve().expect("the confirmed curve is shown");
 
         let setting = eq.curve_with(0, 60).expect("the first band exists");
+        assert_ne!(reported.volume_adjustments, setting.volume_adjustments);
         eq.pending = Some(Pending {
             generation: 1,
             setting,
         });
-        assert_eq!(Some(setting), eq.shown_curve());
+        assert_eq!(
+            Some(reported),
+            eq.shown_curve(),
+            "the confirmed curve does not take the requested value"
+        );
+        assert_eq!(Some(setting), eq.pending_curve());
 
-        // A snapshot without the value keeps it; the value becomes confirmed only when the snapshot reports it.
+        // A further step starts from the accepted position, so rapid steps accumulate.
+        let next = eq.curve_with(0, 55).expect("the band exists");
+        assert_eq!(55, next.volume_adjustments[0]);
+
+        // A snapshot without the value keeps the pending position; it becomes confirmed only when the snapshot
+        // reports it.
         eq.apply_view(&ready(state));
         assert_eq!(
             Some(setting),
-            eq.shown_curve(),
+            eq.pending_curve(),
             "a stale snapshot does not confirm the request"
         );
         let mut confirmed = state;
@@ -615,6 +680,7 @@ mod tests {
         confirmed.equalizer_left = Some(setting);
         eq.apply_view(&ready(confirmed));
         assert_eq!(None, eq.pending);
+        assert_eq!(None, eq.pending_curve());
         assert_eq!(
             Some(setting.volume_adjustments),
             eq.shown_curve().map(|curve| curve.volume_adjustments)
@@ -679,19 +745,82 @@ mod tests {
         assert_eq!(None, refusal_outcome(&DispatchError::QueueFull));
     }
 
-    #[test]
-    fn the_a3949_custom_curve_is_refused_by_the_core_before_a_frame() {
-        // The page never invents the custom curve refusal: it builds the same user-defined curve and the core's own
-        // rule rejects it, which the session reports as the typed `InvalidEqualizer` the page shows.
-        let curve = equalizer::custom_curve(&[0; 8]);
-        assert!(
-            !ModelDriver::A3949.equalizer_is_writable(curve),
-            "the A3949 has no custom preset in its legacy registration"
-        );
+    /// The A3949 registers no custom preset, so the core refuses a custom curve before a frame. The page's typed path
+    /// is exercised against a real session: the submission's typed `InvalidEqualizer` becomes the page's `Invalid`
+    /// outcome, and the confirmed curve keeps the device's own values.
+    #[tokio::test(start_paused = true)]
+    async fn the_a3949_custom_curve_is_refused_by_the_real_session_before_a_frame() {
+        let handle =
+            SessionRunner::start_with_policy(VirtualA3949, target(), ReconnectPolicy::External);
+        let view = confirmed_view(&handle).await;
         let mut eq = EqState::new();
-        eq.apply_view(&ready(a3949_state()));
-        assert!(eq.available(), "the state reports the measured curve");
+        eq.apply_view(&view);
+        assert!(eq.available(), "the measured A3949 state reports a curve");
         assert_eq!(Some(ModelDriver::A3949), eq.model());
+        let requested = eq.curve_with(0, 60).expect("the first band exists");
+        assert!(
+            !ModelDriver::A3949.equalizer_is_writable(requested),
+            "the core's own rule refuses the custom curve"
+        );
+        let error = handle
+            .set_eq_live_in_generation(requested, view.generation)
+            .expect_err("the session refuses the custom curve before a frame");
+        assert_eq!(DispatchError::InvalidEqualizer, error);
+        assert_eq!(Some(EqOutcome::Invalid), refusal_outcome(&error));
+        // The refused request never becomes the confirmed curve.
+        assert_eq!(view.last_confirmed, snapshot(&handle).last_confirmed);
+        handle.close().await.expect("close the virtual link");
+    }
+
+    /// The A3909 state carries only the preset id, so a live custom curve can be acknowledged but never confirmed.
+    /// The page's typed path is exercised against a real session: the request is accepted, no fresh snapshot carries
+    /// it, and the bounded settle returns the page to the curve the device reports.
+    #[tokio::test(start_paused = true)]
+    async fn the_a3909_live_curve_waits_for_a_confirmation_the_state_cannot_carry() {
+        let handle =
+            SessionRunner::start_with_policy(VirtualA3909, target(), ReconnectPolicy::External);
+        let view = confirmed_view(&handle).await;
+        let reported = view
+            .last_confirmed
+            .and_then(|state| state.equalizer)
+            .expect("the A3909 state reports a curve");
+        let mut eq = EqState::new();
+        eq.apply_view(&view);
+        assert_eq!(Some(ModelDriver::A3909), eq.model());
+        assert_eq!(Some(reported), eq.confirmed_curve());
+        let requested = eq.curve_with(0, 60).expect("the first band exists");
+        assert_ne!(reported.volume_adjustments, requested.volume_adjustments);
+        handle
+            .set_eq_live_in_generation(requested, view.generation)
+            .expect("the session accepts an acknowledged custom curve");
+        eq.pending = Some(Pending {
+            generation: view.generation,
+            setting: requested,
+        });
+
+        // A fresh confirmed snapshot of the acknowledgement-only device still reports its own curve.
+        for _ in 0..3 {
+            tokio::task::yield_now().await;
+            eq.apply_view(&snapshot(&handle));
+            assert_eq!(
+                Some(requested),
+                eq.pending_curve(),
+                "no confirmed snapshot reports the requested curve"
+            );
+            assert_eq!(
+                Some(reported.volume_adjustments),
+                eq.confirmed_curve().map(|curve| curve.volume_adjustments)
+            );
+        }
+
+        // The bounded settle is the acknowledgement-only fallback: the page returns to what the device reports.
+        assert!(settle_expiry(&mut eq, view.generation, requested));
+        assert_eq!(None, eq.pending_curve());
+        assert_eq!(
+            Some(reported.volume_adjustments),
+            eq.shown_curve().map(|curve| curve.volume_adjustments)
+        );
+        handle.close().await.expect("close the virtual link");
     }
 
     #[test]
@@ -704,22 +833,16 @@ mod tests {
             generation: 1,
             setting,
         });
-        assert!(settle_is_current(eq.pending, 1, setting));
-        assert!(
-            !settle_is_current(eq.pending, 2, setting),
-            "a value from another connection is not this pending position"
-        );
-        let mut other = setting;
-        other.volume_adjustments[0] = 44;
-        assert!(
-            !settle_is_current(eq.pending, 1, other),
-            "a newer value replaced the pending position"
-        );
-        // The deadline clears the shown value, and the page then publishes the confirmed curve again.
-        if settle_is_current(eq.pending, 1, setting) {
-            eq.pending = None;
-        }
-        assert_eq!(None, eq.pending);
+        let mut newer = setting;
+        newer.volume_adjustments[0] = 44;
+        // A value from another connection and a newer value are not this deadline's position.
+        assert!(!settle_expiry(&mut eq, 2, setting));
+        assert_eq!(Some(setting), eq.pending_curve());
+        assert!(!settle_expiry(&mut eq, 1, newer));
+        assert_eq!(Some(setting), eq.pending_curve());
+        // The matching deadline clears the pending position, and the page then publishes the confirmed curve.
+        assert!(settle_expiry(&mut eq, 1, setting));
+        assert_eq!(None, eq.pending_curve());
         assert_eq!(
             eq.confirmed_curve().map(|curve| curve.volume_adjustments),
             eq.shown_curve().map(|curve| curve.volume_adjustments),
@@ -727,8 +850,51 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_settle_window_covers_the_session_deadlines() {
-        assert!(PENDING_SETTLE >= Duration::from_secs(4));
+    /// The settle deadline is a real timer: the pending position survives its whole window and only then returns the
+    /// page to the confirmed curve. This replaces the old constant comparison, which restated the constant itself.
+    #[tokio::test(start_paused = true)]
+    async fn the_settle_deadline_clears_the_awaited_position_after_its_window() {
+        let state = a3954_state();
+        let shared = Arc::new(Mutex::new(EqState::new()));
+        let setting = {
+            let mut eq = shared.lock().expect("the state is not poisoned");
+            eq.apply_view(&ready(state));
+            let setting = eq.curve_with(0, 45).expect("the band exists");
+            eq.pending = Some(Pending {
+                generation: 1,
+                setting,
+            });
+            setting
+        };
+        let task = {
+            let shared = Arc::clone(&shared);
+            tokio::spawn(async move {
+                tokio::time::sleep(PENDING_SETTLE).await;
+                let mut eq = shared.lock().expect("the state is not poisoned");
+                settle_expiry(&mut eq, 1, setting)
+            })
+        };
+        tokio::time::advance(PENDING_SETTLE - Duration::from_millis(1)).await;
+        tokio::task::yield_now().await;
+        assert!(
+            shared
+                .lock()
+                .expect("the state is not poisoned")
+                .pending_curve()
+                .is_some(),
+            "the position is not dropped before the window ends"
+        );
+        tokio::time::advance(Duration::from_millis(2)).await;
+        assert!(
+            task.await.expect("the settle task completes"),
+            "the deadline drops the position it was scheduled for"
+        );
+        assert_eq!(
+            None,
+            shared
+                .lock()
+                .expect("the state is not poisoned")
+                .pending_curve()
+        );
     }
 }

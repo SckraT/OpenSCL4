@@ -25,11 +25,12 @@ use crate::{
 ///
 /// The modular core keeps the device's stored band count ([`ModelDriver::equalizer_bands`]: eight for the eight-band
 /// layouts and ten for the legacy family, whose preset payload carries two bands it never shows), while the visible
-/// setting is the measured eight-band curve. The CLI's public setting contract exposes the same visible bands; the
-/// pilot reuses the rule instead of inventing a frequency per stored band.
+/// setting is the measured eight-band curve. The CLI's public setting contract exposes the same visible bands
+/// (`openscq30_cli::session::catalog`), but that module is private to the CLI binary crate and the shared home of the
+/// metadata would be `lib`; moving it there needs its own ticket. The desktop helper is documented as the
+/// desktop-side home of the same rule until then, and both clients read the band count from the core, not from a
+/// client-side model list.
 const COMMON_BAND_HZ: [u16; 8] = [100, 200, 400, 800, 1600, 3200, 6400, 12800];
-/// The nine measured Motion+ bands.
-const MOTION_BAND_HZ: [u16; 9] = [80, 150, 300, 500, 700, 1000, 5000, 8000, 12000];
 
 /// The legacy A3954 marker for user-defined equalizer gains.
 ///
@@ -47,7 +48,8 @@ pub const CUSTOM_PRESET_ID: u16 = 0xfefe;
 pub fn core_equalizer(model: ModelDriver) -> Option<Equalizer> {
     let band_hz: &'static [u16] = match model.equalizer_bands() {
         8 | 10 => &COMMON_BAND_HZ,
-        9 => &MOTION_BAND_HZ,
+        // The only nine-band registration is the A3116, whose whole-decibel legacy scale is refused below; a band
+        // layout the page cannot show has no visible curve instead of an invented one.
         _ => return None,
     };
     // Only the A3116 uses whole decibels and another range in the legacy registration; the measured layouts share the
@@ -568,7 +570,8 @@ mod tests {
             (-120, 134, 1),
             (equalizer.min, equalizer.max, equalizer.fraction_digits)
         );
-        // The Motion+ nine-band layout keeps all nine bands.
+        // The Motion+ (A3116) is the only nine-band registration, and its whole-decibel legacy scale is refused by
+        // the same rule: a nine-band model has no visible curve here rather than a Motion+ frequency table.
         let motion = core_equalizer(ModelDriver::A3116);
         assert_eq!(
             None, motion,
