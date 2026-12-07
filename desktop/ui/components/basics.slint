@@ -1,85 +1,8 @@
 // Small building blocks in the mockup's style, on the Android color tokens.
-//
-// The composition, type, field, status, progress and metric primitives added below, and the accessibility state
-// bindings on Button, Chip, Toggle and CheckRow, are adapted from the SoundcoreNext UI kit
-// (desktop/ui/components/basics.slint, revision c1bf3e6881d2806972bf1fbe7f52fd5589997462), license
-// GPL-3.0-or-later; that tree is itself derived from OpenSCL4. The already used components keep their pixel values:
-// the donor's conversion to `Theme.control-height`/`Theme.icon-medium` was not applied, because it would change
-// the release window outside the pilot's UI-kit transfer. See docs/history/upstream.md.
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
 
 export enum ButtonKind { normal, primary, soft, ghost, danger }
-export enum StatusKind { neutral, pending, success, error }
-// The tone of a typed operation result: neutral, still waiting, confirmed, or failed. The page maps its own
-// result type to it, so a control never has to know a binding's outcome enum.
-export enum OutcomeTone { none, pending, success, failure }
-
-// Composition primitives. Their defaults are the UI-kit rhythm; page-specific
-// values are still possible through gap without introducing another scale.
-export component Row inherits HorizontalLayout {
-    in property <length> gap: Theme.space-3;
-    spacing: root.gap;
-}
-
-export component CaptionText inherits Text {
-    in property <bool> secondary: true;
-    color: root.secondary ? Theme.muted : Theme.text;
-    font-size: Theme.font-caption;
-    wrap: word-wrap;
-}
-
-export component CodeText inherits Text {
-    in property <bool> secondary: false;
-    color: root.secondary ? Theme.muted : Theme.primary;
-    font-family: "Consolas";
-    font-size: Theme.font-caption;
-    overflow: elide;
-}
-
-// A single-line field with the app's own surface, focus and type roles.
-export component TextField inherits Rectangle {
-    in-out property <string> text;
-    in property <string> placeholder;
-    in property <string> label;
-    in property <bool> enabled: true;
-    callback edited();
-    callback accepted();
-    height: Theme.control-height;
-    border-radius: Theme.radius-control;
-    border-width: 1px;
-    border-color: input.has-focus ? Theme.primary : Theme.line;
-    background: root.enabled ? Theme.low : Theme.container;
-    opacity: root.enabled ? 1 : 0.5;
-    // No `clip` on the field root: Tab navigation only accepts an item below the ScrollView viewport when its
-    // clipping ancestors are Flickables (Slint 1.18 `ItemRc::is_visible_or_clipped_by_flickable`), so a clipped
-    // field is skipped by the Tab chain and a keyboard-only user cannot enter a profile or preset name.
-    forward-focus: input;
-    if root.text == "": Text {
-        x: Theme.space-3;
-        width: parent.width - 2 * Theme.space-3;
-        height: parent.height;
-        text: root.placeholder;
-        color: Theme.muted;
-        font-size: Theme.font-body;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-    input := TextInput {
-        x: Theme.space-3;
-        width: parent.width - 2 * Theme.space-3;
-        height: parent.height;
-        text <=> root.text;
-        enabled: root.enabled;
-        single-line: true;
-        color: Theme.text;
-        font-size: Theme.font-body;
-        vertical-alignment: center;
-        accessible-label: root.label != "" ? root.label : root.placeholder;
-        edited => { root.edited(); }
-        accepted => { root.accepted(); }
-    }
-}
 
 // A tinted line icon.
 export component Icon inherits Image {
@@ -90,32 +13,8 @@ export component Icon inherits Image {
     image-fit: contain;
 }
 
-export component StatusIcon inherits Rectangle {
-    in property <StatusKind> status: StatusKind.neutral;
-    in property <string> pending-text: "…";
-    width: Theme.icon-medium;
-    height: Theme.icon-medium;
-    accessible-role: text;
-    accessible-label: root.status == StatusKind.success ? @tr("Succeeded")
-        : root.status == StatusKind.error ? @tr("Failed")
-        : root.status == StatusKind.pending ? @tr("Pending") : @tr("Not run");
-    Text {
-        text: root.status == StatusKind.success ? "✓"
-            : root.status == StatusKind.error ? "!"
-            : root.status == StatusKind.pending ? root.pending-text : "–";
-        color: root.status == StatusKind.success ? Theme.green
-            : root.status == StatusKind.error ? Theme.error : Theme.muted;
-        font-size: Theme.font-body;
-        font-weight: 700;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
-
 export component Button inherits Rectangle {
     in property <string> text;
-    // An action whose text alone is not distinguishable, such as one row's Apply button, names its row here.
-    in property <string> accessible-name;
     in property <image> icon;
     in property <bool> has-icon: false;
     in property <ButtonKind> kind: ButtonKind.normal;
@@ -135,10 +34,7 @@ export component Button inherits Rectangle {
     border-color: Theme.line;
     opacity: enabled ? 1 : 0.45;
     accessible-role: button;
-    accessible-label: root.accessible-name != "" ? root.accessible-name : text;
-    // Accessibility back ends only expose a disabled state when it is bound, and
-    // only expose a checked state on an item marked checkable.
-    accessible-enabled: enabled;
+    accessible-label: text;
     accessible-action-default => { if enabled { clicked(); } }
     forward-focus: focus;
 

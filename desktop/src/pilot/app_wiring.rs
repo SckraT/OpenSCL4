@@ -1,84 +1,64 @@
 //! The closed pilot's release window: `--desktop-pilot` opens the existing `AppWindow` (pages, navigation,
 //! theme and components of `desktop/ui/app.slint`) and drives it from one modular `SessionHandle`.
 //!
-//! This is deliberately separate from the release controller in `src/app/`: the legacy controller is not started,
-//! so no second connection is opened and the legacy path keeps working untouched. The pilot window described by
-//! `src/pilot/mod.rs`/`ui/pilot.slint` remains available only as a developer comparison through
-//! `OPENSCL4_PILOT_WINDOW=1`; it is not the interface this entry point presents anymore.
+//! The legacy controller in `src/app/` is not started, so no second connection is opened and the legacy release
+//! path is untouched. Only confirmed session snapshots reach `AppState`: a requested sound-mode scale position is
+//! submitted as a typed `SessionCommand`, and the scale, the mode text, the batteries, the firmware and the device
+//! card change when a fresh confirmed snapshot reports them. A typed failure is shown by the existing error banner,
+//! whose Retry re-submits the last typed request. The pages this milestone does not wire are not offered: unsupported
+//! actions are hidden through `AppState.pilot-limited` instead of looking functional.
 //!
-//! Only confirmed session snapshots reach `AppState`: a requested mode is submitted as a typed session command,
-//! and `AppState.mode-index`, the batteries and the firmware change when a fresh confirmed snapshot reports them.
-//! A typed failure of the mode command is announced through the existing `AppState.error-label` banner, and
-//! `Actions.dismiss-error` clears it.
-//!
-//! The virtual A3954 is the only entry for now: the release window is opened on the device card and the overview
-//! page with the sound-mode block. The equalizer and the settings pages follow through the same bindings in later
-//! tickets.
+//! The release default launch stays with #278; this module only provides the `--desktop-pilot` backend.
 
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
 };
 
-use openscl4_models::{BatteryLevels, DeviceState, SoundMode, SoundModeSetting};
+use openscl4_models::{DeviceState, ModelDriver, SoundMode, SoundModeSetting};
 use openscl4_session::{
     CommandError, CommandOutcome, ConnectionState, SessionCommand, SessionHandle, SessionView,
 };
 use openscq30_i18n::Translate;
-use openscq30_lib::{DeviceModel, settings::SettingId};
+use openscq30_lib::{
+    DeviceModel,
+    client::{
+        battery::{BatteryLabel, DeviceBattery, with_missing_earbud},
+        sound_mode::scale_mode,
+    },
+    settings::SettingId,
+};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use crate::config::{AppTheme, Config};
+use crate::config::{Accent, AppTheme, Config};
 use crate::model::device_art::art_color;
 use crate::{
-    Actions, AppState, AppWindow, Battery, BlockKind, Connection as ConnectionView, DeviceCard,
-    FailureKind, ModeOption, OverviewBlockData, OverviewRow, Page, Theme,
+    Actions, AppState, AppWindow, Battery, Connection as ConnectionView, DeviceCard, FailureKind,
+    Page, Theme,
 };
 
 use super::build_runtime;
 
-/// The storage model of the pilot's device, used for its name, code and illustration.
-const PILOT_STORAGE_MODEL: DeviceModel = DeviceModel::SoundcoreA3954;
-
-/// One sound-mode choice of the existing overview block. The values are the protocol strings the release window
-/// already uses; the labels are English data that `LocalizedText` translates by the value.
-struct ModeChoice {
-    value: &'static str,
-    label: &'static str,
-    mode: SoundMode,
-    /// The measured scale position the legacy remembered-strength rule starts from.
-    position: u8,
+/// The typed failure tone of the existing failure banner for a session error.
+fn failure_kind_for(error: &openscl4_session::SessionError) -> FailureKind {
+    match error {
+        openscl4_session::SessionError::Timeout(_) => FailureKind::TimedOut,
+        _ => FailureKind::Other,
+    }
 }
-
-const MODES: [ModeChoice; 3] = [
-    ModeChoice {
-        value: "Normal",
-        label: "Normal",
-        mode: SoundMode::Normal,
-        position: 6,
-    },
-    ModeChoice {
-        value: "Transparency",
-        label: "Transparency",
-        mode: SoundMode::Transparency,
-        position: 5,
-    },
-    ModeChoice {
-        value: "NoiseCanceling",
-        label: "Noise canceling",
-        mode: SoundMode::NoiseCanceling,
-        position: 11,
-    },
-];
 
 /// Opens the existing release window on the modular session and runs it until the window is closed.
 pub(super) fn run() -> anyhow::Result<()> {
     let config_dir = crate::config_directory()?;
     let config = Config::load(config_dir.join("openscl4-config.toml"));
     let runtime = build_runtime()?;
+    // Same startup order as the release window in `lib.rs::run`: window chrome and Linux scale before the window.
+    crate::window_chrome::init(crate::app::keep_title_bar)?;
+    #[cfg(target_os = "linux")]
+    crate::linux_scale::init();
     let window = AppWindow::new()?;
     // The bundled translation can only be selected once the first Slint component exists.
     let _language = crate::model::languages::apply(config.settings.language.as_deref());
@@ -88,25 +68,31 @@ pub(super) fn run() -> anyhow::Result<()> {
         AppTheme::System => crate::window_chrome::system_prefers_dark(),
     };
     apply_theme(&window, &config, dark);
-    seed_state(&window, &config, dark);
+    seed_state(&window);
 
     let handle = {
         let _entered = runtime.enter();
         super::lifecycle::start_virtual()
     };
     let generation = Arc::new(AtomicU64::new(1));
-    install_actions(&window, &handle, runtime.handle(), &generation);
+    let last_request = Arc::new(Mutex::new(None::<SoundModeSetting>));
+    install_actions(
+        &window,
+        &handle,
+        runtime.handle(),
+        &generation,
+        &last_request,
+    );
 
-    // One subscription for the one session. Every published snapshot is forwarded once to the UI thread.
+    let mut view = handle.subscribe();
+    {
+        let initial = Arc::clone(&view.borrow_and_update());
+        generation.store(initial.generation, Ordering::Relaxed);
+        publish(&window, &initial);
+    }
     {
         let weak = window.as_weak();
         let generation = Arc::clone(&generation);
-        let mut view = handle.subscribe();
-        {
-            let initial = Arc::clone(&view.borrow_and_update());
-            generation.store(initial.generation, Ordering::Relaxed);
-            publish(&window, &initial);
-        }
         runtime.spawn(async move {
             while view.changed().await.is_ok() {
                 let snapshot = Arc::clone(&view.borrow_and_update());
@@ -137,85 +123,50 @@ pub(super) fn run() -> anyhow::Result<()> {
         slint::run_event_loop()?;
         Ok(())
     })();
-
     let _ = runtime
         .block_on(async { tokio::time::timeout(Duration::from_secs(5), handle.close()).await });
     result
 }
 
-/// Applies the configured appearance to the existing window's theme globals.
 fn apply_theme(window: &AppWindow, config: &Config, dark: bool) {
     let theme = window.global::<Theme>();
     theme.set_dark(dark);
     theme.set_content_scale(config.settings.content_scale.factor());
     theme.set_palette(match config.settings.accent {
-        crate::config::Accent::Purple => crate::PaletteChoice::Purple,
-        crate::config::Accent::Sage => crate::PaletteChoice::Sage,
-        crate::config::Accent::Rose => crate::PaletteChoice::Rose,
+        Accent::Purple => crate::PaletteChoice::Purple,
+        Accent::Sage => crate::PaletteChoice::Sage,
+        Accent::Rose => crate::PaletteChoice::Rose,
     });
 }
 
-/// Fills the existing state with what is known before the first session snapshot: the device identity and the
-/// empty lists of the pages this milestone does not open yet.
-fn seed_state(window: &AppWindow, config: &Config, dark: bool) {
+/// What is known before the first snapshot: the window's own defaults, the scale the pilot's model uses, and the
+/// fact that the pages this milestone does not wire are not offered.
+fn seed_state(window: &AppWindow) {
     let state = window.global::<AppState>();
-    let color = art_color(dark, config.settings.earbuds_color);
     state.set_page(Page::Devices);
     state.set_connection(ConnectionView::Connecting);
-    state.set_device_name(crate::view::model_name(PILOT_STORAGE_MODEL).into());
-    state.set_device_code(crate::view::model_code(PILOT_STORAGE_MODEL).into());
-    state.set_device_art(crate::view::art_image(PILOT_STORAGE_MODEL, color));
-    state.set_device_is_speaker(crate::view::is_speaker(PILOT_STORAGE_MODEL));
+    state.set_device_name("".into());
+    state.set_device_code("".into());
     state.set_device_firmware("".into());
-    state.set_devices(ModelRc::new(VecModel::from(vec![DeviceCard {
-        mac: String::new().into(),
-        name: crate::view::model_name(PILOT_STORAGE_MODEL).into(),
-        code: crate::view::model_code(PILOT_STORAGE_MODEL).into(),
-        art: crate::view::art_image(PILOT_STORAGE_MODEL, color),
-        current: true,
-        demo: true,
-    }])));
-    state.set_modes(ModelRc::new(VecModel::from(mode_options())));
+    state.set_device_art(crate::art::image(
+        crate::model::device_art::DeviceArt::Headphones,
+        art_color(false, None),
+    ));
+    state.set_device_is_speaker(false);
+    state.set_devices(ModelRc::new(VecModel::default()));
+    state.set_modes(ModelRc::new(VecModel::default()));
     state.set_mode_index(-1);
-    state.set_mode_scale(false);
-    state.set_scale_position(6);
+    // The A3954 reports one 1–11 scale, exactly like the release client shows it.
+    state.set_mode_scale(true);
+    state.set_scale_position(-1);
     state.set_mode_rows(ModelRc::new(VecModel::default()));
     state.set_batteries(ModelRc::new(VecModel::default()));
-    // the sidebar's always-present Overview entry is the one page this milestone shows, so an extra
-    // sound-page entry would only duplicate it
     state.set_sound_pages(ModelRc::new(VecModel::default()));
     state.set_device_pages(ModelRc::new(VecModel::default()));
-    state.set_overview_rows(ModelRc::new(VecModel::from(vec![sound_mode_row()])));
-    state.set_quick_toggles(ModelRc::new(VecModel::default()));
-    state.set_all_toggles(ModelRc::new(VecModel::default()));
-    state.set_eq_available(false);
-    state.set_has_saved_profiles(false);
-    state.set_error_label("".into());
-    state.set_linux(cfg!(target_os = "linux"));
-    state.set_app_version(env!("CARGO_PKG_VERSION").into());
-    state.set_app_language(
-        crate::model::languages::find(config.settings.language.as_deref().unwrap_or("en")).map_or(
-            0,
-            |language| {
-                crate::model::languages::LANGUAGES
-                    .iter()
-                    .position(|candidate| candidate.code == language.code)
-                    .map_or(0, |index| index as i32)
-            },
-        ),
-    );
-    state.set_one_earbud(false);
-    state.set_connection_reason("".into());
-    state.set_failure_kind(FailureKind::None);
-    state.set_failure_text("".into());
-}
-
-/// The overview row with only the sound-mode block for this milestone.
-fn sound_mode_row() -> OverviewRow {
-    OverviewRow {
+    state.set_overview_rows(ModelRc::new(VecModel::from(vec![crate::OverviewRow {
         shortcuts: false,
-        blocks: ModelRc::new(VecModel::from(vec![OverviewBlockData {
-            kind: BlockKind::SoundMode,
+        blocks: ModelRc::new(VecModel::from(vec![crate::OverviewBlockData {
+            kind: crate::BlockKind::SoundMode,
             page: Page::Overview,
             number: 0,
             total: 0,
@@ -223,16 +174,31 @@ fn sound_mode_row() -> OverviewRow {
             on: true,
             has_mode_cycle: false,
         }])),
-    }
+    }])));
+    state.set_quick_toggles(ModelRc::new(VecModel::default()));
+    state.set_all_toggles(ModelRc::new(VecModel::default()));
+    state.set_eq_available(false);
+    state.set_has_saved_profiles(false);
+    state.set_error_label("".into());
+    state.set_linux(cfg!(target_os = "linux"));
+    state.set_app_version(env!("CARGO_PKG_VERSION").into());
+    state.set_app_language(0);
+    state.set_one_earbud(false);
+    state.set_connection_reason("".into());
+    state.set_failure_kind(FailureKind::None);
+    state.set_failure_text("".into());
+    state.set_pilot_limited(true);
 }
 
-/// Installs the subset of the existing window's actions the milestone uses. The rest of the actions are left
-/// unconnected: their controls are absent from the pages the milestone shows.
+/// Installs the actions the milestone supports: page navigation, the sound-mode scale, the error banner's retry
+/// and dismiss, and hiding what is not wired. The other actions are not installed, and the controls that would
+/// call them are hidden by `AppState.pilot-limited`.
 fn install_actions(
     window: &AppWindow,
     handle: &SessionHandle,
     runtime: &tokio::runtime::Handle,
     generation: &Arc<AtomicU64>,
+    last_request: &Arc<Mutex<Option<SoundModeSetting>>>,
 ) {
     let actions = window.global::<Actions>();
 
@@ -248,100 +214,156 @@ fn install_actions(
         let weak = window.as_weak();
         actions.on_dismiss_error(move || {
             if let Some(window) = weak.upgrade() {
-                window.global::<AppState>().set_error_label("".into());
+                let state = window.global::<AppState>();
+                state.set_error_label("".into());
+                state.set_failure_text("".into());
+                state.set_failure_kind(FailureKind::None);
             }
         });
     }
     {
+        let weak = window.as_weak();
         let handle = handle.clone();
         let runtime = runtime.clone();
         let generation = Arc::clone(generation);
-        let weak = window.as_weak();
-        actions.on_set_option(move |id, index| {
-            if id.as_str() != "ambientSoundMode" {
-                return;
-            }
-            let Some(setting) = sound_mode_setting(index) else {
+        let last_request = Arc::clone(last_request);
+        actions.on_set_scale(move |position| {
+            let Some(setting) = scale_setting(position) else {
                 return;
             };
-            let outcome = handle.dispatch_in_generation(
-                SessionCommand::SetSoundMode(setting),
-                generation.load(Ordering::Relaxed),
+            submit_mode(
+                &weak,
+                &handle,
+                &runtime,
+                &generation,
+                &last_request,
+                setting,
             );
-            match outcome {
-                Ok(pending) => {
-                    let weak = weak.clone();
-                    runtime.spawn(async move {
-                        let (result, _revision) = pending.wait_with_revision().await;
-                        let label = mode_error_label(&result);
-                        let weak = weak.clone();
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(window) = weak.upgrade() {
-                                window
-                                    .global::<AppState>()
-                                    .set_error_label(label.unwrap_or_default().into());
-                            }
-                        });
-                    });
-                }
-                Err(error) => {
-                    if let Some(window) = weak.upgrade() {
-                        window
-                            .global::<AppState>()
-                            .set_error_label(ambient_sound_mode_label().into());
-                    }
-                    tracing::debug!("the pilot refused the mode command: {error:?}");
-                }
-            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let handle = handle.clone();
+        let runtime = runtime.clone();
+        let generation = Arc::clone(generation);
+        let last_request = Arc::clone(last_request);
+        actions.on_retry(move || {
+            let Some(setting) = *last_request
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+            else {
+                return;
+            };
+            submit_mode(
+                &weak,
+                &handle,
+                &runtime,
+                &generation,
+                &last_request,
+                setting,
+            );
         });
     }
 }
 
-/// The sound-mode setting a mode button index selects.
-fn sound_mode_setting(index: i32) -> Option<SoundModeSetting> {
-    let choice = MODES.get(usize::try_from(index).ok()?)?;
+/// Submits one scale position as a typed sound-mode command and shows its typed failure in the existing banner.
+fn submit_mode(
+    window: &slint::Weak<AppWindow>,
+    handle: &SessionHandle,
+    runtime: &tokio::runtime::Handle,
+    generation: &Arc<AtomicU64>,
+    last_request: &Arc<Mutex<Option<SoundModeSetting>>>,
+    setting: SoundModeSetting,
+) {
+    *last_request
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner()) = Some(setting);
+    let outcome = handle.dispatch_in_generation(
+        SessionCommand::SetSoundMode(setting),
+        generation.load(Ordering::Relaxed),
+    );
+    match outcome {
+        Ok(pending) => {
+            let weak = window.clone();
+            runtime.spawn(async move {
+                let (result, _revision) = pending.wait_with_revision().await;
+                let label = mode_error_label(&result);
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(window) = weak.upgrade() {
+                        window
+                            .global::<AppState>()
+                            .set_error_label(label.unwrap_or_default().into());
+                    }
+                });
+            });
+        }
+        Err(error) => {
+            if let Some(window) = window.upgrade() {
+                window
+                    .global::<AppState>()
+                    .set_error_label(ambient_sound_mode_label().into());
+            }
+            tracing::debug!("the pilot refused the sound-mode command: {error:?}");
+        }
+    }
+}
+
+/// The sound-mode setting for a scale position, using the shared 1–11 rule from `lib/src/client/sound_mode.rs`.
+fn scale_setting(position: i32) -> Option<SoundModeSetting> {
+    let (mode, _strength) = scale_mode(position)?;
+    let mode = match mode {
+        "NoiseCanceling" => SoundMode::NoiseCanceling,
+        "Transparency" => SoundMode::Transparency,
+        "Normal" => SoundMode::Normal,
+        _ => return None,
+    };
     Some(SoundModeSetting {
-        mode: choice.mode,
-        position: choice.position,
+        mode,
+        position: u8::try_from(position.clamp(1, 11)).ok()?,
     })
 }
 
-/// The sound-mode buttons of the existing overview block.
-fn mode_options() -> Vec<ModeOption> {
-    MODES
-        .iter()
-        .map(|choice| ModeOption {
-            value: choice.value.into(),
-            label: choice.label.into(),
+/// The confirmed scale position of a snapshot.
+fn confirmed_scale_position(state: &DeviceState) -> i32 {
+    state
+        .sound_mode_setting()
+        .map_or(-1, |setting| i32::from(setting.position))
+}
+
+/// The battery tiles of a confirmed snapshot, with the missing-earbud dash rule from `lib/src/client/battery.rs`.
+fn battery_tiles(state: &DeviceState) -> Vec<Battery> {
+    let one_earbud = state.tws_connected == Some(false);
+    let report = |label: BatteryLabel, percent: Option<u8>| {
+        percent.map(|percent| DeviceBattery {
+            label,
+            value: format!("{percent}%"),
+            progress: Some(f32::from(percent) / 100.0),
+        })
+    };
+    let batteries: Vec<DeviceBattery> = [
+        report(BatteryLabel::Left, state.battery.left),
+        report(BatteryLabel::Right, state.battery.right),
+        report(BatteryLabel::Case, state.battery.case),
+        report(BatteryLabel::Battery, state.battery.device),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    with_missing_earbud(batteries, one_earbud)
+        .into_iter()
+        .map(|battery| Battery {
+            label: match battery.label {
+                BatteryLabel::Left => 0,
+                BatteryLabel::Right => 1,
+                BatteryLabel::Case => 2,
+                BatteryLabel::Battery => 3,
+            },
+            value: battery.value.into(),
+            progress: battery.progress.unwrap_or_default(),
+            known: battery.progress.is_some(),
         })
         .collect()
-}
-
-/// The confirmed mode's place in the button list, or -1 while no snapshot confirms one.
-fn mode_index(mode: Option<SoundMode>) -> i32 {
-    mode.and_then(|mode| MODES.iter().position(|choice| choice.mode == mode))
-        .map_or(-1, |index| index as i32)
-}
-
-/// The battery tiles of a confirmed snapshot, in the release window's order.
-fn battery_tiles(battery: &BatteryLevels) -> Vec<Battery> {
-    let mut tiles = Vec::new();
-    for (label, level) in [
-        (0, battery.left),
-        (1, battery.right),
-        (2, battery.case),
-        (3, battery.device),
-    ] {
-        if let Some(percent) = level {
-            tiles.push(Battery {
-                label,
-                value: format!("{percent}%").into(),
-                progress: f32::from(percent) / 100.0,
-                known: true,
-            });
-        }
-    }
-    tiles
 }
 
 /// The confirmed firmware versions in the card's order.
@@ -359,6 +381,14 @@ fn firmware_text(state: &DeviceState) -> String {
     .join(" / ")
 }
 
+/// The element of `DeviceModel` for a pilot driver, for the release window's name, code and art helpers.
+fn storage_model(driver: ModelDriver) -> Option<DeviceModel> {
+    match driver {
+        ModelDriver::A3954 => Some(DeviceModel::SoundcoreA3954),
+        _ => None,
+    }
+}
+
 /// The banner label of a refused or failed mode change, empty for a confirmed one.
 fn mode_error_label(result: &Result<CommandOutcome, CommandError>) -> Option<String> {
     match result {
@@ -367,18 +397,15 @@ fn mode_error_label(result: &Result<CommandOutcome, CommandError>) -> Option<Str
             | CommandOutcome::AlreadyInState(_)
             | CommandOutcome::Accepted(_),
         ) => None,
-        Ok(_) => Some(ambient_sound_mode_label()),
-        Err(_) => Some(ambient_sound_mode_label()),
+        Ok(_) | Err(_) => Some(ambient_sound_mode_label()),
     }
 }
 
-/// The localized name of the setting the mode buttons change, for the existing error banner.
 fn ambient_sound_mode_label() -> String {
     SettingId::AmbientSoundMode.translate()
 }
 
-/// Publishes a session snapshot to the existing window. `last_confirmed` is the only source of device values;
-/// the requested mode is never shown as if the device had it.
+/// Publishes a session snapshot to the existing window. `last_confirmed` is the only source of device values.
 fn publish(window: &AppWindow, view: &SessionView) {
     let state = window.global::<AppState>();
     publish_connection(&state, &view.connection);
@@ -388,6 +415,7 @@ fn publish(window: &AppWindow, view: &SessionView) {
 }
 
 fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
+    state.set_failure_text("".into());
     match connection {
         ConnectionState::Connecting
         | ConnectionState::ProbingIdentity
@@ -395,18 +423,21 @@ fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
         | ConnectionState::SyncingLdac(_)
         | ConnectionState::SyncingState(_) => state.set_connection(ConnectionView::Connecting),
         ConnectionState::Ready(_) => state.set_connection(ConnectionView::Connected),
-        ConnectionState::Reconnecting { reason, .. } => {
+        ConnectionState::Reconnecting { .. } => {
+            // The window's own localized "changes are paused until the device is back" text is used; a debug
+            // form of the session error is never shown.
             state.set_connection(ConnectionView::Recovering);
-            state.set_connection_reason(format!("{reason:?}").into());
         }
-        ConnectionState::Unidentified(_) => state.set_connection(ConnectionView::Failed),
+        ConnectionState::Unidentified(unidentified) => {
+            // A device that is not this release's model is a typed failure with its own cause, not a generic
+            // connection error and not a debug dump of the state.
+            state.set_connection(ConnectionView::Failed);
+            state.set_failure_kind(FailureKind::Unidentified);
+            tracing::debug!("the pilot session is read-only: {:?}", unidentified.reason);
+        }
         ConnectionState::Failed(error) => {
             state.set_connection(ConnectionView::Failed);
-            state.set_failure_kind(match error {
-                openscl4_session::SessionError::Timeout(_) => FailureKind::TimedOut,
-                _ => FailureKind::Other,
-            });
-            state.set_failure_text(format!("{error:?}").into());
+            state.set_failure_kind(failure_kind_for(error));
         }
         ConnectionState::PoweringOff | ConnectionState::PoweredOff | ConnectionState::Closed => {
             state.set_connection(ConnectionView::Off);
@@ -415,11 +446,27 @@ fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
 }
 
 fn publish_confirmed(state: &AppState<'_>, confirmed: &DeviceState) {
-    state.set_batteries(ModelRc::new(VecModel::from(battery_tiles(
-        &confirmed.battery,
-    ))));
-    state.set_device_firmware(firmware_text(confirmed).into());
-    state.set_mode_index(mode_index(confirmed.sound_mode));
+    let storage = storage_model(confirmed.model);
+    let color = art_color(false, None);
+    if let Some(model) = storage {
+        state.set_device_name(crate::view::model_name(model).into());
+        state.set_device_code(crate::view::model_code(model).into());
+        state.set_device_art(crate::view::art_image(model, color));
+        state.set_device_is_speaker(crate::view::is_speaker(model));
+        let firmware = firmware_text(confirmed);
+        state.set_device_firmware(firmware.clone().into());
+        state.set_devices(ModelRc::new(VecModel::from(vec![DeviceCard {
+            mac: String::new().into(),
+            name: crate::view::model_name(model).into(),
+            code: crate::view::model_code(model).into(),
+            firmware: firmware.into(),
+            art: crate::view::art_image(model, color),
+            current: true,
+            demo: true,
+        }])));
+    }
+    state.set_batteries(ModelRc::new(VecModel::from(battery_tiles(confirmed))));
+    state.set_scale_position(confirmed_scale_position(confirmed));
     state.set_one_earbud(confirmed.tws_connected == Some(false));
 }
 
@@ -430,6 +477,9 @@ mod tests {
     use openscl4_session::{
         CommandError, CommandOutcome, ConnectionState, SessionError, SessionView,
     };
+    use openscq30_lib::client::sound_mode::SCALE_NORMAL;
+
+    use slint::{ComponentHandle, Model};
 
     use super::*;
 
@@ -461,86 +511,90 @@ mod tests {
     }
 
     #[test]
-    fn the_mode_buttons_follow_the_confirmed_mode_only() {
-        let state = a3954_state();
-        assert_eq!(mode_index(Some(SoundMode::Normal)), 0);
-        assert_eq!(mode_index(Some(SoundMode::Transparency)), 1);
-        assert_eq!(mode_index(Some(SoundMode::NoiseCanceling)), 2);
-        assert_eq!(mode_index(None), -1);
-        // A requested mode is not in `last_confirmed` until the device reports it; a snapshot without a
-        // confirmed mode keeps the buttons unselected instead of showing the request.
-        let unsupported = view(ConnectionState::Failed(SessionError::Closed), Some(state));
+    fn a_scale_position_uses_the_shared_scale_rule() {
         assert_eq!(
-            unsupported
-                .last_confirmed
-                .and_then(|state| state.sound_mode),
-            state.sound_mode
+            6,
+            <i32 as From<u8>>::from(SoundModeSetting::NORMAL.position)
         );
-        let confirmed = view(ConnectionState::Ready(state), Some(state));
         assert_eq!(
-            confirmed.last_confirmed.and_then(|state| state.sound_mode),
-            state.sound_mode
+            Some(SoundMode::NoiseCanceling),
+            scale_setting(11).map(|setting| setting.mode)
         );
+        assert_eq!(
+            Some(SoundMode::Normal),
+            scale_setting(SCALE_NORMAL).map(|setting| setting.mode)
+        );
+        assert_eq!(
+            Some(SoundMode::Transparency),
+            scale_setting(1).map(|setting| setting.mode)
+        );
+        assert_eq!(None, scale_setting(0));
+        assert_eq!(None, scale_setting(12));
     }
 
     #[test]
-    fn the_mode_index_is_selected_from_the_confirmed_snapshot_only() {
+    fn the_window_shows_only_confirmed_snapshots_and_typed_failures() {
+        // The desktop has one process-wide Slint platform, bound to the thread that initializes it: all window
+        // scenarios of this test run on one thread in one window.
+        let window = AppWindow::new().expect("the release window opens in tests");
+        seed_state(&window);
         let state = a3954_state();
-        let reported = state.sound_mode;
-        let confirmed = view(ConnectionState::Ready(state), Some(state));
-        let expected = mode_index(reported);
-        assert_eq!(
-            mode_index(confirmed.last_confirmed.and_then(|state| state.sound_mode)),
-            expected
+
+        // A view without a confirmed snapshot carries no device values.
+        publish(&window, &view(ConnectionState::Connecting, None));
+        {
+            let app = window.global::<AppState>();
+            assert_eq!("", app.get_device_name().as_str());
+            assert_eq!("", app.get_device_firmware().as_str());
+            assert_eq!(0, app.get_batteries().row_count());
+            assert_eq!(-1, app.get_scale_position());
+            assert_eq!(0, app.get_devices().row_count());
+            assert_eq!(ConnectionView::Connecting, app.get_connection());
+        }
+
+        // The confirmed snapshot publishes the release window's values.
+        publish(&window, &view(ConnectionState::Ready(state), Some(state)));
+        {
+            let app = window.global::<AppState>();
+            assert_eq!("Liberty 4 Pro", app.get_device_name().as_str());
+            assert_eq!("A3954", app.get_device_code().as_str());
+            assert_eq!(firmware_text(&state), app.get_device_firmware().to_string());
+            assert_eq!(3, app.get_batteries().row_count());
+            assert_eq!(confirmed_scale_position(&state), app.get_scale_position());
+            assert!(app.get_mode_scale());
+            assert_eq!(app.get_devices().row_count(), 1);
+            assert!(app.get_pilot_limited());
+        }
+
+        // An unidentified device is a typed cause, without a debug dump of the internal state.
+        let unidentified = openscl4_session::UnidentifiedState {
+            model: None,
+            reason: openscl4_session::UnidentifiedReason::UnknownIdentity,
+        };
+        publish(
+            &window,
+            &view(ConnectionState::Unidentified(unidentified), None),
         );
-        // A profile request is a command, never a state: nothing in the view carries a requested mode, so an
-        // unconfirmed write cannot change the selection.
-        let requested_only = view(ConnectionState::Connecting, None);
-        assert_eq!(
-            mode_index(
-                requested_only
-                    .last_confirmed
-                    .and_then(|state| state.sound_mode)
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(ConnectionView::Failed, app.get_connection());
+            assert_eq!(FailureKind::Unidentified, app.get_failure_kind());
+            assert_eq!("", app.get_failure_text().as_str());
+        }
+
+        // A timeout keeps a typed failure kind and no debug text.
+        publish(
+            &window,
+            &view(
+                ConnectionState::Failed(SessionError::Timeout(openscl4_session::IoStage::Receive)),
+                None,
             ),
-            -1
         );
-    }
-
-    #[test]
-    fn the_battery_tiles_come_from_the_confirmed_levels() {
-        let state = a3954_state();
-        let tiles = battery_tiles(&state.battery);
-        assert_eq!(
-            tiles.len(),
-            [
-                state.battery.left,
-                state.battery.right,
-                state.battery.case,
-                state.battery.device
-            ]
-            .into_iter()
-            .flatten()
-            .count()
-        );
-        assert!(!tiles.is_empty());
-        assert_eq!(tiles[0].label, 0);
-        assert!(tiles.iter().all(|tile| tile.known));
-        assert!(
-            tiles
-                .iter()
-                .all(|tile| tile.progress > 0.0 && tile.progress <= 1.0)
-        );
-        // the virtual Liberty 4 Pro reports the left, right and case batteries
-        assert_eq!(tiles.len(), 3);
-        assert_eq!(tiles[2].label, 2);
-    }
-
-    #[test]
-    fn the_firmware_text_joins_the_reported_versions() {
-        let state = a3954_state();
-        let text = firmware_text(&state);
-        assert!(!text.is_empty());
-        assert_eq!(text.matches('/').count(), 2);
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(FailureKind::TimedOut, app.get_failure_kind());
+            assert_eq!("", app.get_failure_text().as_str());
+        }
     }
 
     #[test]
@@ -551,5 +605,15 @@ mod tests {
         assert!(mode_error_label(&Ok(CommandOutcome::Accepted(state))).is_none());
         assert!(mode_error_label(&Err(CommandError::QueueTimeout)).is_some());
         assert!(!ambient_sound_mode_label().is_empty());
+    }
+
+    #[test]
+    fn the_battery_tiles_follow_the_confirmed_levels_and_the_missing_earbud_rule() {
+        let state = a3954_state();
+        let tiles = battery_tiles(&state);
+        assert_eq!(tiles.len(), 3);
+        assert!(tiles.iter().all(|tile| tile.known));
+        assert_eq!(tiles[0].label, 0);
+        assert_eq!(tiles[2].label, 2);
     }
 }

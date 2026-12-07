@@ -45,6 +45,26 @@ component ModeTile inherits Rectangle {
     accessible-checkable: true;
     accessible-checked: selected;
     accessible-action-default => { Actions.set-option("ambientSoundMode", index); }
+    // Keyboard: Tab reaches the tile and Space/Enter chooses it, like the kit's buttons.
+    forward-focus: focus;
+    if focus.has-focus: Rectangle {
+        x: 2px;
+        y: 2px;
+        width: root.width - 4px;
+        height: root.height - 4px;
+        border-radius: root.border-radius - 2px;
+        border-width: 2px;
+        border-color: root.selected ? Theme.on-primary : Theme.primary;
+    }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                Actions.set-option("ambientSoundMode", root.index);
+                return accept;
+            }
+            reject
+        }
+    }
     Icon {
         x: 14px;
         y: 14px;

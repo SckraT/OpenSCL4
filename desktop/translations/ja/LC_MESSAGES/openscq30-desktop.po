@@ -1131,23 +1131,5 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 msgid "Accepted"
 msgstr "承認済み"
 
-msgid "Equalizer curve"
-msgstr "イコライザーカーブ"
-
-msgid "Band {}"
-msgstr "バンド {}"
-
-msgid "Succeeded"
-msgstr "成功"
-
-msgid "Failed"
-msgstr "失敗"
-
-msgid "Pending"
-msgstr "保留中"
-
-msgid "Not run"
-msgstr "未実行"
-
-msgid "Sound mode is unavailable for this device."
-msgstr "このデバイスではサウンドモードを利用できません。"
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "このデバイスを識別できませんでした。このリリースではサポートされていない可能性があります。"

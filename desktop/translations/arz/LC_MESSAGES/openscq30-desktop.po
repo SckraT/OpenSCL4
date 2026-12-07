@@ -1146,23 +1146,5 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 msgid "Accepted"
 msgstr "تم القبول"
 
-msgid "Equalizer curve"
-msgstr "منحنى معادل الصوت"
-
-msgid "Band {}"
-msgstr "نطاق {}"
-
-msgid "Succeeded"
-msgstr "تم بنجاح"
-
-msgid "Failed"
-msgstr "فشل"
-
-msgid "Pending"
-msgstr "قيد الانتظار"
-
-msgid "Not run"
-msgstr "لم يتم التشغيل"
-
-msgid "Sound mode is unavailable for this device."
-msgstr "وضع الصوت مش متاح للجهاز ده."
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "الجهاز ده مش معروف. ممكن يكون مش مدعوم في الإصدار ده."

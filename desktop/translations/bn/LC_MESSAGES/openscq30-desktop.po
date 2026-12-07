@@ -1134,23 +1134,5 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 msgid "Accepted"
 msgstr "গৃহীত"
 
-msgid "Equalizer curve"
-msgstr "ইকুয়ালাইজার বক্ররেখা"
-
-msgid "Band {}"
-msgstr "ব্যান্ড {}"
-
-msgid "Succeeded"
-msgstr "সফল"
-
-msgid "Failed"
-msgstr "ব্যর্থ"
-
-msgid "Pending"
-msgstr "মুলতুবি"
-
-msgid "Not run"
-msgstr "চালানো হয়নি"
-
-msgid "Sound mode is unavailable for this device."
-msgstr "এই ডিভাইসের জন্য সাউন্ড মোড উপলব্ধ নয়।"
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "এই ডিভাইসটি শনাক্ত করা যায়নি। এটি এই সংস্করণে সমর্থিত নাও হতে পারে।"

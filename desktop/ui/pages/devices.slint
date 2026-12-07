@@ -8,6 +8,7 @@ export global FailureText {
     public pure function describe(kind: FailureKind, details: string) -> string {
         if kind == FailureKind.not-found { return @tr("The device was not found. Make sure it is turned on and nearby."); }
         if kind == FailureKind.timed-out { return @tr("The device did not answer in time. Try again."); }
+        if kind == FailureKind.unidentified { return @tr("This device could not be identified. It may not be supported by this release."); }
         return details;
     }
 }
@@ -34,7 +35,7 @@ component DeviceCardView inherits Rectangle {
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
-            IconButton {
+            if !AppState.pilot-limited: IconButton {
                 icon: Icons.trash;
                 label: @tr("Forget device");
                 tint: root.live ? Theme.on-sage : Theme.muted;
@@ -55,6 +56,12 @@ component DeviceCardView inherits Rectangle {
             font-size: 20px;
             font-weight: 600;
             wrap: word-wrap;
+        }
+        if root.card.firmware != "": Text {
+            text: root.card.firmware;
+            color: root.live ? Theme.on-sage : Theme.muted;
+            opacity: 0.8;
+            font-size: Theme.font-caption;
         }
         Text {
             text: root.live ? @tr("Connected") : root.connecting ? @tr("Connecting…")
@@ -145,7 +152,7 @@ export component EmptyDevices inherits VerticalLayout {
         horizontal-alignment: center;
         wrap: word-wrap;
     }
-    HorizontalLayout {
+    if !AppState.pilot-limited: HorizontalLayout {
         alignment: center;
         Button {
             text: @tr("Add device");
@@ -160,7 +167,7 @@ export component EmptyDevices inherits VerticalLayout {
 export component DevicesPage inherits VerticalLayout {
     PageHeading {
         page: Page.devices;
-        if AppState.devices.length > 0: Button {
+        if AppState.devices.length > 0 && !AppState.pilot-limited: Button {
             text: @tr("Add device");
             kind: ButtonKind.primary;
             has-icon: true;
@@ -182,7 +189,7 @@ export component DevicesPage inherits VerticalLayout {
             width: grid.cell-width;
             height: grid.cell-height;
         }
-        AddCard {
+        if !AppState.pilot-limited: AddCard {
             x: mod(AppState.devices.length, grid.columns) * (grid.cell-width + grid.gap);
             y: floor(AppState.devices.length / grid.columns) * (grid.cell-height + grid.gap);
             width: grid.cell-width;

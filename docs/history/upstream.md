@@ -11,30 +11,22 @@ OpenSCL4 is an independent fork of [OpenSCQ30](https://github.com/Oppzippy/OpenS
 - `screenshots/` contains legacy GUI illustrations. They do not represent the current Slint interface. Current OpenSCL4 1.0.0 screenshots under [`docs/images/`](../images/) were captured from the 1.0.0 packages; they are not inherited assets. Historical demonstrations: [upstream desktop video](https://github.com/user-attachments/assets/3df615f5-2e5d-44e8-9604-f5175c11ea5b) and [upstream Android video](https://github.com/user-attachments/assets/bf48a9f3-db73-4f26-b1e7-edac5f3fba32).
 - Upstream URLs inside dependency patches and regression-test references identify the actual source of that dependency or evidence. They are not fork support links and should not be replaced mechanically.
 
-## Transferred SoundcoreNext UI-kit components
+## SoundcoreNext improvements adapted into the OpenSCL4 window
 
-The closed desktop pilot's device card, sound-mode tiles and equalizer components were adapted from SoundcoreNext
-`v2.0.0` (`c1bf3e6881d2806972bf1fbe7f52fd5589997462`), licensed GPL-3.0-or-later, Copyright (C) 2026 Soundcore
-research contributors. That project's `desktop/ui` tree is itself vendored from OpenSCL4 commit `01276e08` and
-keeps this repository's GPL-3.0-or-later terms, so the adaptation adds only the same-project attribution and that
-project's separate copyright notice; no new license text is introduced.
+The closed desktop pilot's `--desktop-pilot` start opens the existing OpenSCL4 window (`desktop/ui/app.slint`) on the
+modular session. The transfer from SoundcoreNext `v2.0.0`
+(`c1bf3e6881d2806972bf1fbe7f52fd5589997462`, GPL-3.0-or-later, Copyright (C) 2026 Soundcore research contributors) is
+limited to improvements of components that window already uses:
 
-The transferred and adapted files are `desktop/ui/components/device_card.slint` (from
-`desktop/ui/pages/overview.slint` and `desktop/ui/pages/devices.slint`), `desktop/ui/components/sound_mode.slint`
-(from `desktop/ui/components/modes.slint`) and `desktop/ui/components/equalizer.slint` (from
-`desktop/ui/pages/equalizer.slint`). The generic UI-kit primitives and design tokens added to
-`desktop/ui/components/basics.slint` and `desktop/ui/theme.slint` (composition, type, field, status, progress and
-metric components; semantic spacing, control, icon and type tokens) come from the same revision's
-`desktop/ui/components/basics.slint` and `desktop/ui/theme.slint`. Each file header names its donor path and the
-changes made; the pilot's bindings, session rules and protocol behavior remain this project's own and were not
-transferred.
+- `desktop/ui/components/modes.slint` (`ModeTile`): the selected mode is exposed to assistive technology
+  (`accessible-checkable`) and the tile label is translated by the protocol value, following the donor's
+  `ModeTile` and `LocalizedText.mode-label` pattern;
+- `desktop/ui/components/basics.slint`: the shared button, chip, toggle and check row expose the accessibility
+  state they already draw (`accessible-enabled`, `accessible-checkable`), following the donor's `basics.slint`.
 
-For the `--desktop-pilot` release-window integration the transfer is narrowed to improvements of components the
-existing `AppWindow` already uses: its mode tiles in `desktop/ui/components/modes.slint` gain the donor's selected
-state exposed to assistive technology and the donor's localized tile names, and the shared controls in
-`desktop/ui/components/basics.slint` (button, chip, toggle, check row) gain the donor's accessibility state
-bindings. The pilot-window component files (`device_card.slint`, `sound_mode.slint`, `equalizer.slint`) belong to
-the previous comparison window only and are not part of the release-window result.
+The donor's separate pilot-window components (`device_card.slint`, `sound_mode.slint`, `equalizer.slint` and its
+`pilot.slint` composition) are not part of this transfer; that earlier work was superseded by the window-level
+integration. The pilot's bindings, session rules and protocol behavior remain this project's own.
 
 ## Current identity and support
 

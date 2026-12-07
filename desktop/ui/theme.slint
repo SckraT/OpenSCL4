@@ -1,11 +1,6 @@
 // Colors of the Android app (android/app/src/main/java/com/oppzippy/openscq30/ui/theme/Color.kt), named as in the
 // approved mockup (design/windows-mockup.html). The palette picks which Android color family is the accent: the
 // primary purple, the secondary sage or the tertiary rose.
-//
-// The semantic spacing, shape, control, icon and type tokens below are adapted from the SoundcoreNext UI kit
-// (desktop/ui/theme.slint, revision c1bf3e6881d2806972bf1fbe7f52fd5589997462), license GPL-3.0-or-later; that tree
-// is itself derived from OpenSCL4. The tokens are additive: every existing token keeps its value. See
-// docs/history/upstream.md.
 
 export enum PaletteChoice { purple, sage, rose }
 
@@ -45,26 +40,15 @@ export global Theme {
     out property <color> hover: primary.transparentize(dark ? 92% : 93.5%);
     out property <color> scrim: dark ? #00000080 : #16121e65;
 
-    // Spacing: use the semantic steps instead of inventing page-local gaps.
-    out property <length> space-1: 4px * content-scale;
-    out property <length> space-2: 8px * content-scale;
-    out property <length> space-3: 12px * content-scale;
-    out property <length> space-5: 20px * content-scale;
-
-    // Shapes, controls and type. Existing vendored values keep their names.
+    // shapes and type
     out property <length> radius-panel: 24px * content-scale;
     out property <length> radius-card: 17px * content-scale;
     out property <length> radius-control: 12px * content-scale;
     out property <length> radius-chip: 10px * content-scale;
-    out property <length> control-height: 37px * content-scale;
-    out property <length> icon-small: 16px * content-scale;
-    out property <length> icon-medium: 20px * content-scale;
-    out property <length> icon-large: 26px * content-scale;
     out property <length> font-body: 13px * content-scale;
     out property <length> font-small: 12px * content-scale;
     out property <length> font-caption: 11px * content-scale;
     out property <length> font-title: 17px * content-scale;
     out property <length> font-section: 15px * content-scale;
-    out property <length> font-device: 24px * content-scale;
     out property <length> font-slogan: 30px * content-scale;
 }

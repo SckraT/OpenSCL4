@@ -1131,23 +1131,5 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 msgid "Accepted"
 msgstr "Diterima"
 
-msgid "Equalizer curve"
-msgstr "Kurva ekualizer"
-
-msgid "Band {}"
-msgstr "Band {}"
-
-msgid "Succeeded"
-msgstr "Berhasil"
-
-msgid "Failed"
-msgstr "Gagal"
-
-msgid "Pending"
-msgstr "Menunggu"
-
-msgid "Not run"
-msgstr "Belum dijalankan"
-
-msgid "Sound mode is unavailable for this device."
-msgstr "Mode suara tidak tersedia untuk perangkat ini."
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "Perangkat ini tidak dapat dikenali. Perangkat ini mungkin tidak didukung oleh versi ini."

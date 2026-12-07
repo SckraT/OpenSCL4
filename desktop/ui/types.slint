@@ -25,7 +25,7 @@ export enum Connection { no-device, off, connecting, connected, recovering, lost
 // the earbud whose controls the controls page shows
 export enum ControlSide { left, right }
 
-export enum FailureKind { none, not-found, timed-out, other }
+export enum FailureKind { none, not-found, timed-out, other, unidentified }
 
 // short messages at the bottom of the window; some say how many with AppState.toast-count
 export enum ToastKind { none, copied, profile-saved, profile-deleted, file-saved, imported, migrated, preset-applied, preset-deleted, preset-replaced, preset-loaded }
@@ -40,6 +40,8 @@ export struct DeviceCard {
     mac: string,
     name: string,
     code: string,
+    // the confirmed firmware of the card's device, when the session reported one
+    firmware: string,
     art: image,
     current: bool,
     demo: bool,
@@ -210,6 +212,8 @@ export global AppState {
     // the confirmed firmware versions of the connected device; empty before the first confirmed snapshot
     in property <string> device-firmware;
     in property <image> device-art;
+    // the pilot wires only the pages/actions this milestone supports; unsupported controls are hidden
+    in property <bool> pilot-limited;
     in property <bool> device-is-speaker;
     in property <bool> one-earbud;
     in property <FailureKind> failure-kind;

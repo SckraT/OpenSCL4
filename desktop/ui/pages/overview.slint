@@ -254,7 +254,7 @@ component BlockPanel inherits Panel {
     PanelHeading {
         text: root.data.kind == BlockKind.equalizer ? @tr("Your sound") : BlockText.title(root.data.kind);
         icon: BlockText.icon(root.data.kind);
-        TextLink {
+        if !AppState.pilot-limited: TextLink {
             text: root.data.kind == BlockKind.quick-presets ? @tr("All presets") : @tr("Customize");
             clicked => { Actions.navigate(root.data.page); }
         }
@@ -455,7 +455,7 @@ export component OverviewPage inherits VerticalLayout {
     PageHeading {
         page: Page.overview;
         padding-bottom: 4px;
-        Button {
+        if !AppState.pilot-limited: Button {
             text: @tr("Edit device screen");
             has-icon: true;
             icon: Icons.edit;

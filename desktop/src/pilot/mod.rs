@@ -1,18 +1,13 @@
-//! The closed desktop pilot: a separate entry point that opens one Liberty 4 Pro through the modular session
-//! (`SessionRunner` -> `SessionHandle`) and shows it in a minimal Slint window. The release window and its
-//! legacy controller are untouched; this entry is selected with `--desktop-pilot` instead of the normal
-//! startup.
+//! The closed desktop pilot: `--desktop-pilot` opens the existing OpenSCL4 window (`desktop/ui/app.slint`,
+//! pages/navigation/theme/components) and drives it from one modular session (`SessionRunner` -> `SessionHandle`)
+//! instead of the legacy controller. The release window and the legacy release path are untouched, and the default
+//! launch is not switched by this mode (#278).
 //!
-//! The window is described in `ui/pilot.slint`, which is its own compilation unit. Three modules drive its
-//! four globals: [`devices`] offers the virtual test device and the saved Liberty 4 Pro records and publishes
-//! the result of each transport open, [`connection`] publishes the session's confirmed snapshot and its typed
-//! failures only, and [`audio`] owns `PilotMode`, `PilotEq`, `PilotProfiles` and `PilotPresets` and submits
-//! the sound mode, live and discrete equalizer writes, equalizer profiles and quick presets together with
-//! their typed results. The profile and preset storage itself is [`profiles`]. Session ownership belongs to
-//! the serialized [`lifecycle`] worker: it closes the previous session and waits for its transport release
-//! before opening the next one, so a device switch, a repeated connect and leaving the pilot never overlap two
-//! transports or leak a socket, subscription or task. Leaving the pilot closes the session and releases its
-//! link.
+//! [`app_wiring`] owns the window backend: it forwards confirmed session snapshots to the existing `AppState`, maps
+//! the window's `Actions` to typed session commands, shows typed failures in the existing banner and hides the pages
+//! and controls this milestone does not wire. The previous separate pilot window (`ui/pilot.slint` and the modules
+//! below) is kept only as an internal comparison behind `OPENSCL4_PILOT_WINDOW`, together with its headless binding
+//! tests; it is not the interface `--desktop-pilot` presents.
 
 mod app_wiring;
 mod audio;
