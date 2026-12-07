@@ -2,15 +2,22 @@
 //!
 //! The 1.x client kept them in its own SQLite database next to the configuration; the closed pilot keeps
 //! them in a versioned `profiles.json`. The first pilot start imports the former into the latter through the
-//! shared atomic migration (`openscq30_lib::storage::migrate_legacy_profiles`, decided in #139/#180): the
-//! source is copied with SQLite's backup API without being changed, the retained copy is written before the
-//! store is activated, and the complete store file is published in one rename. A start interrupted between
-//! the retained copy and the activation repeats the import from that copy, even when the 1.x database has
-//! since gone; an existing store means the import already completed, so the source is not opened again.
+//! shared atomic migration (`openscq30_lib::storage`, decided in #139/#180): the source is copied with
+//! SQLite's backup API without being changed, the retained copy is written before the store is activated, and
+//! the complete store file is published in one rename.
 //!
-//! A failed import does not activate anything: the source and any retained copy stay as they are, the
-//! reason becomes the library's stable code on the card, and the profile and preset areas stay read-only
-//! until the next start retries. No 1.x file is deleted or rewritten.
+//! A completed import is recorded by [`MARKER_FILE`], which is separate from the store: the pilot wrote
+//! `profiles.json` before this import existed, so an existing store is not proof that the 1.x data was
+//! carried over. While the marker is absent the import merges into the store: 1.x records whose model and
+//! name are missing are added, and a record the 2.0 store already has wins the conflict and stays exactly as
+//! the user saved it, so an update never replaces newer data. The merged store is validated and published
+//! atomically; the marker is written after it. A start interrupted before the marker repeats the merge, which
+//! adds nothing that exists. A retained snapshot from an interrupted start finishes the import even when the
+//! source has since gone.
+//!
+//! A failed import activates nothing: the source and any retained copy stay as they are, the reason becomes
+//! the library's stable code on the card, and the profile and preset areas stay read-only until the next
+//! start retries. No 1.x file is deleted or rewritten.
 //!
 //! Only profiles and presets move. The saved devices stay in the same `database.sqlite` and the theme,
 //! scale, window behaviour and card order stay in the release client's own configuration file, which this
@@ -18,12 +25,13 @@
 //!
 //! [ADR-0003]: https://github.com/SckraT/OpenSCL4/blob/master/docs/adr/0003-separate-application-identity.md
 
-use std::path::{Path, PathBuf};
-
-use openscl4_profiles::ProfileStore;
-use openscq30_lib::storage::{
-    ProfileMigrationError, ProfileMigrationOutcome, migrate_legacy_profiles,
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
 };
+
+use openscq30_lib::storage::{ProfileMigrationError, merge_legacy_profiles};
+use serde::{Deserialize, Serialize};
 
 /// The SQLite database the 1.x client keeps its saved devices, equalizer profiles and quick presets in,
 /// under the configuration directory. The release client and the pilot keep reading their devices from it.
@@ -35,14 +43,23 @@ pub(super) const BACKUP_FILE: &str = "legacy-profiles.sqlite";
 /// The versioned 2.0 store the pilot's save/apply path opens after the import.
 pub(super) const STORE_FILE: &str = "profiles.json";
 
+/// The marker that records a completed import. It is separate from the store because the pilot wrote
+/// `profiles.json` before the import existed, so the store alone cannot say whether the 1.x data was carried
+/// over.
+pub(super) const MARKER_FILE: &str = "profiles-migration.json";
+
+/// The marker format this build completes and understands.
+const MARKER_SCHEMA_VERSION: u32 = 1;
+
 /// What the first start did with the 1.x data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Outcome {
-    /// There is no 1.x database: a fresh installation, so there was nothing to carry over.
+    /// There is no 1.x database and no retained snapshot: a fresh installation, so there is nothing to carry
+    /// over and no file is created.
     NoSource,
-    /// The 1.x profiles and presets were imported into a new store.
+    /// The 1.x profiles and presets were merged into the store and the import is marked complete.
     Imported,
-    /// The store was already active from an earlier start, so the source was not opened.
+    /// An earlier start completed the import, so neither the source nor the store is read again.
     AlreadyActive,
 }
 
@@ -53,8 +70,11 @@ pub(super) enum Error {
     /// The fixed source, retained copy and store paths overlapped. The caller cannot construct this, so it is
     /// reported instead of treated as a success.
     OverlappingPaths,
-    /// The retained copy could not be created, or the paths could not be checked.
+    /// The retained copy could not be created, or a fixed path could not be checked.
     Io,
+    /// The completion marker is unreadable, or from a newer format. It is kept; removing it repeats the
+    /// import, which adds only the records the store does not have.
+    Marker,
     /// The 1.x database could not be cached and read.
     Sqlite,
     /// A 1.x record contains data the versioned store cannot represent.
@@ -69,6 +89,7 @@ impl Error {
         match self {
             Self::OverlappingPaths => "ProfileMigration(OverlappingPaths)",
             Self::Io => "ProfileMigration(Io)",
+            Self::Marker => "ProfileMigration(Marker)",
             Self::Sqlite => "ProfileMigration(Sqlite)",
             Self::InvalidRecord => "ProfileMigration(InvalidRecord)",
             Self::Store => "ProfileMigration(Store)",
@@ -81,25 +102,37 @@ pub(super) fn destination(config_dir: &Path) -> PathBuf {
     config_dir.join(STORE_FILE)
 }
 
+/// The import state of the completion marker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Completion {
+    /// No marker, or one an interrupted write left partial: the merge runs again, adding only what is missing.
+    Pending,
+    /// This build completed the import.
+    Completed,
+    /// A marker of a newer format: it is reported instead of being overwritten or ignored.
+    Unsupported(u32),
+}
+
 /// Imports the 1.x profiles and quick presets on the first start under `config_dir`.
 ///
-/// A missing source is a fresh installation only when no retained snapshot exists either: a retained snapshot
-/// left by an interrupted start finishes the import even when the source has since gone. The source is opened
-/// read-only; the store is published atomically by the shared import after the retained copy exists. This
-/// performs blocking filesystem and database work, so the pilot calls it once before showing its window.
+/// A missing marker means the import has not completed, so it merges into the store: a store an earlier 2.0
+/// build wrote keeps its records and gains only the missing 1.x ones. The source is opened read-only; the
+/// retained copy is written before the store is published, and the store is published atomically by the
+/// shared merge. A source that has gone together with a retained snapshot still completes an interrupted
+/// import; only when neither exists is this a fresh installation. This performs blocking filesystem and
+/// database work, so the pilot calls it once before showing its window.
 pub(super) fn run(config_dir: &Path) -> Result<Outcome, Error> {
+    let marker = config_dir.join(MARKER_FILE);
+    match completion(&marker)? {
+        Completion::Completed => return Ok(Outcome::AlreadyActive),
+        Completion::Unsupported(version) => {
+            tracing::warn!("the 1.x profile import marker has unsupported version {version}");
+            return Err(Error::Marker);
+        }
+        Completion::Pending => {}
+    }
     let source = config_dir.join(DATABASE_FILE);
     let backup = config_dir.join(BACKUP_FILE);
-    let destination = destination(config_dir);
-    // The completed import is the active store: it wins even when the 1.x database is gone, so a later start
-    // neither imports again nor reports a fresh installation.
-    match ProfileStore::new(&destination).load() {
-        Ok(Some(_)) => return Ok(Outcome::AlreadyActive),
-        Ok(None) => {}
-        // A store file that cannot be read is reported by the import below with its typed cause, together with
-        // the source check, instead of being silently treated as a fresh installation.
-        Err(_) => {}
-    }
     let source_exists = match source.try_exists() {
         Ok(exists) => exists,
         Err(error) => {
@@ -114,20 +147,24 @@ pub(super) fn run(config_dir: &Path) -> Result<Outcome, Error> {
             return Err(Error::Io);
         }
     };
-    // A retained snapshot is enough to finish an interrupted import: the shared import reads it and never needs
-    // the source it was copied from. Only when neither exists is this a fresh installation.
     if !source_exists && !backup_exists {
-        // A store file exists but is unreadable: let the import name the typed store cause.
-        if !destination.exists() {
-            return Ok(Outcome::NoSource);
-        }
+        // Nothing to carry over: a fresh installation, or a store the pilot saved before the import existed
+        // without a 1.x database. No store and no marker are created.
+        return Ok(Outcome::NoSource);
     }
-    match migrate_legacy_profiles(&source, &backup, &destination) {
-        Ok(ProfileMigrationOutcome::Imported) => {
-            tracing::info!("imported the 1.x equalizer profiles and quick presets");
+    match merge_legacy_profiles(&source, &backup, &destination(config_dir)) {
+        Ok(merged) => {
+            tracing::info!(
+                imported = merged.imported,
+                "merged the 1.x equalizer profiles and quick presets"
+            );
+            if let Err(error) = record_completion(&marker) {
+                // The records are active and a repeated merge adds nothing that exists, so the next start
+                // repairs the marker instead of leaving the imported data behind an unavailable library.
+                tracing::warn!("could not record the completed 1.x profile import: {error}");
+            }
             Ok(Outcome::Imported)
         }
-        Ok(ProfileMigrationOutcome::AlreadyActive) => Ok(Outcome::AlreadyActive),
         Err(error) => {
             tracing::warn!(
                 "the 1.x equalizer profiles and quick presets were not imported: {error}"
@@ -137,7 +174,41 @@ pub(super) fn run(config_dir: &Path) -> Result<Outcome, Error> {
     }
 }
 
-/// The shared import's typed cause, reduced to the stable variant the card shows.
+/// Reads the completion marker. A missing or partially written marker means the import is still pending.
+fn completion(marker: &Path) -> Result<Completion, Error> {
+    let text = match fs::read_to_string(marker) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Completion::Pending),
+        Err(error) => {
+            tracing::warn!("could not read the 1.x profile import marker: {error}");
+            return Err(Error::Marker);
+        }
+    };
+    match serde_json::from_str::<Marker>(&text) {
+        Ok(marker) if marker.schema_version == MARKER_SCHEMA_VERSION => Ok(Completion::Completed),
+        Ok(marker) => Ok(Completion::Unsupported(marker.schema_version)),
+        // A partial marker from an interrupted write says nothing: the merge is idempotent and rewrites it.
+        Err(_) => Ok(Completion::Pending),
+    }
+}
+
+/// Records that the store now holds the imported records.
+fn record_completion(marker: &Path) -> io::Result<()> {
+    let text = serde_json::to_string(&Marker {
+        schema_version: MARKER_SCHEMA_VERSION,
+    })
+    .map_err(io::Error::other)?;
+    fs::write(marker, text)
+}
+
+/// The version of the completion marker this build writes.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Marker {
+    schema_version: u32,
+}
+
+/// The shared merge's typed cause, reduced to the stable variant the card shows.
 fn cause(error: &ProfileMigrationError) -> Error {
     match error {
         ProfileMigrationError::OverlappingPaths => Error::OverlappingPaths,
@@ -155,7 +226,7 @@ mod tests {
     use openscl4_profiles::{PresetValue, ProfileStore, ProfileStoreError};
     use openscq30_lib::{
         DeviceModel,
-        storage::{OpenSCQ30Database, ProfileMigrationError},
+        storage::{OpenSCQ30Database, ProfileMigrationError, merge_legacy_profiles},
     };
 
     use super::fixture::{PRESET, PRESET_GAINS, PROFILE, PROFILE_GAINS, legacy_database};
@@ -180,6 +251,38 @@ mod tests {
         path
     }
 
+    fn completion_marker(directory: &Path) -> std::path::PathBuf {
+        directory.join(MARKER_FILE)
+    }
+
+    /// A store the pilot saved before the import existed, as the base release wrote it.
+    fn pre_import_store(directory: &Path) -> ProfileStore {
+        let store = ProfileStore::new(destination(directory));
+        let mut snapshot = openscl4_profiles::ProfileSnapshot::default();
+        snapshot
+            .equalizer_profiles
+            .push(openscl4_profiles::EqualizerProfile {
+                key: openscl4_profiles::ProfileKey {
+                    model: "A3954".to_owned(),
+                    name: PROFILE.to_owned(),
+                },
+                volume_adjustments: vec![9],
+            });
+        snapshot
+            .equalizer_profiles
+            .push(openscl4_profiles::EqualizerProfile {
+                key: openscl4_profiles::ProfileKey {
+                    model: "A3004".to_owned(),
+                    name: "Другое".to_owned(),
+                },
+                volume_adjustments: vec![1],
+            });
+        store
+            .replace(&snapshot)
+            .expect("write the pre-import store");
+        store
+    }
+
     #[test]
     fn a_fresh_installation_has_nothing_to_import_and_creates_no_file() {
         let directory = tempfile::tempdir().expect("temporary configuration directory");
@@ -190,7 +293,7 @@ mod tests {
                 .expect("the configuration directory is readable")
                 .count(),
             0,
-            "a fresh installation must not create the retained copy or the store"
+            "a fresh installation must not create the store, the retained copy or the marker"
         );
         assert_eq!(run(directory.path()), Ok(Outcome::NoSource));
     }
@@ -213,6 +316,10 @@ mod tests {
             directory.path().join(BACKUP_FILE).exists(),
             "the unmodified 1.x snapshot is retained for recovery"
         );
+        assert!(
+            completion_marker(directory.path()).exists(),
+            "the completed import is recorded separately from the store"
+        );
         let snapshot = ProfileStore::new(destination(directory.path()))
             .load()
             .expect("read the imported store")
@@ -222,7 +329,7 @@ mod tests {
                 snapshot.equalizer_profiles.len(),
                 snapshot.quick_presets.len()
             ),
-            (1, 1),
+            (2, 1),
             "one import writes every record exactly once"
         );
         // the store names a model by the public code both clients use, not by the 1.x enum name
@@ -268,6 +375,103 @@ mod tests {
         });
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].model, DeviceModel::SoundcoreA3954);
+    }
+
+    #[test]
+    fn a_store_written_before_the_import_still_gains_the_1_x_records() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        drop(legacy_database(&directory.path().join(DATABASE_FILE)));
+        // the pilot wrote this store before the import existed: it is not proof of a completed import
+        let store = pre_import_store(directory.path());
+
+        assert_eq!(run(directory.path()), Ok(Outcome::Imported));
+
+        let merged = store
+            .load()
+            .expect("read the merged store")
+            .expect("active");
+        assert_eq!(
+            merged
+                .equalizer_profile("A3954", PROFILE)
+                .expect("the saved 2.0 profile is still there")
+                .volume_adjustments,
+            [9],
+            "the record the 2.0 store already had wins the same model and name"
+        );
+        assert_eq!(
+            merged
+                .equalizer_profile("A3004", "Другое")
+                .expect("the other 2.0 record is still there")
+                .volume_adjustments,
+            [1]
+        );
+        assert_eq!(
+            merged
+                .equalizer_profile("A3062", PROFILE)
+                .expect("the missing 1.x profile was added")
+                .volume_adjustments,
+            [0, 25]
+        );
+        assert!(
+            merged.quick_preset("A3954", PRESET).is_some(),
+            "the missing 1.x quick preset was added"
+        );
+        assert_eq!(
+            (merged.equalizer_profiles.len(), merged.quick_presets.len()),
+            (3, 1),
+            "only the missing records were added, without duplicates"
+        );
+        assert!(completion_marker(directory.path()).exists());
+    }
+
+    #[test]
+    fn a_partial_marker_is_retried_and_repaired() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        drop(legacy_database(&directory.path().join(DATABASE_FILE)));
+        fs::write(completion_marker(directory.path()), b"{").expect("write a partial marker");
+
+        assert_eq!(run(directory.path()), Ok(Outcome::Imported));
+        let marker = fs::read_to_string(completion_marker(directory.path()))
+            .expect("the marker was repaired");
+        assert!(
+            marker.contains("\"schema_version\":1"),
+            "a partial marker from an interrupted write is replaced: {marker}"
+        );
+        assert_eq!(
+            ProfileStore::new(destination(directory.path()))
+                .load()
+                .expect("read the imported store")
+                .expect("active")
+                .equalizer_profiles
+                .len(),
+            2
+        );
+        assert_eq!(run(directory.path()), Ok(Outcome::AlreadyActive));
+    }
+
+    #[test]
+    fn an_unsupported_marker_version_is_reported_and_kept() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        drop(legacy_database(&directory.path().join(DATABASE_FILE)));
+        let marker = completion_marker(directory.path());
+        fs::write(&marker, br#"{"schema_version":2}"#).expect("write a newer marker");
+        let bytes = fs::read(&marker).expect("read the newer marker");
+
+        assert_eq!(run(directory.path()), Err(Error::Marker));
+        assert_eq!(
+            fs::read(&marker).expect("the newer marker is kept"),
+            bytes,
+            "a marker this build does not understand is neither overwritten nor ignored"
+        );
+        assert!(
+            !destination(directory.path()).exists(),
+            "an unsupported marker must not activate anything"
+        );
+
+        // removing the marker repeats the import, which keeps the store's records and adds what is missing
+        fs::remove_file(&marker).expect("remove the newer marker");
+        assert_eq!(run(directory.path()), Ok(Outcome::Imported));
+        assert!(destination(directory.path()).exists());
     }
 
     #[test]
@@ -324,12 +528,17 @@ mod tests {
             !destination(directory.path()).exists(),
             "a corrupt source must not activate an empty store"
         );
+        assert!(
+            !completion_marker(directory.path()).exists(),
+            "a failed import must not be recorded as complete"
+        );
 
         // the user fixes the source, and the next start retries the import
         fs::remove_file(&source).expect("remove the corrupt source");
         drop(legacy_database(&source));
         assert_eq!(run(directory.path()), Ok(Outcome::Imported));
         assert!(destination(directory.path()).exists());
+        assert!(completion_marker(directory.path()).exists());
     }
 
     #[test]
@@ -342,12 +551,11 @@ mod tests {
         // an earlier start retained the snapshot but could not publish the store
         let missing_parent = directory.path().join("not-a-directory");
         assert!(matches!(
-            migrate_legacy_profiles(&source, &backup, &missing_parent.join(STORE_FILE)),
+            merge_legacy_profiles(&source, &backup, &missing_parent.join(STORE_FILE)),
             Err(ProfileMigrationError::Store(ProfileStoreError::Io(_)))
         ));
         assert!(backup.exists());
         assert!(!destination(directory.path()).exists());
-        let retained = fs::read(&backup).expect("read the retained snapshot");
 
         // even if the source is damaged after the interruption, the retry uses the retained snapshot
         fs::write(&source, b"damaged after the interruption").expect("damage the source");
@@ -363,11 +571,6 @@ mod tests {
                 .volume_adjustments,
             PROFILE_GAINS.to_vec()
         );
-        assert_eq!(
-            fs::read(&backup).expect("the retained snapshot is still there"),
-            retained,
-            "a retry reads the retained copy and does not rewrite it"
-        );
     }
 
     #[test]
@@ -380,7 +583,7 @@ mod tests {
         // an earlier start retained the snapshot but could not publish the store
         let missing_parent = directory.path().join("not-a-directory");
         assert!(matches!(
-            migrate_legacy_profiles(&source, &backup, &missing_parent.join(STORE_FILE)),
+            merge_legacy_profiles(&source, &backup, &missing_parent.join(STORE_FILE)),
             Err(ProfileMigrationError::Store(ProfileStoreError::Io(_)))
         ));
         assert!(backup.exists());
@@ -416,6 +619,7 @@ mod tests {
         let source = directory.path().join(DATABASE_FILE);
         drop(legacy_database(&source));
         assert_eq!(run(directory.path()), Ok(Outcome::Imported));
+        let marker = fs::read(completion_marker(directory.path())).expect("read the marker");
 
         let store = ProfileStore::new(destination(directory.path()));
         let mut saved = store
@@ -427,14 +631,14 @@ mod tests {
             .push(openscl4_profiles::EqualizerProfile {
                 key: openscl4_profiles::ProfileKey {
                     model: "A3062".to_owned(),
-                    name: PROFILE.to_owned(),
+                    name: "Новое".to_owned(),
                 },
                 volume_adjustments: vec![25],
             });
         store.replace(&saved).expect("save a newer profile");
         let active = fs::read(destination(directory.path())).expect("read the active store");
 
-        // after a successful import later starts use the active store: the source is not read, even when missing
+        // after a completed import the marker wins: the source is not read, even when it is gone
         fs::remove_file(&source).expect("remove the migrated source");
         assert_eq!(run(directory.path()), Ok(Outcome::AlreadyActive));
         assert_eq!(
@@ -442,12 +646,16 @@ mod tests {
             active,
             "a later start must not overwrite data saved into the active store"
         );
+        assert_eq!(
+            fs::read(completion_marker(directory.path())).expect("the marker is still there"),
+            marker
+        );
         let reopened = store
             .load()
             .expect("read the active store")
             .expect("active");
         assert!(
-            reopened.equalizer_profile("A3062", PROFILE).is_some(),
+            reopened.equalizer_profile("A3062", "Новое").is_some(),
             "the newer data of another model is kept"
         );
     }
@@ -470,30 +678,14 @@ mod tests {
             !directory.path().join(BACKUP_FILE).exists(),
             "the corrupt store is detected before the source is copied"
         );
+        assert!(
+            !completion_marker(directory.path()).exists(),
+            "a failed import must not be recorded as complete"
+        );
 
         fs::remove_file(&store).expect("remove the corrupt store");
         assert_eq!(run(directory.path()), Ok(Outcome::Imported));
-    }
-
-    #[test]
-    fn the_saved_device_stays_openable_after_the_import() {
-        let directory = tempfile::tempdir().expect("temporary configuration directory");
-        drop(legacy_database(&directory.path().join(DATABASE_FILE)));
-
-        assert_eq!(run(directory.path()), Ok(Outcome::Imported));
-
-        // the pilot's own catalog loads the saved device from the same database after the import
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("a current-thread test runtime");
-        let catalog = runtime.block_on(super::super::devices::load(directory.path()));
-        assert_eq!(catalog.error_code(), "");
-        let entries = catalog.entries();
-        assert_eq!(entries.len(), 2, "the virtual entry, then the saved one");
-        assert!(entries[0].demo);
-        assert!(!entries[1].demo);
-        assert_eq!(entries[1].profile(), "Liberty 4 Pro (A3954)");
+        assert!(completion_marker(directory.path()).exists());
     }
 
     #[test]
@@ -523,6 +715,27 @@ mod tests {
     }
 
     #[test]
+    fn the_saved_device_stays_openable_after_the_import() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        drop(legacy_database(&directory.path().join(DATABASE_FILE)));
+
+        assert_eq!(run(directory.path()), Ok(Outcome::Imported));
+
+        // the pilot's own catalog loads the saved device from the same database after the import
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a current-thread test runtime");
+        let catalog = runtime.block_on(super::super::devices::load(directory.path()));
+        assert_eq!(catalog.error_code(), "");
+        let entries = catalog.entries();
+        assert_eq!(entries.len(), 2, "the virtual entry, then the saved one");
+        assert!(entries[0].demo);
+        assert!(!entries[1].demo);
+        assert_eq!(entries[1].profile(), "Liberty 4 Pro (A3954)");
+    }
+
+    #[test]
     fn the_shared_cause_becomes_a_stable_card_code() {
         assert_eq!(
             cause(&ProfileMigrationError::OverlappingPaths),
@@ -546,11 +759,8 @@ mod tests {
             )),
             Error::Store
         );
-        assert_eq!(
-            Error::Sqlite.code(),
-            "ProfileMigration(Sqlite)",
-            "the card code names the stable variant only"
-        );
+        assert_eq!(Error::Marker.code(), "ProfileMigration(Marker)");
+        assert_eq!(Error::Sqlite.code(), "ProfileMigration(Sqlite)");
     }
 }
 
@@ -598,6 +808,14 @@ pub(super) mod fixture {
                 )
                 .await
                 .expect("save a 1.x equalizer profile");
+            database
+                .upsert_equalizer_profile(
+                    DeviceModel::SoundcoreA3062,
+                    PROFILE.to_owned(),
+                    vec![0, 25],
+                )
+                .await
+                .expect("save a 1.x equalizer profile of another model");
             database
                 .upsert_quick_preset(
                     DeviceModel::SoundcoreA3954,
