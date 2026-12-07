@@ -120,9 +120,10 @@ export component EqBandSlider inherits Rectangle {
             root.committed(value);
         }
     }
+    // The top of the control is the maximum gain, as in the donor's BandSlider and in the chart above.
     pure function value-at(y: length) -> int {
         return max(root.minimum, min(root.maximum,
-            root.minimum + round((1 - (y - 7px) / max(1px, root.height - 14px)) * (root.maximum - root.minimum))));
+            round(root.maximum - (y - 7px) / max(1px, root.height - 15px) * (root.maximum - root.minimum))));
     }
 
     // the track, the value from the bottom to the thumb, and the thumb itself
@@ -143,7 +144,8 @@ export component EqBandSlider inherits Rectangle {
     }
     thumb := Rectangle {
         x: 1px;
-        y: (root.height - self.height) * root.fraction;
+        // A higher gain sits higher: the same orientation as `value-at` and the chart.
+        y: (root.height - self.height) * (1 - root.fraction);
         width: 24px;
         height: 15px;
         border-radius: 7px;
@@ -199,35 +201,56 @@ export component SavedItemRow inherits Rectangle {
     in property <bool> enabled: true;
     callback apply();
 
-    min-height: 48px * Theme.content-scale;
+    // The row grows by one line when a state mark is shown, so the marks cannot overlap the result line below.
+    height: (root.applied || root.matches) ? 70px * Theme.content-scale : 48px * Theme.content-scale;
     border-radius: Theme.radius-chip;
     background: touch.has-hover && enabled ? Theme.hover : transparent;
-    HorizontalLayout {
+    // Assistive technology sees one action per row, named after the profile or preset, next to the focusable
+    // Apply button that names the same row.
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.apply(); } }
+    // The name and the action share the first line; the state marks go underneath, so a long translated mark
+    // cannot push the Apply button out of the card at 100 % scale.
+    VerticalLayout {
         padding-left: Theme.space-2;
         padding-right: Theme.space-2;
-        spacing: Theme.space-2;
-        cross-axis-alignment: center;
-        Text {
-            text: root.name;
-            color: Theme.text;
-            font-size: Theme.font-body;
-            vertical-alignment: center;
-            overflow: elide;
-            horizontal-stretch: 1;
+        padding-top: Theme.space-1;
+        padding-bottom: Theme.space-1;
+        spacing: Theme.space-1;
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            cross-axis-alignment: center;
+            Text {
+                text: root.name;
+                color: Theme.text;
+                font-size: Theme.font-body;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                min-width: 0px;
+            }
+            Button {
+                text: @tr("Apply");
+                accessible-name: @tr("Apply") + ": " + root.name;
+                kind: ButtonKind.soft;
+                enabled: root.enabled;
+                clicked => { root.apply(); }
+            }
         }
-        if root.applied: Tag {
-            text: @tr("Applied");
-        }
-        if root.matches: Tag {
-            text: @tr("Matches current settings");
-            fill: Theme.container;
-            tint: Theme.muted;
-        }
-        Button {
-            text: @tr("Apply");
-            kind: ButtonKind.soft;
-            enabled: root.enabled;
-            clicked => { root.apply(); }
+        if root.applied || root.matches: HorizontalLayout {
+            spacing: Theme.space-1;
+            cross-axis-alignment: center;
+            if root.applied: Tag {
+                text: @tr("Applied");
+            }
+            if root.matches: Tag {
+                text: @tr("Matches current settings");
+                fill: Theme.container;
+                tint: Theme.muted;
+            }
+            Rectangle { horizontal-stretch: 1; }
         }
     }
     touch := TouchArea {

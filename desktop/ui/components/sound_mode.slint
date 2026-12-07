@@ -40,14 +40,16 @@ export component SoundModeTile inherits Rectangle {
             reject
         }
     }
+    // The tile clips its content, so the focus ring is drawn inside its bounds; on a selected (filled) tile it
+    // takes the foreground colour, otherwise the accent.
     if focus.has-focus: Rectangle {
-        border-radius: root.border-radius + 3px;
+        x: 2px;
+        y: 2px;
+        width: root.width - 4px;
+        height: root.height - 4px;
+        border-radius: root.border-radius - 2px;
         border-width: 2px;
-        border-color: Theme.primary;
-        x: -3px;
-        y: -3px;
-        width: root.width + 6px;
-        height: root.height + 6px;
+        border-color: root.selected ? Theme.on-primary : Theme.primary;
     }
     VerticalLayout {
         padding: Theme.space-3;

@@ -17,27 +17,9 @@ export enum OutcomeTone { none, pending, success, failure }
 
 // Composition primitives. Their defaults are the UI-kit rhythm; page-specific
 // values are still possible through gap without introducing another scale.
-export component Stack inherits VerticalLayout {
-    in property <length> gap: Theme.space-3;
-    spacing: root.gap;
-}
-
 export component Row inherits HorizontalLayout {
     in property <length> gap: Theme.space-3;
     spacing: root.gap;
-}
-
-export component Spacer inherits Rectangle {
-    in property <length> size: Theme.space-3;
-    height: root.size;
-}
-
-// Type roles. Consolas is deliberately reserved for commands and file names.
-export component BodyText inherits Text {
-    in property <bool> secondary: false;
-    color: root.secondary ? Theme.muted : Theme.text;
-    font-size: Theme.font-body;
-    wrap: word-wrap;
 }
 
 export component CaptionText inherits Text {
@@ -69,7 +51,9 @@ export component TextField inherits Rectangle {
     border-color: input.has-focus ? Theme.primary : Theme.line;
     background: root.enabled ? Theme.low : Theme.container;
     opacity: root.enabled ? 1 : 0.5;
-    clip: true;
+    // No `clip` on the field root: Tab navigation only accepts an item below the ScrollView viewport when its
+    // clipping ancestors are Flickables (Slint 1.18 `ItemRc::is_visible_or_clipped_by_flickable`), so a clipped
+    // field is skipped by the Tab chain and a keyboard-only user cannot enter a profile or preset name.
     forward-focus: input;
     if root.text == "": Text {
         x: Theme.space-3;
@@ -128,56 +112,10 @@ export component StatusIcon inherits Rectangle {
     }
 }
 
-export component ProgressBar inherits Rectangle {
-    in property <float> progress;
-    in property <length> thickness: 7px * Theme.content-scale;
-    height: root.thickness;
-    border-radius: root.height / 2;
-    background: Theme.container;
-    clip: true;
-    accessible-role: progress-indicator;
-    accessible-value: root.progress;
-    Rectangle {
-        x: 0px;
-        width: parent.width * max(0, min(1, root.progress));
-        height: parent.height;
-        border-radius: parent.height / 2;
-        background: Theme.primary;
-        animate width { duration: 160ms; }
-    }
-}
-
-export component MetricTile inherits Rectangle {
-    in property <string> value;
-    in property <string> label;
-    in property <bool> compact: false;
-    // Metrics live inside a panel: a second filled card adds visual noise.
-    background: transparent;
-    VerticalLayout {
-        padding-left: 0px;
-        padding-right: Theme.space-2;
-        padding-top: Theme.space-1;
-        padding-bottom: Theme.space-1;
-        spacing: Theme.space-1;
-        alignment: center;
-        Text {
-            text: root.value;
-            color: Theme.primary;
-            font-size: root.compact ? Theme.font-title : Theme.font-metric;
-            font-weight: 600;
-            overflow: elide;
-        }
-        CaptionText {
-            text: root.label;
-            font-size: Theme.font-small;
-            overflow: elide;
-            wrap: no-wrap;
-        }
-    }
-}
-
 export component Button inherits Rectangle {
     in property <string> text;
+    // An action whose text alone is not distinguishable, such as one row's Apply button, names its row here.
+    in property <string> accessible-name;
     in property <image> icon;
     in property <bool> has-icon: false;
     in property <ButtonKind> kind: ButtonKind.normal;
@@ -197,7 +135,7 @@ export component Button inherits Rectangle {
     border-color: Theme.line;
     opacity: enabled ? 1 : 0.45;
     accessible-role: button;
-    accessible-label: text;
+    accessible-label: root.accessible-name != "" ? root.accessible-name : text;
     // Accessibility back ends only expose a disabled state when it is bound, and
     // only expose a checked state on an item marked checkable.
     accessible-enabled: enabled;
