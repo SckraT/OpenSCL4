@@ -45,9 +45,12 @@ pub enum ProfileMigrationError {
 /// can also exist before the migration (see [`merge_legacy_profiles`]). This function performs blocking
 /// filesystem and database operations.
 ///
-/// Imported keys name a model by the public code both clients resolve through [`registry::by_code`]: a 1.x
-/// storage name of a known model is mapped to that code (`SoundcoreA3954` -> `A3954`), while an unrecognized
-/// value is kept verbatim instead of being renamed.
+/// The signature is the one #180 published, but the imported keys deliberately changed with the shared
+/// versioned store: they name a model by the public code both clients resolve through [`registry::by_code`],
+/// so a 1.x storage name of a known model is mapped to that code (`SoundcoreA3954` -> `A3954`), while an
+/// unrecognized value is kept verbatim instead of being renamed. [`merge_legacy_profiles`] writes the same
+/// key contract, so both entry points produce resolvable records; the Android migration (#274) merges on
+/// this contract after #273.
 pub fn migrate_legacy_profiles(
     source: &Path,
     backup: &Path,
