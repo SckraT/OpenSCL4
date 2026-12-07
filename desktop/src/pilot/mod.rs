@@ -1,18 +1,15 @@
-//! The closed desktop pilot: a separate entry point that opens one Liberty 4 Pro through the modular session
-//! (`SessionRunner` -> `SessionHandle`) and shows it in a minimal Slint window. The release window and its
-//! legacy controller are untouched; this entry is selected with `--desktop-pilot` instead of the normal
-//! startup.
+//! The closed desktop pilot: `--desktop-pilot` opens the existing OpenSCL4 window (`desktop/ui/app.slint`,
+//! pages/navigation/theme/components) and drives it from one modular session (`SessionRunner` -> `SessionHandle`)
+//! instead of the legacy controller. The release window and the legacy release path are untouched, and the default
+//! launch is not switched by this mode (#278).
 //!
-//! The window is described in `ui/pilot.slint`, which is its own compilation unit. Four modules drive its
-//! globals: [`devices`] offers the virtual test device and the saved Liberty 4 Pro records and publishes the
-//! result of each transport open, [`connection`] publishes the session's confirmed snapshot and its typed
-//! failures only, [`audio`] owns `PilotMode`, `PilotEq`, `PilotProfiles` and `PilotPresets`, and [`settings`]
-//! owns `PilotSettings` with the buttons, LDAC, case features, multipoint and remembered sources;
-//! [`diagnostics`] owns `PilotDiagnostics` and writes the opt-in local capture ZIP. The profile and preset
-//! storage itself is [`profiles`], and [`migration`] imports the OpenSCL4 1.x profiles and quick presets into it
-//! on the first start. Session ownership belongs to the serialized [`lifecycle`] worker: it closes
-//! the previous session and waits for its transport release before opening the next one, so a device switch, a
-//! repeated connect and leaving the pilot never overlap two transports or leak a socket, subscription or task.
+//! [`app_wiring`] owns the window backend: it forwards confirmed session snapshots to the existing `AppState`, maps
+//! the window's `Actions` to typed session commands, shows typed failures in the existing banner and hides the pages
+//! and controls this milestone does not wire. [`app_eq`] is the same backend for the existing Equalizer page: it
+//! publishes the confirmed curve and drives a band through the session's live equalizer value. The previous separate
+//! pilot window (`ui/pilot.slint` and the modules below) is kept only as an internal comparison behind
+//! `OPENSCL4_PILOT_WINDOW`, together with its headless binding tests; it is not the interface `--desktop-pilot`
+//! presents.
 //!
 //! Its window lifecycle belongs to the notification area ([`crate::app::tray`]): while a host shows the tray
 //! icon and `closeToTray` is on, closing the window hides it into the tray and keeps the open session, the tray's
@@ -22,7 +19,11 @@
 //! the tray; a window that is visible, in the background or minimized by hand was never hidden by the app and keeps
 //! its state and focus. The platform's answer about the icon stays in the tray binding.
 
+mod app_eq;
+mod app_session;
+mod app_wiring;
 mod audio;
+mod banner;
 mod commands;
 mod connection;
 mod devices;
@@ -155,6 +156,17 @@ fn with_pilot(f: impl FnOnce(&mut Pilot)) {
 /// Pro the release client knows about. The pilot starts on the virtual device so the contract scenario is
 /// reproducible without hardware.
 pub fn run() -> anyhow::Result<()> {
+    // The default `--desktop-pilot` start opens the existing release window through the modular session. The
+    // previous pilot window stays reachable for comparison while it is being retired, but it is not the
+    // interface this entry point presents.
+    if std::env::var_os("OPENSCL4_PILOT_WINDOW").is_some() {
+        return run_pilot_window();
+    }
+    app_wiring::run()
+}
+
+/// The previous pilot window (`ui/pilot.slint`), kept only as a developer comparison.
+fn run_pilot_window() -> anyhow::Result<()> {
     let config_dir = crate::config_directory()?;
     // The backend and the app identity are chosen before the window exists: Wayland makes a new native window when
     // the hidden one is shown again from the notification area, and it has to keep the app's identity.
@@ -342,7 +354,7 @@ fn open_library_with(
 
 /// The background runtime the session worker and the session itself run on. Two worker threads because the UI
 /// thread blocks once, when leaving, on the worker's final close.
-fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
+pub(super) fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
     Ok(tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

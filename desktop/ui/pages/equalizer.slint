@@ -4,7 +4,7 @@
 import { LineEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { AppState, Actions, Page, EqBand, EqProfile, ImportItem, TransferNote } from "../types.slint";
+import { AppState, Actions, Page, EqBand, EqProfile, EqOutcome, ImportItem, TransferNote } from "../types.slint";
 import { Icon, IconButton, Button, ButtonKind, Chip, TextLink, Panel, PanelHeading, Note, Banner, Tag, ProfileCurve, MenuItem, CheckRow } from "../components/basics.slint";
 import { PageHeading } from "../shell.slint";
 import { DialogFrame } from "add_device.slint";
@@ -30,6 +30,33 @@ export global EqText {
         if item.status == 1 { return @tr("Replaces the saved profile"); }
         if item.status == 2 { return @tr("{} bands, this device has {}", item.bands, AppState.eq-bands.length); }
         return @tr("Values outside this device’s range");
+    }
+
+    // The band the controls show: the accepted live position while the device confirms it (published separately as
+    // eq-pending-bands), otherwise the confirmed band. The chart and the curve never use this position.
+    public pure function shown-band(index: int, confirmed: EqBand) -> EqBand {
+        if AppState.eq-pending && index < AppState.eq-pending-bands.length {
+            return AppState.eq-pending-bands[index];
+        }
+        return confirmed;
+    }
+
+    // Why the session refused the requested equalizer value, or why the device did not confirm it; each typed cause
+    // has the window's own words. An unconfirmed write is not a refusal and must not imply the device kept the curve
+    // above: that curve is the last confirmed snapshot, shown separately.
+    public pure function outcome(outcome: EqOutcome) -> string {
+        if outcome == EqOutcome.unsupported { return @tr("Equalizer values are unavailable for this device."); }
+        if outcome == EqOutcome.unavailable {
+            // The measured refusal is usually the TWS state; the one-earbud banner is shown next to it when that is
+            // the cause, and the generic sentence is used when the curve is unavailable for another reason.
+            return AppState.one-earbud
+                ? @tr("Only one earbud is connected. The equalizer is unavailable, LDAC cannot be switched, and other settings can still be changed.")
+                : @tr("Equalizer values are unavailable for this device.");
+        }
+        if outcome == EqOutcome.not-ready { return @tr("The device is still nearby. Settings will return when it reconnects."); }
+        if outcome == EqOutcome.invalid { return @tr("This device only supports the built-in equalizer profiles."); }
+        if outcome == EqOutcome.unconfirmed { return @tr("The change was sent, but the device did not confirm it. The last confirmed curve is shown."); }
+        return "";
     }
 }
 
@@ -275,6 +302,9 @@ component BandsPanel inherits Panel {
     if !AppState.eq-read-only: HorizontalLayout {
         padding-top: 14px;
         spacing: 0px;
+        // While a live position waits for the device's confirmed snapshot, the fields and sliders show it dimmed:
+        // it is the request being confirmed, not the confirmed curve above.
+        opacity: AppState.eq-pending ? 0.72 : 1;
         for band[index] in AppState.eq-bands: VerticalLayout {
             horizontal-stretch: 1;
             preferred-width: 0px;
@@ -284,13 +314,13 @@ component BandsPanel inherits Panel {
             spacing: 10px;
             BandField {
                 index: index;
-                band: band;
+                band: EqText.shown-band(index, band);
             }
             HorizontalLayout {
                 alignment: center;
                 BandSlider {
                     index: index;
-                    band: band;
+                    band: EqText.shown-band(index, band);
                 }
             }
             Text {
@@ -648,6 +678,13 @@ component MainColumn inherits VerticalLayout {
         }
     }
     if AppState.eq-available: BandsPanel { }
+    if AppState.eq-outcome != EqOutcome.none: Text {
+        text: EqText.outcome(AppState.eq-outcome);
+        color: Theme.error;
+        font-size: Theme.font-small;
+        wrap: word-wrap;
+        accessible-role: text;
+    }
     if !AppState.eq-available && !AppState.one-earbud: Note {
         text: @tr("Equalizer values are unavailable for this device.");
     }

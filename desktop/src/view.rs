@@ -53,6 +53,8 @@ pub fn device_cards(
             mac: device.mac_address.to_string().into(),
             name: model_name(device.model).into(),
             code: model_code(device.model).into(),
+            // the release controller does not read a firmware string into the saved-device card
+            firmware: "".into(),
             art: art_image(device.model, color),
             current: Some(device.mac_address) == current,
             demo: device.is_demo,

@@ -244,6 +244,12 @@ msgstr "Bluetooth-Einstellungen"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "„{}“ konnte nicht geändert werden. Das Gerät hat den bisherigen Wert behalten."
 
+msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "Die Änderung an „{}“ wurde gesendet, aber das Gerät hat sie nicht bestätigt. Der aktuelle Wert ist unbekannt."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "Die Änderung wurde gesendet, aber das Gerät hat sie nicht bestätigt. Angezeigt wird die zuletzt bestätigte Kurve."
+
 msgid "Retry"
 msgstr "Erneut versuchen"
 
@@ -1207,3 +1213,6 @@ msgstr "Englisch"
 
 msgid "Chinese"
 msgstr "Chinesisch"
+
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "Dieses Gerät konnte nicht identifiziert werden. Es wird von dieser Version möglicherweise nicht unterstützt."

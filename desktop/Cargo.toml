@@ -46,7 +46,8 @@ rfd = { workspace = true, features = ["xdg-portal", "tokio"] }
 async-trait = { workspace = true }
 bytes = { workspace = true }
 openscl4-protocol = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+tempfile = { workspace = true }
 roxmltree = { workspace = true }
 zip = { version = "9.1", default-features = false }
 

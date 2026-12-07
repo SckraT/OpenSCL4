@@ -22,10 +22,28 @@ export enum Page {
 
 export enum Connection { no-device, off, connecting, connected, recovering, lost, bluetooth-off, failed }
 
+// Which connection actions the window offers. A card that is not live offers Connect, and the window that installs
+// the action (release window and pilot alike) can open that entry; a live card opens the device page instead. The
+// pilot starts its own session but can open another catalog entry, so Connect is a real action there; Cancel stays
+// pilot-only-hidden because the pilot has no cancellation the window could ask for.
+export global ConnectionActions {
+    // Whether a device card offers Connect. A live card opens the device page instead.
+    public pure function offers-connect(live: bool) -> bool {
+        return !live;
+    }
+    // Whether the connection screen offers Cancel. A pilot session has no cancellation the window could ask for.
+    public pure function offers-cancel(connection: Connection, pilot-limited: bool) -> bool {
+        return !pilot-limited && (connection == Connection.connecting || connection == Connection.recovering);
+    }
+}
+
 // the earbud whose controls the controls page shows
 export enum ControlSide { left, right }
 
-export enum FailureKind { none, not-found, timed-out, other }
+export enum FailureKind { none, not-found, timed-out, other, unidentified }
+
+// the typed result of an equalizer submission: a value refused before a frame, or a value the device did not confirm
+export enum EqOutcome { none, unsupported, unavailable, not-ready, invalid, unconfirmed }
 
 // short messages at the bottom of the window; some say how many with AppState.toast-count
 export enum ToastKind { none, copied, profile-saved, profile-deleted, file-saved, imported, migrated, preset-applied, preset-deleted, preset-replaced, preset-loaded }
@@ -40,6 +58,8 @@ export struct DeviceCard {
     mac: string,
     name: string,
     code: string,
+    // the confirmed firmware of the card's device, when the session reported one
+    firmware: string,
     art: image,
     current: bool,
     demo: bool,
@@ -207,7 +227,11 @@ export global AppState {
     in property <string> connection-reason;
     in property <string> device-name;
     in property <string> device-code;
+    // the confirmed firmware versions of the connected device; empty before the first confirmed snapshot
+    in property <string> device-firmware;
     in property <image> device-art;
+    // the pilot wires only the pages/actions this milestone supports; unsupported controls are hidden
+    in property <bool> pilot-limited;
     in property <bool> device-is-speaker;
     in property <bool> one-earbud;
     in property <FailureKind> failure-kind;
@@ -270,11 +294,17 @@ export global AppState {
     // the equalizer page
     in property <bool> eq-available;
     in property <bool> eq-read-only;
+    // why the last requested equalizer value was refused, when the page has its own words for the cause
+    in property <EqOutcome> eq-outcome;
     in property <[ModeOption]> eq-presets;
     in property <string> eq-preset;
     in property <int> eq-preset-count;
     in property <bool> eq-expanded;
     in property <[EqBand]> eq-bands;
+    // The accepted live position the device has not confirmed yet; empty when there is none. The bands, the chart
+    // and the curve above are always the confirmed state, never this position.
+    in property <[EqBand]> eq-pending-bands;
+    in property <bool> eq-pending;
     in property <[EqLine]> eq-lines;
     in property <string> eq-chart-line;
     in property <string> eq-chart-area;
@@ -339,8 +369,10 @@ export global AppState {
     in property <bool> has-spatial;
     in property <string> case-battery;
 
-    // a change the device did not take, shown above the page
+    // a change the device did not take, shown above the page; when the write was sent but not confirmed, the window
+    // must not claim the device kept its previous value
     in property <string> error-label;
+    in property <bool> error-unconfirmed;
     in property <ToastKind> toast;
     in property <int> toast-count;
     in property <string> toast-name;

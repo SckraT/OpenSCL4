@@ -161,6 +161,19 @@ impl Catalog {
     pub(super) fn error_code(&self) -> &'static str {
         self.error.map_or("", CatalogError::code)
     }
+
+    /// Appends one saved entry and renumbers the selector.
+    ///
+    /// This is the debug-only test seam the UI Automation scenario uses to reach the saved-record path in a fresh
+    /// configuration directory; the production catalog is exactly the virtual entry plus the release database's
+    /// saved Liberty 4 Pro records.
+    pub(super) fn with_saved(mut self, entry: DeviceEntry) -> Self {
+        self.entries.push(entry);
+        for (id, entry) in self.entries.iter_mut().enumerate() {
+            entry.id = id;
+        }
+        self
+    }
 }
 
 /// Reads the release client's saved devices and keeps the Liberty 4 Pro records.

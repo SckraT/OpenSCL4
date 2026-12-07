@@ -244,6 +244,12 @@ msgstr "Paramètres Bluetooth"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Impossible de modifier « {} ». L’appareil a conservé sa valeur précédente."
 
+msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "La modification de « {} » a été envoyée, mais l’appareil ne l’a pas confirmée. Sa valeur actuelle est inconnue."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "La modification a été envoyée, mais l’appareil ne l’a pas confirmée. La dernière courbe confirmée est affichée."
+
 msgid "Retry"
 msgstr "Réessayer"
 
@@ -1207,3 +1213,6 @@ msgstr "Anglais"
 
 msgid "Chinese"
 msgstr "Chinois"
+
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "Cet appareil n'a pas pu être identifié. Il n'est peut-être pas pris en charge par cette version."
