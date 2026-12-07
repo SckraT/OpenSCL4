@@ -32,7 +32,7 @@
   Image name=''
   Text name='Connect'
   Text name='Connected to Liberty 4 Pro'
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-devices.png
+saved en-devices.png
 === My devices page after connecting the saved record ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -67,7 +67,7 @@ saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-d
   Image name=''
   Text name='Open'
   Text name='Connected to Liberty 4 Pro'
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-devices-saved-connected.png
+saved en-devices-saved-connected.png
 === Overview page ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -117,7 +117,7 @@ saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-d
   Text name='Normal'
   Text name='Noise Canceling'
   Text name='Connected to Liberty 4 Pro'
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-overview.png
+saved en-overview.png
 === after Left five times ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -167,7 +167,7 @@ saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-o
   Text name='Normal'
   Text name='Noise Canceling'
   Text name='Connected to Liberty 4 Pro'
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-mode-changed.png
+saved en-mode-changed.png
 === after restoring the noise-canceling position ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -281,8 +281,8 @@ saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-m
   Image name=''
   Text name='Drag the points on the chart, move the sliders with ↑ ↓ or type the values.'
   Text name='Connected to Liberty 4 Pro'
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-equalizer.png
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-equalizer-band.png
+saved en-equalizer.png
+saved en-equalizer-band.png
 === after the equalizer arrow keys on 100 Hz ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -347,8 +347,8 @@ saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-e
   Image name=''
   Text name='Drag the points on the chart, move the sliders with ↑ ↓ or type the values.'
   Text name='Connected to Liberty 4 Pro'
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-equalizer-key.png
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-equalizer-restored.png
+saved en-equalizer-key.png
+saved en-equalizer-restored.png
 === keyboard navigation back to My devices ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -432,3 +432,5 @@ saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-e
   Text name='Normal'
   Text name='Noise Canceling'
   Text name='Connected to Liberty 4 Pro'
+=== session ownership from logs/openscl4.log ===
+session events: opened,closed,opened,closed

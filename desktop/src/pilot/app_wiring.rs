@@ -22,6 +22,11 @@
 //! answers every entry with the virtual Liberty 4 Pro and the catalog gains one saved record, so the UI Automation
 //! scenario can select the saved card and connect it without hardware. A release build ignores the variable.
 //!
+//! Saved presentation settings (theme, accent, content scale and card order) are **not** wired by this module: #273
+//! owns the `presentation` module, and the integrator's AppWindow wiring must replace the local theme/scale/overview
+//! helpers below with `presentation::resolve`/`apply`/`apply_title_bar`/`apply_overview`. This pilot backend only
+//! seeds a working window; it does not claim the saved presentation settings are applied.
+//!
 //! The release default launch stays with #278; this module only provides the `--desktop-pilot` backend. Tray, saved
 //! equalizer profiles, import/export, migration, the device's presets and the remaining settings pages are later
 //! integration work on top of this backend (see the PR's integration-only list).
@@ -558,6 +563,11 @@ fn install_actions(window: &AppWindow) {
     actions.on_connect(|mac| with_backend(|backend| backend.connect(mac.as_str())));
 }
 
+/// Applies the config's own theme to the window.
+///
+/// TODO(#273): the presentation module owns this; the integrator's AppWindow wiring replaces this helper and
+/// [`seed_state`] with `presentation::resolve`/`apply`/`apply_title_bar`/`apply_overview` so the saved theme, content
+/// scale and card order reach the pilot. Until then this backend must not be described as applying them.
 fn apply_theme(window: &AppWindow, config: &Config, dark: bool) {
     let theme = window.global::<Theme>();
     theme.set_dark(dark);
@@ -571,6 +581,9 @@ fn apply_theme(window: &AppWindow, config: &Config, dark: bool) {
 
 /// What is known before the first snapshot: the window's own defaults, the scale the pilot's model uses, and the
 /// fact that the pages this milestone does not wire are not offered.
+///
+/// TODO(#273): the fixed overview rows are a seed for this backend; the integrator's AppWindow wiring replaces them
+/// with `presentation::apply_overview` (and the theme/scale helpers with the rest of the `presentation` module).
 fn seed_state(window: &AppWindow, color: EarbudsColor) {
     let state = window.global::<AppState>();
     state.set_page(Page::Devices);

@@ -21,12 +21,13 @@ use crate::{
     overview,
 };
 
-/// The legacy A3954 marker for user-defined equalizer gains.
+/// The legacy marker for user-defined equalizer gains, shared with the core driver and the CLI contract.
 ///
-/// The common legacy equalizer module registers `custom_preset_id: Some(0xfefe)` for the Liberty 4 Pro, and the
+/// The common legacy equalizer registrations report `custom_preset_id: 0xfefe` for a user-defined curve, and the
 /// measured `03 87` write carries that id in front of the ten bands. The marker only builds the write of a custom
-/// curve; availability stays with the model and the session.
-pub const CUSTOM_PRESET_ID: u16 = 0xfefe;
+/// curve; availability stays with the model and the session. The value lives in the modular core once
+/// (`openscl4_models::LEGACY_CUSTOM_PRESET_ID`) instead of a desktop-local literal.
+pub use openscl4_models::LEGACY_CUSTOM_PRESET_ID as CUSTOM_PRESET_ID;
 
 /// The equalizer metadata of a modular session's confirmed curve, in tenths of a decibel.
 ///

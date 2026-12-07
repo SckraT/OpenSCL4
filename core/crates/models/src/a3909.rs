@@ -20,7 +20,7 @@ pub const PARSED_STATE_LENGTH: usize = 35;
 /// The A3909 equalizer write command of the legacy `set_equalizer` builder.
 pub const A3909_EQUALIZER_COMMAND: [u8; 2] = [0x02, 0x81];
 /// Legacy preset id for user-defined gains.
-pub const CUSTOM_PRESET_ID: u16 = 0xfefe;
+pub const CUSTOM_PRESET_ID: u16 = crate::LEGACY_CUSTOM_PRESET_ID;
 
 /// First and last band adjustment of the legacy A3909 preset table, in dB.
 const PRESET_MIN_DECIBELS: i16 = -12;

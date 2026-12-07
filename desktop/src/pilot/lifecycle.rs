@@ -264,6 +264,9 @@ async fn run(
                 close_session(&mut active).await;
                 match open_attempt(&mut requests, &opener, &entry, open_timeout).await {
                     OpenAttempt::Finished(Ok(handle)) => {
+                        // The log line is the observable proof the UI Automation scenario uses: one open at a time
+                        // and every opened session closed before the process leaves (see `scripts/pilot-app-check.ps1`).
+                        tracing::info!("the pilot session opened");
                         let initial = Arc::clone(&*handle.subscribe().borrow());
                         dispatch(Event::Opened {
                             epoch,
@@ -364,7 +367,11 @@ async fn close_session(active: &mut Option<Active>) {
     subscription.abort();
     let _ = subscription.await;
     match tokio::time::timeout(SESSION_CLOSE_TIMEOUT, handle.close()).await {
-        Ok(Ok(())) => tracing::debug!("the pilot session closed"),
+        Ok(Ok(())) => {
+            // The matching line for the opened log above: the UI Automation scenario asserts that every session the
+            // worker opened is closed before the window process exits.
+            tracing::info!("the pilot session closed");
+        }
         Ok(Err(error)) => tracing::debug!("the pilot session ended with {error:?}"),
         Err(_) => tracing::warn!("the pilot session did not close before its deadline"),
     }

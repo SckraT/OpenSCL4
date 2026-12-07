@@ -32,7 +32,7 @@
   Image name=''
   Text name='Подключить'
   Text name='Подключено к Liberty 4 Pro'
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\ru\ru-devices.png
+saved ru-devices.png
 === My devices page after connecting the saved record ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -67,7 +67,7 @@ saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\ru\ru-d
   Image name=''
   Text name='Открыть'
   Text name='Подключено к Liberty 4 Pro'
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\ru\ru-devices-saved-connected.png
+saved ru-devices-saved-connected.png
 === Overview page ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -117,7 +117,7 @@ saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\ru\ru-d
   Text name='Обычный'
   Text name='Шумоподавление'
   Text name='Подключено к Liberty 4 Pro'
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\ru\ru-overview.png
+saved ru-overview.png
 === after Left five times ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -167,7 +167,7 @@ saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\ru\ru-o
   Text name='Обычный'
   Text name='Шумоподавление'
   Text name='Подключено к Liberty 4 Pro'
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\ru\ru-mode-changed.png
+saved ru-mode-changed.png
 === after restoring the noise-canceling position ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -281,8 +281,8 @@ saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\ru\ru-m
   Image name=''
   Text name='Перетаскивайте точки на графике, двигайте ползунки клавишами ↑ ↓ или вводите значения.'
   Text name='Подключено к Liberty 4 Pro'
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\ru\ru-equalizer.png
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\ru\ru-equalizer-band.png
+saved ru-equalizer.png
+saved ru-equalizer-band.png
 === after the equalizer arrow keys on 100 Гц ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -347,8 +347,8 @@ saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\ru\ru-e
   Image name=''
   Text name='Перетаскивайте точки на графике, двигайте ползунки клавишами ↑ ↓ или вводите значения.'
   Text name='Подключено к Liberty 4 Pro'
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\ru\ru-equalizer-key.png
-saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\ru\ru-equalizer-restored.png
+saved ru-equalizer-key.png
+saved ru-equalizer-restored.png
 === keyboard navigation back to My devices ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -432,3 +432,5 @@ saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\ru\ru-e
   Text name='Обычный'
   Text name='Шумоподавление'
   Text name='Подключено к Liberty 4 Pro'
+=== session ownership from logs/openscl4.log ===
+session events: opened,closed,opened,closed

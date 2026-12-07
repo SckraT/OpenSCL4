@@ -34,12 +34,15 @@ param(
 #      requested value, and after the pending-settle window the field still reports it - the request was confirmed
 #      by a fresh snapshot instead of only echoed; restore the band and read the restored value the same way;
 #  10. use the sidebar keyboard entries to return to My devices and then to Overview (Space/Enter), proving the
-#      keyboard navigates the existing window; the same process and window stay throughout;
-#  11. close the window with WM_CLOSE: the pilot exits, which means its one session was closed and released.
+#      keyboard navigates the existing window; the same window and process stay throughout;
+#  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
+#      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time (open, close, open, close) and the
+#      last session closed before the process left. The UIA tree alone cannot show session ownership, so that part
+#      of the evidence is the log file, not a screenshot.
 #
 # Evidence is written to -OutDir; the committed copy for #272 lives in docs/evidence/272-app-check-<language>-*.txt
-# and the screenshots in docs/images/appwindow-*.png. Exits 1 on a failed check. Windows, PowerShell 7, a built
-# desktop binary and the Windows UI Automation assemblies are required.
+# and the screenshots in docs/images/appwindow-*.png (eight per language). Exits 1 on a failed check. Windows,
+# PowerShell 7, a built desktop binary and the Windows UI Automation assemblies are required.
 #
 # Example:
 #   pwsh scripts/pilot-app-check.ps1 -Language en -ExePath D:\OpenSCL4-target\272\debug\openscl4.exe
@@ -143,7 +146,8 @@ function Save-Screenshot([string]$name) {
     $path = Join-Path $OutDir "$Language-$name.png"
     $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
     $bitmap.Dispose()
-    $log.Add("saved $path")
+    # The log must be reproducible on another machine, so it names the file, not this machine's absolute path.
+    $log.Add("saved $Language-$name.png")
 }
 function Find-Element([string]$namePattern) {
     $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
@@ -463,7 +467,7 @@ try {
     $backToOverview = Dump-Tree 'keyboard navigation back to Overview'
     Check 'Enter on the sidebar entry navigates to Overview' ($backToOverview -match 'Sound mode|Режим звука')
 
-    Check 'the window kept its one connection' ([PilotApp]::IsWindowVisible($handle))
+    Check 'the window stayed open through the scenario' ([PilotApp]::IsWindowVisible($handle))
     Check 'the pilot is still the same single process' (-not $process.HasExited)
 
     # Closing the window ends the pilot: the event loop returns, the backend closes its one session and waits for the
@@ -471,7 +475,24 @@ try {
     [PilotApp]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
     $closed = $process.WaitForExit(20000)
     Check 'closing the window ends the pilot process' $closed
-    Check 'the pilot exits only after its session is released' ($closed -and $process.ExitCode -eq 0)
+    Check 'the pilot exits with success after its window closes' ($closed -and $process.ExitCode -eq 0)
+
+    # The session log is the observable proof of ownership and release; the UIA tree alone cannot show it. Every open
+    # and clean close the worker performs writes one info line to <config>/logs/openscl4.log before the process leaves.
+    $sessionLog = Join-Path $configDirectory 'logs/openscl4.log'
+    $sessionEvents = @()
+    if (Test-Path $sessionLog) {
+        $sessionEvents = @(Get-Content -LiteralPath $sessionLog | ForEach-Object {
+            if ($_ -match 'the pilot session opened') { 'opened' }
+            elseif ($_ -match 'the pilot session closed') { 'closed' }
+        })
+    }
+    # The scenario opens the virtual device, switches to the saved record (the previous session closes first) and
+    # leaves: opened, closed, opened, closed. Any overlap or a missing close would change this sequence.
+    $log.Add('=== session ownership from logs/openscl4.log ===')
+    $log.Add('session events: ' + ($sessionEvents -join ','))
+    Check 'the session log shows one session opened at a time' (($sessionEvents -join ',') -eq 'opened,closed,opened,closed')
+    Check 'the session log shows the last session closed before the process exited' ($closed -and $sessionEvents.Count -ge 2 -and $sessionEvents[-1] -eq 'closed')
 }
 finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }

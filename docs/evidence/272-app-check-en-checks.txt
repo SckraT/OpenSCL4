@@ -46,7 +46,9 @@ PASS the sidebar My devices entry can be focused
 PASS Space on the sidebar entry navigates to My devices
 PASS the sidebar Overview entry can be focused
 PASS Enter on the sidebar entry navigates to Overview
-PASS the window kept its one connection
+PASS the window stayed open through the scenario
 PASS the pilot is still the same single process
 PASS closing the window ends the pilot process
-PASS the pilot exits only after its session is released
+PASS the pilot exits with success after its window closes
+PASS the session log shows one session opened at a time
+PASS the session log shows the last session closed before the process exited

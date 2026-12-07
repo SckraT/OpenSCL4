@@ -21,11 +21,11 @@ use openscl4_models::{
     AmbientSoundModeCycleState, AutoPowerOffSetting, AutoStopTimer, AutoStopTimerSetting, Button,
     ButtonAction, CaseFeatures, CaseLanguage, ColorfulLightsMode, ColorfulLightsSetting,
     DeviceState, DoublePressConfiguration, DualButton, EasyChatSetting, EasyChatWaitTime,
-    EqualizerSetting, ExtendedSoundModeSetting, FamilyButton, Gesture, LimitHighVolume,
-    ListeningMode, ModelDriver, MultiSceneNoiseCanceling, NoiseCancelingMode, PostSleepAudio,
-    RgbColor, SleepAudio, SoundMode, SoundModeSetting, SpatialAudioMode, SpatialAudioMusicMode,
-    SpatialAudioState, SpatialAudioWrite, TransparencyMode, TransportationMode,
-    VolumeLimitRefreshRate, a3909_preset_setting,
+    EqualizerSetting, ExtendedSoundModeSetting, FamilyButton, Gesture, LEGACY_CUSTOM_PRESET_ID,
+    LimitHighVolume, ListeningMode, ModelDriver, MultiSceneNoiseCanceling, NoiseCancelingMode,
+    PostSleepAudio, RgbColor, SleepAudio, SoundMode, SoundModeSetting, SpatialAudioMode,
+    SpatialAudioMusicMode, SpatialAudioState, SpatialAudioWrite, TransparencyMode,
+    TransportationMode, VolumeLimitRefreshRate, a3909_preset_setting,
 };
 use openscl4_session::{QuickPresetValues, SessionCommand};
 use openscq30_lib::settings::{
@@ -38,7 +38,9 @@ use palette::{Hsv, IntoColor, Srgb, rgb::Rgb};
 const NINE_BAND_HZ: [u16; 9] = [80, 150, 300, 500, 700, 1000, 5000, 8000, 12000];
 
 /// The custom-profile marker the common equalizer registration writes.
-const CUSTOM_PRESET_ID: u16 = 0xfefe;
+///
+/// The value lives once in the modular core ([`LEGACY_CUSTOM_PRESET_ID`]); the A3116 keeps its own marker above.
+const CUSTOM_PRESET_ID: u16 = LEGACY_CUSTOM_PRESET_ID;
 
 /// The 22 legacy preset names, in the order their identifiers select them.
 ///
