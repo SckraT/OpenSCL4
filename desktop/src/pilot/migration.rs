@@ -5,8 +5,8 @@
 //! shared atomic migration (`openscq30_lib::storage::migrate_legacy_profiles`, decided in #139/#180): the
 //! source is copied with SQLite's backup API without being changed, the retained copy is written before the
 //! store is activated, and the complete store file is published in one rename. A start interrupted between
-//! the retained copy and the activation repeats the import from that copy; an existing store means the
-//! import already completed, so the source is not opened again.
+//! the retained copy and the activation repeats the import from that copy, even when the 1.x database has
+//! since gone; an existing store means the import already completed, so the source is not opened again.
 //!
 //! A failed import does not activate anything: the source and any retained copy stay as they are, the
 //! reason becomes the library's stable code on the card, and the profile and preset areas stay read-only
@@ -83,12 +83,13 @@ pub(super) fn destination(config_dir: &Path) -> PathBuf {
 
 /// Imports the 1.x profiles and quick presets on the first start under `config_dir`.
 ///
-/// A missing source is a fresh installation: nothing is copied and no file is created, so the import is not
-/// repeated later for the same reason. The source is opened read-only; the store is published atomically by
-/// the shared import after the retained copy exists. This performs blocking filesystem and database work, so
-/// the pilot calls it once before showing its window.
+/// A missing source is a fresh installation only when no retained snapshot exists either: a retained snapshot
+/// left by an interrupted start finishes the import even when the source has since gone. The source is opened
+/// read-only; the store is published atomically by the shared import after the retained copy exists. This
+/// performs blocking filesystem and database work, so the pilot calls it once before showing its window.
 pub(super) fn run(config_dir: &Path) -> Result<Outcome, Error> {
     let source = config_dir.join(DATABASE_FILE);
+    let backup = config_dir.join(BACKUP_FILE);
     let destination = destination(config_dir);
     // The completed import is the active store: it wins even when the 1.x database is gone, so a later start
     // neither imports again nor reports a fresh installation.
@@ -99,17 +100,29 @@ pub(super) fn run(config_dir: &Path) -> Result<Outcome, Error> {
         // the source check, instead of being silently treated as a fresh installation.
         Err(_) => {}
     }
-    match source.try_exists() {
-        Ok(true) => {}
-        // A store file exists but is unreadable: let the import name the typed store cause.
-        Ok(false) if destination.exists() => {}
-        Ok(false) => return Ok(Outcome::NoSource),
+    let source_exists = match source.try_exists() {
+        Ok(exists) => exists,
         Err(error) => {
             tracing::warn!("could not check for the 1.x database: {error}");
             return Err(Error::Io);
         }
+    };
+    let backup_exists = match backup.try_exists() {
+        Ok(exists) => exists,
+        Err(error) => {
+            tracing::warn!("could not check for the retained snapshot: {error}");
+            return Err(Error::Io);
+        }
+    };
+    // A retained snapshot is enough to finish an interrupted import: the shared import reads it and never needs
+    // the source it was copied from. Only when neither exists is this a fresh installation.
+    if !source_exists && !backup_exists {
+        // A store file exists but is unreadable: let the import name the typed store cause.
+        if !destination.exists() {
+            return Ok(Outcome::NoSource);
+        }
     }
-    match migrate_legacy_profiles(&source, &config_dir.join(BACKUP_FILE), &destination) {
+    match migrate_legacy_profiles(&source, &backup, &destination) {
         Ok(ProfileMigrationOutcome::Imported) => {
             tracing::info!("imported the 1.x equalizer profiles and quick presets");
             Ok(Outcome::Imported)
@@ -354,6 +367,46 @@ mod tests {
             fs::read(&backup).expect("the retained snapshot is still there"),
             retained,
             "a retry reads the retained copy and does not rewrite it"
+        );
+    }
+
+    #[test]
+    fn an_interrupted_activation_completes_without_the_source() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let source = directory.path().join(DATABASE_FILE);
+        let backup = directory.path().join(BACKUP_FILE);
+        drop(legacy_database(&source));
+
+        // an earlier start retained the snapshot but could not publish the store
+        let missing_parent = directory.path().join("not-a-directory");
+        assert!(matches!(
+            migrate_legacy_profiles(&source, &backup, &missing_parent.join(STORE_FILE)),
+            Err(ProfileMigrationError::Store(ProfileStoreError::Io(_)))
+        ));
+        assert!(backup.exists());
+
+        // the source has since gone, but the retained snapshot still completes the import: without it the start
+        // would report a fresh installation, open a writable empty library and lose the import on the first save
+        fs::remove_file(&source).expect("remove the source");
+        assert_eq!(run(directory.path()), Ok(Outcome::Imported));
+        let snapshot = ProfileStore::new(destination(directory.path()))
+            .load()
+            .expect("read the imported store")
+            .expect("the imported store is active");
+        assert_eq!(
+            snapshot
+                .equalizer_profile("A3954", PROFILE)
+                .expect("the profile came from the retained snapshot")
+                .volume_adjustments,
+            PROFILE_GAINS.to_vec()
+        );
+        assert_eq!(
+            snapshot
+                .quick_preset("A3954", PRESET)
+                .expect("the preset came from the retained snapshot")
+                .key
+                .name,
+            PRESET
         );
     }
 
