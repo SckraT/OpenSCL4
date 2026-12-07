@@ -1133,3 +1133,24 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 
 msgid "Accepted"
 msgstr "গৃহীত"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "সংযোগ বিচ্ছিন্ন করুন"
+
+msgid "Capture frames"
+msgstr "ফ্রেম ক্যাপচার"
+
+msgid "Atmospheric pressure"
+msgstr "বায়ুমণ্ডলীয় চাপ"
+
+msgid "Remote camera"
+msgstr "রিমোট ক্যামেরা"
+
+msgid "Find device"
+msgstr "ডিভাইস খুঁজুন"
+
+msgid "Spatial audio on the case"
+msgstr "কেসে স্পেশাল অডিও"

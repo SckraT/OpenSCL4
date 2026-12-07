@@ -1136,3 +1136,24 @@ msgstr "Значок в области уведомлений недоступе
 
 msgid "Accepted"
 msgstr "Принято"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "Отключить"
+
+msgid "Capture frames"
+msgstr "Запись кадров"
+
+msgid "Atmospheric pressure"
+msgstr "Атмосферное давление"
+
+msgid "Remote camera"
+msgstr "Удалённая камера"
+
+msgid "Find device"
+msgstr "Поиск устройства"
+
+msgid "Spatial audio on the case"
+msgstr "Пространственный звук на кейсе"

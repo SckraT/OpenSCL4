@@ -1133,3 +1133,24 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 
 msgid "Accepted"
 msgstr "Aceito"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "Desconectar"
+
+msgid "Capture frames"
+msgstr "Capturar quadros"
+
+msgid "Atmospheric pressure"
+msgstr "Pressão atmosférica"
+
+msgid "Remote camera"
+msgstr "Câmera remota"
+
+msgid "Find device"
+msgstr "Encontrar dispositivo"
+
+msgid "Spatial audio on the case"
+msgstr "Áudio espacial no estojo"

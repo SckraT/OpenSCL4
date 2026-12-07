@@ -1130,3 +1130,24 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 
 msgid "Accepted"
 msgstr "Diterima"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "Putuskan"
+
+msgid "Capture frames"
+msgstr "Tangkap bingkai"
+
+msgid "Atmospheric pressure"
+msgstr "Tekanan atmosfer"
+
+msgid "Remote camera"
+msgstr "Kamera jarak jauh"
+
+msgid "Find device"
+msgstr "Cari perangkat"
+
+msgid "Spatial audio on the case"
+msgstr "Audio spasial di case"

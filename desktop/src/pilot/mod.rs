@@ -3,22 +3,24 @@
 //! legacy controller are untouched; this entry is selected with `--desktop-pilot` instead of the normal
 //! startup.
 //!
-//! The window is described in `ui/pilot.slint`, which is its own compilation unit. Three modules drive its
-//! four globals: [`devices`] offers the virtual test device and the saved Liberty 4 Pro records and publishes
-//! the result of each transport open, [`connection`] publishes the session's confirmed snapshot and its typed
-//! failures only, and [`audio`] owns `PilotMode`, `PilotEq`, `PilotProfiles` and `PilotPresets` and submits
-//! the sound mode, live and discrete equalizer writes, equalizer profiles and quick presets together with
-//! their typed results. The profile and preset storage itself is [`profiles`]. Session ownership belongs to
-//! the serialized [`lifecycle`] worker: it closes the previous session and waits for its transport release
-//! before opening the next one, so a device switch, a repeated connect and leaving the pilot never overlap two
-//! transports or leak a socket, subscription or task. Leaving the pilot closes the session and releases its
-//! link.
+//! The window is described in `ui/pilot.slint`, which is its own compilation unit. Four modules drive its
+//! globals: [`devices`] offers the virtual test device and the saved Liberty 4 Pro records and publishes the
+//! result of each transport open, [`connection`] publishes the session's confirmed snapshot and its typed
+//! failures only, [`audio`] owns `PilotMode`, `PilotEq`, `PilotProfiles` and `PilotPresets`, and [`settings`]
+//! owns `PilotSettings` with the buttons, LDAC, case features, multipoint and remembered sources;
+//! [`diagnostics`] owns `PilotDiagnostics` and writes the opt-in local capture ZIP. The profile and preset
+//! storage itself is [`profiles`]. Session ownership belongs to the serialized [`lifecycle`] worker: it closes
+//! the previous session and waits for its transport release before opening the next one, so a device switch, a
+//! repeated connect and leaving the pilot never overlap two transports or leak a socket, subscription or task.
+//! Leaving the pilot closes the session and releases its link.
 
 mod audio;
 mod connection;
 mod devices;
+mod diagnostics;
 mod lifecycle;
 mod profiles;
+mod settings;
 #[cfg(test)]
 mod tests;
 
@@ -32,7 +34,8 @@ mod ui {
     include!(concat!(env!("OUT_DIR"), "/pilot.rs"));
 }
 use ui::{
-    PilotConnection, PilotDevices, PilotEq, PilotMode, PilotPresets, PilotProfiles, PilotWindow,
+    PilotConnection, PilotDevices, PilotDiagnostics, PilotEq, PilotMode, PilotPresets,
+    PilotProfiles, PilotSettings, PilotWindow,
 };
 
 /// Sends what the background worker and the bindings learn to the UI thread. `src/pilot/tests.rs` substitutes
@@ -63,6 +66,13 @@ enum Event {
     ViewChanged { epoch: u64, view: Arc<SessionView> },
     /// A submitted audio action reached its typed end.
     AudioFinished { epoch: u64, report: audio::Report },
+    /// A submitted device-settings action reached its typed end.
+    SettingsFinished {
+        epoch: u64,
+        report: settings::Report,
+    },
+    /// A submitted local export reached its typed end.
+    DiagnosticsFinished { report: diagnostics::Report },
     /// The last live equalizer attempt has had its time to finish; the card reconciles the shown position with
     /// the confirmed curve. A readable value already cleared its pending position when the curve arrived.
     EqSettled {
@@ -81,6 +91,8 @@ struct Pilot {
     devices: devices::DeviceBinding,
     connection: connection::ConnectionBinding,
     audio: audio::AudioBinding,
+    settings: settings::SettingsBinding,
+    diagnostics: diagnostics::DiagnosticsBinding,
     lifecycle: lifecycle::Lifecycle,
     /// The open attempt the window currently shows; events of any other attempt are stale.
     epoch: u64,
@@ -129,6 +141,9 @@ pub fn run() -> anyhow::Result<()> {
         lifecycle::PlatformOpener,
         Arc::new(dispatch_to_ui),
         audio::Setup { library, numbers },
+        diagnostics::Setup {
+            chooser: Arc::new(diagnostics::choose_path),
+        },
     )?;
     window.window().on_close_requested(|| {
         if let Err(error) = slint::quit_event_loop() {
@@ -164,6 +179,7 @@ fn start(
     opener: impl lifecycle::SessionOpener,
     dispatch: Dispatch,
     setup: audio::Setup,
+    diagnostics: diagnostics::Setup,
 ) -> anyhow::Result<()> {
     start_with_open_timeout(
         window,
@@ -173,11 +189,16 @@ fn start(
         dispatch,
         lifecycle::OPEN_ATTEMPT_TIMEOUT,
         setup,
+        diagnostics,
     )
 }
 
 /// Opens the pilot window with an explicit bound on the transport-open attempt. [`start`] uses the
 /// production deadline; the pilot tests shorten it so a hung discovery can be observed.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the window, its session provider and the caller-owned test seams are one explicit start call"
+)]
 fn start_with_open_timeout(
     window: &PilotWindow,
     runtime: tokio::runtime::Runtime,
@@ -186,11 +207,18 @@ fn start_with_open_timeout(
     dispatch: Dispatch,
     open_timeout: Duration,
     setup: audio::Setup,
+    diagnostics_setup: diagnostics::Setup,
 ) -> anyhow::Result<()> {
     let connection = connection::ConnectionBinding::new();
     let devices = devices::DeviceBinding::new(catalog);
     let session_runtime = runtime.handle().clone();
     let audio = audio::AudioBinding::new(session_runtime.clone(), Arc::clone(&dispatch), setup);
+    let settings = settings::SettingsBinding::new(session_runtime.clone(), Arc::clone(&dispatch));
+    let diagnostics = diagnostics::DiagnosticsBinding::new(
+        session_runtime.clone(),
+        Arc::clone(&dispatch),
+        diagnostics_setup,
+    );
     let lifecycle = lifecycle::Lifecycle::spawn(
         &session_runtime,
         opener,
@@ -203,6 +231,8 @@ fn start_with_open_timeout(
         devices,
         connection,
         audio,
+        settings,
+        diagnostics,
         lifecycle,
         epoch: 0,
         runtime,
@@ -257,6 +287,8 @@ impl Pilot {
     fn open(&mut self, entry: devices::DeviceEntry) {
         if let Some(window) = self.window() {
             self.audio.detach(&window);
+            self.settings.detach(&window);
+            self.diagnostics.detach(&window);
             self.connection.reset(&window);
             self.devices.opening(&window, &entry);
         }
@@ -285,7 +317,9 @@ impl Pilot {
                     return;
                 }
                 self.devices.opened(&window, &entry);
-                self.audio.attach(self.epoch, handle);
+                self.audio.attach(self.epoch, handle.clone());
+                self.settings.attach(self.epoch, handle.clone());
+                self.diagnostics.attach(self.epoch, handle);
             }
             Event::OpenFailed {
                 epoch,
@@ -298,6 +332,8 @@ impl Pilot {
                 self.devices.failed(&window, &entry, error);
                 self.connection.reset(&window);
                 self.audio.detach(&window);
+                self.settings.detach(&window);
+                self.diagnostics.detach(&window);
             }
             Event::ViewChanged { epoch, view } => {
                 if epoch != self.epoch {
@@ -306,12 +342,23 @@ impl Pilot {
                 self.connection.apply(&window, &view);
                 let profile_ready = self.devices.apply_view(&window, &view);
                 self.audio.apply_view(&window, &view, profile_ready);
+                self.settings.apply_view(&window, &view, profile_ready);
+                self.diagnostics.publish(&window);
             }
             Event::AudioFinished { epoch, report } => {
                 if epoch != self.epoch {
                     return;
                 }
                 self.audio.apply_report(&window, report);
+            }
+            Event::SettingsFinished { epoch, report } => {
+                if epoch != self.epoch {
+                    return;
+                }
+                self.settings.apply_report(&window, report);
+            }
+            Event::DiagnosticsFinished { report } => {
+                self.diagnostics.apply_report(&window, report);
             }
             Event::EqSettled {
                 epoch,
@@ -326,9 +373,11 @@ impl Pilot {
     }
 
     fn shutdown(mut self) {
-        // The lifecycle worker closes the session and waits for its transport release; the audio binding only
-        // drops its own handle and wait first.
+        // The lifecycle worker closes the session and waits for its transport release; the bindings only drop
+        // their own handle and wait first.
         self.audio.stop();
+        self.settings.stop();
+        self.diagnostics.stop();
         self.lifecycle.shutdown(&self.runtime);
         self.runtime.shutdown_timeout(CLOSE_TIMEOUT);
     }
@@ -420,6 +469,114 @@ fn install_actions(window: &PilotWindow) {
         with_pilot(|pilot| pilot.choose(id));
     });
     devices.on_reopen(|| with_pilot(Pilot::reopen));
+    let settings = window.global::<PilotSettings>();
+    settings.on_set_ldac(|enabled| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.set_ldac(&window, enabled);
+        });
+    });
+    settings.on_set_atmospheric(|enabled| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot
+                .settings
+                .set_case_feature(&window, settings::CaseFeature::Atmospheric, enabled);
+        });
+    });
+    settings.on_set_remote_camera(|enabled| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot
+                .settings
+                .set_case_feature(&window, settings::CaseFeature::RemoteCamera, enabled);
+        });
+    });
+    settings.on_set_find_device(|enabled| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot
+                .settings
+                .set_case_feature(&window, settings::CaseFeature::FindDevice, enabled);
+        });
+    });
+    settings.on_set_case_spatial_audio(|enabled| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.set_case_feature(
+                &window,
+                settings::CaseFeature::CaseSpatialAudio,
+                enabled,
+            );
+        });
+    });
+    settings.on_cycle_button(|id, direction| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.cycle_button(&window, id, direction);
+        });
+    });
+    settings.on_set_dual_connections(|enabled| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.set_dual_connections(&window, enabled);
+        });
+    });
+    settings.on_source_connect(|id| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.connect_source(&window, id);
+        });
+    });
+    settings.on_source_disconnect(|id| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.disconnect_source(&window, id);
+        });
+    });
+    settings.on_source_forget(|id| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.forget_source(&window, id);
+        });
+    });
+    let diagnostics = window.global::<PilotDiagnostics>();
+    diagnostics.on_set_capturing(|enabled| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.diagnostics.set_capturing(&window, enabled);
+        });
+    });
+    diagnostics.on_export(|| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.diagnostics.export(&window);
+        });
+    });
     window.global::<PilotConnection>().on_close(|| {
         if let Err(error) = slint::quit_event_loop() {
             tracing::warn!("could not end the pilot event loop: {error}");

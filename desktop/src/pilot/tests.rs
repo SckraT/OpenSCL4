@@ -17,6 +17,7 @@
 
 use std::{
     collections::HashMap,
+    path::Path,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
@@ -29,10 +30,12 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use openscl4_models::{
-    A3909_EQUALIZER_COMMAND, A3949_EQUALIZER_COMMAND, EQUALIZER_COMMAND, ModelDriver,
+    A3909_EQUALIZER_COMMAND, A3949_EQUALIZER_COMMAND, BUTTON_CONFIGURATION_COMMAND,
+    CASE_FEATURES_COMMAND, DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_CONNECT_COMMAND,
+    DUAL_CONNECTIONS_DISCONNECT_COMMAND, EQUALIZER_COMMAND, LDAC_COMMAND, ModelDriver,
     SOUND_MODE_COMMAND,
 };
-use openscl4_protocol::FrameDecoder;
+use openscl4_protocol::{FrameDecoder, encode_frame};
 use openscl4_session::{
     CommandError, CommandOutcome, ConnectionState, EqualizerSetting, ReconnectPolicy, SessionRunner,
 };
@@ -53,8 +56,9 @@ use super::{
     lifecycle::{OPEN_ATTEMPT_TIMEOUT, OpenError, OpenFuture, SessionOpener},
     profiles::Store,
     ui::{
-        PilotConnection, PilotConnectionState, PilotDevices, PilotEq, PilotLibraryItem, PilotMode,
-        PilotModeKind, PilotOutcome, PilotPresets, PilotProfiles, PilotWindow,
+        PilotButtonRow, PilotConnection, PilotConnectionState, PilotDevices, PilotDiagnostics,
+        PilotEq, PilotLibraryItem, PilotMode, PilotModeKind, PilotOutcome, PilotPresets,
+        PilotProfiles, PilotSettings, PilotSourceRow, PilotWindow,
     },
 };
 
@@ -82,6 +86,8 @@ struct Ledger {
     equalizer_acks: AtomicUsize,
     /// Every outbound command, so a test can assert that a rejected action sent no frame at all.
     commands: Mutex<Vec<[u8; 2]>>,
+    /// Every outbound frame with its body, so a test can tell which identity a peer action addressed.
+    frames: Mutex<Vec<([u8; 2], Vec<u8>)>>,
     /// Transport opens the worker started, including attempts abandoned before a link exists.
     open_attempts: AtomicUsize,
     events: Mutex<Vec<String>>,
@@ -107,6 +113,17 @@ impl Ledger {
             .lock()
             .expect("the ledger is not poisoned")
             .clone()
+    }
+
+    /// The bodies of the outbound frames that carry this command, in send order.
+    fn frame_bodies(&self, command: [u8; 2]) -> Vec<Vec<u8>> {
+        self.frames
+            .lock()
+            .expect("the ledger is not poisoned")
+            .iter()
+            .filter(|(sent, _)| *sent == command)
+            .map(|(_, body)| body.clone())
+            .collect()
     }
 
     /// How many equalizer acknowledgements the virtual device sent back.
@@ -173,6 +190,12 @@ struct Behavior {
 enum TestDevice {
     A3909,
     A3949,
+    /// The virtual A3062 that serves the captured list once and then its remembered peers reversed.
+    A3062Reordered,
+    /// The virtual A3954 whose state and peer pages carry the test's control identifiers.
+    A3954ControlIdentifiers,
+    /// The same A3954 with its TWS-connected flag cleared, so its LDAC write is unavailable.
+    A3954OneEarbud,
 }
 
 impl TestDevice {
@@ -181,6 +204,8 @@ impl TestDevice {
         match self {
             Self::A3909 => A3909_EQUALIZER_COMMAND,
             Self::A3949 => A3949_EQUALIZER_COMMAND,
+            Self::A3062Reordered => EQUALIZER_COMMAND,
+            Self::A3954ControlIdentifiers | Self::A3954OneEarbud => EQUALIZER_COMMAND,
         }
     }
 }
@@ -320,13 +345,21 @@ impl TransportProvider for TestProvider {
                 tokio::time::sleep(delay).await;
             }
         }
-        let inner = match self.behavior.device() {
-            Some(TestDevice::A3909) => VirtualA3909.connect(target).await?,
-            Some(TestDevice::A3949) => VirtualA3949.connect(target).await?,
-            None if self.behavior.different_model.load(SeqCst) => {
-                VirtualA3062.connect(target).await?
-            }
-            None => VirtualSoundcoreDevice.connect(target).await?,
+        let inner = {
+            let provider: Box<dyn TransportProvider> = match self.behavior.device() {
+                Some(TestDevice::A3909) => Box::new(VirtualA3909),
+                Some(TestDevice::A3949) => Box::new(VirtualA3949),
+                Some(TestDevice::A3062Reordered) => Box::new(VirtualA3062::with_reordered_peers()),
+                Some(TestDevice::A3954ControlIdentifiers) => {
+                    Box::new(ControlIdentifiers { one_earbud: false })
+                }
+                Some(TestDevice::A3954OneEarbud) => {
+                    Box::new(ControlIdentifiers { one_earbud: true })
+                }
+                None if self.behavior.different_model.load(SeqCst) => Box::new(VirtualA3062),
+                None => Box::new(VirtualSoundcoreDevice),
+            };
+            provider.connect(target).await?
         };
         self.ledger.record(format!("open:{}", self.id));
         self.ledger.links_opened.fetch_add(1, SeqCst);
@@ -410,6 +443,13 @@ impl LinkTx for TestTx {
                 .lock()
                 .expect("the ledger is not poisoned")
                 .push(command);
+            if let Some(frame) = frame(&data) {
+                self.ledger
+                    .frames
+                    .lock()
+                    .expect("the ledger is not poisoned")
+                    .push(frame);
+            }
         }
         let equalizer_command = match self.device {
             Some(device) => device.equalizer_command(),
@@ -493,6 +533,213 @@ impl Drop for TestRx {
     }
 }
 
+/// The control device serial that only the virtual device's state may carry.
+const CONTROL_DEVICE_SERIAL: &[u8; 16] = b"3954CTRL00000000";
+/// The control case serial the virtual A3954 state carries in its identifier block.
+const CONTROL_CASE_SERIAL: [u8; 6] = *b"CASER1";
+/// The control MAC of the saved device entry that opens the virtual A3954.
+const CONTROL_DEVICE_MAC: [u8; 6] = *b"MACDEV";
+/// The four control peer addresses the virtual A3954 peer pages carry, one per remembered source.
+const CONTROL_PEER_MACS: [[u8; 6]; 4] = [*b"MAC001", *b"MAC002", *b"MAC003", *b"MAC004"];
+/// The synthetic addresses of the masked A3954 peer pages, so each record gets a stable control address.
+const SYNTHETIC_PEER_ADDRESSES: [[u8; 6]; 4] = [
+    [0x02, 0x11, 0x22, 0x33, 0x44, 0x55],
+    [0x02, 0x11, 0x22, 0x33, 0x44, 0x66],
+    [0x02, 0x11, 0x22, 0x33, 0x44, 0x77],
+    [0x02, 0x11, 0x22, 0x33, 0x44, 0x88],
+];
+
+/// The virtual A3954 whose identifier fields carry the test's control values.
+///
+/// The state and the peer pages are patched on the inbound link before the session parses them, so the
+/// session really holds the control serials and addresses while every published value must stay free of them.
+struct ControlIdentifiers {
+    /// Clears the TWS-connected byte, so the LDAC write cannot be confirmed in that state.
+    one_earbud: bool,
+}
+
+#[async_trait]
+impl TransportProvider for ControlIdentifiers {
+    async fn connect(
+        &self,
+        target: &ConnectTarget,
+    ) -> Result<Box<dyn TransportLink>, TransportError> {
+        let inner = VirtualSoundcoreDevice.connect(target).await?;
+        Ok(Box::new(ControlLink {
+            inner,
+            one_earbud: self.one_earbud,
+        }))
+    }
+}
+
+struct ControlLink {
+    inner: Box<dyn TransportLink>,
+    one_earbud: bool,
+}
+
+impl TransportLink for ControlLink {
+    fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
+        let (tx, rx) = self.inner.split();
+        (
+            tx,
+            Box::new(ControlRx {
+                inner: rx,
+                decoder: FrameDecoder::default(),
+                one_earbud: self.one_earbud,
+            }),
+        )
+    }
+}
+
+struct ControlRx {
+    inner: Box<dyn LinkRx>,
+    /// Inbound frames may span reads, so one decoder follows the link for its whole life.
+    decoder: FrameDecoder,
+    one_earbud: bool,
+}
+
+#[async_trait]
+impl LinkRx for ControlRx {
+    async fn recv(&mut self) -> Result<Bytes, TransportError> {
+        let data = self.inner.recv().await?;
+        self.decoder.push(&data);
+        let mut patched = Vec::with_capacity(data.len());
+        loop {
+            match self.decoder.next_frame() {
+                Ok(Some(frame)) => {
+                    let body = control_body(frame.command, &frame.body, self.one_earbud)
+                        .unwrap_or_else(|| frame.body.to_vec());
+                    let encoded = encode_frame(frame.direction, frame.command, &body)
+                        .expect("an inbound virtual frame re-encodes");
+                    patched.extend_from_slice(&encoded);
+                }
+                Ok(None) => break,
+                // The virtual device only sends complete frames; a decode failure is forwarded unchanged so
+                // the session reports it instead of the test hiding it.
+                Err(_) => {
+                    patched.extend_from_slice(&data);
+                    break;
+                }
+            }
+        }
+        Ok(Bytes::from(patched))
+    }
+}
+
+/// Replaces the measured identifier fields of an inbound virtual frame with the control values.
+fn control_body(command: [u8; 2], body: &[u8], one_earbud: bool) -> Option<Vec<u8>> {
+    match command {
+        [0x01, 0x01] if body.len() == 165 => {
+            let mut body = body.to_vec();
+            body[16..32].copy_from_slice(CONTROL_DEVICE_SERIAL);
+            body[38..44].copy_from_slice(&CONTROL_CASE_SERIAL);
+            if one_earbud {
+                // The A3954 state's TWS-connected byte.
+                body[1] = 0;
+            }
+            Some(body)
+        }
+        [0x0B, 0x01] => {
+            let mut body = body.to_vec();
+            let mut position = 2;
+            while position + 8 <= body.len() {
+                let length = usize::from(body[position]);
+                if length < 8 || position + length > body.len() {
+                    break;
+                }
+                let address = &body[position + 2..position + 8];
+                if let Some(index) = SYNTHETIC_PEER_ADDRESSES
+                    .iter()
+                    .position(|synthetic| synthetic == address)
+                {
+                    body[position + 2..position + 8].copy_from_slice(&CONTROL_PEER_MACS[index]);
+                }
+                position += length;
+            }
+            Some(body)
+        }
+        _ => None,
+    }
+}
+
+/// The raw and hexadecimal forms of a marker, as a log, a window or an archive could contain them.
+fn marker_forms(marker: &[u8]) -> Vec<String> {
+    let raw = std::str::from_utf8(marker)
+        .expect("the control marker is ASCII")
+        .to_ascii_lowercase();
+    let hex = marker
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    vec![raw, hex]
+}
+
+/// Fails when a control identifier appears in the text in any raw or hexadecimal form.
+fn assert_markers_absent(text: &str, context: &str) {
+    let text = text.to_ascii_lowercase();
+    for marker in [
+        CONTROL_DEVICE_SERIAL.as_slice(),
+        &CONTROL_CASE_SERIAL,
+        &CONTROL_DEVICE_MAC,
+    ]
+    .into_iter()
+    .chain(CONTROL_PEER_MACS.iter().map(<[u8; 6]>::as_slice))
+    {
+        for form in marker_forms(marker) {
+            assert!(
+                !text.contains(&form),
+                "{context} contains the control identifier {form}"
+            );
+        }
+    }
+}
+
+/// Every string the pilot publishes to the window, as one text.
+fn window_text(window: &PilotWindow) -> String {
+    use std::fmt::Write;
+    let mut text = String::new();
+    let connection = window.global::<PilotConnection>();
+    writeln!(
+        text,
+        "{}|{}|{}",
+        connection.get_model(),
+        connection.get_firmware(),
+        connection.get_outcome_code()
+    )
+    .expect("format the connection card");
+    let devices = window.global::<PilotDevices>();
+    writeln!(
+        text,
+        "{}|{}|{}",
+        devices.get_profile(),
+        devices.get_open_result(),
+        devices.get_catalog_code()
+    )
+    .expect("format the device selector");
+    let labels = devices.get_devices();
+    for row in 0..labels.row_count() {
+        writeln!(
+            text,
+            "{}",
+            labels.row_data(row).expect("the selector row exists").label
+        )
+        .expect("format a selector label");
+    }
+    for code in [
+        window.global::<PilotMode>().get_outcome_code(),
+        window.global::<PilotEq>().get_outcome_code(),
+        window.global::<PilotProfiles>().get_outcome_code(),
+        window.global::<PilotPresets>().get_outcome_code(),
+        window.global::<PilotSettings>().get_outcome_code(),
+        window.global::<PilotDiagnostics>().get_outcome_code(),
+        window.global::<PilotDiagnostics>().get_saved_path(),
+        window.global::<PilotPresets>().get_last_applied(),
+    ] {
+        writeln!(text, "{code}").expect("format a published code");
+    }
+    text
+}
+
 /// The virtual link is identified from its state response; the target carries no device identifier.
 fn test_target() -> ConnectTarget {
     ConnectTarget {
@@ -503,13 +750,18 @@ fn test_target() -> ConnectTarget {
 
 /// The command of a complete outbound frame, as the session encodes it.
 fn command(data: &[u8]) -> Option<[u8; 2]> {
+    frame(data).map(|(command, _)| command)
+}
+
+/// The command and body of a complete outbound frame, as the session encodes it.
+fn frame(data: &[u8]) -> Option<([u8; 2], Vec<u8>)> {
     let mut decoder = FrameDecoder::default();
     decoder.push(data);
     decoder
         .next_frame()
         .ok()
         .flatten()
-        .map(|frame| frame.command)
+        .map(|frame| (frame.command, frame.body.to_vec()))
 }
 
 /// A made-up saved address. The tests only need it to tell two records apart.
@@ -596,6 +848,25 @@ fn with_headless_pilot(
     opener: TestOpener,
     test: impl FnOnce(&PilotWindow, &Receiver<Event>),
 ) {
+    with_headless_pilot_with(
+        catalog,
+        opener,
+        OPEN_ATTEMPT_TIMEOUT,
+        |window, events, _| {
+            test(window, events);
+        },
+    );
+}
+
+/// Runs `test` against a headless pilot window that can write its diagnostic archive to a temporary path.
+///
+/// The chooser seam always returns the same file in the test's temporary directory, so the test can inspect
+/// the written archive without a save dialog.
+fn with_headless_pilot_exporting(
+    catalog: Catalog,
+    opener: TestOpener,
+    test: impl FnOnce(&PilotWindow, &Receiver<Event>, &Path),
+) {
     with_headless_pilot_with(catalog, opener, OPEN_ATTEMPT_TIMEOUT, test);
 }
 
@@ -606,7 +877,7 @@ fn with_headless_pilot_with(
     catalog: Catalog,
     opener: TestOpener,
     open_timeout: Duration,
-    test: impl FnOnce(&PilotWindow, &Receiver<Event>),
+    test: impl FnOnce(&PilotWindow, &Receiver<Event>, &Path),
 ) {
     struct Headless;
     impl Platform for Headless {
@@ -627,6 +898,8 @@ fn with_headless_pilot_with(
     let library = Store::open(openscl4_profiles::ProfileStore::new(
         directory.path().join("profiles.json"),
     ));
+    let export = directory.path().join("diagnostics.zip");
+    let chosen = export.clone();
     super::start_with_open_timeout(
         &window,
         runtime,
@@ -638,9 +911,12 @@ fn with_headless_pilot_with(
             library,
             numbers: crate::equalizer::Numbers::default(),
         },
+        super::diagnostics::Setup {
+            chooser: Arc::new(move || Some(chosen.clone())),
+        },
     )
     .expect("the pilot starts");
-    test(&window, &events);
+    test(&window, &events, &export);
 }
 
 /// Applies the pilot's background events until `ready` holds for the window.
@@ -731,6 +1007,125 @@ fn device_labels(window: &PilotWindow) -> Vec<String> {
                 .to_string()
         })
         .collect()
+}
+
+/// The button gesture rows the settings binding publishes.
+fn button_rows(window: &PilotWindow) -> Vec<PilotButtonRow> {
+    let rows = window.global::<PilotSettings>().get_buttons();
+    (0..rows.row_count())
+        .map(|row| rows.row_data(row).expect("the button row exists"))
+        .collect()
+}
+
+/// The remembered source rows the settings binding publishes.
+fn source_rows(window: &PilotWindow) -> Vec<PilotSourceRow> {
+    let rows = window.global::<PilotSettings>().get_sources();
+    (0..rows.row_count())
+        .map(|row| rows.row_data(row).expect("the source row exists"))
+        .collect()
+}
+
+/// Waits for the settings binding to finish the action it is running.
+fn wait_for_settings(window: &PilotWindow, events: &Receiver<Event>, description: &str) {
+    wait(window, events, description, |window| {
+        !window.global::<PilotSettings>().get_busy()
+            && window.global::<PilotSettings>().get_outcome() != PilotOutcome::Pending
+    });
+}
+
+/// Waits for a source action to complete and for the refreshed list to publish the source's new flag.
+///
+/// A peer action drops the published list while it re-reads it, so the row can be briefly absent even after
+/// the typed result arrived.
+fn wait_for_source(
+    window: &PilotWindow,
+    events: &Receiver<Event>,
+    description: &str,
+    id: i32,
+    connected: bool,
+) {
+    wait(window, events, description, |window| {
+        let settings = window.global::<PilotSettings>();
+        !settings.get_busy()
+            && settings.get_outcome() != PilotOutcome::Pending
+            && source_rows(window)
+                .iter()
+                .any(|row| row.id == id && row.connected == connected)
+    });
+}
+
+/// Makes a test entry answer as one of the virtual devices.
+fn respond_as(opener: &TestOpener, key: EntryKey, device: TestDevice) {
+    *opener
+        .behavior(key)
+        .device
+        .lock()
+        .expect("the behavior is not poisoned") = Some(device);
+}
+
+/// Reads a written diagnostic archive into its entry names and a printable rendering of its contents.
+fn archive_text(path: &Path) -> (Vec<String>, String) {
+    let file = std::fs::File::open(path).expect("the exported archive exists");
+    let mut archive = zip::ZipArchive::new(file).expect("the export is a ZIP archive");
+    let mut names = Vec::new();
+    let mut text = String::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).expect("the archive entry reads");
+        names.push(
+            entry
+                .name()
+                .expect("the archive entry has a name")
+                .into_owned(),
+        );
+        let mut contents = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut contents)
+            .expect("the archive entry content reads");
+        text.push_str(&String::from_utf8_lossy(&contents));
+        text.push('\n');
+    }
+    (names, text)
+}
+
+/// Installs the process-wide log capture once and returns the shared buffer.
+///
+/// The pilot logs through `tracing`; the buffer lets a test check that no control identifier reaches the
+/// logs. Other tests may write to the same buffer, so a test only checks for its own unique markers.
+fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
+    use std::sync::OnceLock;
+    static LOGS: OnceLock<Arc<Mutex<Vec<u8>>>> = OnceLock::new();
+    struct Buffer(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Buffer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0
+                .lock()
+                .expect("the log buffer is not poisoned")
+                .extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    LOGS.get_or_init(|| {
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let writer = buffer.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || Buffer(Arc::clone(&writer)))
+            .with_max_level(tracing::Level::TRACE)
+            .finish();
+        let _ = tracing::subscriber::set_global_default(subscriber);
+        buffer
+    })
+    .clone()
+}
+
+/// The captured log text, so a test can check what the pilot wrote.
+fn log_text() -> String {
+    let bytes = captured_logs()
+        .lock()
+        .expect("the log buffer is not poisoned")
+        .clone();
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// No task is left dispatching the window's events once the pilot is left.
@@ -1546,7 +1941,7 @@ fn a_hung_discovery_times_out_and_the_next_open_is_handled() {
         catalog(Vec::new()),
         opener,
         Duration::from_millis(100),
-        move |window, events| {
+        move |window, events, _| {
             // The attempt expires with its own typed result instead of blocking the worker.
             wait(window, events, "the timed-out open", |window| {
                 let devices = window.global::<PilotDevices>();
@@ -2659,4 +3054,528 @@ fn a_late_result_does_not_overwrite_a_newer_confirmed_snapshot() {
         ledger.assert_released(1);
         assert_dispatch_stopped(events);
     });
+}
+
+/// The A3954 acceptance scenario for the settings that were left to the modular session: LDAC, a charging-case
+/// toggle, a button gesture, the multipoint flag and the remembered sources. Every write goes through the
+/// session, the card follows the confirmed state, and a refused source action shows the session's typed error
+/// without sending its frame.
+#[test]
+fn a_virtual_a3954_changes_ldac_case_features_a_button_and_the_remembered_sources() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
+        wait_for_ready(window, events);
+        wait(window, events, "the remembered sources", |window| {
+            source_rows(window).len() == 4
+        });
+        let settings = window.global::<PilotSettings>();
+        assert!(
+            settings.get_writable(),
+            "the confirmed device accepts writes"
+        );
+        assert_eq!(
+            button_rows(window).len(),
+            12,
+            "the measured A3954 reports twelve button gestures"
+        );
+        assert_eq!(
+            source_rows(window)
+                .iter()
+                .map(|row| row.connected)
+                .collect::<Vec<_>>(),
+            [true, true, false, false],
+            "the captured list has two connected and two disconnected sources"
+        );
+        assert!(
+            settings.get_ldac(),
+            "the measured state starts with LDAC enabled"
+        );
+
+        // LDAC is written through the session and confirmed by the fresh state read
+        window.global::<PilotSettings>().invoke_set_ldac(false);
+        wait_for_settings(window, events, "the disabled LDAC");
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome(),
+            PilotOutcome::Applied
+        );
+        assert!(!window.global::<PilotSettings>().get_ldac());
+        assert_eq!(ledger.frame_bodies(LDAC_COMMAND), vec![vec![0]]);
+
+        // a charging-case toggle keeps the other reported toggles and is confirmed by a fresh read
+        window
+            .global::<PilotSettings>()
+            .invoke_set_atmospheric(true);
+        wait_for_settings(window, events, "the enabled atmospheric toggle");
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome(),
+            PilotOutcome::Applied
+        );
+        assert!(window.global::<PilotSettings>().get_atmospheric());
+        let case = ledger.frame_bodies(CASE_FEATURES_COMMAND);
+        assert_eq!(case.len(), 1, "one case-feature write reached the device");
+        assert_eq!(
+            case[0].as_slice(),
+            &[0, 1, 0, 1],
+            "the write carries the confirmed remote/find/spatial toggles and the new atmospheric one"
+        );
+
+        // a button gesture cycles through the model's own action table, including the disabled marker
+        let first = button_rows(window)
+            .into_iter()
+            .find(|row| row.id == 0)
+            .expect("the left single press row exists");
+        assert_eq!(first.action, 6, "the measured left single press action");
+        window
+            .global::<PilotSettings>()
+            .invoke_cycle_button(first.id, 1);
+        wait_for_settings(window, events, "the disabled gesture");
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome(),
+            PilotOutcome::Applied
+        );
+        assert_eq!(
+            button_rows(window)
+                .into_iter()
+                .find(|row| row.id == 0)
+                .expect("the left single press row exists")
+                .action,
+            15,
+            "the disabled marker is part of the legacy action table"
+        );
+        assert_eq!(
+            ledger
+                .frame_bodies(BUTTON_CONFIGURATION_COMMAND)
+                .first()
+                .map(|body| body[2] & 0x0f),
+            Some(15)
+        );
+        window
+            .global::<PilotSettings>()
+            .invoke_cycle_button(first.id, 1);
+        wait_for_settings(window, events, "the wrapped gesture");
+        assert_eq!(
+            button_rows(window)
+                .into_iter()
+                .find(|row| row.id == 0)
+                .expect("the left single press row exists")
+                .action,
+            0,
+            "the cycle wraps to the first legacy action"
+        );
+
+        // multipoint is a session write; disabling it drops the published list, enabling it reads it again
+        window
+            .global::<PilotSettings>()
+            .invoke_set_dual_connections(false);
+        wait_for_settings(window, events, "the disabled multipoint");
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome(),
+            PilotOutcome::Applied
+        );
+        assert!(!window.global::<PilotSettings>().get_dual_connections());
+        assert_eq!(
+            ledger.frame_bodies(DUAL_CONNECTIONS_COMMAND),
+            vec![vec![0]],
+            "the multipoint disable is one confirmed write"
+        );
+        wait(window, events, "the dropped source list", |window| {
+            source_rows(window).is_empty()
+        });
+        window
+            .global::<PilotSettings>()
+            .invoke_set_dual_connections(true);
+        wait_for_settings(window, events, "the enabled multipoint");
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome(),
+            PilotOutcome::Applied
+        );
+        assert!(window.global::<PilotSettings>().get_dual_connections());
+        assert_eq!(
+            ledger.frame_bodies(DUAL_CONNECTIONS_COMMAND),
+            vec![vec![0], vec![1]],
+            "the multipoint enable is one confirmed write"
+        );
+        wait(window, events, "the reread source list", |window| {
+            source_rows(window).len() == 4
+        });
+
+        // a connect beyond the two-source limit is refused by the session before its frame
+        let disconnected = source_rows(window)
+            .into_iter()
+            .find(|row| !row.connected)
+            .expect("a disconnected remembered source");
+        let before = ledger.frame_bodies(DUAL_CONNECTIONS_CONNECT_COMMAND).len();
+        window
+            .global::<PilotSettings>()
+            .invoke_source_connect(disconnected.id);
+        wait(window, events, "the refused connect", |window| {
+            let settings = window.global::<PilotSettings>();
+            !settings.get_busy() && settings.get_outcome() == PilotOutcome::Failed
+        });
+        assert!(
+            window
+                .global::<PilotSettings>()
+                .get_outcome_code()
+                .as_str()
+                .contains("TooManyConnectedPeers"),
+            "the typed refusal names the two-source limit: {}",
+            window.global::<PilotSettings>().get_outcome_code()
+        );
+        assert_eq!(
+            ledger.frame_bodies(DUAL_CONNECTIONS_CONNECT_COMMAND).len(),
+            before,
+            "a refused connect sends no action frame"
+        );
+        wait(
+            window,
+            events,
+            "the source list after the refusal",
+            |window| source_rows(window).len() == 4,
+        );
+        assert!(
+            source_rows(window)
+                .into_iter()
+                .find(|row| row.id == disconnected.id)
+                .expect("the source row stays published")
+                .connectable
+        );
+
+        // disconnecting one source frees the limit, and the next connect is applied
+        let connected = source_rows(window)
+            .into_iter()
+            .find(|row| row.connected)
+            .expect("a connected remembered source");
+        window
+            .global::<PilotSettings>()
+            .invoke_source_disconnect(connected.id);
+        wait_for_source(
+            window,
+            events,
+            "the confirmed disconnect",
+            connected.id,
+            false,
+        );
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome(),
+            PilotOutcome::Applied
+        );
+        window
+            .global::<PilotSettings>()
+            .invoke_source_connect(disconnected.id);
+        wait_for_source(
+            window,
+            events,
+            "the confirmed connect",
+            disconnected.id,
+            true,
+        );
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome(),
+            PilotOutcome::Applied
+        );
+        assert_eq!(
+            ledger
+                .frame_bodies(DUAL_CONNECTIONS_CONNECT_COMMAND)
+                .first()
+                .map(Vec::len),
+            Some(6),
+            "the connect addresses one remembered source"
+        );
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// The A3062 acceptance scenario: an extra button control, LDAC, the multipoint flag and the source actions.
+/// The source list keeps a session-local ordinal with the peer identity across a device-side reorder, and the
+/// action frame addresses the remembered source rather than whatever moved into its position.
+#[test]
+fn an_a3062_keeps_its_source_identity_across_a_reorder_and_changes_its_extra_settings() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    respond_as(
+        &opener,
+        EntryKey::Saved(SAVED_ADDRESS[5]),
+        TestDevice::A3062Reordered,
+    );
+    with_headless_pilot(
+        catalog(vec![model_entry(ModelDriver::A3062)]),
+        opener,
+        |window, events| {
+            wait_for_ready(window, events);
+            window.global::<PilotDevices>().invoke_choose(SAVED);
+            wait(window, events, "the A3062 session", |window| {
+                window.global::<PilotConnection>().get_ready()
+                    && window.global::<PilotConnection>().get_model().as_str() == "A3062"
+            });
+            assert_eq!(
+                window.global::<PilotConnection>().get_firmware().as_str(),
+                "04.39",
+                "the card keeps the confirmed firmware version"
+            );
+            wait(window, events, "the A3062 remembered sources", |window| {
+                source_rows(window).len() == 2
+            });
+            assert_eq!(
+                source_rows(window)
+                    .iter()
+                    .map(|row| row.connected)
+                    .collect::<Vec<_>>(),
+                [true, false],
+                "the captured list has one connected and one disconnected source"
+            );
+
+            // the model's single double-press configuration is the A3062 button control
+            let buttons = button_rows(window);
+            assert_eq!(buttons.len(), 1, "one double-press row");
+            assert_eq!(
+                buttons[0].side, -1,
+                "the configuration names no earbud side"
+            );
+            assert_eq!(buttons[0].gesture, 1, "the row is the double press");
+            let initial = buttons[0].action;
+            window
+                .global::<PilotSettings>()
+                .invoke_cycle_button(buttons[0].id, 1);
+            wait_for_settings(window, events, "the changed double press");
+            assert_eq!(
+                window.global::<PilotSettings>().get_outcome(),
+                PilotOutcome::Applied
+            );
+            assert_ne!(
+                button_rows(window)[0].action,
+                initial,
+                "the confirmed action follows the session"
+            );
+
+            // LDAC is confirmed by a fresh state read
+            assert!(window.global::<PilotSettings>().get_ldac_available());
+            let ldac = window.global::<PilotSettings>().get_ldac();
+            window.global::<PilotSettings>().invoke_set_ldac(!ldac);
+            wait_for_settings(window, events, "the toggled A3062 LDAC");
+            assert_eq!(
+                window.global::<PilotSettings>().get_outcome(),
+                PilotOutcome::Applied
+            );
+            assert_ne!(
+                window.global::<PilotSettings>().get_ldac(),
+                ldac,
+                "the confirmed LDAC flag follows the session"
+            );
+
+            // the remembered source keeps its session-local ordinal when the device reorders the list
+            let rows = source_rows(window);
+            let first = rows[0].clone();
+            let second = rows[1].clone();
+            assert!(first.connected);
+            assert!(!second.connected);
+            window
+                .global::<PilotSettings>()
+                .invoke_source_disconnect(first.id);
+            wait_for_source(
+                window,
+                events,
+                "the confirmed reordered disconnect",
+                first.id,
+                false,
+            );
+            assert_eq!(
+                window.global::<PilotSettings>().get_outcome(),
+                PilotOutcome::Applied
+            );
+            assert_eq!(
+                ledger
+                    .frame_bodies(DUAL_CONNECTIONS_DISCONNECT_COMMAND)
+                    .first()
+                    .map(Vec::as_slice),
+                Some(&[0x02, 0x00, 0x00, 0x00, 0x00, 0x01][..]),
+                "the frame addresses the remembered source the window selected"
+            );
+
+            window
+                .global::<PilotSettings>()
+                .invoke_source_connect(first.id);
+            wait_for_source(
+                window,
+                events,
+                "the confirmed reordered connect",
+                first.id,
+                true,
+            );
+            assert_eq!(
+                window.global::<PilotSettings>().get_outcome(),
+                PilotOutcome::Applied
+            );
+            assert_eq!(
+                ledger
+                    .frame_bodies(DUAL_CONNECTIONS_CONNECT_COMMAND)
+                    .first()
+                    .map(Vec::as_slice),
+                Some(&[0x02, 0x00, 0x00, 0x00, 0x00, 0x01][..]),
+                "the connect addresses the same remembered source"
+            );
+
+            // forgetting the other source is confirmed by a fresh list that no longer holds it
+            window
+                .global::<PilotSettings>()
+                .invoke_source_forget(second.id);
+            wait_for_settings(window, events, "the confirmed forget");
+            assert_eq!(
+                window.global::<PilotSettings>().get_outcome(),
+                PilotOutcome::Applied
+            );
+            wait(window, events, "the shortened source list", |window| {
+                source_rows(window).len() == 1
+            });
+            assert_eq!(source_rows(window)[0].id, first.id);
+
+            super::stop();
+            ledger.assert_released(2);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+/// The LDAC write is unavailable with one earbud. The card disables the control from the core's state, and a
+/// programmatic submission still ends with the session's typed refusal before any frame.
+#[test]
+fn an_a3954_with_one_earbud_refuses_an_ldac_write_before_a_frame() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    respond_as(&opener, EntryKey::Virtual, TestDevice::A3954OneEarbud);
+    with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
+        wait_for_ready(window, events);
+        assert!(
+            !window.global::<PilotSettings>().get_ldac_available(),
+            "the card takes the LDAC availability from the confirmed TWS state"
+        );
+        window.global::<PilotSettings>().invoke_set_ldac(true);
+        wait(window, events, "the refused LDAC", |window| {
+            let settings = window.global::<PilotSettings>();
+            !settings.get_busy() && settings.get_outcome() == PilotOutcome::Rejected
+        });
+        assert!(
+            window
+                .global::<PilotSettings>()
+                .get_outcome_code()
+                .as_str()
+                .contains("LdacUnavailable"),
+            "the refusal names the unavailable write: {}",
+            window.global::<PilotSettings>().get_outcome_code()
+        );
+        assert!(
+            ledger.frame_bodies(LDAC_COMMAND).is_empty(),
+            "a refused LDAC write sends no frame"
+        );
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// The local diagnostic export: the user enables capture explicitly, the archive is written to the chosen
+/// path, and it still contains the capture after the link was lost. No control identifier of the device, the
+/// case or a remembered source reaches the window, the logs or the archive's names and contents.
+#[test]
+fn the_pilot_exports_a_redacted_archive_after_a_link_loss() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    respond_as(
+        &opener,
+        EntryKey::Saved(CONTROL_DEVICE_MAC[5]),
+        TestDevice::A3954ControlIdentifiers,
+    );
+    *opener
+        .behavior(EntryKey::Saved(CONTROL_DEVICE_MAC[5]))
+        .reconnect_delay
+        .lock()
+        .expect("the behavior is not poisoned") = Duration::from_secs(5);
+    let behavior = opener.behavior(EntryKey::Saved(CONTROL_DEVICE_MAC[5]));
+    // installs the process-wide log capture; the assertion reads the buffer through `log_text`
+    let _logs = captured_logs();
+    with_headless_pilot_exporting(
+        catalog(vec![saved_entry(CONTROL_DEVICE_MAC)]),
+        opener,
+        move |window, events, export| {
+            wait_for_ready(window, events);
+            window.global::<PilotDevices>().invoke_choose(SAVED);
+            wait(
+                window,
+                events,
+                "the control-identifier A3954 session",
+                |window| {
+                    window.global::<PilotConnection>().get_ready()
+                        && window.global::<PilotConnection>().get_model().as_str() == "A3954"
+                },
+            );
+            assert_eq!(
+                window.global::<PilotConnection>().get_firmware().as_str(),
+                "04.29 / 04.29 / 01.58",
+                "the card keeps the confirmed model and firmware"
+            );
+            assert!(window.global::<PilotDiagnostics>().get_available());
+            assert!(
+                !window.global::<PilotDiagnostics>().get_capturing(),
+                "capture is opt-in and starts paused"
+            );
+
+            // capture starts only on the explicit request, and an action then writes captured frames
+            window
+                .global::<PilotDiagnostics>()
+                .invoke_set_capturing(true);
+            assert!(window.global::<PilotDiagnostics>().get_capturing());
+            window
+                .global::<PilotSettings>()
+                .invoke_set_atmospheric(true);
+            wait_for_settings(window, events, "the captured case-feature write");
+            assert_eq!(
+                window.global::<PilotSettings>().get_outcome(),
+                PilotOutcome::Applied
+            );
+
+            // the link is lost before the export; the archive still contains the captured exchange
+            behavior.disconnect();
+            wait(window, events, "the lost link", |window| {
+                window.global::<PilotConnection>().get_state() != PilotConnectionState::Ready
+            });
+            window.global::<PilotDiagnostics>().invoke_export();
+            wait(window, events, "the written archive", |window| {
+                let diagnostics = window.global::<PilotDiagnostics>();
+                !diagnostics.get_busy() && diagnostics.get_outcome() == PilotOutcome::Saved
+            });
+            assert!(
+                export.exists(),
+                "the export wrote the archive the chooser selected"
+            );
+
+            let (names, contents) = archive_text(export);
+            assert!(names.iter().any(|name| name == "manifest.json"));
+            assert!(names.iter().any(|name| name == "frames.jsonl"));
+            assert!(
+                !contents.trim().is_empty(),
+                "the archive keeps the captured records"
+            );
+            assert!(
+                contents.contains("\"outcome\":\"metadata_only\"")
+                    || contents.contains("\"outcome\":\"sanitized\""),
+                "the archive holds sanitized or metadata-only records: {contents}"
+            );
+            for name in &names {
+                assert_markers_absent(name, "an archive entry name");
+            }
+            assert_markers_absent(&contents, "the archive contents");
+            assert_markers_absent(&window_text(window), "the window");
+            assert_markers_absent(&log_text(), "the logs");
+
+            // leaving the pilot while the link is still lost closes the session without waiting for the
+            // pending recovery, and both links opened before the loss are released
+            super::stop();
+            ledger.assert_released(2);
+            assert_dispatch_stopped(events);
+        },
+    );
 }
