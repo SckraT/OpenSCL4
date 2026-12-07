@@ -2,7 +2,8 @@
 //!
 //! A release build is a console program, so `cmd` and PowerShell wait for it and keep the command's exit code on
 //! `%ERRORLEVEL%` / `$LASTEXITCODE`. A start without arguments opens the release window and `--desktop-pilot` the
-//! closed pilot; those window starts hide and release the console before showing their window. Every other argument
+//! same window on the modular session; those window starts hide and release the console before showing their window.
+//! Every other argument
 //! list runs the command line from `openscq30-cli`, including `--help`, `--version` and argument errors. The
 //! headless `openscl4-cli` binary runs the same command line without this dispatch, so CI builds and runs it
 //! without a graphics dependency.
@@ -17,7 +18,7 @@ const PUBLIC_COMMAND: &str = "openscl4";
 enum Launch {
     /// No arguments: the release window.
     Desktop,
-    /// `--desktop-pilot` as the only argument: the closed pilot window instead of the release window.
+    /// `--desktop-pilot` as the only argument: the existing release window on the modular session.
     DesktopPilot,
     /// Any other argument list: the command line.
     CommandLine,
@@ -25,7 +26,8 @@ enum Launch {
 
 /// Selects the start from the arguments after the program name.
 ///
-/// An empty argument list is the release window, and the closed pilot is its own explicit mode: `--desktop-pilot`
+/// An empty argument list is the release window (legacy controller, the default launch that #278 will switch), and
+/// `--desktop-pilot` is its own explicit mode on the modular session: it
 /// selects it only when it is the whole argument list. Any other argument list, help and argument errors included,
 /// belongs to the command line, so a command after `--desktop-pilot` is never hidden behind the pilot and
 /// `openscl4 --help` behaves exactly like the headless command line.

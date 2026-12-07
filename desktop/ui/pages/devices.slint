@@ -1,13 +1,24 @@
 // My devices: the saved devices, adding one, and what is shown while no device is connected.
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { AppState, Actions, Page, Connection, DeviceCard, FailureKind, SystemPage } from "../types.slint";
+import { AppState, Actions, ConnectionActions, Page, Connection, DeviceCard, FailureKind, SystemPage } from "../types.slint";
 
 // what went wrong, in words
 export global FailureText {
     public pure function describe(kind: FailureKind, details: string) -> string {
         if kind == FailureKind.not-found { return @tr("The device was not found. Make sure it is turned on and nearby."); }
         if kind == FailureKind.timed-out { return @tr("The device did not answer in time. Try again."); }
+        if kind == FailureKind.unidentified { return @tr("This device could not be identified. It may not be supported by this release."); }
+        // The generic session failure is a typed cause too: the window gives it its own connection advice instead of
+        // leaving the failure row without words.
+        // The pilot's session errors are typed causes without the library words the release controller puts into
+        // failure-text (the pilot does not run that controller); the release window still shows those words.
+        if kind == FailureKind.other {
+            if !AppState.pilot-limited { return details; }
+            return AppState.device-is-speaker
+                ? @tr("Check that your speaker is nearby and connected to this computer by Bluetooth.")
+                : @tr("Check that your headphones are nearby and connected to this computer by Bluetooth.");
+        }
         return details;
     }
 }
@@ -34,7 +45,7 @@ component DeviceCardView inherits Rectangle {
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
-            IconButton {
+            if !AppState.pilot-limited: IconButton {
                 icon: Icons.trash;
                 label: @tr("Forget device");
                 tint: root.live ? Theme.on-sage : Theme.muted;
@@ -56,6 +67,12 @@ component DeviceCardView inherits Rectangle {
             font-weight: 600;
             wrap: word-wrap;
         }
+        if root.card.firmware != "": Text {
+            text: root.card.firmware;
+            color: root.live ? Theme.on-sage : Theme.muted;
+            opacity: 0.8;
+            font-size: Theme.font-caption;
+        }
         Text {
             text: root.live ? @tr("Connected") : root.connecting ? @tr("Connecting…")
                 : root.card.demo ? @tr("Demo device · Not connected") : @tr("Saved device · Not connected");
@@ -70,7 +87,7 @@ component DeviceCardView inherits Rectangle {
             icon: Icons.chevron;
             clicked => { Actions.navigate(Page.overview); }
         }
-        if !root.live: Button {
+        if ConnectionActions.offers-connect(root.live): Button {
             text: root.connecting ? @tr("Connecting…") : @tr("Connect");
             enabled: !root.connecting;
             has-icon: true;
@@ -145,7 +162,7 @@ export component EmptyDevices inherits VerticalLayout {
         horizontal-alignment: center;
         wrap: word-wrap;
     }
-    HorizontalLayout {
+    if !AppState.pilot-limited: HorizontalLayout {
         alignment: center;
         Button {
             text: @tr("Add device");
@@ -160,7 +177,7 @@ export component EmptyDevices inherits VerticalLayout {
 export component DevicesPage inherits VerticalLayout {
     PageHeading {
         page: Page.devices;
-        if AppState.devices.length > 0: Button {
+        if AppState.devices.length > 0 && !AppState.pilot-limited: Button {
             text: @tr("Add device");
             kind: ButtonKind.primary;
             has-icon: true;
@@ -182,7 +199,7 @@ export component DevicesPage inherits VerticalLayout {
             width: grid.cell-width;
             height: grid.cell-height;
         }
-        AddCard {
+        if !AppState.pilot-limited: AddCard {
             x: mod(AppState.devices.length, grid.columns) * (grid.cell-width + grid.gap);
             y: floor(AppState.devices.length / grid.columns) * (grid.cell-height + grid.gap);
             width: grid.cell-width;
@@ -251,7 +268,7 @@ export component ConnectionState inherits VerticalLayout {
     HorizontalLayout {
         alignment: center;
         spacing: 8px;
-        if AppState.connection == Connection.connecting || AppState.connection == Connection.recovering: Button {
+        if ConnectionActions.offers-cancel(AppState.connection, AppState.pilot-limited): Button {
             text: @tr("Cancel");
             clicked => { Actions.cancel-connect(); }
         }
@@ -262,7 +279,10 @@ export component ConnectionState inherits VerticalLayout {
             icon: Icons.external;
             clicked => { Actions.open-system-settings(SystemPage.bluetooth); }
         }
-        if AppState.connection != Connection.connecting && AppState.connection != Connection.recovering && AppState.connection != Connection.bluetooth-off: Button {
+        // The pilot opens a catalog entry from its card, which installs Connect; this screen's action is the release
+        // window's reconnect and would share the error banner's Retry, so the pilot leaves it hidden and offers My
+        // devices instead. The release window keeps the button (the pilot-only flag is false there).
+        if AppState.connection != Connection.connecting && AppState.connection != Connection.recovering && AppState.connection != Connection.bluetooth-off && !AppState.pilot-limited: Button {
             text: AppState.connection == Connection.lost ? @tr("Connect again") : @tr("Connect");
             kind: ButtonKind.primary;
             has-icon: true;

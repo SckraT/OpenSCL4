@@ -1,0 +1,964 @@
+//! The existing Equalizer page (`desktop/ui/pages/equalizer.slint`) on the modular session.
+//!
+//! The page is published only from the session's confirmed `DeviceState`: the curve, the visible band frequencies,
+//! the chart, the range and the availability come from the confirmed snapshot together with the core's own model
+//! rule and gain constants. A requested gain is never written into the page as a confirmed value. The band write is
+//! the session's live equalizer value ([`SessionHandle::set_eq_live_in_generation`]): the shown curve keeps the
+//! accepted position as pending until a fresh confirmed snapshot reports it. A typed admission refusal before any
+//! frame is shown by the page's localized result: the model does not support equalizer writes, the confirmed state
+//! does not admit one, the shown connection is not ready, or the core refuses the requested curve (the A3949's
+//! custom-curve refusal is the measured case).
+//!
+//! A value the session accepted is **not** a confirmed write: it is only queued. When the session's state cannot
+//! report the requested curve (an acknowledgement-only model), no confirmed snapshot ever matches it, and the bounded
+//! settle window does not turn the request into a confirmation either. The page then reports the write as
+//! unconfirmed and keeps the last confirmed snapshot in the bands, the chart and the curve, instead of implying that
+//! the device kept its previous value.
+//!
+//! The typed refusal also uses the window's existing error banner, whose Retry re-submits the refused equalizer
+//! value. The banner belongs to one command identity ([`BannerBinding`]): a sound-mode failure keeps its own request,
+//! the equalizer's result cannot replace it and the other way round, and a result of a connection the window no
+//! longer shows is ignored. A successful submission of a newer equalizer value resolves only an equalizer banner of
+//! the same area; it confirms nothing.
+//!
+//! The saved equalizer profiles and the saved preset library are owned by [`super::app_library::LibraryBinding`]: it
+//! publishes `AppState.eq-profiles`, `AppState.eq-name` and `AppState.has-saved-profiles` from the store, and this
+//! module's publication only owns the confirmed curve, the pending position and the equalizer command result. The
+//! device's own preset selection stays hidden: the modular session has no typed command for it yet
+//! (`AppState.eq-presets` stays empty).
+
+use std::{
+    sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
+};
+
+use openscl4_models::{DeviceState, EqualizerSetting, ModelDriver};
+use openscl4_session::{ConnectionState, DispatchError, SessionView};
+use slint::{ComponentHandle, ModelRc, VecModel};
+
+use super::{
+    app_session::SessionRef,
+    banner::{BannerBinding, CommandToken, RetryAction, tone_of_dispatch_error},
+};
+use crate::{
+    Actions, AppState, AppWindow, EqOutcome,
+    equalizer::{self, Numbers},
+};
+
+/// How long after the last accepted live value the page stops showing it as pending.
+///
+/// A readable model clears the pending position as soon as a fresh confirmed snapshot reports the written curve. A
+/// model whose state cannot carry the curve (an acknowledgement-only custom curve) has no completion the pilot can
+/// observe, so this window covers the session's send timeout (2 s), its equalizer write interval (80 ms), its reply
+/// timeout (1.5 s) and read-back interval (100 ms) before the page reports the write as unconfirmed. It is a bounded
+/// fallback, not an observation of the acknowledgement: when it expires the page keeps the last confirmed curve and
+/// says that the request was not confirmed.
+const PENDING_SETTLE: Duration = Duration::from_secs(4);
+
+/// A live equalizer position shown until the session confirms it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Pending {
+    generation: u64,
+    setting: EqualizerSetting,
+}
+
+/// The equalizer state of the shown session snapshot; no session handle, so the page logic is testable without a
+/// window or a transport.
+pub(super) struct EqState {
+    generation: u64,
+    connected: bool,
+    confirmed: Option<DeviceState>,
+    pending: Option<Pending>,
+    outcome: EqOutcome,
+    settle: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl EqState {
+    fn new() -> Self {
+        Self {
+            generation: 0,
+            connected: false,
+            confirmed: None,
+            pending: None,
+            outcome: EqOutcome::None,
+            settle: None,
+        }
+    }
+
+    /// Takes the confirmed values of a new session snapshot.
+    ///
+    /// A lost or recovering link drops the pending position but keeps the last confirmed curve; a fresh confirmed
+    /// curve that reports the pending position clears it, so the page returns to the device's own snapshot. An
+    /// unconfirmed notice belongs to the connection whose write it describes, so a new generation clears it.
+    fn apply_view(&mut self, view: &SessionView) {
+        let new_generation = view.generation != self.generation;
+        self.generation = view.generation;
+        self.connected = matches!(view.connection, ConnectionState::Ready(_));
+        self.confirmed = view.last_confirmed;
+        if new_generation {
+            self.outcome = EqOutcome::None;
+        }
+        if !self.connected {
+            self.pending = None;
+            self.abort_settle();
+        } else if let Some(pending) = self.pending
+            && (pending.generation != self.generation
+                || self.confirmed_curve().is_some_and(|curve| {
+                    curve.volume_adjustments == pending.setting.volume_adjustments
+                }))
+        {
+            // A fresh confirmed snapshot that reports the accepted curve is the confirmation; it clears both the
+            // pending position and any earlier refusal notice of the same page.
+            if pending.generation == self.generation {
+                self.outcome = EqOutcome::None;
+            }
+            self.pending = None;
+            self.abort_settle();
+        }
+    }
+
+    fn abort_settle(&mut self) {
+        if let Some(settle) = self.settle.take() {
+            settle.abort();
+        }
+    }
+
+    /// The confirmed curve the session reports: the first channel of the measured state.
+    fn confirmed_curve(&self) -> Option<EqualizerSetting> {
+        let state = self.confirmed.as_ref()?;
+        state.equalizer.or(state.equalizer_left)
+    }
+
+    /// The confirmed curve as the page shows it: the confirmed curve, marked as the user's own edit.
+    ///
+    /// A pending live value never enters this curve: the page's bands, chart and curve are the confirmed state only.
+    fn shown_curve(&self) -> Option<EqualizerSetting> {
+        let mut curve = self.confirmed_curve()?;
+        curve.preset_id = equalizer::CUSTOM_PRESET_ID;
+        Some(curve)
+    }
+
+    /// The accepted live position the confirmed state has not reported yet, shown separately from the confirmed
+    /// curve until a fresh snapshot reports it or the settle deadline drops it.
+    fn pending_curve(&self) -> Option<EqualizerSetting> {
+        self.pending.map(|pending| pending.setting)
+    }
+
+    /// The next live curve with one band moved.
+    ///
+    /// While an accepted position awaits confirmation, a further step starts from that position, so rapid keyboard
+    /// steps accumulate instead of each one replacing the last with the same target. The result is still only a
+    /// request: it is published as pending and never as the confirmed curve.
+    fn curve_with(&self, band: usize, gain: i16) -> Option<EqualizerSetting> {
+        let mut curve = self.pending_curve().or_else(|| self.shown_curve())?;
+        *curve.volume_adjustments.get_mut(band)? = gain;
+        curve.preset_id = equalizer::CUSTOM_PRESET_ID;
+        Some(curve)
+    }
+
+    fn model(&self) -> Option<ModelDriver> {
+        self.confirmed.as_ref().map(|state| state.model)
+    }
+
+    fn one_earbud(&self) -> bool {
+        self.confirmed
+            .as_ref()
+            .and_then(|state| state.tws_connected)
+            == Some(false)
+    }
+
+    /// Whether the confirmed curve can be shown: the device reports one, the model has a measured visible band
+    /// layout and both earbuds are connected.
+    ///
+    /// This is the modular form of the shared one-earbud equalizer rule (`lib/src/client/availability.rs`); the
+    /// library helper reads the legacy settings snapshot, which the modular session does not carry, so the same rule
+    /// is applied to the state's own `tws_connected` flag instead of a client-side list.
+    fn available(&self) -> bool {
+        self.confirmed_curve().is_some()
+            && self.model().and_then(equalizer::core_equalizer).is_some()
+            && !self.one_earbud()
+    }
+
+    /// Whether the confirmed state admits an equalizer write; the page shows the curve read-only when it does not.
+    fn read_only(&self) -> bool {
+        self.confirmed
+            .as_ref()
+            .is_some_and(|state| !state.equalizer_write_available())
+    }
+}
+
+/// The typed localized result of an admission refusal, or `None` for a failure the window's existing error banner
+/// already reports (a closed session or a full queue, for example).
+fn refusal_outcome(error: &DispatchError) -> Option<EqOutcome> {
+    match error {
+        DispatchError::UnsupportedEqualizer => Some(EqOutcome::Unsupported),
+        DispatchError::EqualizerUnavailable => Some(EqOutcome::Unavailable),
+        DispatchError::NotReady => Some(EqOutcome::NotReady),
+        DispatchError::InvalidEqualizer => Some(EqOutcome::Invalid),
+        _ => None,
+    }
+}
+
+/// Whether the settle deadline still shows the position it was scheduled for.
+///
+/// A newer live value replaced it, or a confirmed snapshot / lost link already cleared it; in both cases the deadline
+/// must not touch the page.
+fn settle_is_current(pending: Option<Pending>, generation: u64, setting: EqualizerSetting) -> bool {
+    pending
+        == Some(Pending {
+            generation,
+            setting,
+        })
+}
+
+/// Clears the pending position a settle deadline was scheduled for, returning whether it did.
+///
+/// This is the acknowledgement-only case: no confirmed snapshot ever reports the curve, so the deadline stops
+/// showing the request as awaiting an answer. It does **not** confirm the write and does not pretend the device kept
+/// its previous value: the page reports the write as unconfirmed and keeps the last confirmed snapshot in the bands,
+/// chart and curve.
+fn settle_expiry(state: &mut EqState, generation: u64, setting: EqualizerSetting) -> bool {
+    if !settle_is_current(state.pending, generation, setting) {
+        return false;
+    }
+    state.pending = None;
+    state.outcome = EqOutcome::Unconfirmed;
+    true
+}
+
+/// The Equalizer page's actions and publication, tied to the active session and the window's banner.
+#[derive(Clone)]
+pub(super) struct EqBinding {
+    session: SessionRef,
+    runtime: tokio::runtime::Handle,
+    state: Arc<Mutex<EqState>>,
+    numbers: Numbers,
+    /// The window's one banner; a refused equalizer value stores its own command identity in it.
+    banner: BannerBinding,
+}
+
+impl EqBinding {
+    pub(super) fn new(
+        session: SessionRef,
+        runtime: tokio::runtime::Handle,
+        numbers: Numbers,
+        banner: BannerBinding,
+    ) -> Self {
+        Self {
+            session,
+            runtime,
+            state: Arc::new(Mutex::new(EqState::new())),
+            numbers,
+            banner,
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, EqState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// Installs the page's existing actions: the dragged band, its committed value, a typed value and Reset.
+    pub(super) fn install(&self, window: &AppWindow) {
+        let actions = window.global::<Actions>();
+
+        {
+            let weak = window.as_weak();
+            let binding = self.clone();
+            actions.on_eq_preview(move |index, gain| {
+                if let Some(window) = weak.upgrade() {
+                    binding.move_band(&window, index, gain);
+                }
+            });
+        }
+        {
+            let weak = window.as_weak();
+            let binding = self.clone();
+            actions.on_eq_commit(move |index, gain| {
+                if let Some(window) = weak.upgrade() {
+                    binding.move_band(&window, index, gain);
+                }
+            });
+        }
+        {
+            let weak = window.as_weak();
+            let binding = self.clone();
+            actions.on_eq_type(move |index, text| {
+                if let Some(window) = weak.upgrade() {
+                    binding.type_value(&window, index, text.as_str());
+                }
+            });
+        }
+        {
+            let weak = window.as_weak();
+            let binding = self.clone();
+            actions.on_eq_reset(move || {
+                if let Some(window) = weak.upgrade() {
+                    binding.reset(&window);
+                }
+            });
+        }
+    }
+
+    /// Publishes the page of the confirmed snapshot; called for every session view.
+    pub(super) fn publish(&self, window: &AppWindow, view: &SessionView) {
+        let mut state = self.lock();
+        state.apply_view(view);
+        publish_eq(window, &state, self.numbers);
+    }
+
+    fn republish(&self, window: &AppWindow) {
+        publish_eq(window, &self.lock(), self.numbers);
+    }
+
+    /// Submits one band position as the session's next live equalizer value.
+    fn move_band(&self, window: &AppWindow, index: i32, gain: i32) {
+        let Ok(band) = usize::try_from(index) else {
+            return;
+        };
+        let Ok(gain) = i16::try_from(gain) else {
+            return;
+        };
+        let Some(setting) = self.lock().curve_with(band, gain) else {
+            return;
+        };
+        self.submit(window, setting, None);
+    }
+
+    /// Reads a typed value as the shared client rule parses it, then submits it.
+    fn type_value(&self, window: &AppWindow, index: i32, text: &str) {
+        let Ok(band) = usize::try_from(index) else {
+            return;
+        };
+        let Some(equalizer) = self.lock().model().and_then(equalizer::core_equalizer) else {
+            return;
+        };
+        let Some(gain) = crate::model::equalizer::parse_equalizer_value(text, &equalizer) else {
+            // A value the shared rule does not accept never reaches the device; the page keeps its shown value and
+            // says why instead of silently replacing the typed one.
+            self.set_outcome(window, EqOutcome::Invalid);
+            return;
+        };
+        let Some(setting) = self.lock().curve_with(band, gain) else {
+            return;
+        };
+        self.submit(window, setting, None);
+    }
+
+    /// Writes a flat user-defined curve through the same live equalizer value.
+    fn reset(&self, window: &AppWindow) {
+        let Some(equalizer) = self.lock().model().and_then(equalizer::core_equalizer) else {
+            return;
+        };
+        let flat = vec![0; equalizer.band_hz.len()];
+        self.submit(window, equalizer::custom_curve(&flat), None);
+    }
+
+    /// Submits the equalizer value the shown banner's Retry belongs to, keeping its command identity.
+    pub(super) fn retry(&self, window: &AppWindow, setting: EqualizerSetting, token: CommandToken) {
+        self.submit(window, setting, Some(token));
+    }
+
+    /// Clears the page when a new session attempt starts; the confirmed snapshot republishes it.
+    pub(super) fn reset_for_open(&self, window: &AppWindow) {
+        {
+            let mut state = self.lock();
+            state.abort_settle();
+            *state = EqState::new();
+        }
+        self.republish(window);
+    }
+
+    /// Drops the settle timer and the pending position when the window leaves.
+    pub(super) fn stop(&self) {
+        let mut state = self.lock();
+        state.abort_settle();
+        state.pending = None;
+    }
+
+    fn set_outcome(&self, window: &AppWindow, outcome: EqOutcome) {
+        self.lock().outcome = outcome;
+        window.global::<AppState>().set_eq_outcome(outcome);
+    }
+
+    /// Submits one live value and shows it as pending until a confirmed snapshot reports it.
+    ///
+    /// `Ok(())` from the session only means the value was queued, not that the device confirmed it. The generation
+    /// check and the publication happen under the session's submission order, so a value moved on a connection the
+    /// page no longer shows is refused with a typed `NotReady` before any frame. A retry keeps the identity of the
+    /// banner it repeats, so its success can resolve exactly that banner.
+    fn submit(&self, window: &AppWindow, setting: EqualizerSetting, retry: Option<CommandToken>) {
+        let generation = self.lock().generation;
+        let Some(handle) = self.session.handle() else {
+            return;
+        };
+        let token = retry.unwrap_or_else(|| {
+            self.banner
+                .submit(generation, RetryAction::Equalizer(setting))
+        });
+        match handle.set_eq_live_in_generation(setting, generation) {
+            Ok(()) => {
+                {
+                    let mut state = self.lock();
+                    state.pending = Some(Pending {
+                        generation,
+                        setting,
+                    });
+                    state.outcome = EqOutcome::None;
+                }
+                // A value this page just queued supersedes the page's older refusal banner; it confirms nothing,
+                // and a sound-mode banner is left alone. The pending position says the write is still awaited.
+                self.banner
+                    .clear_area(window, generation, RetryAction::Equalizer(setting));
+                self.schedule_settle(window, generation, setting);
+            }
+            Err(error) => {
+                let outcome = refusal_outcome(&error);
+                {
+                    let mut state = self.lock();
+                    state.pending = None;
+                    state.outcome = outcome.unwrap_or(EqOutcome::None);
+                }
+                // The window's existing banner carries the retry for the refused value, exactly as a refused
+                // sound-mode change does; a typed cause the page has its own words for is shown by the page.
+                self.banner
+                    .fail(window, token, tone_of_dispatch_error(&error));
+                tracing::debug!("the pilot refused the equalizer value: {error:?}");
+            }
+        }
+        self.republish(window);
+    }
+
+    /// Reconciles a pending position whose answer the confirmed state may never carry.
+    ///
+    /// This is the acknowledgement-only case: the session accepted the custom curve, but the state reports only the
+    /// preset id, so no confirmed snapshot ever matches the shown bands. After the settle window the page reports the
+    /// write as unconfirmed and keeps the last confirmed curve; it does not imply the device kept the old value.
+    fn schedule_settle(&self, window: &AppWindow, generation: u64, setting: EqualizerSetting) {
+        if let Some(settle) = self.lock().settle.take() {
+            settle.abort();
+        }
+        let state = Arc::clone(&self.state);
+        let weak = window.as_weak();
+        let numbers = self.numbers;
+        let task = self.runtime.spawn(async move {
+            tokio::time::sleep(PENDING_SETTLE).await;
+            let expired = {
+                let mut state = state.lock().unwrap_or_else(|poison| poison.into_inner());
+                settle_expiry(&mut state, generation, setting)
+            };
+            if !expired {
+                return;
+            }
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(window) = weak.upgrade() {
+                    let state = state.lock().unwrap_or_else(|poison| poison.into_inner());
+                    publish_eq(&window, &state, numbers);
+                }
+            });
+        });
+        self.lock().settle = Some(task);
+    }
+}
+
+/// Publishes the page's `AppState.eq-*` values from the confirmed state; nothing here is a requested value.
+///
+/// A live value the session accepted but the device has not confirmed is published separately, as
+/// `eq-pending-bands`/`eq-pending`: the bands, the chart and the curve above are the confirmed state only.
+fn publish_eq(window: &AppWindow, state: &EqState, numbers: Numbers) {
+    let app = window.global::<AppState>();
+    let equalizer = state.model().and_then(equalizer::core_equalizer);
+    let curve = if state.available() {
+        state.shown_curve()
+    } else {
+        None
+    };
+    match (equalizer.as_ref(), curve) {
+        (Some(equalizer), Some(curve)) => {
+            let values = equalizer::visible_values(&curve, equalizer);
+            let bands = equalizer::bands(equalizer, &values, numbers);
+            let lines = equalizer::lines(equalizer, numbers);
+            let (line, area) = equalizer::chart(&values, equalizer.min, equalizer.max);
+            let mini = equalizer::mini_curve(&values, equalizer);
+            // The band and guide rows change in place where the model has as many, so a focused band slider keeps
+            // its focus and its element while the shown curve moves.
+            if let Some(model) = crate::models::updated(&app.get_eq_bands(), bands) {
+                app.set_eq_bands(model);
+            }
+            if let Some(model) = crate::models::updated(&app.get_eq_lines(), lines) {
+                app.set_eq_lines(model);
+            }
+            app.set_eq_chart_line(line.into());
+            app.set_eq_chart_area(area.into());
+            app.set_eq_curve(mini.into());
+            app.set_eq_band_count(i32::try_from(values.len()).unwrap_or_default());
+            app.set_eq_min(i32::from(equalizer.min));
+            app.set_eq_max(i32::from(equalizer.max));
+            app.set_eq_min_text(
+                numbers
+                    .signed(equalizer.min, equalizer.fraction_digits)
+                    .into(),
+            );
+            app.set_eq_max_text(
+                numbers
+                    .signed(equalizer.max, equalizer.fraction_digits)
+                    .into(),
+            );
+        }
+        _ => {
+            if let Some(model) = crate::models::updated(&app.get_eq_bands(), Vec::new()) {
+                app.set_eq_bands(model);
+            }
+            if let Some(model) = crate::models::updated(&app.get_eq_lines(), Vec::new()) {
+                app.set_eq_lines(model);
+            }
+            app.set_eq_chart_line("".into());
+            app.set_eq_chart_area("".into());
+            app.set_eq_curve("".into());
+            app.set_eq_band_count(0);
+            app.set_eq_min(i32::from(openscl4_models::EQUALIZER_MIN_GAIN));
+            app.set_eq_max(i32::from(openscl4_models::EQUALIZER_MAX_GAIN));
+            app.set_eq_min_text(
+                numbers
+                    .signed(openscl4_models::EQUALIZER_MIN_GAIN, DEFAULT_FRACTION_DIGITS)
+                    .into(),
+            );
+            app.set_eq_max_text(
+                numbers
+                    .signed(openscl4_models::EQUALIZER_MAX_GAIN, DEFAULT_FRACTION_DIGITS)
+                    .into(),
+            );
+        }
+    }
+    // The accepted live position is a separate field: the page can show it as the position being confirmed, and it
+    // never enters the confirmed bands, chart or curve above.
+    let pending = state.pending_curve().filter(|_| state.available());
+    let pending_bands = match (equalizer.as_ref(), pending.as_ref()) {
+        (Some(equalizer), Some(curve)) => {
+            let values = equalizer::visible_values(curve, equalizer);
+            equalizer::bands(equalizer, &values, numbers)
+        }
+        _ => Vec::new(),
+    };
+    if let Some(model) = crate::models::updated(&app.get_eq_pending_bands(), pending_bands) {
+        app.set_eq_pending_bands(model);
+    }
+    app.set_eq_pending(pending.is_some());
+    app.set_eq_available(state.available());
+    app.set_eq_read_only(state.read_only());
+    app.set_eq_outcome(state.outcome);
+    // The modular session has no typed command for the device's own preset selection: the chips stay hidden rather
+    // than offering a selection that would not reach the device.
+    app.set_eq_presets(ModelRc::new(VecModel::default()));
+    app.set_eq_preset("".into());
+    app.set_eq_preset_count(0);
+    // `eq-name`, `has-saved-profiles` and `eq-profiles` belong to LibraryBinding; this publication runs after live
+    // equalizer values and a settle as well as on every confirmed snapshot, and must not clear the saved library.
+    app.set_eq_export_count(0);
+    app.set_eq_legacy(ModelRc::new(VecModel::default()));
+}
+
+/// The fraction digits of the confirmed curve, for the empty-state range text.
+const DEFAULT_FRACTION_DIGITS: i16 = 1;
+
+/// Publishes one snapshot's equalizer page without a session, for the window wiring test.
+#[cfg(test)]
+pub(super) fn publish_snapshot(window: &AppWindow, view: &SessionView, numbers: Numbers) {
+    let mut state = EqState::new();
+    state.apply_view(view);
+    publish_eq(window, &state, numbers);
+}
+
+/// Publishes the page after a write the device never confirmed, for the window wiring test: the pending position is
+/// gone, the last confirmed curve is still shown and the page reports the unconfirmed write.
+#[cfg(test)]
+pub(super) fn publish_unconfirmed_snapshot(
+    window: &AppWindow,
+    view: &SessionView,
+    numbers: Numbers,
+) {
+    let mut state = EqState::new();
+    state.apply_view(view);
+    state.outcome = EqOutcome::Unconfirmed;
+    publish_eq(window, &state, numbers);
+}
+
+#[cfg(test)]
+mod tests {
+    use openscl4_models::{EQUALIZER_BANDS, ModelDriver};
+    use openscl4_protocol::FrameDecoder;
+    use openscl4_session::{ReconnectPolicy, SessionHandle, SessionRunner};
+    use openscl4_transport::{ConnectTarget, RedactedMac};
+    use openscl4_transport_mock::{VirtualA3909, VirtualA3949};
+
+    use super::*;
+
+    fn a3954_state() -> DeviceState {
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../core/data/a3954-pilot-state.bin"
+        ));
+        let mut decoder = FrameDecoder::default();
+        decoder.push(bytes);
+        let frame = decoder
+            .next_frame()
+            .expect("the fixture frame decodes")
+            .expect("a complete frame");
+        ModelDriver::A3954
+            .decode_state(&frame.body)
+            .expect("the measured state is valid for the A3954 driver")
+    }
+
+    fn view(connection: ConnectionState, last_confirmed: Option<DeviceState>) -> SessionView {
+        SessionView {
+            revision: 1,
+            generation: 1,
+            connection,
+            last_confirmed,
+            peers: None,
+        }
+    }
+
+    fn ready(state: DeviceState) -> SessionView {
+        view(ConnectionState::Ready(state), Some(state))
+    }
+
+    /// The virtual device's target address: the mock transports identify the model from the state response.
+    fn target() -> ConnectTarget {
+        ConnectTarget {
+            mac: RedactedMac::from_octets([0; 6]),
+            service: None,
+        }
+    }
+
+    /// Waits for the session's first confirmed snapshot.
+    async fn confirmed_view(handle: &SessionHandle) -> Arc<SessionView> {
+        tokio::time::timeout(Duration::from_secs(3), handle.confirmed_view())
+            .await
+            .expect("the session confirms a snapshot in time")
+            .expect("the session stays open")
+    }
+
+    /// The session's current snapshot, without waiting for a new one.
+    fn snapshot(handle: &SessionHandle) -> Arc<SessionView> {
+        let view = handle.subscribe();
+        Arc::clone(&view.borrow())
+    }
+
+    #[test]
+    fn the_visible_curve_is_the_confirmed_one_and_starts_as_a_custom_edit() {
+        let state = a3954_state();
+        let mut eq = EqState::new();
+        eq.apply_view(&view(ConnectionState::Connecting, None));
+        assert!(!eq.available());
+        assert_eq!(None, eq.shown_curve());
+
+        eq.apply_view(&ready(state));
+        let shown = eq.shown_curve().expect("the confirmed curve is shown");
+        assert_eq!(EQUALIZER_BANDS, shown.volume_adjustments.len());
+        assert_eq!(equalizer::CUSTOM_PRESET_ID, shown.preset_id);
+        assert!(eq.available());
+        assert!(!eq.one_earbud());
+        assert!(!eq.read_only(), "the A3954 state admits an equalizer write");
+    }
+
+    #[test]
+    fn a_pending_value_is_separate_from_the_confirmed_curve() {
+        let state = a3954_state();
+        let mut eq = EqState::new();
+        eq.apply_view(&ready(state));
+        let reported = eq.shown_curve().expect("the confirmed curve is shown");
+
+        let setting = eq.curve_with(0, 60).expect("the first band exists");
+        assert_ne!(reported.volume_adjustments, setting.volume_adjustments);
+        eq.pending = Some(Pending {
+            generation: 1,
+            setting,
+        });
+        assert_eq!(
+            Some(reported),
+            eq.shown_curve(),
+            "the confirmed curve does not take the requested value"
+        );
+        assert_eq!(Some(setting), eq.pending_curve());
+
+        // A further step starts from the accepted position, so rapid steps accumulate.
+        let next = eq.curve_with(0, 55).expect("the band exists");
+        assert_eq!(55, next.volume_adjustments[0]);
+
+        // A snapshot without the value keeps the pending position; it becomes confirmed only when the snapshot
+        // reports it.
+        eq.apply_view(&ready(state));
+        assert_eq!(
+            Some(setting),
+            eq.pending_curve(),
+            "a stale snapshot does not confirm the request"
+        );
+        let mut confirmed = state;
+        confirmed.equalizer = Some(setting);
+        confirmed.equalizer_left = Some(setting);
+        eq.apply_view(&ready(confirmed));
+        assert_eq!(None, eq.pending);
+        assert_eq!(None, eq.pending_curve());
+        assert_eq!(
+            Some(setting.volume_adjustments),
+            eq.shown_curve().map(|curve| curve.volume_adjustments)
+        );
+
+        // A new connection generation cannot inherit the old pending value.
+        eq.pending = Some(Pending {
+            generation: 1,
+            setting,
+        });
+        let mut newer = ready(confirmed);
+        newer.generation = 2;
+        eq.apply_view(&newer);
+        assert_eq!(None, eq.pending);
+    }
+
+    #[test]
+    fn a_lost_link_drops_the_pending_value_and_keeps_the_confirmed_curve() {
+        let state = a3954_state();
+        let mut eq = EqState::new();
+        eq.apply_view(&ready(state));
+        let setting = eq.curve_with(1, -30).expect("the band exists");
+        eq.pending = Some(Pending {
+            generation: 1,
+            setting,
+        });
+        eq.apply_view(&view(
+            ConnectionState::Reconnecting {
+                last_confirmed: state,
+                reason: openscl4_session::SessionError::Closed,
+            },
+            Some(state),
+        ));
+        assert_eq!(None, eq.pending);
+        assert!(
+            eq.shown_curve().is_some(),
+            "the last confirmed curve stays on screen"
+        );
+        assert!(!eq.connected);
+    }
+
+    #[test]
+    fn a_typed_refusal_names_its_own_cause() {
+        assert_eq!(
+            Some(EqOutcome::Unsupported),
+            refusal_outcome(&DispatchError::UnsupportedEqualizer)
+        );
+        assert_eq!(
+            Some(EqOutcome::Unavailable),
+            refusal_outcome(&DispatchError::EqualizerUnavailable)
+        );
+        assert_eq!(
+            Some(EqOutcome::NotReady),
+            refusal_outcome(&DispatchError::NotReady)
+        );
+        assert_eq!(
+            Some(EqOutcome::Invalid),
+            refusal_outcome(&DispatchError::InvalidEqualizer)
+        );
+        // A closed session or a full queue is the window's existing banner, not a page-specific cause.
+        assert_eq!(None, refusal_outcome(&DispatchError::Closed));
+        assert_eq!(None, refusal_outcome(&DispatchError::QueueFull));
+    }
+
+    /// The A3949 registers no custom preset, so the core refuses a custom curve before a frame. The page's typed path
+    /// is exercised against a real session: the submission's typed `InvalidEqualizer` becomes the page's `Invalid`
+    /// outcome, and the confirmed curve keeps the device's own values.
+    #[tokio::test(start_paused = true)]
+    async fn the_a3949_custom_curve_is_refused_by_the_real_session_before_a_frame() {
+        let handle =
+            SessionRunner::start_with_policy(VirtualA3949, target(), ReconnectPolicy::External);
+        let view = confirmed_view(&handle).await;
+        let mut eq = EqState::new();
+        eq.apply_view(&view);
+        assert!(eq.available(), "the measured A3949 state reports a curve");
+        assert_eq!(Some(ModelDriver::A3949), eq.model());
+        let requested = eq.curve_with(0, 60).expect("the first band exists");
+        assert!(
+            !ModelDriver::A3949.equalizer_is_writable(requested),
+            "the core's own rule refuses the custom curve"
+        );
+        let error = handle
+            .set_eq_live_in_generation(requested, view.generation)
+            .expect_err("the session refuses the custom curve before a frame");
+        assert_eq!(DispatchError::InvalidEqualizer, error);
+        assert_eq!(Some(EqOutcome::Invalid), refusal_outcome(&error));
+        // The refused request never becomes the confirmed curve.
+        assert_eq!(view.last_confirmed, snapshot(&handle).last_confirmed);
+        handle.close().await.expect("close the virtual link");
+    }
+
+    /// The A3909 state carries only the preset id, so a live custom curve can be acknowledged but never confirmed.
+    /// The page's typed path is exercised against a real session: the request is accepted, no fresh snapshot carries
+    /// it, and the bounded settle reports the write as unconfirmed while keeping the confirmed curve.
+    #[tokio::test(start_paused = true)]
+    async fn the_a3909_live_curve_waits_for_a_confirmation_the_state_cannot_carry() {
+        let handle =
+            SessionRunner::start_with_policy(VirtualA3909, target(), ReconnectPolicy::External);
+        let view = confirmed_view(&handle).await;
+        let reported = view
+            .last_confirmed
+            .and_then(|state| state.equalizer)
+            .expect("the A3909 state reports a curve");
+        let mut eq = EqState::new();
+        eq.apply_view(&view);
+        assert_eq!(Some(ModelDriver::A3909), eq.model());
+        assert_eq!(Some(reported), eq.confirmed_curve());
+        let requested = eq.curve_with(0, 60).expect("the first band exists");
+        assert_ne!(reported.volume_adjustments, requested.volume_adjustments);
+        handle
+            .set_eq_live_in_generation(requested, view.generation)
+            .expect("the session accepts an acknowledged custom curve");
+        eq.pending = Some(Pending {
+            generation: view.generation,
+            setting: requested,
+        });
+
+        // A fresh confirmed snapshot of the acknowledgement-only device still reports its own curve.
+        for _ in 0..3 {
+            tokio::task::yield_now().await;
+            eq.apply_view(&snapshot(&handle));
+            assert_eq!(
+                Some(requested),
+                eq.pending_curve(),
+                "no confirmed snapshot reports the requested curve"
+            );
+            assert_eq!(
+                Some(reported.volume_adjustments),
+                eq.confirmed_curve().map(|curve| curve.volume_adjustments)
+            );
+        }
+
+        // The bounded settle is the acknowledgement-only fallback: the page stops awaiting the answer, reports the
+        // write as unconfirmed and keeps the curve the device reports. It never claims the device kept the old value.
+        assert!(settle_expiry(&mut eq, view.generation, requested));
+        assert_eq!(None, eq.pending_curve());
+        assert_eq!(EqOutcome::Unconfirmed, eq.outcome);
+        assert_eq!(
+            Some(reported.volume_adjustments),
+            eq.shown_curve().map(|curve| curve.volume_adjustments),
+            "the last confirmed curve stays on the page"
+        );
+        handle.close().await.expect("close the virtual link");
+    }
+
+    #[test]
+    fn a_confirmed_snapshot_clears_the_unconfirmed_notice() {
+        let state = a3954_state();
+        let mut eq = EqState::new();
+        eq.apply_view(&ready(state));
+        let setting = eq.curve_with(0, 45).expect("the band exists");
+        eq.pending = Some(Pending {
+            generation: 1,
+            setting,
+        });
+        assert!(settle_expiry(&mut eq, 1, setting));
+        assert_eq!(EqOutcome::Unconfirmed, eq.outcome);
+
+        // A fresh confirmed snapshot that reports the requested curve is the confirmation the settle could not see.
+        let mut confirmed = state;
+        confirmed.equalizer = Some(setting);
+        confirmed.equalizer_left = Some(setting);
+        eq.pending = Some(Pending {
+            generation: 1,
+            setting,
+        });
+        eq.apply_view(&ready(confirmed));
+        assert_eq!(None, eq.pending);
+        assert_eq!(
+            EqOutcome::None,
+            eq.outcome,
+            "a confirmed write clears the unconfirmed notice"
+        );
+
+        // Another generation's snapshot starts a new page state: the old notice cannot outlive its connection.
+        eq.outcome = EqOutcome::Unconfirmed;
+        let mut newer = ready(confirmed);
+        newer.generation = 2;
+        eq.apply_view(&newer);
+        assert_eq!(EqOutcome::None, eq.outcome);
+    }
+
+    #[test]
+    fn the_settle_drops_only_the_position_it_was_scheduled_for() {
+        let state = a3954_state();
+        let mut eq = EqState::new();
+        eq.apply_view(&ready(state));
+        let setting = eq.curve_with(0, 45).expect("the band exists");
+        eq.pending = Some(Pending {
+            generation: 1,
+            setting,
+        });
+        let mut newer = setting;
+        newer.volume_adjustments[0] = 44;
+        // A value from another connection and a newer value are not this deadline's position.
+        assert!(!settle_expiry(&mut eq, 2, setting));
+        assert_eq!(Some(setting), eq.pending_curve());
+        assert_eq!(EqOutcome::None, eq.outcome);
+        assert!(!settle_expiry(&mut eq, 1, newer));
+        assert_eq!(Some(setting), eq.pending_curve());
+        assert_eq!(EqOutcome::None, eq.outcome);
+        // The matching deadline drops the pending position, reports the write as unconfirmed and keeps the confirmed
+        // curve, without claiming the device kept it.
+        assert!(settle_expiry(&mut eq, 1, setting));
+        assert_eq!(None, eq.pending_curve());
+        assert_eq!(EqOutcome::Unconfirmed, eq.outcome);
+        assert_eq!(
+            eq.confirmed_curve().map(|curve| curve.volume_adjustments),
+            eq.shown_curve().map(|curve| curve.volume_adjustments),
+            "the acknowledgement-only case keeps the last confirmed curve"
+        );
+    }
+
+    /// The settle deadline is a real timer: the pending position survives its whole window and only then returns the
+    /// page to the confirmed curve. This replaces the old constant comparison, which restated the constant itself.
+    #[tokio::test(start_paused = true)]
+    async fn the_settle_deadline_clears_the_awaited_position_after_its_window() {
+        let state = a3954_state();
+        let shared = Arc::new(Mutex::new(EqState::new()));
+        let setting = {
+            let mut eq = shared.lock().expect("the state is not poisoned");
+            eq.apply_view(&ready(state));
+            let setting = eq.curve_with(0, 45).expect("the band exists");
+            eq.pending = Some(Pending {
+                generation: 1,
+                setting,
+            });
+            setting
+        };
+        let task = {
+            let shared = Arc::clone(&shared);
+            tokio::spawn(async move {
+                tokio::time::sleep(PENDING_SETTLE).await;
+                let mut eq = shared.lock().expect("the state is not poisoned");
+                settle_expiry(&mut eq, 1, setting)
+            })
+        };
+        tokio::time::advance(PENDING_SETTLE - Duration::from_millis(1)).await;
+        tokio::task::yield_now().await;
+        assert!(
+            shared
+                .lock()
+                .expect("the state is not poisoned")
+                .pending_curve()
+                .is_some(),
+            "the position is not dropped before the window ends"
+        );
+        tokio::time::advance(Duration::from_millis(2)).await;
+        assert!(
+            task.await.expect("the settle task completes"),
+            "the deadline drops the position it was scheduled for"
+        );
+        let state = shared.lock().expect("the state is not poisoned");
+        assert_eq!(None, state.pending_curve());
+        assert_eq!(
+            EqOutcome::Unconfirmed,
+            state.outcome,
+            "a settle deadline reports the write as unconfirmed, not as applied"
+        );
+    }
+}

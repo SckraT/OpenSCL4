@@ -26,7 +26,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 mod equalizer;
 mod presets;
 mod settings;
-mod tray;
+pub mod tray;
 
 pub use tray::show_from_elsewhere;
 
@@ -410,18 +410,19 @@ impl App {
 
     fn on_event(&mut self, event: Event) {
         match event {
-            #[cfg(target_os = "linux")]
             Event::TrayStatus(status) => {
-                let registered = status.registered && self.tray.is_some();
-                if self.tray_host == status.host && self.tray_registered == registered {
-                    return;
+                let current = tray::release_tray_presence(self.tray.is_some(), status);
+                match tray::tray_report(self.tray_presence(), current) {
+                    tray::TrayReport::Unchanged => {}
+                    tray::TrayReport::Changed { reopen } => {
+                        if reopen {
+                            self.open_window();
+                        }
+                        self.tray_host = current.host;
+                        self.tray_registered = current.registered;
+                        self.sync_tray();
+                    }
                 }
-                if !registered && self.tray_registered {
-                    self.open_window();
-                }
-                self.tray_host = status.host;
-                self.tray_registered = registered;
-                self.sync_tray();
             }
             #[cfg(target_os = "linux")]
             Event::SystemDark(dark) => {

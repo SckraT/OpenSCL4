@@ -6,6 +6,25 @@ use crate::settings::Equalizer;
 
 pub use crate::equalizer_profiles::{TransferProfile, decibels, device_values, profiles_json};
 
+/// The measured visible frequencies of the common equalizer curve.
+///
+/// The eight-band layouts store the same bands they show; the legacy family stores ten and shows the measured eight.
+/// This is the shared table both clients expose through [`visible_equalizer_bands`]; the Motion+ nine-band legacy
+/// scale is the CLI's own layout and is not described here.
+const COMMON_BAND_HZ: [u16; 8] = [100, 200, 400, 800, 1600, 3200, 6400, 12800];
+
+/// The visible band frequencies of a model whose stored curve has `stored_bands` bands.
+///
+/// `None` for a layout this rule does not describe (the Motion+ nine-band legacy scale has its own table in the CLI,
+/// which is the client that supports it). Keeping the common table here means the desktop page and the CLI setting
+/// contract cannot drift apart.
+pub fn visible_equalizer_bands(stored_bands: usize) -> Option<&'static [u16]> {
+    match stored_bands {
+        8 | 10 => Some(&COMMON_BAND_HZ),
+        _ => None,
+    }
+}
+
 pub fn parse_profiles(text: &str) -> Option<Vec<TransferProfile>> {
     equalizer_profiles::parse_profiles(text.trim()).ok()
 }
@@ -292,6 +311,24 @@ mod tests {
         assert_eq!("0", format_equalizer_value(0, 1));
         assert_eq!("-0.5", format_equalizer_value(-5, 1));
         assert_eq!("6", format_equalizer_value(6, 0));
+    }
+
+    #[test]
+    fn the_visible_bands_are_the_measured_common_curve() {
+        let bands = visible_equalizer_bands(10).expect("the legacy family shows the common curve");
+        assert_eq!(
+            &[100, 200, 400, 800, 1600, 3200, 6400, 12800],
+            bands,
+            "the measured common curve both clients show"
+        );
+        assert_eq!(
+            Some(bands),
+            visible_equalizer_bands(8),
+            "the eight-band layouts store and show the same bands"
+        );
+        // The Motion+ nine-band table is the CLI's own layout; the desktop page refuses that whole-decibel scale.
+        assert_eq!(None, visible_equalizer_bands(9));
+        assert_eq!(None, visible_equalizer_bands(4));
     }
 
     #[test]

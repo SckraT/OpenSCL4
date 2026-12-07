@@ -38,13 +38,8 @@ use openscq30_lib::{
     storage::{QuickPreset as SharedPreset, QuickPresetField as SharedField},
 };
 
-/// The legacy A3954 marker for user-defined equalizer gains.
-///
-/// The common legacy equalizer module registers `custom_preset_id: Some(0xfefe)` for the Liberty 4 Pro, and
-/// the measured `03 87` write carries that id in front of the ten bands. The marker is only used to build the
-/// write of a custom curve; it is not used for availability, which the core decides. The shared conversion
-/// [`saved_curve`] owns the value.
-pub(super) use openscq30_lib::client::saved_presets::LEGACY_CUSTOM_EQUALIZER_PRESET_ID as CUSTOM_PRESET_ID;
+/// The legacy A3954 marker for user-defined equalizer gains; [`crate::equalizer::CUSTOM_PRESET_ID`] owns the value.
+pub(super) use crate::equalizer::CUSTOM_PRESET_ID;
 
 /// The sound mode and curve the card currently confirms, which a new profile or preset saves.
 #[derive(Clone, Copy)]
@@ -276,6 +271,40 @@ impl Library {
             return false;
         };
         preset_summary(&applied, &shared_settings(current), None).status != PresetStatus::NotApplied
+    }
+
+    /// Deletes one saved equalizer profile and commits the store. Returns whether it existed.
+    pub(super) fn delete_profile(
+        &mut self,
+        model: ModelDriver,
+        name: &str,
+    ) -> Result<bool, LibraryError> {
+        let key = key(model, name);
+        let mut snapshot = self.snapshot.clone();
+        let before = snapshot.equalizer_profiles.len();
+        snapshot.equalizer_profiles.retain(|saved| saved.key != key);
+        if snapshot.equalizer_profiles.len() == before {
+            return Ok(false);
+        }
+        self.commit(snapshot)?;
+        Ok(true)
+    }
+
+    /// Deletes one saved quick preset and commits the store. Returns whether it existed.
+    pub(super) fn delete_preset(
+        &mut self,
+        model: ModelDriver,
+        name: &str,
+    ) -> Result<bool, LibraryError> {
+        let key = key(model, name);
+        let mut snapshot = self.snapshot.clone();
+        let before = snapshot.quick_presets.len();
+        snapshot.quick_presets.retain(|saved| saved.key != key);
+        if snapshot.quick_presets.len() == before {
+            return Ok(false);
+        }
+        self.commit(snapshot)?;
+        Ok(true)
     }
 
     /// Commits the new snapshot and keeps it only after the store accepted it.

@@ -11,6 +11,26 @@ OpenSCL4 is an independent fork of [OpenSCQ30](https://github.com/Oppzippy/OpenS
 - `screenshots/` contains legacy GUI illustrations. They do not represent the current Slint interface. Current OpenSCL4 1.0.0 screenshots under [`docs/images/`](../images/) were captured from the 1.0.0 packages; they are not inherited assets. Historical demonstrations: [upstream desktop video](https://github.com/user-attachments/assets/3df615f5-2e5d-44e8-9604-f5175c11ea5b) and [upstream Android video](https://github.com/user-attachments/assets/bf48a9f3-db73-4f26-b1e7-edac5f3fba32).
 - Upstream URLs inside dependency patches and regression-test references identify the actual source of that dependency or evidence. They are not fork support links and should not be replaced mechanically.
 
+## SoundcoreNext improvements adapted into the OpenSCL4 window
+
+The closed desktop pilot's `--desktop-pilot` start opens the existing OpenSCL4 window (`desktop/ui/app.slint`) on the
+modular session. The transfer from SoundcoreNext `v2.0.0`
+(`c1bf3e6881d2806972bf1fbe7f52fd5589997462`, GPL-3.0-or-later, Copyright (C) 2026 Soundcore research contributors) is
+limited to improvements of components that window already uses:
+
+- `desktop/ui/components/modes.slint` (`ModeTile`): the selected mode is exposed to assistive technology
+  (`accessible-checkable` and `accessible-checked`), following the donor's `ModeTile` pattern. The tile label stays
+  the window's own localized settings option: the protocol values already reach the page localized, so no
+  protocol-to-text mapping was added;
+- `desktop/ui/components/basics.slint`: `Chip` and `Toggle` expose `accessible-enabled` and
+  `accessible-checkable`, and `CheckRow` exposes `accessible-checkable`, so the state they already draw reaches
+  assistive technology. `Button` and the other shared primitives keep their existing `accessible-role`, label and
+  default action; this transfer does not add a state they do not draw.
+
+The donor's separate pilot-window components (`device_card.slint`, `sound_mode.slint`, `equalizer.slint` and its
+`pilot.slint` composition) are not part of this transfer; that earlier work was superseded by the window-level
+integration. The pilot's bindings, session rules and protocol behavior remain this project's own.
+
 ## Current identity and support
 
 The current clients install as OpenSCL4. The Android release ID is `io.github.sckrat.openscl4`; Windows installer/app identity and Linux desktop ID are separate from upstream. Desktop data lives under `openscl4/` in the platform configuration directory; Android uses its own application sandbox. There is no automatic data import from OpenSCQ30. See [ADR 0003](../adr/0003-separate-application-identity.md).

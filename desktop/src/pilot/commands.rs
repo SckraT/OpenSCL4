@@ -1,0 +1,147 @@
+//! Shared session-command submission and result typing for the pilot bindings.
+//!
+//! The audio and device-settings bindings own different actions and different per-area state, but they end a
+//! command the same way: the session admits it against a connection generation, the accepted command completes
+//! on a confirmed snapshot revision, and the typed result is shown on the card. That shared contract lives here,
+//! so a change to the session API (`dispatch_in_generation`, `wait_with_revision`, the command outcome and error
+//! types) happens in one place instead of in every binding.
+
+use std::sync::Arc;
+
+use openscl4_session::{
+    CommandError, CommandOutcome, DeviceState, DispatchError, SessionCommand, SessionError,
+    SessionHandle,
+};
+
+use super::{Dispatch, Event};
+use crate::pilot::ui::PilotOutcome;
+
+/// The typed end of one submitted action.
+pub(super) enum End {
+    /// The session accepted the command and returned its eventual outcome.
+    // The outcome carries the confirmed snapshot every caller needs; a box keeps the event channel small.
+    Outcome(Box<CommandOutcome>),
+    /// The accepted command could not be confirmed.
+    Command(CommandError),
+}
+
+/// The last result of one card area, as the window shows it.
+#[derive(Clone, Default)]
+pub(super) struct Outcome {
+    pub(super) kind: PilotOutcome,
+    pub(super) code: String,
+}
+
+impl Outcome {
+    /// A result for an action this binding did not submit.
+    pub(super) fn rejected(code: impl Into<String>) -> Self {
+        Self {
+            kind: PilotOutcome::Rejected,
+            code: code.into(),
+        }
+    }
+
+    /// A submitted action waiting for its typed end.
+    pub(super) fn pending() -> Self {
+        Self {
+            kind: PilotOutcome::Pending,
+            code: String::new(),
+        }
+    }
+}
+
+/// The discrete operation a card area is waiting for, so a late result of an older connection cannot unblock it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Operation<A: Copy + Eq> {
+    pub(super) generation: u64,
+    pub(super) area: A,
+}
+
+/// The completion of one accepted command, before the binding attaches its own area and name.
+pub(super) struct Finished {
+    pub(super) generation: u64,
+    /// The confirmed snapshot revision the session had when the command completed. A view newer than this one
+    /// carries a fresher confirmed state than the snapshot the command's outcome carries.
+    pub(super) revision: u64,
+    pub(super) end: End,
+}
+
+/// Enqueues one command for the connection generation the card shows and watches it on the runtime.
+///
+/// The caller sets its own busy/operation state before calling this; the returned task only waits for the typed
+/// completion and hands it to `finished`, which builds the binding's event. The session's own admission decides
+/// whether the command is accepted; a refused submission is returned as its typed [`DispatchError`] and no task
+/// is started.
+pub(super) fn submit(
+    handle: &SessionHandle,
+    generation: u64,
+    command: SessionCommand,
+    runtime: &tokio::runtime::Handle,
+    dispatch: &Dispatch,
+    finished: impl FnOnce(Finished) -> Event + Send + 'static,
+) -> Result<tokio::task::JoinHandle<()>, DispatchError> {
+    let pending = handle.dispatch_in_generation(command, generation)?;
+    let dispatch = Arc::clone(dispatch);
+    Ok(runtime.spawn(async move {
+        let (end, revision) = match pending.wait_with_revision().await {
+            (Ok(outcome), revision) => (End::Outcome(Box::new(outcome)), revision),
+            (Err(error), revision) => (End::Command(error), revision),
+        };
+        dispatch(finished(Finished {
+            generation,
+            revision,
+            end,
+        }));
+    }))
+}
+
+/// The stable code of a submission the session refused before the command entered its queue.
+pub(super) fn dispatch_code(error: DispatchError) -> String {
+    format!("DispatchError::{error:?}")
+}
+
+/// The typed outcome the window shows, its stable variant and, when the session confirmed a command, the fresh
+/// confirmed snapshot that command returned.
+pub(super) fn describe(end: &End) -> (PilotOutcome, String, Option<DeviceState>) {
+    match end {
+        End::Outcome(outcome) => match outcome.as_ref() {
+            CommandOutcome::Applied(state) => {
+                (PilotOutcome::Applied, "Applied".to_string(), Some(*state))
+            }
+            CommandOutcome::AlreadyInState(state) => (
+                PilotOutcome::AlreadyInState,
+                "AlreadyInState".to_string(),
+                Some(*state),
+            ),
+            CommandOutcome::Accepted(state) => {
+                (PilotOutcome::Accepted, "Accepted".to_string(), Some(*state))
+            }
+            other => (PilotOutcome::Failed, format!("Outcome({other:?})"), None),
+        },
+        End::Command(CommandError::Disconnected) => (
+            PilotOutcome::Disconnected,
+            "CommandError::Disconnected".to_string(),
+            None,
+        ),
+        End::Command(CommandError::Unconfirmed(SessionError::Timeout(stage))) => (
+            PilotOutcome::TimedOut,
+            format!("CommandError::Unconfirmed(Timeout({stage:?}))"),
+            None,
+        ),
+        End::Command(CommandError::Unconfirmed(error)) => (
+            PilotOutcome::Unconfirmed,
+            format!("CommandError::Unconfirmed({error:?})"),
+            None,
+        ),
+        End::Command(CommandError::ReadTimeout(error)) => (
+            PilotOutcome::TimedOut,
+            format!("CommandError::ReadTimeout({error:?})"),
+            None,
+        ),
+        End::Command(error) => (
+            PilotOutcome::Failed,
+            format!("CommandError::{error:?}"),
+            None,
+        ),
+    }
+}

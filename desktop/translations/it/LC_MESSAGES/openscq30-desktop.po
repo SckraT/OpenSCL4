@@ -244,6 +244,12 @@ msgstr "Impostazioni Bluetooth"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Impossibile modificare «{}». Il dispositivo ha mantenuto il valore precedente."
 
+msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "La modifica di «{}» è stata inviata, ma il dispositivo non l’ha confermata. Il valore attuale non è noto."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "La modifica è stata inviata, ma il dispositivo non l’ha confermata. È mostrata l’ultima curva confermata."
+
 msgid "Retry"
 msgstr "Riprova"
 
@@ -1133,3 +1139,80 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 
 msgid "Accepted"
 msgstr "Accettato"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "Disconnetti"
+
+msgid "Capture frames"
+msgstr "Cattura frame"
+
+msgid "Atmospheric pressure"
+msgstr "Pressione atmosferica"
+
+msgid "Remote camera"
+msgstr "Fotocamera remota"
+
+msgid "Find device"
+msgstr "Trova dispositivo"
+
+msgid "Spatial audio on the case"
+msgstr "Audio spaziale sulla custodia"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Alza il volume"
+
+msgid "Volume down"
+msgstr "Abbassa il volume"
+
+msgid "Previous song"
+msgstr "Brano precedente"
+
+msgid "Next song"
+msgstr "Brano successivo"
+
+msgid "Ambient sound mode"
+msgstr "Modalità Suono ambientale"
+
+msgid "Voice assistant"
+msgstr "Assistente vocale"
+
+msgid "Play/pause"
+msgstr "Riproduzione/Pausa"
+
+msgid "Bass up"
+msgstr "Bass up"
+
+msgid "Gaming mode"
+msgstr "Modalità gioco"
+
+msgid "Disabled"
+msgstr "Disabilitato"
+
+msgid "Action {}"
+msgstr "Azione {}"
+
+msgid "Reset buttons"
+msgstr "Reimposta i comandi predefiniti"
+
+msgid "Device {}"
+msgstr "Dispositivo {}"
+
+msgid "Case language"
+msgstr "Lingua della custodia"
+
+msgid "Japanese"
+msgstr "Giapponese"
+
+msgid "English"
+msgstr "Inglese"
+
+msgid "Chinese"
+msgstr "Cinese"
+
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "Impossibile identificare questo dispositivo. Potrebbe non essere supportato da questa versione."

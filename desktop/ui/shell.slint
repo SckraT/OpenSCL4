@@ -16,6 +16,25 @@ component NavItem inherits Rectangle {
     accessible-label: Strings.title(page);
     accessible-item-selected: active;
     accessible-action-default => { Actions.navigate(page); }
+    forward-focus: focus;
+    if focus.has-focus: Rectangle {
+        x: 2px;
+        y: 2px;
+        width: root.width - 4px;
+        height: root.height - 4px;
+        border-radius: root.border-radius - 2px;
+        border-width: 2px;
+        border-color: Theme.primary;
+    }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                Actions.navigate(root.page);
+                return accept;
+            }
+            reject
+        }
+    }
     HorizontalLayout {
         padding-left: root.compact ? 0px : 11px;
         padding-right: root.compact ? 0px : 8px;
@@ -169,7 +188,7 @@ export component Sidebar inherits Rectangle {
             page: Page.devices;
             compact: root.compact;
         }
-        NavItem {
+        if !AppState.pilot-limited: NavItem {
             page: Page.settings;
             compact: root.compact;
         }

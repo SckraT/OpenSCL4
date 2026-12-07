@@ -45,6 +45,29 @@ pub fn setting_availability(settings: &SettingMap, setting_id: &str) -> SettingA
     SettingAvailability::Available
 }
 
+/// The availability of LDAC from the confirmed facts a modular-core client holds.
+///
+/// The modular core reports the same measured facts as the legacy setting map: whether the model reports the
+/// flag and whether a fresh read-back can confirm a change. Both clients decide from those facts, so the
+/// read-only reason and its wording stay here instead of being copied into a client.
+///
+/// A state that reports no flag has no readable value, so it offers no control. A reported flag that cannot be
+/// changed is read-only with [`AvailabilityReason::RequiresBothEarbuds`], the shared client rule for LDAC.
+pub const fn ldac_availability(reports_value: bool, write_available: bool) -> SettingAvailability {
+    if !reports_value {
+        return SettingAvailability::Unavailable {
+            reason: AvailabilityReason::NoReadBack,
+        };
+    }
+    if write_available {
+        SettingAvailability::Available
+    } else {
+        SettingAvailability::ReadOnly {
+            reason: AvailabilityReason::RequiresBothEarbuds,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,5 +189,37 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The modular core reports the same measured facts as the legacy setting map, so a core-backed client
+    /// decides LDAC's availability with the same reason and wording instead of a local copy.
+    #[test]
+    fn modular_core_ldac_facts_use_the_shared_availability_reasons() {
+        assert_eq!(
+            SettingAvailability::Available,
+            ldac_availability(true, true),
+            "a reported flag whose write is admitted is available"
+        );
+        assert_eq!(
+            SettingAvailability::ReadOnly {
+                reason: AvailabilityReason::RequiresBothEarbuds
+            },
+            ldac_availability(true, false),
+            "a reported flag that cannot be changed is read-only with the shared reason"
+        );
+        assert_eq!(
+            SettingAvailability::Unavailable {
+                reason: AvailabilityReason::NoReadBack
+            },
+            ldac_availability(false, false),
+            "a state that reports no flag offers no control"
+        );
+        assert_eq!(
+            SettingAvailability::Unavailable {
+                reason: AvailabilityReason::NoReadBack
+            },
+            ldac_availability(false, true),
+            "an unreported flag stays unavailable even if a write would be admitted"
+        );
     }
 }
