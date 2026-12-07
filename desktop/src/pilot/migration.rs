@@ -14,8 +14,10 @@
 //! atomically; the marker is written after it through a temporary file and one rename, and its version is read
 //! before its shape, so a marker a newer build wrote is reported as unsupported instead of being taken for a
 //! partial one and overwritten. A start interrupted before the marker repeats the merge, which adds nothing
-//! that exists. A retained snapshot from an interrupted start finishes the import even when the source has
-//! since gone.
+//! that exists. The store is published before the marker and never removed to undo it, so a marker that could
+//! not be written leaves an unfinished import: the published records are kept, the library is not activated,
+//! and the next start records the marker after the idempotent merge. A retained snapshot from an interrupted
+//! start finishes the import even when the source has since gone.
 //!
 //! A failed import activates nothing: the source and any retained copy stay as they are, the reason becomes
 //! the library's stable code on the card, and the profile and preset areas stay read-only until the next
@@ -79,6 +81,10 @@ pub(super) enum Error {
     /// The completion marker is unreadable, or from a newer format. It is kept; removing it repeats the
     /// import, which adds only the records the store does not have.
     Marker,
+    /// The merged store was published atomically, but its completion marker could not be written. The import
+    /// is unfinished: the library is not activated, the published records are kept, and the next start repeats
+    /// the idempotent merge and records the marker.
+    Incomplete,
     /// The 1.x database could not be cached and read.
     Sqlite,
     /// The retained snapshot cannot be read or contains invalid data, so the import waits instead of replacing
@@ -98,6 +104,7 @@ impl Error {
             Self::OverlappingPaths => "ProfileMigration(OverlappingPaths)",
             Self::Io => "ProfileMigration(Io)",
             Self::Marker => "ProfileMigration(Marker)",
+            Self::Incomplete => "ProfileMigration(Incomplete)",
             Self::Sqlite => "ProfileMigration(Sqlite)",
             Self::RetainedSnapshot => "ProfileMigration(RetainedSnapshot)",
             Self::InvalidRecord => "ProfileMigration(InvalidRecord)",
@@ -127,12 +134,23 @@ enum Completion {
 /// A missing marker means the import has not completed, so it merges into the store: a store an earlier 2.0
 /// build wrote keeps its records and gains only the missing 1.x ones. The source is opened read-only; the
 /// retained copy is written before the store is published, and the store is published atomically by the
-/// shared merge. A source that has gone together with a retained snapshot still completes an interrupted
-/// import; only when neither exists is this a fresh installation. A completed marker is verified against the
-/// store it records: a missing store is repaired from the retained snapshot, while a store that cannot be
-/// read is reported and never replaced. This performs blocking filesystem and database work, so the pilot
-/// calls it once before showing its window.
+/// shared merge. The completion marker is recorded only after that publication, so a store whose marker could
+/// not be written is an incomplete import: the records stay published and the next start repeats the
+/// idempotent merge and records the marker. A source that has gone together with a retained snapshot still
+/// completes an interrupted import; only when neither exists is this a fresh installation. A completed marker
+/// is verified against the store it records: a missing store is repaired from the retained snapshot, while a
+/// store that cannot be read is reported and never replaced. This performs blocking filesystem and database
+/// work, so the pilot calls it once before showing its window.
 pub(super) fn run(config_dir: &Path) -> Result<Outcome, Error> {
+    run_with(config_dir, record_completion)
+}
+
+/// [`run`] with the completion record as a parameter, so a test can make the marker publication fail after
+/// the store is already active. Production always passes [`record_completion`].
+pub(super) fn run_with(
+    config_dir: &Path,
+    record: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<Outcome, Error> {
     let marker = config_dir.join(MARKER_FILE);
     match completion(&marker)? {
         Completion::Completed => {
@@ -183,10 +201,15 @@ pub(super) fn run(config_dir: &Path) -> Result<Outcome, Error> {
                 imported = merged.imported,
                 "merged the 1.x equalizer profiles and quick presets"
             );
-            if let Err(error) = record_completion(&marker) {
-                // The records are active and a repeated merge adds nothing that exists, so the next start
-                // repairs the marker instead of leaving the imported data behind an unavailable library.
-                tracing::warn!("could not record the completed 1.x profile import: {error}");
+            // The store is published atomically before its completion is recorded. A marker that cannot be
+            // written therefore means the import is unfinished, not completed: the store is kept on disk and
+            // the next start repeats the merge, which adds nothing that exists, and records the marker. The
+            // library stays unavailable instead of opening records the completion does not cover.
+            if let Err(error) = record(&marker) {
+                tracing::warn!(
+                    "could not record the completed 1.x profile import; the next start retries it: {error}"
+                );
+                return Err(Error::Incomplete);
             }
             Ok(Outcome::Imported)
         }
@@ -286,6 +309,8 @@ mod tests {
     use super::fixture::{PRESET, PRESET_GAINS, PROFILE, PROFILE_GAINS, legacy_database};
     use super::*;
     use crate::config::{AppTheme, Config, ContentScale};
+    use crate::model::overview::OverviewLayout;
+    use crate::presentation::Presentation;
 
     /// The configuration file the release client keeps its platform settings in.
     fn write_platform_settings(config_dir: &Path) -> std::path::PathBuf {
@@ -397,7 +422,7 @@ mod tests {
         assert_eq!(preset.fields[0].setting_id, "ambientSoundMode");
         assert_eq!(
             preset.fields[0].value,
-            PresetValue::String("noiseCanceling".to_owned())
+            PresetValue::String("Normal".to_owned())
         );
         assert_eq!(preset.fields[1].setting_id, "manualNoiseCanceling");
         assert_eq!(preset.fields[1].value, PresetValue::I32(3));
@@ -618,6 +643,189 @@ mod tests {
         );
     }
 
+    /// A mark that cannot be written after the store was published leaves the import incomplete: it is never
+    /// reported as imported, the library stays unavailable, and the next start records the missing mark.
+    #[test]
+    fn a_marker_write_failure_is_an_incomplete_import_instead_of_a_completed_one() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let source = directory.path().join(DATABASE_FILE);
+        drop(legacy_database(&source));
+        let original_source = fs::read(&source).expect("read the 1.x database");
+
+        assert_eq!(
+            run_with(directory.path(), |_| Err(io::Error::other(
+                "the completion marker cannot be written"
+            ))),
+            Err(Error::Incomplete),
+            "a marker write failure must not be reported as a completed import"
+        );
+        assert_eq!(Error::Incomplete.code(), "ProfileMigration(Incomplete)");
+
+        // the store was published atomically before the mark, so its data survives the failed start
+        let snapshot = ProfileStore::new(destination(directory.path()))
+            .load()
+            .expect("read the published store")
+            .expect("the store was published before the mark");
+        assert_eq!(
+            (
+                snapshot.equalizer_profiles.len(),
+                snapshot.quick_presets.len()
+            ),
+            (2, 1),
+            "the merged records are on disk even though the import is not recorded"
+        );
+        assert!(
+            directory.path().join(BACKUP_FILE).exists(),
+            "the retained snapshot is kept for recovery and retry"
+        );
+        assert!(
+            !completion_marker(directory.path()).exists(),
+            "a failed marker write records nothing"
+        );
+        assert_eq!(
+            fs::read(&source).expect("the source is still there"),
+            original_source,
+            "a failed marker write neither deletes nor rewrites the source"
+        );
+
+        // the next start finishes the import; the published store is not rewritten and stays idempotent
+        let published = fs::read(destination(directory.path())).expect("read the published store");
+        assert_eq!(run(directory.path()), Ok(Outcome::Imported));
+        assert!(
+            fs::read_to_string(completion_marker(directory.path()))
+                .expect("the completion marker was written on the next start")
+                .contains("\"schema_version\":1")
+        );
+        assert_eq!(
+            fs::read(destination(directory.path())).expect("the active store is still there"),
+            published,
+            "completing the import must not rewrite the already published records"
+        );
+        assert_eq!(
+            run(directory.path()),
+            Ok(Outcome::AlreadyActive),
+            "a repeat after the completion is idempotent"
+        );
+        assert_eq!(
+            fs::read(&source).expect("the source is still there"),
+            original_source
+        );
+    }
+
+    /// An incomplete import keeps the store a previous 2.0 build wrote, adds only the missing 1.x records and
+    /// finishes on the next start without duplicates or a rewrite of the active data.
+    #[test]
+    fn an_incomplete_import_keeps_the_existing_store_and_its_2_0_records() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let source = directory.path().join(DATABASE_FILE);
+        drop(legacy_database(&source));
+        // the pilot wrote this store before the import existed; it is not proof of a completed import
+        let store = pre_import_store(directory.path());
+
+        assert_eq!(
+            run_with(directory.path(), |_| Err(io::Error::other(
+                "the completion marker cannot be written"
+            ))),
+            Err(Error::Incomplete)
+        );
+        let merged = store
+            .load()
+            .expect("read the merged store")
+            .expect("the merged store is published");
+        assert_eq!(
+            merged
+                .equalizer_profile("A3954", PROFILE)
+                .expect("the saved 2.0 profile is still there")
+                .volume_adjustments,
+            [9],
+            "the 2.0 record wins the same model and name"
+        );
+        assert_eq!(
+            merged
+                .equalizer_profile("A3004", "Другое")
+                .expect("the other 2.0 record is still there")
+                .volume_adjustments,
+            [1]
+        );
+        assert!(
+            merged.equalizer_profile("A3062", PROFILE).is_some(),
+            "the missing 1.x profile was added before the mark"
+        );
+        assert!(merged.quick_preset("A3954", PRESET).is_some());
+        assert_eq!(
+            (merged.equalizer_profiles.len(), merged.quick_presets.len()),
+            (3, 1),
+            "only the missing records were added, without duplicates"
+        );
+        assert!(
+            !completion_marker(directory.path()).exists(),
+            "the import is not recorded as complete"
+        );
+
+        let published = fs::read(destination(directory.path())).expect("read the published store");
+        assert_eq!(run(directory.path()), Ok(Outcome::Imported));
+        assert!(completion_marker(directory.path()).exists());
+        assert_eq!(
+            fs::read(destination(directory.path())).expect("the active store is still there"),
+            published,
+            "finishing the import must not rewrite the records the 2.0 store had"
+        );
+        let reopened = store
+            .load()
+            .expect("read the active store")
+            .expect("active");
+        assert_eq!(
+            (
+                reopened.equalizer_profiles.len(),
+                reopened.quick_presets.len()
+            ),
+            (3, 1),
+            "the next start adds neither a duplicate nor a rewrite"
+        );
+    }
+
+    /// An incomplete import whose source and store have gone is rebuilt from the retained snapshot, which the
+    /// published store was copied from before the marker failed.
+    #[test]
+    fn an_incomplete_import_recovers_from_the_retained_snapshot() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let source = directory.path().join(DATABASE_FILE);
+        drop(legacy_database(&source));
+        assert_eq!(
+            run_with(directory.path(), |_| Err(io::Error::other(
+                "the completion marker cannot be written"
+            ))),
+            Err(Error::Incomplete)
+        );
+
+        // the store and the source have gone since the failed start; the retained snapshot still finishes it
+        fs::remove_file(destination(directory.path())).expect("remove the published store");
+        fs::remove_file(&source).expect("remove the source");
+        assert_eq!(run(directory.path()), Ok(Outcome::Imported));
+
+        let snapshot = ProfileStore::new(destination(directory.path()))
+            .load()
+            .expect("read the repaired store")
+            .expect("the repaired store is active");
+        assert_eq!(
+            snapshot
+                .equalizer_profile("A3954", PROFILE)
+                .expect("the profile came from the retained snapshot")
+                .volume_adjustments,
+            PROFILE_GAINS.to_vec()
+        );
+        assert_eq!(
+            snapshot
+                .quick_preset("A3954", PRESET)
+                .expect("the preset came from the retained snapshot")
+                .key
+                .name,
+            PRESET
+        );
+        assert!(completion_marker(directory.path()).exists());
+        assert_eq!(run(directory.path()), Ok(Outcome::AlreadyActive));
+    }
+
     #[test]
     fn an_unsupported_marker_version_is_reported_and_kept() {
         let directory = tempfile::tempdir().expect("temporary configuration directory");
@@ -679,6 +887,17 @@ mod tests {
             Some("00:00:00:00:00:01")
         );
         assert!(!loaded.settings.tray && !loaded.settings.close_to_tray);
+
+        // the saved file the import left untouched resolves to the window presentation a user chose, so the
+        // AppWindow entry applies the theme and card order instead of the defaults; the actual application to
+        // the window is covered by `crate::presentation`.
+        let presentation = Presentation::resolve(&loaded.settings, || false);
+        assert!(presentation.dark(), "theme = \"dark\" survives the import");
+        assert_eq!(
+            presentation.layout(),
+            &OverviewLayout::parse(Some("equalizer,soundMode,!quickPresets")),
+            "the saved card order resolves to the overview layout"
+        );
     }
 
     #[test]
@@ -1053,7 +1272,9 @@ pub(super) mod fixture {
         vec![
             field(
                 SettingId::AmbientSoundMode,
-                Value::String(Cow::Borrowed("noiseCanceling")),
+                // the 1.x client stored the selected variant's name; the older lower-case captures are
+                // normalized by the shared saved-preset conversion of #274, which the combined client reuses
+                Value::String(Cow::Borrowed("Normal")),
             ),
             field(SettingId::ManualNoiseCanceling, Value::I32(3)),
             field(

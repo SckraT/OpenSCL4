@@ -32,8 +32,8 @@ pub use tray::show_from_elsewhere;
 
 use crate::{
     Actions, AppState, AppWindow, Connection as ConnectionView, ControlSide, FailureKind, Page,
-    PairedOption, PaletteChoice, Theme, ToastKind,
-    config::{Accent, AppTheme, Config, SoundModeView},
+    PairedOption, ToastKind,
+    config::{AppTheme, Config, SoundModeView},
     controller::{Command, Controller, DeviceSnapshot, Event, Failure},
     model::overview::{OverviewLayout, OverviewPreset},
     model::{
@@ -45,6 +45,7 @@ use crate::{
         sound_mode::sound_mode_scale_settings,
     },
     overview,
+    presentation::Presentation,
     rows::{self, Edit},
     system_settings, view, window_chrome,
 };
@@ -665,7 +666,7 @@ impl App {
     }
 
     fn layout(&self) -> OverviewLayout {
-        OverviewLayout::parse(self.config.settings.overview_layout.as_deref())
+        self.presentation().layout().clone()
     }
 
     /// Changes the overview's blocks; `change` gets the blocks in the order the dialog lists them.
@@ -846,25 +847,32 @@ impl App {
         self.language = languages::apply(self.config.settings.language.as_deref());
     }
 
+    /// The presentation the saved settings ask for: theme, accent, content scale and card order.
+    ///
+    /// The combined AppWindow entry of the closed pilot applies the same resolved presentation, so an update
+    /// from OpenSCL4 1.x keeps the window the user saved (#139, #273).
+    ///
+    /// The theme is resolved against the system preference here, for a path that (re)applies it. Paths that
+    /// only need the card order use [`Self::presentation`], whose already resolved dark flag avoids asking the
+    /// system again.
+    fn resolve_presentation(&self) -> Presentation {
+        Presentation::resolve(&self.config.settings, || {
+            self.system_dark
+                .unwrap_or_else(window_chrome::system_prefers_dark)
+        })
+    }
+
+    /// The saved presentation with the already resolved theme, for paths that do not change it.
+    fn presentation(&self) -> Presentation {
+        Presentation::resolve(&self.config.settings, || self.dark)
+    }
+
     fn apply_theme(&mut self) {
-        self.dark = match self.config.settings.theme {
-            AppTheme::System => self
-                .system_dark
-                .unwrap_or_else(window_chrome::system_prefers_dark),
-            AppTheme::Light => false,
-            AppTheme::Dark => true,
-        };
+        let presentation = self.resolve_presentation();
+        self.dark = presentation.dark();
         if let Some(window) = self.window() {
-            let theme = window.global::<Theme>();
-            theme.set_dark(self.dark);
-            theme.set_content_scale(self.config.settings.content_scale.factor());
-            theme.set_palette(match self.config.settings.accent {
-                Accent::Purple => PaletteChoice::Purple,
-                Accent::Sage => PaletteChoice::Sage,
-                Accent::Rose => PaletteChoice::Rose,
-            });
-            self.title_bar
-                .set(window.window(), self.config.settings.theme, self.dark);
+            presentation.apply(&window);
+            presentation.apply_title_bar(&window, &mut self.title_bar);
         }
     }
 
@@ -1098,18 +1106,9 @@ impl App {
         }
         state.set_quick_toggles(ModelRc::new(VecModel::from(shown)));
         state.set_all_toggles(ModelRc::new(VecModel::from(all)));
-        state.set_overview_rows(ModelRc::new(VecModel::from(overview::rows(
-            &layout, snapshot, sound, device,
-        ))));
-        state.set_layout_blocks(ModelRc::new(VecModel::from(overview::layout_blocks(
-            &layout, snapshot, sound, device,
-        ))));
-        state.set_layout_preset(
-            layout
-                .preset()
-                .and_then(|p| OverviewPreset::ALL.iter().position(|q| *q == p))
-                .map_or(-1, |i| i as i32),
-        );
+        // the card order and visibility the user saved, rendered by the same mapping the combined AppWindow
+        // entry uses
+        crate::presentation::apply_overview(state, &layout, snapshot, sound, device);
         let last_preset = snapshot.last_applied_preset.as_deref();
         let (on, off) = self.on_off();
         state.set_presets(ModelRc::new(VecModel::from(overview::presets(

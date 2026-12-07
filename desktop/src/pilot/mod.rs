@@ -157,8 +157,17 @@ pub fn run() -> anyhow::Result<()> {
 /// library instead of activating anything: the reason becomes the library's stable code and the next start
 /// retries from the kept source or its retained snapshot.
 fn open_library(config_dir: &Path) -> profiles::Store {
+    open_library_with(config_dir, migration::run)
+}
+
+/// [`open_library`] with the import step as a parameter, so a test can exercise the library path of an import
+/// whose completion marker could not be written. Production always passes [`migration::run`].
+fn open_library_with(
+    config_dir: &Path,
+    import: impl FnOnce(&Path) -> Result<migration::Outcome, migration::Error>,
+) -> profiles::Store {
     let store = ProfileStore::new(migration::destination(config_dir));
-    match migration::run(config_dir) {
+    match import(config_dir) {
         Ok(outcome) => {
             tracing::debug!(?outcome, "checked the 1.x profile and preset import");
             profiles::Store::open(store)
