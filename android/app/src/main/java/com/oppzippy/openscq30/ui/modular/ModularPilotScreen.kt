@@ -54,6 +54,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotToggle
 import com.oppzippy.openscq30.features.modular.ModularPilotUiState
 import com.oppzippy.openscq30.features.modular.ModularPilotViewModel
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
 import com.oppzippy.openscq30.features.modular.failureRes
 import com.oppzippy.openscq30.features.modular.formatGainTenths
 import com.oppzippy.openscq30.features.modular.statusRes
@@ -148,10 +149,11 @@ fun ModularPilotScreen(
                     onApply = viewModel::applyQuickPreset,
                 )
             }
-            if (state.storedPresets.isNotEmpty()) {
+            if (state.showsStoredPresetCard) {
                 item {
                     StoredPresetsCard(
                         presets = state.storedPresets,
+                        failure = state.storedPresetsFailure,
                         result = state.storedPresetResult,
                         canApply = state.canApplyStoredPreset,
                         onApply = viewModel::applyStoredPreset,
@@ -283,6 +285,7 @@ private fun MigrationCard(state: LegacyProfileMigrationState, onRetry: () -> Uni
 @Composable
 private fun StoredPresetsCard(
     presets: List<String>,
+    failure: StoredQuickPresetFailure?,
     result: ModularPilotStoredPresetResult?,
     canApply: Boolean,
     onApply: (String) -> Unit,
@@ -294,6 +297,16 @@ private fun StoredPresetsCard(
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SectionTitle(stringResource(R.string.modular_pilot_stored_presets_section))
+            if (failure != null) {
+                Text(
+                    stringResource(
+                        R.string.modular_pilot_stored_presets_failure,
+                        stringResource(failure.summaryRes()),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             presets.forEach { name ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),

@@ -3,10 +3,12 @@ package com.oppzippy.openscq30.features.modular
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,6 +33,8 @@ data class ModularPilotUiState(
     val quickPresetResult: ModularPilotWriteOutcome? = null,
     /** Quick presets migrated from the 1.x profile store for the connected model. */
     val storedPresets: List<String> = emptyList(),
+    /** Why the migrated preset library cannot be read; null while it reads normally. */
+    val storedPresetsFailure: StoredQuickPresetFailure? = null,
     /** The session's typed result of applying one migrated quick preset. */
     val storedPresetResult: ModularPilotStoredPresetResult? = null,
     /** Both writes of the change-and-restore equalizer action. */
@@ -87,6 +91,10 @@ data class ModularPilotUiState(
     val canApplyStoredPreset: Boolean
         get() = isWritable && storedPresets.isNotEmpty()
 
+    /** The preset card stays visible to report a store that cannot be read. */
+    val showsStoredPresetCard: Boolean
+        get() = storedPresets.isNotEmpty() || storedPresetsFailure != null
+
     val canCaptureQuickPreset: Boolean
         get() = !busy && view.connection is ModularPilotConnection.Ready && snapshot != null
 }
@@ -131,6 +139,15 @@ class ModularPilotViewModel @Inject constructor(
                         loadStoredPresets(snapshot.model)
                     }
                 }
+            }
+        }
+        // The store is published at application start and again by the explicit
+        // Retry; a screen opened before either finishes reloads its list instead
+        // of keeping the empty result of its first read.
+        viewModelScope.launch {
+            storedPresets.storeUpdates.collect {
+                storedPresetsModel = null
+                _uiState.value.snapshot?.model?.let { model -> loadStoredPresets(model) }
             }
         }
         // A screen that shows a closed session asks for one on first entry; after an explicit Disconnect it
@@ -258,21 +275,37 @@ class ModularPilotViewModel @Inject constructor(
         )
     }
 
-    /** Loads the migrated preset names of one model once per confirmed model. */
+    /** Loads the migrated preset names of one model once per confirmed model and store update. */
     private fun loadStoredPresets(model: String) {
         if (storedPresetsModel == model) return
         storedPresetsModel = model
         viewModelScope.launch {
-            val names = try {
+            val result = try {
                 storedPresets.names(model)
-            } catch (_: Exception) {
-                // A store that cannot be read is reported by the migration status;
-                // the preset card simply stays empty.
-                emptyList()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Throwable) {
+                // The list is not silently empty: an unreadable store keeps its
+                // typed reason so the screen can report it next to the migration.
+                StoredQuickPresetNames.Failed(
+                    (failure as? ModularProfileStoreException)?.toStoreFailure()
+                        ?: StoredQuickPresetFailure.UNEXPECTED,
+                )
             }
             _uiState.update { state ->
                 // A replaced connection may have published another model meanwhile.
-                if (state.snapshot?.model == model) state.copy(storedPresets = names) else state
+                if (state.snapshot?.model != model) return@update state
+                when (result) {
+                    is StoredQuickPresetNames.Available -> state.copy(
+                        storedPresets = result.names,
+                        storedPresetsFailure = null,
+                    )
+
+                    is StoredQuickPresetNames.Failed -> state.copy(
+                        storedPresets = emptyList(),
+                        storedPresetsFailure = result.failure,
+                    )
+                }
             }
         }
     }

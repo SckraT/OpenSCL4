@@ -52,7 +52,7 @@ class ModularPilotStoredPresetsTest {
     @Test
     fun theMigratedPresetsOfTheConfirmedModelAreListed() = runBlocking {
         val storedPresets = FakeStoredQuickPresetLibrary(
-            presetNames = listOf("В дороге", "Тихий"),
+            namesResult = StoredQuickPresetNames.Available(listOf("В дороге", "Тихий")),
         )
         val viewModel = viewModel(storedPresets)
         awaitReady(viewModel)
@@ -64,7 +64,7 @@ class ModularPilotStoredPresetsTest {
     @Test
     fun applyingAMigratedPresetUsesTheConfirmedModelAndName() = runBlocking {
         val storedPresets = FakeStoredQuickPresetLibrary(
-            presetNames = listOf("В дороге"),
+            namesResult = StoredQuickPresetNames.Available(listOf("В дороге")),
             result = ModularPilotStoredPresetResult(
                 outcome = ModularPilotWriteOutcome.Applied(
                     snapshot(
@@ -95,7 +95,7 @@ class ModularPilotStoredPresetsTest {
     @Test
     fun aRefusedStoredPresetKeepsItsTypedReason() = runBlocking {
         val storedPresets = FakeStoredQuickPresetLibrary(
-            presetNames = listOf("Только детекция"),
+            namesResult = StoredQuickPresetNames.Available(listOf("Только детекция")),
             result = ModularPilotStoredPresetResult(
                 outcome = ModularPilotWriteOutcome.Rejected(ModularPilotRejection.UNSUPPORTED_SETTING),
                 omittedFields = 1,
@@ -117,7 +117,9 @@ class ModularPilotStoredPresetsTest {
 
     @Test
     fun aClosedSessionDoesNotOfferOrApplyStoredPresets() = runBlocking {
-        val storedPresets = FakeStoredQuickPresetLibrary(presetNames = listOf("В дороге"))
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            namesResult = StoredQuickPresetNames.Available(listOf("В дороге")),
+        )
         val viewModel = viewModel(storedPresets)
         awaitReady(viewModel)
         awaitState(viewModel) { it.storedPresets.isNotEmpty() }
@@ -132,16 +134,65 @@ class ModularPilotStoredPresetsTest {
     }
 
     @Test
-    fun aStoreThatCannotBeReadLeavesTheListEmpty() = runBlocking {
+    fun aStoreThatCannotBeReadKeepsItsTypedCause() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            namesResult = StoredQuickPresetNames.Failed(StoredQuickPresetFailure.INVALID_DATA),
+        )
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+
+        val state = awaitState(viewModel) { it.storedPresetsFailure != null }
+        assertEquals(StoredQuickPresetFailure.INVALID_DATA, state.storedPresetsFailure)
+        assertEquals(emptyList<String>(), state.storedPresets)
+    }
+
+    @Test
+    fun aStoreThatCannotBeReadForAnUnexpectedReasonKeepsTheTypedUnexpectedCause() = runBlocking {
         val storedPresets = FakeStoredQuickPresetLibrary().apply {
-            namesFailure = IOException("damaged profile store")
+            namesFailure = IOException("the bridge failed outside its vocabulary")
         }
         val viewModel = viewModel(storedPresets)
         awaitReady(viewModel)
 
-        // The migration status reports the damaged store; the preset list stays empty
-        // instead of failing the screen.
-        assertEquals(emptyList<String>(), viewModel.uiState.first { it.canChangeMode }.storedPresets)
+        val state = awaitState(viewModel) { it.storedPresetsFailure != null }
+        assertEquals(StoredQuickPresetFailure.UNEXPECTED, state.storedPresetsFailure)
+    }
+
+    @Test
+    fun aMigrationThatFinishesAfterTheScreenOpenedReloadsThePresets() = runBlocking {
+        // The first read happens before the application start published the store:
+        // the screen is already open with an empty migrated library.
+        val storedPresets = FakeStoredQuickPresetLibrary()
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+        assertEquals(emptyList<String>(), viewModel.uiState.value.storedPresets)
+
+        // The migration publishes the store and the screen reloads it without a
+        // restart or a model change.
+        storedPresets.namesResult = StoredQuickPresetNames.Available(listOf("В дороге"))
+        storedPresets.emitStoreUpdate()
+
+        val state = awaitState(viewModel) { it.storedPresets.isNotEmpty() }
+        assertEquals(listOf("В дороге"), state.storedPresets)
+    }
+
+    @Test
+    fun aRetryAfterAFailedMigrationReloadsThePresets() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            namesResult = StoredQuickPresetNames.Failed(StoredQuickPresetFailure.UNREADABLE),
+        )
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+        awaitState(viewModel) { it.storedPresetsFailure != null }
+
+        // The explicit Retry publishes the store after the failure; the screen
+        // replaces the typed cause with the reloaded list.
+        storedPresets.namesResult = StoredQuickPresetNames.Available(listOf("В дороге"))
+        storedPresets.emitStoreUpdate()
+
+        val state = awaitState(viewModel) { it.storedPresets.isNotEmpty() }
+        assertNull(state.storedPresetsFailure)
+        assertEquals(listOf("В дороге"), state.storedPresets)
     }
 
     private fun viewModel(storedPresets: StoredQuickPresetLibrary): ModularPilotViewModel =

@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -16,24 +18,30 @@ import org.junit.Test
  *
  * The shared storage layer owns the actual import, the retained snapshot and the
  * atomic activation; these tests pin the Android process contract: one attempt at
- * a time, no attempt on a fresh install, a typed failure that keeps the 1.x data
- * and an explicit retry, and no second import after a success.
+ * a time, no attempt on a fresh install, a retry from the retained snapshot, a
+ * typed failure that keeps the 1.x data, an explicit retry, and the marker that
+ * separates a completed migration from a store a pilot build wrote earlier.
  */
 class LegacyProfileMigrationTest {
     private val paths = LegacyProfilePaths(
-        source = "/data/user/0/io.github.sckrat.openscl4/openscq30_lib.sqlite",
-        backup = "/data/user/0/io.github.sckrat.openscl4/legacy-profiles.sqlite",
-        destination = "/data/user/0/io.github.sckrat.openscl4/profiles.json",
+        source = "/app/openscq30_lib.sqlite",
+        backup = "/app/legacy-profiles.sqlite",
+        destination = "/app/profiles.json",
+        marker = "/app/profiles-migration.json",
     )
 
     private val migrationCalls = AtomicInteger(0)
+    private val markerWrites = AtomicInteger(0)
 
     private fun migration(
         sourceExists: Boolean = true,
         storeExists: Boolean = false,
+        backupExists: Boolean = false,
+        marker: LegacyMigrationMarkerState = LegacyMigrationMarkerState.Absent,
         result: Result<LegacyProfileMigrationResult> = Result.success(
             LegacyProfileMigrationResult.IMPORTED,
         ),
+        markerWriteFailure: Throwable? = null,
     ): LegacyProfileMigration = LegacyProfileMigration.forTest(
         paths = paths,
         dispatcher = Dispatchers.Default,
@@ -43,14 +51,129 @@ class LegacyProfileMigrationTest {
         },
         sourceExists = { sourceExists },
         storeExists = { storeExists },
+        backupExists = { backupExists },
+        readMarker = { marker },
+        writeMarker = {
+            markerWriteFailure?.let { throw it }
+            markerWrites.incrementAndGet()
+        },
     )
 
     @Test
     fun aFreshInstallDoesNotRunTheMigration() = runBlocking {
-        val migration = migration(sourceExists = false, storeExists = false)
+        val migration = migration(sourceExists = false, storeExists = false, backupExists = false)
 
         assertEquals(LegacyProfileMigrationState.NotNeeded, migration.ensureMigrated())
         assertEquals(0, migrationCalls.get())
+        assertEquals(0, markerWrites.get())
+    }
+
+    @Test
+    fun aRetainedSnapshotAloneRetriesTheInterruptedMigration() = runBlocking {
+        // The source was removed after an interrupted attempt; the retained
+        // snapshot still supplies the data and the gate must not report a fresh
+        // install.
+        val migration = migration(sourceExists = false, storeExists = false, backupExists = true)
+
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            migration.ensureMigrated(),
+        )
+        assertEquals(1, migrationCalls.get())
+        assertEquals(1, markerWrites.get())
+    }
+
+    @Test
+    fun aStoreWithoutAMarkerIsStillMigratedAndMarked() = runBlocking {
+        // A pilot build may have saved its own profiles before the update; the
+        // existing store alone is not a completed 1.x migration.
+        val migration = migration(sourceExists = true, storeExists = true)
+
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            migration.ensureMigrated(),
+        )
+        assertEquals(1, migrationCalls.get())
+        assertEquals("the completed migration is marked", 1, markerWrites.get())
+    }
+
+    @Test
+    fun aCompletedMarkerSkipsTheSharedMigration() = runBlocking {
+        val migration = migration(
+            sourceExists = true,
+            storeExists = true,
+            marker = LegacyMigrationMarkerState.Complete,
+        )
+
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            migration.ensureMigrated(),
+        )
+        assertEquals("a marked migration must not run again", 0, migrationCalls.get())
+        assertEquals(0, markerWrites.get())
+    }
+
+    @Test
+    fun anUnsupportedMarkerIsATypedCauseWithoutAWrite() = runBlocking {
+        val migration = migration(
+            sourceExists = true,
+            marker = LegacyMigrationMarkerState.Unsupported(version = 7),
+        )
+
+        assertEquals(
+            LegacyProfileMigrationState.Failed(
+                LegacyProfileMigrationFailure.MIGRATION_MARKER_UNSUPPORTED,
+            ),
+            migration.ensureMigrated(),
+        )
+        assertEquals(0, migrationCalls.get())
+        assertEquals(0, markerWrites.get())
+    }
+
+    @Test
+    fun aDamagedMarkerIsATypedCauseWithoutAWrite() = runBlocking {
+        val migration = migration(sourceExists = true, marker = LegacyMigrationMarkerState.Invalid)
+
+        assertEquals(
+            LegacyProfileMigrationState.Failed(
+                LegacyProfileMigrationFailure.MIGRATION_MARKER_INVALID,
+            ),
+            migration.ensureMigrated(),
+        )
+        assertEquals(0, migrationCalls.get())
+    }
+
+    @Test
+    fun aMarkerWriteFailureKeepsItsTypedCauseAndARetryMarksTheStore() = runBlocking {
+        var writeFailure: Throwable? = java.io.IOException("the data directory is read-only")
+        val manager = LegacyProfileMigration.forTest(
+            paths = paths,
+            dispatcher = Dispatchers.Default,
+            migrate = {
+                migrationCalls.incrementAndGet()
+                Result.success(LegacyProfileMigrationResult.IMPORTED)
+            },
+            sourceExists = { true },
+            storeExists = { false },
+            backupExists = { false },
+            readMarker = { LegacyMigrationMarkerState.Absent },
+            writeMarker = {
+                writeFailure?.let { throw it }
+                markerWrites.incrementAndGet()
+            },
+        )
+
+        assertEquals(
+            LegacyProfileMigrationState.Failed(LegacyProfileMigrationFailure.MIGRATION_MARKER_IO),
+            manager.ensureMigrated(),
+        )
+        writeFailure = null
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            manager.ensureMigrated(),
+        )
+        assertEquals(2, migrationCalls.get())
+        assertEquals(1, markerWrites.get())
     }
 
     @Test
@@ -100,6 +223,9 @@ class LegacyProfileMigrationTest {
             },
             sourceExists = { true },
             storeExists = { false },
+            backupExists = { false },
+            readMarker = { LegacyMigrationMarkerState.Absent },
+            writeMarker = { markerWrites.incrementAndGet() },
         )
 
         assertEquals(
@@ -118,30 +244,31 @@ class LegacyProfileMigrationTest {
             migration.ensureMigrated(),
         )
         assertEquals(2, migrationCalls.get())
+        assertEquals(1, markerWrites.get())
     }
 
     @Test
-    fun aCompletedStoreIsActivatedWithoutTheLegacySource() = runBlocking {
+    fun anUnexpectedThrowableIsTypedInsteadOfLeavingTheMigrationRunning() = runBlocking {
         val migration = LegacyProfileMigration.forTest(
             paths = paths,
             dispatcher = Dispatchers.Default,
             migrate = {
                 migrationCalls.incrementAndGet()
-                Result.success(LegacyProfileMigrationResult.ALREADY_ACTIVE)
+                throw IllegalStateException("the bridge failed outside its vocabulary")
             },
-            sourceExists = { false },
-            storeExists = { true },
+            sourceExists = { true },
+            storeExists = { false },
+            backupExists = { false },
+            readMarker = { LegacyMigrationMarkerState.Absent },
+            writeMarker = { markerWrites.incrementAndGet() },
         )
 
         assertEquals(
-            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            LegacyProfileMigrationState.Failed(LegacyProfileMigrationFailure.UNEXPECTED),
             migration.ensureMigrated(),
         )
-        assertEquals(
-            "the active store is activated without reading a missing source",
-            1,
-            migrationCalls.get(),
-        )
+        assertFalse(migration.state.value is LegacyProfileMigrationState.Running)
+        assertEquals(0, markerWrites.get())
     }
 
     @Test
@@ -156,6 +283,9 @@ class LegacyProfileMigrationTest {
             },
             sourceExists = { true },
             storeExists = { false },
+            backupExists = { false },
+            readMarker = { LegacyMigrationMarkerState.Absent },
+            writeMarker = { markerWrites.incrementAndGet() },
         )
 
         val first = async(Dispatchers.Default) { migration.ensureMigrated() }
@@ -165,17 +295,51 @@ class LegacyProfileMigrationTest {
     }
 
     @Test
-    fun thePathsAddressTheLegacyDatabaseInTheApplicationDataDirectory() {
+    fun thePathsAddressTheLegacyDataInTheApplicationDataDirectory() {
         val dataDir = File("/data/user/0/io.github.sckrat.openscl4")
         val paths = LegacyProfilePaths.forAppDataDir(dataDir)
 
         assertEquals(File(dataDir, "openscq30_lib.sqlite").path, paths.source)
         assertEquals(File(dataDir, "legacy-profiles.sqlite").path, paths.backup)
         assertEquals(File(dataDir, "profiles.json").path, paths.destination)
+        assertEquals(File(dataDir, "profiles-migration.json").path, paths.marker)
         assertEquals(
             "the migration paths must be distinct",
-            3,
-            setOf(paths.source, paths.backup, paths.destination).size,
+            4,
+            setOf(paths.source, paths.backup, paths.destination, paths.marker).size,
         )
+    }
+
+    @Test
+    fun theMarkerRoundTripsThroughItsVersionedFile() {
+        val directory = createTempDir("marker")
+        try {
+            val markerPaths = LegacyProfilePaths(
+                source = File(directory, "openscq30_lib.sqlite").path,
+                backup = File(directory, "legacy-profiles.sqlite").path,
+                destination = File(directory, "profiles.json").path,
+                marker = File(directory, "profiles-migration.json").path,
+            )
+            assertEquals(LegacyMigrationMarkerState.Absent, readMarkerFile(markerPaths))
+
+            writeMarkerFile(markerPaths)
+            assertEquals(LegacyMigrationMarkerState.Complete, readMarkerFile(markerPaths))
+
+            File(markerPaths.marker).writeText("""{"schemaVersion":7}""")
+            assertEquals(
+                LegacyMigrationMarkerState.Unsupported(7),
+                readMarkerFile(markerPaths),
+            )
+
+            File(markerPaths.marker).writeText("{not json")
+            assertEquals(LegacyMigrationMarkerState.Invalid, readMarkerFile(markerPaths))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun createTempDir(prefix: String): File = File.createTempFile(prefix, "dir").apply {
+        delete()
+        mkdirs()
     }
 }

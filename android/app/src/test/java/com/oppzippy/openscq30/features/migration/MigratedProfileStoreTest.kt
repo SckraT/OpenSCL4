@@ -5,6 +5,7 @@ import com.oppzippy.openscq30.features.modular.MigratedStoredQuickPresets
 import com.oppzippy.openscq30.features.modular.ModularDeviceService
 import com.oppzippy.openscq30.features.modular.ModularPilotMode
 import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetNames
 import com.oppzippy.openscq30.features.soundcoredevice.service.DeviceConnectionManager
 import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
 import com.oppzippy.openscq30.lib.bindings.AndroidRfcommConnectionBackend
@@ -30,6 +31,7 @@ import io.mockk.unmockkStatic
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -80,44 +82,35 @@ class MigratedProfileStoreTest {
     @Test(timeout = 60_000)
     fun aMigratedSlotKeepsItsProfileAndPresetAndAppliesToTheVirtualA3954() = runBlocking {
         val root = temporaryFolder.newFolder("update")
-        val paths = LegacyProfilePaths(
-            source = File(root, "openscq30_lib.sqlite").path,
-            backup = File(root, "legacy-profiles.sqlite").path,
-            destination = File(root, "profiles.json").path,
-        )
+        val paths = legacyPaths(root)
         val fixture = createLegacyData(paths.source)
-        val sourceBefore = File(paths.source).readBytes()
         // The application data directory also holds the widget and tile state and
-        // the application preferences; the migration only names the 1.x database,
-        // its snapshot and the store.
-        val widgetState = File(root, "datastore/setting_widget.preferences_pb")
-        widgetState.parentFile.mkdirs()
-        widgetState.writeBytes(byteArrayOf(1, 2, 3, 4))
-        val preferences = File(root, "shared_prefs/preferences.xml")
-        preferences.parentFile.mkdirs()
-        preferences.writeText("<map><int name=\"tile\" value=\"7\" /></map>")
-        val widgetStateBefore = widgetState.readBytes()
-        val preferencesBefore = preferences.readBytes()
+        // the application preferences; the migration may only add the retained
+        // snapshot and the store, so every existing file is compared byte for byte.
+        File(root, "datastore").mkdirs()
+        File(root, "datastore/setting_widget.preferences_pb").writeBytes(byteArrayOf(1, 2, 3, 4))
+        File(root, "shared_prefs").mkdirs()
+        File(root, "shared_prefs/preferences.xml")
+            .writeText("<map><int name=\"tile\" value=\"7\" /></map>")
+        val directoryBefore = directorySnapshot(root)
 
         assertEquals(
             "the first start publishes the migrated store",
             ModularLegacyMigrationOutcome.IMPORTED,
             migrateLegacyProfileStore(paths.source, paths.backup, paths.destination),
         )
-        assertArrayEquals(
-            "the widget state must survive the migration",
-            widgetStateBefore,
-            widgetState.readBytes(),
-        )
-        assertArrayEquals(
-            "the application preferences must survive the migration",
-            preferencesBefore,
-            preferences.readBytes(),
-        )
-        assertArrayEquals(
-            "the migration must not change the 1.x database",
-            sourceBefore,
-            File(paths.source).readBytes(),
+        val directoryAfter = directorySnapshot(root)
+        directoryBefore.forEach { (path, bytes) ->
+            assertArrayEquals(
+                "the migration must not change $path",
+                bytes,
+                directoryAfter[path],
+            )
+        }
+        assertEquals(
+            "the migration only publishes the retained snapshot and the store",
+            setOf("legacy-profiles.sqlite", "profiles.json"),
+            directoryAfter.keys - directoryBefore.keys,
         )
         assertTrue("the retained 1.x snapshot is kept", File(paths.backup).exists())
         assertEquals(
@@ -141,14 +134,20 @@ class MigratedProfileStoreTest {
 
         // A Room slot stores the model and the preset name it had in 1.x.
         val slot = QuickPresetSlot(deviceModel = fixture.model, slotIndex = 0, name = fixture.preset)
-        val storedPresets = MigratedStoredQuickPresets(paths.destination, Dispatchers.IO)
-        assertEquals(listOf(fixture.preset), storedPresets.names(slot.deviceModel))
+        val storedPresets = MigratedStoredQuickPresets(paths.destination, Dispatchers.IO, emptyFlow())
+        assertEquals(
+            listOf(fixture.preset),
+            (storedPresets.names(slot.deviceModel) as StoredQuickPresetNames.Available).names,
+        )
         assertEquals(
             "the public model code resolves to the same slots",
             listOf(fixture.preset),
-            storedPresets.names("A3954"),
+            (storedPresets.names("A3954") as StoredQuickPresetNames.Available).names,
         )
-        assertEquals(emptyList<String>(), storedPresets.names("SoundcoreA3062"))
+        assertEquals(
+            emptyList<String>(),
+            (storedPresets.names("SoundcoreA3062") as StoredQuickPresetNames.Available).names,
+        )
         assertTrue(
             "the stored quick preset and profile keep their model and name",
             storedQuickPresetNames(paths.destination, fixture.model).contains(fixture.preset),
@@ -197,14 +196,10 @@ class MigratedProfileStoreTest {
     @Test(timeout = 60_000)
     fun aMigratedPresetOfAnotherModelIsNotAppliedToTheConnectedDevice() = runBlocking {
         val root = temporaryFolder.newFolder("mismatch")
-        val paths = LegacyProfilePaths(
-            source = File(root, "openscq30_lib.sqlite").path,
-            backup = File(root, "legacy-profiles.sqlite").path,
-            destination = File(root, "profiles.json").path,
-        )
+        val paths = legacyPaths(root)
         val fixture = createLegacyData(paths.source)
         migrateLegacyProfileStore(paths.source, paths.backup, paths.destination)
-        val storedPresets = MigratedStoredQuickPresets(paths.destination, Dispatchers.IO)
+        val storedPresets = MigratedStoredQuickPresets(paths.destination, Dispatchers.IO, emptyFlow())
         val modularDeviceService = ModularDeviceService()
         try {
             modularDeviceService.openSession()
@@ -231,6 +226,19 @@ class MigratedProfileStoreTest {
             runBlocking { modularDeviceService.closeSession() }
         }
     }
+
+    private fun legacyPaths(root: File): LegacyProfilePaths = LegacyProfilePaths(
+        source = File(root, "openscq30_lib.sqlite").path,
+        backup = File(root, "legacy-profiles.sqlite").path,
+        destination = File(root, "profiles.json").path,
+        marker = File(root, "profiles-migration.json").path,
+    )
+
+    /** Every file below the application data directory with its bytes. */
+    private fun directorySnapshot(root: File): Map<String, ByteArray> = root
+        .walkTopDown()
+        .filter(File::isFile)
+        .associate { file -> file.relativeTo(root).path to file.readBytes() }
 
     /** The known curve the test stores in the 1.x profile and quick preset. */
     private fun legacyCurve(): List<Short> = listOf(-120, 0, 30, -30, 0, 0, 0, 0)

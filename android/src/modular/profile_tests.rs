@@ -188,6 +188,42 @@ fn source_bytes(paths: &Paths) -> Vec<u8> {
     std::fs::read(&paths.source).expect("the source database is readable")
 }
 
+/// The stored profile of a public model code.
+///
+/// The shared migration normalizes `ProfileKey.model` to the public code; a store
+/// written before that change keeps the 1.x name, so the assertion goes through
+/// the same public code the resolver uses instead of pinning either spelling.
+fn profile_of<'a>(
+    snapshot: &'a ProfileSnapshot,
+    public_code: &str,
+    name: &str,
+) -> &'a openscl4_profiles::EqualizerProfile {
+    snapshot
+        .equalizer_profiles
+        .iter()
+        .find(|profile| {
+            profile.key.name == name
+                && super::profiles::stored_model_code(&profile.key.model) == public_code
+        })
+        .unwrap_or_else(|| panic!("the store holds the {public_code} profile {name}: {snapshot:?}"))
+}
+
+/// The stored quick preset of a public model code.
+fn preset_of<'a>(
+    snapshot: &'a ProfileSnapshot,
+    public_code: &str,
+    name: &str,
+) -> &'a openscl4_profiles::QuickPreset {
+    snapshot
+        .quick_presets
+        .iter()
+        .find(|preset| {
+            preset.key.name == name
+                && super::profiles::stored_model_code(&preset.key.model) == public_code
+        })
+        .unwrap_or_else(|| panic!("the store holds the {public_code} preset {name}: {snapshot:?}"))
+}
+
 #[test]
 fn the_migration_imports_models_names_and_values_and_keeps_the_source() {
     let paths = Paths::new();
@@ -210,22 +246,14 @@ fn the_migration_imports_models_names_and_values_and_keeps_the_source() {
         .expect("the migrated store is readable")
         .expect("the migrated store exists");
     assert_eq!(
-        snapshot
-            .equalizer_profile(MODEL, PRESET)
-            .expect("the 1.x profile keeps its model and name")
-            .volume_adjustments,
+        profile_of(&snapshot, "A3954", PRESET).volume_adjustments,
         [-120, 0, 30, -30, 0, 0, 0, 0, 0],
     );
     assert_eq!(
-        snapshot
-            .equalizer_profile("SoundcoreA3062", PRESET)
-            .expect("the other model's profile keeps its model and name")
-            .volume_adjustments,
+        profile_of(&snapshot, "A3062", PRESET).volume_adjustments,
         [0, 25],
     );
-    let preset = snapshot
-        .quick_preset(MODEL, PRESET)
-        .expect("the 1.x preset keeps its model and name");
+    let preset = preset_of(&snapshot, "A3954", PRESET);
     assert_eq!(preset.fields.len(), 4, "the field order and values stay");
     assert_eq!(
         preset.fields[0].value,
@@ -402,6 +430,42 @@ fn an_interrupted_destination_write_is_retried_from_the_retained_snapshot() {
 }
 
 #[test]
+fn a_retained_snapshot_is_retried_after_the_source_disappears() {
+    let paths = Paths::new();
+    drop(legacy_fixture(&paths.source));
+    // The destination directory is missing, so the first attempt retains the
+    // snapshot and stops before activation.
+    let missing_parent = paths.directory.path().join("not-created");
+    let destination = missing_parent.join("profiles.json");
+    migrate_legacy_profile_store(
+        paths.source.display().to_string(),
+        paths.backup.display().to_string(),
+        destination.display().to_string(),
+    )
+    .expect_err("the missing destination directory stops the activation");
+    assert!(paths.backup.exists(), "the snapshot is retained");
+    // The user or the OS removed the 1.x database before the retry; the retained
+    // snapshot still supplies the exact data and the migration completes.
+    std::fs::remove_file(&paths.source).expect("the source is removed");
+    std::fs::create_dir(&missing_parent).expect("the destination directory is created");
+    assert_eq!(
+        migrate_legacy_profile_store(
+            paths.source.display().to_string(),
+            paths.backup.display().to_string(),
+            destination.display().to_string(),
+        )
+        .expect("the retained snapshot activates without the source"),
+        ModularLegacyMigrationOutcome::Imported
+    );
+    let snapshot = ProfileStore::new(&destination)
+        .load()
+        .expect("the retried store is readable")
+        .expect("the retried store exists");
+    assert_eq!(snapshot.equalizer_profiles.len(), 2);
+    assert_eq!(snapshot.quick_presets.len(), 2);
+}
+
+#[test]
 fn a_slot_resolves_by_model_and_name_across_both_model_spellings() {
     let paths = Paths::new();
     let store = ProfileStore::new(&paths.destination);
@@ -447,6 +511,31 @@ fn a_slot_resolves_by_model_and_name_across_both_model_spellings() {
         .expect("the store is readable")
         .is_empty(),
         "a model without migrated presets resolves to an empty library"
+    );
+}
+
+#[test]
+fn a_store_written_with_the_raw_1_x_model_keys_still_resolves() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    // A store written before the shared normalization keeps the 1.x model name.
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![quick_preset(MODEL, PRESET)],
+        })
+        .expect("the raw-key store is published");
+
+    assert_eq!(
+        stored_quick_preset_names(paths.destination.display().to_string(), "A3954".to_owned())
+            .expect("the compatibility store is readable"),
+        [PRESET],
+        "a public model request resolves a raw 1.x store key",
+    );
+    assert_eq!(
+        stored_quick_preset_names(paths.destination.display().to_string(), MODEL.to_owned())
+            .expect("the compatibility store is readable"),
+        [PRESET],
     );
 }
 
@@ -557,6 +646,91 @@ fn a_slot_resolves_after_the_shared_model_normalization() {
         panic!("the preset should be confirmed: {:?}", applied.result);
     };
     assert_eq!(snapshot.mode, Some(super::types::ModularSoundMode::Normal));
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+#[test]
+fn a_stored_strength_sets_the_shared_scale_position() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![
+                super::profiles::test_quick_preset(
+                    "A3954",
+                    "Ночной",
+                    vec![
+                        super::profiles::test_preset_field(
+                            "ambientSoundMode",
+                            PresetValue::String("NoiseCanceling".to_owned()),
+                            true,
+                        ),
+                        super::profiles::test_preset_field(
+                            "manualNoiseCanceling",
+                            PresetValue::I32(3),
+                            true,
+                        ),
+                    ],
+                ),
+                super::profiles::test_quick_preset(
+                    "A3954",
+                    "Разговор",
+                    vec![
+                        super::profiles::test_preset_field(
+                            "ambientSoundMode",
+                            PresetValue::String("Transparency".to_owned()),
+                            true,
+                        ),
+                        super::profiles::test_preset_field(
+                            "manualTransparency",
+                            PresetValue::I32(3),
+                            true,
+                        ),
+                    ],
+                ),
+            ],
+        })
+        .expect("the store is published");
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service.open().expect("the virtual A3954 session opens");
+    wait_for_ready(&updates);
+
+    // The shared client scale owns the position: noise canceling at strength 3
+    // is 6 + 3, transparency at strength 3 is 6 - 3.
+    for (name, mode, position) in [
+        (
+            "Ночной",
+            super::types::ModularSoundMode::NoiseCanceling,
+            9_i32,
+        ),
+        (
+            "Разговор",
+            super::types::ModularSoundMode::Transparency,
+            3_i32,
+        ),
+    ] {
+        let applied = service
+            .apply_stored_quick_preset(
+                paths.destination.display().to_string(),
+                "A3954".to_owned(),
+                name.to_owned(),
+            )
+            .expect("the stored preset applies");
+        let ModularWriteResult::Applied { snapshot } = applied.result else {
+            panic!(
+                "the shared scale write should be confirmed: {:?}",
+                applied.result
+            );
+        };
+        assert_eq!(snapshot.mode, Some(mode));
+        assert_eq!(snapshot.mode_position, Some(position));
+        assert_eq!(applied.omitted_fields, 0);
+    }
 
     subscription.unsubscribe();
     let _ = service.close_session();

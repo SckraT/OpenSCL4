@@ -96,12 +96,17 @@ service while a modular session is open and keeps the legacy path otherwise.
 The 1.x profile migration runs at application start through the shared
 `migrate_legacy_profiles` function: the source database is read-only, its snapshot
 is retained, the versioned store is published atomically, and a retry after an
-interruption or a success follows the shared rules. A Room quick preset slot keeps
-resolving by the model and preset name it stored, the bridge applies the sound
-mode and equalizer of a migrated preset through the modular session, and the
-pilot reports how many stored 1.x fields stay outside its projection. The
-retained 1.x database keeps the saved devices and the manual equalizer-profile
-import, and the widget, tile and preference files are untouched.
+interruption or a success follows the shared rules. A completed migration is
+marked with a versioned `profiles-migration.json` next to the store, so an
+existing `profiles.json` that a pilot build saved first is not mistaken for a
+finished migration; a retained snapshot alone is retried without the source. A
+Room quick preset slot keeps resolving by the model and preset name it stored: the
+slot's 1.x spelling is mapped to the known-only model code the shared migration
+writes, unknown names stay verbatim, the bridge applies the stored sound mode and
+equalizer through the modular session, and the pilot reports how many stored 1.x
+fields stay outside its projection. The retained 1.x database keeps the saved
+devices and the manual equalizer-profile import, and the widget, tile and
+preference files are untouched.
 
 A quick preset retains the confirmed position of a supported sound mode, including
 an ANC position below the maximum. Each new legacy ownership cycle also advances

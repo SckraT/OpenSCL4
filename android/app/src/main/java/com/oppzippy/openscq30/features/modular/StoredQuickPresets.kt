@@ -1,6 +1,8 @@
 package com.oppzippy.openscq30.features.modular
 
 import com.oppzippy.openscq30.features.migration.LegacyProfileMigration
+import com.oppzippy.openscq30.features.migration.LegacyProfileMigrationState
+import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
 import com.oppzippy.openscq30.lib.bindings.storedQuickPresetNames
 import dagger.Binds
 import dagger.Module
@@ -10,7 +12,35 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
+
+/** Why the migrated preset library cannot be read. */
+enum class StoredQuickPresetFailure {
+    /** The store file is missing or unreadable. */
+    UNREADABLE,
+
+    /** The store carries a schema version this client does not know. */
+    UNSUPPORTED_VERSION,
+
+    /** The store carries invalid profile or preset data. */
+    INVALID_DATA,
+
+    /** The store could not be read for a reason outside the shared vocabulary. */
+    UNEXPECTED,
+}
+
+/** The migrated quick presets of one model, or the typed reason they cannot be read. */
+sealed interface StoredQuickPresetNames {
+    /** The stored preset names, in a stable order. */
+    data class Available(val names: List<String>) : StoredQuickPresetNames
+
+    /** The store exists but cannot be read; the screen reports the cause instead of an empty list. */
+    data class Failed(val failure: StoredQuickPresetFailure) : StoredQuickPresetNames
+}
 
 /**
  * The quick presets of the migrated 1.x profile store.
@@ -22,8 +52,17 @@ import kotlinx.coroutines.withContext
  * writing public codes.
  */
 interface StoredQuickPresetLibrary {
-    /** Names of the migrated presets for one model, in a stable order. */
-    suspend fun names(model: String): List<String>
+    /**
+     * Emits whenever the active profile store may have changed.
+     *
+     * The migration publishes the store at application start and the explicit
+     * Retry publishes it after a failure; the screen reloads the preset list on
+     * each of those events instead of caching an empty list from the first read.
+     */
+    val storeUpdates: Flow<Unit>
+
+    /** Reads the migrated preset names of one model, or the typed reason they are unavailable. */
+    suspend fun names(model: String): StoredQuickPresetNames
 
     /** Applies one migrated preset through the pilot's modular session. */
     suspend fun apply(
@@ -39,15 +78,33 @@ interface StoredQuickPresetLibrary {
 class MigratedStoredQuickPresets internal constructor(
     private val storePath: String,
     private val dispatcher: CoroutineDispatcher,
+    override val storeUpdates: Flow<Unit>,
 ) : StoredQuickPresetLibrary {
     @Inject
-    constructor(migration: LegacyProfileMigration) : this(
+    constructor(
+        migration: LegacyProfileMigration,
+    ) : this(
         storePath = migration.paths.destination,
         dispatcher = Dispatchers.IO,
+        // The pilot may be opened before the first-launch migration finishes and
+        // the explicit Retry may publish the store after a failure; both events
+        // make the screen reload the list.
+        storeUpdates = migration.state
+            .filter { state ->
+                state is LegacyProfileMigrationState.Completed ||
+                    state is LegacyProfileMigrationState.NotNeeded ||
+                    state is LegacyProfileMigrationState.Failed
+            }
+            .map { }
+            .onStart { emit(Unit) },
     )
 
-    override suspend fun names(model: String): List<String> = withContext(dispatcher) {
-        storedQuickPresetNames(storePath, model)
+    override suspend fun names(model: String): StoredQuickPresetNames = withContext(dispatcher) {
+        try {
+            StoredQuickPresetNames.Available(storedQuickPresetNames(storePath, model))
+        } catch (failure: ModularProfileStoreException) {
+            StoredQuickPresetNames.Failed(failure.toStoreFailure())
+        }
     }
 
     override suspend fun apply(
@@ -59,6 +116,13 @@ class MigratedStoredQuickPresets internal constructor(
         service.applyStoredQuickPreset(storePath, model, name, expectedSession = expectedSession)
             .toPilotStoredPresetResult()
     }
+}
+
+/** Maps every typed profile-store error of the bridge onto the client failure vocabulary. */
+internal fun ModularProfileStoreException.toStoreFailure(): StoredQuickPresetFailure = when (this) {
+    is ModularProfileStoreException.Unreadable -> StoredQuickPresetFailure.UNREADABLE
+    is ModularProfileStoreException.UnsupportedVersion -> StoredQuickPresetFailure.UNSUPPORTED_VERSION
+    is ModularProfileStoreException.InvalidData -> StoredQuickPresetFailure.INVALID_DATA
 }
 
 /** Binds the migrated profile store as the pilot's preset library. */

@@ -18,12 +18,14 @@ use std::path::Path;
 
 use openscl4_models::{
     DeviceState, EQUALIZER_BANDS, EqualizerSetting, ModelDriver, SoundMode, SoundModeSetting,
+    registry,
 };
 use openscl4_profiles::{
     PresetValue, ProfileSnapshot, ProfileStore, ProfileStoreError, QuickPreset,
 };
-use openscq30_lib::storage::{
-    ProfileMigrationError, ProfileMigrationOutcome, migrate_legacy_profiles,
+use openscq30_lib::{
+    client::sound_mode::{ambient_mode, scale_position},
+    storage::{ProfileMigrationError, ProfileMigrationOutcome, migrate_legacy_profiles},
 };
 
 /// The custom-curve preset marker of the 1.x equalizer profiles.
@@ -191,18 +193,28 @@ fn load_snapshot(store: &str) -> Result<Option<ProfileSnapshot>, ModularProfileS
     ProfileStore::new(store).load().map_err(Into::into)
 }
 
-/// The public model code the modular core reports for a stored model name.
+/// The known-only model code of a model spelling stored by a client.
 ///
-/// The shared migration keeps the 1.x model names until the desktop migration
-/// normalizes them to public codes; comparing both spellings keeps the Android
-/// preset library independent of that change.
-fn public_model_code(model: &str) -> &str {
-    model.strip_prefix("Soundcore").unwrap_or(model)
+/// The shared migration contract writes `ProfileKey.model` as the public code of
+/// a known model (`SoundcoreA3954` -> `A3954`) and keeps any other value
+/// verbatim: an unknown model or a legacy-only name such as
+/// `SoundcoreDevelopment` is not renamed into a code the core does not
+/// recognize. A Room slot saved by the 1.x client always carries the 1.x
+/// spelling, so this is the single rule that maps a slot or a stored key onto
+/// the shared model key. Stripping the prefix is idempotent, so a store written
+/// before the shared normalization resolves through the same rule.
+pub fn stored_model_code(model: &str) -> &str {
+    let code = model.strip_prefix("Soundcore").unwrap_or(model);
+    if registry::by_code(code).is_some() {
+        code
+    } else {
+        model
+    }
 }
 
-/// Whether a stored model name and a requested model name address the same model.
+/// Whether a stored model key and a requested model address the same model.
 pub fn models_match(stored: &str, requested: &str) -> bool {
-    stored == requested || public_model_code(stored) == public_model_code(requested)
+    stored_model_code(stored) == stored_model_code(requested)
 }
 
 /// Loads one stored quick preset resolved by model and exact name.
@@ -234,31 +246,35 @@ pub fn stored_quick_preset(
 
 /// The fields of one stored quick preset the pilot's session projection can write.
 ///
-/// The pilot exposes the sound mode and the equalizer. A 1.x preset also stores
-/// every other setting; those fields stay in the profile store but are not part
-/// of this projection, so they are counted in `omitted` instead of being
-/// silently dropped from the store.
+/// The shared client rules translate the stored mode and its manual strength:
+/// `openscq30_lib::client::sound_mode::scale_position` owns the scale, exactly as
+/// the desktop pilot uses it. A 1.x preset also stores every other setting; those
+/// fields stay in the profile store but are not part of this projection, so they
+/// are counted in `omitted` instead of being silently dropped from the store.
 pub fn quick_preset_values(
     preset: &QuickPreset,
     state: DeviceState,
 ) -> (openscl4_session::QuickPresetValues, u32) {
     let mut values = openscl4_session::QuickPresetValues::default();
     let mut omitted = 0_u32;
+    let mut mode = None;
+    let mut noise_canceling = None;
+    let mut transparency = None;
     for field in preset.fields.iter().filter(|field| field.is_enabled) {
         match field.setting_id.as_str() {
             // A 1.x preset stores the mode as its enum name, for example
             // `"NoiseCanceling"`; older captures may hold a lower-case variant.
-            "ambientSoundMode" => match sound_mode(&field.value) {
-                Some(mode) => match positioned_mode(state.model, mode) {
-                    Some(setting) => values.sound_mode = Some(setting),
-                    None if state.model.capabilities().ambient_sound_mode_write => {
-                        values.ambient_sound_mode = Some(mode);
-                    }
-                    // The pilot only offers the measured writable positions; a
-                    // mode without one stays stored and is reported as omitted.
-                    None => omitted += 1,
-                },
+            "ambientSoundMode" => match stored_mode(&field.value) {
+                Some(stored) => mode = Some(stored),
                 None => omitted += 1,
+            },
+            "manualNoiseCanceling" => match field.value {
+                PresetValue::I32(strength) => noise_canceling = Some(strength),
+                _ => omitted += 1,
+            },
+            "manualTransparency" => match field.value {
+                PresetValue::I32(strength) => transparency = Some(strength),
+                _ => omitted += 1,
             },
             "volumeAdjustments" => match equalizer(&field.value, state.model) {
                 Some(setting) => values.equalizer = Some(setting),
@@ -267,47 +283,73 @@ pub fn quick_preset_values(
             _ => omitted += 1,
         }
     }
+    if let Some(mode) = mode {
+        let strength = match mode {
+            SoundMode::NoiseCanceling => noise_canceling,
+            SoundMode::Transparency => transparency,
+            SoundMode::Normal | SoundMode::AirplaneMode => None,
+        }
+        // A client accepted a stored strength may be out of the writable range;
+        // clamping belongs to the client layer, exactly as in the desktop pilot.
+        .map(|strength| strength.clamp(1, 5));
+        let position = shared_mode_name(mode).and_then(|name| scale_position(name, strength));
+        match (position, state.model.capabilities()) {
+            (Some(position), capabilities) if capabilities.positioned_sound_mode_write => {
+                match u8::try_from(position) {
+                    Ok(position) => {
+                        values.sound_mode = Some(SoundModeSetting { mode, position });
+                    }
+                    Err(_) => omitted += 1,
+                }
+            }
+            (_, capabilities) if capabilities.ambient_sound_mode_write => {
+                values.ambient_sound_mode = Some(mode);
+            }
+            // A mode the shared scale does not show and the model does not write
+            // through the ambient setting stays stored and is reported as omitted.
+            _ => omitted += 1,
+        }
+    }
     (values, omitted)
 }
 
-/// Parses the stored 1.x sound-mode value.
-fn sound_mode(value: &PresetValue) -> Option<SoundMode> {
-    let PresetValue::String(name) = value else {
-        return None;
+/// Parses the stored 1.x sound-mode value against the shared mode names.
+fn stored_mode(value: &PresetValue) -> Option<SoundMode> {
+    let name = match value {
+        PresetValue::String(name) => name.as_str(),
+        PresetValue::OptionalString(Some(name)) => name.as_str(),
+        _ => return None,
     };
     let name = name.trim();
-    if name.eq_ignore_ascii_case("normal") {
+    if name.eq_ignore_ascii_case(ambient_mode::NORMAL) {
         Some(SoundMode::Normal)
-    } else if name.eq_ignore_ascii_case("noisecanceling") {
+    } else if name.eq_ignore_ascii_case(ambient_mode::NOISE_CANCELING) {
         Some(SoundMode::NoiseCanceling)
-    } else if name.eq_ignore_ascii_case("transparency") {
+    } else if name.eq_ignore_ascii_case(ambient_mode::TRANSPARENCY) {
         Some(SoundMode::Transparency)
-    } else if name.eq_ignore_ascii_case("airplanemode") {
+    } else if name.eq_ignore_ascii_case(ambient_mode::AIRPLANE) {
         Some(SoundMode::AirplaneMode)
     } else {
         None
     }
 }
 
-/// The measured positioned write of a stored mode, when the model has one.
-fn positioned_mode(model: ModelDriver, mode: SoundMode) -> Option<SoundModeSetting> {
-    if !model.capabilities().positioned_sound_mode_write {
-        return None;
-    }
+/// The shared ambient mode name of a core mode.
+fn shared_mode_name(mode: SoundMode) -> Option<&'static str> {
     match mode {
-        SoundMode::Normal => Some(SoundModeSetting::NORMAL),
-        SoundMode::NoiseCanceling => Some(SoundModeSetting::NOISE_CANCELING),
-        // The shared core names no writable position for transparency or
-        // airplane mode; those stay read values of the measured state.
-        SoundMode::Transparency | SoundMode::AirplaneMode => None,
+        SoundMode::Normal => Some(ambient_mode::NORMAL),
+        SoundMode::NoiseCanceling => Some(ambient_mode::NOISE_CANCELING),
+        SoundMode::Transparency => Some(ambient_mode::TRANSPARENCY),
+        SoundMode::AirplaneMode => None,
     }
 }
 
 /// Converts a stored 1.x curve into the model's measured shared curve.
 ///
-/// The 1.x registration stores the bands it showed for the model; a model with
-/// fewer measured bands than the ten-band shared setting leaves the remaining
-/// bands at zero, exactly as the legacy handler normalized an imported curve.
+/// The shared curve has ten bands, so a saved shorter one is padded with flat
+/// bands and a longer one keeps its first ten, exactly as the desktop pilot
+/// converts a saved profile. The wire range stays the session's rule: an
+/// out-of-range curve is refused before a frame instead of being changed here.
 fn equalizer(value: &PresetValue, model: ModelDriver) -> Option<EqualizerSetting> {
     // The A3116 writes a custom curve with its own marker and is outside the
     // pilot's supported models.
@@ -318,17 +360,13 @@ fn equalizer(value: &PresetValue, model: ModelDriver) -> Option<EqualizerSetting
         return None;
     };
     let mut volume_adjustments = [0_i16; EQUALIZER_BANDS];
-    for (slot, gain) in volume_adjustments
-        .iter_mut()
-        .zip(gains.iter().take(model.equalizer_bands()))
-    {
-        *slot = *gain;
+    for (band, gain) in volume_adjustments.iter_mut().zip(gains) {
+        *band = *gain;
     }
-    let setting = EqualizerSetting {
+    Some(EqualizerSetting {
         preset_id: LEGACY_CUSTOM_EQUALIZER_PRESET_ID,
         volume_adjustments,
-    };
-    model.equalizer_is_writable(setting).then_some(setting)
+    })
 }
 
 /// Builds one quick preset for the bridge tests.
@@ -366,7 +404,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn legacy_and_public_model_codes_name_the_same_model() {
+    fn a_known_model_resolves_through_its_public_code() {
         assert!(models_match("SoundcoreA3954", "A3954"));
         assert!(models_match("A3954", "SoundcoreA3954"));
         assert!(models_match("SoundcoreD1202C", "D1202C"));
@@ -376,9 +414,25 @@ mod tests {
     }
 
     #[test]
-    fn a_model_name_without_the_legacy_prefix_is_kept_as_is() {
-        assert_eq!(public_model_code("A3954"), "A3954");
-        assert_eq!(public_model_code("D1202C"), "D1202C");
-        assert_eq!(public_model_code("SoundcoreA3954"), "A3954");
+    fn an_unknown_model_keeps_its_stored_spelling() {
+        // The shared contract keeps a value without a known public code verbatim,
+        // so two spellings of an unknown model are two different keys.
+        assert_eq!(
+            stored_model_code("SoundcoreUnknownModel"),
+            "SoundcoreUnknownModel"
+        );
+        assert_eq!(stored_model_code("UnknownModel"), "UnknownModel");
+        assert_eq!(
+            stored_model_code("SoundcoreDevelopment"),
+            "SoundcoreDevelopment"
+        );
+        assert_eq!(stored_model_code("SoundcoreA3954"), "A3954");
+        assert!(models_match(
+            "SoundcoreUnknownModel",
+            "SoundcoreUnknownModel"
+        ));
+        assert!(!models_match("SoundcoreUnknownModel", "UnknownModel"));
+        assert!(models_match("SoundcoreDevelopment", "SoundcoreDevelopment"));
+        assert!(!models_match("SoundcoreDevelopment", "Development"));
     }
 }

@@ -189,6 +189,19 @@ internal fun LegacyProfileMigrationState.summaryRes(): Int = when (this) {
     is LegacyProfileMigrationState.Failed -> R.string.modular_pilot_migration_failed
 }
 
+/** Resource of the typed cause of an unreadable migrated preset library. */
+@StringRes
+internal fun StoredQuickPresetFailure.summaryRes(): Int = when (this) {
+    StoredQuickPresetFailure.UNREADABLE -> R.string.modular_pilot_presets_failure_unreadable
+
+    StoredQuickPresetFailure.UNSUPPORTED_VERSION ->
+        R.string.modular_pilot_presets_failure_unsupported_version
+
+    StoredQuickPresetFailure.INVALID_DATA -> R.string.modular_pilot_presets_failure_invalid_data
+
+    StoredQuickPresetFailure.UNEXPECTED -> R.string.modular_pilot_presets_failure_unexpected
+}
+
 /** Resource of the typed cause of a failed 1.x profile migration. */
 @StringRes
 internal fun LegacyProfileMigrationFailure.summaryRes(): Int = when (this) {
@@ -212,4 +225,15 @@ internal fun LegacyProfileMigrationFailure.summaryRes(): Int = when (this) {
         R.string.modular_pilot_migration_failure_invalid_store_data
 
     LegacyProfileMigrationFailure.STORE_IO -> R.string.modular_pilot_migration_failure_store_io
+
+    LegacyProfileMigrationFailure.MIGRATION_MARKER_INVALID ->
+        R.string.modular_pilot_migration_failure_marker_invalid
+
+    LegacyProfileMigrationFailure.MIGRATION_MARKER_UNSUPPORTED ->
+        R.string.modular_pilot_migration_failure_marker_unsupported
+
+    LegacyProfileMigrationFailure.MIGRATION_MARKER_IO ->
+        R.string.modular_pilot_migration_failure_marker_io
+
+    LegacyProfileMigrationFailure.UNEXPECTED -> R.string.modular_pilot_migration_failure_unexpected
 }
