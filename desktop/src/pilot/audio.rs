@@ -26,15 +26,18 @@ use std::{collections::BTreeMap, time::Duration};
 
 use openscl4_models::{EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting};
 use openscl4_session::{
-    CommandError, CommandOutcome, ConnectionState, DeviceState, DispatchError, QuickPresetValues,
-    SessionCommand, SessionError, SessionHandle, SessionView, SoundMode, SoundModeSetting,
+    ConnectionState, DeviceState, DispatchError, QuickPresetValues, SessionCommand, SessionHandle,
+    SessionView, SoundMode, SoundModeSetting,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::equalizer::Numbers;
 
+/// Re-exported for the pilot tests, which build typed completions by hand.
+pub(super) use super::commands::End;
 use super::{
     Dispatch, Event,
+    commands::{self, Operation, Outcome},
     profiles::{self, Current, Library, LibraryError},
     ui::{
         PilotEq, PilotEqBand, PilotLibraryItem, PilotMode, PilotModeKind, PilotOutcome,
@@ -73,15 +76,6 @@ impl Area {
     }
 }
 
-/// The typed end of one submitted action.
-pub(super) enum End {
-    /// The session accepted the command and returned its eventual outcome.
-    // The outcome carries the confirmed snapshot every caller needs; a box keeps the event channel small.
-    Outcome(Box<CommandOutcome>),
-    /// The accepted command could not be confirmed.
-    Command(CommandError),
-}
-
 /// One finished action, as the window needs it: the area that shows the result and, for a preset application,
 /// the name the applied mark belongs to.
 pub(super) struct Report {
@@ -112,20 +106,24 @@ struct Deferred {
     bands: BTreeMap<usize, i16>,
 }
 
-/// The discrete operation the card is waiting for, so a late result of an older connection cannot unblock it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Operation {
-    generation: u64,
-    area: Area,
+/// The failed result of an unavailable library, as both library areas show it.
+fn library_failure(code: &str) -> Outcome {
+    Outcome {
+        kind: PilotOutcome::Failed,
+        code: code.to_owned(),
+    }
 }
 
-/// The last result of one area, as the card shows it.
-#[derive(Clone, Default)]
-struct Outcome {
-    kind: PilotOutcome,
-    code: String,
+/// Publishes one result to both library areas, whose result fields have the same shape.
+///
+/// The per-view results stay per area ([`AudioBinding::publish_library`]): a save in one area must not replace
+/// the other area's result. Only the startup failure is shared by both.
+fn publish_library_result(outcome: &Outcome, profiles: &PilotProfiles, presets: &PilotPresets) {
+    profiles.set_outcome(outcome.kind);
+    profiles.set_outcome_code(outcome.code.clone().into());
+    presets.set_outcome(outcome.kind);
+    presets.set_outcome_code(outcome.code.clone().into());
 }
-
 /// The sound mode, equalizer, equalizer profile and quick preset actions of the open session.
 pub(super) struct AudioBinding {
     /// The open session, while the lifecycle worker has one. Writes are disabled without it.
@@ -149,7 +147,7 @@ pub(super) struct AudioBinding {
     /// dropped.
     deferred: Option<Deferred>,
     /// The discrete operation in flight and the connection generation it belongs to.
-    operation: Option<Operation>,
+    operation: Option<Operation<Area>>,
     /// The task that reconciles a pending position whose answer the state cannot carry.
     settle: Option<tokio::task::JoinHandle<()>>,
     /// The profile and preset library, saved through the caller-owned store.
@@ -180,6 +178,16 @@ impl AudioBinding {
     pub(super) fn new(runtime: tokio::runtime::Handle, dispatch: Dispatch, setup: Setup) -> Self {
         let Setup { library, numbers } = setup;
         let profiles::Store { library, error } = library;
+        let library_code = error.map_or_else(String::new, |error| error.code());
+        let mut outcomes: [Outcome; 4] = std::array::from_fn(|_| Outcome::default());
+        if !library_code.is_empty() {
+            // The library itself is unavailable (an unreadable store or a failed first-start import of the
+            // 1.x data): its reason is the first result of both library areas, so the card names the cause
+            // before the user can act on it.
+            let failure = library_failure(&library_code);
+            outcomes[Area::Profiles.index()] = failure.clone();
+            outcomes[Area::Presets.index()] = failure;
+        }
         Self {
             handle: None,
             epoch: 0,
@@ -193,7 +201,7 @@ impl AudioBinding {
             operation: None,
             settle: None,
             library,
-            library_code: error.map_or_else(String::new, |error| error.code()),
+            library_code,
             last_applied: None,
             revision: 0,
             numbers,
@@ -201,8 +209,23 @@ impl AudioBinding {
             waiting: None,
             runtime,
             dispatch,
-            outcomes: std::array::from_fn(|_| Outcome::default()),
+            outcomes,
         }
+    }
+
+    /// Publishes a library that is unavailable before the first session exists and whenever the card is
+    /// cleared for a different one, so its cause is visible straight away. A healthy library publishes
+    /// nothing here; the first confirmed view publishes it.
+    pub(super) fn publish_library_startup(&self, window: &PilotWindow) {
+        if self.library_code.is_empty() {
+            return;
+        }
+        let failure = library_failure(&self.library_code);
+        let profiles = window.global::<PilotProfiles>();
+        profiles.set_available(false);
+        let presets = window.global::<PilotPresets>();
+        presets.set_available(false);
+        publish_library_result(&failure, &profiles, &presets);
     }
 
     /// Takes the handle of the session the lifecycle worker just opened. The view that follows contains the
@@ -280,6 +303,9 @@ impl AudioBinding {
         presets.set_outcome(PilotOutcome::None);
         presets.set_outcome_code(String::new().into());
         presets.set_last_applied(String::new().into());
+        // The library failure is not session state: a failed first-start import or an unreadable store stays
+        // visible while a device is opened, so the reason is on the card before the first confirmed view.
+        self.publish_library_startup(window);
     }
 
     /// Publishes the confirmed snapshot, the availability from the core and the saved library entries.
@@ -614,7 +640,7 @@ impl AudioBinding {
     /// late result of another connection is shown as its own typed outcome, but it cannot unblock the operation
     /// of the current connection, change its confirmed snapshot or write its deferred band.
     pub(super) fn apply_report(&mut self, window: &PilotWindow, report: Report) {
-        let (kind, code, confirmed) = describe(&report.end);
+        let (kind, code, confirmed) = commands::describe(&report.end);
         let matches_operation = self.operation
             == Some(Operation {
                 generation: report.generation,
@@ -678,16 +704,27 @@ impl AudioBinding {
         // The command completion publishes its confirmed view before the result is sent, so the session's
         // latest revision right after the wait is the revision the outcome's snapshot belongs to.
         let generation = self.generation;
-        let pending = match handle.dispatch_in_generation(command, generation) {
-            Ok(pending) => pending,
-            Err(error) => {
-                self.set_outcome(
+        let epoch = self.epoch;
+        let waiting = match commands::submit(
+            handle,
+            generation,
+            command,
+            &self.runtime,
+            &self.dispatch,
+            move |finished| Event::AudioFinished {
+                epoch,
+                report: Report {
                     area,
-                    Outcome {
-                        kind: PilotOutcome::Rejected,
-                        code: format!("DispatchError::{error:?}"),
-                    },
-                );
+                    name,
+                    generation: finished.generation,
+                    revision: finished.revision,
+                    end: finished.end,
+                },
+            },
+        ) {
+            Ok(waiting) => waiting,
+            Err(error) => {
+                self.set_outcome(area, Outcome::rejected(commands::dispatch_code(error)));
                 self.publish(window);
                 // The refused operation never ran; a band that waited for it has nothing left to wait for.
                 self.submit_deferred(window);
@@ -696,32 +733,9 @@ impl AudioBinding {
         };
         self.busy = true;
         self.operation = Some(Operation { generation, area });
-        self.set_outcome(
-            area,
-            Outcome {
-                kind: PilotOutcome::Pending,
-                code: String::new(),
-            },
-        );
+        self.set_outcome(area, Outcome::pending());
         self.publish(window);
-        let dispatch = self.dispatch.clone();
-        let epoch = self.epoch;
-        self.waiting = Some(self.runtime.spawn(async move {
-            let (end, revision) = match pending.wait_with_revision().await {
-                (Ok(outcome), revision) => (End::Outcome(Box::new(outcome)), revision),
-                (Err(error), revision) => (End::Command(error), revision),
-            };
-            dispatch(Event::AudioFinished {
-                epoch,
-                report: Report {
-                    area,
-                    name,
-                    generation,
-                    revision,
-                    end,
-                },
-            });
-        }));
+        self.waiting = Some(waiting);
     }
 
     /// Publishes every audio global: after a busy transition all the controls of the card share the same
@@ -931,52 +945,6 @@ impl AudioBinding {
     /// Whether the confirmed model has any audio setting the card can write.
     fn mode_or_eq_available(&self) -> bool {
         self.mode_available() || self.eq_available()
-    }
-}
-
-/// The typed outcome the card shows, its stable variant and, when the session confirmed a command, the fresh
-/// confirmed snapshot that command returned.
-fn describe(end: &End) -> (PilotOutcome, String, Option<DeviceState>) {
-    match end {
-        End::Outcome(outcome) => match outcome.as_ref() {
-            CommandOutcome::Applied(state) => {
-                (PilotOutcome::Applied, "Applied".to_string(), Some(*state))
-            }
-            CommandOutcome::AlreadyInState(state) => (
-                PilotOutcome::AlreadyInState,
-                "AlreadyInState".to_string(),
-                Some(*state),
-            ),
-            CommandOutcome::Accepted(state) => {
-                (PilotOutcome::Accepted, "Accepted".to_string(), Some(*state))
-            }
-            other => (PilotOutcome::Failed, format!("Outcome({other:?})"), None),
-        },
-        End::Command(CommandError::Disconnected) => (
-            PilotOutcome::Disconnected,
-            "CommandError::Disconnected".to_string(),
-            None,
-        ),
-        End::Command(CommandError::Unconfirmed(SessionError::Timeout(stage))) => (
-            PilotOutcome::TimedOut,
-            format!("CommandError::Unconfirmed(Timeout({stage:?}))"),
-            None,
-        ),
-        End::Command(CommandError::Unconfirmed(error)) => (
-            PilotOutcome::Unconfirmed,
-            format!("CommandError::Unconfirmed({error:?})"),
-            None,
-        ),
-        End::Command(CommandError::ReadTimeout(error)) => (
-            PilotOutcome::TimedOut,
-            format!("CommandError::ReadTimeout({error:?})"),
-            None,
-        ),
-        End::Command(error) => (
-            PilotOutcome::Failed,
-            format!("CommandError::{error:?}"),
-            None,
-        ),
     }
 }
 

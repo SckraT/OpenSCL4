@@ -244,6 +244,12 @@ msgstr "Параметры Bluetooth"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Не удалось изменить «{}». На устройстве осталось прежнее значение."
 
+msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "Изменение «{}» отправлено, но устройство его не подтвердило. Текущее значение неизвестно."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "Изменение отправлено, но устройство его не подтвердило. Показана последняя подтверждённая кривая."
+
 msgid "Retry"
 msgstr "Повторить"
 
@@ -1136,3 +1142,80 @@ msgstr "Значок в области уведомлений недоступе
 
 msgid "Accepted"
 msgstr "Принято"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "Отключить"
+
+msgid "Capture frames"
+msgstr "Запись кадров"
+
+msgid "Atmospheric pressure"
+msgstr "Атмосферное давление"
+
+msgid "Remote camera"
+msgstr "Удалённая камера"
+
+msgid "Find device"
+msgstr "Поиск устройства"
+
+msgid "Spatial audio on the case"
+msgstr "Пространственный звук на кейсе"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Увеличить громкость"
+
+msgid "Volume down"
+msgstr "Уменьшить громкость"
+
+msgid "Previous song"
+msgstr "Предыдущий трек"
+
+msgid "Next song"
+msgstr "Следующий трек"
+
+msgid "Ambient sound mode"
+msgstr "Режим окружающего звука"
+
+msgid "Voice assistant"
+msgstr "Голосовой помощник"
+
+msgid "Play/pause"
+msgstr "Воспроизведение / пауза"
+
+msgid "Bass up"
+msgstr "Усиление басов"
+
+msgid "Gaming mode"
+msgstr "Игровой режим"
+
+msgid "Disabled"
+msgstr "Выключено"
+
+msgid "Action {}"
+msgstr "Действие {}"
+
+msgid "Reset buttons"
+msgstr "Сбросить настройки кнопок"
+
+msgid "Device {}"
+msgstr "Устройство {}"
+
+msgid "Case language"
+msgstr "Язык кейса"
+
+msgid "Japanese"
+msgstr "Японский"
+
+msgid "English"
+msgstr "Английский"
+
+msgid "Chinese"
+msgstr "Китайский"
+
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "Не удалось определить это устройство. Возможно, эта версия его не поддерживает."

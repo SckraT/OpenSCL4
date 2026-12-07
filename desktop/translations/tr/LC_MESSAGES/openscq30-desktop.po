@@ -244,6 +244,12 @@ msgstr "Bluetooth ayarları"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "“{}” değiştirilemedi. Cihaz önceki değerini korudu."
 
+msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "“{}” değişikliği gönderildi, ancak cihaz bunu doğrulamadı. Geçerli değer bilinmiyor."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "Değişiklik gönderildi, ancak cihaz bunu doğrulamadı. Son doğrulanan eğri gösteriliyor."
+
 msgid "Retry"
 msgstr "Yeniden dene"
 
@@ -1133,3 +1139,80 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 
 msgid "Accepted"
 msgstr "Kabul edildi"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "Bağlantıyı kes"
+
+msgid "Capture frames"
+msgstr "Çerçeveleri yakala"
+
+msgid "Atmospheric pressure"
+msgstr "Atmosfer basıncı"
+
+msgid "Remote camera"
+msgstr "Uzak kamera"
+
+msgid "Find device"
+msgstr "Cihazı bul"
+
+msgid "Spatial audio on the case"
+msgstr "Kılıfta mekânsal ses"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Ses Atırma"
+
+msgid "Volume down"
+msgstr "Ses Azaltma"
+
+msgid "Previous song"
+msgstr "Önceki Şarkı"
+
+msgid "Next song"
+msgstr "Sonraki Şarkı"
+
+msgid "Ambient sound mode"
+msgstr "Ortam Ses Modu"
+
+msgid "Voice assistant"
+msgstr "Sesli Asistan"
+
+msgid "Play/pause"
+msgstr "Oynat / Durdur"
+
+msgid "Bass up"
+msgstr "BaseUp"
+
+msgid "Gaming mode"
+msgstr "Oyun Modu"
+
+msgid "Disabled"
+msgstr "Devre Dışı"
+
+msgid "Action {}"
+msgstr "Eylem {}"
+
+msgid "Reset buttons"
+msgstr "Butonları Varsayılana Sıfırla"
+
+msgid "Device {}"
+msgstr "Cihaz {}"
+
+msgid "Case language"
+msgstr "Kılıf dili"
+
+msgid "Japanese"
+msgstr "Japonca"
+
+msgid "English"
+msgstr "İngilizce"
+
+msgid "Chinese"
+msgstr "Çince"
+
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "Bu cihaz tanımlanamadı. Bu sürüm tarafından desteklenmiyor olabilir."

@@ -1,0 +1,728 @@
+param(
+    [string]$ExePath = '',
+    [ValidateSet('en', 'ru')][string]$Language = 'en',
+    [string]$OutDir = ''
+)
+
+# Drives the closed pilot's existing OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the modular
+# session with one owner: the saved-record catalog (the virtual Liberty 4 Pro and, through the debug-only test opener,
+# a saved Liberty 4 Pro record), the device cards and their Connect action, the overview, the sound-mode scale and the
+# equalizer changed by keyboard - all in the existing window, and the process exits with its session released.
+#
+# The saved-record path needs no Bluetooth: `OPENSCL4_PILOT_TEST_OPENER=virtual` makes the debug backend add one saved
+# record to the existing catalog and answer every entry with the virtual responder. A release build ignores it.
+#
+# Procedure:
+#   1. start `openscl4 --desktop-pilot` with an isolated configuration, the requested language and the test opener;
+#   2. check the My devices page: the live virtual Liberty 4 Pro card (Open, confirmed firmware), the saved record
+#      card that offers Connect, and the actions this milestone does not support (no Add device/Forget device while
+#      pilot-limited, no Cancel the pilot does not install);
+#   3. focus the saved card's Connect with UI Automation and press Enter: the saved record opens through the test
+#      opener in the same window and one process, its card becomes the live one with the confirmed firmware, and the
+#      virtual card offers Connect again; take the screenshot;
+#   4. focus the card's Open button and press Enter: the Overview page of the same window opens;
+#   5. check the Overview: confirmed model/name/firmware/batteries, the existing 1-11 sound-mode scale with the
+#      confirmed position and the window's own mode labels and mode text, the hidden Edit device screen/Customize,
+#      and no Connect/Cancel action on the device page;
+#   6. focus the scale slider, press Left five times with the keyboard: after the session confirms it, the scale
+#      reports 6 (Normal) and the Overview names that mode - a request alone never changes it; press Right five
+#      times: the scale returns to 11 and names the noise-canceling strength;
+#   7. focus the sidebar's Equalizer entry and press Space: the existing Equalizer page opens in the same window;
+#   8. check the page shows the confirmed eight-band curve, the range and the wired saved-profile panel with the
+#      Save profile action, while the unwired import/export panels stay hidden; take the page and band screenshots;
+#   8a. open each wired device page in the same window and check its rows: Controls (gestures, earbud side, Reset),
+#      Connections (multipoint, remembered sources), Case (four features, prompt language), Sound and effects
+#      (LDAC), About the device (confirmed firmware, the diagnostics panel); take a screenshot of each page;
+#   8b. on the About page, enable the opt-in frame capture and export the sanitized ZIP through the debug-only
+#      `OPENSCL4_PILOT_TEST_EXPORT_PATH` seam; check the archive exists, has `manifest.json` and `frames.jsonl` and
+#      carries no control address or serial number;
+#   9. Tab from the sidebar into the page until a band slider has focus, press Down/Up twice: the slider reports the
+#      requested value, and after the pending-settle window the field still reports it - the request was confirmed
+#      by a fresh snapshot instead of only echoed; restore the band and read the restored value the same way;
+#  10. use the sidebar keyboard entries to return to My devices and then to Overview (Space/Enter), proving the
+#      keyboard navigates the existing window; the same window and process stay throughout;
+#  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
+#      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time (open, close, open, close) and the
+#      last session closed before the process left. The UIA tree alone cannot show session ownership, so that part
+#      of the evidence is the log file, not a screenshot;
+#  12. restart with the notification area on: WM_CLOSE hides the window and keeps the process, a second start of the
+#      same app restores it, and the session log still shows one open and no second session. The tray Quit item is
+#      not reachable through UI Automation, so that phase's process is ended by the harness; the quit path and its
+#      session release are covered headlessly by the Rust tests.
+#
+# Evidence is written to -OutDir. The committed copy for the integration branch is
+# docs/evidence/integration-1.3-<language>-*.txt with the docs/images/integration-1.3-*.png screenshots; #272 owns its
+# own appwindow-* evidence on its branch. Exits 1 on a failed check. Windows, PowerShell 7, a built desktop binary and
+# the Windows UI Automation assemblies are required. The debug-only `OPENSCL4_PILOT_TEST_EXPORT_PATH` names the
+# diagnostics archive instead of opening the platform save dialog.
+#
+# Example:
+#   pwsh scripts/pilot-app-check.ps1 -Language en -ExePath D:\OpenSCL4-target\272\debug\openscl4.exe
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public class PilotApp {
+    public delegate bool EnumWindowsProc(IntPtr window, IntPtr parameter);
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left; public int Top; public int Right; public int Bottom; }
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr window, StringBuilder text, int count);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rectangle);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool doAttach);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr deviceContext, uint flags);
+}
+'@
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+if (-not $ExePath) { $ExePath = Join-Path $repoRoot 'target/debug/openscl4.exe' }
+$ExePath = (Resolve-Path -LiteralPath $ExePath).Path
+if (-not $OutDir) { $OutDir = Join-Path $repoRoot ".local/pilot-app-check/$Language" }
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+$configDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-app-" + [guid]::NewGuid().ToString('n'))
+New-Item -ItemType Directory -Force $configDirectory | Out-Null
+# The main scenario ends by closing the window, so this configuration keeps the app out of the notification area
+# (`tray = false`); the tray phase below runs it with the icon on and proves hide-to-tray and restore.
+Set-Content -Path (Join-Path $configDirectory 'openscl4-config.toml') -Value @"
+language = "$Language"
+tray = false
+closeToTray = false
+"@ -Encoding utf8
+
+$checks = New-Object System.Collections.Generic.List[string]
+$failures = New-Object System.Collections.Generic.List[string]
+$log = New-Object System.Collections.Generic.List[string]
+# The committed evidence must not name this machine: absolute worktree, configuration, output and temporary paths
+# become placeholders, and the diagnostics archive is already named by its file name only.
+function Scrub([string]$text) {
+    if ([string]::IsNullOrEmpty($text)) { return $text }
+    $result = $text
+    foreach ($pair in @(
+        @($OutDir, '<out>'),
+        @($configDirectory, '<config>'),
+        @($repoRoot, '<worktree>'),
+        @((Get-Location).Path, '<worktree>'),
+        @([System.IO.Path]::GetTempPath(), '<temp>')
+    )) {
+        if (-not [string]::IsNullOrEmpty($pair[0])) {
+            $result = $result.Replace($pair[0], $pair[1])
+        }
+    }
+    return $result
+}
+function Check([string]$name, [bool]$condition) {
+    if ($condition) { $checks.Add("PASS $name"); Write-Output "PASS $name" }
+    else { $checks.Add("FAIL $name"); $failures.Add($name); Write-Output "FAIL $name" }
+}
+function Describe($element) {
+    $current = $element.Current
+    $role = $current.ControlType.ProgrammaticName -replace 'ControlType\.', ''
+    $line = "$role name='$($current.Name)'"
+    if (-not $current.IsEnabled) { $line += ' disabled' }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) { $line += " toggle=$($pattern.Current.ToggleState)" }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern, [ref]$pattern)) { $line += " range=$($pattern.Current.Value)" }
+    $line
+}
+function Dump-Tree([string]$title) {
+    $log.Add("=== $title ===")
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $all) { $log.Add('  ' + (Describe $element)) }
+    return ($all | ForEach-Object { Describe $_ }) -join "`n"
+}
+# Waits until the window's automation tree contains the pattern; the polls are not logged, the caller records the
+# tree its checks read. A fixed sleep is not enough on a loaded machine: the page is ready when its controls appear.
+function Read-Tree {
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    return ($all | ForEach-Object { Describe $_ }) -join "`n"
+}
+function Wait-Tree([string]$namePattern, [int]$timeoutSeconds = 15) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    $tree = ''
+    while ((Get-Date) -lt $deadline) {
+        $tree = Read-Tree
+        if ($tree -match $namePattern) { return $tree }
+        Start-Sleep -Milliseconds 250
+    }
+    return $tree
+}
+# Waits until the tree satisfies the condition, so a check that asserts a whole state does not race a fixed sleep.
+function Wait-Tree-Condition([scriptblock]$condition, [int]$timeoutSeconds = 20) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    $tree = ''
+    while ((Get-Date) -lt $deadline) {
+        $tree = Read-Tree
+        if (& $condition $tree) { return $tree }
+        Start-Sleep -Milliseconds 300
+    }
+    return $tree
+}
+function Save-Screenshot([string]$name, [IntPtr]$windowHandle = [IntPtr]::Zero) {
+    if ($windowHandle -eq [IntPtr]::Zero) { $windowHandle = $handle }
+    $rectangle = New-Object PilotApp+Rect
+    [PilotApp]::GetWindowRect($windowHandle, [ref]$rectangle) | Out-Null
+    $width = $rectangle.Right - $rectangle.Left
+    $height = $rectangle.Bottom - $rectangle.Top
+    if ($width -le 0 -or $height -le 0) { $log.Add("skipped $Language-$name.png: the window has no size"); return }
+    $bitmap = New-Object System.Drawing.Bitmap $width, $height
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $deviceContext = $graphics.GetHdc()
+    [PilotApp]::PrintWindow($windowHandle, $deviceContext, 2) | Out-Null
+    $graphics.ReleaseHdc($deviceContext)
+    $graphics.Dispose()
+    $path = Join-Path $OutDir "$Language-$name.png"
+    $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+    # The log must be reproducible on another machine, so it names the file, not this machine's absolute path.
+    $log.Add("saved $Language-$name.png")
+}
+function Find-Element([string]$namePattern) {
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $all) {
+        if ($element.Current.Name -match $namePattern) { return $element }
+    }
+    return $null
+}
+function Focus-Named([string]$namePattern) {
+    $element = Find-Element $namePattern
+    if ($null -eq $element) { return $false }
+    try { $element.SetFocus() } catch { return $false }
+    Start-Sleep -Milliseconds 500
+    return $true
+}
+function Press-Key([int]$key, [int]$times = 1) {
+    for ($index = 0; $index -lt $times; $index++) {
+        [PilotApp]::keybd_event([byte]$key, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 70
+        [PilotApp]::keybd_event([byte]$key, 0, 2, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 180
+    }
+    Start-Sleep -Seconds 1
+}
+function Find-Slider([string]$namePattern) {
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $all) {
+        if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Slider -and $element.Current.Name -match $namePattern) { return $element }
+    }
+    return $null
+}
+function Slider-Value([string]$namePattern) {
+    $element = Find-Slider $namePattern
+    if ($null -eq $element) { return $null }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern, [ref]$pattern)) { return $pattern.Current.Value }
+    return $null
+}
+function Focus-Slider([string]$namePattern) {
+    $element = Find-Slider $namePattern
+    if ($null -eq $element) { return $false }
+    try { $element.SetFocus() } catch { return $false }
+    Start-Sleep -Milliseconds 500
+    return $true
+}
+function Wait-Slider([string]$namePattern, [double]$expected, [int]$timeoutSeconds = 20) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        if ((Slider-Value $namePattern) -eq $expected) { return $true }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
+function Find-Pattern-Element([string]$namePattern, $patternType) {
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $all) {
+        if ($element.Current.Name -notmatch $namePattern) { continue }
+        $pattern = $null
+        if ($element.TryGetCurrentPattern($patternType, [ref]$pattern)) { return $element }
+    }
+    return $null
+}
+function Toggle-Named([string]$namePattern) {
+    $element = Find-Pattern-Element $namePattern ([System.Windows.Automation.TogglePattern]::Pattern)
+    if ($null -eq $element) { return $false }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+        $pattern.Toggle(); Start-Sleep -Milliseconds 500; return $true
+    }
+    return $false
+}
+function Invoke-Named([string]$namePattern) {
+    $element = Find-Pattern-Element $namePattern ([System.Windows.Automation.InvokePattern]::Pattern)
+    if ($null -eq $element) { return $false }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+        $pattern.Invoke(); Start-Sleep -Milliseconds 500; return $true
+    }
+    return $false
+}
+function Open-Named([string]$namePattern) {
+    $element = Find-Element $namePattern
+    if ($null -eq $element) { return $false }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+        $pattern.Invoke(); Start-Sleep -Seconds 2; return $true
+    }
+    return $false
+}
+function Focused-Element {
+    return [System.Windows.Automation.AutomationElement]::FocusedElement
+}
+function Element-Value($element) {
+    if ($null -eq $element) { return $null }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern, [ref]$pattern)) { return $pattern.Current.Value }
+    return $null
+}
+# The band field below a slider shows the same value as a number in the window's language; the field's text is read
+# through its value pattern, so the check does not depend on Slint parsing the accessible value into a decimal.
+function Field-Text([string]$sliderName) {
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $all) {
+        if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $element.Current.Name.StartsWith($sliderName + ',')) {
+            $pattern = $null
+            if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+                $value = $pattern.Current.Value
+                if (-not [string]::IsNullOrWhiteSpace($value)) { return $value }
+            }
+        }
+    }
+    return $null
+}
+function Parse-Value([string]$text) {
+    if ([string]::IsNullOrWhiteSpace($text)) { return $null }
+    return [double]($text.Replace(',', '.').Replace([string][char]0x2212, '-'))
+}
+function Wait-Field-Value([string]$sliderName, [double]$expected, [int]$timeoutSeconds = 20) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        $value = Parse-Value (Field-Text $sliderName)
+        if ($null -ne $value -and [math]::Abs($value - $expected) -lt 0.01) { return $true }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
+function Focused-Slider([string]$namePattern) {
+    $element = Focused-Element
+    if ($null -eq $element) { return $null }
+    if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Slider -and $element.Current.Name -match $namePattern) { return $element }
+    return $null
+}
+function Tab-Until-Slider([string]$namePattern, [int]$times = 40) {
+    for ($index = 0; $index -lt $times; $index++) {
+        [PilotApp]::keybd_event(0x09, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 70
+        [PilotApp]::keybd_event(0x09, 0, 2, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 180
+        $slider = Focused-Slider $namePattern
+        if ($null -ne $slider) { return $slider }
+    }
+    return $null
+}
+function Wait-Element-Value($element, [double]$expected, [int]$timeoutSeconds = 20) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        $value = Element-Value $element
+        if ($null -ne $value -and [math]::Abs($value - $expected) -lt 0.01) { return $true }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
+
+try {
+    $env:OPENSCL4_CONFIG_DIR = $configDirectory
+    $env:SLINT_BACKEND = 'winit-software'
+    # The debug-only seam: one saved Liberty 4 Pro record is added to the existing catalog and every entry answers as
+    # the virtual responder, so the saved-record card path runs without Bluetooth.
+    $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
+    # The diagnostics export uses this path instead of a save dialog the scenario could not drive.
+    # The seam is given a file name, not an absolute path: the window's result row (and so the committed screenshot
+    # and UIA log) shows no machine path, and the archive is written to the process working directory, the repository.
+    $env:OPENSCL4_PILOT_TEST_EXPORT_PATH = "diagnostics-$Language.zip"
+    $process = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    function Find-Window {
+        $script:foundWindow = [IntPtr]::Zero
+        $targetProcessId = $process.Id
+        $callback = [PilotApp+EnumWindowsProc]{
+            param($window, $parameter)
+            $windowProcessId = 0
+            [PilotApp]::GetWindowThreadProcessId($window, [ref]$windowProcessId) | Out-Null
+            if ($windowProcessId -eq $targetProcessId -and [PilotApp]::IsWindowVisible($window)) {
+                $title = New-Object System.Text.StringBuilder 256
+                [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
+                if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
+            }
+            return $true
+        }
+        [PilotApp]::EnumWindows($callback, [IntPtr]::Zero) | Out-Null
+        return $script:foundWindow
+    }
+    $handle = [IntPtr]::Zero
+    for ($attempt = 0; $attempt -lt 120; $attempt++) {
+        Start-Sleep -Milliseconds 250
+        if ($process.HasExited) { throw 'the pilot exited before it opened its window' }
+        $handle = Find-Window
+        if ($handle -ne [IntPtr]::Zero) { break }
+    }
+    if ($handle -eq [IntPtr]::Zero) { throw 'no window appeared' }
+    Start-Sleep -Seconds 8
+    $scale = [PilotApp]::GetDpiForWindow($handle) / 96.0
+    [PilotApp]::SetWindowPos($handle, [IntPtr]::Zero, 20, 10, [int][Math]::Round(1280 * $scale) + 16, [int][Math]::Round(820 * $scale) + 40, 0x0040) | Out-Null
+    Start-Sleep -Milliseconds 800
+    if ([PilotApp]::GetForegroundWindow() -ne $handle) {
+        $currentThread = [PilotApp]::GetCurrentThreadId()
+        $windowThread = 0
+        [PilotApp]::GetWindowThreadProcessId($handle, [ref]$windowThread) | Out-Null
+        [PilotApp]::AttachThreadInput($currentThread, $windowThread, $true) | Out-Null
+        [PilotApp]::SetForegroundWindow($handle) | Out-Null
+        [PilotApp]::AttachThreadInput($currentThread, $windowThread, $false) | Out-Null
+    }
+    Start-Sleep -Milliseconds 500
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+
+    $devices = Dump-Tree 'My devices page'
+    Save-Screenshot 'devices'
+    $openName = if ($Language -eq 'ru') { 'Открыть' } else { 'Open' }
+    $addName = if ($Language -eq 'ru') { 'Добавить устройство' } else { 'Add device' }
+    $forgetName = if ($Language -eq 'ru') { 'Забыть устройство' } else { 'Forget device' }
+    $connectName = if ($Language -eq 'ru') { 'Подключить' } else { 'Connect' }
+    $connectAgainName = if ($Language -eq 'ru') { 'Подключить снова' } else { 'Connect again' }
+    $cancelName = if ($Language -eq 'ru') { 'Отменить' } else { 'Cancel' }
+    $connectedLabel = if ($Language -eq 'ru') { 'Подключено' } else { 'Connected' }
+    $savedNotConnected = if ($Language -eq 'ru') { 'Сохранённое устройство · Не подключено' } else { 'Saved device · Not connected' }
+    $demoNotConnected = if ($Language -eq 'ru') { 'Демоустройство · Не подключено' } else { 'Demo device · Not connected' }
+    $firmware = '04\.29 / 04\.29 / 01\.58'
+    Check 'the connected Liberty 4 Pro card offers Open' (($devices -match "Button name='$openName'") -and ($devices -match 'Liberty 4 Pro'))
+    Check 'the card shows the confirmed firmware' ($devices -match $firmware)
+    Check 'the saved record from the existing catalog is offered next to the virtual device' ($devices -match [regex]::Escape($savedNotConnected))
+    Check 'the saved record offers the Connect action the pilot installs' ($devices -match [regex]::Escape("Button name='$connectName'"))
+    Check 'the unwired Add device action is hidden' (-not ($devices -match "Button name='$addName'"))
+    Check 'the unwired Forget action is hidden' (-not ($devices -match "Button name='$forgetName'"))
+    Check 'the pilot offers no Cancel action it does not install' (-not ($devices -match [regex]::Escape("Button name='$cancelName'")))
+
+    # The saved record opens through the existing card and the test opener: the same window shows the saved card as
+    # the live one with its confirmed firmware, the previous virtual session is gone, and one process stays.
+    Check 'Connect can be focused with the keyboard' (Focus-Named "^$connectName$")
+    Press-Key 0x0D
+    $connectedCondition = {
+        param($tree)
+        ($tree -match [regex]::Escape("Text name='$connectedLabel'")) -and
+        ($tree -notmatch [regex]::Escape($savedNotConnected)) -and
+        ($tree -match $firmware) -and
+        ($tree -match [regex]::Escape($demoNotConnected))
+    }.GetNewClosure()
+    $devicesConnected = Wait-Tree-Condition $connectedCondition
+    $devicesAfterConnect = Dump-Tree 'My devices page after connecting the saved record'
+    Save-Screenshot 'devices-saved-connected'
+    Check 'the saved record connects through the existing catalog and the test opener' ($devicesConnected -match [regex]::Escape("Text name='$connectedLabel'"))
+    Check 'the connected saved card shows its confirmed firmware' ($devicesAfterConnect -match $firmware)
+    Check 'the virtual device card now offers Connect again' ($devicesAfterConnect -match [regex]::Escape("Button name='$connectName'"))
+    Check 'the saved-record switch kept the one window and process' (($null -ne (Find-Window)) -and (-not $process.HasExited))
+
+    Check 'Open can be focused with the keyboard' (Focus-Named "^$openName$")
+    Press-Key 0x0D
+    $null = Wait-Tree 'Sound mode|Режим звука'
+    $overview = Dump-Tree 'Overview page'
+    Save-Screenshot 'overview'
+    $settingsName = if ($Language -eq 'ru') { 'Настройки' } else { 'Settings' }
+    $editName = if ($Language -eq 'ru') { 'Изменить главный экран' } else { 'Edit device screen' }
+    $customizeName = if ($Language -eq 'ru') { 'Настроить' } else { 'Customize' }
+    Check 'the Overview page shows the confirmed model and firmware' (($overview -match 'Liberty 4 Pro') -and ($overview -match '04\.29 / 04\.29 / 01\.58'))
+    Check 'the Overview page shows the confirmed batteries' (($overview -match "Text name='96%'") -and ($overview -match "Text name='98%'") -and ($overview -match "Text name='100%'"))
+    Check 'the existing 1-11 sound-mode scale is shown with the confirmed position' (($overview -match 'Slider') -and ((Slider-Value 'Sound mode|Режим звука') -eq 11))
+    $normalLabel = if ($Language -eq 'ru') { 'Обычный' } else { 'Normal' }
+    $transparencyLabel = if ($Language -eq 'ru') { 'Прозрачность' } else { 'Transparency' }
+    $noiseLabel = if ($Language -eq 'ru') { 'Шумоподавление' } else { 'Noise canceling' }
+    $noiseStrength = if ($Language -eq 'ru') { 'Шумоподавление, сила 5' } else { 'Noise canceling, strength 5' }
+    Check 'the confirmed Noise canceling position is named above the scale' ($overview -match [regex]::Escape("Text name='$noiseStrength'"))
+    Check 'the scale shows its localized mode labels' (($overview -match [regex]::Escape("Text name='$normalLabel'")) -and ($overview -match [regex]::Escape("Text name='$transparencyLabel'")) -and ($overview -match [regex]::Escape("Text name='$noiseLabel'")))
+    Check 'the connected device page offers no Connect action' (-not ($overview -match [regex]::Escape("Button name='$connectName'")))
+    Check 'the connected device page offers no Connect again action' (-not ($overview -match [regex]::Escape("Button name='$connectAgainName'")))
+    Check 'the connected device page offers no Cancel action' (-not ($overview -match [regex]::Escape("Button name='$cancelName'")))
+    Check 'the unwired Edit device screen action is hidden' (-not ($overview -match [regex]::Escape($editName)))
+    Check 'the unwired Customize link is hidden' (-not ($overview -match [regex]::Escape($customizeName)))
+    Check 'the unwired Settings page is hidden from the sidebar' (-not ($overview -match "Tab name='$settingsName'"))
+
+    Check 'the scale slider can be focused with the keyboard' (Focus-Slider 'Sound mode|Режим звука')
+    Press-Key 0x25 5
+    $normalConfirmed = Wait-Slider 'Sound mode|Режим звука' 6
+    $afterDown = Dump-Tree 'after Left five times'
+    Check 'the confirmed snapshot reports the Normal position after the keyboard change' ($normalConfirmed -and ((Slider-Value 'Sound mode|Режим звука') -eq 6))
+    Check 'the confirmed Normal mode is named above the scale' ($afterDown -match [regex]::Escape("Text name='$normalLabel'"))
+    Check 'the scale keeps its other mode labels after the change' (($afterDown -match [regex]::Escape("Text name='$transparencyLabel'")) -and ($afterDown -match [regex]::Escape("Text name='$noiseLabel'")))
+    Save-Screenshot 'mode-changed'
+    Press-Key 0x27 5
+    Check 'the previous noise-canceling position is confirmed again' (Wait-Slider 'Sound mode|Режим звука' 11)
+    $restoredMode = Dump-Tree 'after restoring the noise-canceling position'
+    Check 'the confirmed noise-canceling position is named again' ($restoredMode -match [regex]::Escape("Text name='$noiseStrength'"))
+
+    # --- the Equalizer page: the same window's page, keyboard focus and a confirmed read-back ---
+    $eqName = if ($Language -eq 'ru') { 'Эквалайзер' } else { 'Equalizer' }
+    $bandsTitle = if ($Language -eq 'ru') { 'Полосы эквалайзера: 8' } else { 'Equalizer bands: 8' }
+    $rangeTitle = if ($Language -eq 'ru') { 'Значения в децибелах' } else { 'Values in decibels' }
+    $ownSettings = if ($Language -eq 'ru') { 'Свои настройки' } else { 'Your own settings' }
+    $myProfiles = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
+    $saveProfile = if ($Language -eq 'ru') { 'Сохранить профиль' } else { 'Save profile' }
+    $resetName = if ($Language -eq 'ru') { 'Сбросить' } else { 'Reset' }
+    Check 'the sidebar offers the confirmed Equalizer page' ($null -ne (Find-Element "^$eqName$"))
+    Check 'the Equalizer entry can be focused with the keyboard' (Focus-Named "^$eqName$")
+    Press-Key 0x20
+    $null = Wait-Tree 'Equalizer bands|Полосы эквалайзера'
+    $equalizer = Dump-Tree 'Equalizer page'
+    Save-Screenshot 'equalizer'
+    Check 'the Equalizer page shows the confirmed eight visible bands' ($equalizer -match [regex]::Escape($bandsTitle))
+    $expectedRange = if ($Language -eq 'ru') { '−12,0 до +13,4' } else { '−12.0 to +13.4' }
+    Check 'the page shows the core equalizer range, not a hardcoded one' (($equalizer -match [regex]::Escape($rangeTitle)) -and ($equalizer -match [regex]::Escape($expectedRange)))
+    Check 'the page names the edited curve as the user-defined one' ($equalizer -match [regex]::Escape($ownSettings))
+    Check 'the eight confirmed bands are accessible sliders' (($equalizer -match "Slider name='") -and ($equalizer -match 'Hz|Гц'))
+    Check 'the wired Reset action is offered' ($equalizer -match [regex]::Escape($resetName))
+    Check 'the wired saved-profile panel is offered from the versioned library' ($equalizer -match [regex]::Escape($myProfiles))
+    Check 'the wired Save profile action is offered' ($equalizer -match [regex]::Escape($saveProfile))
+
+    # Tab from the sidebar into the page: the existing BandSlider FocusScope takes focus, arrows write the live value.
+    $bandName = if ($Language -eq 'ru') { 'Гц|кГц' } else { 'Hz|kHz' }
+    $focusedBand = Tab-Until-Slider $bandName
+    Check 'Tab reaches a band slider from the sidebar' ($null -ne $focusedBand)
+    if ($null -ne $focusedBand) {
+        $bandLabel = $focusedBand.Current.Name
+        Save-Screenshot 'equalizer-band'
+        # The band field shows the value in the window's language; one arrow step is one device unit, a tenth of a dB.
+        $initial = Parse-Value (Field-Text $bandLabel)
+        Check "the focused band $bandLabel shows a confirmed value" ($null -ne $initial)
+        $stepKey = 0x28
+        $change = -0.2
+        if ($null -ne $initial -and $initial -le -11.5) { $stepKey = 0x26; $change = 0.2 }
+        if ($null -eq $initial) { $initial = 0 }
+        $target = [math]::Round($initial + $change, 1)
+        Press-Key $stepKey 2
+        $moved = Wait-Field-Value $bandLabel $target 12
+        $afterMove = Dump-Tree "after the equalizer arrow keys on $bandLabel"
+        Save-Screenshot 'equalizer-key'
+        Check "the band $bandLabel reports the requested value $target after the live write" $moved
+        Start-Sleep -Seconds 6
+        $settled = Parse-Value (Field-Text $bandLabel)
+        Check 'the value is unchanged after the pending-settle window, so it came from the confirmed snapshot' ($null -ne $settled -and [math]::Abs($settled - $target) -lt 0.01)
+        $restoreKey = if ($stepKey -eq 0x28) { 0x26 } else { 0x28 }
+        Press-Key $restoreKey 2
+        # The value right after the keys is only the pending request. The restore is checked after the same settle
+        # window as the change, so only a value the device confirmed can pass.
+        $restoredEcho = Wait-Field-Value $bandLabel $initial 12
+        Start-Sleep -Seconds 6
+        $restored = Parse-Value (Field-Text $bandLabel)
+        Check 'the restored band value is confirmed again' ($restoredEcho -and $null -ne $restored -and [math]::Abs($restored - $initial) -lt 0.01)
+        Save-Screenshot 'equalizer-restored'
+    }
+
+    # --- the wired device settings pages, in the same window and on the same one session ---
+    $pageText = @{
+        controls = @{ title = 'Управление|Controls'; marker = 'Однократное нажатие|Single press' }
+        connections = @{ title = 'Подключения|Connections'; marker = 'Двойные подключения|Подключение к двум устройствам|Dual Connections' }
+        case = @{ title = 'Кейс|Case'; marker = 'Язык кейса|Case Language' }
+        effects = @{ title = 'Звук и эффекты|Sound and effects'; marker = 'LDAC' }
+        about = @{ title = 'Об устройстве|About the device'; marker = 'Версия прошивки|Firmware Version' }
+    }
+    $leftSide = if ($Language -eq 'ru') { 'Левый наушник' } else { 'Left earbud' }
+    $rightSide = if ($Language -eq 'ru') { 'Правый наушник' } else { 'Right earbud' }
+    $volumeUp = if ($Language -eq 'ru') { 'Увеличить громкость' } else { 'Volume up' }
+    $reset = if ($Language -eq 'ru') { 'Сбросить' } else { 'Reset' }
+    $features = if ($Language -eq 'ru') { @('Атмосферное давление', 'Дистанционное управление камерой', 'Поиск устройства') } else { @('Atmospheric', 'Remote Camera', 'Find Device') }
+    $sources = if ($Language -eq 'ru') { 'Наушники не сообщили о сопряжённых устройствах|Устройство ' } else { 'No paired devices reported|Device ' }
+    $capture = if ($Language -eq 'ru') { 'Запись кадров' } else { 'Capture frames' }
+    $exportName = if ($Language -eq 'ru') { 'Экспорт' } else { 'Export' }
+    $diagnostics = if ($Language -eq 'ru') { 'Диагностика' } else { 'Diagnostics' }
+    foreach ($name in @('controls', 'connections', 'case', 'effects', 'about')) {
+        $page = $pageText[$name]
+        Check "the sidebar offers the wired $name page" ($null -ne (Find-Element "^($($page.title))$"))
+        Check "the $name page entry can be focused with the keyboard" (Focus-Named "^($($page.title))$")
+        Press-Key 0x20
+        $tree = Wait-Tree $page.marker
+        Check "the $name page shows its confirmed rows" ($tree -match $page.marker)
+        Save-Screenshot $name
+        if ($name -eq 'controls') {
+            Check 'the Controls page offers the earbud side choice' (($tree -match [regex]::Escape($leftSide)) -and ($tree -match [regex]::Escape($rightSide)))
+            Check 'the Controls page lists a gesture action from the shared action table' ($tree -match [regex]::Escape($volumeUp))
+            Check 'the Controls page offers the acknowledged button reset' ($tree -match [regex]::Escape($reset))
+        }
+        if ($name -eq 'connections') {
+            Check 'the Connections page lists the remembered sources row' ($tree -match $sources)
+        }
+        if ($name -eq 'case') {
+            foreach ($feature in $features) {
+                Check "the Case page shows the $feature toggle" ($tree -match [regex]::Escape($feature))
+            }
+            $languageNames = if ($Language -eq 'ru') { @('Японский', 'Английский', 'Китайский') } else { @('Japanese', 'English', 'Chinese') }
+            Check 'the Case page names the current prompt language' (($tree -match [regex]::Escape($languageNames[0])) -or ($tree -match [regex]::Escape($languageNames[1])) -or ($tree -match [regex]::Escape($languageNames[2])))
+        }
+        if ($name -eq 'about') {
+            Check 'the About page shows the confirmed firmware row' ($tree -match '04\.29 / 04\.29 / 01\.58')
+            Check 'the About page shows the opt-in capture toggle' ($tree -match [regex]::Escape($capture))
+            Check 'the About page shows the diagnostics export and result rows' (($tree -match [regex]::Escape($exportName)) -and ($tree -match [regex]::Escape($diagnostics)))
+        }
+    }
+
+    # --- the local diagnostics export, from the same session and through the debug-only path chooser ---
+    $exportPath = Join-Path (Get-Location) $env:OPENSCL4_PILOT_TEST_EXPORT_PATH
+    if (Test-Path $exportPath) { Remove-Item -Force $exportPath }
+    Check 'the capture toggle can be toggled from the About page' (Toggle-Named "^$capture$")
+    # a write gives the capture frames to record before the export
+    $overviewPage = if ($Language -eq 'ru') { 'Обзор' } else { 'Overview' }
+    Check 'the sidebar Overview entry can be focused again' (Focus-Named "^$overviewPage$")
+    Press-Key 0x20
+    $null = Wait-Tree 'Sound mode|Режим звука'
+    Check 'the scale slider can be focused again for a captured write' (Focus-Slider 'Sound mode|Режим звука')
+    Press-Key 0x25 1
+    Press-Key 0x27 1
+    $rootPage = if ($Language -eq 'ru') { 'Об устройстве' } else { 'About the device' }
+    Check 'the About page entry can be focused for the export' (Focus-Named "^$rootPage$")
+    Press-Key 0x20
+    $null = Wait-Tree ([regex]::Escape($exportName))
+    Check 'the export action can be invoked from the About page' (Invoke-Named "^$exportName$")
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $deadline -and -not (Test-Path $exportPath)) { Start-Sleep -Milliseconds 250 }
+    Check 'the diagnostics export wrote the chosen archive' (Test-Path $exportPath)
+    if (Test-Path $exportPath) {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [System.IO.Compression.ZipFile]::OpenRead($exportPath)
+        try {
+            $entryNames = @($archive.Entries | ForEach-Object { $_.FullName })
+            Check 'the archive has its manifest and frame records' (($entryNames -contains 'manifest.json') -and ($entryNames -contains 'frames.jsonl'))
+            $archiveText = ''
+            foreach ($entry in $archive.Entries) {
+                $reader = New-Object System.IO.StreamReader($entry.Open())
+                try { $archiveText += $reader.ReadToEnd() } finally { $reader.Dispose() }
+            }
+            Check 'the archive carries no control address or serial number' ((-not ($archiveText -match '00:00:00:00:00:01')) -and (-not ($archiveText -match 'Liberty 4 Pro · test')))
+        }
+        finally { $archive.Dispose() }
+        $exportedTree = Dump-Tree 'About page after the diagnostics export'
+        Check 'the export result names the written file' ($exportedTree -match [regex]::Escape((Split-Path -Leaf $exportPath)))
+        Remove-Item -Force $exportPath -ErrorAction SilentlyContinue
+    }
+    Save-Screenshot 'diagnostics'
+    $myDevices = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
+    Check 'the sidebar My devices entry can be focused' (Focus-Named "^$myDevices$")
+    Press-Key 0x20
+    $null = Wait-Tree "Button name='$openName'"
+    $backToDevices = Dump-Tree 'keyboard navigation back to My devices'
+    Check 'Space on the sidebar entry navigates to My devices' ($backToDevices -match "Button name='$openName'")
+    $overviewName = if ($Language -eq 'ru') { 'Обзор' } else { 'Overview' }
+    Check 'the sidebar Overview entry can be focused' (Focus-Named "^$overviewName$")
+    Press-Key 0x20
+    $null = Wait-Tree 'Sound mode|Режим звука'
+    $backToOverview = Dump-Tree 'keyboard navigation back to Overview'
+    Check 'Enter on the sidebar entry navigates to Overview' ($backToOverview -match 'Sound mode|Режим звука')
+
+    Check 'the window stayed open through the scenario' ([PilotApp]::IsWindowVisible($handle))
+    Check 'the pilot is still the same single process' (-not $process.HasExited)
+
+    # Closing the window ends the pilot: the event loop returns, the backend closes its one session and waits for the
+    # transport release, and the process exits with success.
+    [PilotApp]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    $closed = $process.WaitForExit(20000)
+    Check 'closing the window ends the pilot process' $closed
+    Check 'the pilot exits with success after its window closes' ($closed -and $process.ExitCode -eq 0)
+
+    # The session log is the observable proof of ownership and release; the UIA tree alone cannot show it. Every open
+    # and clean close the worker performs writes one info line to <config>/logs/openscl4.log before the process leaves.
+    $sessionLog = Join-Path $configDirectory 'logs/openscl4.log'
+    $sessionEvents = @()
+    if (Test-Path $sessionLog) {
+        $sessionEvents = @(Get-Content -LiteralPath $sessionLog | ForEach-Object {
+            if ($_ -match 'the pilot session opened') { 'opened' }
+            elseif ($_ -match 'the pilot session closed') { 'closed' }
+        })
+    }
+    # The scenario opens the virtual device, switches to the saved record (the previous session closes first) and
+    # leaves: opened, closed, opened, closed. Any overlap or a missing close would change this sequence.
+    $log.Add('=== session ownership from logs/openscl4.log ===')
+    $log.Add('session events: ' + ($sessionEvents -join ','))
+    Check 'the session log shows one session opened at a time' (($sessionEvents -join ',') -eq 'opened,closed,opened,closed')
+    Check 'the session log shows the last session closed before the process exited' ($closed -and $sessionEvents.Count -ge 2 -and $sessionEvents[-1] -eq 'closed')
+
+    # --- the notification area: closing hides, the second start restores, no second session appears ---
+    $trayConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-tray-" + [guid]::NewGuid().ToString('n'))
+    New-Item -ItemType Directory -Force $trayConfig | Out-Null
+    Set-Content -Path (Join-Path $trayConfig 'openscl4-config.toml') -Value @"
+language = "$Language"
+tray = true
+closeToTray = true
+"@ -Encoding utf8
+    $env:OPENSCL4_CONFIG_DIR = $trayConfig
+    $trayProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    $trayHandle = [IntPtr]::Zero
+    for ($attempt = 0; $attempt -lt 120; $attempt++) {
+        Start-Sleep -Milliseconds 250
+        if ($trayProcess.HasExited) { throw 'the tray pilot exited before it opened its window' }
+        $script:foundWindow = [IntPtr]::Zero
+        $trayTarget = $trayProcess.Id
+        $trayCallback = [PilotApp+EnumWindowsProc]{
+            param($window, $parameter)
+            $windowProcessId = 0
+            [PilotApp]::GetWindowThreadProcessId($window, [ref]$windowProcessId) | Out-Null
+            if ($windowProcessId -eq $trayTarget -and [PilotApp]::IsWindowVisible($window)) {
+                $title = New-Object System.Text.StringBuilder 256
+                [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
+                if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
+            }
+            return $true
+        }
+        [PilotApp]::EnumWindows($trayCallback, [IntPtr]::Zero) | Out-Null
+        if ($script:foundWindow -ne [IntPtr]::Zero) { $trayHandle = $script:foundWindow; break }
+    }
+    Check 'the tray phase opened its window' ($trayHandle -ne [IntPtr]::Zero)
+    Start-Sleep -Seconds 8
+    [PilotApp]::PostMessage($trayHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    Start-Sleep -Seconds 3
+    Check 'closing with a hosted tray keeps the app running' (-not $trayProcess.HasExited)
+    Check 'closing with a hosted tray hides the window' (-not [PilotApp]::IsWindowVisible($trayHandle))
+    # A second start of the same app asks the running window to show; it ends without a session of its own.
+    $second = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    $second.WaitForExit(20000) | Out-Null
+    $restored = $false
+    for ($attempt = 0; $attempt -lt 60; $attempt++) {
+        Start-Sleep -Milliseconds 250
+        if ([PilotApp]::IsWindowVisible($trayHandle)) { $restored = $true; break }
+    }
+    Check 'a second start restores the hidden window' $restored
+    Check 'the restore kept the one process and window' (-not $trayProcess.HasExited)
+    $trayLog = Join-Path $trayConfig 'logs/openscl4.log'
+    $traySessionEvents = @()
+    if (Test-Path $trayLog) {
+        $traySessionEvents = @(Get-Content -LiteralPath $trayLog | ForEach-Object {
+            if ($_ -match 'the pilot session opened') { 'opened' }
+            elseif ($_ -match 'the pilot session closed') { 'closed' }
+        })
+    }
+    $log.Add('=== tray phase session events from logs/openscl4.log ===')
+    $log.Add('session events: ' + ($traySessionEvents -join ','))
+    Check 'the restore opened no second session' ((($traySessionEvents -join ',') -eq 'opened'))
+    if ([PilotApp]::IsWindowVisible($trayHandle)) { Save-Screenshot 'tray-restored' $trayHandle }
+    # The quit item lives in the notification area, which UI Automation does not drive here; the quit path and its
+    # session release are covered headlessly (`pilot::app_wiring::tests` and the pilot window tests). The harness
+    # ends this phase's process itself.
+    $trayProcess.Kill()
+    $trayProcess.WaitForExit(5000) | Out-Null
+    Remove-Item -Recurse -Force $trayConfig -ErrorAction SilentlyContinue
+}
+finally {
+    if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
+    Remove-Item -Recurse -Force $configDirectory -ErrorAction SilentlyContinue
+    Set-Content -Path (Join-Path $OutDir "$Language-uia.txt") -Value (Scrub ($log -join "`r`n")) -Encoding utf8
+    Set-Content -Path (Join-Path $OutDir "$Language-checks.txt") -Value (Scrub ($checks -join "`r`n")) -Encoding utf8
+    $relativeExport = Join-Path (Get-Location) "diagnostics-$Language.zip"
+    if (Test-Path $relativeExport) { Remove-Item -Force $relativeExport -ErrorAction SilentlyContinue }
+}
+if ($failures.Count -gt 0) { Write-Output ('FAILED: ' + ($failures -join '; ')); exit 1 }
+Write-Output "PASSED: $($checks.Count) checks; evidence in $OutDir"

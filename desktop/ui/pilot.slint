@@ -1,18 +1,19 @@
 // The closed desktop pilot's window: one Liberty 4 Pro card driven by the modular session. This is not the release
 // window (ui/app.slint): the release UI and its legacy controller stay untouched, and the UI kit migration is a
-// separate issue. Three modules drive the card's globals: src/pilot/devices.rs offers the virtual test device and the
+// separate issue. Five modules drive the card's globals: src/pilot/devices.rs offers the virtual test device and the
 // saved Liberty 4 Pro records and publishes the result of each transport open, src/pilot/connection.rs publishes the
-// confirmed session state and its typed failures only, and src/pilot/audio.rs owns PilotMode, PilotEq, PilotProfiles
-// and PilotPresets and submits the sound mode, the live and discrete equalizer writes, equalizer profiles and quick
-// presets with their typed results. Session ownership stays in src/pilot/lifecycle.rs, which closes the previous
-// session before opening the next one.
+// confirmed session state and its typed failures only, src/pilot/audio.rs owns PilotMode, PilotEq, PilotProfiles and
+// PilotPresets, src/pilot/settings.rs owns PilotSettings with the buttons, LDAC, case features and prompt language,
+// multipoint flag and remembered sources, and src/pilot/diagnostics.rs owns PilotDiagnostics with the opt-in local
+// capture and its ZIP export. Session ownership stays in src/pilot/lifecycle.rs, which closes the previous session
+// before opening the next one.
 //
-// Only the model and firmware may appear; the session never publishes device, case or peer identifiers here, and
-// the device selector shows model names only.
+// Only the model and firmware may appear; the session never publishes device, case or peer identifiers here, the
+// remembered sources are addressed by a session-local ordinal, and the device selector shows model names only.
 
 import { Palette, LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Button, ButtonKind } from "components/basics.slint";
+import { Button, ButtonKind, Toggle } from "components/basics.slint";
 import { RangeSlider } from "components/range_slider.slint";
 
 // The session's connection stage, as the connection binding publishes it. `idle` is the card before a session
@@ -29,6 +30,10 @@ export enum PilotOutcome { none, pending, applied, already-in-state, accepted, s
 // The sound modes the card names. Only normal and noise canceling can be chosen; the other values are shown when the
 // device confirms them.
 export enum PilotModeKind { none, normal, transparency, noise-canceling }
+
+// The charging case's prompt language, as the confirmed A3954 state reports it. It is independent of the app
+// language and is written through the session like any other confirmed setting.
+export enum PilotCaseLanguage { japanese, english, chinese }
 
 // One selectable device: the virtual Liberty 4 Pro used by the reproducible contract tests, or one saved Liberty 4
 // Pro record. The label is data (a model name, with an ordinal digit for duplicate records); only the demo marker
@@ -200,6 +205,170 @@ export global PilotPresets {
     public pure function status(outcome: PilotOutcome, code: string) -> string {
         if outcome == PilotOutcome.saved { return ""; }
         if PilotMode.outcome-text(outcome) != "" { return PilotMode.outcome-text(outcome); }
+        return code;
+    }
+}
+
+// One configurable button gesture and its confirmed action. `side` is 0 for the left earbud, 1 for the right
+// and -1 for a layout without earbud sides; `gesture` orders single, double, triple and long presses followed by
+// the two slide directions. `action` is the wire action id, or 15 for the disabled marker.
+export struct PilotButtonRow {
+    id: int,
+    side: int,
+    gesture: int,
+    action: int,
+    enabled: bool,
+}
+
+// One remembered multipoint source. `id` is a session-local ordinal that stays with the peer identity when the
+// device reorders its list; it is never an address, a name or a list position. The window composes the label.
+export struct PilotSourceRow {
+    id: int,
+    connected: bool,
+    connectable: bool,
+    disconnectable: bool,
+    forgettable: bool,
+}
+
+// The buttons, LDAC, charging-case features and prompt language, multipoint flag and remembered sources, as
+// src/pilot/settings.rs publishes them. Availability and the typed result both come from the session; a setting
+// the state reports but cannot change stays visible with its confirmed value and the reason (`read-only`).
+export global PilotSettings {
+    in property <bool> writable;
+    in property <bool> busy;
+    // Why the card cannot submit a settings change right now; empty when it can.
+    in property <string> blocked-code;
+
+    // LDAC. The value stays visible while a write is unavailable; `ldac-writable` says whether the toggle
+    // changes it, `ldac-read-only-reason` carries the shared rule's stable variant and `ldac-read-only-text` its
+    // translated wording, both from lib/src/client/availability.rs.
+    in property <bool> ldac-available;
+    in property <bool> ldac-writable;
+    in property <string> ldac-read-only-reason;
+    in property <string> ldac-read-only-text;
+    in property <bool> ldac;
+
+    // Charging-case feature toggles
+    in property <bool> case-available;
+    in property <bool> atmospheric;
+    in property <bool> remote-camera;
+    in property <bool> find-device;
+    in property <bool> case-spatial-audio;
+
+    // The charging case's prompt language. As with LDAC, the confirmed value stays visible while a write is
+    // unavailable: `case-language-available` says the state reports it, `case-language-writable` says a change
+    // is admitted right now.
+    in property <bool> case-language-available;
+    in property <bool> case-language-writable;
+    in property <PilotCaseLanguage> case-language: PilotCaseLanguage.english;
+
+    // Simultaneous connections to two devices
+    in property <bool> connections-available;
+    in property <bool> dual-connections;
+
+    // Button gestures and their confirmed actions
+    in property <bool> buttons-available;
+    in property <bool> reset-available;
+    in property <[PilotButtonRow]> buttons;
+
+    // Remembered multipoint sources
+    in property <bool> sources-available;
+    in property <[PilotSourceRow]> sources;
+
+    // the typed result of the last submitted action, and its stable variant
+    in property <PilotOutcome> outcome: PilotOutcome.none;
+    in property <string> outcome-code;
+
+    callback set-ldac(bool);
+    callback set-atmospheric(bool);
+    callback set-remote-camera(bool);
+    callback set-find-device(bool);
+    callback set-case-spatial-audio(bool);
+    // moves the charging case's prompt language one step through the measured order; +1 or -1
+    callback cycle-case-language(int);
+    // moves one gesture to the next action of the model's legacy table; +1 or -1
+    callback cycle-button(int, int);
+    // resets every gesture to the device defaults; the session reports only an acknowledgement for it
+    callback reset-buttons();
+    callback set-dual-connections(bool);
+    callback source-connect(int);
+    callback source-disconnect(int);
+    callback source-forget(int);
+
+    // The gesture's name, translated; the window joins it with the earbud side.
+    public pure function gesture-name(gesture: int) -> string {
+        if gesture == 0 { return @tr("Single press"); }
+        if gesture == 1 { return @tr("Double press"); }
+        if gesture == 2 { return @tr("Triple press"); }
+        if gesture == 3 { return @tr("Long press"); }
+        if gesture == 4 { return @tr("Slide up"); }
+        if gesture == 5 { return @tr("Slide down"); }
+        return "";
+    }
+
+    // The earbud side's name, when the layout has one.
+    public pure function side-name(side: int) -> string {
+        if side == 0 { return @tr("Left"); }
+        if side == 1 { return @tr("Right"); }
+        return "";
+    }
+
+    // A gesture's readable label as one translated unit: the earbud side, when the layout has one, and the
+    // gesture. The placeholders keep the word order and punctuation in the translation.
+    public pure function button-label(row: PilotButtonRow) -> string {
+        if row.side < 0 { return gesture-name(row.gesture); }
+        return @tr("{}: {}", side-name(row.side), gesture-name(row.gesture));
+    }
+
+    // The action's localized name, as the release client names the same legacy action ids.
+    public pure function action-name(action: int) -> string {
+        if action == 0 { return @tr("Volume up"); }
+        if action == 1 { return @tr("Volume down"); }
+        if action == 2 { return @tr("Previous song"); }
+        if action == 3 { return @tr("Next song"); }
+        if action == 4 { return @tr("Ambient sound mode"); }
+        if action == 5 { return @tr("Voice assistant"); }
+        if action == 6 { return @tr("Play/pause"); }
+        if action == 7 { return @tr("Bass up"); }
+        if action == 9 { return @tr("Gaming mode"); }
+        if action == 15 { return @tr("Disabled"); }
+        return @tr("Action {}", action);
+    }
+
+    // A confirmed case language's name, in the app language.
+    public pure function case-language-name(language: PilotCaseLanguage) -> string {
+        if language == PilotCaseLanguage.japanese { return @tr("Japanese"); }
+        if language == PilotCaseLanguage.english { return @tr("English"); }
+        if language == PilotCaseLanguage.chinese { return @tr("Chinese"); }
+        return "";
+    }
+
+    // A remembered source's label: the session-local ordinal, never an address or a name.
+    public pure function source-label(row: PilotSourceRow) -> string {
+        return @tr("Device {}", row.id + 1);
+    }
+}
+
+// The local diagnostics of the open session, as src/pilot/diagnostics.rs publishes them. Capture is opt-in;
+// the export writes the session's sanitized frames to a ZIP the user chooses. The archive never carries a
+// device address, a serial number or a peer name.
+export global PilotDiagnostics {
+    in property <bool> available;
+    in property <bool> capturing;
+    in property <bool> busy;
+    in property <PilotOutcome> outcome: PilotOutcome.none;
+    in property <string> outcome-code;
+    // the path of the last written archive, as the user chose it
+    in property <string> saved-path;
+
+    callback set-capturing(bool);
+    callback export();
+
+    // What the last local result means in words. A write failure also shows its stable variant below.
+    public pure function status(outcome: PilotOutcome, code: string) -> string {
+        if outcome == PilotOutcome.saved { return @tr("Saved to the file"); }
+        if outcome == PilotOutcome.failed { return @tr("Could not save the file"); }
+        if outcome == PilotOutcome.pending { return ""; }
         return code;
     }
 }
@@ -673,6 +842,329 @@ export component PilotWindow inherits Window {
                     if PilotPresets.status(PilotPresets.outcome, PilotPresets.outcome-code) != "": Text {
                         text: PilotPresets.status(PilotPresets.outcome, PilotPresets.outcome-code);
                         color: PilotPresets.outcome == PilotOutcome.failed ? Theme.error : Theme.green;
+                        font-size: Theme.font-caption;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.line;
+                }
+
+                // why the settings section cannot change anything right now, from the session's typed state
+                if PilotSettings.blocked-code != "" : Text {
+                    text: PilotSettings.blocked-code;
+                    color: Theme.muted;
+                    font-size: Theme.font-caption;
+                    wrap: word-wrap;
+                }
+
+                // the configurable button gestures and their confirmed actions
+                if PilotSettings.buttons.length > 0 : VerticalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: @tr("Presses and slides");
+                        color: Theme.muted;
+                        font-size: Theme.font-small;
+                    }
+                    for button in PilotSettings.buttons : HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: PilotSettings.button-label(button);
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        Button {
+                            text: "‹";
+                            kind: ButtonKind.soft;
+                            enabled: PilotSettings.writable && !PilotSettings.busy && button.enabled;
+                            clicked => { PilotSettings.cycle-button(button.id, -1); }
+                        }
+                        Text {
+                            text: PilotSettings.action-name(button.action);
+                            color: Theme.text;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            horizontal-alignment: right;
+                        }
+                        Button {
+                            text: "›";
+                            kind: ButtonKind.soft;
+                            enabled: PilotSettings.writable && !PilotSettings.busy && button.enabled;
+                            clicked => { PilotSettings.cycle-button(button.id, 1); }
+                        }
+                    }
+                    Button {
+                        // the device acknowledgement is the only confirmation, so its result is Accepted
+                        text: @tr("Reset buttons");
+                        kind: ButtonKind.soft;
+                        enabled: PilotSettings.writable && PilotSettings.reset-available && !PilotSettings.busy;
+                        clicked => { PilotSettings.reset-buttons(); }
+                    }
+                }
+
+                // LDAC belongs to the sound-effects group of the shared setting groups (lib/src/client/groups.rs)
+                if PilotSettings.ldac-available : VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: @tr("Sound and effects");
+                        color: Theme.muted;
+                        font-size: Theme.font-small;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("LDAC");
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        Toggle {
+                            checked: PilotSettings.ldac;
+                            enabled: PilotSettings.ldac-writable && !PilotSettings.busy;
+                            label: @tr("LDAC");
+                            toggled(value) => { PilotSettings.set-ldac(value); }
+                        }
+                    }
+                    if PilotSettings.ldac-read-only-text != "" : Text {
+                        text: PilotSettings.ldac-read-only-text;
+                        color: Theme.muted;
+                        font-size: Theme.font-caption;
+                        wrap: word-wrap;
+                    }
+                }
+
+                // the multipoint flag and the remembered sources
+                if PilotSettings.connections-available || PilotSettings.sources-available : VerticalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: @tr("Connections");
+                        color: Theme.muted;
+                        font-size: Theme.font-small;
+                    }
+                    if PilotSettings.connections-available : HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("Two devices at once");
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        Toggle {
+                            checked: PilotSettings.dual-connections;
+                            enabled: PilotSettings.writable && !PilotSettings.busy;
+                            label: @tr("Two devices at once");
+                            toggled(value) => { PilotSettings.set-dual-connections(value); }
+                        }
+                    }
+                    if PilotSettings.sources-available : VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: @tr("Connected devices");
+                            color: Theme.muted;
+                            font-size: Theme.font-caption;
+                        }
+                        for source in PilotSettings.sources : HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: PilotSettings.source-label(source);
+                                color: Theme.text;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                            if !source.connected && source.connectable : Button {
+                                text: @tr("Connect");
+                                kind: ButtonKind.soft;
+                                enabled: !PilotSettings.busy;
+                                clicked => { PilotSettings.source-connect(source.id); }
+                            }
+                            if source.connected && source.disconnectable : Button {
+                                text: @tr("Disconnect");
+                                kind: ButtonKind.soft;
+                                enabled: !PilotSettings.busy;
+                                clicked => { PilotSettings.source-disconnect(source.id); }
+                            }
+                            if source.forgettable : Button {
+                                text: @tr("Forget");
+                                kind: ButtonKind.danger;
+                                enabled: !PilotSettings.busy;
+                                clicked => { PilotSettings.source-forget(source.id); }
+                            }
+                        }
+                    }
+                }
+
+                // the charging-case feature toggles
+                if PilotSettings.case-available : VerticalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: @tr("Case");
+                        color: Theme.muted;
+                        font-size: Theme.font-small;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("Atmospheric pressure");
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        Toggle {
+                            checked: PilotSettings.atmospheric;
+                            enabled: PilotSettings.writable && !PilotSettings.busy;
+                            label: @tr("Atmospheric pressure");
+                            toggled(value) => { PilotSettings.set-atmospheric(value); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("Remote camera");
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        Toggle {
+                            checked: PilotSettings.remote-camera;
+                            enabled: PilotSettings.writable && !PilotSettings.busy;
+                            label: @tr("Remote camera");
+                            toggled(value) => { PilotSettings.set-remote-camera(value); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("Find device");
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        Toggle {
+                            checked: PilotSettings.find-device;
+                            enabled: PilotSettings.writable && !PilotSettings.busy;
+                            label: @tr("Find device");
+                            toggled(value) => { PilotSettings.set-find-device(value); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("Spatial audio on the case");
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        Toggle {
+                            checked: PilotSettings.case-spatial-audio;
+                            enabled: PilotSettings.writable && !PilotSettings.busy;
+                            label: @tr("Spatial audio on the case");
+                            toggled(value) => { PilotSettings.set-case-spatial-audio(value); }
+                        }
+                    }
+                }
+
+                // the charging case's prompt language; the confirmed value stays on screen after a link loss and
+                // only the change buttons are disabled while a write is not admitted
+                if PilotSettings.case-language-available : HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: @tr("Case language");
+                        color: Theme.text;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    Button {
+                        text: "‹";
+                        kind: ButtonKind.soft;
+                        enabled: PilotSettings.case-language-writable && !PilotSettings.busy;
+                        clicked => { PilotSettings.cycle-case-language(-1); }
+                    }
+                    Text {
+                        text: PilotSettings.case-language-name(PilotSettings.case-language);
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                    Button {
+                        text: "›";
+                        kind: ButtonKind.soft;
+                        enabled: PilotSettings.case-language-writable && !PilotSettings.busy;
+                        clicked => { PilotSettings.cycle-case-language(1); }
+                    }
+                }
+
+                // the typed result of the last device-settings action
+                if PilotMode.outcome-text(PilotSettings.outcome) != "" || PilotSettings.outcome-code != "" : VerticalLayout {
+                    spacing: 2px;
+                    if PilotMode.outcome-text(PilotSettings.outcome) != "" : Text {
+                        text: PilotMode.outcome-text(PilotSettings.outcome);
+                        color: PilotSettings.outcome == PilotOutcome.applied || PilotSettings.outcome == PilotOutcome.already-in-state
+                            || PilotSettings.outcome == PilotOutcome.accepted ? Theme.green : Theme.error;
+                        font-size: Theme.font-small;
+                    }
+                    if PilotSettings.outcome-code != "" : Text {
+                        text: PilotSettings.outcome-code;
+                        color: Theme.muted;
+                        font-size: Theme.font-caption;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.line;
+                }
+
+                // the opt-in local capture and its ZIP export
+                VerticalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: @tr("Diagnostics");
+                        color: Theme.muted;
+                        font-size: Theme.font-small;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("Capture frames");
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        Toggle {
+                            checked: PilotDiagnostics.capturing;
+                            enabled: PilotDiagnostics.available && !PilotDiagnostics.busy;
+                            label: @tr("Capture frames");
+                            toggled(value) => { PilotDiagnostics.set-capturing(value); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button {
+                            text: @tr("Save to file");
+                            kind: ButtonKind.soft;
+                            enabled: PilotDiagnostics.available && !PilotDiagnostics.busy;
+                            clicked => { PilotDiagnostics.export(); }
+                        }
+                        if PilotDiagnostics.status(PilotDiagnostics.outcome, PilotDiagnostics.outcome-code) != "" : Text {
+                            text: PilotDiagnostics.status(PilotDiagnostics.outcome, PilotDiagnostics.outcome-code);
+                            color: PilotDiagnostics.outcome == PilotOutcome.saved ? Theme.green : Theme.error;
+                            font-size: Theme.font-small;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if PilotDiagnostics.saved-path != "" : Text {
+                        text: PilotDiagnostics.saved-path;
+                        color: Theme.muted;
+                        font-size: Theme.font-caption;
+                        wrap: word-wrap;
+                    }
+                    if PilotDiagnostics.outcome == PilotOutcome.failed && PilotDiagnostics.outcome-code != "" : Text {
+                        text: PilotDiagnostics.outcome-code;
+                        color: Theme.muted;
                         font-size: Theme.font-caption;
                         wrap: word-wrap;
                     }

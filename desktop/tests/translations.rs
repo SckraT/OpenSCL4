@@ -186,4 +186,58 @@ mod tests {
         }
         assert!(languages >= 15, "only {languages} languages");
     }
+
+    /// The pilot's action and gesture labels are translated as whole units: an action name must not stay the
+    /// raw wire id, and the gesture/source strings must keep their placeholder arguments in every language.
+    #[test]
+    fn the_pilot_action_names_are_localized() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let ru =
+            fs::read_to_string(manifest.join("translations/ru/LC_MESSAGES/openscq30-desktop.po"))
+                .unwrap();
+        let entries = po_entries(&ru);
+        let translation = |id: &str| {
+            entries
+                .iter()
+                .find(|entry| entry.id == id)
+                .and_then(|entry| entry.translations.first())
+                .unwrap_or_else(|| panic!("the Russian catalog misses {id:?}"))
+                .clone()
+        };
+        for id in [
+            "Volume up",
+            "Volume down",
+            "Previous song",
+            "Next song",
+            "Ambient sound mode",
+            "Voice assistant",
+            "Play/pause",
+            "Bass up",
+            "Gaming mode",
+            "Disabled",
+            "Reset buttons",
+            "Action {}",
+            "Device {}",
+            "{}: {}",
+        ] {
+            let localized = translation(id);
+            assert!(!localized.is_empty(), "the Russian catalog misses {id:?}");
+            assert_eq!(
+                placeholders(id),
+                placeholders(&localized),
+                "{id:?} changes its placeholders: {localized:?}"
+            );
+        }
+        // The English source value is the msgid; the Russian catalog localizes the same action.
+        assert_eq!(
+            translation("Volume up"),
+            "Увеличить громкость",
+            "an action name is translated, not shown as its wire id"
+        );
+        assert_eq!(
+            translation("Reset buttons"),
+            "Сбросить настройки кнопок",
+            "the accepted-acknowledgement reset has a localized name"
+        );
+    }
 }

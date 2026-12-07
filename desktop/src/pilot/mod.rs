@@ -1,17 +1,15 @@
-//! The closed desktop pilot: a separate entry point that opens one Liberty 4 Pro through the modular session
-//! (`SessionRunner` -> `SessionHandle`) and shows it in a minimal Slint window. The release window and its
-//! legacy controller are untouched; this entry is selected with `--desktop-pilot` instead of the normal
-//! startup.
+//! The closed desktop pilot: `--desktop-pilot` opens the existing OpenSCL4 window (`desktop/ui/app.slint`,
+//! pages/navigation/theme/components) and drives it from one modular session (`SessionRunner` -> `SessionHandle`)
+//! instead of the legacy controller. The release window and the legacy release path are untouched, and the default
+//! launch is not switched by this mode (#278).
 //!
-//! The window is described in `ui/pilot.slint`, which is its own compilation unit. Three modules drive its
-//! four globals: [`devices`] offers the virtual test device and the saved Liberty 4 Pro records and publishes
-//! the result of each transport open, [`connection`] publishes the session's confirmed snapshot and its typed
-//! failures only, and [`audio`] owns `PilotMode`, `PilotEq`, `PilotProfiles` and `PilotPresets` and submits
-//! the sound mode, live and discrete equalizer writes, equalizer profiles and quick presets together with
-//! their typed results. The profile and preset storage itself is [`profiles`]. Session ownership belongs to
-//! the serialized [`lifecycle`] worker: it closes the previous session and waits for its transport release
-//! before opening the next one, so a device switch, a repeated connect and leaving the pilot never overlap two
-//! transports or leak a socket, subscription or task.
+//! [`app_wiring`] owns the window backend: it forwards confirmed session snapshots to the existing `AppState`, maps
+//! the window's `Actions` to typed session commands, shows typed failures in the existing banner and hides the pages
+//! and controls this milestone does not wire. [`app_eq`] is the same backend for the existing Equalizer page: it
+//! publishes the confirmed curve and drives a band through the session's live equalizer value. The previous separate
+//! pilot window (`ui/pilot.slint` and the modules below) is kept only as an internal comparison behind
+//! `OPENSCL4_PILOT_WINDOW`, together with its headless binding tests; it is not the interface `--desktop-pilot`
+//! presents.
 //!
 //! Its window lifecycle belongs to the notification area ([`crate::app::tray`]): while a host shows the tray
 //! icon and `closeToTray` is on, closing the window hides it into the tray and keeps the open session, the tray's
@@ -21,11 +19,22 @@
 //! the tray; a window that is visible, in the background or minimized by hand was never hidden by the app and keeps
 //! its state and focus. The platform's answer about the icon stays in the tray binding.
 
+mod app_diagnostics;
+mod app_eq;
+mod app_library;
+mod app_session;
+mod app_settings;
+mod app_wiring;
 mod audio;
+mod banner;
+mod commands;
 mod connection;
 mod devices;
+mod diagnostics;
 mod lifecycle;
+mod migration;
 mod profiles;
+mod settings;
 #[cfg(test)]
 mod tests;
 
@@ -42,8 +51,8 @@ mod ui {
     include!(concat!(env!("OUT_DIR"), "/pilot.rs"));
 }
 use ui::{
-    PilotConnection, PilotConnectionState, PilotDevices, PilotEq, PilotMode, PilotPresets,
-    PilotProfiles, PilotWindow,
+    PilotConnection, PilotConnectionState, PilotDevices, PilotDiagnostics, PilotEq, PilotMode,
+    PilotPresets, PilotProfiles, PilotSettings, PilotWindow,
 };
 
 /// Sends what the background worker and the bindings learn to the UI thread. `src/pilot/tests.rs` substitutes
@@ -79,6 +88,13 @@ enum Event {
     ViewChanged { epoch: u64, view: Arc<SessionView> },
     /// A submitted audio action reached its typed end.
     AudioFinished { epoch: u64, report: audio::Report },
+    /// A submitted device-settings action reached its typed end.
+    SettingsFinished {
+        epoch: u64,
+        report: settings::Report,
+    },
+    /// A submitted local export reached its typed end.
+    DiagnosticsFinished { report: diagnostics::Report },
     /// The last live equalizer attempt has had its time to finish; the card reconciles the shown position with
     /// the confirmed curve. A readable value already cleared its pending position when the curve arrived.
     EqSettled {
@@ -100,6 +116,8 @@ struct Pilot {
     devices: devices::DeviceBinding,
     connection: connection::ConnectionBinding,
     audio: audio::AudioBinding,
+    settings: settings::SettingsBinding,
+    diagnostics: diagnostics::DiagnosticsBinding,
     lifecycle: lifecycle::Lifecycle,
     /// The notification area: whether closing the window may leave the app there, and what its menu asks for.
     tray: TrayBinding,
@@ -141,6 +159,17 @@ fn with_pilot(f: impl FnOnce(&mut Pilot)) {
 /// Pro the release client knows about. The pilot starts on the virtual device so the contract scenario is
 /// reproducible without hardware.
 pub fn run() -> anyhow::Result<()> {
+    // The default `--desktop-pilot` start opens the existing release window through the modular session. The
+    // previous pilot window is reachable only through the explicit developer opt-in while it is being retired, so a
+    // start without that variable never presents the retired surface.
+    match app_wiring::interface() {
+        app_wiring::Interface::Window => app_wiring::run(),
+        app_wiring::Interface::Stand => run_pilot_window(),
+    }
+}
+
+/// The previous pilot window (`ui/pilot.slint`), kept only as a developer comparison.
+fn run_pilot_window() -> anyhow::Result<()> {
     let config_dir = crate::config_directory()?;
     // The backend and the app identity are chosen before the window exists: Wayland makes a new native window when
     // the hidden one is shown again from the notification area, and it has to keep the app's identity.
@@ -152,6 +181,9 @@ pub fn run() -> anyhow::Result<()> {
         Arc::new(dispatch_to_ui),
         lifecycle::PlatformOpener,
         &PlatformEnvironment,
+        diagnostics::Setup {
+            chooser: Arc::new(diagnostics::choose_path),
+        },
     )? {
         return Ok(());
     }
@@ -233,6 +265,7 @@ fn launch(
     dispatch: Dispatch,
     opener: impl lifecycle::SessionOpener,
     environment: &impl PilotEnvironment,
+    diagnostics: diagnostics::Setup,
 ) -> anyhow::Result<bool> {
     environment.prepare_process();
     // A second start asks the running window to show, even while the notification area has it hidden, and ends
@@ -256,9 +289,10 @@ fn launch(
         });
     }
     let catalog = runtime.block_on(devices::load(config_dir));
-    // The pilot's profiles and presets live next to the release configuration in their own versioned store;
-    // the tests pass a temporary directory instead of the application one.
-    let library = profiles::Store::open(ProfileStore::new(config_dir.join("profiles.json")));
+    // The first start carries the 1.x profiles and presets over before the catalog opens the same database;
+    // a later start opens the already active store. The platform client keeps owning the devices and the
+    // settings, so neither is moved into the store.
+    let library = open_library(config_dir);
     // The icon's menu keeps the app: Open shows the window, Connect opens the selected session again and Quit ends
     // the session after the event loop returns.
     let tray = environment.tray(
@@ -281,6 +315,7 @@ fn launch(
             end_event_loop: environment.end_event_loop(),
             present: Box::new(present_window),
         },
+        diagnostics,
     )?;
     Ok(true)
 }
@@ -293,9 +328,36 @@ fn end_event_loop() {
     }
 }
 
+/// The pilot's profile and preset library, from the versioned store beside the release configuration.
+///
+/// The first start imports the 1.x profiles and quick presets first, before the catalog opens their database;
+/// a later start opens the already active store. The tests pass a temporary directory instead of the
+/// application one, so no test reads or writes the user's data. A failed import opens an empty, read-only
+/// library instead of activating anything: the reason becomes the library's stable code and the next start
+/// retries from the kept source or its retained snapshot.
+fn open_library(config_dir: &Path) -> profiles::Store {
+    open_library_with(config_dir, migration::run)
+}
+
+/// [`open_library`] with the import step as a parameter, so a test can exercise the library path of an import
+/// whose completion marker could not be written. Production always passes [`migration::run`].
+fn open_library_with(
+    config_dir: &Path,
+    import: impl FnOnce(&Path) -> Result<migration::Outcome, migration::Error>,
+) -> profiles::Store {
+    let store = ProfileStore::new(migration::destination(config_dir));
+    match import(config_dir) {
+        Ok(outcome) => {
+            tracing::debug!(?outcome, "checked the 1.x profile and preset import");
+            profiles::Store::open(store)
+        }
+        Err(error) => profiles::Store::unavailable(store, error.code()),
+    }
+}
+
 /// The background runtime the session worker and the session itself run on. Two worker threads because the UI
 /// thread blocks once, when leaving, on the worker's final close.
-fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
+pub(super) fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
     Ok(tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -321,6 +383,7 @@ fn start(
     opener: impl lifecycle::SessionOpener,
     dispatch: Dispatch,
     setup: WindowSetup,
+    diagnostics: diagnostics::Setup,
 ) -> anyhow::Result<()> {
     start_with_open_timeout(
         window,
@@ -330,11 +393,16 @@ fn start(
         dispatch,
         lifecycle::OPEN_ATTEMPT_TIMEOUT,
         setup,
+        diagnostics,
     )
 }
 
 /// Opens the pilot window with an explicit bound on the transport-open attempt. [`start`] uses the
 /// production deadline; the pilot tests shorten it so a hung discovery can be observed.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the window, its session provider and the caller-owned test seams are one explicit start call"
+)]
 fn start_with_open_timeout(
     window: &PilotWindow,
     runtime: tokio::runtime::Runtime,
@@ -343,6 +411,7 @@ fn start_with_open_timeout(
     dispatch: Dispatch,
     open_timeout: Duration,
     setup: WindowSetup,
+    diagnostics_setup: diagnostics::Setup,
 ) -> anyhow::Result<()> {
     let WindowSetup {
         tray,
@@ -355,6 +424,12 @@ fn start_with_open_timeout(
     let session_runtime = runtime.handle().clone();
     let audio =
         audio::AudioBinding::new(session_runtime.clone(), Arc::clone(&dispatch), audio_setup);
+    let settings = settings::SettingsBinding::new(session_runtime.clone(), Arc::clone(&dispatch));
+    let diagnostics = diagnostics::DiagnosticsBinding::new(
+        session_runtime.clone(),
+        Arc::clone(&dispatch),
+        diagnostics_setup,
+    );
     let lifecycle = lifecycle::Lifecycle::spawn(
         &session_runtime,
         opener,
@@ -367,6 +442,8 @@ fn start_with_open_timeout(
         devices,
         connection,
         audio,
+        settings,
+        diagnostics,
         lifecycle,
         tray,
         end_event_loop,
@@ -463,6 +540,8 @@ impl Pilot {
     fn open(&mut self, entry: devices::DeviceEntry) {
         if let Some(window) = self.window() {
             self.audio.detach(&window);
+            self.settings.detach(&window);
+            self.diagnostics.detach(&window);
             self.connection.reset(&window);
             self.devices.opening(&window, &entry);
         }
@@ -566,7 +645,9 @@ impl Pilot {
                     return;
                 }
                 self.devices.opened(&window, &entry);
-                self.audio.attach(self.epoch, handle);
+                self.audio.attach(self.epoch, handle.clone());
+                self.settings.attach(self.epoch, handle.clone());
+                self.diagnostics.attach(handle);
             }
             Event::OpenFailed {
                 epoch,
@@ -579,6 +660,8 @@ impl Pilot {
                 self.devices.failed(&window, &entry, error);
                 self.connection.reset(&window);
                 self.audio.detach(&window);
+                self.settings.detach(&window);
+                self.diagnostics.detach(&window);
             }
             Event::ViewChanged { epoch, view } => {
                 if epoch != self.epoch {
@@ -587,12 +670,23 @@ impl Pilot {
                 self.connection.apply(&window, &view);
                 let profile_ready = self.devices.apply_view(&window, &view);
                 self.audio.apply_view(&window, &view, profile_ready);
+                self.settings.apply_view(&window, &view, profile_ready);
+                self.diagnostics.publish(&window);
             }
             Event::AudioFinished { epoch, report } => {
                 if epoch != self.epoch {
                     return;
                 }
                 self.audio.apply_report(&window, report);
+            }
+            Event::SettingsFinished { epoch, report } => {
+                if epoch != self.epoch {
+                    return;
+                }
+                self.settings.apply_report(&window, report);
+            }
+            Event::DiagnosticsFinished { report } => {
+                self.diagnostics.apply_report(&window, report);
             }
             Event::EqSettled {
                 epoch,
@@ -619,9 +713,11 @@ impl Pilot {
     }
 
     fn shutdown(mut self) {
-        // The lifecycle worker closes the session and waits for its transport release; the audio binding only
-        // drops its own handle and wait first.
+        // The lifecycle worker closes the session and waits for its transport release; the bindings only drop
+        // their own handle and wait first.
         self.audio.stop();
+        self.settings.stop();
+        self.diagnostics.stop();
         self.lifecycle.shutdown(&self.runtime);
         self.runtime.shutdown_timeout(CLOSE_TIMEOUT);
     }
@@ -713,6 +809,130 @@ fn install_actions(window: &PilotWindow) {
         with_pilot(|pilot| pilot.choose(id));
     });
     devices.on_reopen(|| with_pilot(Pilot::reopen));
+    let settings = window.global::<PilotSettings>();
+    settings.on_set_ldac(|enabled| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.set_ldac(&window, enabled);
+        });
+    });
+    settings.on_set_atmospheric(|enabled| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot
+                .settings
+                .set_case_feature(&window, settings::CaseFeature::Atmospheric, enabled);
+        });
+    });
+    settings.on_set_remote_camera(|enabled| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot
+                .settings
+                .set_case_feature(&window, settings::CaseFeature::RemoteCamera, enabled);
+        });
+    });
+    settings.on_set_find_device(|enabled| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot
+                .settings
+                .set_case_feature(&window, settings::CaseFeature::FindDevice, enabled);
+        });
+    });
+    settings.on_set_case_spatial_audio(|enabled| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.set_case_feature(
+                &window,
+                settings::CaseFeature::CaseSpatialAudio,
+                enabled,
+            );
+        });
+    });
+    settings.on_cycle_case_language(|direction| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.cycle_case_language(&window, direction);
+        });
+    });
+    settings.on_cycle_button(|id, direction| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.cycle_button(&window, id, direction);
+        });
+    });
+    settings.on_reset_buttons(|| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.reset_buttons(&window);
+        });
+    });
+    settings.on_set_dual_connections(|enabled| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.set_dual_connections(&window, enabled);
+        });
+    });
+    settings.on_source_connect(|id| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.connect_source(&window, id);
+        });
+    });
+    settings.on_source_disconnect(|id| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.disconnect_source(&window, id);
+        });
+    });
+    settings.on_source_forget(|id| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.forget_source(&window, id);
+        });
+    });
+    let diagnostics = window.global::<PilotDiagnostics>();
+    diagnostics.on_set_capturing(|enabled| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.diagnostics.set_capturing(&window, enabled);
+        });
+    });
+    diagnostics.on_export(|| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.diagnostics.export(&window);
+        });
+    });
     // The window's Close button follows the title bar's close: a hosted notification area keeps the app there, and
     // without one the app ends.
     window

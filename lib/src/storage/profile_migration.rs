@@ -1,5 +1,6 @@
 use std::{fs, io, path::Path};
 
+use openscl4_models::registry;
 use openscl4_profiles::{
     EqualizerProfile, ProfileKey, ProfileSnapshot, ProfileStore, ProfileStoreError, QuickPreset,
 };
@@ -12,6 +13,14 @@ use thiserror::Error;
 pub enum ProfileMigrationOutcome {
     Imported,
     AlreadyActive,
+}
+
+/// How many 1.x records a merge added to the store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProfileMergeOutcome {
+    /// The records whose model and name were not in the store yet. A record the store already has is kept as
+    /// the store has it, so it is not counted here.
+    pub imported: usize,
 }
 
 #[derive(Debug, Error)]
@@ -30,17 +39,24 @@ pub enum ProfileMigrationError {
 
 /// Imports 1.x profiles from a caller-selected SQLite database into a versioned store.
 ///
-/// The backup path is owned by this migration. A retained backup from an interrupted attempt
-/// supplies the exact snapshot on retry. Publishing the complete destination file marks the
-/// migration complete. This function performs blocking filesystem and database operations.
+/// The backup path is owned by this migration. A retained backup from an interrupted attempt supplies the
+/// exact snapshot on retry, even when the source has since gone. Publishing the complete destination file
+/// activates the imported snapshot; the caller records its own migration completion marker, because a store
+/// can also exist before the migration (see [`merge_legacy_profiles`]). This function performs blocking
+/// filesystem and database operations.
+///
+/// The signature is the one #180 published, but the imported keys deliberately changed with the shared
+/// versioned store: they name a model by the public code both clients resolve through [`registry::by_code`],
+/// so a 1.x storage name of a known model is mapped to that code (`SoundcoreA3954` -> `A3954`), while an
+/// unrecognized value is kept verbatim instead of being renamed. [`merge_legacy_profiles`] writes the same
+/// key contract, so both entry points produce resolvable records; the Android migration (#274) merges on
+/// this contract after #273.
 pub fn migrate_legacy_profiles(
     source: &Path,
     backup: &Path,
     destination: &Path,
 ) -> Result<ProfileMigrationOutcome, ProfileMigrationError> {
-    if source == backup || source == destination || backup == destination {
-        return Err(ProfileMigrationError::OverlappingPaths);
-    }
+    ensure_distinct(source, backup, destination)?;
 
     let store = ProfileStore::new(destination);
     if store.load()?.is_some() {
@@ -57,6 +73,75 @@ pub fn migrate_legacy_profiles(
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
         Ok(ProfileMigrationOutcome::AlreadyActive)
     }
+}
+
+/// Merges the 1.x profiles and presets into the versioned store, keeping the records it already has.
+///
+/// The first start of a client that is upgraded from OpenSCL4 1.x can find a store an earlier 2.0 build wrote
+/// before this migration existed. Such a store is not a completed migration: this function adds the 1.x
+/// records whose model and name are missing and keeps every record the store already has, so the 2.0 data
+/// wins a conflict and stays resolvable. The merged store is validated and published atomically; the source
+/// and the retained snapshot are only read.
+///
+/// The merged keys follow the same model-code contract as [`migrate_legacy_profiles`]. A retained backup
+/// supplies the snapshot when an earlier attempt was interrupted before the source was copied, or when the
+/// source has since gone. This function performs blocking filesystem and database operations; the caller
+/// serializes concurrent writers.
+pub fn merge_legacy_profiles(
+    source: &Path,
+    backup: &Path,
+    destination: &Path,
+) -> Result<ProfileMergeOutcome, ProfileMigrationError> {
+    ensure_distinct(source, backup, destination)?;
+
+    let store = ProfileStore::new(destination);
+    // The store is read before the source so a store that cannot be read is reported as its own cause and
+    // neither the source nor a retained copy is touched.
+    let existing = store.load()?;
+    let had_store = existing.is_some();
+    let mut merged = existing.unwrap_or_default();
+    let legacy = get_or_create_backup(source, backup)?;
+    let imported = merge_missing(&mut merged, legacy);
+    if imported > 0 || !had_store {
+        store.replace(&merged)?;
+    }
+    Ok(ProfileMergeOutcome { imported })
+}
+
+/// Rejects paths that would make the migration read or overwrite its own files.
+fn ensure_distinct(
+    source: &Path,
+    backup: &Path,
+    destination: &Path,
+) -> Result<(), ProfileMigrationError> {
+    if source == backup || source == destination || backup == destination {
+        return Err(ProfileMigrationError::OverlappingPaths);
+    }
+    Ok(())
+}
+
+/// Adds the 1.x records whose model and name the store does not have yet, and counts them.
+fn merge_missing(store: &mut ProfileSnapshot, legacy: ProfileSnapshot) -> usize {
+    let mut imported = 0;
+    for profile in legacy.equalizer_profiles {
+        if store
+            .equalizer_profile(&profile.key.model, &profile.key.name)
+            .is_none()
+        {
+            store.equalizer_profiles.push(profile);
+            imported += 1;
+        }
+    }
+    for preset in legacy.quick_presets {
+        if store
+            .quick_preset(&preset.key.model, &preset.key.name)
+            .is_none()
+        {
+            store.quick_presets.push(preset);
+            imported += 1;
+        }
+    }
+    imported
 }
 
 fn get_or_create_backup(
@@ -99,7 +184,7 @@ fn read_snapshot(path: &Path) -> Result<ProfileSnapshot, ProfileMigrationError> 
     while let Some(row) = profile_rows.next()? {
         snapshot.equalizer_profiles.push(EqualizerProfile {
             key: ProfileKey {
-                model: row.get(0)?,
+                model: model_key(row.get(0)?),
                 name: row.get(1)?,
             },
             volume_adjustments: serde_json::from_str(&row.get::<_, String>(2)?)?,
@@ -113,11 +198,26 @@ fn read_snapshot(path: &Path) -> Result<ProfileSnapshot, ProfileMigrationError> 
     while let Some(row) = preset_rows.next()? {
         snapshot.quick_presets.push(QuickPreset {
             key: ProfileKey {
-                model: row.get(0)?,
+                model: model_key(row.get(0)?),
                 name: row.get(1)?,
             },
             fields: serde_json::from_str(&row.get::<_, String>(2)?)?,
         });
     }
     Ok(snapshot)
+}
+
+/// The store names a model by the public code both clients resolve through [`registry::by_code`], while 1.x
+/// kept the storage enum name with its `Soundcore` prefix. Only a known model gets that code; a value the
+/// registry does not resolve is kept verbatim, so a record of a model this build does not know is not renamed
+/// or dropped.
+fn model_key(model: String) -> String {
+    let Some(code) = model.strip_prefix("Soundcore") else {
+        return model;
+    };
+    if registry::by_code(code).is_some() {
+        code.to_owned()
+    } else {
+        model
+    }
 }

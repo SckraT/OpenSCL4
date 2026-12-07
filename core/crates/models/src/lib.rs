@@ -44,6 +44,13 @@ mod equalizer_with_drc;
 pub mod registry;
 mod separate_identity;
 
+/// The legacy `custom_preset_id` of the modules whose equalizer state carries a user-defined curve.
+///
+/// The legacy registrations prefix a user-defined curve with one marker, `0xfefe`, in front of the ten band gains.
+/// The A3116 is the only registration with its own marker ([`A3116_CUSTOM_PRESET_ID`]). The desktop page, the CLI
+/// setting contract and the A3909 driver read this one value instead of each spelling the literal.
+pub const LEGACY_CUSTOM_PRESET_ID: u16 = 0xfefe;
+
 pub use a3004::{A3004_EQUALIZER_BANDS, A3004_EQUALIZER_PRESET, A3004_SOUND_MODE_FIELDS};
 pub use a3005::{
     A3005_AUTO_POWER_OFF, A3005_DUAL_CONNECTIONS, A3005_EQUALIZER_BANDS, A3005_EQUALIZER_PRESET,

@@ -244,6 +244,12 @@ msgstr "Configurações de Bluetooth"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Não foi possível alterar “{}”. O dispositivo manteve o valor anterior."
 
+msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "A alteração de “{}” foi enviada, mas o dispositivo não a confirmou. O valor atual é desconhecido."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "A alteração foi enviada, mas o dispositivo não a confirmou. A última curva confirmada é exibida."
+
 msgid "Retry"
 msgstr "Tentar de novo"
 
@@ -1133,3 +1139,80 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 
 msgid "Accepted"
 msgstr "Aceito"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "Desconectar"
+
+msgid "Capture frames"
+msgstr "Capturar quadros"
+
+msgid "Atmospheric pressure"
+msgstr "Pressão atmosférica"
+
+msgid "Remote camera"
+msgstr "Câmera remota"
+
+msgid "Find device"
+msgstr "Encontrar dispositivo"
+
+msgid "Spatial audio on the case"
+msgstr "Áudio espacial no estojo"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Aumentar Volume"
+
+msgid "Volume down"
+msgstr "Diminuir Volume"
+
+msgid "Previous song"
+msgstr "Faixa Anterior"
+
+msgid "Next song"
+msgstr "Próxima Faixa"
+
+msgid "Ambient sound mode"
+msgstr "Modo Som Ambiente"
+
+msgid "Voice assistant"
+msgstr "Assistente de Voz"
+
+msgid "Play/pause"
+msgstr "Pausar"
+
+msgid "Bass up"
+msgstr "Mais Grave"
+
+msgid "Gaming mode"
+msgstr "Modo Jogo"
+
+msgid "Disabled"
+msgstr "Desativado"
+
+msgid "Action {}"
+msgstr "Ação {}"
+
+msgid "Reset buttons"
+msgstr "Redefinir a configuração de botões"
+
+msgid "Device {}"
+msgstr "Dispositivo {}"
+
+msgid "Case language"
+msgstr "Idioma do estojo"
+
+msgid "Japanese"
+msgstr "Japonês"
+
+msgid "English"
+msgstr "Inglês"
+
+msgid "Chinese"
+msgstr "Chinês"
+
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "Não foi possível identificar este dispositivo. Ele pode não ser compatível com esta versão."

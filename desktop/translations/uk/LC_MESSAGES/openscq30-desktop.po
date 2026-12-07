@@ -244,6 +244,12 @@ msgstr "Параметри Bluetooth"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Не вдалося змінити «{}». Пристрій зберіг попереднє значення."
 
+msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "Зміну «{}» надіслано, але пристрій її не підтвердив. Поточне значення невідоме."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "Зміну надіслано, але пристрій її не підтвердив. Показано останню підтверджену криву."
+
 msgid "Retry"
 msgstr "Повторити"
 
@@ -1136,3 +1142,80 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 
 msgid "Accepted"
 msgstr "Прийнято"
+
+msgid "LDAC"
+msgstr "LDAC"
+
+msgid "Disconnect"
+msgstr "Від’єднати"
+
+msgid "Capture frames"
+msgstr "Запис кадрів"
+
+msgid "Atmospheric pressure"
+msgstr "Атмосферний тиск"
+
+msgid "Remote camera"
+msgstr "Віддалена камера"
+
+msgid "Find device"
+msgstr "Пошук пристрою"
+
+msgid "Spatial audio on the case"
+msgstr "Просторовий звук на кейсі"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Гучніше"
+
+msgid "Volume down"
+msgstr "Тихіше"
+
+msgid "Previous song"
+msgstr "Попередня пісня"
+
+msgid "Next song"
+msgstr "Наступна пісня"
+
+msgid "Ambient sound mode"
+msgstr "Режим навколишнього звуку"
+
+msgid "Voice assistant"
+msgstr "Голосовий помічник"
+
+msgid "Play/pause"
+msgstr "Відтворення/Пауза"
+
+msgid "Bass up"
+msgstr "Посилення басів"
+
+msgid "Gaming mode"
+msgstr "Ігровий режим"
+
+msgid "Disabled"
+msgstr "Вимкнено"
+
+msgid "Action {}"
+msgstr "Дія {}"
+
+msgid "Reset buttons"
+msgstr "Скинути кнопки до стандартних"
+
+msgid "Device {}"
+msgstr "Пристрій {}"
+
+msgid "Case language"
+msgstr "Мова кейса"
+
+msgid "Japanese"
+msgstr "Японська"
+
+msgid "English"
+msgstr "Англійська"
+
+msgid "Chinese"
+msgstr "Китайська"
+
+msgid "This device could not be identified. It may not be supported by this release."
+msgstr "Не вдалося визначити цей пристрій. Можливо, ця версія його не підтримує."
