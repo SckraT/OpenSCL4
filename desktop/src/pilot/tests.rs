@@ -20,7 +20,10 @@
 //! needed.
 
 use std::{
+    cell::{Cell, RefCell},
     collections::HashMap,
+    path::Path,
+    rc::Rc,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
@@ -50,7 +53,8 @@ use slint::platform::{
 };
 use slint::{ComponentHandle, Model};
 
-use crate::app::tray::{TrayBinding, TrayStatus};
+use crate::app::tray::{TrayBinding, TrayHandlers, TraySession, TrayStatus};
+use crate::config::Settings;
 
 use super::{
     Event, WindowSetup,
@@ -635,14 +639,15 @@ fn with_headless_pilot_and_tray(
     run_headless_pilot(catalog, opener, OPEN_ATTEMPT_TIMEOUT, tray, test);
 }
 
-/// The shared body of the harness: a window, the injected opener and the event channel of one test.
-fn run_headless_pilot(
-    catalog: Catalog,
-    opener: TestOpener,
-    open_timeout: Duration,
-    tray: TrayBinding,
-    test: impl FnOnce(&PilotWindow, &Receiver<Event>),
-) {
+/// A headless pilot window, the platform that renders it and the channel its background events arrive on.
+struct HeadlessWindow {
+    window: PilotWindow,
+    events: Receiver<Event>,
+    dispatch: super::Dispatch,
+}
+
+/// Makes the headless window every test runs: a minimal software renderer, no display and its own event channel.
+fn headless_window() -> HeadlessWindow {
     struct Headless;
     impl Platform for Headless {
         fn create_window_adapter(&self) -> Result<std::rc::Rc<dyn WindowAdapter>, PlatformError> {
@@ -653,10 +658,30 @@ fn run_headless_pilot(
         .expect("this test thread's Slint context is free");
     let window = PilotWindow::new().expect("the pilot window compiles");
     let (dispatch, events) = mpsc::channel();
-    let runtime = super::build_runtime().expect("the pilot runtime starts");
     let dispatch = Arc::new(move |event| {
         let _ = dispatch.send(event);
     });
+    HeadlessWindow {
+        window,
+        events,
+        dispatch,
+    }
+}
+
+/// The shared body of the harness: a window, the injected opener and the event channel of one test.
+fn run_headless_pilot(
+    catalog: Catalog,
+    opener: TestOpener,
+    open_timeout: Duration,
+    tray: TrayBinding,
+    test: impl FnOnce(&PilotWindow, &Receiver<Event>),
+) {
+    let HeadlessWindow {
+        window,
+        events,
+        dispatch,
+    } = headless_window();
+    let runtime = super::build_runtime().expect("the pilot runtime starts");
     // Every test opens its own store in a temporary directory, so no test reads or writes the user's profiles.
     let directory = tempfile::tempdir().expect("temporary profile directory");
     let library = Store::open(openscl4_profiles::ProfileStore::new(
@@ -675,10 +700,171 @@ fn run_headless_pilot(
                 library,
                 numbers: crate::equalizer::Numbers::default(),
             },
+            end_event_loop: Box::new(|| {}),
         },
     )
     .expect("the pilot starts");
     test(&window, &events);
+}
+
+/// What the production start asked of the environment, so a test can check the real wiring instead of a copy of it.
+struct TestEnvironment {
+    /// Whether this start is the first one for the config folder.
+    first: bool,
+    prepared: Cell<usize>,
+    claims: Cell<usize>,
+    /// The callback [`super::launch`] hands to the single-instance claim.
+    show: RefCell<Option<fn()>>,
+    tray_settings: RefCell<Option<Settings>>,
+    tray_handlers: RefCell<Option<TrayHandlers>>,
+    watches: Cell<usize>,
+    end_requests: Rc<Cell<usize>>,
+}
+
+impl TestEnvironment {
+    fn new(first: bool) -> Self {
+        Self {
+            first,
+            prepared: Cell::new(0),
+            claims: Cell::new(0),
+            show: RefCell::new(None),
+            tray_settings: RefCell::new(None),
+            tray_handlers: RefCell::new(None),
+            watches: Cell::new(0),
+            end_requests: Rc::new(Cell::new(0)),
+        }
+    }
+
+    /// The show callback the production claim received, for a test that simulates another start of the app.
+    fn show_callback(&self) -> fn() {
+        self.show.borrow().expect("the start claimed the app")
+    }
+
+    /// Invokes the Open item of the menu the production start built.
+    fn open_menu(&self) {
+        let handlers = self.tray_handlers.borrow();
+        let handlers = handlers.as_ref().expect("the start built the tray menu");
+        (handlers.open)();
+    }
+
+    /// Invokes the Quit item of the menu the production start built.
+    fn quit_menu(&self) {
+        let handlers = self.tray_handlers.borrow();
+        let handlers = handlers.as_ref().expect("the start built the tray menu");
+        (handlers.quit)();
+    }
+
+    /// Invokes the Connect item of the menu the production start built.
+    fn connect_menu(&self) {
+        let handlers = self.tray_handlers.borrow();
+        let handlers = handlers.as_ref().expect("the start built the tray menu");
+        let connect = handlers.connect.as_ref().expect("the start wired Connect");
+        connect();
+    }
+
+    /// How often the app asked the event loop to end.
+    fn end_requests(&self) -> usize {
+        self.end_requests.get()
+    }
+}
+
+impl super::PilotEnvironment for TestEnvironment {
+    fn prepare_process(&self) {
+        self.prepared.set(self.prepared.get() + 1);
+    }
+
+    fn claim(&self, _config_dir: &Path, show: fn()) -> bool {
+        self.claims.set(self.claims.get() + 1);
+        *self.show.borrow_mut() = Some(show);
+        self.first
+    }
+
+    fn tray(&self, settings: &Settings, handlers: TrayHandlers) -> TrayBinding {
+        *self.tray_settings.borrow_mut() = Some(settings.clone());
+        *self.tray_handlers.borrow_mut() = Some(handlers);
+        TrayBinding::presence(settings.tray, settings.tray, settings.close_to_tray)
+    }
+
+    fn watch_tray(
+        &self,
+        _runtime: &tokio::runtime::Handle,
+        _report: impl Fn(TrayStatus) + Send + 'static,
+    ) -> Option<tokio::task::JoinHandle<()>> {
+        self.watches.set(self.watches.get() + 1);
+        None
+    }
+
+    fn end_event_loop(&self) -> Box<dyn Fn()> {
+        let requests = Rc::clone(&self.end_requests);
+        Box::new(move || requests.set(requests.get() + 1))
+    }
+}
+
+/// The settings a production start reads. English is explicit, so the machine's locale cannot change the translated
+/// strings the other tests in this binary expect.
+fn production_settings(settings: &str) -> String {
+    format!("language = \"en\"\n{settings}")
+}
+
+/// Serializes the tests that run a production start, because selecting the app language is process-wide.
+static PRODUCTION_START: Mutex<()> = Mutex::new(());
+
+/// Runs the production start wiring against a headless window, a temporary config folder with `settings` and the
+/// injected opener, then hands the window and its events to `test`.
+fn with_production_start(
+    environment: &TestEnvironment,
+    settings: &str,
+    opener: TestOpener,
+    test: impl FnOnce(&PilotWindow, &Receiver<Event>),
+) {
+    let _one_start = PRODUCTION_START
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let HeadlessWindow {
+        window,
+        events,
+        dispatch,
+    } = headless_window();
+    let directory = tempfile::tempdir().expect("temporary config directory");
+    std::fs::write(
+        directory.path().join("openscl4-config.toml"),
+        production_settings(settings),
+    )
+    .expect("write the pilot settings");
+    assert!(
+        super::launch(&window, directory.path(), dispatch, opener, environment)
+            .expect("the pilot starts"),
+        "the first start runs the pilot"
+    );
+    test(&window, &events);
+}
+
+/// Runs the production start of a later instance, which ends without a session, and returns whether it started the
+/// pilot. The window it made is dropped.
+fn start_later_instance(environment: &TestEnvironment, settings: &str, opener: TestOpener) -> bool {
+    let _one_start = PRODUCTION_START
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let HeadlessWindow {
+        window,
+        events: _,
+        dispatch,
+    } = headless_window();
+    let directory = tempfile::tempdir().expect("temporary config directory");
+    std::fs::write(
+        directory.path().join("openscl4-config.toml"),
+        production_settings(settings),
+    )
+    .expect("write the pilot settings");
+    super::launch(&window, directory.path(), dispatch, opener, environment)
+        .expect("the later start ends")
+}
+
+/// The session the pilot's notification area currently shows.
+fn tray_session() -> TraySession {
+    let mut session = None;
+    super::with_pilot(|pilot| session = Some(pilot.tray.session().clone()));
+    session.expect("the pilot runs")
 }
 
 /// Closes the window as its title bar's close button does.
@@ -1101,6 +1287,278 @@ fn the_window_close_button_follows_the_title_bar_close() {
             assert_dispatch_stopped(events);
         },
     );
+}
+
+#[test]
+fn the_production_start_claims_the_instance_and_publishes_the_session_to_the_tray() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let environment = TestEnvironment::new(true);
+    with_production_start(&environment, "", opener, |window, events| {
+        window.show().expect("the pilot window is shown");
+        wait_for_ready(window, events);
+
+        assert_eq!(environment.prepared.get(), 1, "the process setup runs");
+        assert_eq!(environment.claims.get(), 1, "the start claims the one app");
+        assert_eq!(
+            environment.watches.get(),
+            1,
+            "the tray setting asks for host reports"
+        );
+        {
+            let settings = environment.tray_settings.borrow();
+            let settings = settings
+                .as_ref()
+                .expect("the start builds the tray from the settings");
+            assert!(
+                settings.tray && settings.close_to_tray,
+                "the defaults show a tray and keep the app on close"
+            );
+        }
+        {
+            let handlers = environment.tray_handlers.borrow();
+            let handlers = handlers.as_ref().expect("the start wires the tray menu");
+            assert!(
+                handlers.connect.is_some(),
+                "the Connect item is wired, not left dead"
+            );
+        }
+
+        // The menu shows the confirmed session instead of "no devices".
+        let session = tray_session();
+        assert_eq!(session.name.as_str(), "A3954");
+        assert!(session.connected, "the confirmed session is connected");
+        assert!(!session.connecting);
+
+        // The claim received the production show callback; a later start invokes it through the claim.
+        let expected: fn() = super::show_from_elsewhere;
+        assert!(
+            std::ptr::fn_addr_eq(environment.show_callback(), expected),
+            "the claim receives the production show callback"
+        );
+        close_window(window);
+        assert!(!window.window().is_visible());
+        assert_eq!(
+            environment.end_requests(),
+            0,
+            "the hosted tray hid the window"
+        );
+        environment.show_callback()();
+        assert!(
+            window.window().is_visible(),
+            "the claimed callback shows the hidden window"
+        );
+        assert_eq!(
+            ledger.links_opened.load(SeqCst),
+            1,
+            "showing it reuses the open session"
+        );
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+#[test]
+fn the_production_tray_menu_restores_the_window_and_quits_the_app() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let environment = TestEnvironment::new(true);
+    with_production_start(&environment, "", opener, |window, events| {
+        window.show().expect("the pilot window is shown");
+        wait_for_ready(window, events);
+
+        close_window(window);
+        assert!(!window.window().is_visible());
+        assert_eq!(environment.end_requests(), 0);
+
+        environment.open_menu();
+        assert!(
+            window.window().is_visible(),
+            "the menu's Open item shows the window"
+        );
+        assert_eq!(ledger.links_opened.load(SeqCst), 1);
+        assert!(!exit_requested());
+
+        environment.quit_menu();
+        assert!(exit_requested(), "the menu's Quit item ends the app");
+        assert_eq!(
+            environment.end_requests(),
+            1,
+            "Quit asks the event loop to end before the run stops the session"
+        );
+        assert!(!window.window().is_visible());
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+#[test]
+fn the_production_tray_menu_reopens_the_session() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let environment = TestEnvironment::new(true);
+    with_production_start(&environment, "", opener, |window, events| {
+        window.show().expect("the pilot window is shown");
+        wait_for_ready(window, events);
+        assert_eq!(ledger.links_opened.load(SeqCst), 1);
+
+        // The menu's Connect item goes through the pilot's reopen, which closes the session first.
+        environment.connect_menu();
+        wait_for_ready(window, events);
+        assert_eq!(ledger.links_opened.load(SeqCst), 2);
+        ledger.assert_serialized(&["open:virtual", "close:virtual", "open:virtual"]);
+        assert_eq!(tray_session().name.as_str(), "A3954");
+
+        super::stop();
+        ledger.assert_released(2);
+        assert_dispatch_stopped(events);
+    });
+}
+
+#[test]
+fn a_later_start_ends_without_a_session_and_asks_the_running_app_to_show() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let environment = TestEnvironment::new(false);
+
+    assert!(
+        !start_later_instance(&environment, "", opener),
+        "a later start does not run the pilot"
+    );
+    assert_eq!(
+        environment.prepared.get(),
+        1,
+        "the process setup still runs"
+    );
+    assert_eq!(
+        environment.claims.get(),
+        1,
+        "the start asks for the one app"
+    );
+    let expected: fn() = super::show_from_elsewhere;
+    assert!(
+        std::ptr::fn_addr_eq(environment.show_callback(), expected),
+        "the claim receives the production show callback"
+    );
+    assert_eq!(
+        environment.watches.get(),
+        0,
+        "no session starts, so nothing watches the tray"
+    );
+    assert!(
+        environment.tray_settings.borrow().is_none(),
+        "a later start builds no tray"
+    );
+    assert_eq!(
+        ledger.open_attempts.load(SeqCst),
+        0,
+        "a later start opens no transport"
+    );
+    super::stop();
+}
+
+#[test]
+fn the_production_start_takes_the_tray_and_close_settings_from_the_config() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let environment = TestEnvironment::new(true);
+    with_production_start(
+        &environment,
+        "closeToTray = false\n",
+        opener,
+        |window, events| {
+            window.show().expect("the pilot window is shown");
+            wait_for_ready(window, events);
+            {
+                let settings = environment.tray_settings.borrow();
+                let settings = settings.as_ref().expect("the start builds the tray");
+                assert!(settings.tray);
+                assert!(
+                    !settings.close_to_tray,
+                    "the config's closeToTray = false reaches the tray binding"
+                );
+            }
+
+            close_window(window);
+            assert!(
+                exit_requested(),
+                "the setting ends the app even with a hosted tray"
+            );
+            assert_eq!(environment.end_requests(), 1);
+
+            super::stop();
+            ledger.assert_released(1);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+#[test]
+fn the_production_start_does_not_watch_a_tray_that_is_off() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let environment = TestEnvironment::new(true);
+    with_production_start(&environment, "tray = false\n", opener, |window, events| {
+        window.show().expect("the pilot window is shown");
+        wait_for_ready(window, events);
+        assert_eq!(
+            environment.watches.get(),
+            0,
+            "a start without a tray asks nobody for host reports"
+        );
+        {
+            let settings = environment.tray_settings.borrow();
+            let settings = settings.as_ref().expect("the start builds the tray");
+            assert!(!settings.tray);
+        }
+
+        close_window(window);
+        assert!(exit_requested(), "without a tray the close ends the app");
+        assert_eq!(environment.end_requests(), 1);
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+#[test]
+fn the_tray_menu_follows_the_connection_stage() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let environment = TestEnvironment::new(true);
+    let behavior = opener.behavior(EntryKey::Virtual);
+    with_production_start(&environment, "", opener, |window, events| {
+        window.show().expect("the pilot window is shown");
+        wait_for_ready(window, events);
+
+        behavior.disconnect();
+        wait(window, events, "the recovering session", |window| {
+            window.global::<PilotConnection>().get_state() == PilotConnectionState::Recovering
+        });
+        let session = tray_session();
+        assert_eq!(session.name.as_str(), "A3954");
+        assert!(!session.connected);
+        assert!(
+            session.connecting,
+            "the menu says the session is reconnecting"
+        );
+
+        wait(window, events, "the recovered session", |window| {
+            window.global::<PilotConnection>().get_ready()
+        });
+        let session = tray_session();
+        assert!(session.connected, "the menu follows the recovered session");
+        assert!(!session.connecting);
+
+        super::stop();
+        ledger.assert_released(2);
+        assert_dispatch_stopped(events);
+    });
 }
 
 #[test]

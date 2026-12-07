@@ -14,11 +14,10 @@
 //! transports or leak a socket, subscription or task.
 //!
 //! Its window lifecycle belongs to the notification area ([`crate::app::tray`]): while a host shows the tray
-//! icon, closing the window hides it and keeps the open session, the tray's Open item and a second start of the
-//! app show the window on the last confirmed snapshot without opening a connection, and the tray's Quit ends
-//! the app after which [`stop`] closes the session and releases its transport. Without a hosted icon - no
-//! notification area, the settings ask for a quit, or the Linux host went away - closing the window ends the
-//! app instead. The platform's answer about the icon stays in the tray binding.
+//! icon and `closeToTray` is on, closing the window hides it and keeps the open session, the tray's Open and
+//! Connect items show or reopen the window without a second session, and the tray's Quit ends the app after which
+//! [`stop`] closes the session and releases its transport. Without a hosted icon or with `closeToTray = false`,
+//! closing the window ends the app instead. The platform's answer about the icon stays in the tray binding.
 
 mod audio;
 mod connection;
@@ -28,19 +27,21 @@ mod profiles;
 #[cfg(test)]
 mod tests;
 
-use std::{cell::RefCell, sync::Arc, time::Duration};
+use std::{cell::RefCell, path::Path, sync::Arc, time::Duration};
 
 use openscl4_profiles::ProfileStore;
 use openscl4_session::{SessionHandle, SessionView};
 use slint::ComponentHandle;
 
-use crate::app::tray::{TrayBinding, TrayHandlers, TrayStatus};
+use crate::app::tray::{TrayBinding, TrayHandlers, TraySession, TrayStatus};
+use crate::config::Settings;
 
 mod ui {
     include!(concat!(env!("OUT_DIR"), "/pilot.rs"));
 }
 use ui::{
-    PilotConnection, PilotDevices, PilotEq, PilotMode, PilotPresets, PilotProfiles, PilotWindow,
+    PilotConnection, PilotConnectionState, PilotDevices, PilotEq, PilotMode, PilotPresets,
+    PilotProfiles, PilotWindow,
 };
 
 /// Sends what the background worker and the bindings learn to the UI thread. `src/pilot/tests.rs` substitutes
@@ -95,6 +96,9 @@ struct Pilot {
     lifecycle: lifecycle::Lifecycle,
     /// The notification area: whether closing the window may leave the app there, and what its menu asks for.
     tray: TrayBinding,
+    /// Ends the Slint event loop. The production one calls `slint::quit_event_loop`; the tests record the request,
+    /// so leaving the app is observable on a platform without an event loop.
+    end_event_loop: Box<dyn Fn()>,
     /// The event loop has been asked to end; a late tray report must not show the window again.
     exiting: bool,
     /// The open attempt the window currently shows; events of any other attempt are stale.
@@ -129,50 +133,15 @@ pub fn run() -> anyhow::Result<()> {
     // the hidden one is shown again from the notification area, and it has to keep the app's identity.
     crate::window_chrome::init(keep_title_bar)?;
     let window = PilotWindow::new()?;
-    #[cfg(windows)]
-    crate::single_instance::hold_setup_mutex();
-    // A second start asks this window to show, even while the notification area has it hidden, and ends without a
-    // session or a second connection of its own.
-    if !crate::single_instance::claim(&config_dir, show_from_elsewhere) {
+    if !launch(
+        &window,
+        &config_dir,
+        Arc::new(dispatch_to_ui),
+        lifecycle::PlatformOpener,
+        &PlatformEnvironment,
+    )? {
         return Ok(());
     }
-    let config = crate::config::Config::load(config_dir.join("openscl4-config.toml"));
-    let language = crate::model::languages::apply(config.settings.language.as_deref());
-    let numbers = crate::equalizer::Numbers {
-        comma: crate::model::languages::find(language)
-            .is_some_and(|language| language.decimal_comma),
-    };
-    let runtime = build_runtime()?;
-    // A notification-area host is asked before the window may hide; the watcher and the platform's answer belong
-    // to the tray binding, so the pilot only receives its reports. Windows has no host to ask and reports nothing.
-    if config.settings.tray {
-        let _watching = crate::app::tray::watch_host(runtime.handle(), move |status| {
-            dispatch_to_ui(Event::TrayStatus(status));
-        });
-    }
-    let catalog = runtime.block_on(devices::load(&config_dir));
-    // The pilot's profiles and presets live next to the release configuration in their own versioned store;
-    // the tests pass a temporary directory instead of the application one.
-    let library = profiles::Store::open(ProfileStore::new(config_dir.join("profiles.json")));
-    // The icon's menu keeps the app: Open shows the window and Quit ends the session after the event loop returns.
-    let tray = TrayBinding::platform(
-        &config.settings,
-        TrayHandlers {
-            open: Box::new(show_from_elsewhere),
-            quit: Box::new(quit_from_tray),
-        },
-    );
-    start(
-        &window,
-        runtime,
-        catalog,
-        lifecycle::PlatformOpener,
-        Arc::new(dispatch_to_ui),
-        WindowSetup {
-            tray,
-            audio: audio::Setup { library, numbers },
-        },
-    )?;
     let result = (|| -> anyhow::Result<()> {
         window.show()?;
         slint::run_event_loop()?;
@@ -187,6 +156,129 @@ pub fn run() -> anyhow::Result<()> {
 /// events.
 fn keep_title_bar() {}
 
+/// The platform side of a pilot start: the process setup, the one-app claim, the notification area and its host
+/// reports, and the event loop's end.
+///
+/// [`launch`] takes it as a parameter so the production wiring runs in `tests.rs` without a display, a notification
+/// area or a second process.
+trait PilotEnvironment {
+    /// Process-level setup before the window: the installer mutex on Windows.
+    fn prepare_process(&self);
+    /// Claims the one app for the config folder; a later start asks the running window to show itself and ends.
+    fn claim(&self, config_dir: &Path, show: fn()) -> bool;
+    /// The notification area for the settings, with its menu wired to `handlers`.
+    fn tray(&self, settings: &Settings, handlers: TrayHandlers) -> TrayBinding;
+    /// Starts the platform's report about the icon; `None` where the platform does not report.
+    fn watch_tray(
+        &self,
+        runtime: &tokio::runtime::Handle,
+        report: impl Fn(TrayStatus) + Send + 'static,
+    ) -> Option<tokio::task::JoinHandle<()>>;
+    /// Ends the event loop when the app quits.
+    fn end_event_loop(&self) -> Box<dyn Fn()>;
+}
+
+/// The production environment: the process's single instance, its window chrome and Slint's event loop.
+struct PlatformEnvironment;
+
+impl PilotEnvironment for PlatformEnvironment {
+    fn prepare_process(&self) {
+        #[cfg(windows)]
+        crate::single_instance::hold_setup_mutex();
+    }
+
+    fn claim(&self, config_dir: &Path, show: fn()) -> bool {
+        crate::single_instance::claim(config_dir, show)
+    }
+
+    fn tray(&self, settings: &Settings, handlers: TrayHandlers) -> TrayBinding {
+        TrayBinding::platform(settings, handlers)
+    }
+
+    fn watch_tray(
+        &self,
+        runtime: &tokio::runtime::Handle,
+        report: impl Fn(TrayStatus) + Send + 'static,
+    ) -> Option<tokio::task::JoinHandle<()>> {
+        crate::app::tray::watch_host(runtime, report)
+    }
+
+    fn end_event_loop(&self) -> Box<dyn Fn()> {
+        Box::new(end_event_loop)
+    }
+}
+
+/// Loads the settings and starts the pilot's window and its one session. Returns `false` when another start already
+/// runs the app for the config folder: that start was asked to show its window and this one ends without a session of
+/// its own.
+///
+/// The platform side is [`PilotEnvironment`]; [`run`] passes the real one and the tests a double, so the claim, the
+/// tray and its host reports, the settings and the session start run through the same production code.
+fn launch(
+    window: &PilotWindow,
+    config_dir: &Path,
+    dispatch: Dispatch,
+    opener: impl lifecycle::SessionOpener,
+    environment: &impl PilotEnvironment,
+) -> anyhow::Result<bool> {
+    environment.prepare_process();
+    // A second start asks the running window to show, even while the notification area has it hidden, and ends
+    // without a session or a second connection of its own.
+    if !environment.claim(config_dir, show_from_elsewhere) {
+        return Ok(false);
+    }
+    let config = crate::config::Config::load(config_dir.join("openscl4-config.toml"));
+    let language = crate::model::languages::apply(config.settings.language.as_deref());
+    let numbers = crate::equalizer::Numbers {
+        comma: crate::model::languages::find(language)
+            .is_some_and(|language| language.decimal_comma),
+    };
+    let runtime = build_runtime()?;
+    // A notification-area host is asked before the window may hide. The settings decide whether the app shows an
+    // icon at all; the watcher itself and the platform's answer belong to the tray binding.
+    if config.settings.tray {
+        let report = Arc::clone(&dispatch);
+        let _watching = environment.watch_tray(runtime.handle(), move |status| {
+            report(Event::TrayStatus(status));
+        });
+    }
+    let catalog = runtime.block_on(devices::load(config_dir));
+    // The pilot's profiles and presets live next to the release configuration in their own versioned store;
+    // the tests pass a temporary directory instead of the application one.
+    let library = profiles::Store::open(ProfileStore::new(config_dir.join("profiles.json")));
+    // The icon's menu keeps the app: Open shows the window, Connect opens the selected session again and Quit ends
+    // the session after the event loop returns.
+    let tray = environment.tray(
+        &config.settings,
+        TrayHandlers {
+            open: Box::new(show_from_elsewhere),
+            quit: Box::new(quit_from_tray),
+            connect: Some(Box::new(reconnect_from_tray)),
+        },
+    );
+    start(
+        window,
+        runtime,
+        catalog,
+        opener,
+        dispatch,
+        WindowSetup {
+            tray,
+            audio: audio::Setup { library, numbers },
+            end_event_loop: environment.end_event_loop(),
+        },
+    )?;
+    Ok(true)
+}
+
+/// Ends the Slint event loop once the app leaves: a close without a hosted notification area and the tray's Quit
+/// both ask for it. The run returns from `run_event_loop` and [`stop`] closes the session.
+fn end_event_loop() {
+    if let Err(error) = slint::quit_event_loop() {
+        tracing::warn!("could not end the pilot event loop: {error}");
+    }
+}
+
 /// The background runtime the session worker and the session itself run on. Two worker threads because the UI
 /// thread blocks once, when leaving, on the worker's final close.
 fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
@@ -196,10 +288,12 @@ fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
         .build()?)
 }
 
-/// What the pilot window needs besides the session: its notification area and its local profile and preset store.
+/// What the pilot window needs besides the session: its notification area, its local profile and preset store and
+/// the end of the event loop.
 struct WindowSetup {
     tray: TrayBinding,
     audio: audio::Setup,
+    end_event_loop: Box<dyn Fn()>,
 }
 
 /// Opens the pilot window against a loaded device list and `opener`. `dispatch` is called from the worker's
@@ -237,6 +331,7 @@ fn start_with_open_timeout(
     let WindowSetup {
         tray,
         audio: audio_setup,
+        end_event_loop,
     } = setup;
     let connection = connection::ConnectionBinding::new();
     let devices = devices::DeviceBinding::new(catalog);
@@ -257,6 +352,7 @@ fn start_with_open_timeout(
         audio,
         lifecycle,
         tray,
+        end_event_loop,
         exiting: false,
         epoch: 0,
         runtime,
@@ -301,6 +397,11 @@ fn quit_from_tray() {
     with_pilot(Pilot::quit);
 }
 
+/// Opens the selected session again from the notification area's Connect item, after the link was lost.
+fn reconnect_from_tray() {
+    with_pilot(Pilot::reopen);
+}
+
 impl Pilot {
     fn window(&self) -> Option<PilotWindow> {
         self.window.upgrade()
@@ -331,6 +432,7 @@ impl Pilot {
             self.connection.reset(&window);
             self.devices.opening(&window, &entry);
         }
+        self.render_tray();
         // Invalidate queued snapshots before the worker can begin closing the previous device.
         self.epoch += 1;
         self.lifecycle.open(self.epoch, entry);
@@ -374,6 +476,27 @@ impl Pilot {
         window.window().request_redraw();
     }
 
+    /// Publishes the confirmed session to the notification area's menu. A confirmed model makes it a device menu
+    /// instead of "no devices"; the connection stage is shown while a session is opened or recovered.
+    fn render_tray(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let connection = window.global::<PilotConnection>();
+        let devices = window.global::<PilotDevices>();
+        let connecting = devices.get_opening()
+            || matches!(
+                connection.get_state(),
+                PilotConnectionState::Connecting | PilotConnectionState::Recovering
+            );
+        let session = TraySession::from_connection(
+            connection.get_model().as_str(),
+            connection.get_ready(),
+            connecting,
+        );
+        self.tray.show_session(session);
+    }
+
     /// Ends the app from the notification area's Quit item: the icon goes, then the event loop, after which
     /// [`stop`] closes the session and waits for the transport to be released.
     fn quit(&mut self) {
@@ -383,9 +506,7 @@ impl Pilot {
         self.exiting = true;
         self.tray.remove();
         self.hide_window();
-        if let Err(error) = slint::quit_event_loop() {
-            tracing::warn!("could not end the pilot event loop: {error}");
-        }
+        (self.end_event_loop)();
     }
 
     fn on_event(&mut self, event: Event) {
@@ -453,6 +574,8 @@ impl Pilot {
                 }
             }
         }
+        // Every event may change what the tray menu says about the session or its stage.
+        self.render_tray();
     }
 
     fn shutdown(mut self) {
