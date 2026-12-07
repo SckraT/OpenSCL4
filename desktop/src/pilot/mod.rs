@@ -15,6 +15,7 @@
 //! Leaving the pilot closes the session and releases its link.
 
 mod audio;
+mod commands;
 mod connection;
 mod devices;
 mod diagnostics;
@@ -526,6 +527,14 @@ fn install_actions(window: &PilotWindow) {
                 return;
             };
             pilot.settings.cycle_button(&window, id, direction);
+        });
+    });
+    settings.on_reset_buttons(|| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.reset_buttons(&window);
         });
     });
     settings.on_set_dual_connections(|enabled| {

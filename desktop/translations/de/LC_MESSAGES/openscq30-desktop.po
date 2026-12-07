@@ -1154,3 +1154,44 @@ msgstr "Gerät suchen"
 
 msgid "Spatial audio on the case"
 msgstr "Raumklang am Case"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Lautstärke erhöhen"
+
+msgid "Volume down"
+msgstr "Lautstärke verringern"
+
+msgid "Previous song"
+msgstr "Vorheriges Lied"
+
+msgid "Next song"
+msgstr "Nächstes Lied"
+
+msgid "Ambient sound mode"
+msgstr "Umgebungsgeräusch-Modus"
+
+msgid "Voice assistant"
+msgstr "Sprachassistent"
+
+msgid "Play/pause"
+msgstr "Wiedergabe/Pause"
+
+msgid "Bass up"
+msgstr "Bass up"
+
+msgid "Gaming mode"
+msgstr "Game-Modus"
+
+msgid "Disabled"
+msgstr "Deaktiviert"
+
+msgid "Action {}"
+msgstr "Aktion {}"
+
+msgid "Reset buttons"
+msgstr "Tasten auf Standardeinstellungen zurücksetzen"
+
+msgid "Device {}"
+msgstr "Gerät {}"

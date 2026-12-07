@@ -1151,3 +1151,44 @@ msgstr "기기 찾기"
 
 msgid "Spatial audio on the case"
 msgstr "케이스 공간 음향"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "음량 높이기"
+
+msgid "Volume down"
+msgstr "음량 낮추기"
+
+msgid "Previous song"
+msgstr "이전 곡"
+
+msgid "Next song"
+msgstr "다음 곡"
+
+msgid "Ambient sound mode"
+msgstr "주변음 모드"
+
+msgid "Voice assistant"
+msgstr "음성 비서"
+
+msgid "Play/pause"
+msgstr "재생/일시정지"
+
+msgid "Bass up"
+msgstr "저음 켜기"
+
+msgid "Gaming mode"
+msgstr "게임 모드"
+
+msgid "Disabled"
+msgstr "사용 안 함"
+
+msgid "Action {}"
+msgstr "동작 {}"
+
+msgid "Reset buttons"
+msgstr "버튼을 기본값으로 초기화"
+
+msgid "Device {}"
+msgstr "기기 {}"

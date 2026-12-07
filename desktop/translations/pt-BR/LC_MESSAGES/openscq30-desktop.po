@@ -1154,3 +1154,44 @@ msgstr "Encontrar dispositivo"
 
 msgid "Spatial audio on the case"
 msgstr "Áudio espacial no estojo"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Aumentar Volume"
+
+msgid "Volume down"
+msgstr "Diminuir Volume"
+
+msgid "Previous song"
+msgstr "Faixa Anterior"
+
+msgid "Next song"
+msgstr "Próxima Faixa"
+
+msgid "Ambient sound mode"
+msgstr "Modo Som Ambiente"
+
+msgid "Voice assistant"
+msgstr "Assistente de Voz"
+
+msgid "Play/pause"
+msgstr "Pausar"
+
+msgid "Bass up"
+msgstr "Mais Grave"
+
+msgid "Gaming mode"
+msgstr "Modo Jogo"
+
+msgid "Disabled"
+msgstr "Desativado"
+
+msgid "Action {}"
+msgstr "Ação {}"
+
+msgid "Reset buttons"
+msgstr "Redefinir a configuração de botões"
+
+msgid "Device {}"
+msgstr "Dispositivo {}"

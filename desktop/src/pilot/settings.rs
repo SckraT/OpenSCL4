@@ -3,9 +3,10 @@
 //! The binding publishes only what the session confirms and submits every change as a typed
 //! [`SessionCommand`]. Capabilities and availability come from the core's `ModelDriver::capabilities()` and the
 //! confirmed [`DeviceState`], never from a pilot-local table: a model that does not register a setting gets no
-//! control, and a state that cannot confirm a write gets no control that would be refused anyway. A submission
-//! that is still refused (a disabled LDAC while one earbud is connected, an unknown button action, a connect
-//! beyond the two-source limit) is shown with its typed dispatch or command error.
+//! control, and a state that cannot confirm a write gets no control that would be refused anyway. A setting the
+//! state reports but cannot confirm as a write (LDAC with one earbud, the shared client's `ReadOnly` rule) stays
+//! visible with its confirmed value and the reason, and a submission that is still refused is shown with its
+//! typed dispatch or command error.
 //!
 //! Multipoint sources are addressed by their opaque [`PeerId`]. The window sees a session-local source ordinal
 //! that stays with the peer identity when the device reorders its list; the ordinal never encodes an address,
@@ -13,18 +14,20 @@
 //!
 //! The binding is deliberately separate from [`super::connection`] (which publishes the confirmed snapshot)
 //! and [`super::audio`] (which owns the sound-mode and equalizer actions): each one is the only pilot path to
-//! its settings, and all of them share the same session handle and generation.
+//! its settings, and all of them share the same session handle and generation. The command completion contract
+//! itself is shared with the audio binding in [`super::commands`].
 
 use openscl4_models::{CaseFeatures, DISABLED_ACTION};
 use openscl4_session::{
-    A3954_BUTTONS, ButtonAction, CommandError, CommandOutcome, ConnectionState, DeviceState,
+    A3954_BUTTONS, ButtonAction, ConnectionState, DeviceState, DispatchError,
     DoublePressConfiguration, DualConnectionsPeer, FamilyButton, PeerId, SessionCommand,
-    SessionError, SessionHandle, SessionView,
+    SessionHandle, SessionView,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{
     Dispatch, Event,
+    commands::{self, End, Operation, Outcome},
     ui::{PilotButtonRow, PilotOutcome, PilotSettings, PilotSourceRow, PilotWindow},
 };
 
@@ -38,15 +41,6 @@ pub(super) enum Area {
     Sources,
 }
 
-/// The typed end of one submitted action.
-pub(super) enum End {
-    /// The session accepted the command and returned its eventual outcome.
-    // The outcome carries the confirmed snapshot every caller needs; a box keeps the event channel small.
-    Outcome(Box<CommandOutcome>),
-    /// The accepted command could not be confirmed.
-    Command(CommandError),
-}
-
 /// One finished action, as the window needs it.
 pub(super) struct Report {
     pub(super) area: Area,
@@ -57,18 +51,64 @@ pub(super) struct Report {
     pub(super) end: End,
 }
 
-/// The discrete operation the card is waiting for.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Operation {
-    generation: u64,
-    area: Area,
+/// Why the card cannot submit a settings change right now.
+///
+/// The reason is published as its stable code, so the card can show why its controls are unavailable instead
+/// of silently dropping a submission or hiding the section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BlockedReason {
+    /// No session exists for the selected profile (before the open, or after a failed open).
+    NoSession,
+    /// The session connected but did not confirm the selected profile for this connection.
+    ProfileUnconfirmed,
+    /// The session identified a device it only reads: its identity or state is not recognized.
+    ReadOnly,
+    /// The link is lost and the session is recovering it.
+    Recovering,
+    /// The link is lost and the session is not recovering it.
+    Disconnected,
+    /// The session has not confirmed a synchronized state yet.
+    NotReady,
 }
 
-/// The last result of the binding, as the card shows it.
-#[derive(Clone, Default)]
-struct Outcome {
-    kind: PilotOutcome,
-    code: String,
+impl BlockedReason {
+    /// The stable code the card shows.
+    const fn code(self) -> &'static str {
+        match self {
+            Self::NoSession => "Connection::NoSession",
+            Self::ProfileUnconfirmed => "Profile::Unconfirmed",
+            Self::ReadOnly => "Connection::ReadOnly",
+            Self::Recovering => "Connection::Recovering",
+            Self::Disconnected => "Connection::Disconnected",
+            Self::NotReady => "Connection::NotReady",
+        }
+    }
+}
+
+/// A submission this binding refused before the session saw it.
+///
+/// These are the binding's own admissions (a control used while the card is blocked or busy), kept as typed
+/// values instead of formatted strings so a renamed variant changes its code here alone.
+#[derive(Clone, Copy)]
+enum Refusal {
+    Busy,
+    Blocked(BlockedReason),
+    /// The source list no longer holds the ordinal the window selected.
+    StaleSource,
+    /// The session refused the command in its own admission before it entered the queue.
+    Dispatch(DispatchError),
+}
+
+impl Refusal {
+    /// The stable code the card shows.
+    fn code(self) -> String {
+        match self {
+            Self::Busy => "Rejected(Busy)".to_string(),
+            Self::Blocked(reason) => format!("Rejected({})", reason.code()),
+            Self::StaleSource => "Rejected(StaleSource)".to_string(),
+            Self::Dispatch(error) => commands::dispatch_code(error),
+        }
+    }
 }
 
 /// One source of the confirmed multipoint list: its opaque identity, the session-local ordinal the window
@@ -91,6 +131,8 @@ pub(super) struct SettingsBinding {
     profile_ready: bool,
     /// Whether the shown connection is ready to accept writes.
     connection_ready: bool,
+    /// Why the card cannot submit settings changes right now.
+    blocked: Option<BlockedReason>,
     /// The last confirmed device state, kept through a lost link.
     confirmed: Option<DeviceState>,
     /// The confirmed multipoint sources, in the order the device reported them.
@@ -104,7 +146,7 @@ pub(super) struct SettingsBinding {
     /// The next session-local source ordinal. It is unique within one session and never a device identifier.
     next_source: i32,
     /// The discrete operation in flight and the connection generation it belongs to.
-    operation: Option<Operation>,
+    operation: Option<Operation<Area>>,
     /// The revision of the confirmed snapshot the card shows.
     revision: u64,
     busy: bool,
@@ -122,6 +164,7 @@ impl SettingsBinding {
             generation: 0,
             profile_ready: false,
             connection_ready: false,
+            blocked: Some(BlockedReason::NoSession),
             confirmed: None,
             sources: Vec::new(),
             peers_published: false,
@@ -161,6 +204,7 @@ impl SettingsBinding {
         self.generation = 0;
         self.profile_ready = false;
         self.connection_ready = false;
+        self.blocked = Some(BlockedReason::NoSession);
         self.confirmed = None;
         self.sources.clear();
         self.peers_published = false;
@@ -180,6 +224,8 @@ impl SettingsBinding {
         global.set_writable(false);
         global.set_busy(false);
         global.set_ldac_available(false);
+        global.set_ldac_writable(false);
+        global.set_ldac_read_only_reason(String::new().into());
         global.set_ldac(false);
         global.set_case_available(false);
         global.set_atmospheric(false);
@@ -189,9 +235,11 @@ impl SettingsBinding {
         global.set_connections_available(false);
         global.set_dual_connections(false);
         global.set_buttons_available(false);
+        global.set_reset_available(false);
         global.set_buttons(ModelRc::new(VecModel::from(Vec::new())));
         global.set_sources_available(false);
         global.set_sources(ModelRc::new(VecModel::from(Vec::new())));
+        global.set_blocked_code(String::new().into());
         global.set_outcome(PilotOutcome::None);
         global.set_outcome_code(String::new().into());
     }
@@ -207,9 +255,32 @@ impl SettingsBinding {
         self.revision = view.revision;
         self.profile_ready = profile_ready;
         self.connection_ready = matches!(view.connection, ConnectionState::Ready(_));
+        self.blocked = self.blocked_reason(view);
         self.confirmed = view.last_confirmed;
         self.sync_sources(view.peers.as_deref());
         self.publish(window);
+    }
+
+    /// The reason the card cannot submit a settings change for this view, or none when it can.
+    fn blocked_reason(&self, view: &SessionView) -> Option<BlockedReason> {
+        if self.handle.is_none() {
+            return Some(BlockedReason::NoSession);
+        }
+        if !self.connection_ready {
+            return Some(match view.connection {
+                ConnectionState::Reconnecting { .. } => BlockedReason::Recovering,
+                ConnectionState::Failed(_)
+                | ConnectionState::PoweringOff
+                | ConnectionState::PoweredOff
+                | ConnectionState::Closed => BlockedReason::Disconnected,
+                ConnectionState::Unidentified(_) => BlockedReason::ReadOnly,
+                _ => BlockedReason::NotReady,
+            });
+        }
+        if !self.profile_ready {
+            return Some(BlockedReason::ProfileUnconfirmed);
+        }
+        None
     }
 
     /// Synchronizes the session-local source ordinals with the confirmed list.
@@ -349,6 +420,14 @@ impl SettingsBinding {
         );
     }
 
+    /// Resets every button gesture to the device defaults.
+    ///
+    /// The action has no readable post-reset value: the session reports `Accepted` only after the matching
+    /// device acknowledgement, which the card shows as its own typed result.
+    pub(super) fn reset_buttons(&mut self, window: &PilotWindow) {
+        self.submit(window, Area::Buttons, SessionCommand::ResetButtons);
+    }
+
     /// Enables or disables simultaneous connections to two devices.
     pub(super) fn set_dual_connections(&mut self, window: &PilotWindow, enabled: bool) {
         self.submit(
@@ -361,7 +440,7 @@ impl SettingsBinding {
     /// Connects the remembered source the window selected by its session-local ordinal.
     pub(super) fn connect_source(&mut self, window: &PilotWindow, handle: i32) {
         let Some(id) = self.source_id(handle) else {
-            return self.reject_missing_source(window);
+            return self.reject(window, Refusal::StaleSource);
         };
         self.submit(window, Area::Sources, SessionCommand::ConnectPeer { id });
     }
@@ -369,7 +448,7 @@ impl SettingsBinding {
     /// Disconnects the remembered source the window selected by its session-local ordinal.
     pub(super) fn disconnect_source(&mut self, window: &PilotWindow, handle: i32) {
         let Some(id) = self.source_id(handle) else {
-            return self.reject_missing_source(window);
+            return self.reject(window, Refusal::StaleSource);
         };
         self.submit(window, Area::Sources, SessionCommand::DisconnectPeer { id });
     }
@@ -377,7 +456,7 @@ impl SettingsBinding {
     /// Forgets the remembered source the window selected by its session-local ordinal.
     pub(super) fn forget_source(&mut self, window: &PilotWindow, handle: i32) {
         let Some(id) = self.source_id(handle) else {
-            return self.reject_missing_source(window);
+            return self.reject(window, Refusal::StaleSource);
         };
         self.submit(window, Area::Sources, SessionCommand::ForgetPeer { id });
     }
@@ -396,64 +475,54 @@ impl SettingsBinding {
             .map(|slot| slot.id)
     }
 
-    /// Reports a window action for a source the confirmed list no longer holds with the session's own variant.
-    fn reject_missing_source(&mut self, window: &PilotWindow) {
-        self.set_outcome(Outcome {
-            kind: PilotOutcome::Rejected,
-            code: "DispatchError::PeerNotFound".to_string(),
-        });
-        self.publish(window);
-    }
-
     /// Submits one discrete command and watches it on the runtime.
     fn submit(&mut self, window: &PilotWindow, area: Area, command: SessionCommand) {
-        if self.busy || !self.write_ready() {
-            return;
+        if self.busy {
+            return self.reject(window, Refusal::Busy);
+        }
+        if let Some(reason) = self.blocked {
+            return self.reject(window, Refusal::Blocked(reason));
         }
         let Some(handle) = self.handle.as_ref() else {
-            return;
+            return self.reject(window, Refusal::Blocked(BlockedReason::NoSession));
         };
         let generation = self.generation;
-        let pending = match handle.dispatch_in_generation(command, generation) {
-            Ok(pending) => pending,
-            Err(error) => {
-                self.set_outcome(Outcome {
-                    kind: PilotOutcome::Rejected,
-                    code: format!("DispatchError::{error:?}"),
-                });
-                self.publish(window);
-                return;
-            }
-        };
-        self.busy = true;
-        self.operation = Some(Operation { generation, area });
-        self.set_outcome(Outcome {
-            kind: PilotOutcome::Pending,
-            code: String::new(),
-        });
-        self.publish(window);
-        let dispatch = self.dispatch.clone();
         let epoch = self.epoch;
-        self.waiting = Some(self.runtime.spawn(async move {
-            let (end, revision) = match pending.wait_with_revision().await {
-                (Ok(outcome), revision) => (End::Outcome(Box::new(outcome)), revision),
-                (Err(error), revision) => (End::Command(error), revision),
-            };
-            dispatch(Event::SettingsFinished {
+        let waiting = match commands::submit(
+            handle,
+            generation,
+            command,
+            &self.runtime,
+            &self.dispatch,
+            move |finished| Event::SettingsFinished {
                 epoch,
                 report: Report {
                     area,
-                    generation,
-                    revision,
-                    end,
+                    generation: finished.generation,
+                    revision: finished.revision,
+                    end: finished.end,
                 },
-            });
-        }));
+            },
+        ) {
+            Ok(waiting) => waiting,
+            Err(error) => return self.reject(window, Refusal::Dispatch(error)),
+        };
+        self.busy = true;
+        self.operation = Some(Operation { generation, area });
+        self.set_outcome(Outcome::pending());
+        self.publish(window);
+        self.waiting = Some(waiting);
+    }
+
+    /// Publishes a typed refusal without starting a session command.
+    fn reject(&mut self, window: &PilotWindow, refusal: Refusal) {
+        self.set_outcome(Outcome::rejected(refusal.code()));
+        self.publish(window);
     }
 
     /// Publishes the last operation result without changing the session's confirmed state.
     pub(super) fn apply_report(&mut self, window: &PilotWindow, report: Report) {
-        let (kind, code, confirmed) = describe(&report.end);
+        let (kind, code, confirmed) = commands::describe(&report.end);
         if self.operation
             != Some(Operation {
                 generation: report.generation,
@@ -488,12 +557,12 @@ impl SettingsBinding {
         let writable = self.write_ready();
         global.set_writable(writable);
         global.set_busy(self.busy);
+        global.set_blocked_code(self.blocked.map_or("", BlockedReason::code).into());
+        let ldac = state.and_then(|state| state.ldac_enabled());
         global.set_ldac_available(self.ldac_available());
-        global.set_ldac(
-            state
-                .and_then(|state| state.ldac_enabled())
-                .unwrap_or(false),
-        );
+        global.set_ldac_writable(self.ldac_writable());
+        global.set_ldac_read_only_reason(self.ldac_read_only_reason().unwrap_or_default().into());
+        global.set_ldac(ldac.unwrap_or(false));
         let features = state.and_then(|state| state.case_features);
         global.set_case_available(self.case_available());
         global.set_atmospheric(features.is_some_and(|features| features.atmospheric));
@@ -508,6 +577,7 @@ impl SettingsBinding {
         );
         let buttons = self.button_rows();
         global.set_buttons_available(!buttons.is_empty());
+        global.set_reset_available(self.reset_available());
         global.set_buttons(ModelRc::new(VecModel::from(buttons)));
         let sources = self.source_rows();
         global.set_sources_available(!sources.is_empty());
@@ -593,17 +663,39 @@ impl SettingsBinding {
 
     /// Whether the shown connection has freshly synchronized and accepts writes at all.
     fn write_ready(&self) -> bool {
-        self.profile_ready && self.connection_ready && self.handle.is_some()
+        self.blocked.is_none() && self.handle.is_some()
     }
 
-    /// Whether the confirmed model reports and admits an LDAC write.
+    /// Whether the confirmed state reports the LDAC value.
+    ///
+    /// The value stays visible while a write is unavailable: with one earbud the shared client rule reports
+    /// LDAC as read-only instead of hiding it.
     fn ldac_available(&self) -> bool {
-        self.write_ready()
-            && self.confirmed.is_some_and(|state| {
-                state.model.capabilities().ldac_write
-                    && state.ldac_write_available()
-                    && state.ldac_enabled().is_some()
-            })
+        self.confirmed.is_some_and(|state| {
+            state.model.capabilities().ldac_write && state.ldac_enabled().is_some()
+        })
+    }
+
+    /// Whether the confirmed state admits an LDAC write right now.
+    fn ldac_writable(&self) -> bool {
+        self.ldac_available()
+            && self.write_ready()
+            && self
+                .confirmed
+                .is_some_and(|state| state.ldac_write_available())
+    }
+
+    /// The stable reason LDAC is shown read-only, when it is.
+    ///
+    /// The pilot models register LDAC as a writable setting that the shared client reports read-only while
+    /// only one earbud is connected (`lib/src/client/availability.rs`), so an unavailable write on a writable
+    /// model is exactly that reason.
+    fn ldac_read_only_reason(&self) -> Option<&'static str> {
+        if self.ldac_available() && !self.ldac_writable() && self.blocked.is_none() {
+            Some("RequiresBothEarbuds")
+        } else {
+            None
+        }
     }
 
     /// Whether the confirmed state reports the case-feature toggles.
@@ -621,6 +713,14 @@ impl SettingsBinding {
                 state.model.capabilities().dual_connections_write
                     && state.dual_connections_enabled().is_some()
             })
+    }
+
+    /// Whether the confirmed model offers the accepted-acknowledgement button reset.
+    fn reset_available(&self) -> bool {
+        self.write_ready()
+            && self
+                .confirmed
+                .is_some_and(|state| state.model.capabilities().button_reset)
     }
 
     /// Replaces the binding's one result.
@@ -650,7 +750,7 @@ impl CaseFeature {
     }
 }
 
-/// The side and gesture ordinals the window translates into a readable button label. The side is -1 for a
+/// The side and gesture ordinals the window translates into a readable gesture label. The side is -1 for a
 /// layout without earbud sides; the gesture order is the window's own.
 fn label_parts(button: FamilyButton) -> (i32, i32) {
     use FamilyButton::{
@@ -671,51 +771,5 @@ fn label_parts(button: FamilyButton) -> (i32, i32) {
         RightSlideUp => (1, 4),
         LeftSlideDown => (0, 5),
         RightSlideDown => (1, 5),
-    }
-}
-
-/// The typed outcome the window shows, its stable variant and, when the session confirmed a command, the fresh
-/// confirmed snapshot that command returned.
-fn describe(end: &End) -> (PilotOutcome, String, Option<DeviceState>) {
-    match end {
-        End::Outcome(outcome) => match outcome.as_ref() {
-            CommandOutcome::Applied(state) => {
-                (PilotOutcome::Applied, "Applied".to_string(), Some(*state))
-            }
-            CommandOutcome::AlreadyInState(state) => (
-                PilotOutcome::AlreadyInState,
-                "AlreadyInState".to_string(),
-                Some(*state),
-            ),
-            CommandOutcome::Accepted(state) => {
-                (PilotOutcome::Accepted, "Accepted".to_string(), Some(*state))
-            }
-            other => (PilotOutcome::Failed, format!("Outcome({other:?})"), None),
-        },
-        End::Command(CommandError::Disconnected) => (
-            PilotOutcome::Disconnected,
-            "CommandError::Disconnected".to_string(),
-            None,
-        ),
-        End::Command(CommandError::Unconfirmed(SessionError::Timeout(stage))) => (
-            PilotOutcome::TimedOut,
-            format!("CommandError::Unconfirmed(Timeout({stage:?}))"),
-            None,
-        ),
-        End::Command(CommandError::Unconfirmed(error)) => (
-            PilotOutcome::Unconfirmed,
-            format!("CommandError::Unconfirmed({error:?})"),
-            None,
-        ),
-        End::Command(CommandError::ReadTimeout(error)) => (
-            PilotOutcome::TimedOut,
-            format!("CommandError::ReadTimeout({error:?})"),
-            None,
-        ),
-        End::Command(error) => (
-            PilotOutcome::Failed,
-            format!("CommandError::{error:?}"),
-            None,
-        ),
     }
 }

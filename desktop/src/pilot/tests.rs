@@ -31,9 +31,9 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use openscl4_models::{
     A3909_EQUALIZER_COMMAND, A3949_EQUALIZER_COMMAND, BUTTON_CONFIGURATION_COMMAND,
-    CASE_FEATURES_COMMAND, DUAL_CONNECTIONS_COMMAND, DUAL_CONNECTIONS_CONNECT_COMMAND,
-    DUAL_CONNECTIONS_DISCONNECT_COMMAND, EQUALIZER_COMMAND, LDAC_COMMAND, ModelDriver,
-    SOUND_MODE_COMMAND,
+    BUTTON_RESET_COMMAND, CASE_FEATURES_COMMAND, DUAL_CONNECTIONS_COMMAND,
+    DUAL_CONNECTIONS_CONNECT_COMMAND, DUAL_CONNECTIONS_DISCONNECT_COMMAND, EQUALIZER_COMMAND,
+    LDAC_COMMAND, ModelDriver, SOUND_MODE_COMMAND,
 };
 use openscl4_protocol::{FrameDecoder, encode_frame};
 use openscl4_session::{
@@ -581,7 +581,7 @@ impl TransportLink for ControlLink {
     fn split(self: Box<Self>) -> (Box<dyn LinkTx>, Box<dyn LinkRx>) {
         let (tx, rx) = self.inner.split();
         (
-            tx,
+            Box::new(ControlTx(tx)),
             Box::new(ControlRx {
                 inner: rx,
                 decoder: FrameDecoder::default(),
@@ -589,6 +589,45 @@ impl TransportLink for ControlLink {
             }),
         )
     }
+}
+
+/// Rewrites the control peer addresses of the outbound peer actions back to the virtual device's synthetic
+/// addresses, so the virtual responder applies and confirms the action.
+///
+/// The session captures every outbound frame before it reaches this link, so the archive still contains the
+/// control address in the frame body; the diagnostics tap clears those six bytes before it retains the frame,
+/// which is exactly what the archive assertion checks.
+struct ControlTx(Box<dyn LinkTx>);
+
+#[async_trait]
+impl LinkTx for ControlTx {
+    async fn send(&mut self, data: Bytes) -> Result<(), TransportError> {
+        let translated = translated_peer_frame(&data).unwrap_or_else(|| data.clone());
+        self.0.send(translated).await
+    }
+
+    async fn close(&mut self) {
+        self.0.close().await;
+    }
+}
+
+/// Replaces a control peer address in an outbound peer action with the virtual device's synthetic address.
+fn translated_peer_frame(data: &[u8]) -> Option<Bytes> {
+    let mut decoder = FrameDecoder::default();
+    decoder.push(data);
+    let frame = decoder.next_frame().ok().flatten()?;
+    if !matches!(frame.command, [0x0B, 0x81..=0x83]) || frame.body.len() != 6 {
+        return None;
+    }
+    let index = CONTROL_PEER_MACS
+        .iter()
+        .position(|address| frame.body.as_ref() == address)?;
+    encode_frame(
+        frame.direction,
+        frame.command,
+        &SYNTHETIC_PEER_ADDRESSES[index],
+    )
+    .ok()
 }
 
 struct ControlRx {
@@ -1084,6 +1123,43 @@ fn archive_text(path: &Path) -> (Vec<String>, String) {
         text.push('\n');
     }
     (names, text)
+}
+
+/// The parsed JSONL records of a written diagnostic archive, one per captured frame.
+fn archive_records(path: &Path) -> Vec<serde_json::Value> {
+    let file = std::fs::File::open(path).expect("the exported archive exists");
+    let mut archive = zip::ZipArchive::new(file).expect("the export is a ZIP archive");
+    let mut entry = archive
+        .by_name("frames.jsonl")
+        .expect("the archive has its frame records");
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut entry, &mut text).expect("the frame records read");
+    text.lines()
+        .map(|line| serde_json::from_str(line).expect("a frame record is JSON"))
+        .collect()
+}
+
+/// The decoded bytes of a hexadecimal string.
+fn unhex(text: &str) -> Vec<u8> {
+    text.as_bytes()
+        .chunks(2)
+        .map(|pair| {
+            u8::from_str_radix(std::str::from_utf8(pair).expect("an ASCII hex pair"), 16)
+                .expect("a valid hex pair")
+        })
+        .collect()
+}
+
+/// Decodes a published sanitized frame and returns its body.
+fn published_frame_body(text: &str) -> Vec<u8> {
+    let bytes = unhex(text);
+    let mut decoder = FrameDecoder::default();
+    decoder.push(&bytes);
+    let frame = decoder
+        .next_frame()
+        .expect("the published frame decodes")
+        .expect("the published frame is complete");
+    frame.body.to_vec()
 }
 
 /// Installs the process-wide log capture once and returns the shared buffer.
@@ -3092,9 +3168,29 @@ fn a_virtual_a3954_changes_ldac_case_features_a_button_and_the_remembered_source
             "the measured state starts with LDAC enabled"
         );
 
-        // LDAC is written through the session and confirmed by the fresh state read
+        // a submission while another command is in flight is refused with its typed reason, not dropped
         window.global::<PilotSettings>().invoke_set_ldac(false);
-        wait_for_settings(window, events, "the disabled LDAC");
+        assert!(
+            window.global::<PilotSettings>().get_busy(),
+            "the first command is in flight"
+        );
+        window
+            .global::<PilotSettings>()
+            .invoke_set_atmospheric(true);
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome(),
+            PilotOutcome::Rejected,
+            "the busy refusal is published"
+        );
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome_code().as_str(),
+            "Rejected(Busy)"
+        );
+        assert!(
+            ledger.frame_bodies(CASE_FEATURES_COMMAND).is_empty(),
+            "a refused busy submission sends no frame"
+        );
+        wait_for_settings(window, events, "the accepted LDAC");
         assert_eq!(
             window.global::<PilotSettings>().get_outcome(),
             PilotOutcome::Applied
@@ -3162,6 +3258,24 @@ fn a_virtual_a3954_changes_ldac_case_features_a_button_and_the_remembered_source
                 .action,
             0,
             "the cycle wraps to the first legacy action"
+        );
+
+        // the reset is accepted by a device acknowledgement, which is not a confirmed value
+        assert!(window.global::<PilotSettings>().get_reset_available());
+        window.global::<PilotSettings>().invoke_reset_buttons();
+        wait(window, events, "the accepted button reset", |window| {
+            let settings = window.global::<PilotSettings>();
+            !settings.get_busy() && settings.get_outcome() == PilotOutcome::Accepted
+        });
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome_code().as_str(),
+            "Accepted",
+            "an acknowledgement is reported as accepted, never as a confirmed value"
+        );
+        assert_eq!(
+            ledger.frame_bodies(BUTTON_RESET_COMMAND),
+            vec![Vec::<u8>::new()],
+            "the reset reaches the device once"
         );
 
         // multipoint is a session write; disabling it drops the published list, enabling it reads it again
@@ -3336,6 +3450,10 @@ fn an_a3062_keeps_its_source_identity_across_a_reorder_and_changes_its_extra_set
                 "the configuration names no earbud side"
             );
             assert_eq!(buttons[0].gesture, 1, "the row is the double press");
+            assert!(
+                !window.global::<PilotSettings>().get_reset_available(),
+                "the A3062 registers no reset action"
+            );
             let initial = buttons[0].action;
             window
                 .global::<PilotSettings>()
@@ -3439,8 +3557,9 @@ fn an_a3062_keeps_its_source_identity_across_a_reorder_and_changes_its_extra_set
     );
 }
 
-/// The LDAC write is unavailable with one earbud. The card disables the control from the core's state, and a
-/// programmatic submission still ends with the session's typed refusal before any frame.
+/// With one earbud LDAC stays readable but cannot be written: the shared client rule reports it read-only with
+/// the reason, the card shows the confirmed value, and a programmatic submission still ends with the session's
+/// typed refusal before any frame.
 #[test]
 fn an_a3954_with_one_earbud_refuses_an_ldac_write_before_a_frame() {
     let ledger = Arc::new(Ledger::default());
@@ -3448,9 +3567,19 @@ fn an_a3954_with_one_earbud_refuses_an_ldac_write_before_a_frame() {
     respond_as(&opener, EntryKey::Virtual, TestDevice::A3954OneEarbud);
     with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
         wait_for_ready(window, events);
+        let settings = window.global::<PilotSettings>();
         assert!(
-            !window.global::<PilotSettings>().get_ldac_available(),
-            "the card takes the LDAC availability from the confirmed TWS state"
+            settings.get_ldac_available(),
+            "the confirmed LDAC value stays visible read-only"
+        );
+        assert!(
+            !settings.get_ldac_writable(),
+            "the shared client rule makes LDAC read-only with one earbud"
+        );
+        assert_eq!(
+            settings.get_ldac_read_only_reason().as_str(),
+            "RequiresBothEarbuds",
+            "the card shows why the write is unavailable"
         );
         window.global::<PilotSettings>().invoke_set_ldac(true);
         wait(window, events, "the refused LDAC", |window| {
@@ -3469,6 +3598,60 @@ fn an_a3954_with_one_earbud_refuses_an_ldac_write_before_a_frame() {
         assert!(
             ledger.frame_bodies(LDAC_COMMAND).is_empty(),
             "a refused LDAC write sends no frame"
+        );
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A lost link blocks the settings section for a typed reason instead of silently emptying it: the card shows
+/// the reason, and a submission made meanwhile is refused with that reason without a frame.
+#[test]
+fn the_pilot_reports_why_settings_are_unavailable_after_a_link_loss() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    let behavior = opener.behavior(EntryKey::Virtual);
+    *behavior
+        .reconnect_delay
+        .lock()
+        .expect("the behavior is not poisoned") = Duration::from_secs(5);
+    with_headless_pilot(catalog(Vec::new()), opener, move |window, events| {
+        wait_for_ready(window, events);
+        assert_eq!(
+            window.global::<PilotSettings>().get_blocked_code().as_str(),
+            "",
+            "a confirmed session has no blocked reason"
+        );
+        behavior.disconnect();
+        wait(window, events, "the recovering settings reason", |window| {
+            window.global::<PilotSettings>().get_blocked_code().as_str() == "Connection::Recovering"
+        });
+        assert!(
+            !window.global::<PilotSettings>().get_writable(),
+            "a recovering link accepts no write"
+        );
+        assert!(
+            !window.global::<PilotSettings>().get_ldac_writable(),
+            "the read-only LDAC value cannot be changed while recovering"
+        );
+        let before = ledger.frame_bodies(LDAC_COMMAND).len();
+        window.global::<PilotSettings>().invoke_set_ldac(true);
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome(),
+            PilotOutcome::Rejected,
+            "a submission on a blocked card is answered, not dropped"
+        );
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome_code().as_str(),
+            "Rejected(Connection::Recovering)",
+            "the refusal carries the typed blocked reason"
+        );
+        assert_eq!(
+            ledger.frame_bodies(LDAC_COMMAND).len(),
+            before,
+            "a blocked submission sends no frame"
         );
 
         super::stop();
@@ -3523,19 +3706,64 @@ fn the_pilot_exports_a_redacted_archive_after_a_link_loss() {
                 "capture is opt-in and starts paused"
             );
 
-            // capture starts only on the explicit request, and an action then writes captured frames
+            // capture starts only on the explicit request, then the peer list is read and a remembered source
+            // is acted on, so both the inbound peer pages and the outbound peer command are captured
             window
                 .global::<PilotDiagnostics>()
                 .invoke_set_capturing(true);
             assert!(window.global::<PilotDiagnostics>().get_capturing());
             window
                 .global::<PilotSettings>()
-                .invoke_set_atmospheric(true);
-            wait_for_settings(window, events, "the captured case-feature write");
+                .invoke_set_dual_connections(false);
+            wait_for_settings(window, events, "the captured multipoint disable");
             assert_eq!(
                 window.global::<PilotSettings>().get_outcome(),
                 PilotOutcome::Applied
             );
+            window
+                .global::<PilotSettings>()
+                .invoke_set_dual_connections(true);
+            wait_for_settings(window, events, "the captured multipoint enable");
+            assert_eq!(
+                window.global::<PilotSettings>().get_outcome(),
+                PilotOutcome::Applied
+            );
+            wait(window, events, "the reread source list", |window| {
+                source_rows(window).len() == 4
+            });
+            let connected = source_rows(window)
+                .into_iter()
+                .find(|row| row.connected)
+                .expect("a connected remembered source");
+            window
+                .global::<PilotSettings>()
+                .invoke_source_disconnect(connected.id);
+            wait_for_source(
+                window,
+                events,
+                "the captured source disconnect",
+                connected.id,
+                false,
+            );
+            assert_eq!(
+                window.global::<PilotSettings>().get_outcome(),
+                PilotOutcome::Applied
+            );
+            let forgotten = source_rows(window)
+                .into_iter()
+                .find(|row| !row.connected)
+                .expect("a disconnected remembered source");
+            window
+                .global::<PilotSettings>()
+                .invoke_source_forget(forgotten.id);
+            wait_for_settings(window, events, "the captured source forget");
+            assert_eq!(
+                window.global::<PilotSettings>().get_outcome(),
+                PilotOutcome::Applied
+            );
+            wait(window, events, "the shortened source list", |window| {
+                source_rows(window).len() == 3
+            });
 
             // the link is lost before the export; the archive still contains the captured exchange
             behavior.disconnect();
@@ -3555,18 +3783,51 @@ fn the_pilot_exports_a_redacted_archive_after_a_link_loss() {
             let (names, contents) = archive_text(export);
             assert!(names.iter().any(|name| name == "manifest.json"));
             assert!(names.iter().any(|name| name == "frames.jsonl"));
-            assert!(
-                !contents.trim().is_empty(),
-                "the archive keeps the captured records"
-            );
-            assert!(
-                contents.contains("\"outcome\":\"metadata_only\"")
-                    || contents.contains("\"outcome\":\"sanitized\""),
-                "the archive holds sanitized or metadata-only records: {contents}"
-            );
             for name in &names {
                 assert_markers_absent(name, "an archive entry name");
             }
+            let records = archive_records(export);
+            assert!(
+                !records.is_empty(),
+                "the archive keeps the captured records"
+            );
+
+            // the peer pages are metadata-only: no payload and no address reached the archive
+            let peer_list = records
+                .iter()
+                .find(|record| {
+                    record["direction"] == serde_json::json!("inbound")
+                        && record["command"] == serde_json::json!([11, 1])
+                })
+                .expect("the captured peer-list read");
+            assert_eq!(peer_list["outcome"], serde_json::json!("metadata_only"));
+            assert!(
+                peer_list.get("frame_hex").is_none(),
+                "a peer page keeps no payload in the archive"
+            );
+
+            // the outbound peer action is captured sanitized: its six address bytes are cleared in the
+            // retained frame, so the source identifiers cannot be recovered from the archive
+            let peer_action = records
+                .iter()
+                .find(|record| {
+                    let command = &record["command"];
+                    record["direction"] == serde_json::json!("outbound")
+                        && (command == &serde_json::json!([11, 129])
+                            || command == &serde_json::json!([11, 130])
+                            || command == &serde_json::json!([11, 131]))
+                        && record["outcome"] == serde_json::json!("sanitized")
+                })
+                .expect("the captured peer action");
+            let frame_hex = peer_action["frame_hex"]
+                .as_str()
+                .expect("a sanitized peer action keeps its frame");
+            assert_eq!(
+                published_frame_body(frame_hex),
+                vec![0; 6],
+                "the outbound peer body is cleared before it reaches the archive"
+            );
+
             assert_markers_absent(&contents, "the archive contents");
             assert_markers_absent(&window_text(window), "the window");
             assert_markers_absent(&log_text(), "the logs");

@@ -1166,3 +1166,44 @@ msgstr "العثور على الجهاز"
 
 msgid "Spatial audio on the case"
 msgstr "الصوت المكاني على العلبة"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Volume up"
+
+msgid "Volume down"
+msgstr "Volume down"
+
+msgid "Previous song"
+msgstr "Previous song"
+
+msgid "Next song"
+msgstr "Next song"
+
+msgid "Ambient sound mode"
+msgstr "وضع الصوت المحيط"
+
+msgid "Voice assistant"
+msgstr "Voice assistant"
+
+msgid "Play/pause"
+msgstr "Play/pause"
+
+msgid "Bass up"
+msgstr "Bass up"
+
+msgid "Gaming mode"
+msgstr "Gaming mode"
+
+msgid "Disabled"
+msgstr "Disabled"
+
+msgid "Action {}"
+msgstr "إجراء {}"
+
+msgid "Reset buttons"
+msgstr "Reset buttons"
+
+msgid "Device {}"
+msgstr "الجهاز {}"

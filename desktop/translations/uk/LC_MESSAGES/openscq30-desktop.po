@@ -1157,3 +1157,44 @@ msgstr "Пошук пристрою"
 
 msgid "Spatial audio on the case"
 msgstr "Просторовий звук на кейсі"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Гучніше"
+
+msgid "Volume down"
+msgstr "Тихіше"
+
+msgid "Previous song"
+msgstr "Попередня пісня"
+
+msgid "Next song"
+msgstr "Наступна пісня"
+
+msgid "Ambient sound mode"
+msgstr "Режим навколишнього звуку"
+
+msgid "Voice assistant"
+msgstr "Голосовий помічник"
+
+msgid "Play/pause"
+msgstr "Відтворення/Пауза"
+
+msgid "Bass up"
+msgstr "Посилення басів"
+
+msgid "Gaming mode"
+msgstr "Ігровий режим"
+
+msgid "Disabled"
+msgstr "Вимкнено"
+
+msgid "Action {}"
+msgstr "Дія {}"
+
+msgid "Reset buttons"
+msgstr "Скинути кнопки до стандартних"
+
+msgid "Device {}"
+msgstr "Пристрій {}"

@@ -1157,3 +1157,44 @@ msgstr "Поиск устройства"
 
 msgid "Spatial audio on the case"
 msgstr "Пространственный звук на кейсе"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Увеличить громкость"
+
+msgid "Volume down"
+msgstr "Уменьшить громкость"
+
+msgid "Previous song"
+msgstr "Предыдущий трек"
+
+msgid "Next song"
+msgstr "Следующий трек"
+
+msgid "Ambient sound mode"
+msgstr "Режим окружающего звука"
+
+msgid "Voice assistant"
+msgstr "Голосовой помощник"
+
+msgid "Play/pause"
+msgstr "Воспроизведение / пауза"
+
+msgid "Bass up"
+msgstr "Усиление басов"
+
+msgid "Gaming mode"
+msgstr "Игровой режим"
+
+msgid "Disabled"
+msgstr "Выключено"
+
+msgid "Action {}"
+msgstr "Действие {}"
+
+msgid "Reset buttons"
+msgstr "Сбросить настройки кнопок"
+
+msgid "Device {}"
+msgstr "Устройство {}"

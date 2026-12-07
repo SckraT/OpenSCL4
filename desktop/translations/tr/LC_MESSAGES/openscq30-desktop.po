@@ -1154,3 +1154,44 @@ msgstr "Cihazı bul"
 
 msgid "Spatial audio on the case"
 msgstr "Kılıfta mekânsal ses"
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "Volume up"
+msgstr "Ses Atırma"
+
+msgid "Volume down"
+msgstr "Ses Azaltma"
+
+msgid "Previous song"
+msgstr "Önceki Şarkı"
+
+msgid "Next song"
+msgstr "Sonraki Şarkı"
+
+msgid "Ambient sound mode"
+msgstr "Ortam Ses Modu"
+
+msgid "Voice assistant"
+msgstr "Sesli Asistan"
+
+msgid "Play/pause"
+msgstr "Oynat / Durdur"
+
+msgid "Bass up"
+msgstr "BaseUp"
+
+msgid "Gaming mode"
+msgstr "Oyun Modu"
+
+msgid "Disabled"
+msgstr "Devre Dışı"
+
+msgid "Action {}"
+msgstr "Eylem {}"
+
+msgid "Reset buttons"
+msgstr "Butonları Varsayılana Sıfırla"
+
+msgid "Device {}"
+msgstr "Cihaz {}"

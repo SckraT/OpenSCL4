@@ -227,13 +227,19 @@ export struct PilotSourceRow {
 }
 
 // The buttons, LDAC, charging-case features, multipoint flag and remembered sources, as src/pilot/settings.rs
-// publishes them. Availability and the typed result both come from the session.
+// publishes them. Availability and the typed result both come from the session; a setting the state reports but
+// cannot change stays visible with its confirmed value and the reason (`read-only`).
 export global PilotSettings {
     in property <bool> writable;
     in property <bool> busy;
+    // Why the card cannot submit a settings change right now; empty when it can.
+    in property <string> blocked-code;
 
-    // LDAC
+    // LDAC. The value stays visible while a write is unavailable; `ldac-writable` says whether the toggle
+    // changes it and `ldac-read-only-reason` carries the stable reason when it does not.
     in property <bool> ldac-available;
+    in property <bool> ldac-writable;
+    in property <string> ldac-read-only-reason;
     in property <bool> ldac;
 
     // Charging-case feature toggles
@@ -249,6 +255,7 @@ export global PilotSettings {
 
     // Button gestures and their confirmed actions
     in property <bool> buttons-available;
+    in property <bool> reset-available;
     in property <[PilotButtonRow]> buttons;
 
     // Remembered multipoint sources
@@ -266,6 +273,8 @@ export global PilotSettings {
     callback set-case-spatial-audio(bool);
     // moves one gesture to the next action of the model's legacy table; +1 or -1
     callback cycle-button(int, int);
+    // resets every gesture to the device defaults; the session reports only an acknowledgement for it
+    callback reset-buttons();
     callback set-dual-connections(bool);
     callback source-connect(int);
     callback source-disconnect(int);
@@ -282,21 +291,44 @@ export global PilotSettings {
         return "";
     }
 
-    // A button gesture's readable label: its earbud side, when the layout has one, and the gesture.
-    public pure function button-label(row: PilotButtonRow) -> string {
-        if row.side == 0 { return @tr("Left") + " " + gesture-name(row.gesture); }
-        if row.side == 1 { return @tr("Right") + " " + gesture-name(row.gesture); }
-        return gesture-name(row.gesture);
+    // The earbud side's name, when the layout has one.
+    public pure function side-name(side: int) -> string {
+        if side == 0 { return @tr("Left"); }
+        if side == 1 { return @tr("Right"); }
+        return "";
     }
 
-    // The wire action id, or a dash for the disabled marker.
-    public pure function action-text(action: int) -> string {
-        return action == 15 ? "—" : "\{action}";
+    // A gesture's readable label as one translated unit: the earbud side, when the layout has one, and the
+    // gesture. The placeholders keep the word order and punctuation in the translation.
+    public pure function button-label(row: PilotButtonRow) -> string {
+        if row.side < 0 { return gesture-name(row.gesture); }
+        return @tr("{}: {}", side-name(row.side), gesture-name(row.gesture));
+    }
+
+    // The action's localized name, as the release client names the same legacy action ids.
+    public pure function action-name(action: int) -> string {
+        if action == 0 { return @tr("Volume up"); }
+        if action == 1 { return @tr("Volume down"); }
+        if action == 2 { return @tr("Previous song"); }
+        if action == 3 { return @tr("Next song"); }
+        if action == 4 { return @tr("Ambient sound mode"); }
+        if action == 5 { return @tr("Voice assistant"); }
+        if action == 6 { return @tr("Play/pause"); }
+        if action == 7 { return @tr("Bass up"); }
+        if action == 9 { return @tr("Gaming mode"); }
+        if action == 15 { return @tr("Disabled"); }
+        return @tr("Action {}", action);
+    }
+
+    // Why LDAC is read-only, in words; the stable reason comes from the session.
+    public pure function ldac-read-only-text(reason: string) -> string {
+        if reason == "RequiresBothEarbuds" { return @tr("Available when both earbuds are connected"); }
+        return reason;
     }
 
     // A remembered source's label: the session-local ordinal, never an address or a name.
     public pure function source-label(row: PilotSourceRow) -> string {
-        return @tr("Device") + " " + "\{row.id + 1}";
+        return @tr("Device {}", row.id + 1);
     }
 }
 
@@ -803,6 +835,14 @@ export component PilotWindow inherits Window {
                     background: Theme.line;
                 }
 
+                // why the settings section cannot change anything right now, from the session's typed state
+                if PilotSettings.blocked-code != "" : Text {
+                    text: PilotSettings.blocked-code;
+                    color: Theme.muted;
+                    font-size: Theme.font-caption;
+                    wrap: word-wrap;
+                }
+
                 // the configurable button gestures and their confirmed actions
                 if PilotSettings.buttons.length > 0 : VerticalLayout {
                     spacing: 8px;
@@ -826,11 +866,11 @@ export component PilotWindow inherits Window {
                             clicked => { PilotSettings.cycle-button(button.id, -1); }
                         }
                         Text {
-                            text: PilotSettings.action-text(button.action);
-                            width: 28px;
-                            horizontal-alignment: center;
+                            text: PilotSettings.action-name(button.action);
                             color: Theme.text;
                             vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            horizontal-alignment: right;
                         }
                         Button {
                             text: "›";
@@ -839,18 +879,24 @@ export component PilotWindow inherits Window {
                             clicked => { PilotSettings.cycle-button(button.id, 1); }
                         }
                     }
+                    Button {
+                        // the device acknowledgement is the only confirmation, so its result is Accepted
+                        text: @tr("Reset buttons");
+                        kind: ButtonKind.soft;
+                        enabled: PilotSettings.reset-available && !PilotSettings.busy;
+                        clicked => { PilotSettings.reset-buttons(); }
+                    }
                 }
 
-                // LDAC, the multipoint flag and the remembered sources
-                if PilotSettings.ldac-available || PilotSettings.connections-available
-                    || PilotSettings.sources-available : VerticalLayout {
-                    spacing: 8px;
+                // LDAC belongs to the sound-effects group of the shared setting groups (lib/src/client/groups.rs)
+                if PilotSettings.ldac-available : VerticalLayout {
+                    spacing: 6px;
                     Text {
-                        text: @tr("Connections");
+                        text: @tr("Sound and effects");
                         color: Theme.muted;
                         font-size: Theme.font-small;
                     }
-                    if PilotSettings.ldac-available : HorizontalLayout {
+                    HorizontalLayout {
                         spacing: 8px;
                         Text {
                             text: @tr("LDAC");
@@ -860,10 +906,26 @@ export component PilotWindow inherits Window {
                         }
                         Toggle {
                             checked: PilotSettings.ldac;
-                            enabled: PilotSettings.writable && !PilotSettings.busy;
+                            enabled: PilotSettings.ldac-writable && !PilotSettings.busy;
                             label: @tr("LDAC");
                             toggled(value) => { PilotSettings.set-ldac(value); }
                         }
+                    }
+                    if PilotSettings.ldac-read-only-reason != "" : Text {
+                        text: PilotSettings.ldac-read-only-text(PilotSettings.ldac-read-only-reason);
+                        color: Theme.muted;
+                        font-size: Theme.font-caption;
+                        wrap: word-wrap;
+                    }
+                }
+
+                // the multipoint flag and the remembered sources
+                if PilotSettings.connections-available || PilotSettings.sources-available : VerticalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: @tr("Connections");
+                        color: Theme.muted;
+                        font-size: Theme.font-small;
                     }
                     if PilotSettings.connections-available : HorizontalLayout {
                         spacing: 8px;
