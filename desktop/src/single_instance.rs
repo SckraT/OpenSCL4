@@ -323,6 +323,22 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn a_second_start_for_the_same_folder_loses_the_claim() {
+        fn show() {}
+
+        let directory = tempfile::tempdir().unwrap();
+        assert!(
+            claim(directory.path(), show),
+            "the first start owns the config folder"
+        );
+        assert!(
+            !claim(directory.path(), show),
+            "a second start asks the running app to show and ends without the claim"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn the_same_folder_gets_the_same_name_whatever_its_case() {
         let key = folder_key(Path::new(r"C:\Users\Me\AppData\Roaming\openscq30"));
         assert_eq!(
