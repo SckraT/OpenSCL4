@@ -12,6 +12,20 @@ PASS the unwired Settings page is hidden from the sidebar
 PASS the scale slider can be focused with the keyboard
 PASS the confirmed snapshot reports the Normal position after the keyboard change
 PASS the previous noise-canceling position is confirmed again
+PASS the sidebar offers the confirmed Equalizer page
+PASS the Equalizer entry can be focused with the keyboard
+PASS the Equalizer page shows the confirmed eight visible bands
+PASS the page shows the core equalizer range, not a hardcoded one
+PASS the page names the edited curve as the user-defined one
+PASS the eight confirmed bands are accessible sliders
+PASS the wired Reset action is offered
+PASS the unwired saved-profile panel is hidden
+PASS the unwired Save profile action is hidden
+PASS Tab reaches a band slider from the sidebar
+PASS the focused band 100 Гц shows a confirmed value
+PASS the band 100 Гц reports the requested value 1.6 after the live write
+PASS the value is unchanged after the pending-settle window, so it came from the confirmed snapshot
+PASS the restored band value is confirmed again
 PASS the sidebar My devices entry can be focused
 PASS Space on the sidebar entry navigates to My devices
 PASS the sidebar Overview entry can be focused
