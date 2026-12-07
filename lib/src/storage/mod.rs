@@ -25,7 +25,8 @@ use crate::{
 
 pub use paired_device::PairedDevice;
 pub use profile_migration::{
-    ProfileMigrationError, ProfileMigrationOutcome, migrate_legacy_profiles,
+    ProfileMergeOutcome, ProfileMigrationError, ProfileMigrationOutcome, merge_legacy_profiles,
+    migrate_legacy_profiles, stored_model_code,
 };
 pub use quick_preset::{QuickPreset, QuickPresetField};
 

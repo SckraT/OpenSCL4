@@ -5790,6 +5790,7 @@ dependencies = [
  "macaddr",
  "nom 8.0.0",
  "nom-language",
+ "openscl4-models",
  "openscl4-profiles",
  "openscq30-i18n",
  "openscq30-i18n-macros",
