@@ -1,0 +1,277 @@
+// The equalizer of the closed pilot: the confirmed curve, one upright band control per band and the saved
+// profiles and quick presets.
+//
+// Adapted from the SoundcoreNext UI kit (desktop/ui/pages/equalizer.slint: EqualizerChart, BandSlider,
+// ProfileRow; desktop/ui/components/basics.slint: ProfileCurve and Tag), license GPL-3.0-or-later;
+// SoundcoreNext's desktop/ui tree is itself derived from OpenSCL4. Changes: the components take the confirmed
+// curve, the gain range and the library items as properties instead of reading the release window's
+// AppState/Actions globals, so the pilot's audio binding stays the only writer; the chart is drawn from the
+// confirmed gain list the pilot publishes instead of a path string the release controller precomputes in Rust,
+// and it is a display (the pilot publishes no chart-preview callback, so the bands are edited with the upright
+// controls); a saved item shows no curve thumbnail because the pilot's library publishes names and marks only;
+// the band control keeps the donor's keyboard handling and accessible slider actions, and the saved-item action
+// is a focusable button. See docs/history/upstream.md.
+import { Theme } from "../theme.slint";
+import { Button, ButtonKind, Tag } from "basics.slint";
+
+// One bar of the chart: the band's guide, the value from no gain to the point, and the point.
+component ChartBand inherits Rectangle {
+    in property <int> index;
+    in property <int> gain;
+    in property <int> minimum;
+    in property <int> maximum;
+    in property <int> count;
+    // the chart's own size, so this bar does not have to reach for its parent's geometry
+    in property <length> chart-width;
+    in property <length> chart-height;
+    private property <float> fraction: (gain - minimum) / max(1, maximum - minimum);
+    private property <length> point-y: (self.chart-height - 12px) * (1 - self.fraction) + 6px;
+    private property <length> center: self.chart-height / 2;
+
+    x: self.chart-width * index / max(1, count);
+    y: 0px;
+    width: self.chart-width / max(1, count);
+    height: self.chart-height;
+    // the band's vertical guide
+    Rectangle {
+        x: (parent.width - 1px) / 2;
+        width: 1px;
+        height: 100%;
+        background: Theme.line.transparentize(45%);
+    }
+    // the value of the band, from the reference line to the point
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        width: parent.width * 0.36;
+        y: min(parent.center, parent.point-y);
+        height: abs(parent.center - parent.point-y);
+        border-radius: self.width / 2;
+        background: Theme.primary.transparentize(35%);
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.point-y - self.height / 2;
+        width: 8px * Theme.content-scale;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.primary;
+    }
+}
+
+// The confirmed equalizer curve as one bar per band, from the shared gain range.
+export component EqualizerChart inherits Rectangle {
+    in property <[int]> gains;
+    in property <int> minimum;
+    in property <int> maximum;
+
+    height: 96px * Theme.content-scale;
+    border-radius: Theme.radius-card;
+    background: Theme.low;
+    clip: true;
+    accessible-role: image;
+    accessible-label: @tr("Equalizer curve");
+
+    // A point at no gain, the reference the bars lean from.
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 1px;
+        background: Theme.line;
+    }
+    for gain[i] in root.gains: ChartBand {
+        index: i;
+        gain: gain;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        count: root.gains.length;
+        chart-width: root.width;
+        chart-height: root.height;
+    }
+}
+
+// One upright band control: its value, its range, and the keyboard and accessibility of a slider.
+export component EqBandSlider inherits Rectangle {
+    in property <int> index;
+    in property <int> gain;
+    in property <int> minimum;
+    in property <int> maximum;
+    in property <bool> enabled: true;
+    // the band's accessible name, such as "Band 3"
+    in property <string> label;
+    callback committed(int);
+
+    width: 28px * Theme.content-scale;
+    height: 116px * Theme.content-scale;
+    opacity: enabled ? 1 : 0.45;
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-value: gain;
+    accessible-value-minimum: minimum;
+    accessible-value-maximum: maximum;
+    accessible-value-step: 1;
+    accessible-action-increment => { if enabled { root.send(min(root.maximum, root.gain + 1)); } }
+    accessible-action-decrement => { if enabled { root.send(max(root.minimum, root.gain - 1)); } }
+    forward-focus: keys;
+
+    private property <float> fraction: (root.gain - root.minimum) / max(1, root.maximum - root.minimum);
+
+    function send(value: int) {
+        if root.enabled && value != root.gain {
+            root.committed(value);
+        }
+    }
+    pure function value-at(y: length) -> int {
+        return max(root.minimum, min(root.maximum,
+            root.minimum + round((1 - (y - 7px) / max(1px, root.height - 14px)) * (root.maximum - root.minimum))));
+    }
+
+    // the track, the value from the bottom to the thumb, and the thumb itself
+    Rectangle {
+        x: (parent.width - 5px) / 2;
+        width: 5px;
+        height: 100%;
+        border-radius: 3px;
+        background: Theme.container;
+    }
+    Rectangle {
+        x: (parent.width - 5px) / 2;
+        y: thumb.y + thumb.height / 2;
+        width: 5px;
+        height: parent.height - self.y;
+        border-radius: 3px;
+        background: Theme.primary;
+    }
+    thumb := Rectangle {
+        x: 1px;
+        y: (root.height - self.height) * root.fraction;
+        width: 24px;
+        height: 15px;
+        border-radius: 7px;
+        border-width: 3px;
+        border-color: Theme.surface;
+        background: Theme.primary;
+    }
+    if keys.has-focus: Rectangle {
+        x: thumb.x - 3px;
+        y: thumb.y - 3px;
+        width: thumb.width + 6px;
+        height: thumb.height + 6px;
+        border-radius: 9px;
+        border-width: 2px;
+        border-color: Theme.primary;
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.UpArrow || event.text == Key.RightArrow {
+                root.send(min(root.maximum, root.gain + 1));
+                return accept;
+            }
+            if event.text == Key.DownArrow || event.text == Key.LeftArrow {
+                root.send(max(root.minimum, root.gain - 1));
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                keys.focus();
+            }
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                root.send(root.value-at(self.mouse-y));
+            }
+        }
+    }
+}
+
+// One saved equalizer profile or quick preset: its name, the marks the session confirms and the action that
+// applies it.
+export component SavedItemRow inherits Rectangle {
+    in property <string> name;
+    // the preset the session last applied on this connection
+    in property <bool> applied: false;
+    // the saved settings equal the confirmed ones, which is a different state
+    in property <bool> matches: false;
+    in property <bool> enabled: true;
+    callback apply();
+
+    min-height: 48px * Theme.content-scale;
+    border-radius: Theme.radius-chip;
+    background: touch.has-hover && enabled ? Theme.hover : transparent;
+    HorizontalLayout {
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-2;
+        spacing: Theme.space-2;
+        cross-axis-alignment: center;
+        Text {
+            text: root.name;
+            color: Theme.text;
+            font-size: Theme.font-body;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if root.applied: Tag {
+            text: @tr("Applied");
+        }
+        if root.matches: Tag {
+            text: @tr("Matches current settings");
+            fill: Theme.container;
+            tint: Theme.muted;
+        }
+        Button {
+            text: @tr("Apply");
+            kind: ButtonKind.soft;
+            enabled: root.enabled;
+            clicked => { root.apply(); }
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.apply(); }
+    }
+}
+
+// One band column of the equalizer: the upright control, its number and its value. The columns are instantiated
+// one by one by the card instead of a repeater, so each one keeps its identity and the keyboard focus while the
+// audio binding publishes updated band values.
+export component EqBandColumn inherits VerticalLayout {
+    in property <int> slot;
+    in property <int> gain;
+    in property <string> text;
+    in property <int> minimum;
+    in property <int> maximum;
+    in property <bool> enabled: true;
+    callback committed(int);
+
+    width: 64px * Theme.content-scale;
+    spacing: Theme.space-1;
+    alignment: center;
+    EqBandSlider {
+        index: root.slot;
+        gain: root.gain;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        enabled: root.enabled;
+        label: @tr("Band {}", root.slot + 1);
+        committed(gain) => { root.committed(gain); }
+    }
+    Text {
+        text: "\{root.slot + 1}";
+        color: Theme.muted;
+        font-size: Theme.font-caption;
+        horizontal-alignment: center;
+    }
+    Text {
+        text: root.text + " " + @tr("dB");
+        color: Theme.text;
+        font-size: Theme.font-caption;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+}

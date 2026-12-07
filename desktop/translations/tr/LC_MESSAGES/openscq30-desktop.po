@@ -1133,3 +1133,24 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 
 msgid "Accepted"
 msgstr "Kabul edildi"
+
+msgid "Equalizer curve"
+msgstr "Ekolayzer eğrisi"
+
+msgid "Band {}"
+msgstr "Bant {}"
+
+msgid "Succeeded"
+msgstr "Başarılı"
+
+msgid "Failed"
+msgstr "Başarısız"
+
+msgid "Pending"
+msgstr "Bekliyor"
+
+msgid "Not run"
+msgstr "Çalıştırılmadı"
+
+msgid "Sound mode is unavailable for this device."
+msgstr "Ses modu bu cihaz için kullanılamıyor."

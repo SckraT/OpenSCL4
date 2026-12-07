@@ -1133,3 +1133,24 @@ msgstr "The notification area icon is unavailable. Closing the window quits the 
 
 msgid "Accepted"
 msgstr "Akzeptiert"
+
+msgid "Equalizer curve"
+msgstr "Equalizer-Kurve"
+
+msgid "Band {}"
+msgstr "Band {}"
+
+msgid "Succeeded"
+msgstr "Erfolgreich"
+
+msgid "Failed"
+msgstr "Fehlgeschlagen"
+
+msgid "Pending"
+msgstr "Ausstehend"
+
+msgid "Not run"
+msgstr "Nicht ausgeführt"
+
+msgid "Sound mode is unavailable for this device."
+msgstr "Der Klangmodus ist für dieses Gerät nicht verfügbar."

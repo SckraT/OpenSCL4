@@ -1,19 +1,40 @@
 // The closed desktop pilot's window: one Liberty 4 Pro card driven by the modular session. This is not the release
-// window (ui/app.slint): the release UI and its legacy controller stay untouched, and the UI kit migration is a
-// separate issue. Three modules drive the card's globals: src/pilot/devices.rs offers the virtual test device and the
-// saved Liberty 4 Pro records and publishes the result of each transport open, src/pilot/connection.rs publishes the
-// confirmed session state and its typed failures only, and src/pilot/audio.rs owns PilotMode, PilotEq, PilotProfiles
-// and PilotPresets and submits the sound mode, the live and discrete equalizer writes, equalizer profiles and quick
-// presets with their typed results. Session ownership stays in src/pilot/lifecycle.rs, which closes the previous
-// session before opening the next one.
+// window (ui/app.slint): the release UI and its legacy controller stay untouched. Three modules drive the card's
+// globals: src/pilot/devices.rs offers the virtual test device and the saved Liberty 4 Pro records and publishes
+// the result of each transport open, src/pilot/connection.rs publishes the confirmed session state and its typed
+// failures only, and src/pilot/audio.rs owns PilotMode, PilotEq, PilotProfiles and PilotPresets and submits the
+// sound mode, the live and discrete equalizer writes, equalizer profiles and quick presets with their typed
+// results. Session ownership stays in src/pilot/lifecycle.rs, which closes the previous session before opening the
+// next one.
+//
+// The card's building blocks are adapted from the SoundcoreNext UI kit: src/pilot's components/device_card.slint,
+// components/sound_mode.slint and components/equalizer.slint, on top of the shared primitives in
+// components/basics.slint. The components render the confirmed snapshot, the availability of each setting and the
+// typed result the existing bindings publish; they never submit a write themselves beyond the callbacks declared
+// here, so the session's admission and confirmation rules stay in src/pilot/audio.rs.
 //
 // Only the model and firmware may appear; the session never publishes device, case or peer identifiers here, and
 // the device selector shows model names only.
 
-import { Palette, LineEdit, ScrollView } from "std-widgets.slint";
+import { Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Button, ButtonKind } from "components/basics.slint";
-import { RangeSlider } from "components/range_slider.slint";
+import { Icons } from "icons.slint";
+import {
+    Button,
+    ButtonKind,
+    CaptionText,
+    CodeText,
+    OutcomeTone,
+    Panel,
+    PanelHeading,
+    Row,
+    StatusIcon,
+    StatusKind,
+    TextField,
+} from "components/basics.slint";
+import { DeviceCard } from "components/device_card.slint";
+import { SoundModeTile } from "components/sound_mode.slint";
+import { EqualizerChart, EqBandColumn, SavedItemRow } from "components/equalizer.slint";
 
 // The session's connection stage, as the connection binding publishes it. `idle` is the card before a session
 // exists: at startup, between a device switch and its first session snapshot, and after a failed open.
@@ -204,44 +225,39 @@ export global PilotPresets {
     }
 }
 
-// The confirmed equalizer curve as a line of points, so the card shows the shape the session confirmed rather than
-// only the band values. The points sit at the vertical position of their gain.
-component EqCurve inherits Rectangle {
-    in property <[int]> gains;
-    // the range the points are placed in; the card passes the shared gain bounds it publishes
-    in property <int> minimum;
-    in property <int> maximum;
-    height: 64px;
-    background: Theme.container;
-    border-radius: Theme.radius-chip;
+// The typed result of one card area, as a status icon and a colour: the same tone every component uses.
+component OutcomeLine inherits VerticalLayout {
+    in property <OutcomeTone> tone: OutcomeTone.none;
+    in property <string> text;
+    in property <string> code;
 
+    spacing: Theme.space-1;
+    visible: root.text != "" || root.code != "";
     HorizontalLayout {
-        padding: 8px;
-        spacing: 2px;
-        for gain in gains : Rectangle {
-            horizontal-stretch: 1;
-            min-width: 4px;
-            // the center line of a flat curve
-            Rectangle {
-                width: 1px;
-                x: (parent.width - 1px) / 2;
-                height: 100%;
-                background: Theme.line;
-            }
-            // the point at its gain, from the bottom range end to the top one
-            Rectangle {
-                width: 6px;
-                height: 6px;
-                border-radius: 3px;
-                background: Theme.primary;
-                x: (parent.width - 6px) / 2;
-                y: (maximum - gain) * 1.0 / max(1, maximum - minimum) * (parent.height - 6px);
-            }
+        spacing: Theme.space-2;
+        cross-axis-alignment: center;
+        StatusIcon {
+            status: root.tone == OutcomeTone.success ? StatusKind.success
+                : root.tone == OutcomeTone.failure ? StatusKind.error
+                : root.tone == OutcomeTone.pending ? StatusKind.pending : StatusKind.neutral;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
         }
+        if root.text != "": Text {
+            text: root.text;
+            color: root.tone == OutcomeTone.failure ? Theme.error
+                : root.tone == OutcomeTone.success ? Theme.green : Theme.muted;
+            font-size: Theme.font-small;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+    if root.code != "": CodeText {
+        text: root.code;
+        secondary: true;
     }
 }
 
-// One setting row of the card: its name, its control and, when it has one, its typed result.
 export component PilotWindow inherits Window {
     title: "OpenSCL4 · " + (PilotConnection.model == "" ? PilotDevices.profile : PilotConnection.model);
     preferred-width: 520px;
@@ -263,6 +279,18 @@ export component PilotWindow inherits Window {
         return value >= 0 ? "\{value}%" : "—";
     }
 
+    // The tone of a typed action result. A running command is pending, a refusal or a lost link is a failure, and
+    // every confirmed or acknowledged result is a success. A save is local and reported as a success.
+    pure function tone(outcome: PilotOutcome, busy: bool) -> OutcomeTone {
+        if busy { return OutcomeTone.pending; }
+        if outcome == PilotOutcome.none { return OutcomeTone.none; }
+        if outcome == PilotOutcome.pending { return OutcomeTone.pending; }
+        if outcome == PilotOutcome.rejected || outcome == PilotOutcome.disconnected
+            || outcome == PilotOutcome.timed-out || outcome == PilotOutcome.unconfirmed
+            || outcome == PilotOutcome.failed { return OutcomeTone.failure; }
+        return OutcomeTone.success;
+    }
+
     Rectangle {
         x: 24px;
         y: 24px;
@@ -271,416 +299,381 @@ export component PilotWindow inherits Window {
         background: Theme.surface;
         border-radius: Theme.radius-panel;
 
-        ScrollView {
+        scroller := ScrollView {
             width: parent.width;
             height: parent.height;
             content := VerticalLayout {
+                // pinned to the viewport, so an unusually wide row cannot widen the card past the window
+                width: scroller.visible-width;
                 padding: 24px;
                 spacing: 16px;
                 alignment: start;
 
-                // the confirmed device: model and firmware only
-                VerticalLayout {
-                    spacing: 4px;
-                    Text {
-                        text: PilotConnection.model == "" ? "—" : PilotConnection.model;
-                        color: Theme.text;
-                        font-size: Theme.font-title;
-                        font-weight: 600;
-                    }
-                    Text {
-                        text: PilotConnection.firmware;
-                        color: Theme.muted;
-                        font-size: Theme.font-small;
-                        visible: PilotConnection.firmware != "";
-                    }
-                }
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.line;
-                }
-
                 // the device selector: the virtual test device and the saved Liberty 4 Pro records
-                VerticalLayout {
-                    spacing: 6px;
-                    Text {
+                Panel {
+                    inner-padding: 16px;
+                    PanelHeading {
                         text: @tr("Device");
-                        color: Theme.muted;
-                        font-size: Theme.font-small;
+                        icon: Icons.devices;
                     }
-                    for device in PilotDevices.devices : Button {
-                        text: device.demo ? device.label + " · " + @tr("Demo mode") : device.label;
-                        kind: device.id == PilotDevices.selected ? ButtonKind.primary : ButtonKind.normal;
-                        enabled: !PilotDevices.opening;
-                        clicked => { PilotDevices.choose(device.id); }
-                    }
-                    // the profile metadata and the typed result of the transport open it belongs to
-                    if PilotDevices.open-result != "" : Text {
-                        text: PilotDevices.open-result;
-                        color: PilotDevices.open-failed ? Theme.error : Theme.muted;
-                        font-size: Theme.font-caption;
-                        wrap: word-wrap;
-                    }
-                    if PilotDevices.catalog-code != "" : Text {
-                        text: PilotDevices.catalog-code;
-                        color: Theme.error;
-                        font-size: Theme.font-caption;
-                        wrap: word-wrap;
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Button {
-                            // runs the open again: the previous session is closed and its transport released first
-                            text: PilotDevices.open-result == "" ? @tr("Connect") : @tr("Connect again");
-                            kind: ButtonKind.soft;
-                            enabled: !PilotDevices.opening && PilotDevices.devices.length > 0;
-                            clicked => { PilotDevices.reopen(); }
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 6px;
+                        for device in PilotDevices.devices : Button {
+                            text: device.demo ? device.label + " · " + @tr("Demo mode") : device.label;
+                            kind: device.id == PilotDevices.selected ? ButtonKind.primary : ButtonKind.normal;
+                            enabled: !PilotDevices.opening;
+                            clicked => { PilotDevices.choose(device.id); }
                         }
-                    }
-                }
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.line;
-                }
-
-                // the connection binding's view
-                VerticalLayout {
-                    spacing: 4px;
-                    Text {
-                        // a transport open is in progress until the session exists and publishes its own stage
-                        text: PilotDevices.opening
-                            ? @tr("Connecting…")
-                            : PilotConnection.status(PilotConnection.state, PilotConnection.outcome-code);
-                        color: PilotConnection.ready ? Theme.green : Theme.muted;
-                        font-size: Theme.font-section;
-                    }
-                    if PilotMode.outcome-text(PilotConnection.outcome) != "": Text {
-                        text: PilotMode.outcome-text(PilotConnection.outcome);
-                        color: Theme.error;
-                        font-size: Theme.font-small;
-                    }
-                    if PilotConnection.outcome-code != ""
-                        && PilotConnection.state != PilotConnectionState.read-only: Text {
-                        text: PilotConnection.outcome-code;
-                        color: Theme.muted;
-                        font-size: Theme.font-caption;
-                        wrap: word-wrap;
-                    }
-                }
-
-                // the last confirmed snapshot, kept on screen after a timeout or a disconnected link
-                VerticalLayout {
-                    spacing: 6px;
-                    Text {
-                        text: @tr("Battery");
-                        color: Theme.muted;
-                        font-size: Theme.font-small;
-                    }
-                    if PilotConnection.left-battery >= 0: HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: @tr("Left");
-                            color: Theme.muted;
-                            horizontal-stretch: 1;
-                        }
-                        Text {
-                            text: percent(PilotConnection.left-battery);
-                            color: Theme.text;
-                        }
-                    }
-                    if PilotConnection.right-battery >= 0: HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: @tr("Right");
-                            color: Theme.muted;
-                            horizontal-stretch: 1;
-                        }
-                        Text {
-                            text: percent(PilotConnection.right-battery);
-                            color: Theme.text;
-                        }
-                    }
-                    if PilotConnection.case-battery >= 0: HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: @tr("Case");
-                            color: Theme.muted;
-                            horizontal-stretch: 1;
-                        }
-                        Text {
-                            text: percent(PilotConnection.case-battery);
-                            color: Theme.text;
-                        }
-                    }
-                    if PilotConnection.device-battery >= 0: HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: @tr("Battery");
-                            color: Theme.muted;
-                            horizontal-stretch: 1;
-                        }
-                        Text {
-                            text: percent(PilotConnection.device-battery);
-                            color: Theme.text;
-                        }
-                    }
-                }
-
-                VerticalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: @tr("Sound mode");
-                        color: Theme.muted;
-                        font-size: Theme.font-small;
-                    }
-                    Text {
-                        text: PilotMode.name(PilotMode.current) == "" ? "—" : PilotMode.name(PilotMode.current);
-                        color: Theme.text;
-                        font-size: Theme.font-section;
-                        font-weight: 500;
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Button {
-                            text: @tr("Normal");
-                            kind: PilotMode.current == PilotModeKind.normal ? ButtonKind.primary : ButtonKind.normal;
-                            enabled: PilotMode.available && !PilotMode.busy;
-                            clicked => { PilotMode.choose(PilotModeKind.normal); }
-                        }
-                        Button {
-                            text: @tr("Noise canceling");
-                            kind: PilotMode.current == PilotModeKind.noise-canceling ? ButtonKind.primary : ButtonKind.normal;
-                            enabled: PilotMode.available && !PilotMode.busy;
-                            clicked => { PilotMode.choose(PilotModeKind.noise-canceling); }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Button {
-                            // return to the mode the session was opened with
-                            text: @tr("Back") + (PilotMode.original == PilotModeKind.none ? "" : " · " + PilotMode.name(PilotMode.original));
-                            kind: ButtonKind.soft;
-                            enabled: PilotMode.available && !PilotMode.busy && PilotMode.original != PilotModeKind.none;
-                            clicked => { PilotMode.restore(); }
-                        }
-                    }
-                    if PilotMode.outcome-text(PilotMode.outcome) != ""
-                        || PilotMode.outcome-code != "": VerticalLayout {
-                        spacing: 2px;
-                        if PilotMode.outcome-text(PilotMode.outcome) != "": Text {
-                            text: PilotMode.outcome-text(PilotMode.outcome);
-                            color: PilotMode.outcome == PilotOutcome.applied || PilotMode.outcome == PilotOutcome.already-in-state
-                                || PilotMode.outcome == PilotOutcome.accepted ? Theme.green : Theme.error;
-                            font-size: Theme.font-small;
-                        }
-                        if PilotMode.outcome-code != "": Text {
-                            text: PilotMode.outcome-code;
-                            color: Theme.muted;
+                        // the profile metadata and the typed result of the transport open it belongs to
+                        if PilotDevices.open-result != "" : Text {
+                            text: PilotDevices.open-result;
+                            color: PilotDevices.open-failed ? Theme.error : Theme.muted;
                             font-size: Theme.font-caption;
                             wrap: word-wrap;
                         }
+                        if PilotDevices.catalog-code != "" : Text {
+                            text: PilotDevices.catalog-code;
+                            color: Theme.error;
+                            font-size: Theme.font-caption;
+                            wrap: word-wrap;
+                        }
+                        Row {
+                            spacing: 8px;
+                            Button {
+                                // runs the open again: the previous session is closed and its transport released first
+                                text: PilotDevices.open-result == "" ? @tr("Connect") : @tr("Connect again");
+                                kind: ButtonKind.soft;
+                                enabled: !PilotDevices.opening && PilotDevices.devices.length > 0;
+                                clicked => { PilotDevices.reopen(); }
+                            }
+                        }
                     }
                 }
 
-                Rectangle {
-                    height: 1px;
-                    background: Theme.line;
+                // the confirmed device: model and firmware only, its stage, its batteries and the typed result
+                DeviceCard {
+                    model: PilotConnection.model;
+                    firmware: PilotConnection.firmware;
+                    status: PilotDevices.opening
+                        ? @tr("Connecting…")
+                        : PilotConnection.status(PilotConnection.state, PilotConnection.outcome-code);
+                    connected: PilotConnection.ready;
+                    failed: PilotConnection.state == PilotConnectionState.read-only
+                        || PilotConnection.state == PilotConnectionState.disconnected;
+                    // the selector's selected entry marks the virtual test device, so the card carries the same mark
+                    demo: PilotDevices.selected >= 0 && PilotDevices.selected < PilotDevices.devices.length
+                        ? PilotDevices.devices[PilotDevices.selected].demo : false;
+                    left-battery: PilotConnection.left-battery;
+                    right-battery: PilotConnection.right-battery;
+                    case-battery: PilotConnection.case-battery;
+                    device-battery: PilotConnection.device-battery;
+                    outcome: PilotMode.outcome-text(PilotConnection.outcome);
+                    outcome-code: PilotConnection.outcome-code;
+                    outcome-tone: root.tone(PilotConnection.outcome, false);
+                }
+
+                // the sound mode and the mode the session started from
+                Panel {
+                    inner-padding: 16px;
+                    PanelHeading {
+                        text: @tr("Sound mode");
+                        icon: Icons.noise;
+                        if PilotMode.busy: StatusIcon {
+                            status: StatusKind.pending;
+                            width: Theme.icon-small;
+                            height: Theme.icon-small;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.space-3;
+                        Text {
+                            text: PilotMode.name(PilotMode.current) == "" ? "—" : PilotMode.name(PilotMode.current);
+                            color: Theme.text;
+                            font-size: Theme.font-section;
+                            font-weight: 500;
+                        }
+                        Row {
+                            spacing: Theme.space-2;
+                            SoundModeTile {
+                                horizontal-stretch: 1;
+                                icon: Icons.headphones;
+                                label: @tr("Normal");
+                                selected: PilotMode.current == PilotModeKind.normal;
+                                enabled: PilotMode.available && !PilotMode.busy;
+                                clicked => { PilotMode.choose(PilotModeKind.normal); }
+                            }
+                            SoundModeTile {
+                                horizontal-stretch: 1;
+                                icon: Icons.noise;
+                                label: @tr("Noise canceling");
+                                selected: PilotMode.current == PilotModeKind.noise-canceling;
+                                enabled: PilotMode.available && !PilotMode.busy;
+                                clicked => { PilotMode.choose(PilotModeKind.noise-canceling); }
+                            }
+                        }
+                        Row {
+                            spacing: Theme.space-2;
+                            Button {
+                                // return to the mode the session was opened with
+                                text: @tr("Back") + (PilotMode.original == PilotModeKind.none ? "" : " · " + PilotMode.name(PilotMode.original));
+                                kind: ButtonKind.ghost;
+                                enabled: PilotMode.available && !PilotMode.busy && PilotMode.original != PilotModeKind.none;
+                                clicked => { PilotMode.restore(); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        if !PilotMode.available: CaptionText {
+                            text: @tr("Sound mode is unavailable for this device.");
+                        }
+                        OutcomeLine {
+                            text: PilotMode.outcome-text(PilotMode.outcome);
+                            code: PilotMode.outcome-code;
+                            tone: root.tone(PilotMode.outcome, PilotMode.busy);
+                        }
+                    }
                 }
 
                 // the confirmed curve and the live band controls
-                VerticalLayout {
-                    spacing: 8px;
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: @tr("Equalizer");
-                            color: Theme.muted;
-                            font-size: Theme.font-small;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
+                Panel {
+                    inner-padding: 16px;
+                    PanelHeading {
+                        text: @tr("Equalizer");
+                        icon: Icons.eq;
+                        if PilotEq.busy: StatusIcon {
+                            status: StatusKind.pending;
+                            width: Theme.icon-small;
+                            height: Theme.icon-small;
                         }
-                        // the pending position is shown by the sliders themselves until the session confirms it
                     }
-                    EqCurve {
-                        gains: PilotEq.confirmed;
-                        minimum: PilotEq.minimum;
-                        maximum: PilotEq.maximum;
-                    }
-                    for band in PilotEq.bands : HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: "\{band.index + 1}";
-                            width: 18px;
-                            color: Theme.muted;
-                            font-size: Theme.font-caption;
-                            vertical-alignment: center;
-                        }
-                        RangeSlider {
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.space-3;
+                        if PilotEq.available: EqualizerChart {
+                            gains: PilotEq.confirmed;
                             minimum: PilotEq.minimum;
                             maximum: PilotEq.maximum;
-                            step: 1;
-                            value: band.gain;
-                            enabled: PilotEq.bands-enabled;
-                            label: "\{band.index + 1}";
-                            committed(gain) => { PilotEq.set-band(band.index, gain); }
                         }
-                        Text {
-                            text: band.text + " " + @tr("dB");
-                            width: 56px;
-                            horizontal-alignment: right;
-                            color: Theme.text;
-                            font-size: Theme.font-small;
-                            vertical-alignment: center;
+                        // One column per band, written out instead of repeated over `PilotEq.bands`: the audio
+                        // binding publishes a new band model after every live write, and a repeater over it would
+                        // recreate its items and drop the keyboard focus after the first arrow key. Every fixed
+                        // column keeps its identity across model updates, and a hidden column takes no layout space.
+                        FlexboxLayout {
+                            spacing: Theme.space-1;
+                            EqBandColumn {
+                                visible: 0 < PilotEq.bands.length;
+                                slot: 0;
+                                gain: 0 < PilotEq.bands.length ? PilotEq.bands[0].gain : 0;
+                                text: 0 < PilotEq.bands.length ? PilotEq.bands[0].text : "";
+                                minimum: PilotEq.minimum;
+                                maximum: PilotEq.maximum;
+                                enabled: PilotEq.bands-enabled;
+                                committed(gain) => { PilotEq.set-band(0, gain); }
+                            }
+                            EqBandColumn {
+                                visible: 1 < PilotEq.bands.length;
+                                slot: 1;
+                                gain: 1 < PilotEq.bands.length ? PilotEq.bands[1].gain : 0;
+                                text: 1 < PilotEq.bands.length ? PilotEq.bands[1].text : "";
+                                minimum: PilotEq.minimum;
+                                maximum: PilotEq.maximum;
+                                enabled: PilotEq.bands-enabled;
+                                committed(gain) => { PilotEq.set-band(1, gain); }
+                            }
+                            EqBandColumn {
+                                visible: 2 < PilotEq.bands.length;
+                                slot: 2;
+                                gain: 2 < PilotEq.bands.length ? PilotEq.bands[2].gain : 0;
+                                text: 2 < PilotEq.bands.length ? PilotEq.bands[2].text : "";
+                                minimum: PilotEq.minimum;
+                                maximum: PilotEq.maximum;
+                                enabled: PilotEq.bands-enabled;
+                                committed(gain) => { PilotEq.set-band(2, gain); }
+                            }
+                            EqBandColumn {
+                                visible: 3 < PilotEq.bands.length;
+                                slot: 3;
+                                gain: 3 < PilotEq.bands.length ? PilotEq.bands[3].gain : 0;
+                                text: 3 < PilotEq.bands.length ? PilotEq.bands[3].text : "";
+                                minimum: PilotEq.minimum;
+                                maximum: PilotEq.maximum;
+                                enabled: PilotEq.bands-enabled;
+                                committed(gain) => { PilotEq.set-band(3, gain); }
+                            }
+                            EqBandColumn {
+                                visible: 4 < PilotEq.bands.length;
+                                slot: 4;
+                                gain: 4 < PilotEq.bands.length ? PilotEq.bands[4].gain : 0;
+                                text: 4 < PilotEq.bands.length ? PilotEq.bands[4].text : "";
+                                minimum: PilotEq.minimum;
+                                maximum: PilotEq.maximum;
+                                enabled: PilotEq.bands-enabled;
+                                committed(gain) => { PilotEq.set-band(4, gain); }
+                            }
+                            EqBandColumn {
+                                visible: 5 < PilotEq.bands.length;
+                                slot: 5;
+                                gain: 5 < PilotEq.bands.length ? PilotEq.bands[5].gain : 0;
+                                text: 5 < PilotEq.bands.length ? PilotEq.bands[5].text : "";
+                                minimum: PilotEq.minimum;
+                                maximum: PilotEq.maximum;
+                                enabled: PilotEq.bands-enabled;
+                                committed(gain) => { PilotEq.set-band(5, gain); }
+                            }
+                            EqBandColumn {
+                                visible: 6 < PilotEq.bands.length;
+                                slot: 6;
+                                gain: 6 < PilotEq.bands.length ? PilotEq.bands[6].gain : 0;
+                                text: 6 < PilotEq.bands.length ? PilotEq.bands[6].text : "";
+                                minimum: PilotEq.minimum;
+                                maximum: PilotEq.maximum;
+                                enabled: PilotEq.bands-enabled;
+                                committed(gain) => { PilotEq.set-band(6, gain); }
+                            }
+                            EqBandColumn {
+                                visible: 7 < PilotEq.bands.length;
+                                slot: 7;
+                                gain: 7 < PilotEq.bands.length ? PilotEq.bands[7].gain : 0;
+                                text: 7 < PilotEq.bands.length ? PilotEq.bands[7].text : "";
+                                minimum: PilotEq.minimum;
+                                maximum: PilotEq.maximum;
+                                enabled: PilotEq.bands-enabled;
+                                committed(gain) => { PilotEq.set-band(7, gain); }
+                            }
+                            EqBandColumn {
+                                visible: 8 < PilotEq.bands.length;
+                                slot: 8;
+                                gain: 8 < PilotEq.bands.length ? PilotEq.bands[8].gain : 0;
+                                text: 8 < PilotEq.bands.length ? PilotEq.bands[8].text : "";
+                                minimum: PilotEq.minimum;
+                                maximum: PilotEq.maximum;
+                                enabled: PilotEq.bands-enabled;
+                                committed(gain) => { PilotEq.set-band(8, gain); }
+                            }
+                            EqBandColumn {
+                                visible: 9 < PilotEq.bands.length;
+                                slot: 9;
+                                gain: 9 < PilotEq.bands.length ? PilotEq.bands[9].gain : 0;
+                                text: 9 < PilotEq.bands.length ? PilotEq.bands[9].text : "";
+                                minimum: PilotEq.minimum;
+                                maximum: PilotEq.maximum;
+                                enabled: PilotEq.bands-enabled;
+                                committed(gain) => { PilotEq.set-band(9, gain); }
+                            }
                         }
-                    }
-                    if !PilotEq.available : Text {
-                        text: @tr("Equalizer values are unavailable for this device.");
-                        color: Theme.muted;
-                        font-size: Theme.font-caption;
-                        wrap: word-wrap;
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Button {
-                            // a discrete write of the shown curve, with its own typed result
-                            text: @tr("Apply");
-                            kind: ButtonKind.soft;
-                            enabled: PilotEq.available && !PilotEq.busy;
-                            clicked => { PilotEq.apply(); }
+                        if !PilotEq.available : CaptionText {
+                            text: @tr("Equalizer values are unavailable for this device.");
                         }
-                        if PilotMode.outcome-text(PilotEq.outcome) != "": Text {
+                        Row {
+                            spacing: Theme.space-2;
+                            cross-axis-alignment: center;
+                            Button {
+                                // a discrete write of the shown curve, with its own typed result
+                                text: @tr("Apply");
+                                kind: ButtonKind.soft;
+                                enabled: PilotEq.available && !PilotEq.busy;
+                                clicked => { PilotEq.apply(); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        OutcomeLine {
                             text: PilotMode.outcome-text(PilotEq.outcome);
-                            color: PilotEq.outcome == PilotOutcome.applied || PilotEq.outcome == PilotOutcome.already-in-state
-                                || PilotEq.outcome == PilotOutcome.accepted ? Theme.green : Theme.error;
-                            font-size: Theme.font-small;
-                            vertical-alignment: center;
+                            code: PilotEq.outcome-code;
+                            tone: root.tone(PilotEq.outcome, PilotEq.busy);
                         }
                     }
-                    if PilotEq.outcome-code != "": Text {
-                        text: PilotEq.outcome-code;
-                        color: Theme.muted;
-                        font-size: Theme.font-caption;
-                        wrap: word-wrap;
-                    }
-                }
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.line;
                 }
 
                 // the saved equalizer profiles of the confirmed model
-                VerticalLayout {
-                    spacing: 8px;
-                    Text {
+                Panel {
+                    inner-padding: 16px;
+                    PanelHeading {
                         text: @tr("My profiles");
-                        color: Theme.muted;
-                        font-size: Theme.font-small;
+                        icon: Icons.save;
+                        if PilotProfiles.busy: StatusIcon {
+                            status: StatusKind.pending;
+                            width: Theme.icon-small;
+                            height: Theme.icon-small;
+                        }
                     }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        profile-name := LineEdit {
-                            placeholder-text: @tr("Enter a profile name.");
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.space-1;
+                        Row {
+                            spacing: Theme.space-2;
+                            profile-name := TextField {
+                                placeholder: @tr("Enter a profile name.");
+                                enabled: PilotProfiles.available && !PilotProfiles.busy;
+                                horizontal-stretch: 1;
+                            }
+                            Button {
+                                text: @tr("Save profile");
+                                kind: ButtonKind.soft;
+                                enabled: PilotProfiles.available && !PilotProfiles.busy && profile-name.text != "";
+                                clicked => { PilotProfiles.save(profile-name.text); }
+                            }
+                        }
+                        for profile in PilotProfiles.items : SavedItemRow {
+                            name: profile.name;
+                            applied: profile.applied;
+                            matches: profile.matches;
                             enabled: PilotProfiles.available && !PilotProfiles.busy;
-                            horizontal-stretch: 1;
+                            apply => { PilotProfiles.apply(profile.name); }
                         }
-                        Button {
-                            text: @tr("Save profile");
-                            kind: ButtonKind.soft;
-                            enabled: PilotProfiles.available && !PilotProfiles.busy && profile-name.text != "";
-                            clicked => { PilotProfiles.save(profile-name.text); }
+                        OutcomeLine {
+                            text: PilotProfiles.status(PilotProfiles.outcome, PilotProfiles.outcome-code);
+                            code: PilotProfiles.outcome-code;
+                            tone: root.tone(PilotProfiles.outcome, PilotProfiles.busy);
                         }
-                    }
-                    for profile in PilotProfiles.items : HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: profile.name;
-                            color: Theme.text;
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                        }
-                        Button {
-                            text: @tr("Apply");
-                            kind: ButtonKind.soft;
-                            enabled: PilotProfiles.available && !PilotProfiles.busy;
-                            clicked => { PilotProfiles.apply(profile.name); }
-                        }
-                    }
-                    if PilotProfiles.status(PilotProfiles.outcome, PilotProfiles.outcome-code) != "": Text {
-                        text: PilotProfiles.status(PilotProfiles.outcome, PilotProfiles.outcome-code);
-                        color: PilotProfiles.outcome == PilotOutcome.failed ? Theme.error : Theme.green;
-                        font-size: Theme.font-caption;
-                        wrap: word-wrap;
                     }
                 }
 
                 // the saved quick presets of the confirmed model
-                VerticalLayout {
-                    spacing: 8px;
-                    Text {
+                Panel {
+                    inner-padding: 16px;
+                    PanelHeading {
                         text: @tr("Quick presets");
-                        color: Theme.muted;
-                        font-size: Theme.font-small;
+                        icon: Icons.bolt;
+                        if PilotPresets.busy: StatusIcon {
+                            status: StatusKind.pending;
+                            width: Theme.icon-small;
+                            height: Theme.icon-small;
+                        }
                     }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        preset-name := LineEdit {
-                            placeholder-text: @tr("Enter a preset name.");
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.space-1;
+                        Row {
+                            spacing: Theme.space-2;
+                            preset-name := TextField {
+                                placeholder: @tr("Enter a preset name.");
+                                enabled: PilotPresets.available && !PilotPresets.busy;
+                                horizontal-stretch: 1;
+                            }
+                            Button {
+                                text: @tr("Create preset");
+                                kind: ButtonKind.soft;
+                                enabled: PilotPresets.available && !PilotPresets.busy && preset-name.text != "";
+                                clicked => { PilotPresets.save(preset-name.text); }
+                            }
+                        }
+                        if PilotPresets.items.length == 0 : CaptionText {
+                            text: @tr("No presets yet");
+                        }
+                        for preset in PilotPresets.items : SavedItemRow {
+                            name: preset.name;
+                            applied: preset.applied;
+                            matches: preset.matches;
                             enabled: PilotPresets.available && !PilotPresets.busy;
-                            horizontal-stretch: 1;
+                            apply => { PilotPresets.apply(preset.name); }
                         }
-                        Button {
-                            text: @tr("Create preset");
-                            kind: ButtonKind.soft;
-                            enabled: PilotPresets.available && !PilotPresets.busy && preset-name.text != "";
-                            clicked => { PilotPresets.save(preset-name.text); }
-                        }
-                    }
-                    if PilotPresets.items.length == 0 : Text {
-                        text: @tr("No presets yet");
-                        color: Theme.muted;
-                        font-size: Theme.font-caption;
-                    }
-                    for preset in PilotPresets.items : HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: preset.name;
-                            color: Theme.text;
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                        }
-                        if preset.applied : Text {
-                            text: @tr("Applied");
-                            color: Theme.green;
-                            font-size: Theme.font-caption;
-                            vertical-alignment: center;
-                        }
-                        if preset.matches : Text {
-                            text: @tr("Matches current settings");
-                            color: Theme.muted;
-                            font-size: Theme.font-caption;
-                            vertical-alignment: center;
-                        }
-                        Button {
-                            text: @tr("Apply");
-                            kind: ButtonKind.soft;
-                            enabled: PilotPresets.available && !PilotPresets.busy;
-                            clicked => { PilotPresets.apply(preset.name); }
+                        OutcomeLine {
+                            text: PilotPresets.status(PilotPresets.outcome, PilotPresets.outcome-code);
+                            code: PilotPresets.outcome-code;
+                            tone: root.tone(PilotPresets.outcome, PilotPresets.busy);
                         }
                     }
-                    if PilotPresets.status(PilotPresets.outcome, PilotPresets.outcome-code) != "": Text {
-                        text: PilotPresets.status(PilotPresets.outcome, PilotPresets.outcome-code);
-                        color: PilotPresets.outcome == PilotOutcome.failed ? Theme.error : Theme.green;
-                        font-size: Theme.font-caption;
-                        wrap: word-wrap;
-                    }
-                }
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.line;
                 }
 
                 // leaving the pilot releases the session (src/pilot/mod.rs)

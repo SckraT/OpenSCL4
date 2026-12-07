@@ -1136,3 +1136,24 @@ msgstr "Значок в области уведомлений недоступе
 
 msgid "Accepted"
 msgstr "Принято"
+
+msgid "Equalizer curve"
+msgstr "Кривая эквалайзера"
+
+msgid "Band {}"
+msgstr "Полоса {}"
+
+msgid "Succeeded"
+msgstr "Успешно"
+
+msgid "Failed"
+msgstr "Ошибка"
+
+msgid "Pending"
+msgstr "Ожидание"
+
+msgid "Not run"
+msgstr "Не выполнялось"
+
+msgid "Sound mode is unavailable for this device."
+msgstr "Режим звука недоступен для этого устройства."

@@ -111,17 +111,19 @@ fn with_pilot(f: impl FnOnce(&mut Pilot)) {
 pub fn run() -> anyhow::Result<()> {
     let config_dir = crate::config_directory()?;
     let config = crate::config::Config::load(config_dir.join("openscl4-config.toml"));
-    let language = crate::model::languages::apply(config.settings.language.as_deref());
-    let numbers = crate::equalizer::Numbers {
-        comma: crate::model::languages::find(language)
-            .is_some_and(|language| language.decimal_comma),
-    };
     let runtime = build_runtime()?;
     let catalog = runtime.block_on(devices::load(&config_dir));
     // The pilot's profiles and presets live next to the release configuration in their own versioned store;
     // the tests pass a temporary directory instead of the application one.
     let library = profiles::Store::open(ProfileStore::new(config_dir.join("profiles.json")));
     let window = PilotWindow::new()?;
+    // The bundled translation can only be selected once the first Slint component exists; selecting it before
+    // that leaves the window on the system language. The release window has the same order in `lib.rs::run`.
+    let language = crate::model::languages::apply(config.settings.language.as_deref());
+    let numbers = crate::equalizer::Numbers {
+        comma: crate::model::languages::find(language)
+            .is_some_and(|language| language.decimal_comma),
+    };
     start(
         &window,
         runtime,

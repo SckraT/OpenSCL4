@@ -1,0 +1,85 @@
+// A sound mode as a tile of the closed pilot: its icon, its name, and whether the device confirms it.
+//
+// Adapted from the SoundcoreNext UI kit (desktop/ui/components/modes.slint: ModeTile and the ModeText.icon
+// mapping), license GPL-3.0-or-later; SoundcoreNext's desktop/ui tree is itself derived from OpenSCL4. Changes:
+// the tile takes its icon, name, selection and availability as properties instead of reading the release
+// window's AppState/Actions globals, so the pilot's mode binding stays the only writer; the protocol value
+// mapping stays with the pilot's exported PilotModeKind; the tile is laid out in the UI-kit rhythm instead of
+// the donor's absolute positions, so two tiles share the card width evenly at every content scale; the tile adds
+// an accessible enabled and checked state and keyboard activation, which the vendored tile did not have. See
+// docs/history/upstream.md.
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+import { Icon } from "basics.slint";
+
+export component SoundModeTile inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> selected: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 84px * Theme.content-scale;
+    min-width: 0px;
+    border-radius: Theme.radius-card;
+    background: selected ? Theme.primary : touch.has-hover && enabled ? Theme.high : Theme.container;
+    opacity: enabled ? 1 : 0.55;
+    clip: true;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-checkable: true;
+    accessible-checked: selected;
+    accessible-action-default => { if enabled { clicked(); } }
+    forward-focus: focus;
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { root.clicked(); return accept; }
+            reject
+        }
+    }
+    if focus.has-focus: Rectangle {
+        border-radius: root.border-radius + 3px;
+        border-width: 2px;
+        border-color: Theme.primary;
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+    }
+    VerticalLayout {
+        padding: Theme.space-3;
+        spacing: Theme.space-1;
+        HorizontalLayout {
+            spacing: Theme.space-1;
+            Icon {
+                source: root.icon;
+                tint: root.selected ? Theme.on-primary : Theme.text;
+                width: Theme.icon-large;
+                height: Theme.icon-large;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.selected: Icon {
+                source: Icons.check;
+                tint: Theme.on-primary;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        Text {
+            text: root.label;
+            color: root.selected ? Theme.on-primary : Theme.text;
+            font-size: Theme.font-small;
+            font-weight: 500;
+            wrap: word-wrap;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
