@@ -172,6 +172,18 @@ fn refusal_outcome(error: &DispatchError) -> Option<EqOutcome> {
     }
 }
 
+/// Whether the settle deadline still shows the position it was scheduled for.
+///
+/// A newer live value replaced it, or a confirmed snapshot / lost link already cleared it; in both cases the deadline
+/// must not touch the page.
+fn settle_is_current(pending: Option<Pending>, generation: u64, setting: EqualizerSetting) -> bool {
+    pending
+        == Some(Pending {
+            generation,
+            setting,
+        })
+}
+
 /// The Equalizer page's actions and publication, tied to one session handle.
 #[derive(Clone)]
 pub(super) struct EqBinding {
@@ -394,12 +406,7 @@ impl EqBinding {
             tokio::time::sleep(PENDING_SETTLE).await;
             {
                 let mut state = state.lock().unwrap_or_else(|poison| poison.into_inner());
-                if state.pending
-                    != Some(Pending {
-                        generation,
-                        setting,
-                    })
-                {
+                if !settle_is_current(state.pending, generation, setting) {
                     return;
                 }
                 state.pending = None;
@@ -685,6 +692,39 @@ mod tests {
         eq.apply_view(&ready(a3949_state()));
         assert!(eq.available(), "the state reports the measured curve");
         assert_eq!(Some(ModelDriver::A3949), eq.model());
+    }
+
+    #[test]
+    fn the_settle_drops_only_the_position_it_was_scheduled_for() {
+        let state = a3954_state();
+        let mut eq = EqState::new();
+        eq.apply_view(&ready(state));
+        let setting = eq.curve_with(0, 45).expect("the band exists");
+        eq.pending = Some(Pending {
+            generation: 1,
+            setting,
+        });
+        assert!(settle_is_current(eq.pending, 1, setting));
+        assert!(
+            !settle_is_current(eq.pending, 2, setting),
+            "a value from another connection is not this pending position"
+        );
+        let mut other = setting;
+        other.volume_adjustments[0] = 44;
+        assert!(
+            !settle_is_current(eq.pending, 1, other),
+            "a newer value replaced the pending position"
+        );
+        // The deadline clears the shown value, and the page then publishes the confirmed curve again.
+        if settle_is_current(eq.pending, 1, setting) {
+            eq.pending = None;
+        }
+        assert_eq!(None, eq.pending);
+        assert_eq!(
+            eq.confirmed_curve().map(|curve| curve.volume_adjustments),
+            eq.shown_curve().map(|curve| curve.volume_adjustments),
+            "the acknowledgement-only case returns to what the device reports"
+        );
     }
 
     #[test]

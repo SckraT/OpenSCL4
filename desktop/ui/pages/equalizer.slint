@@ -35,7 +35,13 @@ export global EqText {
     // Why the session refused the requested equalizer value; each typed cause has the window's own words.
     public pure function outcome(outcome: EqOutcome) -> string {
         if outcome == EqOutcome.unsupported { return @tr("Equalizer values are unavailable for this device."); }
-        if outcome == EqOutcome.unavailable { return @tr("Only one earbud is connected. The equalizer is unavailable, LDAC cannot be switched, and other settings can still be changed."); }
+        if outcome == EqOutcome.unavailable {
+            // The measured refusal is usually the TWS state; the one-earbud banner is shown next to it when that is
+            // the cause, and the generic sentence is used when the curve is unavailable for another reason.
+            return AppState.one-earbud
+                ? @tr("Only one earbud is connected. The equalizer is unavailable, LDAC cannot be switched, and other settings can still be changed.")
+                : @tr("Equalizer values are unavailable for this device.");
+        }
         if outcome == EqOutcome.not-ready { return @tr("The device is still nearby. Settings will return when it reconnects."); }
         if outcome == EqOutcome.invalid { return @tr("This device only supports the built-in equalizer profiles."); }
         return "";
