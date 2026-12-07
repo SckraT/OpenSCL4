@@ -35,21 +35,29 @@ Pass 1: data retention (demo device, quick preset, equalizer profile)
       "Migrated quick presets" / "acceptance-preset" -> Apply ->
       "Migrated preset" / "Applied" / "Noise canceling"
 
-Pass 2: widget configuration across the signed update
+Pass 2: placed widget across the signed update
   Fresh 1.0.2 install; widget pinned from 1.0.2 Settings -> Home screen widget
   (system pin dialog "OpenSCL4 3x1" -> "Add to home screen"); the home screen
-  rendered the 1.0.2 widget ("Disconnected"). Then 2.14.0 was installed over it
-  (adb install -r -> Success). After the update:
-    - the home screen still renders the same widget;
-    - dumpsys appwidget still has the launcher-host instance bound to
-      io.github.sckrat.openscl4/com.oppzippy.openscq30.widget.SettingWidgetReceiver
-      (the launcher re-adds the instance on package update; the provider uid and
-      widget id changed with the new package install, the placed configuration
-      stayed);
+  rendered the 1.0.2 widget ("Disconnected", no saved device in this pass).
+  Then 2.14.0 was installed over it (adb install -r -> Success). After the
+  update:
+    - the home screen still shows the same placed widget entry;
+    - dumpsys appwidget still has a launcher-host instance bound to
+      io.github.sckrat.openscl4/com.oppzippy.openscq30.widget.SettingWidgetReceiver.
+      The provider uid and widget id change on a package update because the
+      launcher re-creates its host instance; that is expected and is not what
+      preserves the configuration. What survives is the launcher-side placement
+      (widget entry/cell in the home-screen layout and the launcher's binding),
+      not an app-side widget uid.
     - the LDAC tile component was re-added to the Quick Settings list after the
       update (cmd statusbar add-tile), confirming the tile registration is live.
-  Screenshot: 276-android-upgrade-widget.png (home-screen widget after the
-  1.0.2 -> 2.14.0 update).
+  Screenshot: 276-android-upgrade-widget.png (the placed widget after the
+  1.0.2 -> 2.14.0 update; its content is the legacy "Disconnected" state of
+  this pass, not a modular widget state).
+  What this pass does NOT show: the app-side widget configuration (setting
+  slots/preferences) was not read, because the release build is not debuggable;
+  the modular widget content after a session is shown separately in
+  276-android-emulator-widget-modular.png.
 
 What this does and does not prove
   - Proves: signature compatibility, successful in-place update, app launch

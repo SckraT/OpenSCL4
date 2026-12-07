@@ -1,37 +1,46 @@
-#276 scenarios blocked in this environment (real phone A3954)
+#276 criterion 2 (real-phone run of the new bridge): why it is unreachable on this revision
 
-The acceptance criteria of #276 require a controlled run on the owner's phone
-(Liberty 4 Pro / A3954) together with the physical headphones. That phone is not
-available in this environment, and none of the following is claimed as done:
+Criterion 2 of #276 asks for a controlled run on the owner's phone (Liberty 4
+Pro / A3954) of the NEW modular bridge: an RFCOMM drop while the system
+Bluetooth link stays connected, LDAC, a write confirmed after a fresh
+synchronization, and background recovery.
 
-  1. RFCOMM link drop while the system Bluetooth link stays connected, with the
-     recovery started from the typed loss without another ACL/profile event.
-  2. LDAC switch on the real device and its confirmation by a fresh state read.
-  3. A write confirmed after a fresh synchronization on the real device.
-  4. Background recovery after the app process/service state changes on the real
-     phone (companion-presence wake-up, notification restoration next to the
-     device notification, autoconnect-off recovery of an active session).
-  5. Real-device widget/tile/notification behaviour with the phone OEM launcher
-     and its notification permission policy.
+This revision (cab31d94e910eae93be043ef60ad313bd12f5431) cannot satisfy that
+criterion, and not only because the phone is unavailable:
 
-Why the emulator cannot substitute for them
-  - The emulator has no Bluetooth peer, and its Bluetooth HAL aborts while the
-    virtual adapter is enabled; it cannot produce a real RFCOMM loss.
-  - This revision's Android modular bridge opens the virtual A3954 transport
-    (android/src/modular/service.rs); the real platform transport and the
-    physical link are exactly what needs the phone.
-  - The JVM tests reproduce the coordinator decisions with virtual time and
-    manual dispatchers, but not the radio, the phone Bluetooth stack, the OEM
-    launcher or the real device firmware.
+  - The Android modular bridge has no real transport here. `android/src/modular/
+    service.rs` imports `openscl4_transport_mock::VirtualSoundcoreDevice`
+    (line 31) and `ModularSessionService::open()` is
+    `self.open_with(VirtualSoundcoreDevice, virtual_a3954_target())`
+    (lines 271-273). The real platform transport is not wired into the Android
+    bridge on this revision.
+  - `docs/android-interface.md:166` states the same: "The modular transport
+    remains virtual until #276."
 
-What was done instead on the emulator
-  - Signed APK installation, fresh-install permission flow and ADR-0004
-    notification/autoconnect gates (including the revocation path).
-  - The full Compose pilot over the virtual A3954 session with typed results,
-    the notification channel/notification, the pinned widget and the registered
-    tile service.
-  - The signed 1.0.2 -> 2.14.0 update with data retention and the 1.x storage
-    migration (see 276-android-upgrade.txt).
+Consequently a run on the owner's phone against THIS SHA would exercise the
+legacy device path, not the new bridge, so it could not verify RFCOMM loss,
+LDAC or write confirmation of the modular bridge. The phone alone does not
+close criterion 2.
 
-A run on the owner's A3954 is still required before the physical-phone part of
-#276 can be marked complete; this report leaves it open.
+What criterion 2 actually needs
+  1. An implementation of the real Android transport in the modular bridge:
+     a separate change/ticket (not part of this acceptance revision).
+  2. Integration after that transport exists; #278 ("Включить модульное ядро
+     по умолчанию в закрытой сборке 1.3.x") is the integration stage, not the
+     transport implementation.
+  3. A controlled run on the owner's A3954 with the physical headphones for the
+     four physical scenarios above.
+
+What was done instead in this acceptance (no substitution claimed)
+  - The signed 2.14.0 build on the virtual A3954: Compose pilot over the UniFFI
+    bridge with the typed results, notification/channel, pinned widget,
+    registered tile, the ADR-0004 autoconnect gates (see
+    276-android-emulator.txt).
+  - The signed 1.0.2 -> 2.14.0 update on the emulator with data retention and
+    the 1.x storage migration (see 276-android-upgrade.txt).
+  - JVM/Robolectric and modular parity suites for the coordinator and session
+    logic (see 276-android-jvm.txt, 276-android-parity.txt).
+  None of these is physical Bluetooth behaviour.
+
+The phone part of #276 stays open until the real transport exists and the owner
+runs it; this report does not claim that a phone run of cab31d94 would close it.

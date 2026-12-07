@@ -109,6 +109,13 @@ Widget surface
   After a modular revision was published, the home-screen widget rendered
   "A3954 / Firmware: 04.29 / Mode: Noise canceling / Equalizer: 1.8 · 0.8 · ..."
   (model code and firmware only; no address or serial).
+  Screenshot: 276-android-emulator-widget-modular.png (active widget after a
+  modular revision, captured on the same emulator).
+  Verified here: provider registration, the pin flow, the placed instance bound
+  to the launcher host, and the modular state reaching the widget. NOT verified:
+  widget actions on a real launcher (tap behaviour per OEM launcher), and the
+  app's private widget configuration (widget slots/preferences) — the release
+  build is not debuggable.
 
 Tile surface
   Service io.github.sckrat.openscl4/com.oppzippy.openscq30.features.quicksettings.LdacTileService
@@ -117,9 +124,12 @@ Tile surface
     adb shell cmd statusbar add-tile io.github.sckrat.openscl4/com.oppzippy.openscq30.features.quicksettings.LdacTileService
   followed by `settings get secure sysui_qs_tiles` containing
     custom(io.github.sckrat.openscl4/com.oppzippy.openscq30.features.quicksettings.LdacTileService)
-  (checked before, after the 1.x -> 2.14.0 update and after a reinstall). The
-  tile click path itself was not driven through the SystemUI panel; the tile
-  projection is covered by the JVM tests.
+  (checked before, after the 1.x -> 2.14.0 update and after a reinstall).
+  What was verified: registration (dumpsys package) and that the system accepts
+  the component as a Quick Settings tile. What was NOT verified: a click on the
+  tile through the SystemUI panel (the physical click path) — only the tile
+  projection is covered by the JVM tests, so the tile is not claimed as a
+  fully exercised surface.
 
 Not exercisable on the emulator in this revision (see 276-android-blocked.txt)
   - switching between two modular devices (one virtual A3954 only),
