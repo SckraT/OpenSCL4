@@ -19,6 +19,7 @@ pub mod model;
 mod models;
 mod overview;
 pub mod pilot;
+mod presentation;
 mod presets;
 mod rows;
 mod single_instance;

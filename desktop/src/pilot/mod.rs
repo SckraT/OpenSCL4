@@ -9,7 +9,8 @@
 //! failures only, [`audio`] owns `PilotMode`, `PilotEq`, `PilotProfiles` and `PilotPresets`, and [`settings`]
 //! owns `PilotSettings` with the buttons, LDAC, case features, multipoint and remembered sources;
 //! [`diagnostics`] owns `PilotDiagnostics` and writes the opt-in local capture ZIP. The profile and preset
-//! storage itself is [`profiles`]. Session ownership belongs to the serialized [`lifecycle`] worker: it closes
+//! storage itself is [`profiles`], and [`migration`] imports the OpenSCL4 1.x profiles and quick presets into it
+//! on the first start. Session ownership belongs to the serialized [`lifecycle`] worker: it closes
 //! the previous session and waits for its transport release before opening the next one, so a device switch, a
 //! repeated connect and leaving the pilot never overlap two transports or leak a socket, subscription or task.
 //!
@@ -27,6 +28,7 @@ mod connection;
 mod devices;
 mod diagnostics;
 mod lifecycle;
+mod migration;
 mod profiles;
 mod settings;
 #[cfg(test)]
@@ -272,9 +274,10 @@ fn launch(
         });
     }
     let catalog = runtime.block_on(devices::load(config_dir));
-    // The pilot's profiles and presets live next to the release configuration in their own versioned store;
-    // the tests pass a temporary directory instead of the application one.
-    let library = profiles::Store::open(ProfileStore::new(config_dir.join("profiles.json")));
+    // The first start carries the 1.x profiles and presets over before the catalog opens the same database;
+    // a later start opens the already active store. The platform client keeps owning the devices and the
+    // settings, so neither is moved into the store.
+    let library = open_library(config_dir);
     // The icon's menu keeps the app: Open shows the window, Connect opens the selected session again and Quit ends
     // the session after the event loop returns.
     let tray = environment.tray(
@@ -307,6 +310,33 @@ fn launch(
 fn end_event_loop() {
     if let Err(error) = slint::quit_event_loop() {
         tracing::warn!("could not end the pilot event loop: {error}");
+    }
+}
+
+/// The pilot's profile and preset library, from the versioned store beside the release configuration.
+///
+/// The first start imports the 1.x profiles and quick presets first, before the catalog opens their database;
+/// a later start opens the already active store. The tests pass a temporary directory instead of the
+/// application one, so no test reads or writes the user's data. A failed import opens an empty, read-only
+/// library instead of activating anything: the reason becomes the library's stable code and the next start
+/// retries from the kept source or its retained snapshot.
+fn open_library(config_dir: &Path) -> profiles::Store {
+    open_library_with(config_dir, migration::run)
+}
+
+/// [`open_library`] with the import step as a parameter, so a test can exercise the library path of an import
+/// whose completion marker could not be written. Production always passes [`migration::run`].
+fn open_library_with(
+    config_dir: &Path,
+    import: impl FnOnce(&Path) -> Result<migration::Outcome, migration::Error>,
+) -> profiles::Store {
+    let store = ProfileStore::new(migration::destination(config_dir));
+    match import(config_dir) {
+        Ok(outcome) => {
+            tracing::debug!(?outcome, "checked the 1.x profile and preset import");
+            profiles::Store::open(store)
+        }
+        Err(error) => profiles::Store::unavailable(store, error.code()),
     }
 }
 

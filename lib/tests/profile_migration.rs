@@ -4,9 +4,12 @@
 mod tests {
     use std::{fs, io, path::Path, sync::Barrier, thread};
 
-    use openscl4_profiles::{PresetValue, ProfileSnapshot, ProfileStore, ProfileStoreError};
+    use openscl4_profiles::{
+        EqualizerProfile, PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, ProfileStoreError,
+    };
     use openscq30_lib::storage::{
-        ProfileMigrationError, ProfileMigrationOutcome, migrate_legacy_profiles,
+        ProfileMergeOutcome, ProfileMigrationError, ProfileMigrationOutcome, merge_legacy_profiles,
+        migrate_legacy_profiles,
     };
     use rusqlite::{Connection, OpenFlags};
 
@@ -34,21 +37,26 @@ mod tests {
             );
 
             let snapshot = ProfileStore::new(&destination).load().unwrap().unwrap();
+            // a store names a model by its public code, not by the 1.x storage name
             assert_eq!(
                 snapshot
-                    .equalizer_profile(MODEL, PROFILE)
+                    .equalizer_profile("A3954", PROFILE)
                     .unwrap()
                     .volume_adjustments,
                 [-120, 0, 135]
             );
             assert_eq!(
                 snapshot
-                    .equalizer_profile("SoundcoreA3062", PROFILE)
+                    .equalizer_profile("A3062", PROFILE)
                     .unwrap()
                     .volume_adjustments,
                 [0, 25]
             );
-            let fields = &snapshot.quick_preset(MODEL, PROFILE).unwrap().fields;
+            assert!(
+                snapshot.equalizer_profile(MODEL, PROFILE).is_none(),
+                "the legacy storage name is not the store's model key"
+            );
+            let fields = &snapshot.quick_preset("A3954", PROFILE).unwrap().fields;
             assert_eq!(fields[0].setting_id, fields[1].setting_id);
             assert_eq!(fields[0].value, PresetValue::String("normal".to_owned()));
             assert_eq!(
@@ -171,7 +179,7 @@ mod tests {
         let snapshot = ProfileStore::new(destination).load().unwrap().unwrap();
         assert_eq!(
             snapshot
-                .equalizer_profile(MODEL, PROFILE)
+                .equalizer_profile("A3954", PROFILE)
                 .unwrap()
                 .volume_adjustments,
             [22]
@@ -219,6 +227,212 @@ mod tests {
         let snapshot = ProfileStore::new(destination).load().unwrap().unwrap();
         assert_eq!(snapshot.equalizer_profiles.len(), 2);
         assert_eq!(snapshot.quick_presets.len(), 1);
+    }
+
+    #[test]
+    fn maps_known_storage_model_names_to_their_public_code_and_keeps_other_keys() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("database.sqlite");
+        let backup = directory.path().join("legacy-profiles.sqlite");
+        let destination = directory.path().join("profiles.json");
+        let connection = fixture(&source);
+        connection
+            .execute_batch(
+                "INSERT INTO equalizer_profile (device_model, name, volume_adjustments) VALUES
+                    ('FutureModel', 'Name', '[5]'),
+                    ('SoundcoreUnknownModel', 'Name', '[6]'),
+                    ('SoundcoreDevelopment', 'Name', '[7]');",
+            )
+            .unwrap();
+        drop(connection);
+
+        assert_eq!(
+            migrate_legacy_profiles(&source, &backup, &destination).unwrap(),
+            ProfileMigrationOutcome::Imported
+        );
+        let snapshot = ProfileStore::new(destination).load().unwrap().unwrap();
+        assert!(snapshot.equalizer_profile("A3954", PROFILE).is_some());
+        assert!(snapshot.equalizer_profile("A3062", PROFILE).is_some());
+        assert_eq!(
+            snapshot
+                .equalizer_profile("FutureModel", "Name")
+                .expect("a record without the storage prefix is kept verbatim")
+                .volume_adjustments,
+            [5]
+        );
+        assert_eq!(
+            snapshot
+                .equalizer_profile("SoundcoreUnknownModel", "Name")
+                .expect("a Soundcore-prefixed name the registry does not resolve is kept verbatim")
+                .volume_adjustments,
+            [6]
+        );
+        assert_eq!(
+            snapshot
+                .equalizer_profile("SoundcoreDevelopment", "Name")
+                .expect("a legacy-only model without a public code is kept verbatim")
+                .volume_adjustments,
+            [7]
+        );
+    }
+
+    #[test]
+    fn merge_keeps_the_records_a_2_0_store_already_has_and_adds_the_missing_ones() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("database.sqlite");
+        let backup = directory.path().join("legacy-profiles.sqlite");
+        let destination = directory.path().join("profiles.json");
+        drop(fixture(&source));
+        // an earlier 2.0 build already saved a profile under the same model and name with different values,
+        // and one for another model: neither is a conflict the 1.x data may overwrite
+        let store = ProfileStore::new(&destination);
+        store
+            .replace(&ProfileSnapshot {
+                equalizer_profiles: vec![
+                    EqualizerProfile {
+                        key: ProfileKey {
+                            model: "A3954".to_owned(),
+                            name: PROFILE.to_owned(),
+                        },
+                        volume_adjustments: vec![9],
+                    },
+                    EqualizerProfile {
+                        key: ProfileKey {
+                            model: "A3004".to_owned(),
+                            name: "Другое".to_owned(),
+                        },
+                        volume_adjustments: vec![1],
+                    },
+                ],
+                quick_presets: Vec::new(),
+            })
+            .unwrap();
+
+        assert_eq!(
+            merge_legacy_profiles(&source, &backup, &destination).unwrap(),
+            ProfileMergeOutcome { imported: 2 },
+            "the fixture has one extra profile for another model and one quick preset"
+        );
+
+        let merged = store.load().unwrap().unwrap();
+        assert_eq!(
+            merged
+                .equalizer_profile("A3954", PROFILE)
+                .unwrap()
+                .volume_adjustments,
+            [9],
+            "the 2.0 record wins the same model and name"
+        );
+        assert_eq!(
+            merged
+                .equalizer_profile("A3004", "Другое")
+                .unwrap()
+                .volume_adjustments,
+            [1]
+        );
+        assert_eq!(
+            merged
+                .equalizer_profile("A3062", PROFILE)
+                .unwrap()
+                .volume_adjustments,
+            [0, 25]
+        );
+        assert!(merged.quick_preset("A3954", PROFILE).is_some());
+        assert_eq!(merged.equalizer_profiles.len(), 3);
+        assert_eq!(merged.quick_presets.len(), 1);
+    }
+
+    #[test]
+    fn a_second_merge_adds_nothing_and_does_not_rewrite_the_store() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("database.sqlite");
+        let backup = directory.path().join("legacy-profiles.sqlite");
+        let destination = directory.path().join("profiles.json");
+        drop(fixture(&source));
+
+        assert_eq!(
+            merge_legacy_profiles(&source, &backup, &destination).unwrap(),
+            ProfileMergeOutcome { imported: 3 }
+        );
+        let active = fs::read(&destination).unwrap();
+        assert_eq!(
+            merge_legacy_profiles(&source, &backup, &destination).unwrap(),
+            ProfileMergeOutcome { imported: 0 },
+            "the retried merge finds every key already in the store"
+        );
+        assert_eq!(
+            fs::read(&destination).unwrap(),
+            active,
+            "a merge that adds nothing leaves the active store untouched"
+        );
+    }
+
+    #[test]
+    fn merge_finishes_an_interrupted_import_without_the_source() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("database.sqlite");
+        let backup = directory.path().join("legacy-profiles.sqlite");
+        let destination = directory.path().join("profiles.json");
+        drop(fixture(&source));
+
+        // an earlier attempt retained the snapshot but could not publish the store
+        let missing_parent = directory.path().join("not-a-directory");
+        assert!(matches!(
+            merge_legacy_profiles(&source, &backup, &missing_parent.join("profiles.json")),
+            Err(ProfileMigrationError::Store(ProfileStoreError::Io(_)))
+        ));
+        assert!(backup.try_exists().unwrap());
+        let retained = fs::read(&backup).unwrap();
+        fs::remove_file(&source).unwrap();
+
+        assert_eq!(
+            merge_legacy_profiles(&source, &backup, &destination).unwrap(),
+            ProfileMergeOutcome { imported: 3 },
+            "the retained snapshot supplies the snapshot when the source is gone"
+        );
+        let merged = ProfileStore::new(&destination).load().unwrap().unwrap();
+        assert_eq!(
+            merged
+                .equalizer_profile("A3954", PROFILE)
+                .unwrap()
+                .volume_adjustments,
+            [-120, 0, 135]
+        );
+        assert_eq!(fs::read(&backup).unwrap(), retained);
+    }
+
+    #[test]
+    fn merge_keeps_the_store_when_the_source_cannot_be_read() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("database.sqlite");
+        let backup = directory.path().join("legacy-profiles.sqlite");
+        let destination = directory.path().join("profiles.json");
+        let store = ProfileStore::new(&destination);
+        store
+            .replace(&ProfileSnapshot {
+                equalizer_profiles: vec![EqualizerProfile {
+                    key: ProfileKey {
+                        model: "A3954".to_owned(),
+                        name: PROFILE.to_owned(),
+                    },
+                    volume_adjustments: vec![9],
+                }],
+                quick_presets: Vec::new(),
+            })
+            .unwrap();
+        let active = fs::read(&destination).unwrap();
+        fs::write(&source, b"not a sqlite database").unwrap();
+
+        assert!(matches!(
+            merge_legacy_profiles(&source, &backup, &destination),
+            Err(ProfileMigrationError::Sqlite(_))
+        ));
+        assert_eq!(
+            fs::read(&destination).unwrap(),
+            active,
+            "an unreadable source must not change the active store"
+        );
+        assert_eq!(store.load().unwrap().unwrap().equalizer_profiles.len(), 1);
     }
 
     fn fixture(path: &Path) -> Connection {
