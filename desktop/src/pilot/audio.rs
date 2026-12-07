@@ -126,6 +126,25 @@ struct Outcome {
     code: String,
 }
 
+/// The failed result of an unavailable library, as both library areas show it.
+fn library_failure(code: &str) -> Outcome {
+    Outcome {
+        kind: PilotOutcome::Failed,
+        code: code.to_owned(),
+    }
+}
+
+/// Publishes one result to both library areas, whose result fields have the same shape.
+///
+/// The per-view results stay per area ([`AudioBinding::publish_library`]): a save in one area must not replace
+/// the other area's result. Only the startup failure is shared by both.
+fn publish_library_result(outcome: &Outcome, profiles: &PilotProfiles, presets: &PilotPresets) {
+    profiles.set_outcome(outcome.kind);
+    profiles.set_outcome_code(outcome.code.clone().into());
+    presets.set_outcome(outcome.kind);
+    presets.set_outcome_code(outcome.code.clone().into());
+}
+
 /// The sound mode, equalizer, equalizer profile and quick preset actions of the open session.
 pub(super) struct AudioBinding {
     /// The open session, while the lifecycle worker has one. Writes are disabled without it.
@@ -180,6 +199,16 @@ impl AudioBinding {
     pub(super) fn new(runtime: tokio::runtime::Handle, dispatch: Dispatch, setup: Setup) -> Self {
         let Setup { library, numbers } = setup;
         let profiles::Store { library, error } = library;
+        let library_code = error.map_or_else(String::new, |error| error.code());
+        let mut outcomes: [Outcome; 4] = std::array::from_fn(|_| Outcome::default());
+        if !library_code.is_empty() {
+            // The library itself is unavailable (an unreadable store or a failed first-start import of the
+            // 1.x data): its reason is the first result of both library areas, so the card names the cause
+            // before the user can act on it.
+            let failure = library_failure(&library_code);
+            outcomes[Area::Profiles.index()] = failure.clone();
+            outcomes[Area::Presets.index()] = failure;
+        }
         Self {
             handle: None,
             epoch: 0,
@@ -193,7 +222,7 @@ impl AudioBinding {
             operation: None,
             settle: None,
             library,
-            library_code: error.map_or_else(String::new, |error| error.code()),
+            library_code,
             last_applied: None,
             revision: 0,
             numbers,
@@ -201,8 +230,23 @@ impl AudioBinding {
             waiting: None,
             runtime,
             dispatch,
-            outcomes: std::array::from_fn(|_| Outcome::default()),
+            outcomes,
         }
+    }
+
+    /// Publishes a library that is unavailable before the first session exists and whenever the card is
+    /// cleared for a different one, so its cause is visible straight away. A healthy library publishes
+    /// nothing here; the first confirmed view publishes it.
+    pub(super) fn publish_library_startup(&self, window: &PilotWindow) {
+        if self.library_code.is_empty() {
+            return;
+        }
+        let failure = library_failure(&self.library_code);
+        let profiles = window.global::<PilotProfiles>();
+        profiles.set_available(false);
+        let presets = window.global::<PilotPresets>();
+        presets.set_available(false);
+        publish_library_result(&failure, &profiles, &presets);
     }
 
     /// Takes the handle of the session the lifecycle worker just opened. The view that follows contains the
@@ -280,6 +324,9 @@ impl AudioBinding {
         presets.set_outcome(PilotOutcome::None);
         presets.set_outcome_code(String::new().into());
         presets.set_last_applied(String::new().into());
+        // The library failure is not session state: a failed first-start import or an unreadable store stays
+        // visible while a device is opened, so the reason is on the card before the first confirmed view.
+        self.publish_library_startup(window);
     }
 
     /// Publishes the confirmed snapshot, the availability from the core and the saved library entries.

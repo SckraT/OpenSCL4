@@ -8,7 +8,8 @@
 //! the result of each transport open, [`connection`] publishes the session's confirmed snapshot and its typed
 //! failures only, and [`audio`] owns `PilotMode`, `PilotEq`, `PilotProfiles` and `PilotPresets` and submits
 //! the sound mode, live and discrete equalizer writes, equalizer profiles and quick presets together with
-//! their typed results. The profile and preset storage itself is [`profiles`]. Session ownership belongs to
+//! their typed results. The profile and preset storage itself is [`profiles`], and [`migration`] imports the
+//! OpenSCL4 1.x profiles and quick presets into it on the first start. Session ownership belongs to
 //! the serialized [`lifecycle`] worker: it closes the previous session and waits for its transport release
 //! before opening the next one, so a device switch, a repeated connect and leaving the pilot never overlap two
 //! transports or leak a socket, subscription or task. Leaving the pilot closes the session and releases its
@@ -18,11 +19,12 @@ mod audio;
 mod connection;
 mod devices;
 mod lifecycle;
+mod migration;
 mod profiles;
 #[cfg(test)]
 mod tests;
 
-use std::{cell::RefCell, sync::Arc, time::Duration};
+use std::{cell::RefCell, path::Path, sync::Arc, time::Duration};
 
 use openscl4_profiles::ProfileStore;
 use openscl4_session::{SessionHandle, SessionView};
@@ -117,10 +119,11 @@ pub fn run() -> anyhow::Result<()> {
             .is_some_and(|language| language.decimal_comma),
     };
     let runtime = build_runtime()?;
+    // The first start carries the 1.x profiles and presets over before the catalog opens the same database;
+    // a later start opens the already active store. The platform client keeps owning the devices and the
+    // settings, so neither is moved into the store.
+    let library = open_library(&config_dir);
     let catalog = runtime.block_on(devices::load(&config_dir));
-    // The pilot's profiles and presets live next to the release configuration in their own versioned store;
-    // the tests pass a temporary directory instead of the application one.
-    let library = profiles::Store::open(ProfileStore::new(config_dir.join("profiles.json")));
     let window = PilotWindow::new()?;
     start(
         &window,
@@ -144,6 +147,33 @@ pub fn run() -> anyhow::Result<()> {
     // leaving the pilot closes its session and waits until the transport is released
     stop();
     result
+}
+
+/// The pilot's profile and preset library, from the versioned store beside the release configuration.
+///
+/// The first start imports the 1.x profiles and quick presets first, before the catalog opens their database;
+/// a later start opens the already active store. The tests pass a temporary directory instead of the
+/// application one, so no test reads or writes the user's data. A failed import opens an empty, read-only
+/// library instead of activating anything: the reason becomes the library's stable code and the next start
+/// retries from the kept source or its retained snapshot.
+fn open_library(config_dir: &Path) -> profiles::Store {
+    open_library_with(config_dir, migration::run)
+}
+
+/// [`open_library`] with the import step as a parameter, so a test can exercise the library path of an import
+/// whose completion marker could not be written. Production always passes [`migration::run`].
+fn open_library_with(
+    config_dir: &Path,
+    import: impl FnOnce(&Path) -> Result<migration::Outcome, migration::Error>,
+) -> profiles::Store {
+    let store = ProfileStore::new(migration::destination(config_dir));
+    match import(config_dir) {
+        Ok(outcome) => {
+            tracing::debug!(?outcome, "checked the 1.x profile and preset import");
+            profiles::Store::open(store)
+        }
+        Err(error) => profiles::Store::unavailable(store, error.code()),
+    }
 }
 
 /// The background runtime the session worker and the session itself run on. Two worker threads because the UI

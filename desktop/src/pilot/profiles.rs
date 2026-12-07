@@ -2,8 +2,10 @@
 //!
 //! Only what the card shows is saved: the positioned sound mode and the equalizer curve. A stored quick
 //! preset uses the OpenSCL4 1.x field spelling (`ambientSoundMode`, `manualNoiseCanceling`,
-//! `manualTransparency`, `volumeAdjustments`), so a later migration (#273) can carry existing presets into
-//! this store without translating the fields again.
+//! `manualTransparency`, `volumeAdjustments`). That is the spelling the first-start import of the 1.x
+//! profiles and presets (`super::migration`) writes, so a migrated preset is applied from this store
+//! without translating its fields again. A failed import leaves the library unavailable instead of
+//! replacing the kept source or the retained snapshot with an empty store.
 //!
 //! The shared client rules are not reimplemented here: the mode/strength scale and the preset match rule come
 //! from `openscq30_lib::client`, the same module the release clients use (`docs/agents/review-standards.md`
@@ -61,6 +63,8 @@ pub(super) enum LibraryError {
     Store(ProfileStoreError),
     /// The store could not be read, so it is not written either.
     Unreadable,
+    /// The first-start import of the 1.x profiles and presets did not complete; the store stays inactive.
+    Migration(&'static str),
     /// The window sent an empty name.
     EmptyName,
     /// The confirmed state has neither a sound mode nor a curve to save.
@@ -73,6 +77,7 @@ impl LibraryError {
         match self {
             Self::Store(error) => format!("ProfileStore({error})"),
             Self::Unreadable => "ProfileStore(Unreadable)".to_string(),
+            Self::Migration(code) => (*code).to_string(),
             Self::EmptyName => "ProfileStore(EmptyName)".to_string(),
             Self::EmptyPreset => "ProfileStore(EmptyPreset)".to_string(),
         }
@@ -99,6 +104,21 @@ impl Store {
     pub(super) fn open(store: ProfileStore) -> Self {
         let (library, error) = Library::open(store);
         Self { library, error }
+    }
+
+    /// The library after a failed first-start import: empty, read-only, and carrying the stable reason.
+    ///
+    /// Nothing is read from the store, because the import did not activate it; nothing is written either, so a
+    /// save cannot create the store file and permanently skip the retried import.
+    pub(super) fn unavailable(store: ProfileStore, code: &'static str) -> Self {
+        Self {
+            library: Library {
+                store,
+                snapshot: ProfileSnapshot::default(),
+                unreadable: true,
+            },
+            error: Some(LibraryError::Migration(code)),
+        }
     }
 }
 
@@ -847,6 +867,30 @@ mod tests {
             )
             .status,
             PresetStatus::NotApplied
+        );
+    }
+
+    #[test]
+    fn a_failed_import_keeps_the_library_read_only_and_creates_no_store() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("profiles.json");
+        let (mut library, error) = {
+            let store = Store::unavailable(store(&directory), "ProfileMigration(Sqlite)");
+            let Store { library, error } = store;
+            (library, error)
+        };
+        assert_eq!(
+            error.expect("the failed import is reported").code(),
+            "ProfileMigration(Sqlite)"
+        );
+        assert!(library.profiles(ModelDriver::A3954).is_empty());
+        assert!(matches!(
+            library.save_profile(ModelDriver::A3954, "В дороге", &gains(60)),
+            Err(LibraryError::Unreadable)
+        ));
+        assert!(
+            !path.exists(),
+            "the failed import must not let a save create the store and skip the retry"
         );
     }
 

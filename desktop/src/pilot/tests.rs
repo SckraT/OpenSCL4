@@ -17,6 +17,7 @@
 
 use std::{
     collections::HashMap,
+    fs,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
@@ -608,6 +609,34 @@ fn with_headless_pilot_with(
     open_timeout: Duration,
     test: impl FnOnce(&PilotWindow, &Receiver<Event>),
 ) {
+    // Every test opens its own store in a temporary directory, so no test reads or writes the user's profiles.
+    let directory = tempfile::tempdir().expect("temporary profile directory");
+    let library = Store::open(openscl4_profiles::ProfileStore::new(
+        directory.path().join("profiles.json"),
+    ));
+    with_headless_pilot_and_library_with(catalog, opener, open_timeout, library, test);
+}
+
+/// Runs `test` against a headless pilot window with the given profile and preset library.
+///
+/// A test that starts from data written before the window exists (the first-start import of the 1.x profiles
+/// and presets) uses this instead of the empty store of [`with_headless_pilot`].
+fn with_headless_pilot_and_library(
+    catalog: Catalog,
+    opener: TestOpener,
+    library: Store,
+    test: impl FnOnce(&PilotWindow, &Receiver<Event>),
+) {
+    with_headless_pilot_and_library_with(catalog, opener, OPEN_ATTEMPT_TIMEOUT, library, test);
+}
+
+fn with_headless_pilot_and_library_with(
+    catalog: Catalog,
+    opener: TestOpener,
+    open_timeout: Duration,
+    library: Store,
+    test: impl FnOnce(&PilotWindow, &Receiver<Event>),
+) {
     struct Headless;
     impl Platform for Headless {
         fn create_window_adapter(&self) -> Result<std::rc::Rc<dyn WindowAdapter>, PlatformError> {
@@ -622,11 +651,6 @@ fn with_headless_pilot_with(
     let dispatch = Arc::new(move |event| {
         let _ = dispatch.send(event);
     });
-    // Every test opens its own store in a temporary directory, so no test reads or writes the user's profiles.
-    let directory = tempfile::tempdir().expect("temporary profile directory");
-    let library = Store::open(openscl4_profiles::ProfileStore::new(
-        directory.path().join("profiles.json"),
-    ));
     super::start_with_open_timeout(
         &window,
         runtime,
@@ -1715,6 +1739,271 @@ fn a_virtual_a3954_reads_changes_the_mode_saves_a_profile_and_applies_a_quick_pr
             ledger.mode_writes.load(SeqCst) >= 2,
             "the chosen modes and the preset's mode field reached the device"
         );
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// The accepted 1.x upgrade scenario: the first closed-pilot start imports the previous version's equalizer
+/// profiles and quick presets through the production library path, keeps the source and the platform data,
+/// and the migrated quick preset is applied to the virtual Liberty 4 Pro through `SessionHandle` — including
+/// after a user change, which the re-applied preset supersedes with a fresh read-back confirmation.
+#[test]
+fn a_migrated_1_x_preset_is_applied_on_the_virtual_a3954() {
+    use super::migration::fixture::{PRESET, PRESET_GAINS, PROFILE, legacy_database};
+
+    /// The platform settings the release client owns; the upgrade path never rewrites the file.
+    const SAVED_SETTINGS: &str = "theme = \"dark\"\n\
+         contentScale = \"125\"\n\
+         overviewLayout = \"equalizer,soundMode,!quickPresets\"\n";
+
+    let directory = tempfile::tempdir().expect("temporary configuration directory");
+    let source = directory.path().join(super::migration::DATABASE_FILE);
+    drop(legacy_database(&source));
+    let saved_source = fs::read(&source).expect("read the 1.x database before the import");
+    let settings_path = directory.path().join("openscl4-config.toml");
+    fs::write(&settings_path, SAVED_SETTINGS).expect("write the platform settings");
+    // the production first-start path: the import runs before the window opens the store
+    let library = super::open_library(directory.path());
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot_and_library(catalog(Vec::new()), opener, library, |window, events| {
+        wait_for_ready(window, events);
+        let profiles = window.global::<PilotProfiles>();
+        let presets = window.global::<PilotPresets>();
+        assert_eq!(
+            library_names(profiles.get_items()),
+            [PROFILE],
+            "the imported equalizer profile is listed for the confirmed model"
+        );
+        assert_eq!(
+            library_names(presets.get_items()),
+            [PRESET],
+            "the imported quick preset is listed for the confirmed model"
+        );
+        assert!(profiles.get_available() && presets.get_available());
+
+        // the measured virtual device starts in noise canceling; the migrated preset's stored mode differs,
+        // so its mode field has to reach the device and come back confirmed, not only its curve
+        assert_eq!(
+            window.global::<PilotMode>().get_current(),
+            PilotModeKind::NoiseCanceling
+        );
+        presets.invoke_apply(PRESET.into());
+        wait(window, events, "the migrated preset applied", |window| {
+            let presets = window.global::<PilotPresets>();
+            presets.get_outcome() == PilotOutcome::Applied
+                && window.global::<PilotMode>().get_current() == PilotModeKind::Normal
+                && confirmed_gains(window) == PRESET_GAINS.map(i32::from).to_vec()
+        });
+        let presets = window.global::<PilotPresets>();
+        assert!(
+            library_item(presets.get_items(), 0).applied,
+            "the confirmed state carries the applied mark of the migrated preset"
+        );
+        assert_eq!(presets.get_last_applied().as_str(), PRESET);
+        assert_eq!(presets.get_outcome_code().as_str(), "Applied");
+
+        // a change the user makes after the update is superseded by re-applying the migrated preset; the
+        // session confirms the restored mode and curve from a fresh read-back
+        window
+            .global::<PilotMode>()
+            .invoke_choose(PilotModeKind::NoiseCanceling);
+        wait(window, events, "the changed mode", |window| {
+            window.global::<PilotMode>().get_current() == PilotModeKind::NoiseCanceling
+                && window.global::<PilotMode>().get_outcome() == PilotOutcome::Applied
+        });
+        window.global::<PilotPresets>().invoke_apply(PRESET.into());
+        wait(
+            window,
+            events,
+            "the migrated preset applied again",
+            |window| {
+                let presets = window.global::<PilotPresets>();
+                presets.get_outcome() == PilotOutcome::Applied
+                    && window.global::<PilotMode>().get_current() == PilotModeKind::Normal
+                    && confirmed_gains(window) == PRESET_GAINS.map(i32::from).to_vec()
+            },
+        );
+        let presets = window.global::<PilotPresets>();
+        assert!(
+            library_item(presets.get_items(), 0).applied,
+            "the applied mark is set again after the user change"
+        );
+        assert_eq!(presets.get_outcome_code().as_str(), "Applied");
+        assert!(
+            ledger.mode_writes.load(SeqCst) >= 3,
+            "the migrated preset's mode reached the device, was changed and was written back"
+        );
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+
+    // the update keeps the 1.x source and the release client's platform settings available for recovery
+    assert_eq!(
+        fs::read(&source).expect("the 1.x database is still there"),
+        saved_source,
+        "the whole upgrade path never rewrites the 1.x source"
+    );
+    assert_eq!(
+        fs::read_to_string(&settings_path).expect("the platform settings are still there"),
+        SAVED_SETTINGS,
+        "the upgrade path never rewrites the release client's platform settings"
+    );
+}
+
+/// An import whose completion marker could not be written is an incomplete typed state, not an imported
+/// library: the card shows the reason, the library stays read-only, and the next start records the mark and
+/// opens the already published store.
+#[test]
+fn an_incomplete_1_x_import_is_reported_on_the_card_and_completes_on_the_next_start() {
+    let directory = tempfile::tempdir().expect("temporary configuration directory");
+    drop(super::migration::fixture::legacy_database(
+        &directory.path().join(super::migration::DATABASE_FILE),
+    ));
+
+    // the production library path with the marker publication failing after the store was published
+    let store = super::open_library_with(directory.path(), |config_dir| {
+        super::migration::run_with(config_dir, |_| {
+            Err(std::io::Error::other(
+                "the completion marker cannot be written",
+            ))
+        })
+    });
+    assert_eq!(
+        store
+            .error
+            .as_ref()
+            .expect("the incomplete import is reported")
+            .code(),
+        "ProfileMigration(Incomplete)",
+        "a marker write failure is its own typed state, not a completed import"
+    );
+    assert!(
+        super::migration::destination(directory.path()).exists(),
+        "the store is published before the completion marker"
+    );
+
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot_and_library(catalog(Vec::new()), opener, store, |window, events| {
+        let profiles = window.global::<PilotProfiles>();
+        let presets = window.global::<PilotPresets>();
+        assert_eq!(
+            profiles.get_outcome(),
+            PilotOutcome::Failed,
+            "the library is not opened as completed"
+        );
+        assert_eq!(
+            profiles.get_outcome_code().as_str(),
+            "ProfileMigration(Incomplete)"
+        );
+        assert_eq!(
+            presets.get_outcome_code().as_str(),
+            "ProfileMigration(Incomplete)"
+        );
+        assert!(!profiles.get_available() && !presets.get_available());
+        assert!(library_names(profiles.get_items()).is_empty());
+        assert!(library_names(presets.get_items()).is_empty());
+
+        wait_for_ready(window, events);
+        assert_eq!(
+            profiles.get_outcome_code().as_str(),
+            "ProfileMigration(Incomplete)",
+            "the reason stays published after the first confirmed view"
+        );
+        assert!(!profiles.get_available());
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+
+    // the next start completes the import: the marker is recorded and the store opens as active
+    let library = super::open_library(directory.path());
+    assert!(
+        library.error.is_none(),
+        "the next start records the completion and opens the imported library"
+    );
+    let snapshot =
+        openscl4_profiles::ProfileStore::new(super::migration::destination(directory.path()))
+            .load()
+            .expect("read the imported store")
+            .expect("the imported store is active");
+    assert_eq!(
+        (
+            snapshot.equalizer_profiles.len(),
+            snapshot.quick_presets.len()
+        ),
+        (2, 1)
+    );
+    assert!(
+        directory
+            .path()
+            .join(super::migration::MARKER_FILE)
+            .exists()
+    );
+}
+
+/// A failed first-start import reaches the card through the production library path: `open_library` maps the
+/// shared cause to the library's stable code, and the card publishes it as the first library result of the
+/// startup open, before the first confirmed view, so a closed tester can report the cause instead of an empty
+/// library.
+#[test]
+fn a_failed_1_x_import_is_reported_on_the_card_through_the_production_library_path() {
+    let directory = tempfile::tempdir().expect("temporary configuration directory");
+    fs::write(
+        directory.path().join(super::migration::DATABASE_FILE),
+        b"this is not a sqlite database",
+    )
+    .expect("corrupt the 1.x database");
+
+    // the production mapping from the shared cause to the library code
+    let Store { error, .. } = super::open_library(directory.path());
+    assert_eq!(
+        error.expect("the failed import is reported").code(),
+        "ProfileMigration(Sqlite)"
+    );
+    assert!(
+        !super::migration::destination(directory.path()).exists(),
+        "the failed import must not activate a store"
+    );
+
+    // and the card shows it before any confirmed session view was applied
+    let library = super::open_library(directory.path());
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot_and_library(catalog(Vec::new()), opener, library, |window, events| {
+        let profiles = window.global::<PilotProfiles>();
+        let presets = window.global::<PilotPresets>();
+        assert_eq!(
+            profiles.get_outcome(),
+            PilotOutcome::Failed,
+            "the startup open publishes the library failure before a view arrives"
+        );
+        assert_eq!(
+            profiles.get_outcome_code().as_str(),
+            "ProfileMigration(Sqlite)"
+        );
+        assert!(!profiles.get_available() && !presets.get_available());
+        assert!(library_names(profiles.get_items()).is_empty());
+        assert!(library_names(presets.get_items()).is_empty());
+
+        wait_for_ready(window, events);
+        assert_eq!(
+            profiles.get_outcome_code().as_str(),
+            "ProfileMigration(Sqlite)",
+            "the reason stays published after the first confirmed view"
+        );
+        assert_eq!(
+            presets.get_outcome_code().as_str(),
+            "ProfileMigration(Sqlite)"
+        );
+        assert!(!profiles.get_available() && !presets.get_available());
+
+        super::stop();
         ledger.assert_released(1);
         assert_dispatch_stopped(events);
     });
