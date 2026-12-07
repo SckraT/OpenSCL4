@@ -1,0 +1,42 @@
+CI job linux прогона https://github.com/SckraT/OpenSCL4/actions/runs/47933147472
+https://github.com/SckraT/OpenSCL4/actions/runs/47933147472/job/147026754337
+
+Выдержка из лога задания (отпечатки пакетов напечатала сама сборка). Все шаги задания
+завершились успешно.
+
+Шаги задания:
+- actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+- sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libxkbcommon-dev libfontconfig1-dev libsqlite3-dev desktop-file-utils file dbus
+- rustup show active-toolchain
+- Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+- cargo fmt --all --check
+- cargo clippy --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android --all-targets -- -D warnings
+- dbus-run-session -- cargo test --locked -p openscq30-lib -p openscq30-desktop -p openscq30-android
+- python3 scripts/release.py build linux
+- desktop-file-validate packaging/linux/io.github.sckrat.openscl4.desktop
+- actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+- python3 scripts/release.py build linux-appimage
+- actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+
+cargo test -p openscq30-lib -p openscq30-desktop -p openscq30-android:
+
+- test result: ok. 53 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.35s
+- test result: ok. 246 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.19s
+- test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+- test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+- test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+- test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+- test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+- test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+- test result: ok. 381 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.26s
+- test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+- test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+- test result: ok. 1 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Сборка пакетов (scripts/release.py build linux):
+
+- dpkg-deb: building package 'openscl4' in 'build-output/openscl4_2.14.0_amd64.deb'.
+- a5f4d0ee7f6d7d315fd373b9815738d428c174bd05be6e3d8247a3ca47c4cbc3  openscl4-2.14.0-linux-x86_64.tar.gz
+- 7beb0a6954df4a3d6a9740bdb308682de258746f94e575e950b186ce176ba45c  openscl4_2.14.0_amd64.deb
+
+desktop-file-validate packaging/linux/io.github.sckrat.openscl4.desktop — успешно.

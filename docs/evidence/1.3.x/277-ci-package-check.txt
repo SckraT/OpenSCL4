@@ -1,0 +1,31 @@
+CI jobs linux-package-check прогона https://github.com/SckraT/OpenSCL4/actions/runs/47933147472
+https://github.com/SckraT/OpenSCL4/actions/runs/47933147472/job/147041018197 (ubuntu:24.04)
+https://github.com/SckraT/OpenSCL4/actions/runs/47933147472/job/147041018162 (ubuntu:26.04)
+
+Выдержка из логов: установка собранного .deb, scripts/test-linux-package.sh на установленном
+пакете и на .tar.gz, удаление пакета. Контейнеры CI содержат Xvfb/openbox/weston и
+синтетический наблюдатель StatusNotifier; это не сессия GNOME/KDE.
+
+=== ubuntu:24.04 ===
+
+inflating: build-output/openscl4_2.14.0_amd64.deb
+Get:2 /__w/OpenSCL4/OpenSCL4/build-output/openscl4_2.14.0_amd64.deb openscl4 amd64 2.14.0 [16.7 MB]
+Unpacking openscl4 (2.14.0) ...
+Setting up openscl4 (2.14.0) ...
+Checking the command line of the installed package
+40 public models match README.md
+Checking the command line of the extracted tarball
+40 public models match README.md
+Removing openscl4 (2.14.0) ...
+
+=== ubuntu:26.04 ===
+
+inflating: build-output/openscl4_2.14.0_amd64.deb
+Get:1 /__w/OpenSCL4/OpenSCL4/build-output/openscl4_2.14.0_amd64.deb openscl4 amd64 2.14.0 [16.7 MB]
+Unpacking openscl4 (2.14.0) ...
+Setting up openscl4 (2.14.0) ...
+Checking the command line of the installed package
+40 public models match README.md
+Checking the command line of the extracted tarball
+40 public models match README.md
+Removing openscl4 (2.14.0) ...
