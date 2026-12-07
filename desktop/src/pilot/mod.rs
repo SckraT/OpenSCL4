@@ -11,8 +11,14 @@
 //! their typed results. The profile and preset storage itself is [`profiles`]. Session ownership belongs to
 //! the serialized [`lifecycle`] worker: it closes the previous session and waits for its transport release
 //! before opening the next one, so a device switch, a repeated connect and leaving the pilot never overlap two
-//! transports or leak a socket, subscription or task. Leaving the pilot closes the session and releases its
-//! link.
+//! transports or leak a socket, subscription or task.
+//!
+//! Its window lifecycle belongs to the notification area ([`crate::app::tray`]): while a host shows the tray
+//! icon, closing the window hides it and keeps the open session, the tray's Open item and a second start of the
+//! app show the window on the last confirmed snapshot without opening a connection, and the tray's Quit ends
+//! the app after which [`stop`] closes the session and releases its transport. Without a hosted icon - no
+//! notification area, the settings ask for a quit, or the Linux host went away - closing the window ends the
+//! app instead. The platform's answer about the icon stays in the tray binding.
 
 mod audio;
 mod connection;
@@ -27,6 +33,8 @@ use std::{cell::RefCell, sync::Arc, time::Duration};
 use openscl4_profiles::ProfileStore;
 use openscl4_session::{SessionHandle, SessionView};
 use slint::ComponentHandle;
+
+use crate::app::tray::{TrayBinding, TrayHandlers, TrayStatus};
 
 mod ui {
     include!(concat!(env!("OUT_DIR"), "/pilot.rs"));
@@ -70,6 +78,9 @@ enum Event {
         generation: u64,
         setting: openscl4_session::EqualizerSetting,
     },
+    /// The platform reports whether a notification-area host shows the app's icon, so a hidden window is not left
+    /// unreachable. Windows has no host to ask and reports nothing.
+    TrayStatus(TrayStatus),
 }
 
 /// The time the pilot gives the session to close and its runtime to stop when leaving.
@@ -82,6 +93,10 @@ struct Pilot {
     connection: connection::ConnectionBinding,
     audio: audio::AudioBinding,
     lifecycle: lifecycle::Lifecycle,
+    /// The notification area: whether closing the window may leave the app there, and what its menu asks for.
+    tray: TrayBinding,
+    /// The event loop has been asked to end; a late tray report must not show the window again.
+    exiting: bool,
     /// The open attempt the window currently shows; events of any other attempt are stale.
     epoch: u64,
     runtime: tokio::runtime::Runtime,
@@ -110,6 +125,17 @@ fn with_pilot(f: impl FnOnce(&mut Pilot)) {
 /// reproducible without hardware.
 pub fn run() -> anyhow::Result<()> {
     let config_dir = crate::config_directory()?;
+    // The backend and the app identity are chosen before the window exists: Wayland makes a new native window when
+    // the hidden one is shown again from the notification area, and it has to keep the app's identity.
+    crate::window_chrome::init(keep_title_bar)?;
+    let window = PilotWindow::new()?;
+    #[cfg(windows)]
+    crate::single_instance::hold_setup_mutex();
+    // A second start asks this window to show, even while the notification area has it hidden, and ends without a
+    // session or a second connection of its own.
+    if !crate::single_instance::claim(&config_dir, show_from_elsewhere) {
+        return Ok(());
+    }
     let config = crate::config::Config::load(config_dir.join("openscl4-config.toml"));
     let language = crate::model::languages::apply(config.settings.language.as_deref());
     let numbers = crate::equalizer::Numbers {
@@ -117,25 +143,36 @@ pub fn run() -> anyhow::Result<()> {
             .is_some_and(|language| language.decimal_comma),
     };
     let runtime = build_runtime()?;
+    // A notification-area host is asked before the window may hide; the watcher and the platform's answer belong
+    // to the tray binding, so the pilot only receives its reports. Windows has no host to ask and reports nothing.
+    if config.settings.tray {
+        let _watching = crate::app::tray::watch_host(runtime.handle(), move |status| {
+            dispatch_to_ui(Event::TrayStatus(status));
+        });
+    }
     let catalog = runtime.block_on(devices::load(&config_dir));
     // The pilot's profiles and presets live next to the release configuration in their own versioned store;
     // the tests pass a temporary directory instead of the application one.
     let library = profiles::Store::open(ProfileStore::new(config_dir.join("profiles.json")));
-    let window = PilotWindow::new()?;
+    // The icon's menu keeps the app: Open shows the window and Quit ends the session after the event loop returns.
+    let tray = TrayBinding::platform(
+        &config.settings,
+        TrayHandlers {
+            open: Box::new(show_from_elsewhere),
+            quit: Box::new(quit_from_tray),
+        },
+    );
     start(
         &window,
         runtime,
         catalog,
         lifecycle::PlatformOpener,
         Arc::new(dispatch_to_ui),
-        audio::Setup { library, numbers },
+        WindowSetup {
+            tray,
+            audio: audio::Setup { library, numbers },
+        },
     )?;
-    window.window().on_close_requested(|| {
-        if let Err(error) = slint::quit_event_loop() {
-            tracing::warn!("could not end the pilot event loop: {error}");
-        }
-        slint::CloseRequestResponse::HideWindow
-    });
     let result = (|| -> anyhow::Result<()> {
         window.show()?;
         slint::run_event_loop()?;
@@ -146,6 +183,10 @@ pub fn run() -> anyhow::Result<()> {
     result
 }
 
+/// The pilot leaves the title bar to the system; only the release window keeps its own theme there after Slint's
+/// events.
+fn keep_title_bar() {}
+
 /// The background runtime the session worker and the session itself run on. Two worker threads because the UI
 /// thread blocks once, when leaving, on the worker's final close.
 fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
@@ -153,6 +194,12 @@ fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
         .worker_threads(2)
         .enable_all()
         .build()?)
+}
+
+/// What the pilot window needs besides the session: its notification area and its local profile and preset store.
+struct WindowSetup {
+    tray: TrayBinding,
+    audio: audio::Setup,
 }
 
 /// Opens the pilot window against a loaded device list and `opener`. `dispatch` is called from the worker's
@@ -163,7 +210,7 @@ fn start(
     catalog: devices::Catalog,
     opener: impl lifecycle::SessionOpener,
     dispatch: Dispatch,
-    setup: audio::Setup,
+    setup: WindowSetup,
 ) -> anyhow::Result<()> {
     start_with_open_timeout(
         window,
@@ -185,12 +232,17 @@ fn start_with_open_timeout(
     opener: impl lifecycle::SessionOpener,
     dispatch: Dispatch,
     open_timeout: Duration,
-    setup: audio::Setup,
+    setup: WindowSetup,
 ) -> anyhow::Result<()> {
+    let WindowSetup {
+        tray,
+        audio: audio_setup,
+    } = setup;
     let connection = connection::ConnectionBinding::new();
     let devices = devices::DeviceBinding::new(catalog);
     let session_runtime = runtime.handle().clone();
-    let audio = audio::AudioBinding::new(session_runtime.clone(), Arc::clone(&dispatch), setup);
+    let audio =
+        audio::AudioBinding::new(session_runtime.clone(), Arc::clone(&dispatch), audio_setup);
     let lifecycle = lifecycle::Lifecycle::spawn(
         &session_runtime,
         opener,
@@ -204,10 +256,18 @@ fn start_with_open_timeout(
         connection,
         audio,
         lifecycle,
+        tray,
+        exiting: false,
         epoch: 0,
         runtime,
     };
     PILOT.with(|cell| *cell.borrow_mut() = Some(pilot));
+    // Closing the window keeps the app, and the one open session, in the notification area while a host shows the
+    // icon; without one it ends the app, and [`stop`] closes the session once the event loop returns.
+    window.window().on_close_requested(|| {
+        with_pilot(Pilot::close_requested);
+        slint::CloseRequestResponse::HideWindow
+    });
     install_actions(window);
     with_pilot(|pilot| {
         let Some(window) = pilot.window() else {
@@ -228,6 +288,17 @@ pub(crate) fn stop() {
     if let Some(pilot) = pilot {
         pilot.shutdown();
     }
+}
+
+/// Shows the window when the notification area asks for it or a second start of the app asks the running one to
+/// show itself. Restoring shows the session that is already open: it never opens another connection.
+fn show_from_elsewhere() {
+    with_pilot(Pilot::show_window);
+}
+
+/// Ends the app from the notification area's Quit item. [`stop`] closes the session once the event loop returns.
+fn quit_from_tray() {
+    with_pilot(Pilot::quit);
 }
 
 impl Pilot {
@@ -263,6 +334,58 @@ impl Pilot {
         // Invalidate queued snapshots before the worker can begin closing the previous device.
         self.epoch += 1;
         self.lifecycle.open(self.epoch, entry);
+    }
+
+    /// The user closed the window. While the notification area hosts the icon the app and its session stay there;
+    /// otherwise the app ends and [`stop`] closes the session once the event loop returns.
+    fn close_requested(&mut self) {
+        if self.tray.can_hide() {
+            self.hide_window();
+        } else {
+            self.quit();
+        }
+    }
+
+    /// Takes the window off screen without touching the session: the notification area keeps the app running.
+    fn hide_window(&self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        if let Err(error) = window.hide() {
+            tracing::warn!("could not hide the pilot window: {error}");
+        }
+    }
+
+    /// Shows the window on the last confirmed snapshot the bindings published, without opening a connection. The
+    /// notification area's Open item and a second start of the app both ask for this; the open session never notices.
+    fn show_window(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        if let Err(error) = window.show() {
+            tracing::warn!("could not show the pilot window: {error}");
+            return;
+        }
+        use slint::winit_030::WinitWindowAccessor;
+        window.window().with_winit_window(|window| {
+            window.set_minimized(false);
+            window.focus_window();
+        });
+        window.window().request_redraw();
+    }
+
+    /// Ends the app from the notification area's Quit item: the icon goes, then the event loop, after which
+    /// [`stop`] closes the session and waits for the transport to be released.
+    fn quit(&mut self) {
+        if self.exiting {
+            return;
+        }
+        self.exiting = true;
+        self.tray.remove();
+        self.hide_window();
+        if let Err(error) = slint::quit_event_loop() {
+            tracing::warn!("could not end the pilot event loop: {error}");
+        }
     }
 
     fn on_event(&mut self, event: Event) {
@@ -320,6 +443,13 @@ impl Pilot {
             } => {
                 if epoch == self.epoch {
                     self.audio.apply_settled(&window, generation, setting);
+                }
+            }
+            // The shell stopped showing the icon: a hidden window would have nowhere to come back from, so it is
+            // shown again. The session is not touched, so the restore never opens a second connection.
+            Event::TrayStatus(status) => {
+                if !self.exiting && self.tray.apply(status) {
+                    self.show_window();
                 }
             }
         }
@@ -420,9 +550,9 @@ fn install_actions(window: &PilotWindow) {
         with_pilot(|pilot| pilot.choose(id));
     });
     devices.on_reopen(|| with_pilot(Pilot::reopen));
-    window.global::<PilotConnection>().on_close(|| {
-        if let Err(error) = slint::quit_event_loop() {
-            tracing::warn!("could not end the pilot event loop: {error}");
-        }
-    });
+    // The window's Close button follows the title bar's close: a hosted notification area keeps the app there, and
+    // without one the app ends.
+    window
+        .global::<PilotConnection>()
+        .on_close(|| with_pilot(Pilot::close_requested));
 }

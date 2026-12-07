@@ -1,11 +1,14 @@
-//! The icon in the notification area: its menu, opening the window from it, and quitting, which only it and the
-//! settings page do while closing the window leaves the app there.
+//! The notification area: the release window's tray menu, and the lifecycle binding that decides whether closing a
+//! window leaves the app there. The pilot uses the same binding, so its session survives a close, a restore from the
+//! tray brings the window back to the last confirmed snapshot, and an explicit quit ends the app. The platform's
+//! answer about the icon — whether a shell hosts it at all — lives here rather than in either window.
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{App, Connection, with_app};
 use crate::{
     Strings, Tray, TrayPreset,
+    config::Settings,
     controller::Command,
     model::battery::is_only_one_earbud_connected,
     overview,
@@ -39,6 +42,128 @@ fn new_tray() -> Option<Tray> {
     });
     tray.on_set_ldac(|on| with_app(|app| app.edit("ldac", Edit::Toggle(on))));
     Some(tray)
+}
+
+/// What the platform says about the app's icon in the notification area.
+///
+/// Windows takes the icon as it is created and has no host to ask; Linux asks its StatusNotifier watcher, so the app
+/// must not hide its window on the strength of having created an icon. The pilot passes the report to
+/// [`TrayBinding::apply`], which owns what a close then means.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TrayStatus {
+    /// Whether a notification-area host is there at all.
+    pub host: bool,
+    /// Whether that host shows this app's icon.
+    pub registered: bool,
+}
+
+/// What the icon's own menu asks the app to do.
+pub struct TrayHandlers {
+    /// Opens the window, for the icon's click and its Open item.
+    pub open: Box<dyn Fn()>,
+    /// Ends the app, for the icon's Quit item.
+    pub quit: Box<dyn Fn()>,
+}
+
+/// The notification area as the windows that live in it see it: the icon, what the shell says about it and the
+/// settings that decide what closing the window means.
+///
+/// The window only asks [`Self::can_hide`] and passes the platform's reports along; the rules stay here. Windows
+/// takes the icon when it is created, while Linux has no guaranteed host: its StatusNotifier watcher says whether
+/// one registered the item, and a lost host is reported so the window comes back instead of being left unreachable.
+pub struct TrayBinding {
+    /// The icon, while the settings show it. Dropping it takes the icon away.
+    icon: Option<Tray>,
+    /// Whether a notification-area host is there at all.
+    host: bool,
+    /// Whether that host shows this app's icon.
+    registered: bool,
+    /// Whether the user chose to keep the app in the notification area instead of quitting on close.
+    close_to_tray: bool,
+}
+
+impl TrayBinding {
+    /// The platform's tray. The icon is created when the settings show it; Linux learns from the watcher whether a
+    /// host registered it, so a close before that report ends the app instead of hiding an unreachable window.
+    pub fn platform(settings: &Settings, handlers: TrayHandlers) -> Self {
+        let icon = if settings.tray {
+            match Tray::new() {
+                Ok(icon) => {
+                    icon.on_open(handlers.open);
+                    icon.on_quit(handlers.quit);
+                    Some(icon)
+                }
+                Err(err) => {
+                    tracing::warn!("could not make the tray icon: {err}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        // Windows hands the icon to the shell as it is created; Linux waits for the watcher to report a host.
+        let host = !cfg!(target_os = "linux");
+        Self {
+            registered: icon.is_some() && host,
+            icon,
+            host,
+            close_to_tray: settings.close_to_tray,
+        }
+    }
+
+    /// A binding without a platform icon and with the given presence. Tests drive close, restore and quit with it,
+    /// so the lifecycle runs without a notification area or a display.
+    #[cfg(test)]
+    pub fn presence(host: bool, registered: bool, close_to_tray: bool) -> Self {
+        Self {
+            icon: None,
+            host,
+            registered,
+            close_to_tray,
+        }
+    }
+
+    /// Whether the shell currently shows the icon, so the app can be left there.
+    pub fn hosted(&self) -> bool {
+        self.host && self.registered
+    }
+
+    /// Whether closing the window keeps the app and its session in the notification area instead of ending them.
+    pub fn can_hide(&self) -> bool {
+        self.hosted() && self.close_to_tray
+    }
+
+    /// Applies what the platform reports about the icon and says whether the shell stopped hosting it. A hidden
+    /// window then has nowhere to come back from, so it is shown again.
+    pub fn apply(&mut self, status: TrayStatus) -> bool {
+        let was_hosted = self.hosted();
+        self.host = status.host;
+        self.registered = status.registered;
+        was_hosted && !self.hosted()
+    }
+
+    /// Takes the icon away when the app ends.
+    pub fn remove(&mut self) {
+        self.icon = None;
+        self.registered = false;
+    }
+}
+
+/// Starts the platform's report about the icon. Only Linux has a notification-area host to ask; elsewhere an icon
+/// that was created is hosted and no report follows.
+pub fn watch_host(
+    runtime: &tokio::runtime::Handle,
+    report: impl Fn(TrayStatus) + Send + 'static,
+) -> Option<tokio::task::JoinHandle<()>> {
+    #[cfg(target_os = "linux")]
+    {
+        Some(runtime.spawn(crate::linux_tray::watch(report)))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (runtime, report);
+        None
+    }
 }
 
 impl App {
@@ -187,7 +312,7 @@ pub fn show_from_elsewhere() {
 
 #[cfg(test)]
 mod tests {
-    use super::native_battery_value;
+    use super::{TrayBinding, TrayStatus, native_battery_value};
 
     #[test]
     fn native_battery_values_omit_fluent_direction_markers() {
@@ -198,5 +323,49 @@ mod tests {
         );
         assert_eq!("٦٠٪", native_battery_value("\u{2068}٦٠\u{2069}٪"));
         assert_eq!("—", native_battery_value("—"));
+    }
+
+    #[test]
+    fn the_window_hides_only_while_the_shell_hosts_the_icon_and_the_settings_ask_for_it() {
+        assert!(TrayBinding::presence(true, true, true).can_hide());
+        assert!(
+            !TrayBinding::presence(true, true, false).can_hide(),
+            "the settings ask for a quit even though the tray is there"
+        );
+        assert!(
+            !TrayBinding::presence(true, false, true).can_hide(),
+            "a host without this app's icon cannot bring the window back"
+        );
+        assert!(
+            !TrayBinding::presence(false, false, true).can_hide(),
+            "no notification area, no hiding"
+        );
+    }
+
+    #[test]
+    fn a_lost_host_is_reported_once() {
+        let mut tray = TrayBinding::presence(true, true, true);
+        assert!(
+            tray.apply(TrayStatus {
+                host: true,
+                registered: false,
+            }),
+            "the host dropped the icon"
+        );
+        assert!(!tray.hosted());
+        assert!(
+            !tray.apply(TrayStatus::default()),
+            "an already lost host is not reported twice"
+        );
+
+        // The host comes back and registers the icon; losing it again is a new report.
+        assert!(!tray.apply(TrayStatus {
+            host: true,
+            registered: true,
+        }));
+        assert!(tray.apply(TrayStatus {
+            host: true,
+            registered: false,
+        }));
     }
 }

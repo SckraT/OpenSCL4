@@ -12,8 +12,12 @@
 //! session confirms the profile. A hung discovery is cancelled by leaving or replaced by a queued open, and its
 //! bounded deadline produces a typed result instead of blocking the worker. The audio globals cover the mode, a
 //! live band, the discrete curve, saved profiles and quick presets, the acknowledgement-only A3909 and the
-//! refused-before-a-frame A3949. Leaving the pilot closes the session and releases the virtual link, so no session
-//! task, transport half or snapshot subscription is left behind. No Bluetooth and no display are needed.
+//! refused-before-a-frame A3949. The window lifecycle is driven through the injected notification-area presence:
+//! a close with a hosted tray hides the window and keeps the one session, a restore and a second start show the
+//! fresh confirmed snapshot without another connection, losing the tray host brings a hidden window back, and a
+//! close without a hosted tray or the tray's Quit ends the app, after which stopping it releases the virtual link,
+//! so no session task, transport half or snapshot subscription is left behind. No Bluetooth and no display are
+//! needed.
 
 use std::{
     collections::HashMap,
@@ -46,8 +50,10 @@ use slint::platform::{
 };
 use slint::{ComponentHandle, Model};
 
+use crate::app::tray::{TrayBinding, TrayStatus};
+
 use super::{
-    Event,
+    Event, WindowSetup,
     audio::{Area, End, Report, Setup},
     devices::{Catalog, CatalogError, DeviceEntry, DeviceSource},
     lifecycle::{OPEN_ATTEMPT_TIMEOUT, OpenError, OpenFuture, SessionOpener},
@@ -590,7 +596,8 @@ fn catalog(saved: Vec<DeviceEntry>) -> Catalog {
 
 /// Runs `test` against a headless pilot window whose selector opens devices through `opener`.
 ///
-/// The test leaves the pilot itself by calling `super::stop`, so it can assert what leaving released.
+/// The test leaves the pilot itself by calling `super::stop`, so it can assert what leaving released. The window
+/// starts with no notification area, as on a platform where nothing hosts the tray.
 fn with_headless_pilot(
     catalog: Catalog,
     opener: TestOpener,
@@ -606,6 +613,34 @@ fn with_headless_pilot_with(
     catalog: Catalog,
     opener: TestOpener,
     open_timeout: Duration,
+    test: impl FnOnce(&PilotWindow, &Receiver<Event>),
+) {
+    run_headless_pilot(
+        catalog,
+        opener,
+        open_timeout,
+        TrayBinding::presence(false, false, true),
+        test,
+    );
+}
+
+/// Runs `test` against a headless pilot whose notification area has the given presence. The lifecycle scenarios
+/// inject it directly, so closing, restoring and quitting run without a real tray or display.
+fn with_headless_pilot_and_tray(
+    catalog: Catalog,
+    opener: TestOpener,
+    tray: TrayBinding,
+    test: impl FnOnce(&PilotWindow, &Receiver<Event>),
+) {
+    run_headless_pilot(catalog, opener, OPEN_ATTEMPT_TIMEOUT, tray, test);
+}
+
+/// The shared body of the harness: a window, the injected opener and the event channel of one test.
+fn run_headless_pilot(
+    catalog: Catalog,
+    opener: TestOpener,
+    open_timeout: Duration,
+    tray: TrayBinding,
     test: impl FnOnce(&PilotWindow, &Receiver<Event>),
 ) {
     struct Headless;
@@ -634,13 +669,28 @@ fn with_headless_pilot_with(
         opener,
         dispatch,
         open_timeout,
-        Setup {
-            library,
-            numbers: crate::equalizer::Numbers::default(),
+        WindowSetup {
+            tray,
+            audio: Setup {
+                library,
+                numbers: crate::equalizer::Numbers::default(),
+            },
         },
     )
     .expect("the pilot starts");
     test(&window, &events);
+}
+
+/// Closes the window as its title bar's close button does.
+fn close_window(window: &PilotWindow) {
+    window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::CloseRequested);
+}
+
+/// Whether the pilot asked the event loop to end; the run stops the pilot after the loop returns.
+fn exit_requested() -> bool {
+    super::PILOT.with(|cell| cell.borrow().as_ref().is_some_and(|pilot| pilot.exiting))
 }
 
 /// Applies the pilot's background events until `ready` holds for the window.
@@ -793,6 +843,264 @@ fn the_window_shows_the_confirmed_virtual_liberty_4_pro() {
         ledger.assert_released(1);
         assert_dispatch_stopped(events);
     });
+}
+
+#[test]
+fn closing_the_window_with_a_hosted_tray_keeps_the_session_and_hides_the_window() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot_and_tray(
+        catalog(Vec::new()),
+        opener,
+        TrayBinding::presence(true, true, true),
+        |window, events| {
+            window.show().expect("the pilot window is shown");
+            wait_for_ready(window, events);
+
+            close_window(window);
+            assert!(
+                !window.window().is_visible(),
+                "closing hides the window into the notification area"
+            );
+            assert!(!exit_requested(), "the app stays in the notification area");
+
+            // The session is untouched by the close: nothing is closed and no second transport is opened.
+            settle(events, Duration::from_millis(200));
+            assert!(window.global::<PilotConnection>().get_ready());
+            assert_eq!(ledger.links_opened.load(SeqCst), 1);
+            assert_eq!(ledger.closes.load(SeqCst), 0);
+
+            super::stop();
+            ledger.assert_released(1);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+#[test]
+fn restoring_the_window_shows_the_fresh_confirmed_snapshot_without_another_connection() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot_and_tray(
+        catalog(Vec::new()),
+        opener,
+        TrayBinding::presence(true, true, true),
+        |window, events| {
+            window.show().expect("the pilot window is shown");
+            wait_for_ready(window, events);
+            close_window(window);
+            assert!(!window.window().is_visible());
+
+            // The session keeps publishing while the window is with the notification area, so the card follows the
+            // device rather than the snapshot it had when it was hidden.
+            window
+                .global::<PilotMode>()
+                .invoke_choose(PilotModeKind::Normal);
+            wait(window, events, "the applied mode while hidden", |window| {
+                let mode = window.global::<PilotMode>();
+                mode.get_current() == PilotModeKind::Normal
+                    && mode.get_outcome() == PilotOutcome::Applied
+                    && !mode.get_busy()
+            });
+
+            // The tray's Open item and a second start of the app both come through this callback.
+            super::show_from_elsewhere();
+            assert!(window.window().is_visible(), "the window is shown again");
+            assert!(window.global::<PilotConnection>().get_ready());
+            assert_eq!(
+                window.global::<PilotConnection>().get_left_battery(),
+                96,
+                "the confirmed snapshot is still shown"
+            );
+            assert_eq!(
+                window.global::<PilotMode>().get_current(),
+                PilotModeKind::Normal,
+                "the mode confirmed while hidden is shown, not the one from before hiding"
+            );
+            assert_eq!(
+                ledger.links_opened.load(SeqCst),
+                1,
+                "restoring reuses the open session"
+            );
+            assert_eq!(ledger.closes.load(SeqCst), 0);
+
+            super::stop();
+            ledger.assert_released(1);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+#[test]
+fn a_second_start_shows_the_hidden_window_without_opening_another_session() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot_and_tray(
+        catalog(Vec::new()),
+        opener,
+        TrayBinding::presence(true, true, true),
+        |window, events| {
+            window.show().expect("the pilot window is shown");
+            wait_for_ready(window, events);
+            close_window(window);
+            assert!(!window.window().is_visible());
+
+            // `run` passes this callback to `single_instance::claim`: the second start asks the running app to show
+            // its window and ends without a session of its own.
+            super::show_from_elsewhere();
+            assert!(window.window().is_visible());
+            assert!(window.global::<PilotConnection>().get_ready());
+            assert_eq!(ledger.links_opened.load(SeqCst), 1);
+            assert_eq!(ledger.closes.load(SeqCst), 0);
+
+            super::stop();
+            ledger.assert_released(1);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+#[test]
+fn quitting_from_the_tray_ends_the_app_and_releases_the_session() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot_and_tray(
+        catalog(Vec::new()),
+        opener,
+        TrayBinding::presence(true, true, true),
+        |window, events| {
+            window.show().expect("the pilot window is shown");
+            wait_for_ready(window, events);
+            close_window(window);
+            assert!(!exit_requested(), "the close only hid the window");
+
+            // The icon's Quit item ends the app even with the window in the notification area; the session closes
+            // once the event loop returns.
+            super::quit_from_tray();
+            assert!(exit_requested(), "Quit asks the event loop to end");
+            assert!(!window.window().is_visible());
+
+            super::stop();
+            ledger.assert_released(1);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+#[test]
+fn closing_without_a_hosted_tray_ends_the_app_and_releases_the_session() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
+        window.show().expect("the pilot window is shown");
+        wait_for_ready(window, events);
+
+        close_window(window);
+        assert!(
+            !window.window().is_visible(),
+            "the window hides before the app ends"
+        );
+        assert!(
+            exit_requested(),
+            "without a hosted notification area the app ends"
+        );
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+#[test]
+fn closing_ends_the_app_when_the_close_to_tray_setting_is_off() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot_and_tray(
+        catalog(Vec::new()),
+        opener,
+        TrayBinding::presence(true, true, false),
+        |window, events| {
+            window.show().expect("the pilot window is shown");
+            wait_for_ready(window, events);
+
+            close_window(window);
+            assert!(
+                exit_requested(),
+                "the settings ask for a quit even with a hosted tray"
+            );
+
+            super::stop();
+            ledger.assert_released(1);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+#[test]
+fn losing_the_tray_host_shows_the_hidden_window_again() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot_and_tray(
+        catalog(Vec::new()),
+        opener,
+        TrayBinding::presence(true, true, true),
+        |window, events| {
+            window.show().expect("the pilot window is shown");
+            wait_for_ready(window, events);
+            close_window(window);
+            assert!(!window.window().is_visible());
+            assert!(!exit_requested());
+
+            // The Linux host went away while the window was hidden; it must not be left unreachable.
+            super::dispatch(Event::TrayStatus(TrayStatus {
+                host: false,
+                registered: false,
+            }));
+            assert!(
+                window.window().is_visible(),
+                "the window comes back when the tray host is lost"
+            );
+            assert!(!exit_requested());
+            assert_eq!(
+                ledger.links_opened.load(SeqCst),
+                1,
+                "showing it does not reopen the session"
+            );
+            assert_eq!(ledger.closes.load(SeqCst), 0);
+            assert!(window.global::<PilotConnection>().get_ready());
+
+            // With the host gone the next close has nowhere to hide the window and ends the app.
+            close_window(window);
+            assert!(exit_requested());
+
+            super::stop();
+            ledger.assert_released(1);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+#[test]
+fn the_window_close_button_follows_the_title_bar_close() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot_and_tray(
+        catalog(Vec::new()),
+        opener,
+        TrayBinding::presence(true, true, true),
+        |window, events| {
+            window.show().expect("the pilot window is shown");
+            wait_for_ready(window, events);
+
+            window.global::<PilotConnection>().invoke_close();
+            assert!(!window.window().is_visible());
+            assert!(!exit_requested(), "the hosted tray keeps the app");
+
+            super::stop();
+            ledger.assert_released(1);
+            assert_dispatch_stopped(events);
+        },
+    );
 }
 
 #[test]

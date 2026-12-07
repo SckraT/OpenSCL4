@@ -26,7 +26,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 mod equalizer;
 mod presets;
 mod settings;
-mod tray;
+pub mod tray;
 
 pub use tray::show_from_elsewhere;
 
