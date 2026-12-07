@@ -436,7 +436,7 @@ impl ModularSessionService {
         if !profiles::models_match(&preset.key.model, confirmed.model.code()) {
             return Err(ModularServiceError::StoredPresetModelMismatch);
         }
-        let (values, omitted_fields) = profiles::quick_preset_values(&preset, confirmed);
+        let (values, omitted_fields) = profiles::quick_preset_values(&preset, confirmed.model);
         let result = if values.sound_mode.is_some()
             || values.ambient_sound_mode.is_some()
             || values.equalizer.is_some()

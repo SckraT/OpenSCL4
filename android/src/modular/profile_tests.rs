@@ -13,13 +13,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use openscl4_profiles::{PresetValue, ProfileSnapshot, ProfileStore};
+use openscl4_profiles::{EqualizerProfile, PresetValue, ProfileKey, ProfileSnapshot, ProfileStore};
 use rusqlite::Connection;
 
 use super::{
     profiles::{
-        ModularLegacyMigrationError, ModularLegacyMigrationOutcome, ModularProfileStoreError,
-        migrate_legacy_profile_store, stored_profile_store_summary, stored_quick_preset_names,
+        ModularLegacyMergeOutcome, ModularLegacyMigrationError, ModularProfileStoreError,
+        merge_legacy_profile_store, stored_profile_store_summary, stored_quick_preset_names,
     },
     service::ModularSessionService,
     types::{
@@ -122,8 +122,8 @@ impl Paths {
         }
     }
 
-    fn migrate(&self) -> Result<ModularLegacyMigrationOutcome, ModularLegacyMigrationError> {
-        migrate_legacy_profile_store(
+    fn migrate(&self) -> Result<ModularLegacyMergeOutcome, ModularLegacyMigrationError> {
+        merge_legacy_profile_store(
             self.source.display().to_string(),
             self.backup.display().to_string(),
             self.destination.display().to_string(),
@@ -233,7 +233,8 @@ fn the_migration_imports_models_names_and_values_and_keeps_the_source() {
 
     assert_eq!(
         paths.migrate().expect("the 1.x data migrates"),
-        ModularLegacyMigrationOutcome::Imported
+        ModularLegacyMergeOutcome { imported: 4 },
+        "both legacy profiles and both legacy presets are carried over"
     );
 
     assert_eq!(
@@ -274,8 +275,8 @@ fn the_migration_imports_models_names_and_values_and_keeps_the_source() {
         .expect("the retained snapshot carries the presets");
     assert_eq!(retained, 2);
 
-    // A retry after success activates the existing store without reading the
-    // source, so later edits of the 1.x database cannot replace it.
+    // A retry after success adds nothing: the store already has every record, so
+    // later edits of the 1.x database can neither replace nor duplicate them.
     drop(backup);
     let connection = Connection::open(&paths.source).expect("the source opens");
     connection
@@ -284,7 +285,8 @@ fn the_migration_imports_models_names_and_values_and_keeps_the_source() {
     drop(connection);
     assert_eq!(
         paths.migrate().expect("the second migration succeeds"),
-        ModularLegacyMigrationOutcome::AlreadyActive
+        ModularLegacyMergeOutcome { imported: 0 },
+        "a repeated merge is idempotent"
     );
     assert_eq!(
         ProfileStore::new(&paths.destination)
@@ -298,6 +300,99 @@ fn the_migration_imports_models_names_and_values_and_keeps_the_source() {
     );
 }
 
+/// A store an earlier 2.0 build wrote before the import existed is not replaced:
+/// the 1.x records whose model and name are missing are added, while the store's
+/// own records win a conflict.
+#[test]
+fn a_partial_store_keeps_its_records_and_merges_the_missing_ones() {
+    let paths = Paths::new();
+    drop(legacy_fixture(&paths.source));
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: vec![EqualizerProfile {
+                key: ProfileKey {
+                    model: "A3954".to_owned(),
+                    name: PRESET.to_owned(),
+                },
+                volume_adjustments: vec![9],
+            }],
+            quick_presets: vec![quick_preset("A3954", "Мой пилот")],
+        })
+        .expect("the pilot store is published");
+
+    assert_eq!(
+        paths.migrate().expect("the merge succeeds"),
+        ModularLegacyMergeOutcome { imported: 3 },
+        "the missing records are the other model's profile and preset and the A3954 preset"
+    );
+
+    let merged = ProfileStore::new(&paths.destination)
+        .load()
+        .expect("the merged store is readable")
+        .expect("the merged store exists");
+    assert_eq!(
+        profile_of(&merged, "A3954", PRESET).volume_adjustments,
+        [9],
+        "the 2.0 record wins the same model and name"
+    );
+    assert_eq!(
+        profile_of(&merged, "A3062", PRESET).volume_adjustments,
+        [0, 25],
+        "a missing 1.x record is added"
+    );
+    assert!(
+        preset_of(&merged, "A3062", PRESET).key.model == "A3062",
+        "the missing 1.x quick preset of another model is added"
+    );
+    assert!(
+        preset_of(&merged, "A3954", PRESET).key.name == PRESET,
+        "the missing 1.x quick preset is added"
+    );
+    assert!(
+        preset_of(&merged, "A3954", "Мой пилот").key.name == "Мой пилот",
+        "the pilot's own preset is preserved"
+    );
+    assert_eq!(merged.equalizer_profiles.len(), 2);
+    assert_eq!(
+        merged.quick_presets.len(),
+        3,
+        "the pilot's own preset and the two missing 1.x presets"
+    );
+}
+
+/// A repeated merge finds every key in the store, adds nothing and does not rewrite
+/// the active file.
+#[test]
+fn a_repeated_merge_does_not_duplicate_or_rewrite_the_store() {
+    let paths = Paths::new();
+    drop(legacy_fixture(&paths.source));
+    assert_eq!(
+        paths.migrate().expect("the 1.x data migrates"),
+        ModularLegacyMergeOutcome { imported: 4 }
+    );
+    let active = std::fs::read(&paths.destination).expect("the active store is readable");
+
+    assert_eq!(
+        paths.migrate().expect("the repeated merge succeeds"),
+        ModularLegacyMergeOutcome { imported: 0 }
+    );
+    assert_eq!(
+        std::fs::read(&paths.destination).expect("the active store is readable"),
+        active,
+        "a merge that adds nothing leaves the active store untouched"
+    );
+    let snapshot = ProfileStore::new(&paths.destination)
+        .load()
+        .expect("the merged store is readable")
+        .expect("the merged store exists");
+    assert_eq!(snapshot.equalizer_profiles.len(), 2, "no duplicate profile");
+    assert_eq!(snapshot.quick_presets.len(), 2, "no duplicate preset");
+}
+
+/// A store an earlier 2.0 build wrote before the import existed is not replaced:
+/// the 1.x records whose model and name are missing are added, while the store's
+/// own records win a conflict.
 #[test]
 fn a_corrupt_legacy_record_keeps_the_source_and_can_be_retried() {
     let paths = Paths::new();
@@ -333,7 +428,7 @@ fn a_corrupt_legacy_record_keeps_the_source_and_can_be_retried() {
         .expect("the invalid rows are repaired");
     assert_eq!(
         paths.migrate().expect("the retry after a repair succeeds"),
-        ModularLegacyMigrationOutcome::Imported
+        ModularLegacyMergeOutcome { imported: 4 }
     );
     assert!(
         !paths.backup.exists() || paths.destination.exists(),
@@ -369,7 +464,7 @@ fn a_corrupt_active_store_is_reported_and_the_source_is_retained() {
     std::fs::remove_file(&paths.destination).expect("the damaged store is removed");
     assert_eq!(
         paths.migrate().expect("the retry after a repair succeeds"),
-        ModularLegacyMigrationOutcome::Imported
+        ModularLegacyMergeOutcome { imported: 4 }
     );
     assert!(paths.backup.exists());
 }
@@ -382,7 +477,7 @@ fn an_interrupted_destination_write_is_retried_from_the_retained_snapshot() {
     // staged after the 1.x snapshot was already retained.
     let missing_parent = paths.directory.path().join("not-created");
     let destination = missing_parent.join("profiles.json");
-    let result = migrate_legacy_profile_store(
+    let result = merge_legacy_profile_store(
         paths.source.display().to_string(),
         paths.backup.display().to_string(),
         destination.display().to_string(),
@@ -406,13 +501,13 @@ fn an_interrupted_destination_write_is_retried_from_the_retained_snapshot() {
     drop(connection);
     std::fs::create_dir(&missing_parent).expect("the destination directory is created");
     assert_eq!(
-        migrate_legacy_profile_store(
+        merge_legacy_profile_store(
             paths.source.display().to_string(),
             paths.backup.display().to_string(),
             destination.display().to_string(),
         )
         .expect("the retry publishes the retained snapshot"),
-        ModularLegacyMigrationOutcome::Imported
+        ModularLegacyMergeOutcome { imported: 4 }
     );
     assert_eq!(
         std::fs::read(&paths.backup).expect("the snapshot is readable after the retry"),
@@ -438,7 +533,7 @@ fn a_retained_snapshot_is_retried_after_the_source_disappears() {
     // snapshot and stops before activation.
     let missing_parent = paths.directory.path().join("not-created");
     let destination = missing_parent.join("profiles.json");
-    migrate_legacy_profile_store(
+    merge_legacy_profile_store(
         paths.source.display().to_string(),
         paths.backup.display().to_string(),
         destination.display().to_string(),
@@ -450,13 +545,13 @@ fn a_retained_snapshot_is_retried_after_the_source_disappears() {
     std::fs::remove_file(&paths.source).expect("the source is removed");
     std::fs::create_dir(&missing_parent).expect("the destination directory is created");
     assert_eq!(
-        migrate_legacy_profile_store(
+        merge_legacy_profile_store(
             paths.source.display().to_string(),
             paths.backup.display().to_string(),
             destination.display().to_string(),
         )
         .expect("the retained snapshot activates without the source"),
-        ModularLegacyMigrationOutcome::Imported
+        ModularLegacyMergeOutcome { imported: 4 }
     );
     let snapshot = ProfileStore::new(&destination)
         .load()
@@ -891,7 +986,7 @@ fn overlapping_paths_are_refused_without_touching_the_source() {
     let paths = Paths::new();
     drop(legacy_fixture(&paths.source));
     let original = source_bytes(&paths);
-    let result = migrate_legacy_profile_store(
+    let result = merge_legacy_profile_store(
         paths.source.display().to_string(),
         paths.backup.display().to_string(),
         paths.source.display().to_string(),
