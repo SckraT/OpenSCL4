@@ -1603,6 +1603,7 @@ mod tests {
 
     use super::*;
     use crate::ConnectionActions;
+    use crate::pilot::migration::fixture::PROFILE;
 
     /// The measured virtual Liberty 4 Pro state from `core/data`, decoded by its own driver.
     fn a3954_state() -> DeviceState {
@@ -1619,6 +1620,54 @@ mod tests {
         ModelDriver::A3954
             .decode_state(&frame.body)
             .expect("the measured state is valid for the A3954 driver")
+    }
+
+    /// The measured virtual Soundcore A3062 state from `core/data`, decoded by its own driver.
+    fn a3062_state() -> DeviceState {
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../core/data/a3062-pilot-state.bin"
+        ));
+        let mut decoder = FrameDecoder::default();
+        decoder.push(bytes);
+        let frame = decoder
+            .next_frame()
+            .expect("the fixture frame decodes")
+            .expect("a complete frame");
+        ModelDriver::A3062
+            .decode_state(&frame.body)
+            .expect("the measured state is valid for the A3062 driver")
+    }
+
+    /// An AppWindow started through the production first-start path with the migrated 1.x library and the virtual
+    /// A3954 already connected. The temporary directory is returned so the configuration and store outlive the test.
+    fn migrated_window() -> (
+        tempfile::TempDir,
+        AppWindow,
+        std::sync::mpsc::Receiver<Event>,
+        Arc<VirtualTestOpener>,
+    ) {
+        use crate::pilot::migration::{DATABASE_FILE, fixture::legacy_database};
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        drop(legacy_database(&directory.path().join(DATABASE_FILE)));
+        let library = crate::pilot::open_library(directory.path());
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                Presentation::resolve(&crate::config::Settings::default(), || false),
+                library,
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        (directory, window, events, opener)
     }
 
     fn view(connection: ConnectionState, last_confirmed: Option<DeviceState>) -> SessionView {
@@ -2580,7 +2629,199 @@ mod tests {
                 "the confirmed curve carries the migrated preset's gains: {shown:?}"
             );
         }
+        // Applying a preset confirms a mode and a curve, which must not clear the saved library that EqBinding does
+        // not own. The migrated profile is still the one row the library published before the preset was applied.
+        {
+            let state = window.global::<AppState>();
+            assert!(
+                state.get_has_saved_profiles(),
+                "the preset result keeps the saved-profile panel available"
+            );
+            let profiles: Vec<String> = state
+                .get_eq_profiles()
+                .iter()
+                .map(|profile| profile.name.to_string())
+                .collect();
+            assert_eq!(
+                vec![PROFILE.to_string()],
+                profiles,
+                "applying the migrated preset keeps the saved profile row"
+            );
+        }
+        // The migrated profile itself still applies and marks itself in effect: the library rows and the matched
+        // name are republished by LibraryBinding from the new confirmed curve instead of being owned by EqBinding.
+        window.global::<Actions>().invoke_eq_apply(PROFILE.into());
         assert_eq!(1, opener.opens(), "the preset uses the one open session");
+        super::stop();
+    }
+
+    /// A live equalizer value is published by EqBinding alone; the rows of the saved library that LibraryBinding
+    /// owns must survive both the immediate pending publication and the confirmed snapshot.
+    #[test]
+    fn a_live_equalizer_move_keeps_the_saved_profiles() {
+        let (_directory, window, events, opener) = migrated_window();
+        let (current, gain) = {
+            let app = window.global::<AppState>();
+            let band = app.get_eq_bands().row_data(0).expect("the first band");
+            let gain = if band.value < app.get_eq_max() - 10 {
+                band.value + 10
+            } else {
+                band.value - 10
+            };
+            (band.value, gain)
+        };
+        window.global::<Actions>().invoke_eq_preview(0, gain);
+        {
+            let app = window.global::<AppState>();
+            assert_ne!(current, gain);
+            assert!(
+                app.get_has_saved_profiles(),
+                "a pending equalizer value keeps the saved-profile panel available"
+            );
+            let rows: Vec<String> = app
+                .get_eq_profiles()
+                .iter()
+                .map(|profile| profile.name.to_string())
+                .collect();
+            assert_eq!(
+                vec![PROFILE.to_string()],
+                rows,
+                "the immediate publication of a live value keeps the saved row"
+            );
+            assert!(
+                app.get_eq_pending(),
+                "the live value is queued until a confirmed snapshot reports it"
+            );
+        }
+        wait(
+            &window,
+            &events,
+            "the live equalizer value confirmed",
+            |window| {
+                let app = window.global::<AppState>();
+                !app.get_eq_pending()
+                    && app
+                        .get_eq_bands()
+                        .row_data(0)
+                        .is_some_and(|band| band.value == gain)
+            },
+        );
+        {
+            let app = window.global::<AppState>();
+            assert!(app.get_has_saved_profiles());
+            let rows: Vec<String> = app
+                .get_eq_profiles()
+                .iter()
+                .map(|profile| profile.name.to_string())
+                .collect();
+            assert_eq!(
+                vec![PROFILE.to_string()],
+                rows,
+                "the confirmed snapshot does not clear the saved row"
+            );
+        }
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the live value uses the one open session"
+        );
+        super::stop();
+    }
+
+    /// An acknowledgement-only write settles without a confirmation; that publication belongs to EqBinding and must
+    /// leave the library fields LibraryBinding owns untouched.
+    #[test]
+    fn an_unconfirmed_equalizer_write_keeps_the_saved_profiles() {
+        let (_directory, window, _events, opener) = migrated_window();
+        let (name_before, rows_before) = {
+            let app = window.global::<AppState>();
+            (
+                app.get_eq_name().to_string(),
+                app.get_eq_profiles().row_count(),
+            )
+        };
+        assert!(rows_before > 0, "the migrated library published a row");
+        let confirmed = a3954_state();
+        crate::pilot::app_eq::publish_unconfirmed_snapshot(
+            &window,
+            &view(ConnectionState::Ready(confirmed), Some(confirmed)),
+            Numbers::default(),
+        );
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(crate::EqOutcome::Unconfirmed, app.get_eq_outcome());
+            assert!(
+                !app.get_eq_pending(),
+                "the settle dropped the pending position"
+            );
+            assert!(
+                app.get_has_saved_profiles(),
+                "an unconfirmed write keeps the saved-profile panel available"
+            );
+            let rows: Vec<String> = app
+                .get_eq_profiles()
+                .iter()
+                .map(|profile| profile.name.to_string())
+                .collect();
+            assert_eq!(vec![PROFILE.to_string()], rows);
+            assert_eq!(
+                name_before,
+                app.get_eq_name().to_string(),
+                "the equalizer result does not clear or replace the matched profile name"
+            );
+        }
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the unconfirmed write uses the one open session"
+        );
+        super::stop();
+    }
+
+    /// The opposite control: on a session change, LibraryBinding still clears the entries of the replaced model and
+    /// publishes the entries of the new one.
+    #[test]
+    fn the_library_clears_the_old_model_and_publishes_the_new_one() {
+        let (_directory, window, _events, opener) = migrated_window();
+        let old_curve = {
+            let app = window.global::<AppState>();
+            app.get_eq_profiles()
+                .row_data(0)
+                .expect("the migrated profile row")
+                .curve
+                .to_string()
+        };
+        with_backend(|backend| backend.library.detach(&window));
+        {
+            let app = window.global::<AppState>();
+            assert!(
+                !app.get_has_saved_profiles(),
+                "a replaced session clears the library panel"
+            );
+            assert_eq!(0, app.get_eq_profiles().row_count());
+        }
+        let confirmed = a3062_state();
+        let next = view(ConnectionState::Ready(confirmed), Some(confirmed));
+        with_backend(|backend| backend.library.apply_view(&window, &next, true));
+        {
+            let app = window.global::<AppState>();
+            assert!(
+                app.get_has_saved_profiles(),
+                "the new model publishes its library panel"
+            );
+            assert_eq!(1, app.get_eq_profiles().row_count());
+            let row = app
+                .get_eq_profiles()
+                .row_data(0)
+                .expect("the A3062 profile row");
+            assert_eq!(PROFILE, row.name.as_str());
+            assert_ne!(
+                old_curve,
+                row.curve.to_string(),
+                "the row is the new model's entry, not the replaced model's entry"
+            );
+        }
+        assert_eq!(1, opener.opens(), "the session change used the one session");
         super::stop();
     }
 

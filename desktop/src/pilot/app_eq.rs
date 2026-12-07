@@ -21,9 +21,11 @@
 //! longer shows is ignored. A successful submission of a newer equalizer value resolves only an equalizer banner of
 //! the same area; it confirms nothing.
 //!
-//! Saved equalizer profiles, import/export and the device's own preset selection are not part of this milestone:
-//! the modular session has no typed command for them yet, so the page hides those panels instead of showing dead
-//! controls (`AppState.has-saved-profiles` stays false and `AppState.eq-presets` stays empty).
+//! The saved equalizer profiles and the saved preset library are owned by [`super::app_library::LibraryBinding`]: it
+//! publishes `AppState.eq-profiles`, `AppState.eq-name` and `AppState.has-saved-profiles` from the store, and this
+//! module's publication only owns the confirmed curve, the pending position and the equalizer command result. The
+//! device's own preset selection stays hidden: the modular session has no typed command for it yet
+//! (`AppState.eq-presets` stays empty).
 
 use std::{
     sync::{Arc, Mutex, MutexGuard},
@@ -551,10 +553,8 @@ fn publish_eq(window: &AppWindow, state: &EqState, numbers: Numbers) {
     app.set_eq_presets(ModelRc::new(VecModel::default()));
     app.set_eq_preset("".into());
     app.set_eq_preset_count(0);
-    app.set_eq_name("".into());
-    // Saved profiles, import/export and migration are not wired in this milestone; the page hides their panels.
-    app.set_has_saved_profiles(false);
-    app.set_eq_profiles(ModelRc::new(VecModel::default()));
+    // `eq-name`, `has-saved-profiles` and `eq-profiles` belong to LibraryBinding; this publication runs after live
+    // equalizer values and a settle as well as on every confirmed snapshot, and must not clear the saved library.
     app.set_eq_export_count(0);
     app.set_eq_legacy(ModelRc::new(VecModel::default()));
 }
