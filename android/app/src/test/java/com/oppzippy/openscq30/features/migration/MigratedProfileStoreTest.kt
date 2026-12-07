@@ -55,8 +55,7 @@ class MigratedProfileStoreTest {
     val temporaryFolder = TemporaryFolder()
 
     private val unusedBackend = object : AndroidRfcommConnectionBackend {
-        override suspend fun devices(): List<ConnectionDescriptor> =
-            error("the demo device uses no Bluetooth backend")
+        override suspend fun devices(): List<ConnectionDescriptor> = error("the demo device uses no Bluetooth backend")
 
         override suspend fun connect(
             macAddress: String,
@@ -224,7 +223,10 @@ class MigratedProfileStoreTest {
                     requireNotNull(ready.token),
                 )
             }.exceptionOrNull()
-            assertTrue("the mismatched slot must be refused: $failure", failure is ModularServiceException.StoredPresetNotFound)
+            assertTrue(
+                "the mismatched slot must be refused: $failure",
+                failure is ModularServiceException.StoredPresetNotFound,
+            )
         } finally {
             runBlocking { modularDeviceService.closeSession() }
         }
