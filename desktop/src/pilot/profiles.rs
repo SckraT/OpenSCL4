@@ -272,6 +272,40 @@ impl Library {
         preset_summary(&applied, &shared_settings(current), None).status != PresetStatus::NotApplied
     }
 
+    /// Deletes one saved equalizer profile and commits the store. Returns whether it existed.
+    pub(super) fn delete_profile(
+        &mut self,
+        model: ModelDriver,
+        name: &str,
+    ) -> Result<bool, LibraryError> {
+        let key = key(model, name);
+        let mut snapshot = self.snapshot.clone();
+        let before = snapshot.equalizer_profiles.len();
+        snapshot.equalizer_profiles.retain(|saved| saved.key != key);
+        if snapshot.equalizer_profiles.len() == before {
+            return Ok(false);
+        }
+        self.commit(snapshot)?;
+        Ok(true)
+    }
+
+    /// Deletes one saved quick preset and commits the store. Returns whether it existed.
+    pub(super) fn delete_preset(
+        &mut self,
+        model: ModelDriver,
+        name: &str,
+    ) -> Result<bool, LibraryError> {
+        let key = key(model, name);
+        let mut snapshot = self.snapshot.clone();
+        let before = snapshot.quick_presets.len();
+        snapshot.quick_presets.retain(|saved| saved.key != key);
+        if snapshot.quick_presets.len() == before {
+            return Ok(false);
+        }
+        self.commit(snapshot)?;
+        Ok(true)
+    }
+
     /// Commits the new snapshot and keeps it only after the store accepted it.
     fn commit(&mut self, snapshot: ProfileSnapshot) -> Result<(), LibraryError> {
         if self.unreadable {

@@ -21,26 +21,38 @@ use slint::ComponentHandle;
 use crate::{AppState, AppWindow};
 
 /// The typed request the window's Retry re-submits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum RetryAction {
     Mode(SoundModeSetting),
     Equalizer(EqualizerSetting),
+    /// A device-settings page command: a gesture, LDAC, a charging-case toggle, the case prompt language,
+    /// multipoint, a reset or a remembered source.
+    Setting(super::app_settings::SettingRequest),
+    /// Apply a saved quick preset again.
+    Preset(String),
+    /// Apply a saved equalizer profile again.
+    Profile(String),
 }
 
 impl RetryAction {
     /// The banner text names the setting the request changes.
-    fn label(self) -> String {
+    fn label(&self) -> String {
         match self {
             Self::Mode(_) => openscq30_lib::settings::SettingId::AmbientSoundMode.translate(),
             Self::Equalizer(_) => openscq30_lib::settings::SettingId::VolumeAdjustments.translate(),
+            Self::Setting(request) => request.label(),
+            Self::Preset(name) | Self::Profile(name) => name.clone(),
         }
     }
 
     /// Two requests of one area supersede each other's banner; another area's banner is left alone.
-    fn area(self) -> RetryArea {
+    fn area(&self) -> RetryArea {
         match self {
             Self::Mode(_) => RetryArea::Mode,
             Self::Equalizer(_) => RetryArea::Equalizer,
+            Self::Setting(_) => RetryArea::Settings,
+            Self::Preset(_) => RetryArea::Presets,
+            Self::Profile(_) => RetryArea::Profile,
         }
     }
 }
@@ -50,6 +62,9 @@ impl RetryAction {
 enum RetryArea {
     Mode,
     Equalizer,
+    Settings,
+    Presets,
+    Profile,
 }
 
 /// Why the change the banner names did not take effect.
@@ -64,7 +79,7 @@ pub(super) enum FailureTone {
 
 /// The identity of one typed request: its banner/retry id, the connection generation that admitted it and what
 /// Retry re-submits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct CommandToken {
     id: u64,
     generation: u64,
@@ -73,13 +88,13 @@ pub(super) struct CommandToken {
 
 impl CommandToken {
     /// The request this token repeats.
-    pub(super) fn action(self) -> RetryAction {
-        self.action
+    pub(super) fn action(&self) -> RetryAction {
+        self.action.clone()
     }
 }
 
 /// The failure currently shown by the banner.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Shown {
     token: CommandToken,
     tone: FailureTone,
@@ -120,6 +135,7 @@ impl BannerState {
         self.generation = generation;
         if self
             .shown
+            .as_ref()
             .is_some_and(|shown| shown.token.generation != generation)
         {
             self.shown = None;
@@ -140,10 +156,18 @@ impl BannerState {
         if token.generation != self.generation {
             return false;
         }
-        if self.shown.is_some_and(|shown| shown.token.id > token.id) {
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.token.id > token.id)
+        {
             return false;
         }
-        let changed = self.shown != Some(Shown { token, tone });
+        let changed = self.shown.as_ref()
+            != Some(&Shown {
+                token: token.clone(),
+                tone,
+            });
         self.shown = Some(Shown { token, tone });
         changed
     }
@@ -156,7 +180,7 @@ impl BannerState {
         if token.generation != self.generation {
             return false;
         }
-        if self.shown.is_some_and(|shown| {
+        if self.shown.as_ref().is_some_and(|shown| {
             shown.token.action.area() == token.action.area() && shown.token.id <= token.id
         }) {
             self.shown = None;
@@ -175,6 +199,7 @@ impl BannerState {
         }
         if self
             .shown
+            .as_ref()
             .is_some_and(|shown| shown.token.action.area() == area)
         {
             self.shown = None;
@@ -185,9 +210,9 @@ impl BannerState {
 
     /// The command the shown banner's Retry repeats, while the window still shows its generation.
     fn retry(&self, generation: u64) -> Option<CommandToken> {
-        let shown = self.shown?;
+        let shown = self.shown.as_ref()?;
         (shown.token.generation == generation && generation == self.generation)
-            .then_some(shown.token)
+            .then(|| shown.token.clone())
     }
 }
 
@@ -262,7 +287,7 @@ impl BannerBinding {
 /// Writes the banner state into the window's existing `AppState` fields.
 fn publish(window: &AppWindow, state: &BannerState) {
     let app = window.global::<AppState>();
-    match state.shown {
+    match &state.shown {
         Some(shown) => {
             app.set_error_label(shown.token.action.label().into());
             app.set_error_unconfirmed(shown.tone == FailureTone::Unconfirmed);
@@ -341,7 +366,7 @@ mod tests {
     /// The banner of a request that failed with the given tone.
     fn failed(state: &mut BannerState, action: RetryAction, tone: FailureTone) -> CommandToken {
         let token = state.submit(state.generation, action);
-        state.fail(token, tone);
+        state.fail(token.clone(), tone);
         token
     }
 
@@ -352,9 +377,9 @@ mod tests {
         let a = state.submit(1, mode(3));
         let b = state.submit(1, mode(9));
         // B is queued when A's failure arrives: the banner is A's and Retry must repeat A, not B.
-        assert!(state.fail(a, FailureTone::Refused));
-        assert_eq!(Some(a), state.retry(1));
-        assert_eq!(Some(mode(3)), state.retry(1).map(CommandToken::action));
+        assert!(state.fail(a.clone(), FailureTone::Refused));
+        assert_eq!(Some(a.clone()), state.retry(1));
+        assert_eq!(Some(mode(3)), state.retry(1).map(|token| token.action()));
         // A success of the queued B resolves A's older banner of the same area, but only then.
         assert!(state.succeed(b));
         assert_eq!(None, state.retry(1));
@@ -366,7 +391,7 @@ mod tests {
         state.apply_generation(1);
         let a = state.submit(1, mode(3));
         let b = state.submit(1, mode(9));
-        assert!(state.fail(b, FailureTone::Refused));
+        assert!(state.fail(b.clone(), FailureTone::Refused));
         // A finishes after B already failed: the newer failure keeps the banner and the retry.
         assert!(!state.fail(a, FailureTone::Refused));
         assert_eq!(Some(b), state.retry(1));
@@ -380,13 +405,13 @@ mod tests {
         let mode_token = state.submit(1, mode(3));
         assert!(!state.succeed(mode_token));
         assert_eq!(
-            Some(eq),
+            Some(eq.clone()),
             state.retry(1),
             "a mode success keeps the EQ banner"
         );
 
         let mode = failed(&mut state, mode(3), FailureTone::Refused);
-        assert!(!state.succeed(eq));
+        assert!(!state.succeed(eq.clone()));
         assert_eq!(
             Some(mode),
             state.retry(1),
@@ -399,15 +424,15 @@ mod tests {
         let mut state = BannerState::default();
         state.apply_generation(1);
         let old = state.submit(1, mode(3));
-        assert!(state.fail(old, FailureTone::Refused));
-        assert_eq!(Some(old), state.retry(1));
+        assert!(state.fail(old.clone(), FailureTone::Refused));
+        assert_eq!(Some(old.clone()), state.retry(1));
         // The device reconnected: generation 2 is shown now, and the banner of generation 1 is gone.
         assert!(state.apply_generation(2));
         assert_eq!(None, state.retry(2));
         assert!(!state.fail(old, FailureTone::Refused));
         assert_eq!(None, state.retry(2));
         let fresh = state.submit(2, mode(4));
-        assert!(state.fail(fresh, FailureTone::Unconfirmed));
+        assert!(state.fail(fresh.clone(), FailureTone::Unconfirmed));
         assert_eq!(Some(fresh), state.retry(2));
     }
 
@@ -466,7 +491,7 @@ mod tests {
         let mut state = BannerState::default();
         state.apply_generation(1);
         let eq = failed(&mut state, equalizer(30), FailureTone::Refused);
-        assert_eq!(Some(eq), state.retry(1));
+        assert_eq!(Some(eq.clone()), state.retry(1));
         // A newer equalizer value was accepted: it resolves the page's older refusal banner.
         assert!(state.clear_area(1, RetryArea::Equalizer));
         assert_eq!(None, state.retry(1));
@@ -476,11 +501,11 @@ mod tests {
         assert!(!state.clear_area(1, RetryArea::Equalizer));
         assert_eq!(Some(mode), state.retry(1));
         let eq = failed(&mut state, equalizer(40), FailureTone::Refused);
-        assert_eq!(Some(eq), state.retry(1));
+        assert_eq!(Some(eq.clone()), state.retry(1));
         assert!(!state.clear_area(1, RetryArea::Mode));
-        assert_eq!(Some(eq), state.retry(1));
+        assert_eq!(Some(eq.clone()), state.retry(1));
         // A clear from another generation cannot drop a banner of the shown one.
         assert!(!state.clear_area(2, RetryArea::Equalizer));
-        assert_eq!(Some(eq), state.retry(1));
+        assert_eq!(Some(eq.clone()), state.retry(1));
     }
 }

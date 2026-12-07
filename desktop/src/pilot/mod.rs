@@ -19,8 +19,11 @@
 //! the tray; a window that is visible, in the background or minimized by hand was never hidden by the app and keeps
 //! its state and focus. The platform's answer about the icon stays in the tray binding.
 
+mod app_diagnostics;
 mod app_eq;
+mod app_library;
 mod app_session;
+mod app_settings;
 mod app_wiring;
 mod audio;
 mod banner;
@@ -157,12 +160,12 @@ fn with_pilot(f: impl FnOnce(&mut Pilot)) {
 /// reproducible without hardware.
 pub fn run() -> anyhow::Result<()> {
     // The default `--desktop-pilot` start opens the existing release window through the modular session. The
-    // previous pilot window stays reachable for comparison while it is being retired, but it is not the
-    // interface this entry point presents.
-    if std::env::var_os("OPENSCL4_PILOT_WINDOW").is_some() {
-        return run_pilot_window();
+    // previous pilot window is reachable only through the explicit developer opt-in while it is being retired, so a
+    // start without that variable never presents the retired surface.
+    match app_wiring::interface() {
+        app_wiring::Interface::Window => app_wiring::run(),
+        app_wiring::Interface::Stand => run_pilot_window(),
     }
-    app_wiring::run()
 }
 
 /// The previous pilot window (`ui/pilot.slint`), kept only as a developer comparison.

@@ -2,7 +2,7 @@
 //! theme and components of `desktop/ui/app.slint`) and drives it from one modular session.
 //!
 //! The legacy controller in `src/app/` is not started, so no second connection is opened and the legacy release
-//! path is untouched. The window presents the same catalog the previous selector did ([`devices::Catalog`]): the
+//! path is untouched. The window presents the same catalog the release clients present ([`devices::Catalog`]): the
 //! virtual Liberty 4 Pro used by the reproducible contract tests, then the saved Liberty 4 Pro records of the
 //! release client. A card's Connect opens that entry through one serialized [`Lifecycle`] worker, which closes the
 //! previous session and waits for its transport release before starting the next one; there is one `SessionRunner`,
@@ -15,52 +15,100 @@
 //! exact typed request the banner belongs to ([`BannerBinding`]): a result of another command or of a connection the
 //! window no longer shows cannot replace the banner or make Retry repeat a different request. The banner separates a
 //! refusal before any frame ("the device kept its previous value") from a write that may have reached the device but
-//! was not confirmed ("its current value is unknown"). The pages this milestone does not wire are not offered:
-//! unsupported actions are hidden through `AppState.pilot-limited` instead of looking functional.
+//! was not confirmed ("its current value is unknown").
+//!
+//! The rest of the window is the release window's own surface, wired to the same one session:
+//!
+//! - [`app_settings`] fills the existing Controls, Connections, Case and Sound and effects pages from the confirmed
+//!   state and its capabilities (gestures and the button reset, LDAC with the shared read-only reason, the charging
+//!   case's features and prompt language, multipoint and the remembered sources, the About page's firmware), and
+//!   [`app_diagnostics`] adds the local diagnostics panel with its opt-in capture and sanitized ZIP export.
+//! - [`app_library`] fills the existing Equalizer page's saved profiles and the Quick presets page and overview block
+//!   from the versioned `ProfileStore` the first-start 1.x import wrote, applying an entry through the same
+//!   `ApplyQuickPreset` command as the rest of the window.
+//! - [`presentation`](crate::presentation) applies the saved theme, accent, content scale and card order, so an update
+//!   from OpenSCL4 1.x keeps the window the user saved (#139, #273). The overview's blocks follow that saved order.
+//! - The notification area's binding ([`crate::app::tray`]) keeps the app in the tray while a host shows the icon and
+//!   `closeToTray` is on: closing the window hides it without touching the session, Open/Connect show it again
+//!   without a second connection, Quit ends the session after the event loop returns, and losing the host brings back
+//!   only a window the user closed into the tray. The same rule is the closed pilot window's (#268).
 //!
 //! The saved-record path runs without Bluetooth in debug builds through `OPENSCL4_PILOT_TEST_OPENER`: the test opener
 //! answers every entry with the virtual Liberty 4 Pro and the catalog gains one saved record, so the UI Automation
 //! scenario can select the saved card and connect it without hardware. A release build ignores the variable.
 //!
-//! Saved presentation settings (theme, accent, content scale and card order) are **not** wired by this module: #273
-//! owns the `presentation` module, and the integrator's AppWindow wiring must replace the local theme/scale/overview
-//! helpers below with `presentation::resolve`/`apply`/`apply_title_bar`/`apply_overview`. This pilot backend only
-//! seeds a working window; it does not claim the saved presentation settings are applied.
-//!
-//! The release default launch stays with #278; this module only provides the `--desktop-pilot` backend. Tray, saved
-//! equalizer profiles, import/export, migration, the device's presets and the remaining settings pages are later
-//! integration work on top of this backend (see the PR's integration-only list).
+//! The release default launch stays with #278; this module only provides the `--desktop-pilot` backend. The previous
+//! pilot window (`ui/pilot.slint`, behind `OPENSCL4_PILOT_WINDOW`) stays only as the comparison stand for its own
+//! tests.
 
-use std::{sync::Arc, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use openscl4_models::{DeviceState, ModelDriver, SoundMode, SoundModeSetting};
 use openscl4_session::{ConnectionState, SessionCommand, SessionError, SessionView};
 use openscl4_transport::{RedactedMac, TransportError};
+use openscq30_i18n::Translate;
 use openscq30_lib::{
     DeviceModel,
     client::{
         battery::{BatteryLabel, DeviceBattery, with_missing_earbud},
         sound_mode::{ambient_mode, ambient_mode_label, scale_mode},
     },
+    settings::SettingId,
 };
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use super::{
     CLOSE_TIMEOUT, Dispatch, Event,
+    app_diagnostics::{self, DiagnosticsBinding},
     app_eq::EqBinding,
+    app_library::LibraryBinding,
     app_session::SessionRef,
+    app_settings::{CaseFeature, SettingsBinding},
     banner::{self, BannerBinding, CommandToken, RetryAction, tone_of_outcome},
     build_runtime,
     devices::{self, Catalog, DeviceEntry},
     lifecycle::{self, Lifecycle, OPEN_ATTEMPT_TIMEOUT, OpenError, PlatformOpener, SessionOpener},
 };
 use crate::{
-    Actions, AppState, AppWindow, Battery, Connection as ConnectionView, DeviceCard, FailureKind,
-    Page, Theme,
-    config::{Accent, AppTheme, Config},
+    Actions, AppState, AppWindow, Battery, BlockKind, Connection as ConnectionView, ControlSide,
+    DeviceCard, FailureKind, LayoutBlock, OverviewBlockData, OverviewRow, Page, SettingsPanel,
+    app::tray::{TrayBinding, TrayHandlers, TraySession},
+    config::Config,
     equalizer::Numbers,
-    model::device_art::{EarbudsColor, art_color},
+    model::{
+        device_art::{EarbudsColor, art_color},
+        overview::{OverviewBlock, OverviewLayout, OverviewPreset},
+    },
+    presentation::Presentation,
 };
+
+/// Which interface `--desktop-pilot` opens.
+///
+/// The normal entry opens the existing OpenSCL4 window. The previous separate pilot window is reachable only when a
+/// developer asks for it explicitly, so a start without that variable never presents the retired surface; the
+/// comparison stand keeps its own headless tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Interface {
+    /// The existing OpenSCL4 window on the modular session.
+    Window,
+    /// The previous pilot window (`ui/pilot.slint`), kept only as a developer comparison.
+    Stand,
+}
+
+/// The interface this start opens, from the environment. Only the exact developer opt-in selects the stand.
+pub(super) fn interface() -> Interface {
+    interface_from(std::env::var_os("OPENSCL4_PILOT_WINDOW").is_some())
+}
+
+/// The interface selection itself, so a test can prove a start without the developer variable opens the existing
+/// window without depending on the process environment.
+pub(super) fn interface_from(stand_requested: bool) -> Interface {
+    if stand_requested {
+        Interface::Stand
+    } else {
+        Interface::Window
+    }
+}
 
 thread_local! {
     static BACKEND: std::cell::RefCell<Option<Backend>> = const { std::cell::RefCell::new(None) };
@@ -78,15 +126,15 @@ fn with_backend(f: impl FnOnce(&mut Backend)) {
     });
 }
 
-/// Opens the existing release window on the modular session and runs it until the window is closed.
+/// Opens the existing release window on the modular session and runs it until the app leaves.
 pub(super) fn run() -> anyhow::Result<()> {
     let config_dir = crate::config_directory()?;
     let config = Config::load(config_dir.join("openscl4-config.toml"));
     let runtime = build_runtime()?;
     // Same startup order as the release window in `lib.rs::run`: window chrome and Linux scale before the window.
-    crate::window_chrome::init(crate::app::keep_title_bar)?;
     #[cfg(target_os = "linux")]
     crate::linux_scale::init();
+    crate::window_chrome::init(crate::app::keep_title_bar)?;
     let window = AppWindow::new()?;
     // The bundled translation can only be selected once the first Slint component exists.
     let language = crate::model::languages::apply(config.settings.language.as_deref());
@@ -94,15 +142,16 @@ pub(super) fn run() -> anyhow::Result<()> {
         comma: crate::model::languages::find(language)
             .is_some_and(|language| language.decimal_comma),
     };
-    let dark = match config.settings.theme {
-        AppTheme::Dark => true,
-        AppTheme::Light => false,
-        AppTheme::System => crate::window_chrome::system_prefers_dark(),
-    };
-    // The card and the device art follow the chosen colour, or the theme when the user chose none.
-    let color = art_color(dark, config.settings.earbuds_color);
-    apply_theme(&window, &config, dark);
+    let presentation =
+        Presentation::resolve(&config.settings, crate::window_chrome::system_prefers_dark);
+    presentation.apply(&window);
+    let mut title_bar = crate::window_chrome::TitleBar::default();
+    presentation.apply_title_bar(&window, &mut title_bar);
+    let color = art_color(presentation.dark(), config.settings.earbuds_color);
 
+    // The first start carries the 1.x profiles and presets over before the catalog opens the same database; a
+    // later start opens the already active store. The library and its unavailable reason are published on the pages.
+    let library = super::open_library(&config_dir);
     let mut catalog = runtime.block_on(devices::load(&config_dir));
     let opener: Arc<dyn SessionOpener> = if test_opener_enabled() {
         // Debug-only UI Automation seam: a saved record opens through the virtual responder, so the saved-record
@@ -115,6 +164,30 @@ pub(super) fn run() -> anyhow::Result<()> {
     } else {
         Arc::new(PlatformOpener)
     };
+
+    // One app for one config folder: a later start asks the running window to show and ends without a session.
+    #[cfg(windows)]
+    crate::single_instance::hold_setup_mutex();
+    if !crate::single_instance::claim(&config_dir, show_from_elsewhere) {
+        return Ok(());
+    }
+    // The notification area for the saved settings. Whether a host shows the icon is asked before the window may
+    // hide; the platform's answer stays in the tray binding.
+    let tray = TrayBinding::platform(
+        &config.settings,
+        TrayHandlers {
+            open: Box::new(show_from_elsewhere),
+            quit: Box::new(quit_from_tray),
+            connect: Some(Box::new(reconnect_from_tray)),
+        },
+    );
+    let mut watching = None;
+    if config.settings.tray {
+        watching = crate::app::tray::watch_host(runtime.handle(), move |status| {
+            dispatch_to_ui(Event::TrayStatus(status));
+        });
+    }
+
     start(
         &window,
         runtime,
@@ -125,13 +198,21 @@ pub(super) fn run() -> anyhow::Result<()> {
             numbers,
             color,
             open_timeout: OPEN_ATTEMPT_TIMEOUT,
+            presentation: presentation.clone(),
+            tray,
+            library,
+            diagnostics: app_diagnostics::Setup {
+                chooser: Arc::new(app_diagnostics::choose_path),
+            },
+            end_event_loop: Box::new(end_event_loop),
+            present: Box::new(present_window),
         },
     )?;
 
+    // Closing the window keeps the app, and the one open session, in the notification area while a host shows the
+    // icon; without one it ends the app, and `stop` closes the session once the event loop returns.
     window.window().on_close_requested(|| {
-        if let Err(error) = slint::quit_event_loop() {
-            tracing::warn!("could not end the pilot event loop: {error}");
-        }
+        with_backend(Backend::close_requested);
         slint::CloseRequestResponse::HideWindow
     });
 
@@ -141,6 +222,8 @@ pub(super) fn run() -> anyhow::Result<()> {
         Ok(())
     })();
     stop();
+    drop(watching.take());
+    let _ = title_bar;
     result
 }
 
@@ -155,6 +238,18 @@ struct Setup {
     color: EarbudsColor,
     /// The bound on each transport-open attempt, so a hung discovery cannot block the worker's queue.
     open_timeout: Duration,
+    /// The saved window presentation: theme, accent, content scale and overview card order.
+    presentation: Presentation,
+    /// The notification area, with its menu wired to this module's handlers.
+    tray: TrayBinding,
+    /// The profile and preset library the first-start import wrote.
+    library: super::profiles::Store,
+    /// The local diagnostics panel's save-dialog seam.
+    diagnostics: app_diagnostics::Setup,
+    /// Ends the Slint event loop when the app quits.
+    end_event_loop: Box<dyn Fn()>,
+    /// Shows and raises the window when the app restores it from the notification area.
+    present: Box<dyn Fn(&AppWindow)>,
 }
 
 /// Opens the release window against a loaded device catalog and `opener`. `dispatch` is called from the worker's
@@ -172,6 +267,12 @@ fn start(
         numbers,
         color,
         open_timeout,
+        presentation,
+        tray,
+        library,
+        diagnostics: diagnostics_setup,
+        end_event_loop,
+        present,
     } = setup;
     seed_state(window, color);
     let session = SessionRef::new();
@@ -182,14 +283,44 @@ fn start(
         numbers,
         banner.clone(),
     );
+    let settings = SettingsBinding::new(
+        session.clone(),
+        runtime.handle().clone(),
+        dispatch.clone(),
+        banner.clone(),
+    );
+    let library = LibraryBinding::new(
+        library,
+        session.clone(),
+        runtime.handle().clone(),
+        dispatch.clone(),
+        banner.clone(),
+    );
+    let diagnostics = DiagnosticsBinding::new(
+        session.clone(),
+        runtime.handle().clone(),
+        dispatch.clone(),
+        diagnostics_setup,
+    );
     let lifecycle = Lifecycle::spawn(runtime.handle(), opener, dispatch, open_timeout);
     let devices = AppDevices::new(catalog);
     let backend = Backend {
         window: window.as_weak(),
         devices,
-        session,
+        session: session.clone(),
         eq: eq.clone(),
         banner,
+        settings,
+        library,
+        diagnostics,
+        layout: presentation.layout().clone(),
+        overview_fingerprint: String::new(),
+        panels_fingerprint: String::new(),
+        tray,
+        end_event_loop,
+        present,
+        exiting: false,
+        hidden_to_tray: false,
         generation: 0,
         epoch: 0,
         runtime,
@@ -199,7 +330,7 @@ fn start(
     BACKEND.with(|cell| *cell.borrow_mut() = Some(backend));
     install_actions(window);
     eq.install(window);
-    with_backend(|backend| backend.begin());
+    with_backend(Backend::begin);
     Ok(())
 }
 
@@ -219,6 +350,45 @@ fn dispatch_to_ui(event: Event) {
     if slint::invoke_from_event_loop(move || dispatch(event)).is_err() {
         tracing::debug!("the release window is gone");
     }
+}
+
+/// Shows the window when the notification area asks for it or a second start of the app asks the running one to
+/// show itself. Restoring shows the session that is already open: it never opens another connection.
+fn show_from_elsewhere() {
+    with_backend(Backend::show_window);
+}
+
+/// Ends the app from the notification area's Quit item. [`stop`] closes the session once the event loop returns.
+fn quit_from_tray() {
+    with_backend(Backend::quit);
+}
+
+/// Opens the selected session again from the notification area's Connect item, after the link was lost.
+fn reconnect_from_tray() {
+    with_backend(Backend::reopen);
+}
+
+/// Ends the Slint event loop once the app leaves: a close without a hosted notification area and the tray's Quit
+/// both ask for it. The run returns from `run_event_loop` and [`stop`] closes the session.
+fn end_event_loop() {
+    if let Err(error) = slint::quit_event_loop() {
+        tracing::warn!("could not end the pilot event loop: {error}");
+    }
+}
+
+/// Presents the window after the app hid it into the notification area: shows it, un-minimizes it and gives it the
+/// focus, so the tray's Open item, a second start and a lost tray host bring it back to the user.
+fn present_window(window: &AppWindow) {
+    if let Err(error) = window.show() {
+        tracing::warn!("could not show the pilot window: {error}");
+        return;
+    }
+    use slint::winit_030::WinitWindowAccessor;
+    window.window().with_winit_window(|window| {
+        window.set_minimized(false);
+        window.focus_window();
+    });
+    window.window().request_redraw();
 }
 
 /// The catalog behind the device cards and the active entry.
@@ -260,6 +430,10 @@ impl AppDevices {
         self.active
             .and_then(|id| self.entries.get(id))
             .map(|entry| entry.model)
+    }
+
+    fn active_entry(&self) -> Option<DeviceEntry> {
+        self.active.and_then(|id| self.entries.get(id)).cloned()
     }
 
     fn opening(&mut self, id: usize) {
@@ -317,6 +491,26 @@ struct Backend {
     session: SessionRef,
     eq: EqBinding,
     banner: BannerBinding,
+    settings: SettingsBinding,
+    library: LibraryBinding,
+    diagnostics: DiagnosticsBinding,
+    /// The saved overview card order and visibility.
+    layout: OverviewLayout,
+    /// The shape of the overview models last published, so a confirmed snapshot that changes nothing visible does
+    /// not rebuild them: rebuilding takes the keyboard focus out of the scale's slider on every confirmation.
+    overview_fingerprint: String,
+    /// The shape of the panels last published, for the same reason: a row keeps its focus while a write confirms.
+    panels_fingerprint: String,
+    /// The notification area: whether closing the window may leave the app there, and what its menu asks for.
+    tray: TrayBinding,
+    /// Ends the Slint event loop. The production one calls `slint::quit_event_loop`; the tests record the request.
+    end_event_loop: Box<dyn Fn()>,
+    /// Shows and raises the window once the app restores it from the notification area.
+    present: Box<dyn Fn(&AppWindow)>,
+    /// The event loop has been asked to end; a late tray report must not show the window again.
+    exiting: bool,
+    /// Whether the window is off screen because the user closed it while a notification-area host showed the icon.
+    hidden_to_tray: bool,
     /// The connection generation of the shown snapshot; a result of another generation is stale.
     generation: u64,
     /// The open attempt the window currently shows; events of any other attempt are stale.
@@ -354,14 +548,20 @@ impl Backend {
         self.generation = 0;
         self.session.clear();
         self.devices.opening(entry.id);
-        // The banner and the equalizer page belong to the session that is being replaced.
+        // The banner, the equalizer page and the library marks belong to the session that is being replaced.
         self.banner.dismiss(&window);
         self.eq.reset_for_open(&window);
+        self.settings.detach();
+        self.library.detach(&window);
+        self.diagnostics.detach();
         clear_confirmed(&window);
         window
             .global::<AppState>()
             .set_connection(ConnectionView::Connecting);
         self.devices.publish(&window, self.color);
+        self.publish_overview();
+        self.publish_panels();
+        self.render_tray();
         self.lifecycle.open(self.epoch, entry);
     }
 
@@ -373,6 +573,7 @@ impl Backend {
                 {
                     self.devices.opening(entry.id);
                     self.devices.publish(&window, self.color);
+                    self.publish_overview();
                 }
             }
             Event::Opened {
@@ -383,6 +584,9 @@ impl Backend {
                 if epoch == self.epoch {
                     self.session.set(handle);
                     self.devices.opening(entry.id);
+                    self.settings.attach(epoch);
+                    self.library.attach(epoch);
+                    self.diagnostics.attach();
                 }
             }
             Event::OpenFailed {
@@ -403,26 +607,62 @@ impl Backend {
                 state.set_connection(ConnectionView::Failed);
                 state.set_failure_kind(failure_kind_for_open(error));
                 state.set_failure_text("".into());
+                self.publish_overview();
+                self.publish_panels();
             }
             Event::ViewChanged { epoch, view } => {
                 if epoch == self.epoch {
                     self.publish(&view);
                 }
             }
-            // The release-window backend submits the actions this milestone supports; the previous pilot window's
-            // reports belong to its own binding and are not shown here.
-            Event::AudioFinished { .. } | Event::EqSettled { .. } => {}
+            // The library applies a saved profile or preset through the same typed command as the rest of the
+            // window; a result without a pending library command belongs to the equalizer page and is ignored here.
+            Event::AudioFinished { epoch, report } => {
+                if epoch == self.epoch
+                    && let Some(window) = self.window()
+                {
+                    self.library.apply_report(&window, report);
+                    self.publish_overview();
+                }
+            }
+            Event::SettingsFinished { epoch, report } => {
+                if epoch == self.epoch
+                    && let Some(window) = self.window()
+                {
+                    self.settings.apply_report(&window, report);
+                    self.publish_panels();
+                }
+            }
+            Event::DiagnosticsFinished { report } => {
+                self.diagnostics.apply_report(report);
+                self.publish_panels();
+            }
+            Event::EqSettled { .. } => {}
+            // The shell stopped showing the icon: only a window the pilot hid into the notification area has nowhere
+            // to come back from, so only that window is shown again. A visible, background or hand-minimized window
+            // keeps its state and focus. The session is not touched, so the restore never opens a second connection.
+            Event::TrayStatus(status) => {
+                let lost = self.tray.apply(status);
+                if lost && self.hidden_to_tray && !self.exiting {
+                    self.show_window();
+                }
+            }
         }
+        self.render_tray();
     }
 
-    /// Publishes one session snapshot: connection, confirmed values, device cards, equalizer page and the banner's
-    /// generation.
+    /// Publishes one session snapshot: connection, confirmed values, device cards, equalizer page, the saved
+    /// library, the settlement pages, the overview's blocks and the banner's generation.
     fn publish(&mut self, view: &SessionView) {
         let Some(window) = self.window() else {
             return;
         };
         self.generation = view.generation;
         self.devices.confirmed = view.last_confirmed;
+        let profile_ready = matches!(
+            &view.connection,
+            ConnectionState::Ready(device) if Some(device.model) == self.devices.active_model()
+        );
         {
             let state = window.global::<AppState>();
             let expected = self.devices.active_model();
@@ -444,7 +684,89 @@ impl Backend {
         }
         self.devices.publish(&window, self.color);
         self.eq.publish(&window, view);
+        self.settings.apply_view(&window, view, profile_ready);
+        self.library.apply_view(&window, view, profile_ready);
+        self.publish_overview();
+        self.publish_panels();
         self.banner.apply_generation(&window, view.generation);
+    }
+
+    /// The confirmation a release action may read: only a confirmed state from the shown connection.
+    fn window_state(&self) -> Option<AppWindow> {
+        self.window()
+    }
+
+    /// Publishes the panels of the page the window shows, unless their shape did not change since the last publish.
+    fn publish_panels(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let state = window.global::<AppState>();
+        let page = state.get_page();
+        let mut panels = self.settings.panels(&window, page);
+        if page == Page::About {
+            panels.push(self.diagnostics.panel(&window));
+        }
+        let fingerprint = panels_fingerprint(&panels);
+        if fingerprint != self.panels_fingerprint {
+            self.panels_fingerprint = fingerprint;
+            state.set_panels(ModelRc::new(VecModel::from(panels)));
+        }
+    }
+
+    /// Publishes the overview's blocks in the saved order, keeping only the blocks this backend fills.
+    ///
+    /// The models are rebuilt only when their shape changes: a confirmed snapshot that leaves the overview as it was
+    /// must not replace the scale's slider, because the replaced element would lose the keyboard focus a user is
+    /// holding while a write is confirmed.
+    fn publish_overview(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let state = window.global::<AppState>();
+        let confirmed = self.devices.confirmed;
+        let supported =
+            |block: OverviewBlock| block_supported(block, confirmed.as_ref(), self.library_ready());
+        let blocks: Vec<OverviewBlock> = self
+            .layout
+            .visible_blocks()
+            .into_iter()
+            .filter(|block| supported(*block))
+            .collect();
+        let rows = overview_rows(&blocks, confirmed.as_ref());
+        let layout: Vec<LayoutBlock> = self
+            .layout
+            .blocks
+            .iter()
+            .filter(|(block, _)| supported(*block))
+            .map(|(block, visible)| LayoutBlock {
+                kind: block_kind(*block),
+                visible: *visible,
+            })
+            .collect();
+        let preset = self
+            .layout
+            .preset()
+            .and_then(|preset| {
+                OverviewPreset::ALL
+                    .iter()
+                    .position(|known| *known == preset)
+            })
+            .map_or(-1, |index| index as i32);
+        let fingerprint = overview_fingerprint(&rows, &layout, preset, &state);
+        if fingerprint == self.overview_fingerprint {
+            return;
+        }
+        self.overview_fingerprint = fingerprint;
+        state.set_overview_rows(ModelRc::new(VecModel::from(rows)));
+        state.set_layout_blocks(ModelRc::new(VecModel::from(layout)));
+        state.set_layout_preset(preset);
+    }
+
+    /// Whether the saved library can back the presets block and page.
+    fn library_ready(&self) -> bool {
+        self.window()
+            .is_some_and(|window| window.global::<AppState>().get_has_saved_profiles())
     }
 
     /// Submits one scale position as a typed sound-mode command and shows its typed result in the existing banner.
@@ -471,11 +793,24 @@ impl Backend {
             return;
         }
         let Some(token) = self.banner.retry(self.generation) else {
+            // Without a failed command the window's Retry reopens the shown device, as the release window does.
+            self.reopen();
             return;
         };
         match token.action() {
             RetryAction::Mode(setting) => self.submit_mode(setting, Some(token)),
             RetryAction::Equalizer(setting) => self.eq.retry(&window, setting, token),
+            RetryAction::Setting(request) => self.settings.retry(&window, request, token),
+            RetryAction::Preset(name) => self.library.retry(
+                &window,
+                super::app_library::LibraryRequest::Preset(name),
+                token,
+            ),
+            RetryAction::Profile(name) => self.library.retry(
+                &window,
+                super::app_library::LibraryRequest::Profile(name),
+                token,
+            ),
         }
     }
 
@@ -493,6 +828,108 @@ impl Backend {
             return;
         }
         self.open(entry);
+    }
+
+    /// Opens the active entry again, or the first one when nothing is selected.
+    fn reopen(&mut self) {
+        let Some(entry) = self.devices.active_entry().or_else(|| self.devices.first()) else {
+            return;
+        };
+        self.open(entry);
+    }
+
+    /// A device page's toggle: the local capture flag or a typed device setting.
+    fn set_toggle(&mut self, id: &str, on: bool) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        match id {
+            "pilotCaptureFrames" => self.diagnostics.set_capturing(on),
+            "ldac" => self.settings.set_ldac(&window, on),
+            "atmospheric" => {
+                self.settings
+                    .set_case_feature(&window, CaseFeature::Atmospheric, on);
+            }
+            "remoteCamera" => {
+                self.settings
+                    .set_case_feature(&window, CaseFeature::RemoteCamera, on);
+            }
+            "findDevice" => {
+                self.settings
+                    .set_case_feature(&window, CaseFeature::FindDevice, on);
+            }
+            "caseSpatialAudio" | "spatialAudio" => {
+                self.settings
+                    .set_case_feature(&window, CaseFeature::CaseSpatialAudio, on);
+            }
+            "dualConnections" => self.settings.set_dual_connections(&window, on),
+            _ => return,
+        }
+        self.publish_panels();
+    }
+
+    /// A device page's select row.
+    fn set_option(&mut self, id: &str, index: i32) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        if id == "caseLanguage" {
+            self.settings.set_case_language(&window, index);
+        } else {
+            self.settings.set_button(&window, id, index);
+        }
+        self.publish_panels();
+    }
+
+    /// A device page's action row or a remembered source's Forget button.
+    fn press(&mut self, id: &str) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        match id {
+            "pilotExportDiagnostics" => self.diagnostics.export(),
+            "resetButtonsToDefault" => self.settings.reset_buttons(&window),
+            _ => return,
+        }
+        self.publish_panels();
+    }
+
+    /// The Forget button of one remembered source, by its position in the published list.
+    fn remove_item(&mut self, id: &str, index: i32) {
+        let peers: &'static str = SettingId::DualConnectionsDevices.into();
+        if id != peers {
+            return;
+        }
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.settings.forget_source(&window, index);
+        self.publish_panels();
+    }
+
+    /// The Controls page's earbud side.
+    fn set_side(&mut self, side: ControlSide) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        window.global::<AppState>().set_controls_side(side);
+        self.publish_panels();
+    }
+
+    /// Shows a saved page and fills its panels.
+    fn navigate(&mut self, page: Page) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        window.global::<AppState>().set_page(page);
+        self.publish_panels();
+    }
+
+    fn library(&mut self) -> &mut LibraryBinding {
+        &mut self.library
     }
 
     fn submit_mode(&mut self, setting: SoundModeSetting, retry: Option<CommandToken>) {
@@ -529,14 +966,88 @@ impl Backend {
         }
     }
 
-    fn shutdown(self) {
+    /// The user closed the window. While the notification area hosts the icon the app and its session stay there;
+    /// otherwise the app ends and [`stop`] closes the session once the event loop returns.
+    fn close_requested(&mut self) {
+        if self.tray.can_hide() {
+            // Only a window the platform actually hid is in the notification area. A failed hide leaves the app on
+            // screen, and a tray report has nothing to restore.
+            if self.hide_window() {
+                self.hidden_to_tray = true;
+            }
+        } else {
+            self.quit();
+        }
+    }
+
+    /// Takes the window off screen without touching the session. Returns whether the platform hid it.
+    fn hide_window(&self) -> bool {
+        let Some(window) = self.window() else {
+            return false;
+        };
+        match window.hide() {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::warn!("could not hide the pilot window: {error}");
+                false
+            }
+        }
+    }
+
+    /// Shows the window on the last confirmed snapshot the bindings published, without opening a connection.
+    fn show_window(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.hidden_to_tray = false;
+        (self.present)(&window);
+    }
+
+    /// Publishes the confirmed session to the notification area's menu. A confirmed model makes it a device menu
+    /// instead of "no devices"; the connection stage is shown while a session is opened or recovered.
+    fn render_tray(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let state = window.global::<AppState>();
+        let connecting = matches!(
+            state.get_connection(),
+            ConnectionView::Connecting | ConnectionView::Recovering
+        );
+        let session = TraySession::from_connection(
+            state.get_device_name().as_str(),
+            state.get_connection() == ConnectionView::Connected,
+            connecting,
+        );
+        self.tray.show_session(session);
+    }
+
+    /// Ends the app from the notification area's Quit item: the icon goes, then the event loop, after which [`stop`]
+    /// closes the session and waits for the transport to be released. An explicit quit is not a hide into the
+    /// notification area, so a late tray report cannot bring the window back.
+    fn quit(&mut self) {
+        if self.exiting {
+            return;
+        }
+        self.exiting = true;
+        self.hidden_to_tray = false;
+        self.tray.remove();
+        self.hide_window();
+        (self.end_event_loop)();
+    }
+
+    fn shutdown(mut self) {
         if let Some(window) = self.window() {
             self.banner.dismiss(&window);
             self.eq.stop();
+            self.settings.stop();
+            self.library.stop();
+            self.diagnostics.stop();
             window
                 .global::<AppState>()
                 .set_connection(ConnectionView::Off);
         }
+        self.tray.remove();
         self.session.clear();
         // The lifecycle worker closes the session and waits for its transport release; the window's runtime stops
         // after it, so no session task outlives the process's window.
@@ -549,41 +1060,76 @@ impl Backend {
 fn install_actions(window: &AppWindow) {
     let actions = window.global::<Actions>();
 
+    actions.on_navigate(|page| with_backend(|backend| backend.navigate(page)));
     {
         let weak = window.as_weak();
-        actions.on_navigate(move |page| {
-            if let Some(window) = weak.upgrade() {
-                window.global::<AppState>().set_page(page);
-            }
+        actions.on_set_side(move |side| {
+            let _ = weak;
+            with_backend(|backend| backend.set_side(side));
         });
     }
     actions.on_dismiss_error(|| with_backend(Backend::dismiss_error));
     actions.on_set_scale(|position| with_backend(|backend| backend.set_scale(position)));
     actions.on_retry(|| with_backend(Backend::retry));
     actions.on_connect(|mac| with_backend(|backend| backend.connect(mac.as_str())));
-}
-
-/// Applies the config's own theme to the window.
-///
-/// TODO(#273): the presentation module owns this; the integrator's AppWindow wiring replaces this helper and
-/// [`seed_state`] with `presentation::resolve`/`apply`/`apply_title_bar`/`apply_overview` so the saved theme, content
-/// scale and card order reach the pilot. Until then this backend must not be described as applying them.
-fn apply_theme(window: &AppWindow, config: &Config, dark: bool) {
-    let theme = window.global::<Theme>();
-    theme.set_dark(dark);
-    theme.set_content_scale(config.settings.content_scale.factor());
-    theme.set_palette(match config.settings.accent {
-        Accent::Purple => crate::PaletteChoice::Purple,
-        Accent::Sage => crate::PaletteChoice::Sage,
-        Accent::Rose => crate::PaletteChoice::Rose,
+    actions.on_set_toggle(|id, on| with_backend(|backend| backend.set_toggle(id.as_str(), on)));
+    actions.on_set_option(|id, index| {
+        with_backend(|backend| backend.set_option(id.as_str(), index));
+    });
+    actions.on_press(|id| with_backend(|backend| backend.press(id.as_str())));
+    actions.on_remove_item(|id, index| {
+        with_backend(|backend| backend.remove_item(id.as_str(), index));
+    });
+    actions.on_apply_preset(|name| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().apply_preset(&window, name.as_str());
+            }
+        });
+    });
+    actions.on_preset_create(|name, replace| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend
+                    .library()
+                    .create_preset(&window, name.as_str(), replace);
+            }
+        });
+    });
+    actions.on_preset_delete(|name| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().delete_preset(&window, name.as_str());
+            }
+        });
+    });
+    actions.on_eq_save(|name, replace| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend
+                    .library()
+                    .save_profile(&window, name.as_str(), replace);
+            }
+        });
+    });
+    actions.on_eq_delete(|name| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().delete_profile(&window, name.as_str());
+            }
+        });
+    });
+    actions.on_eq_apply(|name| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().apply_profile(&window, name.as_str());
+            }
+        });
     });
 }
 
 /// What is known before the first snapshot: the window's own defaults, the scale the pilot's model uses, and the
-/// fact that the pages this milestone does not wire are not offered.
-///
-/// TODO(#273): the fixed overview rows are a seed for this backend; the integrator's AppWindow wiring replaces them
-/// with `presentation::apply_overview` (and the theme/scale helpers with the rest of the `presentation` module).
+/// fact that the pages this backend does not fill are not offered.
 fn seed_state(window: &AppWindow, color: EarbudsColor) {
     let state = window.global::<AppState>();
     state.set_page(Page::Devices);
@@ -604,26 +1150,18 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_scale_position(-1);
     state.set_mode_rows(ModelRc::new(VecModel::default()));
     state.set_batteries(ModelRc::new(VecModel::default()));
-    // The equalizer page is the one sound page this milestone wires; its bands come from the confirmed snapshot.
     state.set_sound_pages(ModelRc::new(VecModel::from(vec![Page::Equalizer])));
     state.set_device_pages(ModelRc::new(VecModel::default()));
-    state.set_overview_rows(ModelRc::new(VecModel::from(vec![crate::OverviewRow {
-        shortcuts: false,
-        blocks: ModelRc::new(VecModel::from(vec![crate::OverviewBlockData {
-            kind: crate::BlockKind::SoundMode,
-            page: Page::Overview,
-            number: 0,
-            total: 0,
-            text: String::new().into(),
-            on: true,
-            has_mode_cycle: false,
-        }])),
-    }])));
+    state.set_overview_rows(ModelRc::new(VecModel::default()));
+    state.set_layout_blocks(ModelRc::new(VecModel::default()));
     state.set_quick_toggles(ModelRc::new(VecModel::default()));
     state.set_all_toggles(ModelRc::new(VecModel::default()));
+    state.set_panels(ModelRc::new(VecModel::default()));
     state.set_eq_available(false);
     state.set_eq_pending(false);
     state.set_has_saved_profiles(false);
+    state.set_preset_cards(ModelRc::new(VecModel::default()));
+    state.set_presets(ModelRc::new(VecModel::default()));
     state.set_error_label("".into());
     state.set_error_unconfirmed(false);
     state.set_linux(cfg!(target_os = "linux"));
@@ -633,6 +1171,8 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_connection_reason("".into());
     state.set_failure_kind(FailureKind::None);
     state.set_failure_text("".into());
+    // The release app's Settings page (appearance, language, tray, logs) is not this backend's surface: it stays
+    // hidden rather than presenting controls the pilot does not answer.
     state.set_pilot_limited(true);
 }
 
@@ -704,10 +1244,6 @@ fn confirmed_scale_position(state: &DeviceState) -> i32 {
 }
 
 /// The window's own words for the sound modes, from the shared catalog the release window translates them with.
-///
-/// The release window reads them from the legacy settings snapshot's localized options; the modular state reports only
-/// the current value, so the shared [`ambient_mode_label`] rule supplies the same words from the same catalog. The
-/// scale's mode text and its three labels stay empty only before the first confirmed snapshot.
 fn publish_mode_labels(state: &AppState<'_>) {
     let label = |mode: &str| ambient_mode_label(mode).unwrap_or_default();
     state.set_normal_label(label(ambient_mode::NORMAL).into());
@@ -716,8 +1252,7 @@ fn publish_mode_labels(state: &AppState<'_>) {
     state.set_airplane_label(label(ambient_mode::AIRPLANE).into());
     // The pilot cannot select airplane mode: the only typed sound-mode command positions the 1-11 scale, whose
     // positions are Normal, Transparency and Noise canceling, and the core has no positioned airplane write. The
-    // scale therefore keeps the airplane chip hidden (`airplane-index` -1) instead of offering a control that would
-    // not reach the device; the airplane words above still name the mode when the device reports it.
+    // scale therefore keeps the airplane chip hidden instead of offering a control that would not reach the device.
     state.set_airplane_index(-1);
 }
 
@@ -757,7 +1292,7 @@ fn battery_tiles(state: &DeviceState) -> Vec<Battery> {
 }
 
 /// The confirmed firmware versions in the card's order.
-fn firmware_text(state: &DeviceState) -> String {
+pub(super) fn firmware_text(state: &DeviceState) -> String {
     [
         state.firmware_left,
         state.firmware_right,
@@ -772,7 +1307,7 @@ fn firmware_text(state: &DeviceState) -> String {
 }
 
 /// The element of `DeviceModel` for a pilot driver, for the release window's name, code and art helpers.
-fn storage_model(driver: ModelDriver) -> Option<DeviceModel> {
+pub(super) fn storage_model(driver: ModelDriver) -> Option<DeviceModel> {
     match driver {
         ModelDriver::A3954 => Some(DeviceModel::SoundcoreA3954),
         _ => None,
@@ -790,13 +1325,9 @@ fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
         | ConnectionState::SyncingState(_) => state.set_connection(ConnectionView::Connecting),
         ConnectionState::Ready(_) => state.set_connection(ConnectionView::Connected),
         ConnectionState::Reconnecting { .. } => {
-            // The window's own localized "changes are paused until the device is back" text is used; a debug
-            // form of the session error is never shown.
             state.set_connection(ConnectionView::Recovering);
         }
         ConnectionState::Unidentified(unidentified) => {
-            // A device that is not this release's model is a typed failure with its own cause, not a generic
-            // connection error and not a debug dump of the state.
             state.set_connection(ConnectionView::Failed);
             state.set_failure_kind(FailureKind::Unidentified);
             tracing::debug!("the pilot session is read-only: {:?}", unidentified.reason);
@@ -824,6 +1355,218 @@ fn publish_confirmed(state: &AppState<'_>, confirmed: &DeviceState, color: Earbu
     publish_mode_labels(state);
     state.set_scale_position(confirmed_scale_position(confirmed));
     state.set_one_earbud(confirmed.tws_connected == Some(false));
+}
+
+/// The window's block kind of a saved overview block.
+fn block_kind(block: OverviewBlock) -> BlockKind {
+    match block {
+        OverviewBlock::SoundMode => BlockKind::SoundMode,
+        OverviewBlock::Equalizer => BlockKind::Equalizer,
+        OverviewBlock::QuickPresets => BlockKind::QuickPresets,
+        OverviewBlock::Controls => BlockKind::Controls,
+        OverviewBlock::Comfort => BlockKind::Comfort,
+        OverviewBlock::Spatial => BlockKind::Spatial,
+        OverviewBlock::Power => BlockKind::Power,
+        OverviewBlock::Connections => BlockKind::Connections,
+        OverviewBlock::Case => BlockKind::Case,
+    }
+}
+
+/// The page a saved overview block opens.
+fn block_page(block: OverviewBlock) -> Page {
+    match block {
+        OverviewBlock::SoundMode => Page::SoundModes,
+        OverviewBlock::Equalizer => Page::Equalizer,
+        OverviewBlock::QuickPresets => Page::Presets,
+        OverviewBlock::Controls => Page::Controls,
+        OverviewBlock::Comfort => Page::Comfort,
+        OverviewBlock::Spatial => Page::Effects,
+        OverviewBlock::Power => Page::Power,
+        OverviewBlock::Connections => Page::Connections,
+        OverviewBlock::Case => Page::Case,
+    }
+}
+
+/// Whether this backend fills the block from the confirmed state and the pages it offers.
+fn block_supported(
+    block: OverviewBlock,
+    confirmed: Option<&DeviceState>,
+    library_ready: bool,
+) -> bool {
+    let Some(confirmed) = confirmed else {
+        return false;
+    };
+    let capabilities = confirmed.model.capabilities();
+    match block {
+        OverviewBlock::SoundMode => {
+            capabilities.positioned_sound_mode_write && confirmed.sound_mode_setting().is_some()
+        }
+        OverviewBlock::Equalizer => {
+            capabilities.equalizer_write
+                && confirmed.equalizer.or(confirmed.equalizer_left).is_some()
+        }
+        OverviewBlock::QuickPresets => library_ready,
+        OverviewBlock::Controls => {
+            capabilities.button_configuration_write || capabilities.button_double_press_write
+        }
+        OverviewBlock::Connections => {
+            capabilities.dual_connections_write && confirmed.dual_connections_enabled().is_some()
+        }
+        OverviewBlock::Case => {
+            capabilities.case_features_write && confirmed.case_features.is_some()
+        }
+        OverviewBlock::Spatial => capabilities.ldac_write && confirmed.ldac_enabled().is_some(),
+        // The comfort and power pages are not this backend's surface; their blocks stay out of the saved order
+        // instead of opening a page with nothing on it.
+        OverviewBlock::Comfort | OverviewBlock::Power => false,
+    }
+}
+
+/// The visible blocks in saved order: the larger blocks two to a row, the shortcuts together.
+fn overview_rows(blocks: &[OverviewBlock], confirmed: Option<&DeviceState>) -> Vec<OverviewRow> {
+    let panel = |block: OverviewBlock| {
+        matches!(
+            block,
+            OverviewBlock::SoundMode | OverviewBlock::Equalizer | OverviewBlock::QuickPresets
+        )
+    };
+    let mut rows: Vec<(bool, Vec<OverviewBlockData>)> = Vec::new();
+    for block in blocks {
+        let shortcut = !panel(*block);
+        let data = overview_summary(*block, confirmed);
+        match rows.last_mut() {
+            Some((is_shortcut, items))
+                if *is_shortcut == shortcut && (shortcut || items.len() < 2) =>
+            {
+                items.push(data);
+            }
+            _ => rows.push((shortcut, vec![data])),
+        }
+    }
+    rows.into_iter()
+        .map(|(shortcuts, blocks)| OverviewRow {
+            shortcuts,
+            blocks: ModelRc::new(VecModel::from(blocks)),
+        })
+        .collect()
+}
+
+/// What a shortcut says about its section, in numbers and names the window puts into words.
+fn overview_summary(block: OverviewBlock, confirmed: Option<&DeviceState>) -> OverviewBlockData {
+    let mut data = OverviewBlockData {
+        kind: block_kind(block),
+        page: block_page(block),
+        ..OverviewBlockData::default()
+    };
+    let Some(confirmed) = confirmed else {
+        return data;
+    };
+    match block {
+        OverviewBlock::Controls => data.on = confirmed.family_buttons.is_some(),
+        OverviewBlock::Connections => {
+            data.on = confirmed.dual_connections_enabled() == Some(true);
+        }
+        OverviewBlock::Spatial => {
+            data.text = SettingId::Ldac.translate().into();
+            data.on = confirmed.ldac_enabled().unwrap_or(false);
+        }
+        OverviewBlock::Case => {
+            data.text = confirmed
+                .battery
+                .case
+                .map_or_else(String::new, |percent| format!("{percent}%"))
+                .into();
+        }
+        _ => {}
+    }
+    data
+}
+
+/// The path of `desktop/src/pilot/app_wiring.rs`'s library on disk, for the first-start import; the store itself is
+/// opened by the caller.
+fn _library_path(config_dir: &Path) -> std::path::PathBuf {
+    super::migration::destination(config_dir)
+}
+
+/// The shape of a set of settings panels, so publishing the same rows again is skipped instead of replacing the
+/// elements a user may be focusing.
+fn panels_fingerprint(panels: &[SettingsPanel]) -> String {
+    let mut out = String::new();
+    for panel in panels {
+        out.push_str(&format!("[{panel_kind:?}]", panel_kind = panel.kind));
+        for row in panel.rows.iter() {
+            out.push_str(&format!(
+                "|{id}:{kind:?}:{label}:{enabled}:{reason}:{checked}:{options}:{index}:{minimum}:{maximum}:{step}:{value}:{text}",
+                id = row.id,
+                kind = row.kind,
+                label = row.label,
+                enabled = row.enabled,
+                reason = row.reason,
+                checked = row.checked,
+                options = row
+                    .options
+                    .iter()
+                    .map(|option| option.to_string())
+                    .collect::<Vec<_>>()
+                    .join(","),
+                index = row.index,
+                minimum = row.minimum,
+                maximum = row.maximum,
+                step = row.step,
+                value = row.value,
+                text = row.text,
+            ));
+        }
+    }
+    out
+}
+
+/// The shape of the overview models plus the preset rows they read, so a snapshot that leaves them unchanged does
+/// not rebuild the scale's slider.
+fn overview_fingerprint(
+    rows: &[OverviewRow],
+    layout: &[LayoutBlock],
+    preset: i32,
+    state: &AppState<'_>,
+) -> String {
+    let mut out = format!("preset={preset};layout=");
+    for block in layout {
+        out.push_str(&format!(
+            "{kind:?}:{visible},",
+            kind = block.kind,
+            visible = block.visible
+        ));
+    }
+    out.push_str("rows=");
+    for row in rows {
+        out.push_str(&format!("[{}:", row.shortcuts));
+        for block in row.blocks.iter() {
+            out.push_str(&format!(
+                "{kind:?}:{page:?}:{number}:{total}:{text}:{on}:{cycle},",
+                kind = block.kind,
+                page = block.page,
+                number = block.number,
+                total = block.total,
+                text = block.text,
+                on = block.on,
+                cycle = block.has_mode_cycle,
+            ));
+        }
+        out.push(']');
+    }
+    out.push_str("presets=");
+    for item in state.get_presets().iter() {
+        out.push_str(&format!(
+            "{}:{}:{},",
+            item.name, item.status, item.enabled_count
+        ));
+    }
+    out.push_str(&format!(
+        "eq={},{}",
+        state.get_eq_name(),
+        state.get_eq_curve()
+    ));
+    out
 }
 
 #[cfg(test)]
@@ -969,10 +1712,93 @@ mod tests {
         });
     }
 
+    /// An empty profile library in a temporary file, so the tests never touch the user's saved entries.
+    fn test_library() -> super::super::profiles::Store {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "openscl4-app-wiring-profiles-{}-{}.json",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = std::fs::remove_file(&path);
+        super::super::profiles::Store::open(openscl4_profiles::ProfileStore::new(path))
+    }
+    /// The test seams of a backend started without a display: the event-loop end and the window presentation are
+    /// recorded instead of reaching a platform window manager, so the tray lifecycle is observable headlessly.
+    #[derive(Default)]
+    struct TestSeams {
+        end_requests: Arc<std::sync::atomic::AtomicUsize>,
+        presentations: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl TestSeams {
+        fn end_requests(&self) -> usize {
+            self.end_requests.load(std::sync::atomic::Ordering::SeqCst)
+        }
+
+        fn presentations(&self) -> usize {
+            self.presentations.load(std::sync::atomic::Ordering::SeqCst)
+        }
+
+        fn setup(
+            &self,
+            tray: TrayBinding,
+            presentation: Presentation,
+            library: super::super::profiles::Store,
+            diagnostics: app_diagnostics::Setup,
+        ) -> Setup {
+            Setup {
+                numbers: Numbers::default(),
+                color: EarbudsColor::Silver,
+                open_timeout: OPEN_ATTEMPT_TIMEOUT,
+                presentation,
+                tray,
+                library,
+                diagnostics,
+                end_event_loop: {
+                    let requests = Arc::clone(&self.end_requests);
+                    Box::new(move || {
+                        requests.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    })
+                },
+                present: {
+                    let presentations = Arc::clone(&self.presentations);
+                    Box::new(move |_window: &AppWindow| {
+                        presentations.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    })
+                },
+            }
+        }
+    }
+
+    /// The setup every test starts with: no notification-area host, the default presentation, an empty library and
+    /// a diagnostics save dialog that writes nowhere.
+    fn test_setup() -> Setup {
+        TestSeams::default().setup(
+            TrayBinding::presence(false, false, true),
+            Presentation::resolve(&crate::config::Settings::default(), || false),
+            test_library(),
+            app_diagnostics::Setup {
+                chooser: Arc::new(|| None),
+            },
+        )
+    }
+
     /// Starts the backend on the window and returns the event channel its worker dispatches into.
     fn start_for_test(
         window: &AppWindow,
         opener: Arc<VirtualTestOpener>,
+    ) -> std::sync::mpsc::Receiver<Event> {
+        start_for_test_with(window, opener, test_setup())
+    }
+
+    /// Starts the backend with an explicit setup, for a test of the tray, presentation, library or diagnostics
+    /// wiring.
+    fn start_for_test_with(
+        window: &AppWindow,
+        opener: Arc<VirtualTestOpener>,
+        setup: Setup,
     ) -> std::sync::mpsc::Receiver<Event> {
         let runtime = build_runtime().expect("the pilot runtime starts");
         let (sender, events) = std::sync::mpsc::channel();
@@ -984,11 +1810,7 @@ mod tests {
             Arc::new(move |event| {
                 let _ = sender.send(event);
             }),
-            Setup {
-                numbers: Numbers::default(),
-                color: EarbudsColor::Silver,
-                open_timeout: OPEN_ATTEMPT_TIMEOUT,
-            },
+            setup,
         )
         .expect("the pilot backend starts");
         events
@@ -1247,7 +2069,7 @@ mod tests {
             banner.apply_generation(&window, 1);
             let token = banner.submit(1, RetryAction::Mode(SoundModeSetting::NORMAL));
             assert_eq!(None, banner.retry(1), "nothing failed yet");
-            banner.fail(&window, token, banner::FailureTone::Refused);
+            banner.fail(&window, token.clone(), banner::FailureTone::Refused);
             let app = window.global::<AppState>();
             assert_eq!(
                 SettingId::AmbientSoundMode.translate(),
@@ -1258,14 +2080,14 @@ mod tests {
                 !app.get_error_unconfirmed(),
                 "a refusal before a frame says the device kept its previous value"
             );
-            banner.fail(&window, token, banner::FailureTone::Unconfirmed);
+            banner.fail(&window, token.clone(), banner::FailureTone::Unconfirmed);
             assert!(
                 window.global::<AppState>().get_error_unconfirmed(),
                 "an unconfirmed write does not claim the device kept its previous value"
             );
             assert_eq!(
                 Some(token.action()),
-                banner.retry(1).map(CommandToken::action)
+                banner.retry(1).map(|token| token.action())
             );
             banner.dismiss(&window);
             assert_eq!("", window.global::<AppState>().get_error_label().as_str());
@@ -1356,5 +2178,445 @@ mod tests {
             Some(banner::FailureTone::Refused),
             tone_of_outcome(&Err(CommandError::QueueTimeout))
         );
+    }
+    /// A window on the software platform, so the backend tests need no display and no window manager.
+    fn headless_window() -> AppWindow {
+        use slint::platform::{
+            Platform, PlatformError, WindowAdapter,
+            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+        };
+        struct Headless;
+        impl Platform for Headless {
+            fn create_window_adapter(
+                &self,
+            ) -> Result<std::rc::Rc<dyn WindowAdapter>, PlatformError> {
+                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+            }
+        }
+        slint::platform::set_platform(Box::new(Headless))
+            .expect("this test thread's Slint context is free");
+        let window = AppWindow::new().expect("the release window opens in tests");
+        seed_state(&window, EarbudsColor::Silver);
+        window
+    }
+
+    #[test]
+    fn the_developer_opt_in_is_the_only_way_to_the_previous_pilot_window() {
+        assert_eq!(
+            Interface::Window,
+            interface_from(false),
+            "a normal start opens the existing OpenSCL4 window"
+        );
+        assert_eq!(
+            Interface::Stand,
+            interface_from(true),
+            "the previous pilot window is reachable only through the explicit developer opt-in"
+        );
+    }
+
+    #[test]
+    fn the_saved_presentation_reaches_the_appwindow_and_its_overview_order() {
+        let window = headless_window();
+        let settings = crate::config::Settings {
+            theme: crate::config::AppTheme::Dark,
+            accent: crate::config::Accent::Rose,
+            content_scale: crate::config::ContentScale::Percent125,
+            overview_layout: Some("equalizer,soundMode,!quickPresets".to_owned()),
+            ..crate::config::Settings::default()
+        };
+        let presentation = Presentation::resolve(&settings, || false);
+        presentation.apply(&window);
+        {
+            let theme = window.global::<crate::Theme>();
+            assert!(theme.get_dark(), "the saved dark theme reaches the window");
+            assert_eq!(
+                1.25,
+                theme.get_content_scale(),
+                "the saved content scale reaches the window"
+            );
+            assert_eq!(crate::PaletteChoice::Rose, theme.get_palette());
+        }
+
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener,
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                presentation,
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let state = window.global::<AppState>();
+        let rows = state.get_overview_rows();
+        let first: Vec<BlockKind> = rows
+            .row_data(0)
+            .expect("the overview row")
+            .blocks
+            .iter()
+            .map(|block| block.kind)
+            .collect();
+        assert_eq!(
+            vec![BlockKind::Equalizer, BlockKind::SoundMode],
+            first,
+            "the saved card order puts the equalizer before the sound mode"
+        );
+        let layout = state.get_layout_blocks();
+        let hidden: Vec<(BlockKind, bool)> = layout
+            .iter()
+            .map(|block| (block.kind, block.visible))
+            .collect();
+        assert!(
+            hidden.contains(&(BlockKind::QuickPresets, false)),
+            "the saved layout hides the quick-preset card: {hidden:?}"
+        );
+        assert_eq!(
+            Some(0),
+            layout
+                .iter()
+                .position(|block| block.kind == BlockKind::Equalizer),
+            "the equalizer is the first saved block"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_device_settings_pages_are_filled_from_the_confirmed_state() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener);
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+
+        assert!(
+            window
+                .global::<AppState>()
+                .get_device_pages()
+                .iter()
+                .any(|page| page == Page::Controls),
+            "the confirmed model offers its gesture page"
+        );
+
+        actions.invoke_navigate(Page::Controls);
+        let panels = window.global::<AppState>().get_panels();
+        let presses = panels.row_data(0).expect("the gestures panel");
+        assert_eq!(crate::PanelKind::Presses, presses.kind);
+        let rows: Vec<crate::SettingRow> = presses.rows.iter().collect();
+        assert!(!rows.is_empty(), "the reported gestures are listed");
+        for row in &rows {
+            assert!(row.kind == crate::RowKind::Select);
+            assert!(!row.label.is_empty());
+            assert!(row.options.row_count() > 1, "the action choices are listed");
+        }
+        let first_ids: Vec<String> = rows.iter().map(|row| row.id.to_string()).collect();
+        assert!(
+            first_ids.iter().all(|id| id.starts_with("left")),
+            "the left side is the page's first choice: {first_ids:?}"
+        );
+        // Choosing the right earbud refuses the same page for that side.
+        actions.invoke_set_side(ControlSide::Right);
+        let panels = window.global::<AppState>().get_panels();
+        let presses = panels.row_data(0).expect("the gestures panel");
+        let ids: Vec<String> = presses.rows.iter().map(|row| row.id.to_string()).collect();
+        assert!(
+            ids.iter().all(|id| id.starts_with("right")),
+            "the right side's gestures follow the side choice: {ids:?}"
+        );
+
+        actions.invoke_navigate(Page::Connections);
+        let panels = window.global::<AppState>().get_panels();
+        let panel = panels.row_data(0).expect("the connections panel");
+        assert_eq!(crate::PanelKind::DualDevices, panel.kind);
+        let ids: Vec<String> = panel.rows.iter().map(|row| row.id.to_string()).collect();
+        assert!(ids.iter().any(|id| id == "dualConnections"));
+        assert!(ids.iter().any(|id| id == "dualConnectionsDevices"));
+
+        actions.invoke_navigate(Page::Case);
+        let panels = window.global::<AppState>().get_panels();
+        let panel = panels.row_data(0).expect("the case panel");
+        assert_eq!(crate::PanelKind::CaseScreen, panel.kind);
+        let ids: Vec<String> = panel.rows.iter().map(|row| row.id.to_string()).collect();
+        for id in ["atmospheric", "remoteCamera", "findDevice", "spatialAudio"] {
+            assert!(
+                ids.iter().any(|known| known == id),
+                "{id} is listed: {ids:?}"
+            );
+        }
+        let language = panel
+            .rows
+            .iter()
+            .find(|row| row.id == "caseLanguage")
+            .expect("the prompt language row");
+        assert_eq!(3, language.options.row_count());
+        for label in language.options.iter() {
+            assert!(!label.is_empty(), "the prompt language is named");
+        }
+
+        actions.invoke_navigate(Page::Effects);
+        let panels = window.global::<AppState>().get_panels();
+        let panel = panels.row_data(0).expect("the effects panel");
+        let ldac = panel
+            .rows
+            .iter()
+            .find(|row| row.id == "ldac")
+            .expect("the LDAC row");
+        assert!(ldac.checked, "the confirmed LDAC value is published");
+
+        actions.invoke_navigate(Page::About);
+        let panels = window.global::<AppState>().get_panels();
+        let info = panels.row_data(0).expect("the identity panel");
+        let firmware = info
+            .rows
+            .iter()
+            .find(|row| row.id == "firmwareVersion")
+            .expect("the firmware row");
+        assert!(
+            !firmware.text.is_empty(),
+            "the confirmed firmware is published"
+        );
+        let diagnostics = panels.row_data(1).expect("the diagnostics panel");
+        let ids: Vec<String> = diagnostics
+            .rows
+            .iter()
+            .map(|row| row.id.to_string())
+            .collect();
+        assert_eq!(
+            vec![
+                "pilotCaptureFrames".to_string(),
+                "pilotExportDiagnostics".to_string(),
+                "pilotDiagnosticsResult".to_string()
+            ],
+            ids
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn a_devices_button_write_goes_through_the_one_session() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        actions.invoke_navigate(Page::Controls);
+        // The first gesture's first action is the reported current one; move it one step and wait for the
+        // confirmed state to report the changed action, not the requested one.
+        let row = window
+            .global::<AppState>()
+            .get_panels()
+            .row_data(0)
+            .expect("the gestures panel")
+            .rows
+            .row_data(0)
+            .expect("the first gesture");
+        let before = row.index;
+        let Some(next) = (row.index + 1).checked_rem(row.options.row_count() as i32) else {
+            return;
+        };
+        actions.invoke_set_option(row.id.to_string().into(), next);
+        wait(&window, &events, "the confirmed gesture action", |window| {
+            let panels = window.global::<AppState>().get_panels();
+            panels
+                .row_data(0)
+                .and_then(|panel| panel.rows.row_data(0))
+                .is_some_and(|row| row.index != before)
+        });
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the settings page uses the one session already open"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_about_page_exports_a_sanitized_archive_with_the_test_chooser() {
+        let window = headless_window();
+        let directory = tempfile::tempdir().expect("temporary export directory");
+        let export = directory.path().join("diagnostics.zip");
+        let chosen = export.clone();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener,
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                Presentation::resolve(&crate::config::Settings::default(), || false),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(move || Some(chosen.clone())),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        actions.invoke_navigate(Page::About);
+        actions.invoke_set_toggle("pilotCaptureFrames".into(), true);
+        // a write with its read-back gives the capture something to record
+        actions.invoke_set_scale(SCALE_NORMAL);
+        wait(&window, &events, "the confirmed scale position", |window| {
+            window.global::<AppState>().get_scale_position() == SCALE_NORMAL
+        });
+        actions.invoke_press("pilotExportDiagnostics".into());
+        wait(&window, &events, "the exported archive", |window| {
+            window
+                .global::<AppState>()
+                .get_panels()
+                .row_data(1)
+                .and_then(|panel| panel.rows.row_data(2))
+                .is_some_and(|row| row.text.as_str() == export.to_string_lossy())
+        });
+
+        let bytes = std::fs::read(&export).expect("the export wrote the archive");
+        let mut archive =
+            zip::ZipArchive::new(std::io::Cursor::new(bytes.clone())).expect("the archive reads");
+        let mut names = Vec::new();
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).expect("the archive entry");
+            let mut content = Vec::new();
+            std::io::Read::read_to_end(&mut entry, &mut content).expect("the entry reads");
+            names.push(
+                entry
+                    .name()
+                    .expect("the archive entry has a name")
+                    .into_owned(),
+            );
+            if entry.name().expect("the archive entry has a name") == "frames.jsonl" {
+                assert!(
+                    !content.is_empty(),
+                    "the captured frames are in the archive"
+                );
+            }
+        }
+        assert!(names.iter().any(|name| name == "manifest.json"));
+        assert!(names.iter().any(|name| name == "frames.jsonl"));
+        let haystack = String::from_utf8_lossy(&bytes);
+        assert!(!haystack.contains("Liberty 4 Pro \u{b7} test"));
+        assert!(!haystack.contains("00:00:00:00:00:01"));
+        super::stop();
+    }
+
+    #[test]
+    fn a_migrated_preset_is_applied_on_the_virtual_a3954_through_the_appwindow() {
+        use crate::pilot::migration::fixture::{PRESET, PRESET_GAINS, PROFILE, legacy_database};
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let source = directory
+            .path()
+            .join(crate::pilot::migration::DATABASE_FILE);
+        drop(legacy_database(&source));
+        // the production first-start path: the import runs before the window opens the store
+        let library = crate::pilot::open_library(directory.path());
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                Presentation::resolve(&crate::config::Settings::default(), || false),
+                library,
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        {
+            let state = window.global::<AppState>();
+            let profiles: Vec<String> = state
+                .get_eq_profiles()
+                .iter()
+                .map(|profile| profile.name.to_string())
+                .collect();
+            assert_eq!(vec![PROFILE.to_string()], profiles);
+            let presets: Vec<String> = state
+                .get_preset_cards()
+                .iter()
+                .map(|preset| preset.name.to_string())
+                .collect();
+            assert_eq!(vec![PRESET.to_string()], presets);
+        }
+        window
+            .global::<Actions>()
+            .invoke_apply_preset(PRESET.into());
+        wait(&window, &events, "the migrated preset applied", |window| {
+            let state = window.global::<AppState>();
+            state
+                .get_preset_cards()
+                .row_data(0)
+                .is_some_and(|card| card.status == 2)
+                && state.get_scale_position() == SCALE_NORMAL
+                && !state.get_eq_curve().is_empty()
+        });
+        {
+            let state = window.global::<AppState>();
+            let shown: Vec<i32> = state.get_eq_bands().iter().map(|band| band.value).collect();
+            assert!(
+                shown
+                    .iter()
+                    .any(|value| PRESET_GAINS.iter().any(|gain| i32::from(*gain) == *value)),
+                "the confirmed curve carries the migrated preset's gains: {shown:?}"
+            );
+        }
+        assert_eq!(1, opener.opens(), "the preset uses the one open session");
+        super::stop();
+    }
+
+    #[test]
+    fn closing_the_appwindow_with_a_hosted_tray_hides_it_and_restores_without_a_second_session() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let seams = TestSeams::default();
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            seams.setup(
+                TrayBinding::presence(true, true, true),
+                Presentation::resolve(&crate::config::Settings::default(), || false),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        assert_eq!(1, opener.opens());
+
+        // Closing the window keeps the app and its one session in the notification area.
+        with_backend(Backend::close_requested);
+        assert_eq!(0, seams.end_requests(), "a hosted tray keeps the app");
+        assert_eq!(1, opener.opens(), "closing does not open a second session");
+        // Losing the tray host brings the hidden window back, still on the same session.
+        with_backend(|backend| {
+            backend.on_event(Event::TrayStatus(crate::app::tray::TrayStatus {
+                host: false,
+                registered: false,
+            }));
+        });
+        assert_eq!(
+            1,
+            seams.presentations(),
+            "only the window hidden into the tray is shown again"
+        );
+        assert_eq!(1, opener.opens(), "the restore opens no second connection");
+        // Without a host the next close ends the app, and leaving releases the session.
+        with_backend(Backend::close_requested);
+        assert_eq!(
+            1,
+            seams.end_requests(),
+            "the app asks the event loop to end"
+        );
+        super::stop();
+        for handle in opener.handles() {
+            assert!(
+                handle.subscribe().borrow().connection.is_terminal(),
+                "leaving the app released its session"
+            );
+        }
     }
 }
