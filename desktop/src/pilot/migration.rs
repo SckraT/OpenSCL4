@@ -30,6 +30,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use openscl4_profiles::ProfileStore;
 use openscq30_lib::storage::{ProfileMigrationError, merge_legacy_profiles};
 use serde::{Deserialize, Serialize};
 
@@ -123,12 +124,28 @@ enum Completion {
 /// build wrote keeps its records and gains only the missing 1.x ones. The source is opened read-only; the
 /// retained copy is written before the store is published, and the store is published atomically by the
 /// shared merge. A source that has gone together with a retained snapshot still completes an interrupted
-/// import; only when neither exists is this a fresh installation. This performs blocking filesystem and
-/// database work, so the pilot calls it once before showing its window.
+/// import; only when neither exists is this a fresh installation. A completed marker is verified against the
+/// store it records: a missing store is repaired from the retained snapshot, while a store that cannot be
+/// read is reported and never replaced. This performs blocking filesystem and database work, so the pilot
+/// calls it once before showing its window.
 pub(super) fn run(config_dir: &Path) -> Result<Outcome, Error> {
     let marker = config_dir.join(MARKER_FILE);
     match completion(&marker)? {
-        Completion::Completed => return Ok(Outcome::AlreadyActive),
+        Completion::Completed => {
+            // The marker records that the store held the imported records, but the store can have been removed
+            // or damaged since. A completed import without a readable store is repaired from the retained
+            // snapshot instead of opening an empty writable library that would block the import on its first
+            // save. A store that exists but cannot be read is reported by the merge, which never replaces it.
+            match ProfileStore::new(destination(config_dir)).load() {
+                Ok(Some(_)) => return Ok(Outcome::AlreadyActive),
+                Ok(None) => tracing::warn!(
+                    "the completed 1.x profile import has no active store; repairing it from the retained snapshot"
+                ),
+                Err(error) => tracing::warn!(
+                    "the completed 1.x profile import has an unreadable store; repairing it: {error}"
+                ),
+            }
+        }
         Completion::Unsupported(version) => {
             tracing::warn!("the 1.x profile import marker has unsupported version {version}");
             return Err(Error::Marker);
@@ -455,6 +472,69 @@ mod tests {
             2
         );
         assert_eq!(run(directory.path()), Ok(Outcome::AlreadyActive));
+    }
+
+    #[test]
+    fn a_completed_marker_without_its_store_is_repaired_from_the_retained_snapshot() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let source = directory.path().join(DATABASE_FILE);
+        drop(legacy_database(&source));
+        assert_eq!(run(directory.path()), Ok(Outcome::Imported));
+        let marker = fs::read(completion_marker(directory.path())).expect("read the marker");
+
+        // the store the marker records is gone, and so is the source: the retained snapshot is enough
+        fs::remove_file(destination(directory.path())).expect("remove the store");
+        fs::remove_file(&source).expect("remove the source");
+        assert_eq!(
+            run(directory.path()),
+            Ok(Outcome::Imported),
+            "a completed marker without its store is repaired instead of opening an empty library"
+        );
+
+        let snapshot = ProfileStore::new(destination(directory.path()))
+            .load()
+            .expect("read the repaired store")
+            .expect("the repaired store is active");
+        assert_eq!(
+            snapshot
+                .equalizer_profile("A3954", PROFILE)
+                .expect("the profile was restored from the retained snapshot")
+                .volume_adjustments,
+            PROFILE_GAINS.to_vec()
+        );
+        assert_eq!(
+            fs::read(completion_marker(directory.path())).expect("the marker is still there"),
+            marker,
+            "the completed marker is kept"
+        );
+        assert_eq!(run(directory.path()), Ok(Outcome::AlreadyActive));
+    }
+
+    #[test]
+    fn a_completed_marker_with_a_corrupt_store_is_reported_instead_of_activated() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let source = directory.path().join(DATABASE_FILE);
+        drop(legacy_database(&source));
+        assert_eq!(run(directory.path()), Ok(Outcome::Imported));
+        let store = destination(directory.path());
+        fs::write(&store, b"{").expect("corrupt the store");
+        let marker = fs::read(completion_marker(directory.path())).expect("read the marker");
+
+        assert_eq!(run(directory.path()), Err(Error::Store));
+        assert_eq!(
+            fs::read(&store).expect("the corrupt store is kept"),
+            b"{",
+            "a store the marker records is never replaced while it cannot be read"
+        );
+        assert_eq!(
+            fs::read(completion_marker(directory.path())).expect("the marker is kept"),
+            marker
+        );
+        assert_eq!(
+            run(directory.path()),
+            Err(Error::Store),
+            "the repair is retried on every start until the store is fixed"
+        );
     }
 
     #[test]
