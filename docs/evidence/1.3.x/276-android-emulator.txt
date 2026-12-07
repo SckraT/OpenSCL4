@@ -1,0 +1,131 @@
+#276 Android emulator evidence (virtual A3954 pilot)
+
+Environment
+  AVD: Pixel_8_Pro (created from system-images;android-37.2;google_apis_playstore_ps16k;x86_64)
+  Emulator: headless, -no-snapshot -no-audio, adb device emulator-5554
+  Android: 17 / API 37; ABI x86_64; model sdk_gphone16k_x86_64
+  Build fingerprint: google/sdk_gphone16k_x86_64/emu64xa16k:17/CP41.260828.004.A7/16296984:user/dev-keys
+  Display: 1344x2992
+  Installed package: io.github.sckrat.openscl4, versionName 2.14.0, versionCode 2014000,
+    from the signed release artifact openscl4-2.14.0-android-x86_64.apk
+    (sha256 768f2ff8..., see 276-android-release.txt)
+
+Emulator limitations (reported, not worked around)
+  - adb root is refused on this production image, and the release build is not
+    debuggable, so app-private files were not read directly. Data retention was
+    checked through the UI and the migration log; the migration semantics are
+    covered by the JVM/Robolectric suites.
+  - The emulator has no Bluetooth peer; its Bluetooth HAL process aborts
+    (SIGABRT in android.hardware) while the virtual adapter is enabled. The
+    modular transport of this revision is the virtual A3954 anyway
+    (android/src/modular/service.rs opens VirtualSoundcoreDevice, see
+    docs/android-interface.md), so the pilot screen exercises the real Compose/
+    UniFFI/service/notification/widget/tile path over that virtual session.
+  - The modular pilot has no foreground service in this revision, so Android may
+    kill the app process while it is in the background and with it the session.
+
+Fresh install (signed bundle APK, after adb uninstall)
+  1. First launch: "Bluetooth Permission is Required" screen with
+     "Request Permission". Tapping it opened the platform dialog
+     "Allow OpenSCL4 to find, connect to, and determine the relative position
+     of nearby devices?"; Allow granted BLUETOOTH_CONNECT (granted=true).
+     POST_NOTIFICATIONS stayed denied; the app does not ask for it at launch.
+     Screenshot: 276-android-fresh-install-permission.png
+  2. ADR-0004 gate without notification permission (Settings -> Auto Connect):
+     the switch did not enable and no AutoConnectService started; a toast said
+     "Auto Connect needs notification permission to work after a restart.
+     Allow notifications, then turn it on." (captured on screen).
+  3. After pm grant android.permission.POST_NOTIFICATIONS the same switch
+     started AutoConnectService as a foreground service (isForeground=true,
+     foregroundId=2) and posted id=2 on
+     com.oppzippy.openscq30.notification.AutoConnectChannel with title
+     "Waiting for a device" and text "Auto Connect is on and connects when your
+     device is nearby.". Turning the switch off stopped the service and removed
+     the notification.
+  4. ADR-0004 revocation path: with autoconnect switched on, POST_NOTIFICATIONS
+     was revoked and the app was stopped and relaunched. Logcat:
+       AutoConnectStart: not starting the autoconnect service because
+         notification permission is missing
+       AutoConnectStart: turning auto connect off because notification
+         permission is missing
+     A toast "Auto Connect was turned off because notifications are not
+     allowed..." appeared and no AutoConnectService was running.
+  5. Modular session pilot (Settings -> Modular session pilot) on the fresh
+     install: Compose screen, Connection "Connected"; the 1.x card showed
+     "The migrated profile store is already active" (app-start migration with
+     no 1.x source); virtual A3954 confirmed state Model A3954, Firmware 04.29,
+     Battery L 96% / R 98% / Case 100%.
+
+Upgraded install (1.0.2 -> 2.14.0, see 276-android-upgrade.txt)
+  Screenshot: 276-android-emulator-pilot.png (pilot screen with the
+  "1.x profiles and quick presets were migrated" card and the confirmed state)
+
+Pilot screen interactions on the virtual A3954 session (all through Compose and
+the UniFFI bridge; every action rendered the session's typed result)
+  - Mode cycle ("Change mode and restore"):
+      Write result / Changed / Applied / Normal
+      Write result / Restored / Noise canceling
+  - Equalizer cycle ("Change equalizer and restore"):
+      Write result / Changed / Applied / Restored
+    Screenshot: 276-android-emulator-eq-cycle-result.png
+  - LDAC card: On -> "Toggle LDAC" -> Off (Applied) -> back to On (Applied).
+  - Quick preset: "Capture current state" -> "Captured: Noise canceling and
+    equalizer"; "Apply quick preset" -> Last action / Applied / Noise canceling.
+  - Migrated 1.x quick preset: "Migrated quick presets / acceptance-preset"
+    with Apply -> "Migrated preset / Applied / Noise canceling".
+  - "Close session": the device notification disappeared, Connection became
+    "Session closed", the screen showed "No confirmed state yet" and the action
+    became "Open session". Reopening reconnected and reposted the notification.
+  - Notification "Disconnect" action (notification shade): the action broadcast
+    closed the session, the notification was removed and the Compose screen
+    updated to "Session closed" (the action went through
+    ModularPilotActionReceiver, not a direct UI call).
+
+Notification surface (modular pilot)
+  NotificationRecord: pkg=io.github.sckrat.openscl4 id=1
+    channel=com.oppzippy.openscq30.notification.DeviceServiceChannel
+    (channel name "Device connection", importance=2)
+    flags=ONLY_ALERT_ONCE (not ongoing, no NO_CLEAR)
+    actions[0]="Disconnect" -> broadcast PendingIntent
+    title "Connected to A3954"
+    text  "Mode: Noise canceling" / "LDAC: On"
+  No address or serial number appears in any surface text; the card shows the
+  model and firmware, the widget uses the public model code, the notification
+  uses the model.
+  While the legacy DeviceService was still running for the demo device, it
+  owned id=1 on the same channel ("Connected to Soundcore Liberty 4 Pro") and
+  the modular notification stayed suppressed; after the explicit legacy
+  "Disconnect controls" the modular notification took over the same channel and
+  id, as the documented design describes.
+
+Widget surface
+  Provider SettingWidgetReceiver
+    (io.github.sckrat.openscl4/com.oppzippy.openscq30.widget.SettingWidgetReceiver)
+    is registered (dumpsys appwidget).
+  Pinned from Settings -> Home screen widget: system pin dialog "OpenSCL4 3x1"
+  -> "Add to home screen". dumpsys appwidget showed the pinned instance bound
+  to host com.google.android.apps.nexuslauncher.
+  At first it held the legacy paired-device list (no modular revision yet).
+  After a modular revision was published, the home-screen widget rendered
+  "A3954 / Firmware: 04.29 / Mode: Noise canceling / Equalizer: 1.8 · 0.8 · ..."
+  (model code and firmware only; no address or serial).
+
+Tile surface
+  Service io.github.sckrat.openscl4/com.oppzippy.openscq30.features.quicksettings.LdacTileService
+  is registered in the manifest (BIND_QUICK_SETTINGS_TILE) and was added to the
+  Quick Settings list with
+    adb shell cmd statusbar add-tile io.github.sckrat.openscl4/com.oppzippy.openscq30.features.quicksettings.LdacTileService
+  followed by `settings get secure sysui_qs_tiles` containing
+    custom(io.github.sckrat.openscl4/com.oppzippy.openscq30.features.quicksettings.LdacTileService)
+  (checked before, after the 1.x -> 2.14.0 update and after a reinstall). The
+  tile click path itself was not driven through the SystemUI panel; the tile
+  projection is covered by the JVM tests.
+
+Not exercisable on the emulator in this revision (see 276-android-blocked.txt)
+  - switching between two modular devices (one virtual A3954 only),
+  - a real RFCOMM loss while the system link stays connected,
+  - LDAC on real hardware, fresh-sync write confirmation on real hardware,
+    background recovery after process death on a real phone.
+  The cancellation paths that do exist were exercised: explicit Close session,
+  notification Disconnect action (both drop the session and the notification)
+  and the JVM ordering/switch tests.

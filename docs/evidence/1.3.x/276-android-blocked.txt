@@ -1,0 +1,37 @@
+#276 scenarios blocked in this environment (real phone A3954)
+
+The acceptance criteria of #276 require a controlled run on the owner's phone
+(Liberty 4 Pro / A3954) together with the physical headphones. That phone is not
+available in this environment, and none of the following is claimed as done:
+
+  1. RFCOMM link drop while the system Bluetooth link stays connected, with the
+     recovery started from the typed loss without another ACL/profile event.
+  2. LDAC switch on the real device and its confirmation by a fresh state read.
+  3. A write confirmed after a fresh synchronization on the real device.
+  4. Background recovery after the app process/service state changes on the real
+     phone (companion-presence wake-up, notification restoration next to the
+     device notification, autoconnect-off recovery of an active session).
+  5. Real-device widget/tile/notification behaviour with the phone OEM launcher
+     and its notification permission policy.
+
+Why the emulator cannot substitute for them
+  - The emulator has no Bluetooth peer, and its Bluetooth HAL aborts while the
+    virtual adapter is enabled; it cannot produce a real RFCOMM loss.
+  - This revision's Android modular bridge opens the virtual A3954 transport
+    (android/src/modular/service.rs); the real platform transport and the
+    physical link are exactly what needs the phone.
+  - The JVM tests reproduce the coordinator decisions with virtual time and
+    manual dispatchers, but not the radio, the phone Bluetooth stack, the OEM
+    launcher or the real device firmware.
+
+What was done instead on the emulator
+  - Signed APK installation, fresh-install permission flow and ADR-0004
+    notification/autoconnect gates (including the revocation path).
+  - The full Compose pilot over the virtual A3954 session with typed results,
+    the notification channel/notification, the pinned widget and the registered
+    tile service.
+  - The signed 1.0.2 -> 2.14.0 update with data retention and the 1.x storage
+    migration (see 276-android-upgrade.txt).
+
+A run on the owner's A3954 is still required before the physical-phone part of
+#276 can be marked complete; this report leaves it open.

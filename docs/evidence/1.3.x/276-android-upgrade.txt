@@ -1,0 +1,63 @@
+#276 signed update from OpenSCL4 1.x (emulator)
+
+Signature compatibility
+  openscl4-1.0.2-android-x86_64.apk (gh release v1.0.2)
+    sha256 c8d05216338a1422bb1b82f8a2deee836d2067af25e323e14915a2da3aba5eff
+    certificate SHA-256 597f1984b9c99bec494195d71f9d24e131cace75c66b613698f05d6cdc32a14f
+  openscl4-2.14.0-android-x86_64.apk (run 47933147472)
+    sha256 768f2ff816703c446b96558bc2bc986d38ec121f13db1455839e76f286ad22ce
+    certificate SHA-256 597f1984b9c99bec494195d71f9d24e131cace75c66b613698f05d6cdc32a14f
+  -> same signing certificate; no key substitution. The update below installed
+     in place without a signature-mismatch error, which confirms it.
+
+Pass 1: data retention (demo device, quick preset, equalizer profile)
+  Baseline: 1.0.2 installed and launched (versionCode 1000002, versionName
+  1.0.2). With the demo mode enabled, the demo Liberty 4 Pro was saved:
+    My devices: SOUNDCORE · DEMO / Liberty 4 Pro / Demo / Open
+  In 1.0.2 the following 1.x data was created:
+    Quick Presets: "acceptance-preset" (list shows Apply / Edit)
+    Equalizer -> Save profile: "acceptance-eq" (My profiles)
+  Update: adb install -r openscl4-2.14.0-android-x86_64.apk -> "Success"
+  Package after update:
+    versionCode=2014000 versionName=2.14.0
+    firstInstallTime 2026-12-07 22:33:05 (unchanged, so this was an in-place
+    update, not a reinstall); lastUpdateTime advanced.
+  After the update, without any data wipe:
+    My devices still lists SOUNDCORE · DEMO / Liberty 4 Pro / Demo / Open.
+    Quick Presets still lists "acceptance-preset" (Apply / Edit).
+    Equalizer -> My profiles still lists "acceptance-eq".
+    Logcat on the first 2.14.0 start:
+      openscq30-lib: openscq30_lib::storage::migration: migrate;
+      openscq30-lib: openscq30_lib::storage::migration: on migration version 1
+    The modular pilot screen showed the 1.x card
+      "1.x profiles" / "1.x profiles and quick presets were migrated"
+    and the migrated preset was resolvable and applicable in the pilot:
+      "Migrated quick presets" / "acceptance-preset" -> Apply ->
+      "Migrated preset" / "Applied" / "Noise canceling"
+
+Pass 2: widget configuration across the signed update
+  Fresh 1.0.2 install; widget pinned from 1.0.2 Settings -> Home screen widget
+  (system pin dialog "OpenSCL4 3x1" -> "Add to home screen"); the home screen
+  rendered the 1.0.2 widget ("Disconnected"). Then 2.14.0 was installed over it
+  (adb install -r -> Success). After the update:
+    - the home screen still renders the same widget;
+    - dumpsys appwidget still has the launcher-host instance bound to
+      io.github.sckrat.openscl4/com.oppzippy.openscq30.widget.SettingWidgetReceiver
+      (the launcher re-adds the instance on package update; the provider uid and
+      widget id changed with the new package install, the placed configuration
+      stayed);
+    - the LDAC tile component was re-added to the Quick Settings list after the
+      update (cmd statusbar add-tile), confirming the tile registration is live.
+  Screenshot: 276-android-upgrade-widget.png (home-screen widget after the
+  1.0.2 -> 2.14.0 update).
+
+What this does and does not prove
+  - Proves: signature compatibility, successful in-place update, app launch
+    after update, retention of the saved device, the quick preset, the equalizer
+    profile and the placed widget, and that the 1.x -> 2.x storage migration runs
+    on the real upgraded app data (log and migrated-preset application).
+  - Does not prove: read-back of the app's private database; this release build
+    is not debuggable and the emulator image is a production build, so app
+    directories were not read. The migration rules themselves are covered by
+    the JVM/Robolectric tests (see 276-android-jvm.txt).
+  - Does not prove the real-phone scenarios (see 276-android-blocked.txt).

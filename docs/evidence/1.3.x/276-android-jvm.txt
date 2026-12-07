@@ -1,0 +1,38 @@
+#276 Android JVM/Rust checks
+
+Host: Windows 10/11 x86_64 (AMD Ryzen 5 5600X), worktree
+D:\OpenSCL4-wt\276-android-acceptance at cab31d94e910eae93be043ef60ad313bd12f5431
+Rust: 1.99.1 (rust-toolchain.toml pinned); Python 3.11.15.
+Local JDK: JetBrains Runtime 25.0.3 (Android Studio jbr). The pinned JDK 21 is
+not installed on this host; the release build itself used Temurin 21.0.13.1 in
+CI. Gradle 9.8.1 (wrapper) ran the JVM tests under JBR 25.
+
+Rust adapter:
+
+  cargo test --locked -p openscq30-android
+    running 53 tests
+    test result: ok. 53 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+
+  cargo fmt --all --check
+    exit 0
+
+  cargo clippy --locked -p openscq30-android --all-targets -- -D warnings
+    Finished dev profile; exit 0
+
+JVM/Robolectric (android/):
+
+  .\gradlew.bat :buildSrc:test :app:testX86_64DebugUnitTest --console=plain
+    BUILD SUCCESSFUL in 9m 1s
+    50 actionable tasks: 50 executed
+    > Task :app:testX86_64DebugUnitTestRobolectric
+    > Task :app:testX86_64DebugUnitTest
+
+  app/build/test-results/testX86_64DebugUnitTest XML: 68 suites,
+    445 tests, 0 failures, 0 errors, 0 skipped
+  buildSrc/build/test-results/test XML: 4 tests, 0 failures
+
+These suites include the modular pilot state/session tests, the reconnect
+coordinator ordering tests with virtual time, the 1.x profile migration tests
+(ProfileStore, Room quick preset slots) and the notification/widget/tile
+projection tests; they are not a substitute for the emulator checks or for the
+physical-phone scenarios in 276-android-blocked.txt.
