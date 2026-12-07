@@ -4,15 +4,22 @@
 //! the chart, the range and the availability come from the confirmed snapshot together with the core's own model
 //! rule and gain constants. A requested gain is never written into the page as a confirmed value. The band write is
 //! the session's live equalizer value ([`SessionHandle::set_eq_live_in_generation`]): the shown curve keeps the
-//! accepted position as pending until a fresh confirmed snapshot reports it, and a value the state cannot carry
-//! (an acknowledgement-only model) is reconciled with the confirmed curve after a bounded settle window. A typed
-//! admission refusal before any frame is shown by the page's localized result: the model does not support equalizer
-//! writes, the confirmed state does not admit one, the shown connection is not ready, or the core refuses the
-//! requested curve (the A3949's custom-curve refusal is the measured case).
+//! accepted position as pending until a fresh confirmed snapshot reports it. A typed admission refusal before any
+//! frame is shown by the page's localized result: the model does not support equalizer writes, the confirmed state
+//! does not admit one, the shown connection is not ready, or the core refuses the requested curve (the A3949's
+//! custom-curve refusal is the measured case).
+//!
+//! A value the session accepted is **not** a confirmed write: it is only queued. When the session's state cannot
+//! report the requested curve (an acknowledgement-only model), no confirmed snapshot ever matches it, and the bounded
+//! settle window does not turn the request into a confirmation either. The page then reports the write as
+//! unconfirmed and keeps the last confirmed snapshot in the bands, the chart and the curve, instead of implying that
+//! the device kept its previous value.
 //!
 //! The typed refusal also uses the window's existing error banner, whose Retry re-submits the refused equalizer
-//! value — the banner context tells the retry which typed request it belongs to (a sound-mode failure keeps its own
-//! request). A successful equalizer write dismisses an equalizer banner; it leaves a sound-mode banner alone.
+//! value. The banner belongs to one command identity ([`BannerBinding`]): a sound-mode failure keeps its own request,
+//! the equalizer's result cannot replace it and the other way round, and a result of a connection the window no
+//! longer shows is ignored. A successful submission of a newer equalizer value resolves only an equalizer banner of
+//! the same area; it confirms nothing.
 //!
 //! Saved equalizer profiles, import/export and the device's own preset selection are not part of this milestone:
 //! the modular session has no typed command for them yet, so the page hides those panels instead of showing dead
@@ -23,11 +30,14 @@ use std::{
     time::Duration,
 };
 
-use openscl4_models::{DeviceState, EqualizerSetting, ModelDriver, SoundModeSetting};
-use openscl4_session::{ConnectionState, DispatchError, SessionHandle, SessionView};
-use openscq30_i18n::Translate;
+use openscl4_models::{DeviceState, EqualizerSetting, ModelDriver};
+use openscl4_session::{ConnectionState, DispatchError, SessionView};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
+use super::{
+    app_session::SessionRef,
+    banner::{BannerBinding, CommandToken, RetryAction, tone_of_dispatch_error},
+};
 use crate::{
     Actions, AppState, AppWindow, EqOutcome,
     equalizer::{self, Numbers},
@@ -38,19 +48,10 @@ use crate::{
 /// A readable model clears the pending position as soon as a fresh confirmed snapshot reports the written curve. A
 /// model whose state cannot carry the curve (an acknowledgement-only custom curve) has no completion the pilot can
 /// observe, so this window covers the session's send timeout (2 s), its equalizer write interval (80 ms), its reply
-/// timeout (1.5 s) and read-back interval (100 ms) before the page returns to what the device reports. It is a
-/// bounded fallback, not an observation of the acknowledgement.
+/// timeout (1.5 s) and read-back interval (100 ms) before the page reports the write as unconfirmed. It is a bounded
+/// fallback, not an observation of the acknowledgement: when it expires the page keeps the last confirmed curve and
+/// says that the request was not confirmed.
 const PENDING_SETTLE: Duration = Duration::from_secs(4);
-
-/// The request the window's Retry re-submits.
-///
-/// The banner belongs to one typed request, so a failed sound-mode change and a failed equalizer change keep
-/// separate context instead of one retrying the other.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum RetryAction {
-    Mode(SoundModeSetting),
-    Equalizer(EqualizerSetting),
-}
 
 /// A live equalizer position shown until the session confirms it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,11 +86,16 @@ impl EqState {
     /// Takes the confirmed values of a new session snapshot.
     ///
     /// A lost or recovering link drops the pending position but keeps the last confirmed curve; a fresh confirmed
-    /// curve that reports the pending position clears it, so the page returns to the device's own snapshot.
+    /// curve that reports the pending position clears it, so the page returns to the device's own snapshot. An
+    /// unconfirmed notice belongs to the connection whose write it describes, so a new generation clears it.
     fn apply_view(&mut self, view: &SessionView) {
+        let new_generation = view.generation != self.generation;
         self.generation = view.generation;
         self.connected = matches!(view.connection, ConnectionState::Ready(_));
         self.confirmed = view.last_confirmed;
+        if new_generation {
+            self.outcome = EqOutcome::None;
+        }
         if !self.connected {
             self.pending = None;
             self.abort_settle();
@@ -99,6 +105,11 @@ impl EqState {
                     curve.volume_adjustments == pending.setting.volume_adjustments
                 }))
         {
+            // A fresh confirmed snapshot that reports the accepted curve is the confirmation; it clears both the
+            // pending position and any earlier refusal notice of the same page.
+            if pending.generation == self.generation {
+                self.outcome = EqOutcome::None;
+            }
             self.pending = None;
             self.abort_settle();
         }
@@ -200,41 +211,43 @@ fn settle_is_current(pending: Option<Pending>, generation: u64, setting: Equaliz
 
 /// Clears the pending position a settle deadline was scheduled for, returning whether it did.
 ///
-/// This is the acknowledgement-only case: no confirmed snapshot ever reports the curve, so the deadline gives the
-/// page back to the device's own state instead of showing the request forever. A newer value, a cleared position or
-/// another connection's position is left alone.
+/// This is the acknowledgement-only case: no confirmed snapshot ever reports the curve, so the deadline stops
+/// showing the request as awaiting an answer. It does **not** confirm the write and does not pretend the device kept
+/// its previous value: the page reports the write as unconfirmed and keeps the last confirmed snapshot in the bands,
+/// chart and curve.
 fn settle_expiry(state: &mut EqState, generation: u64, setting: EqualizerSetting) -> bool {
     if !settle_is_current(state.pending, generation, setting) {
         return false;
     }
     state.pending = None;
+    state.outcome = EqOutcome::Unconfirmed;
     true
 }
 
-/// The Equalizer page's actions and publication, tied to one session handle.
+/// The Equalizer page's actions and publication, tied to the active session and the window's banner.
 #[derive(Clone)]
 pub(super) struct EqBinding {
-    handle: SessionHandle,
+    session: SessionRef,
     runtime: tokio::runtime::Handle,
     state: Arc<Mutex<EqState>>,
     numbers: Numbers,
-    /// The last typed request the error banner's Retry belongs to; shared with the sound-mode actions.
-    retry: Arc<Mutex<Option<RetryAction>>>,
+    /// The window's one banner; a refused equalizer value stores its own command identity in it.
+    banner: BannerBinding,
 }
 
 impl EqBinding {
     pub(super) fn new(
-        handle: SessionHandle,
+        session: SessionRef,
         runtime: tokio::runtime::Handle,
         numbers: Numbers,
-        retry: Arc<Mutex<Option<RetryAction>>>,
+        banner: BannerBinding,
     ) -> Self {
         Self {
-            handle,
+            session,
             runtime,
             state: Arc::new(Mutex::new(EqState::new())),
             numbers,
-            retry,
+            banner,
         }
     }
 
@@ -308,7 +321,7 @@ impl EqBinding {
         let Some(setting) = self.lock().curve_with(band, gain) else {
             return;
         };
-        self.submit(window, setting);
+        self.submit(window, setting, None);
     }
 
     /// Reads a typed value as the shared client rule parses it, then submits it.
@@ -328,7 +341,7 @@ impl EqBinding {
         let Some(setting) = self.lock().curve_with(band, gain) else {
             return;
         };
-        self.submit(window, setting);
+        self.submit(window, setting, None);
     }
 
     /// Writes a flat user-defined curve through the same live equalizer value.
@@ -337,23 +350,29 @@ impl EqBinding {
             return;
         };
         let flat = vec![0; equalizer.band_hz.len()];
-        self.submit(window, equalizer::custom_curve(&flat));
+        self.submit(window, equalizer::custom_curve(&flat), None);
     }
 
-    /// Submits the equalizer value the error banner's Retry belongs to; `false` when the banner is not this page's.
-    pub(super) fn retry(&self, window: &AppWindow) -> bool {
-        let setting = {
-            let retry = self
-                .retry
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner());
-            match *retry {
-                Some(RetryAction::Equalizer(setting)) => setting,
-                _ => return false,
-            }
-        };
-        self.submit(window, setting);
-        true
+    /// Submits the equalizer value the shown banner's Retry belongs to, keeping its command identity.
+    pub(super) fn retry(&self, window: &AppWindow, setting: EqualizerSetting, token: CommandToken) {
+        self.submit(window, setting, Some(token));
+    }
+
+    /// Clears the page when a new session attempt starts; the confirmed snapshot republishes it.
+    pub(super) fn reset_for_open(&self, window: &AppWindow) {
+        {
+            let mut state = self.lock();
+            state.abort_settle();
+            *state = EqState::new();
+        }
+        self.republish(window);
+    }
+
+    /// Drops the settle timer and the pending position when the window leaves.
+    pub(super) fn stop(&self) {
+        let mut state = self.lock();
+        state.abort_settle();
+        state.pending = None;
     }
 
     fn set_outcome(&self, window: &AppWindow, outcome: EqOutcome) {
@@ -361,13 +380,22 @@ impl EqBinding {
         window.global::<AppState>().set_eq_outcome(outcome);
     }
 
-    /// Publishes one live value and shows it as pending until a confirmed snapshot or the settle window reports it.
+    /// Submits one live value and shows it as pending until a confirmed snapshot reports it.
     ///
-    /// The generation check and the publication happen under the session's submission order, so a value moved on a
-    /// connection the page no longer shows is refused with a typed `NotReady` before any frame.
-    fn submit(&self, window: &AppWindow, setting: EqualizerSetting) {
+    /// `Ok(())` from the session only means the value was queued, not that the device confirmed it. The generation
+    /// check and the publication happen under the session's submission order, so a value moved on a connection the
+    /// page no longer shows is refused with a typed `NotReady` before any frame. A retry keeps the identity of the
+    /// banner it repeats, so its success can resolve exactly that banner.
+    fn submit(&self, window: &AppWindow, setting: EqualizerSetting, retry: Option<CommandToken>) {
         let generation = self.lock().generation;
-        match self.handle.set_eq_live_in_generation(setting, generation) {
+        let Some(handle) = self.session.handle() else {
+            return;
+        };
+        let token = retry.unwrap_or_else(|| {
+            self.banner
+                .submit(generation, RetryAction::Equalizer(setting))
+        });
+        match handle.set_eq_live_in_generation(setting, generation) {
             Ok(()) => {
                 {
                     let mut state = self.lock();
@@ -377,8 +405,10 @@ impl EqBinding {
                     });
                     state.outcome = EqOutcome::None;
                 }
-                // A successful value resolves the equalizer banner it may have been retried from.
-                self.clear_equalizer_banner(window);
+                // A value this page just queued supersedes the page's older refusal banner; it confirms nothing,
+                // and a sound-mode banner is left alone. The pending position says the write is still awaited.
+                self.banner
+                    .clear_area(window, generation, RetryAction::Equalizer(setting));
                 self.schedule_settle(window, generation, setting);
             }
             Err(error) => {
@@ -390,38 +420,19 @@ impl EqBinding {
                 }
                 // The window's existing banner carries the retry for the refused value, exactly as a refused
                 // sound-mode change does; a typed cause the page has its own words for is shown by the page.
-                window
-                    .global::<AppState>()
-                    .set_error_label(equalizer_setting_label().into());
-                *self
-                    .retry
-                    .lock()
-                    .unwrap_or_else(|poison| poison.into_inner()) =
-                    Some(RetryAction::Equalizer(setting));
+                self.banner
+                    .fail(window, token, tone_of_dispatch_error(&error));
                 tracing::debug!("the pilot refused the equalizer value: {error:?}");
             }
         }
         self.republish(window);
     }
 
-    /// Dismisses the banner and the retry of a refused equalizer value, if the banner is this page's.
-    fn clear_equalizer_banner(&self, window: &AppWindow) {
-        let mut retry = self
-            .retry
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        if matches!(*retry, Some(RetryAction::Equalizer(_))) {
-            *retry = None;
-            drop(retry);
-            window.global::<AppState>().set_error_label("".into());
-        }
-    }
-
     /// Reconciles a pending position whose answer the confirmed state may never carry.
     ///
     /// This is the acknowledgement-only case: the session accepted the custom curve, but the state reports only the
-    /// preset id, so no confirmed snapshot ever matches the shown bands. After the settle window the page returns to
-    /// the confirmed curve instead of showing the request forever.
+    /// preset id, so no confirmed snapshot ever matches the shown bands. After the settle window the page reports the
+    /// write as unconfirmed and keeps the last confirmed curve; it does not imply the device kept the old value.
     fn schedule_settle(&self, window: &AppWindow, generation: u64, setting: EqualizerSetting) {
         if let Some(settle) = self.lock().settle.take() {
             settle.abort();
@@ -447,11 +458,6 @@ impl EqBinding {
         });
         self.lock().settle = Some(task);
     }
-}
-
-/// The banner label of a refused equalizer value: the translated name of the equalizer setting.
-pub(super) fn equalizer_setting_label() -> String {
-    openscq30_lib::settings::SettingId::VolumeAdjustments.translate()
 }
 
 /// Publishes the page's `AppState.eq-*` values from the confirmed state; nothing here is a requested value.
@@ -564,11 +570,25 @@ pub(super) fn publish_snapshot(window: &AppWindow, view: &SessionView, numbers: 
     publish_eq(window, &state, numbers);
 }
 
+/// Publishes the page after a write the device never confirmed, for the window wiring test: the pending position is
+/// gone, the last confirmed curve is still shown and the page reports the unconfirmed write.
+#[cfg(test)]
+pub(super) fn publish_unconfirmed_snapshot(
+    window: &AppWindow,
+    view: &SessionView,
+    numbers: Numbers,
+) {
+    let mut state = EqState::new();
+    state.apply_view(view);
+    state.outcome = EqOutcome::Unconfirmed;
+    publish_eq(window, &state, numbers);
+}
+
 #[cfg(test)]
 mod tests {
     use openscl4_models::{EQUALIZER_BANDS, ModelDriver};
     use openscl4_protocol::FrameDecoder;
-    use openscl4_session::{ReconnectPolicy, SessionRunner};
+    use openscl4_session::{ReconnectPolicy, SessionHandle, SessionRunner};
     use openscl4_transport::{ConnectTarget, RedactedMac};
     use openscl4_transport_mock::{VirtualA3909, VirtualA3949};
 
@@ -774,7 +794,7 @@ mod tests {
 
     /// The A3909 state carries only the preset id, so a live custom curve can be acknowledged but never confirmed.
     /// The page's typed path is exercised against a real session: the request is accepted, no fresh snapshot carries
-    /// it, and the bounded settle returns the page to the curve the device reports.
+    /// it, and the bounded settle reports the write as unconfirmed while keeping the confirmed curve.
     #[tokio::test(start_paused = true)]
     async fn the_a3909_live_curve_waits_for_a_confirmation_the_state_cannot_carry() {
         let handle =
@@ -813,14 +833,54 @@ mod tests {
             );
         }
 
-        // The bounded settle is the acknowledgement-only fallback: the page returns to what the device reports.
+        // The bounded settle is the acknowledgement-only fallback: the page stops awaiting the answer, reports the
+        // write as unconfirmed and keeps the curve the device reports. It never claims the device kept the old value.
         assert!(settle_expiry(&mut eq, view.generation, requested));
         assert_eq!(None, eq.pending_curve());
+        assert_eq!(EqOutcome::Unconfirmed, eq.outcome);
         assert_eq!(
             Some(reported.volume_adjustments),
-            eq.shown_curve().map(|curve| curve.volume_adjustments)
+            eq.shown_curve().map(|curve| curve.volume_adjustments),
+            "the last confirmed curve stays on the page"
         );
         handle.close().await.expect("close the virtual link");
+    }
+
+    #[test]
+    fn a_confirmed_snapshot_clears_the_unconfirmed_notice() {
+        let state = a3954_state();
+        let mut eq = EqState::new();
+        eq.apply_view(&ready(state));
+        let setting = eq.curve_with(0, 45).expect("the band exists");
+        eq.pending = Some(Pending {
+            generation: 1,
+            setting,
+        });
+        assert!(settle_expiry(&mut eq, 1, setting));
+        assert_eq!(EqOutcome::Unconfirmed, eq.outcome);
+
+        // A fresh confirmed snapshot that reports the requested curve is the confirmation the settle could not see.
+        let mut confirmed = state;
+        confirmed.equalizer = Some(setting);
+        confirmed.equalizer_left = Some(setting);
+        eq.pending = Some(Pending {
+            generation: 1,
+            setting,
+        });
+        eq.apply_view(&ready(confirmed));
+        assert_eq!(None, eq.pending);
+        assert_eq!(
+            EqOutcome::None,
+            eq.outcome,
+            "a confirmed write clears the unconfirmed notice"
+        );
+
+        // Another generation's snapshot starts a new page state: the old notice cannot outlive its connection.
+        eq.outcome = EqOutcome::Unconfirmed;
+        let mut newer = ready(confirmed);
+        newer.generation = 2;
+        eq.apply_view(&newer);
+        assert_eq!(EqOutcome::None, eq.outcome);
     }
 
     #[test]
@@ -838,15 +898,19 @@ mod tests {
         // A value from another connection and a newer value are not this deadline's position.
         assert!(!settle_expiry(&mut eq, 2, setting));
         assert_eq!(Some(setting), eq.pending_curve());
+        assert_eq!(EqOutcome::None, eq.outcome);
         assert!(!settle_expiry(&mut eq, 1, newer));
         assert_eq!(Some(setting), eq.pending_curve());
-        // The matching deadline clears the pending position, and the page then publishes the confirmed curve.
+        assert_eq!(EqOutcome::None, eq.outcome);
+        // The matching deadline drops the pending position, reports the write as unconfirmed and keeps the confirmed
+        // curve, without claiming the device kept it.
         assert!(settle_expiry(&mut eq, 1, setting));
         assert_eq!(None, eq.pending_curve());
+        assert_eq!(EqOutcome::Unconfirmed, eq.outcome);
         assert_eq!(
             eq.confirmed_curve().map(|curve| curve.volume_adjustments),
             eq.shown_curve().map(|curve| curve.volume_adjustments),
-            "the acknowledgement-only case returns to what the device reports"
+            "the acknowledgement-only case keeps the last confirmed curve"
         );
     }
 
@@ -889,12 +953,12 @@ mod tests {
             task.await.expect("the settle task completes"),
             "the deadline drops the position it was scheduled for"
         );
+        let state = shared.lock().expect("the state is not poisoned");
+        assert_eq!(None, state.pending_curve());
         assert_eq!(
-            None,
-            shared
-                .lock()
-                .expect("the state is not poisoned")
-                .pending_curve()
+            EqOutcome::Unconfirmed,
+            state.outcome,
+            "a settle deadline reports the write as unconfirmed, not as applied"
         );
     }
 }

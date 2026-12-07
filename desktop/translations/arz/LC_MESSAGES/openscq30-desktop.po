@@ -244,6 +244,12 @@ msgstr "إعدادات البلوتوث"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "مقدرناش نغيّر „{}“. الجهاز فضل على القيمة القديمة."
 
+msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "تم إرسال تغيير «{}»، لكن الجهاز لم يؤكده. القيمة الحالية غير معروفة."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "تم إرسال التغيير، لكن الجهاز لم يؤكده. يتم عرض آخر منحنى مؤكد."
+
 msgid "Retry"
 msgstr "جرّب تاني"
 

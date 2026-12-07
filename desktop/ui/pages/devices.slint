@@ -87,7 +87,7 @@ component DeviceCardView inherits Rectangle {
             icon: Icons.chevron;
             clicked => { Actions.navigate(Page.overview); }
         }
-        if ConnectionActions.offers-connect(root.live, AppState.pilot-limited): Button {
+        if ConnectionActions.offers-connect(root.live): Button {
             text: root.connecting ? @tr("Connecting…") : @tr("Connect");
             enabled: !root.connecting;
             has-icon: true;
@@ -279,9 +279,9 @@ export component ConnectionState inherits VerticalLayout {
             icon: Icons.external;
             clicked => { Actions.open-system-settings(SystemPage.bluetooth); }
         }
-        // The pilot starts its one virtual session by itself; it cannot reopen it from this screen, so the failed
-        // connection screen does not offer a Connect button that could only repeat the failure. The release window
-        // keeps the button (the pilot-only flag is false there).
+        // The pilot opens a catalog entry from its card, which installs Connect; this screen's action is the release
+        // window's reconnect and would share the error banner's Retry, so the pilot leaves it hidden and offers My
+        // devices instead. The release window keeps the button (the pilot-only flag is false there).
         if AppState.connection != Connection.connecting && AppState.connection != Connection.recovering && AppState.connection != Connection.bluetooth-off && !AppState.pilot-limited: Button {
             text: AppState.connection == Connection.lost ? @tr("Connect again") : @tr("Connect");
             kind: ButtonKind.primary;

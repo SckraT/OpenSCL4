@@ -244,6 +244,12 @@ msgstr "Pengaturan Bluetooth"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Tidak dapat mengubah “{}”. Perangkat tetap memakai nilai sebelumnya."
 
+msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "Perubahan “{}” telah dikirim, tetapi perangkat tidak mengonfirmasinya. Nilai saat ini tidak diketahui."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "Perubahan telah dikirim, tetapi perangkat tidak mengonfirmasinya. Kurva terakhir yang dikonfirmasi ditampilkan."
+
 msgid "Retry"
 msgstr "Coba lagi"
 

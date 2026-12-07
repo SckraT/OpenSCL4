@@ -12,8 +12,10 @@
 //! presents.
 
 mod app_eq;
+mod app_session;
 mod app_wiring;
 mod audio;
+mod banner;
 mod connection;
 mod devices;
 mod lifecycle;

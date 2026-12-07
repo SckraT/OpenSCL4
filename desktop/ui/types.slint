@@ -22,13 +22,14 @@ export enum Page {
 
 export enum Connection { no-device, off, connecting, connected, recovering, lost, bluetooth-off, failed }
 
-// Which connection actions the window offers. The pilot starts its one virtual session by itself and cannot reopen
-// it from the window, so it offers neither Connect nor Cancel in any state; the release window offers both.
+// Which connection actions the window offers. A card that is not live offers Connect, and the window that installs
+// the action (release window and pilot alike) can open that entry; a live card opens the device page instead. The
+// pilot starts its own session but can open another catalog entry, so Connect is a real action there; Cancel stays
+// pilot-only-hidden because the pilot has no cancellation the window could ask for.
 export global ConnectionActions {
-    // Whether a device card offers Connect. A live card opens the device page instead, and a pilot card has no
-    // connection action to offer.
-    public pure function offers-connect(live: bool, pilot-limited: bool) -> bool {
-        return !live && !pilot-limited;
+    // Whether a device card offers Connect. A live card opens the device page instead.
+    public pure function offers-connect(live: bool) -> bool {
+        return !live;
     }
     // Whether the connection screen offers Cancel. A pilot session has no cancellation the window could ask for.
     public pure function offers-cancel(connection: Connection, pilot-limited: bool) -> bool {
@@ -41,8 +42,8 @@ export enum ControlSide { left, right }
 
 export enum FailureKind { none, not-found, timed-out, other, unidentified }
 
-// the typed result of a refused equalizer value: the model or its confirmed state cannot take it
-export enum EqOutcome { none, unsupported, unavailable, not-ready, invalid }
+// the typed result of an equalizer submission: a value refused before a frame, or a value the device did not confirm
+export enum EqOutcome { none, unsupported, unavailable, not-ready, invalid, unconfirmed }
 
 // short messages at the bottom of the window; some say how many with AppState.toast-count
 export enum ToastKind { none, copied, profile-saved, profile-deleted, file-saved, imported, migrated, preset-applied, preset-deleted, preset-replaced, preset-loaded }
@@ -368,8 +369,10 @@ export global AppState {
     in property <bool> has-spatial;
     in property <string> case-battery;
 
-    // a change the device did not take, shown above the page
+    // a change the device did not take, shown above the page; when the write was sent but not confirmed, the window
+    // must not claim the device kept its previous value
     in property <string> error-label;
+    in property <bool> error-unconfirmed;
     in property <ToastKind> toast;
     in property <int> toast-count;
     in property <string> toast-name;

@@ -244,6 +244,12 @@ msgstr "Bluetooth ayarları"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "“{}” değiştirilemedi. Cihaz önceki değerini korudu."
 
+msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "“{}” değişikliği gönderildi, ancak cihaz bunu doğrulamadı. Geçerli değer bilinmiyor."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "Değişiklik gönderildi, ancak cihaz bunu doğrulamadı. Son doğrulanan eğri gösteriliyor."
+
 msgid "Retry"
 msgstr "Yeniden dene"
 

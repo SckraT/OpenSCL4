@@ -244,6 +244,12 @@ msgstr "Параметри Bluetooth"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Не вдалося змінити «{}». Пристрій зберіг попереднє значення."
 
+msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "Зміну «{}» надіслано, але пристрій її не підтвердив. Поточне значення невідоме."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "Зміну надіслано, але пристрій її не підтвердив. Показано останню підтверджену криву."
+
 msgid "Retry"
 msgstr "Повторити"
 

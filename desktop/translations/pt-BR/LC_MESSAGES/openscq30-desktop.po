@@ -244,6 +244,12 @@ msgstr "Configurações de Bluetooth"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "Não foi possível alterar “{}”. O dispositivo manteve o valor anterior."
 
+msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "A alteração de “{}” foi enviada, mas o dispositivo não a confirmou. O valor atual é desconhecido."
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "A alteração foi enviada, mas o dispositivo não a confirmou. A última curva confirmada é exibida."
+
 msgid "Retry"
 msgstr "Tentar de novo"
 

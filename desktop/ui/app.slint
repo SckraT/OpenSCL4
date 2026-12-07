@@ -66,7 +66,12 @@ export component AppWindow inherits Window {
                     if root.device-page && AppState.error-label != "": Banner {
                         error: true;
                         icon: Icons.warning;
-                        text: @tr("Could not change “{}”. The device kept its previous value.", AppState.error-label);
+                        // A refusal before any frame leaves the device's previous value in place. A write that may
+                        // have reached the device but was not confirmed says nothing about its current value, so the
+                        // window must not claim it kept the old one.
+                        text: AppState.error-unconfirmed
+                            ? @tr("The change to “{}” was sent, but the device did not confirm it. Its current value is unknown.", AppState.error-label)
+                            : @tr("Could not change “{}”. The device kept its previous value.", AppState.error-label);
                         Button {
                             text: @tr("Retry");
                             kind: ButtonKind.soft;

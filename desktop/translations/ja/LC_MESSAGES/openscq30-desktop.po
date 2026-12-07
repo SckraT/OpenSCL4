@@ -244,6 +244,12 @@ msgstr "Bluetooth の設定"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "「{}」を変更できませんでした。デバイスは以前の値のままです。"
 
+msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "「{}」の変更は送信されましたが、デバイスは確認していません。現在の値は不明です。"
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "変更は送信されましたが、デバイスは確認していません。最後に確認されたカーブを表示しています。"
+
 msgid "Retry"
 msgstr "再試行"
 

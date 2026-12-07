@@ -24,8 +24,50 @@
   Button name='Open'
   Image name=''
   Text name='Open'
+  Text name='SOUNDCORE · A3954'
+  Image name=''
+  Text name='Liberty 4 Pro'
+  Text name='Saved device · Not connected'
+  Button name='Connect'
+  Image name=''
+  Text name='Connect'
   Text name='Connected to Liberty 4 Pro'
-saved D:\OpenSCL4-target\272\evidence-en\en-devices.png
+saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-devices.png
+=== My devices page after connecting the saved record ===
+  Button name='Liberty 4 Pro'
+  Image name=''
+  Text name='Liberty 4 Pro'
+  Text name='Connected'
+  TabItem name='Overview'
+  Image name=''
+  Text name='Overview'
+  Text name='SOUND'
+  TabItem name='Equalizer'
+  Image name=''
+  Text name='Equalizer'
+  TabItem name='My devices'
+  Image name=''
+  Text name='My devices'
+  Text name='My devices'
+  Text name='Your devices.'
+  Text name='All your familiar headphones in one place.'
+  Text name='SOUNDCORE · A3954'
+  Image name=''
+  Text name='Liberty 4 Pro'
+  Text name='Demo device · Not connected'
+  Button name='Connect'
+  Image name=''
+  Text name='Connect'
+  Text name='SOUNDCORE · A3954'
+  Image name=''
+  Text name='Liberty 4 Pro'
+  Text name='04.29 / 04.29 / 01.58'
+  Text name='Connected'
+  Button name='Open'
+  Image name=''
+  Text name='Open'
+  Text name='Connected to Liberty 4 Pro'
+saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-devices-saved-connected.png
 === Overview page ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -75,7 +117,7 @@ saved D:\OpenSCL4-target\272\evidence-en\en-devices.png
   Text name='Normal'
   Text name='Noise Canceling'
   Text name='Connected to Liberty 4 Pro'
-saved D:\OpenSCL4-target\272\evidence-en\en-overview.png
+saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-overview.png
 === after Left five times ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -125,7 +167,7 @@ saved D:\OpenSCL4-target\272\evidence-en\en-overview.png
   Text name='Normal'
   Text name='Noise Canceling'
   Text name='Connected to Liberty 4 Pro'
-saved D:\OpenSCL4-target\272\evidence-en\en-mode-changed.png
+saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-mode-changed.png
 === after restoring the noise-canceling position ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -239,8 +281,8 @@ saved D:\OpenSCL4-target\272\evidence-en\en-mode-changed.png
   Image name=''
   Text name='Drag the points on the chart, move the sliders with ↑ ↓ or type the values.'
   Text name='Connected to Liberty 4 Pro'
-saved D:\OpenSCL4-target\272\evidence-en\en-equalizer.png
-saved D:\OpenSCL4-target\272\evidence-en\en-equalizer-band.png
+saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-equalizer.png
+saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-equalizer-band.png
 === after the equalizer arrow keys on 100 Hz ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -305,8 +347,8 @@ saved D:\OpenSCL4-target\272\evidence-en\en-equalizer-band.png
   Image name=''
   Text name='Drag the points on the chart, move the sliders with ↑ ↓ or type the values.'
   Text name='Connected to Liberty 4 Pro'
-saved D:\OpenSCL4-target\272\evidence-en\en-equalizer-key.png
-saved D:\OpenSCL4-target\272\evidence-en\en-equalizer-restored.png
+saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-equalizer-key.png
+saved D:\OpenSCL4-wt\272-desktop-soundcorenext-ui\.local\pilot-app-check\en\en-equalizer-restored.png
 === keyboard navigation back to My devices ===
   Button name='Liberty 4 Pro'
   Image name=''
@@ -325,6 +367,13 @@ saved D:\OpenSCL4-target\272\evidence-en\en-equalizer-restored.png
   Text name='My devices'
   Text name='Your devices.'
   Text name='All your familiar headphones in one place.'
+  Text name='SOUNDCORE · A3954'
+  Image name=''
+  Text name='Liberty 4 Pro'
+  Text name='Demo device · Not connected'
+  Button name='Connect'
+  Image name=''
+  Text name='Connect'
   Text name='SOUNDCORE · A3954'
   Image name=''
   Text name='Liberty 4 Pro'

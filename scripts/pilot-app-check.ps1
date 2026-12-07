@@ -4,31 +4,38 @@ param(
     [string]$OutDir = ''
 )
 
-# Drives the closed pilot's existing OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the virtual
-# Liberty 4 Pro scenario with one modular session: the device card, the overview, the sound-mode scale and the
-# equalizer changed by keyboard, with the existing window only.
+# Drives the closed pilot's existing OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the modular
+# session with one owner: the saved-record catalog (the virtual Liberty 4 Pro and, through the debug-only test opener,
+# a saved Liberty 4 Pro record), the device cards and their Connect action, the overview, the sound-mode scale and the
+# equalizer changed by keyboard - all in the existing window, and the process exits with its session released.
+#
+# The saved-record path needs no Bluetooth: `OPENSCL4_PILOT_TEST_OPENER=virtual` makes the debug backend add one saved
+# record to the existing catalog and answer every entry with the virtual responder. A release build ignores it.
 #
 # Procedure:
-#   1. start `openscl4 --desktop-pilot` with an isolated configuration and the requested language;
-#   2. check the My devices page: the card names the connected Liberty 4 Pro, shows the firmware, offers Open, and
-#      the actions this milestone does not support are absent (no Add device/Forget device while pilot-limited);
-#   3. focus the card's Open button with UI Automation and press Enter: the Overview page of the same window opens;
-#   4. check the Overview: confirmed model/name/firmware/batteries, the existing 1-11 sound-mode scale with the
-#      confirmed position and the window's own mode labels and mode text, no unwired Edit device screen/Customize
-#      controls, and no Connect/Cancel action the pilot does not install;
-#   5. focus the scale slider, press Left five times with the keyboard: after the session confirms it, the scale
+#   1. start `openscl4 --desktop-pilot` with an isolated configuration, the requested language and the test opener;
+#   2. check the My devices page: the live virtual Liberty 4 Pro card (Open, confirmed firmware), the saved record
+#      card that offers Connect, and the actions this milestone does not support (no Add device/Forget device while
+#      pilot-limited, no Cancel the pilot does not install);
+#   3. focus the saved card's Connect with UI Automation and press Enter: the saved record opens through the test
+#      opener in the same window and one process, its card becomes the live one with the confirmed firmware, and the
+#      virtual card offers Connect again; take the screenshot;
+#   4. focus the card's Open button and press Enter: the Overview page of the same window opens;
+#   5. check the Overview: confirmed model/name/firmware/batteries, the existing 1-11 sound-mode scale with the
+#      confirmed position and the window's own mode labels and mode text, the hidden Edit device screen/Customize,
+#      and no Connect/Cancel action on the device page;
+#   6. focus the scale slider, press Left five times with the keyboard: after the session confirms it, the scale
 #      reports 6 (Normal) and the Overview names that mode - a request alone never changes it; press Right five
 #      times: the scale returns to 11 and names the noise-canceling strength;
-#   6. focus the sidebar's Equalizer entry and press Space: the existing Equalizer page opens in the same window;
-#   7. check the page shows the confirmed eight-band curve and range and hides the panels this milestone does not
+#   7. focus the sidebar's Equalizer entry and press Space: the existing Equalizer page opens in the same window;
+#   8. check the page shows the confirmed eight-band curve and range and hides the panels this milestone does not
 #      wire (saved profiles, import/export, device presets); take the page and focused-band screenshots;
-#   8. Tab from the sidebar into the page until a band slider has focus, press Down/Up twice: the slider reports the
+#   9. Tab from the sidebar into the page until a band slider has focus, press Down/Up twice: the slider reports the
 #      requested value, and after the pending-settle window the field still reports it - the request was confirmed
-#      by a fresh snapshot instead of only echoed; restore the band and read the restored value the same way, after
-#      the settle window;
-#   9. use the sidebar keyboard entries to return to My devices and then to Overview (Space/Enter), proving the
-#      keyboard navigates the existing window;
-#  10. capture the pages and write the UIA log.
+#      by a fresh snapshot instead of only echoed; restore the band and read the restored value the same way;
+#  10. use the sidebar keyboard entries to return to My devices and then to Overview (Space/Enter), proving the
+#      keyboard navigates the existing window; the same process and window stay throughout;
+#  11. close the window with WM_CLOSE: the pilot exits, which means its one session was closed and released.
 #
 # Evidence is written to -OutDir; the committed copy for #272 lives in docs/evidence/272-app-check-<language>-*.txt
 # and the screenshots in docs/images/appwindow-*.png. Exits 1 on a failed check. Windows, PowerShell 7, a built
@@ -59,6 +66,7 @@ public class PilotApp {
     [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr deviceContext, uint flags);
 }
 '@
@@ -98,14 +106,28 @@ function Dump-Tree([string]$title) {
 }
 # Waits until the window's automation tree contains the pattern; the polls are not logged, the caller records the
 # tree its checks read. A fixed sleep is not enough on a loaded machine: the page is ready when its controls appear.
+function Read-Tree {
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    return ($all | ForEach-Object { Describe $_ }) -join "`n"
+}
 function Wait-Tree([string]$namePattern, [int]$timeoutSeconds = 15) {
     $deadline = (Get-Date).AddSeconds($timeoutSeconds)
     $tree = ''
     while ((Get-Date) -lt $deadline) {
-        $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-        $tree = ($all | ForEach-Object { Describe $_ }) -join "`n"
+        $tree = Read-Tree
         if ($tree -match $namePattern) { return $tree }
         Start-Sleep -Milliseconds 250
+    }
+    return $tree
+}
+# Waits until the tree satisfies the condition, so a check that asserts a whole state does not race a fixed sleep.
+function Wait-Tree-Condition([scriptblock]$condition, [int]$timeoutSeconds = 20) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    $tree = ''
+    while ((Get-Date) -lt $deadline) {
+        $tree = Read-Tree
+        if (& $condition $tree) { return $tree }
+        Start-Sleep -Milliseconds 300
     }
     return $tree
 }
@@ -251,6 +273,9 @@ function Wait-Element-Value($element, [double]$expected, [int]$timeoutSeconds = 
 try {
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
     $env:SLINT_BACKEND = 'winit-software'
+    # The debug-only seam: one saved Liberty 4 Pro record is added to the existing catalog and every entry answers as
+    # the virtual responder, so the saved-record card path runs without Bluetooth.
+    $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
     $process = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
     function Find-Window {
         $script:foundWindow = [IntPtr]::Zero
@@ -300,12 +325,36 @@ try {
     $connectName = if ($Language -eq 'ru') { 'Подключить' } else { 'Connect' }
     $connectAgainName = if ($Language -eq 'ru') { 'Подключить снова' } else { 'Connect again' }
     $cancelName = if ($Language -eq 'ru') { 'Отменить' } else { 'Cancel' }
+    $connectedLabel = if ($Language -eq 'ru') { 'Подключено' } else { 'Connected' }
+    $savedNotConnected = if ($Language -eq 'ru') { 'Сохранённое устройство · Не подключено' } else { 'Saved device · Not connected' }
+    $demoNotConnected = if ($Language -eq 'ru') { 'Демоустройство · Не подключено' } else { 'Demo device · Not connected' }
+    $firmware = '04\.29 / 04\.29 / 01\.58'
     Check 'the connected Liberty 4 Pro card offers Open' (($devices -match "Button name='$openName'") -and ($devices -match 'Liberty 4 Pro'))
-    Check 'the card shows the confirmed firmware' ($devices -match '04\.29 / 04\.29 / 01\.58')
+    Check 'the card shows the confirmed firmware' ($devices -match $firmware)
+    Check 'the saved record from the existing catalog is offered next to the virtual device' ($devices -match [regex]::Escape($savedNotConnected))
+    Check 'the saved record offers the Connect action the pilot installs' ($devices -match [regex]::Escape("Button name='$connectName'"))
     Check 'the unwired Add device action is hidden' (-not ($devices -match "Button name='$addName'"))
     Check 'the unwired Forget action is hidden' (-not ($devices -match "Button name='$forgetName'"))
-    Check 'the pilot card offers no Connect action it does not install' (-not ($devices -match [regex]::Escape("Button name='$connectName'")))
-    Check 'the pilot card offers no Cancel action it does not install' (-not ($devices -match [regex]::Escape("Button name='$cancelName'")))
+    Check 'the pilot offers no Cancel action it does not install' (-not ($devices -match [regex]::Escape("Button name='$cancelName'")))
+
+    # The saved record opens through the existing card and the test opener: the same window shows the saved card as
+    # the live one with its confirmed firmware, the previous virtual session is gone, and one process stays.
+    Check 'Connect can be focused with the keyboard' (Focus-Named "^$connectName$")
+    Press-Key 0x0D
+    $connectedCondition = {
+        param($tree)
+        ($tree -match [regex]::Escape("Text name='$connectedLabel'")) -and
+        ($tree -notmatch [regex]::Escape($savedNotConnected)) -and
+        ($tree -match $firmware) -and
+        ($tree -match [regex]::Escape($demoNotConnected))
+    }.GetNewClosure()
+    $devicesConnected = Wait-Tree-Condition $connectedCondition
+    $devicesAfterConnect = Dump-Tree 'My devices page after connecting the saved record'
+    Save-Screenshot 'devices-saved-connected'
+    Check 'the saved record connects through the existing catalog and one session owner' ($devicesConnected -match [regex]::Escape("Text name='$connectedLabel'"))
+    Check 'the connected saved card shows its confirmed firmware' ($devicesAfterConnect -match $firmware)
+    Check 'the virtual device card now offers Connect again' ($devicesAfterConnect -match [regex]::Escape("Button name='$connectName'"))
+    Check 'the saved-record switch kept the one window and process' (($null -ne (Find-Window)) -and (-not $process.HasExited))
 
     Check 'Open can be focused with the keyboard' (Focus-Named "^$openName$")
     Press-Key 0x0D
@@ -324,9 +373,9 @@ try {
     $noiseStrength = if ($Language -eq 'ru') { 'Шумоподавление, сила 5' } else { 'Noise canceling, strength 5' }
     Check 'the confirmed Noise canceling position is named above the scale' ($overview -match [regex]::Escape("Text name='$noiseStrength'"))
     Check 'the scale shows its localized mode labels' (($overview -match [regex]::Escape("Text name='$normalLabel'")) -and ($overview -match [regex]::Escape("Text name='$transparencyLabel'")) -and ($overview -match [regex]::Escape("Text name='$noiseLabel'")))
-    Check 'the pilot offers no Connect action it does not install' (-not ($overview -match [regex]::Escape("Button name='$connectName'")))
-    Check 'the pilot offers no Connect again action it does not install' (-not ($overview -match [regex]::Escape("Button name='$connectAgainName'")))
-    Check 'the pilot offers no Cancel action it does not install' (-not ($overview -match [regex]::Escape("Button name='$cancelName'")))
+    Check 'the connected device page offers no Connect action' (-not ($overview -match [regex]::Escape("Button name='$connectName'")))
+    Check 'the connected device page offers no Connect again action' (-not ($overview -match [regex]::Escape("Button name='$connectAgainName'")))
+    Check 'the connected device page offers no Cancel action' (-not ($overview -match [regex]::Escape("Button name='$cancelName'")))
     Check 'the unwired Edit device screen action is hidden' (-not ($overview -match [regex]::Escape($editName)))
     Check 'the unwired Customize link is hidden' (-not ($overview -match [regex]::Escape($customizeName)))
     Check 'the unwired Settings page is hidden from the sidebar' (-not ($overview -match "Tab name='$settingsName'"))
@@ -416,6 +465,13 @@ try {
 
     Check 'the window kept its one connection' ([PilotApp]::IsWindowVisible($handle))
     Check 'the pilot is still the same single process' (-not $process.HasExited)
+
+    # Closing the window ends the pilot: the event loop returns, the backend closes its one session and waits for the
+    # transport release, and the process exits with success.
+    [PilotApp]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    $closed = $process.WaitForExit(20000)
+    Check 'closing the window ends the pilot process' $closed
+    Check 'the pilot exits only after its session is released' ($closed -and $process.ExitCode -eq 0)
 }
 finally {
     if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }

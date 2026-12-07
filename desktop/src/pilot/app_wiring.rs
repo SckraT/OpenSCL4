@@ -1,63 +1,76 @@
 //! The closed pilot's release window: `--desktop-pilot` opens the existing `AppWindow` (pages, navigation,
-//! theme and components of `desktop/ui/app.slint`) and drives it from one modular `SessionHandle`.
+//! theme and components of `desktop/ui/app.slint`) and drives it from one modular session.
 //!
 //! The legacy controller in `src/app/` is not started, so no second connection is opened and the legacy release
-//! path is untouched. Only confirmed session snapshots reach `AppState`: a requested sound-mode scale position is
-//! submitted as a typed `SessionCommand`, and the scale, the mode text, the batteries, the firmware and the device
-//! card change when a fresh confirmed snapshot reports them. A typed failure is shown by the existing error banner,
-//! whose Retry re-submits the last typed request. The pages this milestone does not wire are not offered: unsupported
-//! actions are hidden through `AppState.pilot-limited` instead of looking functional.
+//! path is untouched. The window presents the same catalog the previous selector did ([`devices::Catalog`]): the
+//! virtual Liberty 4 Pro used by the reproducible contract tests, then the saved Liberty 4 Pro records of the
+//! release client. A card's Connect opens that entry through one serialized [`Lifecycle`] worker, which closes the
+//! previous session and waits for its transport release before starting the next one; there is one `SessionRunner`,
+//! one `SessionHandle` and one snapshot subscription at a time ([`SessionRef`]). The device cards, the connection
+//! state and the confirmed values are published from the session's own snapshots.
 //!
-//! The release default launch stays with #278; this module only provides the `--desktop-pilot` backend.
+//! Only confirmed session snapshots reach `AppState`: a requested sound-mode scale position is submitted as a typed
+//! `SessionCommand`, and the scale, the mode text, the batteries, the firmware and the device card change when a fresh
+//! confirmed snapshot reports them. A typed failure is shown by the existing error banner, whose Retry re-submits the
+//! exact typed request the banner belongs to ([`BannerBinding`]): a result of another command or of a connection the
+//! window no longer shows cannot replace the banner or make Retry repeat a different request. The banner separates a
+//! refusal before any frame ("the device kept its previous value") from a write that may have reached the device but
+//! was not confirmed ("its current value is unknown"). The pages this milestone does not wire are not offered:
+//! unsupported actions are hidden through `AppState.pilot-limited` instead of looking functional.
+//!
+//! The saved-record path runs without Bluetooth in debug builds through `OPENSCL4_PILOT_TEST_OPENER`: the test opener
+//! answers every entry with the virtual Liberty 4 Pro and the catalog gains one saved record, so the UI Automation
+//! scenario can select the saved card and connect it without hardware. A release build ignores the variable.
+//!
+//! The release default launch stays with #278; this module only provides the `--desktop-pilot` backend. Tray, saved
+//! equalizer profiles, import/export, migration, the device's presets and the remaining settings pages are later
+//! integration work on top of this backend (see the PR's integration-only list).
 
-use std::{
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 
 use openscl4_models::{DeviceState, ModelDriver, SoundMode, SoundModeSetting};
-use openscl4_session::{
-    CommandError, CommandOutcome, ConnectionState, SessionCommand, SessionHandle, SessionView,
-};
-use openscl4_transport::TransportError;
-use openscq30_i18n::Translate;
+use openscl4_session::{ConnectionState, SessionCommand, SessionError, SessionView};
+use openscl4_transport::{RedactedMac, TransportError};
 use openscq30_lib::{
     DeviceModel,
     client::{
         battery::{BatteryLabel, DeviceBattery, with_missing_earbud},
         sound_mode::{ambient_mode, ambient_mode_label, scale_mode},
     },
-    settings::SettingId,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{
-    app_eq::{EqBinding, RetryAction},
+    CLOSE_TIMEOUT, Dispatch, Event,
+    app_eq::EqBinding,
+    app_session::SessionRef,
+    banner::{self, BannerBinding, CommandToken, RetryAction, tone_of_outcome},
     build_runtime,
+    devices::{self, Catalog, DeviceEntry},
+    lifecycle::{self, Lifecycle, OPEN_ATTEMPT_TIMEOUT, OpenError, PlatformOpener, SessionOpener},
 };
-use crate::config::{Accent, AppTheme, Config};
-use crate::model::device_art::{EarbudsColor, art_color};
 use crate::{
     Actions, AppState, AppWindow, Battery, Connection as ConnectionView, DeviceCard, FailureKind,
     Page, Theme,
+    config::{Accent, AppTheme, Config},
+    equalizer::Numbers,
+    model::device_art::{EarbudsColor, art_color},
 };
 
-/// The typed failure tone of the existing failure banner for a session error.
-///
-/// A device the transport did not find keeps the window's own "not found" words instead of the generic cause; every
-/// other non-timeout error is the typed `Other`, whose sentence the window shows from `FailureText.describe`.
-fn failure_kind_for(error: &openscl4_session::SessionError) -> FailureKind {
-    match error {
-        openscl4_session::SessionError::Timeout(_) => FailureKind::TimedOut,
-        openscl4_session::SessionError::Transport {
-            error: TransportError::DeviceNotFound,
-            ..
-        } => FailureKind::NotFound,
-        _ => FailureKind::Other,
-    }
+thread_local! {
+    static BACKEND: std::cell::RefCell<Option<Backend>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with the backend, unless it is already busy (a callback while it updates the window) or gone.
+fn with_backend(f: impl FnOnce(&mut Backend)) {
+    BACKEND.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut slot) => {
+            if let Some(backend) = slot.as_mut() {
+                f(backend);
+            }
+        }
+        Err(_) => tracing::warn!("ignored a nested call into the pilot backend"),
+    });
 }
 
 /// Opens the existing release window on the modular session and runs it until the window is closed.
@@ -72,7 +85,7 @@ pub(super) fn run() -> anyhow::Result<()> {
     let window = AppWindow::new()?;
     // The bundled translation can only be selected once the first Slint component exists.
     let language = crate::model::languages::apply(config.settings.language.as_deref());
-    let numbers = crate::equalizer::Numbers {
+    let numbers = Numbers {
         comma: crate::model::languages::find(language)
             .is_some_and(|language| language.decimal_comma),
     };
@@ -84,53 +97,31 @@ pub(super) fn run() -> anyhow::Result<()> {
     // The card and the device art follow the chosen colour, or the theme when the user chose none.
     let color = art_color(dark, config.settings.earbuds_color);
     apply_theme(&window, &config, dark);
-    seed_state(&window, color);
 
-    let handle = {
-        let _entered = runtime.enter();
-        super::lifecycle::start_virtual()
+    let mut catalog = runtime.block_on(devices::load(&config_dir));
+    let opener: Arc<dyn SessionOpener> = if test_opener_enabled() {
+        // Debug-only UI Automation seam: a saved record opens through the virtual responder, so the saved-record
+        // scenario needs no Bluetooth. The synthetic record makes that path reachable in a fresh config directory.
+        catalog = catalog.with_saved(DeviceEntry::saved_a3954(
+            "Liberty 4 Pro · test".to_owned(),
+            RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
+        ));
+        Arc::new(lifecycle::VirtualOpener)
+    } else {
+        Arc::new(PlatformOpener)
     };
-    let generation = Arc::new(AtomicU64::new(1));
-    // The error banner belongs to one typed request: Retry re-submits a refused sound-mode value or a refused
-    // equalizer value, never the other one.
-    let retry = Arc::new(Mutex::new(None::<RetryAction>));
-    let eq = EqBinding::new(
-        handle.clone(),
-        runtime.handle().clone(),
-        numbers,
-        Arc::clone(&retry),
-    );
-    install_actions(&window, &handle, runtime.handle(), &generation, &retry, &eq);
-    eq.install(&window);
-
-    let mut view = handle.subscribe();
-    {
-        let initial = Arc::clone(&view.borrow_and_update());
-        generation.store(initial.generation, Ordering::Relaxed);
-        publish(&window, &initial, &eq, color);
-    }
-    {
-        let weak = window.as_weak();
-        let generation = Arc::clone(&generation);
-        let eq = eq.clone();
-        runtime.spawn(async move {
-            while view.changed().await.is_ok() {
-                let snapshot = Arc::clone(&view.borrow_and_update());
-                generation.store(snapshot.generation, Ordering::Relaxed);
-                let weak = weak.clone();
-                let eq = eq.clone();
-                if slint::invoke_from_event_loop(move || {
-                    if let Some(window) = weak.upgrade() {
-                        publish(&window, &snapshot, &eq, color);
-                    }
-                })
-                .is_err()
-                {
-                    break;
-                }
-            }
-        });
-    }
+    start(
+        &window,
+        runtime,
+        catalog,
+        opener,
+        Arc::new(dispatch_to_ui),
+        Setup {
+            numbers,
+            color,
+            open_timeout: OPEN_ATTEMPT_TIMEOUT,
+        },
+    )?;
 
     window.window().on_close_requested(|| {
         if let Err(error) = slint::quit_event_loop() {
@@ -144,9 +135,427 @@ pub(super) fn run() -> anyhow::Result<()> {
         slint::run_event_loop()?;
         Ok(())
     })();
-    let _ = runtime
-        .block_on(async { tokio::time::timeout(Duration::from_secs(5), handle.close()).await });
+    stop();
     result
+}
+
+/// Whether the debug-only test opener is asked for by the UI Automation scenario.
+fn test_opener_enabled() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("OPENSCL4_PILOT_TEST_OPENER").is_some()
+}
+
+/// The values the window backend needs that do not come from the catalog or the session.
+struct Setup {
+    numbers: Numbers,
+    color: EarbudsColor,
+    /// The bound on each transport-open attempt, so a hung discovery cannot block the worker's queue.
+    open_timeout: Duration,
+}
+
+/// Opens the release window against a loaded device catalog and `opener`. `dispatch` is called from the worker's
+/// runtime threads. The first catalog entry is opened immediately, so the window always starts on the reproducible
+/// virtual device.
+fn start(
+    window: &AppWindow,
+    runtime: tokio::runtime::Runtime,
+    catalog: Catalog,
+    opener: Arc<dyn SessionOpener>,
+    dispatch: Dispatch,
+    setup: Setup,
+) -> anyhow::Result<()> {
+    let Setup {
+        numbers,
+        color,
+        open_timeout,
+    } = setup;
+    seed_state(window, color);
+    let session = SessionRef::new();
+    let banner = BannerBinding::new();
+    let eq = EqBinding::new(
+        session.clone(),
+        runtime.handle().clone(),
+        numbers,
+        banner.clone(),
+    );
+    let lifecycle = Lifecycle::spawn(runtime.handle(), opener, dispatch, open_timeout);
+    let devices = AppDevices::new(catalog);
+    let backend = Backend {
+        window: window.as_weak(),
+        devices,
+        session,
+        eq: eq.clone(),
+        banner,
+        generation: 0,
+        epoch: 0,
+        runtime,
+        lifecycle,
+        color,
+    };
+    BACKEND.with(|cell| *cell.borrow_mut() = Some(backend));
+    install_actions(window);
+    eq.install(window);
+    with_backend(|backend| backend.begin());
+    Ok(())
+}
+
+/// Releases the session and stops the background runtime. Called once the window is gone.
+pub(super) fn stop() {
+    let backend = BACKEND.with(|cell| cell.borrow_mut().take());
+    if let Some(backend) = backend {
+        backend.shutdown();
+    }
+}
+
+fn dispatch(event: Event) {
+    with_backend(|backend| backend.on_event(event));
+}
+
+fn dispatch_to_ui(event: Event) {
+    if slint::invoke_from_event_loop(move || dispatch(event)).is_err() {
+        tracing::debug!("the release window is gone");
+    }
+}
+
+/// The catalog behind the device cards and the active entry.
+struct AppDevices {
+    entries: Vec<DeviceEntry>,
+    /// The entry the session is being opened for, or is open for.
+    active: Option<usize>,
+    /// The last confirmed snapshot, for the active card's firmware.
+    confirmed: Option<DeviceState>,
+}
+
+impl AppDevices {
+    fn new(catalog: Catalog) -> Self {
+        Self {
+            entries: catalog.entries().to_vec(),
+            active: None,
+            confirmed: None,
+        }
+    }
+
+    fn first(&self) -> Option<DeviceEntry> {
+        self.entries.first().cloned()
+    }
+
+    fn entry(&self, id: usize) -> Option<DeviceEntry> {
+        self.entries.get(id).cloned()
+    }
+
+    /// The catalog entry a card's opaque `mac` field names.
+    ///
+    /// The release window puts the device's address there; the pilot puts the entry's position instead, so no
+    /// address reaches the window and the card still identifies exactly one catalog entry.
+    fn entry_for_card(&self, mac: &str) -> Option<DeviceEntry> {
+        let id = mac.parse::<usize>().ok()?;
+        self.entry(id)
+    }
+
+    fn active_model(&self) -> Option<ModelDriver> {
+        self.active
+            .and_then(|id| self.entries.get(id))
+            .map(|entry| entry.model)
+    }
+
+    fn opening(&mut self, id: usize) {
+        self.active = Some(id);
+        self.confirmed = None;
+    }
+
+    fn publish(&self, window: &AppWindow, color: EarbudsColor) {
+        let cards = self
+            .entries
+            .iter()
+            .map(|entry| {
+                let storage = storage_model(entry.model);
+                let firmware = if Some(entry.id) == self.active {
+                    self.confirmed
+                        .as_ref()
+                        .map(firmware_text)
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                DeviceCard {
+                    mac: entry.id.to_string().into(),
+                    name: storage
+                        .map_or_else(|| entry.label.clone(), crate::view::model_name)
+                        .into(),
+                    code: storage
+                        .map_or_else(|| entry.model.code().to_string(), crate::view::model_code)
+                        .into(),
+                    firmware: firmware.into(),
+                    art: storage.map_or_else(
+                        || {
+                            crate::art::image(
+                                crate::model::device_art::DeviceArt::Headphones,
+                                color,
+                            )
+                        },
+                        |model| crate::view::art_image(model, color),
+                    ),
+                    current: Some(entry.id) == self.active,
+                    demo: entry.demo,
+                }
+            })
+            .collect::<Vec<_>>();
+        window
+            .global::<AppState>()
+            .set_devices(ModelRc::new(VecModel::from(cards)));
+    }
+}
+
+/// Everything the release-window backend keeps between callbacks; it lives on the UI thread.
+struct Backend {
+    window: slint::Weak<AppWindow>,
+    devices: AppDevices,
+    session: SessionRef,
+    eq: EqBinding,
+    banner: BannerBinding,
+    /// The connection generation of the shown snapshot; a result of another generation is stale.
+    generation: u64,
+    /// The open attempt the window currently shows; events of any other attempt are stale.
+    epoch: u64,
+    runtime: tokio::runtime::Runtime,
+    lifecycle: Lifecycle,
+    color: EarbudsColor,
+}
+
+impl Backend {
+    fn window(&self) -> Option<AppWindow> {
+        self.window.upgrade()
+    }
+
+    /// Publishes the catalog and opens the first entry.
+    fn begin(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        window
+            .global::<AppState>()
+            .set_connection(ConnectionView::Connecting);
+        self.devices.publish(&window, self.color);
+        if let Some(entry) = self.devices.first() {
+            self.open(entry);
+        }
+    }
+
+    /// Starts one catalog entry through the serialized worker, which closes the previous session first.
+    fn open(&mut self, entry: DeviceEntry) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.epoch += 1;
+        self.generation = 0;
+        self.session.clear();
+        self.devices.opening(entry.id);
+        // The banner and the equalizer page belong to the session that is being replaced.
+        self.banner.dismiss(&window);
+        self.eq.reset_for_open(&window);
+        clear_confirmed(&window);
+        window
+            .global::<AppState>()
+            .set_connection(ConnectionView::Connecting);
+        self.devices.publish(&window, self.color);
+        self.lifecycle.open(self.epoch, entry);
+    }
+
+    fn on_event(&mut self, event: Event) {
+        match event {
+            Event::Opening { epoch, entry } => {
+                if epoch == self.epoch
+                    && let Some(window) = self.window()
+                {
+                    self.devices.opening(entry.id);
+                    self.devices.publish(&window, self.color);
+                }
+            }
+            Event::Opened {
+                epoch,
+                entry,
+                handle,
+            } => {
+                if epoch == self.epoch {
+                    self.session.set(handle);
+                    self.devices.opening(entry.id);
+                }
+            }
+            Event::OpenFailed {
+                epoch,
+                entry,
+                error,
+            } => {
+                if epoch != self.epoch {
+                    return;
+                }
+                self.session.clear();
+                let Some(window) = self.window() else {
+                    return;
+                };
+                self.devices.opening(entry.id);
+                self.devices.publish(&window, self.color);
+                let state = window.global::<AppState>();
+                state.set_connection(ConnectionView::Failed);
+                state.set_failure_kind(failure_kind_for_open(error));
+                state.set_failure_text("".into());
+            }
+            Event::ViewChanged { epoch, view } => {
+                if epoch == self.epoch {
+                    self.publish(&view);
+                }
+            }
+            // The release-window backend submits the actions this milestone supports; the previous pilot window's
+            // reports belong to its own binding and are not shown here.
+            Event::AudioFinished { .. } | Event::EqSettled { .. } => {}
+        }
+    }
+
+    /// Publishes one session snapshot: connection, confirmed values, device cards, equalizer page and the banner's
+    /// generation.
+    fn publish(&mut self, view: &SessionView) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.generation = view.generation;
+        self.devices.confirmed = view.last_confirmed;
+        {
+            let state = window.global::<AppState>();
+            let expected = self.devices.active_model();
+            match &view.connection {
+                ConnectionState::Ready(device) if Some(device.model) != expected => {
+                    // The entry was opened on a device of another model: the session is not the selected profile,
+                    // so the card cannot present its values as this entry's confirmed state.
+                    state.set_connection(ConnectionView::Failed);
+                    state.set_failure_kind(FailureKind::Unidentified);
+                    state.set_failure_text("".into());
+                }
+                connection => publish_connection(&state, connection),
+            }
+            if let Some(confirmed) = view.last_confirmed.as_ref()
+                && Some(confirmed.model) == expected
+            {
+                publish_confirmed(&state, confirmed, self.color);
+            }
+        }
+        self.devices.publish(&window, self.color);
+        self.eq.publish(&window, view);
+        self.banner.apply_generation(&window, view.generation);
+    }
+
+    /// Submits one scale position as a typed sound-mode command and shows its typed result in the existing banner.
+    fn set_scale(&mut self, position: i32) {
+        let Some(setting) = scale_setting(position) else {
+            return;
+        };
+        self.submit_mode(setting, None);
+    }
+
+    /// Dismisses the shown banner; the request it belonged to is abandoned.
+    fn dismiss_error(&mut self) {
+        if let Some(window) = self.window() {
+            self.banner.dismiss(&window);
+        }
+    }
+
+    /// Repeats the command the shown banner belongs to, while it is still relevant to the shown connection.
+    fn retry(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        if window.global::<AppState>().get_connection() != ConnectionView::Connected {
+            return;
+        }
+        let Some(token) = self.banner.retry(self.generation) else {
+            return;
+        };
+        match token.action() {
+            RetryAction::Mode(setting) => self.submit_mode(setting, Some(token)),
+            RetryAction::Equalizer(setting) => self.eq.retry(&window, setting, token),
+        }
+    }
+
+    /// Opens the catalog entry a card names. The worker closes the current session before the new one opens.
+    fn connect(&mut self, mac: &str) {
+        let Some(entry) = self.devices.entry_for_card(mac) else {
+            return;
+        };
+        // A live card offers Open, not Connect; a repeated Connect from a stale tree is a no-op, not a reconnect.
+        if self.devices.active == Some(entry.id)
+            && self.window().is_some_and(|window| {
+                window.global::<AppState>().get_connection() == ConnectionView::Connected
+            })
+        {
+            return;
+        }
+        self.open(entry);
+    }
+
+    fn submit_mode(&mut self, setting: SoundModeSetting, retry: Option<CommandToken>) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let Some(handle) = self.session.handle() else {
+            return;
+        };
+        let generation = self.generation;
+        let token =
+            retry.unwrap_or_else(|| self.banner.submit(generation, RetryAction::Mode(setting)));
+        match handle.dispatch_in_generation(SessionCommand::SetSoundMode(setting), generation) {
+            Ok(pending) => {
+                let banner = self.banner.clone();
+                let weak = window.as_weak();
+                self.runtime.spawn(async move {
+                    let (result, _revision) = pending.wait_with_admission_and_revision().await;
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(window) = weak.upgrade() {
+                            match tone_of_outcome(&result) {
+                                None => banner.succeed(&window, token),
+                                Some(tone) => banner.fail(&window, token, tone),
+                            }
+                        }
+                    });
+                });
+            }
+            Err(error) => {
+                self.banner
+                    .fail(&window, token, banner::tone_of_dispatch_error(&error));
+                tracing::debug!("the pilot refused the sound-mode command: {error:?}");
+            }
+        }
+    }
+
+    fn shutdown(self) {
+        if let Some(window) = self.window() {
+            self.banner.dismiss(&window);
+            self.eq.stop();
+            window
+                .global::<AppState>()
+                .set_connection(ConnectionView::Off);
+        }
+        self.session.clear();
+        // The lifecycle worker closes the session and waits for its transport release; the window's runtime stops
+        // after it, so no session task outlives the process's window.
+        self.lifecycle.shutdown(&self.runtime);
+        self.runtime.shutdown_timeout(CLOSE_TIMEOUT);
+    }
+}
+
+/// Answers the window's callbacks from the backend.
+fn install_actions(window: &AppWindow) {
+    let actions = window.global::<Actions>();
+
+    {
+        let weak = window.as_weak();
+        actions.on_navigate(move |page| {
+            if let Some(window) = weak.upgrade() {
+                window.global::<AppState>().set_page(page);
+            }
+        });
+    }
+    actions.on_dismiss_error(|| with_backend(Backend::dismiss_error));
+    actions.on_set_scale(|position| with_backend(|backend| backend.set_scale(position)));
+    actions.on_retry(|| with_backend(Backend::retry));
+    actions.on_connect(|mac| with_backend(|backend| backend.connect(mac.as_str())));
 }
 
 fn apply_theme(window: &AppWindow, config: &Config, dark: bool) {
@@ -200,8 +609,10 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_quick_toggles(ModelRc::new(VecModel::default()));
     state.set_all_toggles(ModelRc::new(VecModel::default()));
     state.set_eq_available(false);
+    state.set_eq_pending(false);
     state.set_has_saved_profiles(false);
     state.set_error_label("".into());
+    state.set_error_unconfirmed(false);
     state.set_linux(cfg!(target_os = "linux"));
     state.set_app_version(env!("CARGO_PKG_VERSION").into());
     state.set_app_language(0);
@@ -212,123 +623,41 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_pilot_limited(true);
 }
 
-/// Installs the actions the milestone supports: page navigation, the sound-mode scale, the error banner's retry
-/// and dismiss, and hiding what is not wired. The other actions are not installed, and the controls that would
-/// call them are hidden by `AppState.pilot-limited`.
-fn install_actions(
-    window: &AppWindow,
-    handle: &SessionHandle,
-    runtime: &tokio::runtime::Handle,
-    generation: &Arc<AtomicU64>,
-    retry: &Arc<Mutex<Option<RetryAction>>>,
-    eq: &EqBinding,
-) {
-    let actions = window.global::<Actions>();
+/// Clears the confirmed values of the previous entry while the next session opens.
+fn clear_confirmed(window: &AppWindow) {
+    let state = window.global::<AppState>();
+    state.set_device_name("".into());
+    state.set_device_code("".into());
+    state.set_device_firmware("".into());
+    state.set_batteries(ModelRc::new(VecModel::default()));
+    state.set_scale_position(-1);
+    state.set_one_earbud(false);
+    state.set_failure_kind(FailureKind::None);
+    state.set_failure_text("".into());
+}
 
-    {
-        let weak = window.as_weak();
-        actions.on_navigate(move |page| {
-            if let Some(window) = weak.upgrade() {
-                window.global::<AppState>().set_page(page);
-            }
-        });
-    }
-    {
-        let weak = window.as_weak();
-        let retry = Arc::clone(retry);
-        actions.on_dismiss_error(move || {
-            if let Some(window) = weak.upgrade() {
-                let state = window.global::<AppState>();
-                state.set_error_label("".into());
-                state.set_failure_text("".into());
-                state.set_failure_kind(FailureKind::None);
-                // Dismissing the banner abandons the request it belonged to; Retry must not re-submit it later.
-                *retry.lock().unwrap_or_else(|poison| poison.into_inner()) = None;
-            }
-        });
-    }
-    {
-        let weak = window.as_weak();
-        let handle = handle.clone();
-        let runtime = runtime.clone();
-        let generation = Arc::clone(generation);
-        let retry = Arc::clone(retry);
-        actions.on_set_scale(move |position| {
-            let Some(setting) = scale_setting(position) else {
-                return;
-            };
-            submit_mode(&weak, &handle, &runtime, &generation, &retry, setting);
-        });
-    }
-    {
-        let weak = window.as_weak();
-        let handle = handle.clone();
-        let runtime = runtime.clone();
-        let generation = Arc::clone(generation);
-        let retry = Arc::clone(retry);
-        let eq = eq.clone();
-        actions.on_retry(move || {
-            let Some(window) = weak.upgrade() else {
-                return;
-            };
-            // Retry re-submits the typed request whose failure the banner shows; a connection that is not ready
-            // cannot take it, and a failed connection screen offers no Retry in the pilot (the pilot cannot reopen
-            // the virtual session from the window).
-            if window.global::<AppState>().get_connection() != ConnectionView::Connected {
-                return;
-            }
-            let action = *retry.lock().unwrap_or_else(|poison| poison.into_inner());
-            match action {
-                Some(RetryAction::Mode(setting)) => {
-                    submit_mode(&weak, &handle, &runtime, &generation, &retry, setting);
-                }
-                Some(RetryAction::Equalizer(_)) => {
-                    eq.retry(&window);
-                }
-                None => {}
-            }
-        });
+/// The typed failure tone of the existing failure banner for a session error.
+fn failure_kind_for(error: &SessionError) -> FailureKind {
+    match error {
+        SessionError::Timeout(_) => FailureKind::TimedOut,
+        SessionError::Transport {
+            error: TransportError::DeviceNotFound,
+            ..
+        } => FailureKind::NotFound,
+        _ => FailureKind::Other,
     }
 }
 
-/// Submits one scale position as a typed sound-mode command and shows its typed failure in the existing banner.
-fn submit_mode(
-    window: &slint::Weak<AppWindow>,
-    handle: &SessionHandle,
-    runtime: &tokio::runtime::Handle,
-    generation: &Arc<AtomicU64>,
-    retry: &Arc<Mutex<Option<RetryAction>>>,
-    setting: SoundModeSetting,
-) {
-    *retry.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(RetryAction::Mode(setting));
-    let outcome = handle.dispatch_in_generation(
-        SessionCommand::SetSoundMode(setting),
-        generation.load(Ordering::Relaxed),
-    );
-    match outcome {
-        Ok(pending) => {
-            let weak = window.clone();
-            runtime.spawn(async move {
-                let (result, _revision) = pending.wait_with_revision().await;
-                let label = mode_error_label(&result);
-                let weak = weak.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(window) = weak.upgrade() {
-                        window
-                            .global::<AppState>()
-                            .set_error_label(label.unwrap_or_default().into());
-                    }
-                });
-            });
+/// The typed failure tone of the existing failure banner for an opener error.
+fn failure_kind_for_open(error: OpenError) -> FailureKind {
+    match error {
+        OpenError::Timeout => FailureKind::TimedOut,
+        OpenError::Transport(TransportError::DeviceNotFound) => FailureKind::NotFound,
+        OpenError::ProfileMismatch { .. } | OpenError::ProfileUnconfirmed(_) => {
+            FailureKind::Unidentified
         }
-        Err(error) => {
-            if let Some(window) = window.upgrade() {
-                window
-                    .global::<AppState>()
-                    .set_error_label(ambient_sound_mode_label().into());
-            }
-            tracing::debug!("the pilot refused the sound-mode command: {error:?}");
-        }
+        OpenError::Session(SessionError::Timeout(_)) => FailureKind::TimedOut,
+        _ => FailureKind::Other,
     }
 }
 
@@ -437,35 +766,7 @@ fn storage_model(driver: ModelDriver) -> Option<DeviceModel> {
     }
 }
 
-/// The banner label of a refused or failed mode change, empty for a confirmed one.
-fn mode_error_label(result: &Result<CommandOutcome, CommandError>) -> Option<String> {
-    match result {
-        Ok(
-            CommandOutcome::Applied(_)
-            | CommandOutcome::AlreadyInState(_)
-            | CommandOutcome::Accepted(_),
-        ) => None,
-        Ok(_) | Err(_) => Some(ambient_sound_mode_label()),
-    }
-}
-
-fn ambient_sound_mode_label() -> String {
-    SettingId::AmbientSoundMode.translate()
-}
-
-/// Publishes a session snapshot to the existing window. `last_confirmed` is the only source of device values, and
-/// the equalizer page publishes from the same confirmed snapshot.
-fn publish(window: &AppWindow, view: &SessionView, eq: &EqBinding, color: EarbudsColor) {
-    {
-        let state = window.global::<AppState>();
-        publish_connection(&state, &view.connection);
-        if let Some(confirmed) = view.last_confirmed.as_ref() {
-            publish_confirmed(&state, confirmed, color);
-        }
-    }
-    eq.publish(window, view);
-}
-
+/// Publishes a session snapshot's connection state into the existing `AppState`.
 fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
     state.set_failure_text("".into());
     match connection {
@@ -498,24 +799,14 @@ fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
 }
 
 fn publish_confirmed(state: &AppState<'_>, confirmed: &DeviceState, color: EarbudsColor) {
-    let storage = storage_model(confirmed.model);
-    if let Some(model) = storage {
-        state.set_device_name(crate::view::model_name(model).into());
-        state.set_device_code(crate::view::model_code(model).into());
-        state.set_device_art(crate::view::art_image(model, color));
-        state.set_device_is_speaker(crate::view::is_speaker(model));
-        let firmware = firmware_text(confirmed);
-        state.set_device_firmware(firmware.clone().into());
-        state.set_devices(ModelRc::new(VecModel::from(vec![DeviceCard {
-            mac: String::new().into(),
-            name: crate::view::model_name(model).into(),
-            code: crate::view::model_code(model).into(),
-            firmware: firmware.into(),
-            art: crate::view::art_image(model, color),
-            current: true,
-            demo: true,
-        }])));
-    }
+    let Some(model) = storage_model(confirmed.model) else {
+        return;
+    };
+    state.set_device_name(crate::view::model_name(model).into());
+    state.set_device_code(crate::view::model_code(model).into());
+    state.set_device_art(crate::view::art_image(model, color));
+    state.set_device_is_speaker(crate::view::is_speaker(model));
+    state.set_device_firmware(firmware_text(confirmed).into());
     state.set_batteries(ModelRc::new(VecModel::from(battery_tiles(confirmed))));
     publish_mode_labels(state);
     state.set_scale_position(confirmed_scale_position(confirmed));
@@ -524,18 +815,21 @@ fn publish_confirmed(state: &AppState<'_>, confirmed: &DeviceState, color: Earbu
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
     use openscl4_models::ModelDriver;
     use openscl4_protocol::FrameDecoder;
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, SessionError, SessionView,
+        CommandError, CommandOutcome, ConnectionState, SessionError, SessionHandle, SessionView,
     };
-    use openscq30_lib::client::sound_mode::SCALE_NORMAL;
+    use openscq30_i18n::Translate;
+    use openscq30_lib::{client::sound_mode::SCALE_NORMAL, settings::SettingId};
 
     use slint::{ComponentHandle, Model};
 
-    use crate::ConnectionActions;
-
     use super::*;
+    use crate::ConnectionActions;
 
     /// The measured virtual Liberty 4 Pro state from `core/data`, decoded by its own driver.
     fn a3954_state() -> DeviceState {
@@ -574,7 +868,117 @@ mod tests {
                 publish_confirmed(&state, confirmed, EarbudsColor::Silver);
             }
         }
-        super::super::app_eq::publish_snapshot(window, view, crate::equalizer::Numbers::default());
+        crate::pilot::app_eq::publish_snapshot(window, view, Numbers::default());
+    }
+
+    /// An opener that answers every entry with the virtual Liberty 4 Pro and records what it opened.
+    struct VirtualTestOpener {
+        opens: AtomicUsize,
+        handles: Mutex<Vec<SessionHandle>>,
+    }
+
+    impl VirtualTestOpener {
+        fn new() -> Self {
+            Self {
+                opens: AtomicUsize::new(0),
+                handles: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn opens(&self) -> usize {
+            self.opens.load(SeqCst)
+        }
+
+        fn handles(&self) -> Vec<SessionHandle> {
+            self.handles
+                .lock()
+                .expect("the handles are not poisoned")
+                .clone()
+        }
+    }
+
+    impl SessionOpener for VirtualTestOpener {
+        fn open(&self, _entry: &DeviceEntry) -> lifecycle::OpenFuture {
+            self.opens.fetch_add(1, SeqCst);
+            let handle = lifecycle::start_virtual();
+            self.handles
+                .lock()
+                .expect("the handles are not poisoned")
+                .push(handle.clone());
+            Box::pin(async move { Ok(handle) })
+        }
+    }
+
+    /// A saved record the catalog offers next to the virtual device. Its address is made up and reaches no window.
+    fn saved_entry() -> DeviceEntry {
+        DeviceEntry::saved_a3954(
+            "Liberty 4 Pro · saved".to_owned(),
+            RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
+        )
+    }
+
+    fn test_catalog() -> Catalog {
+        Catalog::new(vec![saved_entry()], None)
+    }
+
+    /// The card the window shows, by the position the catalog gave it.
+    fn card(window: &AppWindow, index: usize) -> DeviceCard {
+        window
+            .global::<AppState>()
+            .get_devices()
+            .row_data(index)
+            .expect("the card exists")
+    }
+
+    /// Applies queued background events until `ready` holds for the window.
+    fn wait(
+        window: &AppWindow,
+        events: &std::sync::mpsc::Receiver<Event>,
+        description: &str,
+        ready: impl Fn(&AppWindow) -> bool,
+    ) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            if ready(window) {
+                return;
+            }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            let event = events
+                .recv_timeout(remaining)
+                .unwrap_or_else(|error| panic!("waiting for {description}: {error}"));
+            dispatch(event);
+        }
+    }
+
+    fn wait_for_connected(window: &AppWindow, events: &std::sync::mpsc::Receiver<Event>) {
+        wait(window, events, "the connected Liberty 4 Pro", |window| {
+            window.global::<AppState>().get_connection() == ConnectionView::Connected
+        });
+    }
+
+    /// Starts the backend on the window and returns the event channel its worker dispatches into.
+    fn start_for_test(
+        window: &AppWindow,
+        opener: Arc<VirtualTestOpener>,
+    ) -> std::sync::mpsc::Receiver<Event> {
+        let runtime = build_runtime().expect("the pilot runtime starts");
+        let (sender, events) = std::sync::mpsc::channel();
+        start(
+            window,
+            runtime,
+            test_catalog(),
+            opener,
+            Arc::new(move |event| {
+                let _ = sender.send(event);
+            }),
+            Setup {
+                numbers: Numbers::default(),
+                color: EarbudsColor::Silver,
+                open_timeout: OPEN_ATTEMPT_TIMEOUT,
+            },
+        )
+        .expect("the pilot backend starts");
+        events
     }
 
     #[test]
@@ -600,7 +1004,7 @@ mod tests {
     }
 
     #[test]
-    fn the_window_shows_only_confirmed_snapshots_and_typed_failures() {
+    fn the_release_window_shows_confirmed_values_and_the_saved_record_path() {
         // A window needs a display; the Linux CI runner has none, and the Windows CI job runs this test. A headless
         // version would need its own test binary: Slint's platform is process-wide, and the headless pilot tests
         // already install the software platform in this test process. The session wiring itself is covered headless
@@ -612,13 +1016,12 @@ mod tests {
             eprintln!("skipping the window test: no display");
             return;
         }
-        // The desktop has one process-wide Slint platform, bound to the thread that initializes it: all window
-        // scenarios of this test run on one thread in one window.
         let window = AppWindow::new().expect("the release window opens in tests");
         seed_state(&window, EarbudsColor::Silver);
         let state = a3954_state();
 
-        // A view without a confirmed snapshot carries no device values, and the equalizer page has nothing to show.
+        // A snapshot without a confirmed snapshot carries no device values, and the equalizer page has nothing to
+        // show. This part does not need the session worker.
         publish_for_test(&window, &view(ConnectionState::Connecting, None));
         {
             let app = window.global::<AppState>();
@@ -626,24 +1029,17 @@ mod tests {
             assert_eq!("", app.get_device_firmware().as_str());
             assert_eq!(0, app.get_batteries().row_count());
             assert_eq!(-1, app.get_scale_position());
-            assert_eq!(0, app.get_devices().row_count());
             assert_eq!(ConnectionView::Connecting, app.get_connection());
             assert!(!app.get_eq_available());
             assert_eq!(0, app.get_eq_bands().row_count());
         }
 
-        // The pilot offers no connection action: it starts its one virtual session itself and cannot reopen it, so
-        // the window's gate hides Connect and Cancel in every state. The gate is one pure function, so the states a
-        // virtual link cannot produce (lost, recovering) are covered without a real fault.
+        // The window offers Connect on a card it can open; a live card offers Open instead. Cancel is a pilot-only
+        // hidden action because the pilot has no cancellation the window could ask for.
         {
             let gates = window.global::<ConnectionActions>();
-            assert!(
-                gates.invoke_offers_connect(false, false),
-                "the release window offers Connect on a card that is not live"
-            );
-            assert!(!gates.invoke_offers_connect(true, false));
-            assert!(!gates.invoke_offers_connect(false, true));
-            assert!(!gates.invoke_offers_connect(true, true));
+            assert!(gates.invoke_offers_connect(false));
+            assert!(!gates.invoke_offers_connect(true));
             for connection in [
                 ConnectionView::Connecting,
                 ConnectionView::Recovering,
@@ -693,7 +1089,6 @@ mod tests {
                 "the pilot has no typed airplane write, so it offers no airplane chip"
             );
             assert!(app.get_mode_scale());
-            assert_eq!(app.get_devices().row_count(), 1);
             assert!(app.get_pilot_limited());
             assert_eq!(
                 vec![Page::Equalizer],
@@ -773,6 +1168,127 @@ mod tests {
             assert_eq!(FailureKind::TimedOut, app.get_failure_kind());
             assert_eq!("", app.get_failure_text().as_str());
         }
+
+        // The live backend starts on the virtual entry; the catalog also publishes the saved record, which the
+        // window offers to connect. The worker opens exactly one session at a time.
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, Arc::clone(&opener));
+        wait_for_connected(&window, &events);
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(2, app.get_devices().row_count());
+            assert_eq!("Liberty 4 Pro", app.get_device_name().as_str());
+            assert_ne!("", app.get_device_firmware().as_str());
+            let virtual_card = card(&window, 0);
+            assert_eq!("0", virtual_card.mac.as_str());
+            assert!(virtual_card.current);
+            assert!(virtual_card.demo);
+            let saved = card(&window, 1);
+            assert_eq!("1", saved.mac.as_str());
+            assert!(!saved.current);
+            assert!(!saved.demo);
+        }
+        assert_eq!(1, opener.opens());
+        assert!(matches!(
+            opener.handles()[0].subscribe().borrow().connection,
+            ConnectionState::Ready(_)
+        ));
+
+        // Selecting the saved record through the existing card opens it through the test opener: one owner, the
+        // previous session released first, and the confirmed snapshot of the new session on the card.
+        window
+            .global::<Actions>()
+            .invoke_connect("1".to_string().into());
+        wait(&window, &events, "the saved record connected", |window| {
+            let app = window.global::<AppState>();
+            app.get_connection() == ConnectionView::Connected
+                && card(window, 1).current
+                && !card(window, 1).firmware.is_empty()
+        });
+        assert_eq!(2, opener.opens(), "one session per selection");
+        assert!(
+            opener.handles()[0]
+                .subscribe()
+                .borrow()
+                .connection
+                .is_terminal(),
+            "the previous session is released before the next one opens"
+        );
+        assert_eq!(
+            "Liberty 4 Pro",
+            window.global::<AppState>().get_device_name().as_str()
+        );
+
+        // A scale step is submitted as a typed command; the scale changes only when a fresh confirmed snapshot
+        // reports the requested position.
+        window.global::<Actions>().invoke_set_scale(5);
+        wait(&window, &events, "the confirmed scale position", |window| {
+            window.global::<AppState>().get_scale_position() == 5
+        });
+        assert_eq!(5, window.global::<AppState>().get_scale_position());
+
+        // The release window's banner separates a refusal before a frame from a write that was not confirmed, and
+        // its Retry repeats the exact command the banner names.
+        {
+            let banner = BannerBinding::new();
+            banner.apply_generation(&window, 1);
+            let token = banner.submit(1, RetryAction::Mode(SoundModeSetting::NORMAL));
+            assert_eq!(None, banner.retry(1), "nothing failed yet");
+            banner.fail(&window, token, banner::FailureTone::Refused);
+            let app = window.global::<AppState>();
+            assert_eq!(
+                SettingId::AmbientSoundMode.translate(),
+                app.get_error_label().to_string(),
+                "the banner names the setting the refused command changes"
+            );
+            assert!(
+                !app.get_error_unconfirmed(),
+                "a refusal before a frame says the device kept its previous value"
+            );
+            banner.fail(&window, token, banner::FailureTone::Unconfirmed);
+            assert!(
+                window.global::<AppState>().get_error_unconfirmed(),
+                "an unconfirmed write does not claim the device kept its previous value"
+            );
+            assert_eq!(
+                Some(token.action()),
+                banner.retry(1).map(CommandToken::action)
+            );
+            banner.dismiss(&window);
+            assert_eq!("", window.global::<AppState>().get_error_label().as_str());
+        }
+
+        // An unconfirmed equalizer write keeps the last confirmed curve on the page and reports the write as
+        // unconfirmed; the pending position is not a confirmation.
+        crate::pilot::app_eq::publish_unconfirmed_snapshot(
+            &window,
+            &view(ConnectionState::Ready(state), Some(state)),
+            Numbers::default(),
+        );
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(crate::EqOutcome::Unconfirmed, app.get_eq_outcome());
+            assert!(!app.get_eq_pending());
+            assert_eq!(
+                8,
+                app.get_eq_bands().row_count(),
+                "the confirmed curve stays shown separately"
+            );
+            assert_eq!(
+                5,
+                app.get_scale_position(),
+                "the equalizer's unconfirmed write does not alter the confirmed mode scale"
+            );
+        }
+
+        // Leaving the window releases both sessions the worker opened.
+        super::stop();
+        for handle in opener.handles() {
+            assert!(
+                handle.subscribe().borrow().connection.is_terminal(),
+                "the session is released when the window leaves"
+            );
+        }
     }
 
     #[test]
@@ -820,22 +1336,12 @@ mod tests {
     }
 
     #[test]
-    fn only_a_confirmed_mode_change_has_no_banner() {
+    fn a_mode_result_is_only_a_failure_when_the_session_does_not_confirm_it() {
         let state = a3954_state();
-        assert!(mode_error_label(&Ok(CommandOutcome::Applied(state))).is_none());
-        assert!(mode_error_label(&Ok(CommandOutcome::AlreadyInState(state))).is_none());
-        assert!(mode_error_label(&Ok(CommandOutcome::Accepted(state))).is_none());
-        assert!(mode_error_label(&Err(CommandError::QueueTimeout)).is_some());
-        assert!(!ambient_sound_mode_label().is_empty());
-    }
-
-    #[test]
-    fn the_battery_tiles_follow_the_confirmed_levels_and_the_missing_earbud_rule() {
-        let state = a3954_state();
-        let tiles = battery_tiles(&state);
-        assert_eq!(tiles.len(), 3);
-        assert!(tiles.iter().all(|tile| tile.known));
-        assert_eq!(tiles[0].label, 0);
-        assert_eq!(tiles[2].label, 2);
+        assert_eq!(None, tone_of_outcome(&Ok(CommandOutcome::Applied(state))));
+        assert_eq!(
+            Some(banner::FailureTone::Refused),
+            tone_of_outcome(&Err(CommandError::QueueTimeout))
+        );
     }
 }

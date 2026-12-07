@@ -244,6 +244,12 @@ msgstr "ব্লুটুথ সেটিংস"
 msgid "Could not change “{}”. The device kept its previous value."
 msgstr "“{}” বদলানো যায়নি। ডিভাইস আগের মান রেখেছে।"
 
+msgid "The change to “{}” was sent, but the device did not confirm it. Its current value is unknown."
+msgstr "«{}» পরিবর্তনটি পাঠানো হয়েছে, কিন্তু ডিভাইসটি তা নিশ্চিত করেনি। এর বর্তমান মান অজানা।"
+
+msgid "The change was sent, but the device did not confirm it. The last confirmed curve is shown."
+msgstr "পরিবর্তনটি পাঠানো হয়েছে, কিন্তু ডিভাইসটি তা নিশ্চিত করেনি। সর্বশেষ নিশ্চিত করা কার্ভটি দেখানো হচ্ছে।"
+
 msgid "Retry"
 msgstr "আবার চেষ্টা করুন"
 

@@ -90,6 +90,26 @@ impl SessionOpener for PlatformOpener {
     }
 }
 
+/// The debug-only test opener: every entry, virtual or saved, answers as the virtual Liberty 4 Pro.
+///
+/// The UI Automation scenario selects a saved record through the window's existing catalog and must open it without
+/// Bluetooth; this opener is that substitution. A release build never selects it, so a real saved record still goes
+/// through the platform transport.
+pub(super) struct VirtualOpener;
+
+impl SessionOpener for VirtualOpener {
+    fn open(&self, _entry: &DeviceEntry) -> OpenFuture {
+        Box::pin(async { Ok(start_virtual()) })
+    }
+}
+
+/// Lets the window pass a shared opener to the worker as a trait object.
+impl<T: SessionOpener + ?Sized> SessionOpener for std::sync::Arc<T> {
+    fn open(&self, entry: &DeviceEntry) -> OpenFuture {
+        (**self).open(entry)
+    }
+}
+
 async fn open_platform(entry: &DeviceEntry) -> Result<SessionHandle, OpenError> {
     match entry.source {
         DeviceSource::Virtual => Ok(start_virtual()),
