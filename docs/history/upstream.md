@@ -29,6 +29,13 @@ metric components; semantic spacing, control, icon and type tokens) come from th
 changes made; the pilot's bindings, session rules and protocol behavior remain this project's own and were not
 transferred.
 
+For the `--desktop-pilot` release-window integration the transfer is narrowed to improvements of components the
+existing `AppWindow` already uses: its mode tiles in `desktop/ui/components/modes.slint` gain the donor's selected
+state exposed to assistive technology and the donor's localized tile names, and the shared controls in
+`desktop/ui/components/basics.slint` (button, chip, toggle, check row) gain the donor's accessibility state
+bindings. The pilot-window component files (`device_card.slint`, `sound_mode.slint`, `equalizer.slint`) belong to
+the previous comparison window only and are not part of the release-window result.
+
 ## Current identity and support
 
 The current clients install as OpenSCL4. The Android release ID is `io.github.sckrat.openscl4`; Windows installer/app identity and Linux desktop ID are separate from upstream. Desktop data lives under `openscl4/` in the platform configuration directory; Android uses its own application sandbox. There is no automatic data import from OpenSCQ30. See [ADR 0003](../adr/0003-separate-application-identity.md).

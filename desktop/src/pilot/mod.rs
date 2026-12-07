@@ -14,6 +14,7 @@
 //! transports or leak a socket, subscription or task. Leaving the pilot closes the session and releases its
 //! link.
 
+mod app_wiring;
 mod audio;
 mod connection;
 mod devices;
@@ -109,6 +110,17 @@ fn with_pilot(f: impl FnOnce(&mut Pilot)) {
 /// Pro the release client knows about. The pilot starts on the virtual device so the contract scenario is
 /// reproducible without hardware.
 pub fn run() -> anyhow::Result<()> {
+    // The default `--desktop-pilot` start opens the existing release window through the modular session. The
+    // previous pilot window stays reachable for comparison while it is being retired, but it is not the
+    // interface this entry point presents.
+    if std::env::var_os("OPENSCL4_PILOT_WINDOW").is_some() {
+        return run_pilot_window();
+    }
+    app_wiring::run()
+}
+
+/// The previous pilot window (`ui/pilot.slint`), kept only as a developer comparison.
+fn run_pilot_window() -> anyhow::Result<()> {
     let config_dir = crate::config_directory()?;
     let config = crate::config::Config::load(config_dir.join("openscl4-config.toml"));
     let runtime = build_runtime()?;
@@ -150,7 +162,7 @@ pub fn run() -> anyhow::Result<()> {
 
 /// The background runtime the session worker and the session itself run on. Two worker threads because the UI
 /// thread blocks once, when leaving, on the worker's final close.
-fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
+pub(super) fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
     Ok(tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

@@ -207,6 +207,8 @@ export global AppState {
     in property <string> connection-reason;
     in property <string> device-name;
     in property <string> device-code;
+    // the confirmed firmware versions of the connected device; empty before the first confirmed snapshot
+    in property <string> device-firmware;
     in property <image> device-art;
     in property <bool> device-is-speaker;
     in property <bool> one-earbud;

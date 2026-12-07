@@ -99,7 +99,7 @@ async fn open_platform(entry: &DeviceEntry) -> Result<SessionHandle, OpenError> 
 
 /// The virtual Liberty 4 Pro: no transport and no Bluetooth. The session reads its identity from the state
 /// response, so the target carries only the placeholder address.
-fn start_virtual() -> SessionHandle {
+pub(super) fn start_virtual() -> SessionHandle {
     SessionRunner::start_with_policy(
         VirtualSoundcoreDevice,
         virtual_target(),

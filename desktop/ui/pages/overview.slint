@@ -135,6 +135,13 @@ component DeviceHero inherits Rectangle {
                         font-weight: 650;
                         wrap: word-wrap;
                     }
+                    // the confirmed firmware of the connected device, when the opened session reported one
+                    if AppState.device-firmware != "": Text {
+                        text: AppState.device-firmware;
+                        color: Theme.on-sage;
+                        opacity: 0.8;
+                        font-size: Theme.font-caption;
+                    }
                     // the one earbud badge is on the status line, as on Android
                     HorizontalLayout {
                         spacing: 8px;
