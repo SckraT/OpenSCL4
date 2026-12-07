@@ -17,6 +17,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
+import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetApply
 import com.oppzippy.openscq30.lib.bindings.ModularToggleSetting
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
@@ -69,6 +70,12 @@ internal class FakeModularSessionBridge(
     val soundModeWrites = mutableListOf<ModularSoundModeSetting>()
     val quickPresetWrites = mutableListOf<ModularQuickPreset>()
     val ldacWrites = mutableListOf<Boolean>()
+
+    /** Stored presets applied by model and name, in order. */
+    val storedPresetApplies = mutableListOf<Pair<String, String>>()
+
+    /** Result the next stored-preset application returns. */
+    var nextStoredPresetResult: ModularStoredPresetApply? = null
 
     /** Overrides the next settings write result; the write still records the request. */
     var nextWriteResult: ModularWriteResult? = null
@@ -217,6 +224,15 @@ internal class FakeModularSessionBridge(
         quickPresetWrites += preset
         awaitWriteGate()
         return nextWriteResult ?: confirmedWrite(readyMode(), readyPosition())
+    }
+
+    override fun applyStoredQuickPreset(store: String, model: String, name: String): ModularStoredPresetApply {
+        storedPresetApplies += model to name
+        awaitWriteGate()
+        return nextStoredPresetResult ?: ModularStoredPresetApply(
+            result = nextWriteResult ?: confirmedWrite(readyMode(), readyPosition()),
+            omittedFields = 0u,
+        )
     }
 
     override fun setLdac(enabled: Boolean): ModularWriteResult {

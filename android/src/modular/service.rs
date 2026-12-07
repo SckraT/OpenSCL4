@@ -36,11 +36,16 @@ use tokio::{
 };
 use tracing::warn;
 
-use super::types::{
-    ModularCommandFailure, ModularConnection, ModularListenerError, ModularModeCycle,
-    ModularQuickPreset, ModularRejection, ModularServiceError, ModularSessionView,
-    ModularSoundModeSetting, ModularWriteResult, quick_preset_values, session_failure,
-    sound_mode_setting, view_from_session,
+use openscl4_models::DeviceState;
+
+use super::{
+    profiles,
+    types::{
+        ModularCommandFailure, ModularConnection, ModularListenerError, ModularModeCycle,
+        ModularQuickPreset, ModularRejection, ModularServiceError, ModularSessionView,
+        ModularSoundModeSetting, ModularStoredPresetApply, ModularWriteResult, quick_preset_values,
+        session_failure, sound_mode_setting, view_from_session,
+    },
 };
 
 /// The delay in which the view mirror delivers the final revision after a close.
@@ -394,6 +399,67 @@ impl ModularSessionService {
         self.write(SessionCommand::ApplyQuickPreset(values))
     }
 
+    /// Applies one quick preset stored by the 1.x migration.
+    ///
+    /// The preset is resolved by model and exact name from the migrated profile
+    /// store, so a Room slot keeps resolving with the model and name it stored.
+    /// Only the fields the pilot projection expresses are written: the stored
+    /// sound mode and equalizer. Every other enabled 1.x field stays in the
+    /// store and is counted in [`ModularStoredPresetApply::omitted_fields`].
+    /// A preset of another model than the confirmed connection is refused before
+    /// any frame. The dispatch shares the execution right with every other
+    /// write, so two submitted writes never interleave.
+    pub fn apply_stored_quick_preset(
+        &self,
+        store: String,
+        model: String,
+        name: String,
+    ) -> Result<ModularStoredPresetApply, ModularServiceError> {
+        let runtime = self
+            .inner
+            .existing_runtime()
+            .ok_or(ModularServiceError::NotOpen)?;
+        let _write = lock(&self.inner.writes);
+        let handle = {
+            let state = lock(&self.inner.state);
+            state
+                .session
+                .as_ref()
+                .ok_or(ModularServiceError::NotOpen)?
+                .handle
+                .clone()
+        };
+        let confirmed = confirmed_state(&handle)?;
+        let preset = profiles::stored_quick_preset(&store, &model, &name)
+            .map_err(|_| ModularServiceError::ProfileStoreUnavailable)?
+            .ok_or(ModularServiceError::StoredPresetNotFound)?;
+        if !profiles::models_match(&preset.key.model, confirmed.model.code()) {
+            return Err(ModularServiceError::StoredPresetModelMismatch);
+        }
+        let (values, omitted_fields) = profiles::quick_preset_values(&preset, confirmed);
+        let result = if values.sound_mode.is_some()
+            || values.ambient_sound_mode.is_some()
+            || values.equalizer.is_some()
+        {
+            dispatch_write(&runtime, &handle, SessionCommand::ApplyQuickPreset(values))
+        } else if omitted_fields > 0 {
+            // Every enabled field is outside the pilot projection; reporting the
+            // refusal is better than confirming the current state as if the
+            // preset had been applied.
+            ModularWriteResult::Rejected {
+                reason: ModularRejection::UnsupportedSetting,
+            }
+        } else {
+            // A preset without enabled fields confirms the current state without
+            // a frame, exactly as the session contract defines.
+            dispatch_write(&runtime, &handle, SessionCommand::ApplyQuickPreset(values))
+        };
+        Ok(ModularStoredPresetApply {
+            result,
+            omitted_fields,
+        })
+    }
+
     /// Enables or disables LDAC and returns the session's typed result.
     pub fn set_ldac(&self, enabled: bool) -> Result<ModularWriteResult, ModularServiceError> {
         self.write(SessionCommand::SetLdac(enabled))
@@ -503,20 +569,7 @@ impl ModularSessionService {
                 .handle
                 .clone()
         };
-        let pending = match handle.dispatch(command) {
-            Ok(pending) => pending,
-            Err(error) => {
-                return Ok(ModularWriteResult::Rejected {
-                    reason: ModularRejection::from(error),
-                });
-            }
-        };
-        Ok(match runtime.block_on(pending.wait()) {
-            Ok(outcome) => ModularWriteResult::from(outcome),
-            Err(error) => ModularWriteResult::Failed {
-                failure: ModularCommandFailure::from(error),
-            },
-        })
+        Ok(dispatch_write(&runtime, &handle, command))
     }
 
     /// Starts a session for an explicit transport provider.
@@ -700,6 +753,42 @@ fn drain_mirror(runtime: &Runtime, mut mirror: JoinHandle<()>) {
     }
 }
 
+/// Reads the confirmed device state of the active connection.
+///
+/// The profile store projection needs the model's measured band count, its
+/// write capabilities and the model code, so a session that has not confirmed a
+/// state yet cannot apply a stored preset.
+fn confirmed_state(handle: &SessionHandle) -> Result<DeviceState, ModularServiceError> {
+    let view = handle.subscribe();
+    let view = view.borrow();
+    match &view.connection {
+        ConnectionState::Ready(state) => Ok(*state),
+        _ => Err(ModularServiceError::NotReady),
+    }
+}
+
+/// Dispatches one command and maps its typed outcome.
+fn dispatch_write(
+    runtime: &Runtime,
+    handle: &SessionHandle,
+    command: SessionCommand,
+) -> ModularWriteResult {
+    let pending = match handle.dispatch(command) {
+        Ok(pending) => pending,
+        Err(error) => {
+            return ModularWriteResult::Rejected {
+                reason: ModularRejection::from(error),
+            };
+        }
+    };
+    match runtime.block_on(pending.wait()) {
+        Ok(outcome) => ModularWriteResult::from(outcome),
+        Err(error) => ModularWriteResult::Failed {
+            failure: ModularCommandFailure::from(error),
+        },
+    }
+}
+
 /// Reads the confirmed original mode of the active connection.
 ///
 /// The caller holds the cycle execution right, so no other cycle can have left
@@ -732,18 +821,5 @@ fn apply_mode(
     handle: &SessionHandle,
     setting: SoundModeSetting,
 ) -> ModularWriteResult {
-    let pending = match handle.dispatch(SessionCommand::SetSoundMode(setting)) {
-        Ok(pending) => pending,
-        Err(error) => {
-            return ModularWriteResult::Rejected {
-                reason: ModularRejection::from(error),
-            };
-        }
-    };
-    match runtime.block_on(pending.wait()) {
-        Ok(outcome) => ModularWriteResult::from(outcome),
-        Err(error) => ModularWriteResult::Failed {
-            failure: ModularCommandFailure::from(error),
-        },
-    }
+    dispatch_write(runtime, handle, SessionCommand::SetSoundMode(setting))
 }

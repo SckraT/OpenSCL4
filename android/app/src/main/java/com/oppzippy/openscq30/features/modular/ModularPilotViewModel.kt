@@ -29,6 +29,10 @@ data class ModularPilotUiState(
     val quickPreset: ModularPilotQuickPreset? = null,
     /** The session's typed result of applying [quickPreset]. */
     val quickPresetResult: ModularPilotWriteOutcome? = null,
+    /** Quick presets migrated from the 1.x profile store for the connected model. */
+    val storedPresets: List<String> = emptyList(),
+    /** The session's typed result of applying one migrated quick preset. */
+    val storedPresetResult: ModularPilotStoredPresetResult? = null,
     /** Both writes of the change-and-restore equalizer action. */
     val equalizerCycle: ModularPilotCycle? = null,
     /**
@@ -79,6 +83,10 @@ data class ModularPilotUiState(
     val canApplyQuickPreset: Boolean
         get() = isWritable && quickPreset != null
 
+    /** A migrated preset can be applied while a fresh confirmed state of this session is shown. */
+    val canApplyStoredPreset: Boolean
+        get() = isWritable && storedPresets.isNotEmpty()
+
     val canCaptureQuickPreset: Boolean
         get() = !busy && view.connection is ModularPilotConnection.Ready && snapshot != null
 }
@@ -101,11 +109,15 @@ data class ModularPilotUiState(
 class ModularPilotViewModel @Inject constructor(
     private val service: ModularDeviceService,
     private val coordinator: AutoConnectCoordinator,
+    private val storedPresets: StoredQuickPresetLibrary,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ModularPilotUiState())
     val uiState: StateFlow<ModularPilotUiState> = _uiState.asStateFlow()
 
     private var lastSequence = -1L
+
+    /** The model whose migrated presets are loaded, so revisions do not reread the store. */
+    private var storedPresetsModel: String? = null
 
     init {
         viewModelScope.launch {
@@ -114,6 +126,9 @@ class ModularPilotViewModel @Inject constructor(
                     lastSequence = state.sequence
                     _uiState.update {
                         it.copy(view = state.view, sessionToken = state.sessionToken, sequence = state.sequence)
+                    }
+                    (state.view.connection as? ModularPilotConnection.Ready)?.snapshot?.let { snapshot ->
+                        loadStoredPresets(snapshot.model)
                     }
                 }
             }
@@ -227,6 +242,41 @@ class ModularPilotViewModel @Inject constructor(
         )
     }
 
+    /**
+     * Applies one quick preset migrated from the 1.x profile store.
+     *
+     * The slot is resolved by the confirmed model and the stored name; the
+     * session writes the fields its projection expresses and reports how many
+     * stored fields stay untouched. The result is the session's typed outcome,
+     * never the requested values.
+     */
+    fun applyStoredPreset(name: String) {
+        val model = _uiState.value.snapshot?.model ?: return
+        runAction(
+            perform = { session -> storedPresets.apply(service, model, name, session) },
+            store = { state, result -> state.copy(storedPresetResult = result) },
+        )
+    }
+
+    /** Loads the migrated preset names of one model once per confirmed model. */
+    private fun loadStoredPresets(model: String) {
+        if (storedPresetsModel == model) return
+        storedPresetsModel = model
+        viewModelScope.launch {
+            val names = try {
+                storedPresets.names(model)
+            } catch (_: Exception) {
+                // A store that cannot be read is reported by the migration status;
+                // the preset card simply stays empty.
+                emptyList()
+            }
+            _uiState.update { state ->
+                // A replaced connection may have published another model meanwhile.
+                if (state.snapshot?.model == model) state.copy(storedPresets = names) else state
+            }
+        }
+    }
+
     /** Toggles the reported LDAC flag and keeps the session's typed result. */
     fun toggleLdac() {
         val ldac = _uiState.value.snapshot?.ldac ?: return
@@ -255,6 +305,7 @@ class ModularPilotViewModel @Inject constructor(
                     equalizerCycle = null,
                     quickPreset = null,
                     quickPresetResult = null,
+                    storedPresetResult = null,
                 )
             }
             try {
@@ -309,6 +360,7 @@ class ModularPilotViewModel @Inject constructor(
                     lastWrite = null,
                     equalizerCycle = null,
                     quickPresetResult = null,
+                    storedPresetResult = null,
                 )
             }
             val result = try {

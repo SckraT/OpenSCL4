@@ -1,0 +1,166 @@
+package com.oppzippy.openscq30.features.modular
+
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.test.MainDispatcherRule
+import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Screen-level behavior of the quick presets migrated from the 1.x client.
+ *
+ * A migrated preset is resolved by the confirmed model and the stored name, so
+ * the same name on another model cannot be applied. The screen shows the
+ * session's typed result and how many stored 1.x fields stay outside the pilot.
+ */
+class ModularPilotStoredPresetsTest {
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val bridge = FakeModularSessionBridge()
+    private val service = ModularDeviceService(Dispatchers.IO) { bridge }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val coordinator = AutoConnectCoordinator(
+        session = service,
+        isAutoConnectEnabled = { true },
+        scope = scope,
+    )
+
+    @After
+    fun close() {
+        runBlocking {
+            coordinator.disconnectSession()
+            service.closeSession()
+        }
+        scope.cancel()
+    }
+
+    @Test
+    fun theMigratedPresetsOfTheConfirmedModelAreListed() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            presetNames = listOf("В дороге", "Тихий"),
+        )
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+
+        val state = awaitState(viewModel) { it.storedPresets.isNotEmpty() }
+        assertEquals(listOf("В дороге", "Тихий"), state.storedPresets)
+    }
+
+    @Test
+    fun applyingAMigratedPresetUsesTheConfirmedModelAndName() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            presetNames = listOf("В дороге"),
+            result = ModularPilotStoredPresetResult(
+                outcome = ModularPilotWriteOutcome.Applied(
+                    snapshot(
+                        mode = com.oppzippy.openscq30.lib.bindings.ModularSoundMode.NORMAL,
+                        position = 6,
+                    ).toPilotSnapshot(),
+                ),
+                omittedFields = 2,
+            ),
+        )
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+        awaitState(viewModel) { it.storedPresets.isNotEmpty() }
+
+        viewModel.applyStoredPreset("В дороге")
+        val state = awaitState(viewModel) { it.storedPresetResult != null }
+
+        assertEquals(listOf("A3954" to "В дороге"), storedPresets.applied)
+        assertEquals(2, state.storedPresetResult?.omittedFields)
+        assertTrue(state.storedPresetResult?.outcome is ModularPilotWriteOutcome.Applied)
+        assertEquals(
+            "the display model comes from the confirmed snapshot",
+            "A3954",
+            viewModel.uiState.value.snapshot?.model,
+        )
+    }
+
+    @Test
+    fun aRefusedStoredPresetKeepsItsTypedReason() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            presetNames = listOf("Только детекция"),
+            result = ModularPilotStoredPresetResult(
+                outcome = ModularPilotWriteOutcome.Rejected(ModularPilotRejection.UNSUPPORTED_SETTING),
+                omittedFields = 1,
+            ),
+        )
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+        awaitState(viewModel) { it.storedPresets.isNotEmpty() }
+
+        viewModel.applyStoredPreset("Только детекция")
+        val state = awaitState(viewModel) { it.storedPresetResult != null }
+
+        assertEquals(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.UNSUPPORTED_SETTING),
+            state.storedPresetResult?.outcome,
+        )
+        assertEquals(1, state.storedPresetResult?.omittedFields)
+    }
+
+    @Test
+    fun aClosedSessionDoesNotOfferOrApplyStoredPresets() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary(presetNames = listOf("В дороге"))
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+        awaitState(viewModel) { it.storedPresets.isNotEmpty() }
+
+        viewModel.closeSession()
+        val closed = awaitState(viewModel) { it.isClosed }
+        assertFalse("a closed session cannot apply a stored preset", closed.canApplyStoredPreset)
+
+        viewModel.applyStoredPreset("В дороге")
+        assertTrue("no application may reach a closed session", storedPresets.applied.isEmpty())
+        assertNull(viewModel.uiState.value.storedPresetResult)
+    }
+
+    @Test
+    fun aStoreThatCannotBeReadLeavesTheListEmpty() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary().apply {
+            namesFailure = IOException("damaged profile store")
+        }
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+
+        // The migration status reports the damaged store; the preset list stays empty
+        // instead of failing the screen.
+        assertEquals(emptyList<String>(), viewModel.uiState.first { it.canChangeMode }.storedPresets)
+    }
+
+    private fun viewModel(storedPresets: StoredQuickPresetLibrary): ModularPilotViewModel =
+        ModularPilotViewModel(service, coordinator, storedPresets)
+
+    private suspend fun awaitReady(viewModel: ModularPilotViewModel) {
+        withTimeout(30.seconds) {
+            while (bridge.subscribeCount == 0) {
+                delay(1)
+            }
+        }
+        bridge.emitReady()
+        awaitState(viewModel) { it.canChangeMode }
+    }
+
+    private suspend fun awaitState(
+        viewModel: ModularPilotViewModel,
+        predicate: (ModularPilotUiState) -> Boolean,
+    ): ModularPilotUiState = withTimeout(30.seconds) {
+        viewModel.uiState.first(predicate)
+    }
+}

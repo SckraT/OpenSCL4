@@ -54,7 +54,7 @@ class ModularPilotStaleSnapshotTest {
 
     @Test
     fun aWriteDecidedFromAStaleSnapshotNeverReachesTheNewSession() = runBlocking {
-        val viewModel = ModularPilotViewModel(service, coordinator)
+        val viewModel = ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary())
         val displayedA = awaitReady(viewModel)
         val tokenA = requireNotNull(displayedA.sessionToken)
         val bridgeA = sessions.last()
@@ -90,7 +90,7 @@ class ModularPilotStaleSnapshotTest {
         every { mockedCoordinator.pilotState } returns MutableStateFlow(
             ModularPilotState(sequence = 5L, view = readyView, sessionToken = null),
         )
-        val viewModel = ModularPilotViewModel(service, mockedCoordinator)
+        val viewModel = ModularPilotViewModel(service, mockedCoordinator, FakeStoredQuickPresetLibrary())
         pumpUntil { viewModel.uiState.value.canChangeMode }
         val option = requireNotNull(viewModel.uiState.value.snapshot?.modeOptions?.firstOrNull())
 

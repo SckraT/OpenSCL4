@@ -36,6 +36,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.migration.LegacyProfileMigrationState
+import com.oppzippy.openscq30.features.migration.MigrationStatusViewModel
 import com.oppzippy.openscq30.features.modular.ModularPilotAvailability
 import com.oppzippy.openscq30.features.modular.ModularPilotBattery
 import com.oppzippy.openscq30.features.modular.ModularPilotConnection
@@ -47,6 +49,7 @@ import com.oppzippy.openscq30.features.modular.ModularPilotModeOption
 import com.oppzippy.openscq30.features.modular.ModularPilotOperationError
 import com.oppzippy.openscq30.features.modular.ModularPilotQuickPreset
 import com.oppzippy.openscq30.features.modular.ModularPilotSnapshot
+import com.oppzippy.openscq30.features.modular.ModularPilotStoredPresetResult
 import com.oppzippy.openscq30.features.modular.ModularPilotToggle
 import com.oppzippy.openscq30.features.modular.ModularPilotUiState
 import com.oppzippy.openscq30.features.modular.ModularPilotViewModel
@@ -66,8 +69,13 @@ import com.oppzippy.openscq30.features.modular.summaryRes
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ModularPilotScreen(onBackClick: () -> Unit, viewModel: ModularPilotViewModel = hiltViewModel()) {
+fun ModularPilotScreen(
+    onBackClick: () -> Unit,
+    viewModel: ModularPilotViewModel = hiltViewModel(),
+    migrationViewModel: MigrationStatusViewModel = hiltViewModel(),
+) {
     val state by viewModel.uiState.collectAsState()
+    val migration by migrationViewModel.state.collectAsState()
     DisposableEffect(Unit) {
         onDispose { viewModel.onScreenLeft() }
     }
@@ -103,6 +111,12 @@ fun ModularPilotScreen(onBackClick: () -> Unit, viewModel: ModularPilotViewModel
         ) {
             item { StatusCard(state) }
             item {
+                MigrationCard(
+                    state = migration,
+                    onRetry = migrationViewModel::retry,
+                )
+            }
+            item {
                 ModeCard(
                     state = state,
                     onChangeMode = viewModel::changeMode,
@@ -133,6 +147,16 @@ fun ModularPilotScreen(onBackClick: () -> Unit, viewModel: ModularPilotViewModel
                     onCapture = viewModel::captureQuickPreset,
                     onApply = viewModel::applyQuickPreset,
                 )
+            }
+            if (state.storedPresets.isNotEmpty()) {
+                item {
+                    StoredPresetsCard(
+                        presets = state.storedPresets,
+                        result = state.storedPresetResult,
+                        canApply = state.canApplyStoredPreset,
+                        onApply = viewModel::applyStoredPreset,
+                    )
+                }
             }
             item {
                 WriteResultCard(
@@ -201,6 +225,109 @@ private fun StatusCard(state: ModularPilotUiState) {
             }
             if (connection is ModularPilotConnection.Failed) {
                 FailureStage(connection.failure)
+            }
+        }
+    }
+}
+
+/**
+ * The first-launch 1.x profile migration.
+ *
+ * The card renders the shared migration's outcome: a failure keeps the 1.x data
+ * and offers the explicit Retry action, and a completed migration says which
+ * snapshot is active instead of repeating the import.
+ */
+@Composable
+private fun MigrationCard(state: LegacyProfileMigrationState, onRetry: () -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionTitle(stringResource(R.string.modular_pilot_migration_section))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (state is LegacyProfileMigrationState.Running) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                }
+                Text(
+                    stringResource(state.summaryRes()),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            if (state is LegacyProfileMigrationState.Failed) {
+                Text(
+                    stringResource(state.failure.summaryRes()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Button(
+                    onClick = onRetry,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.modular_pilot_migration_retry))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The quick presets migrated from 1.x, resolved by the confirmed model and the
+ * stored preset name; applying one reports the session's typed result and the
+ * number of 1.x fields outside the pilot projection that stay in the store.
+ */
+@Composable
+private fun StoredPresetsCard(
+    presets: List<String>,
+    result: ModularPilotStoredPresetResult?,
+    canApply: Boolean,
+    onApply: (String) -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle(stringResource(R.string.modular_pilot_stored_presets_section))
+            presets.forEach { name ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        modifier = Modifier.weight(1f),
+                        text = name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    OutlinedButton(
+                        onClick = { onApply(name) },
+                        enabled = canApply,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.modular_pilot_stored_preset_apply))
+                    }
+                }
+            }
+            result?.let { stored ->
+                WriteResultRow(stringResource(R.string.modular_pilot_stored_preset_result), stored.outcome)
+                if (stored.omittedFields > 0) {
+                    Text(
+                        stringResource(
+                            R.string.modular_pilot_stored_preset_omitted,
+                            stored.omittedFields,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

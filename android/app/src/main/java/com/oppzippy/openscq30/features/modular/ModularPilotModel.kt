@@ -17,6 +17,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSnapshot
 import com.oppzippy.openscq30.lib.bindings.ModularSoundMode
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
+import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetApply
 import com.oppzippy.openscq30.lib.bindings.ModularToggleSetting
 import com.oppzippy.openscq30.lib.bindings.ModularTransportFailure
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
@@ -235,6 +236,20 @@ sealed interface ModularPilotCommandFailure {
 /** Both writes of the reversible mode cycle. */
 data class ModularPilotCycle(val changed: ModularPilotWriteOutcome, val restored: ModularPilotWriteOutcome)
 
+/**
+ * The session's typed result of applying one quick preset migrated from 1.x.
+ *
+ * [omittedFields] counts the preset's enabled 1.x fields that stay in the profile
+ * store but are outside the pilot's sound-mode and equalizer projection.
+ */
+data class ModularPilotStoredPresetResult(val outcome: ModularPilotWriteOutcome, val omittedFields: Int)
+
+internal fun ModularStoredPresetApply.toPilotStoredPresetResult(): ModularPilotStoredPresetResult =
+    ModularPilotStoredPresetResult(
+        outcome = result.toPilotWriteOutcome(),
+        omittedFields = omittedFields.toInt(),
+    )
+
 /** Typed lifecycle failure of a pilot operation. */
 enum class ModularPilotOperationError {
     ALREADY_OPEN,
@@ -244,6 +259,9 @@ enum class ModularPilotOperationError {
     CLOSE_FAILED,
     SOUND_MODE_UNAVAILABLE,
     SOUND_MODE_UNSUPPORTED,
+    PROFILE_STORE_UNAVAILABLE,
+    STORED_PRESET_NOT_FOUND,
+    STORED_PRESET_MODEL_MISMATCH,
 }
 
 internal fun ModularSessionView.toPilotView(): ModularPilotView = ModularPilotView(
@@ -471,4 +489,13 @@ internal fun ModularServiceException.toPilotOperationError(): ModularPilotOperat
 
     is ModularServiceException.SoundModeUnsupported ->
         ModularPilotOperationError.SOUND_MODE_UNSUPPORTED
+
+    is ModularServiceException.ProfileStoreUnavailable ->
+        ModularPilotOperationError.PROFILE_STORE_UNAVAILABLE
+
+    is ModularServiceException.StoredPresetNotFound ->
+        ModularPilotOperationError.STORED_PRESET_NOT_FOUND
+
+    is ModularServiceException.StoredPresetModelMismatch ->
+        ModularPilotOperationError.STORED_PRESET_MODEL_MISMATCH
 }

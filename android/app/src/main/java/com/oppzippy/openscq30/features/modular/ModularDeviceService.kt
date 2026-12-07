@@ -7,6 +7,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionListener
 import com.oppzippy.openscq30.lib.bindings.ModularSessionService
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
+import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetApply
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -128,6 +129,24 @@ class ModularDeviceService internal constructor(
         preset: ModularQuickPreset,
         expectedSession: ModularSessionToken? = null,
     ): ModularWriteResult = writeToActiveSession(expectedSession) { it.applyQuickPreset(preset) }
+
+    /**
+     * Applies one quick preset migrated from the 1.x profile store.
+     *
+     * The preset is resolved by model and name from the migrated store; the
+     * session writes the fields its projection expresses and reports how many
+     * stored fields it left untouched. The action carries the same session token
+     * as the other writes, so a preset decided for one session cannot reach the
+     * next one.
+     */
+    suspend fun applyStoredQuickPreset(
+        store: String,
+        model: String,
+        name: String,
+        expectedSession: ModularSessionToken? = null,
+    ): ModularStoredPresetApply = withContext(NonCancellable + dispatcher) {
+        requireActiveSession(expectedSession).bridge.applyStoredQuickPreset(store, model, name)
+    }
 
     /** Enables or disables LDAC and returns the session's typed result. */
     suspend fun setLdac(enabled: Boolean, expectedSession: ModularSessionToken? = null): ModularWriteResult =

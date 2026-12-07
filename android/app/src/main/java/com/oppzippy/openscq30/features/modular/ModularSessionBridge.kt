@@ -7,6 +7,7 @@ import com.oppzippy.openscq30.lib.bindings.ModularSessionService
 import com.oppzippy.openscq30.lib.bindings.ModularSessionSubscription
 import com.oppzippy.openscq30.lib.bindings.ModularSessionView
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
+import com.oppzippy.openscq30.lib.bindings.ModularStoredPresetApply
 import com.oppzippy.openscq30.lib.bindings.ModularWriteResult
 
 /**
@@ -28,6 +29,8 @@ internal interface ModularSessionBridge {
     fun setSoundMode(setting: ModularSoundModeSetting): ModularWriteResult
 
     fun applyQuickPreset(preset: ModularQuickPreset): ModularWriteResult
+
+    fun applyStoredQuickPreset(store: String, model: String, name: String): ModularStoredPresetApply
 
     fun setLdac(enabled: Boolean): ModularWriteResult
 
@@ -57,6 +60,9 @@ internal class UniFfiModularSessionBridge(private val service: ModularSessionSer
     override fun setSoundMode(setting: ModularSoundModeSetting): ModularWriteResult = service.setSoundMode(setting)
 
     override fun applyQuickPreset(preset: ModularQuickPreset): ModularWriteResult = service.applyQuickPreset(preset)
+
+    override fun applyStoredQuickPreset(store: String, model: String, name: String): ModularStoredPresetApply =
+        service.applyStoredQuickPreset(store, model, name)
 
     override fun setLdac(enabled: Boolean): ModularWriteResult = service.setLdac(enabled)
 

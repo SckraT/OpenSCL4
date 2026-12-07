@@ -518,6 +518,19 @@ impl From<CommandOutcome> for ModularWriteResult {
     }
 }
 
+/// Result of applying one quick preset loaded from the migrated profile store.
+///
+/// The pilot projection writes the stored sound mode and equalizer; every other
+/// 1.x field stays in the profile store and is reported as omitted rather than
+/// applied silently or removed.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularStoredPresetApply {
+    /// The session's typed result for the projected preset fields.
+    pub result: ModularWriteResult,
+    /// Enabled 1.x fields outside the pilot projection.
+    pub omitted_fields: u32,
+}
+
 /// Both writes of the reversible mode cycle.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ModularModeCycle {
@@ -554,6 +567,15 @@ pub enum ModularServiceError {
     /// The reported mode cannot be expressed as a measured write.
     #[error("the reported sound mode cannot be written")]
     SoundModeUnsupported,
+    /// The migrated profile store cannot be read.
+    #[error("the stored profile library cannot be read")]
+    ProfileStoreUnavailable,
+    /// The migrated store holds no quick preset with the requested model and name.
+    #[error("the stored quick preset cannot be found")]
+    StoredPresetNotFound,
+    /// The stored quick preset belongs to another model than the confirmed connection.
+    #[error("the stored quick preset belongs to another model")]
+    StoredPresetModelMismatch,
 }
 
 /// Failure of a foreign session listener.

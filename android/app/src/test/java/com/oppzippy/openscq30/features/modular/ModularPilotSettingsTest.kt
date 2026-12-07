@@ -190,7 +190,8 @@ class ModularPilotSettingsTest {
         assertNull(closed.equalizerCycle)
     }
 
-    private fun viewModel(): ModularPilotViewModel = ModularPilotViewModel(service, coordinator)
+    private fun viewModel(): ModularPilotViewModel =
+        ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary())
 
     private suspend fun awaitReady(viewModel: ModularPilotViewModel) {
         withTimeout(30.seconds) {

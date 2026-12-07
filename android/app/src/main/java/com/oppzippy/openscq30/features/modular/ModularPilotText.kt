@@ -2,6 +2,9 @@ package com.oppzippy.openscq30.features.modular
 
 import androidx.annotation.StringRes
 import com.oppzippy.openscq30.R
+import com.oppzippy.openscq30.features.migration.LegacyProfileMigrationFailure
+import com.oppzippy.openscq30.features.migration.LegacyProfileMigrationResult
+import com.oppzippy.openscq30.features.migration.LegacyProfileMigrationState
 
 /** Resource of the connection status line. */
 @StringRes
@@ -158,4 +161,55 @@ internal fun ModularPilotOperationError.summaryRes(): Int = when (this) {
 
     ModularPilotOperationError.SOUND_MODE_UNSUPPORTED ->
         R.string.modular_pilot_error_sound_mode_unsupported
+
+    ModularPilotOperationError.PROFILE_STORE_UNAVAILABLE ->
+        R.string.modular_pilot_error_profile_store_unavailable
+
+    ModularPilotOperationError.STORED_PRESET_NOT_FOUND ->
+        R.string.modular_pilot_error_stored_preset_not_found
+
+    ModularPilotOperationError.STORED_PRESET_MODEL_MISMATCH ->
+        R.string.modular_pilot_error_stored_preset_model_mismatch
+}
+
+/** Resource of the 1.x profile migration status line. */
+@StringRes
+internal fun LegacyProfileMigrationState.summaryRes(): Int = when (this) {
+    LegacyProfileMigrationState.NotStarted,
+    LegacyProfileMigrationState.Running,
+    -> R.string.modular_pilot_migration_running
+
+    LegacyProfileMigrationState.NotNeeded -> R.string.modular_pilot_migration_not_needed
+
+    is LegacyProfileMigrationState.Completed -> when (result) {
+        LegacyProfileMigrationResult.IMPORTED -> R.string.modular_pilot_migration_imported
+        LegacyProfileMigrationResult.ALREADY_ACTIVE -> R.string.modular_pilot_migration_already_active
+    }
+
+    is LegacyProfileMigrationState.Failed -> R.string.modular_pilot_migration_failed
+}
+
+/** Resource of the typed cause of a failed 1.x profile migration. */
+@StringRes
+internal fun LegacyProfileMigrationFailure.summaryRes(): Int = when (this) {
+    LegacyProfileMigrationFailure.PATHS_OVERLAP -> R.string.modular_pilot_migration_failure_paths_overlap
+
+    LegacyProfileMigrationFailure.IO -> R.string.modular_pilot_migration_failure_io
+
+    LegacyProfileMigrationFailure.LEGACY_DATABASE ->
+        R.string.modular_pilot_migration_failure_legacy_database
+
+    LegacyProfileMigrationFailure.INVALID_LEGACY_RECORD ->
+        R.string.modular_pilot_migration_failure_invalid_legacy_record
+
+    LegacyProfileMigrationFailure.STORE_UNREADABLE ->
+        R.string.modular_pilot_migration_failure_store_unreadable
+
+    LegacyProfileMigrationFailure.UNSUPPORTED_STORE_VERSION ->
+        R.string.modular_pilot_migration_failure_unsupported_store_version
+
+    LegacyProfileMigrationFailure.INVALID_STORE_DATA ->
+        R.string.modular_pilot_migration_failure_invalid_store_data
+
+    LegacyProfileMigrationFailure.STORE_IO -> R.string.modular_pilot_migration_failure_store_io
 }
