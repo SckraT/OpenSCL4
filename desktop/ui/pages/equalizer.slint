@@ -4,7 +4,7 @@
 import { LineEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { AppState, Actions, Page, EqBand, EqProfile, ImportItem, TransferNote } from "../types.slint";
+import { AppState, Actions, Page, EqBand, EqProfile, EqOutcome, ImportItem, TransferNote } from "../types.slint";
 import { Icon, IconButton, Button, ButtonKind, Chip, TextLink, Panel, PanelHeading, Note, Banner, Tag, ProfileCurve, MenuItem, CheckRow } from "../components/basics.slint";
 import { PageHeading } from "../shell.slint";
 import { DialogFrame } from "add_device.slint";
@@ -30,6 +30,15 @@ export global EqText {
         if item.status == 1 { return @tr("Replaces the saved profile"); }
         if item.status == 2 { return @tr("{} bands, this device has {}", item.bands, AppState.eq-bands.length); }
         return @tr("Values outside this device’s range");
+    }
+
+    // Why the session refused the requested equalizer value; each typed cause has the window's own words.
+    public pure function outcome(outcome: EqOutcome) -> string {
+        if outcome == EqOutcome.unsupported { return @tr("Equalizer values are unavailable for this device."); }
+        if outcome == EqOutcome.unavailable { return @tr("Only one earbud is connected. The equalizer is unavailable, LDAC cannot be switched, and other settings can still be changed."); }
+        if outcome == EqOutcome.not-ready { return @tr("The device is still nearby. Settings will return when it reconnects."); }
+        if outcome == EqOutcome.invalid { return @tr("This device only supports the built-in equalizer profiles."); }
+        return "";
     }
 }
 
@@ -648,6 +657,13 @@ component MainColumn inherits VerticalLayout {
         }
     }
     if AppState.eq-available: BandsPanel { }
+    if AppState.eq-outcome != EqOutcome.none: Text {
+        text: EqText.outcome(AppState.eq-outcome);
+        color: Theme.error;
+        font-size: Theme.font-small;
+        wrap: word-wrap;
+        accessible-role: text;
+    }
     if !AppState.eq-available && !AppState.one-earbud: Note {
         text: @tr("Equalizer values are unavailable for this device.");
     }

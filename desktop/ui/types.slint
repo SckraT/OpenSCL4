@@ -27,6 +27,9 @@ export enum ControlSide { left, right }
 
 export enum FailureKind { none, not-found, timed-out, other, unidentified }
 
+// the typed result of a refused equalizer value: the model or its confirmed state cannot take it
+export enum EqOutcome { none, unsupported, unavailable, not-ready, invalid }
+
 // short messages at the bottom of the window; some say how many with AppState.toast-count
 export enum ToastKind { none, copied, profile-saved, profile-deleted, file-saved, imported, migrated, preset-applied, preset-deleted, preset-replaced, preset-loaded }
 
@@ -276,6 +279,8 @@ export global AppState {
     // the equalizer page
     in property <bool> eq-available;
     in property <bool> eq-read-only;
+    // why the last requested equalizer value was refused, when the page has its own words for the cause
+    in property <EqOutcome> eq-outcome;
     in property <[ModeOption]> eq-presets;
     in property <string> eq-preset;
     in property <int> eq-preset-count;

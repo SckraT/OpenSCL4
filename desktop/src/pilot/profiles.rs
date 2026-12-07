@@ -35,12 +35,8 @@ use openscq30_lib::{
     storage::{QuickPreset as SharedPreset, QuickPresetField as SharedField},
 };
 
-/// The legacy A3954 marker for user-defined equalizer gains.
-///
-/// The common legacy equalizer module registers `custom_preset_id: Some(0xfefe)` for the Liberty 4 Pro, and
-/// the measured `03 87` write carries that id in front of the ten bands. The marker is only used to build the
-/// write of a custom curve; it is not used for availability, which the core decides.
-pub(super) const CUSTOM_PRESET_ID: u16 = 0xfefe;
+/// The legacy A3954 marker for user-defined equalizer gains; [`crate::equalizer::CUSTOM_PRESET_ID`] owns the value.
+pub(super) use crate::equalizer::CUSTOM_PRESET_ID;
 
 /// The sound mode and curve the card currently confirms, which a new profile or preset saves.
 #[derive(Clone, Copy)]

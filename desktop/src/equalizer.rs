@@ -2,6 +2,9 @@
 
 use std::borrow::Cow;
 
+use openscl4_models::{
+    EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting, ModelDriver,
+};
 use openscq30_lib::settings::{Equalizer, Setting, SettingId, Value};
 
 use crate::{
@@ -17,6 +20,70 @@ use crate::{
     },
     overview,
 };
+
+/// The measured visible frequencies of the common curve.
+///
+/// The modular core keeps the device's stored band count ([`ModelDriver::equalizer_bands`]: eight for the eight-band
+/// layouts and ten for the legacy family, whose preset payload carries two bands it never shows), while the visible
+/// setting is the measured eight-band curve. The CLI's public setting contract exposes the same visible bands; the
+/// pilot reuses the rule instead of inventing a frequency per stored band.
+const COMMON_BAND_HZ: [u16; 8] = [100, 200, 400, 800, 1600, 3200, 6400, 12800];
+/// The nine measured Motion+ bands.
+const MOTION_BAND_HZ: [u16; 9] = [80, 150, 300, 500, 700, 1000, 5000, 8000, 12000];
+
+/// The legacy A3954 marker for user-defined equalizer gains.
+///
+/// The common legacy equalizer module registers `custom_preset_id: Some(0xfefe)` for the Liberty 4 Pro, and the
+/// measured `03 87` write carries that id in front of the ten bands. The marker only builds the write of a custom
+/// curve; availability stays with the model and the session.
+pub const CUSTOM_PRESET_ID: u16 = 0xfefe;
+
+/// The equalizer metadata of a modular session's confirmed curve, in tenths of a decibel.
+///
+/// The release page's [`Equalizer`] comes from the legacy device object; the modular snapshot reports the curve and
+/// the model only, so the visible frequencies, the fraction digits and the range are rebuilt here from the core's
+/// own band rule and gain constants. `None` means the model's curve has no measured visible layout in this client
+/// (currently only the A3116's whole-decibel legacy scale), so the page has nothing to show.
+pub fn core_equalizer(model: ModelDriver) -> Option<Equalizer> {
+    let band_hz: &'static [u16] = match model.equalizer_bands() {
+        8 | 10 => &COMMON_BAND_HZ,
+        9 => &MOTION_BAND_HZ,
+        _ => return None,
+    };
+    // Only the A3116 uses whole decibels and another range in the legacy registration; the measured layouts share the
+    // core's tenths of a decibel and its measured bounds.
+    if model == ModelDriver::A3116 {
+        return None;
+    }
+    Some(Equalizer {
+        band_hz: Cow::Borrowed(band_hz),
+        fraction_digits: 1,
+        min: EQUALIZER_MIN_GAIN,
+        max: EQUALIZER_MAX_GAIN,
+    })
+}
+
+/// The visible gains of a stored curve: the first as many values as the equalizer shows.
+pub fn visible_values(curve: &EqualizerSetting, equalizer: &Equalizer) -> Vec<i16> {
+    curve
+        .volume_adjustments
+        .iter()
+        .copied()
+        .take(equalizer.band_hz.len())
+        .collect()
+}
+
+/// A custom curve of the given visible gains, padded with flat stored bands the device does not show.
+pub fn custom_curve(gains: &[i16]) -> EqualizerSetting {
+    let mut volume_adjustments = [0; EQUALIZER_BANDS];
+    for (band, gain) in volume_adjustments.iter_mut().zip(gains) {
+        *band = *gain;
+    }
+    EqualizerSetting {
+        preset_id: CUSTOM_PRESET_ID,
+        volume_adjustments,
+    }
+}
 
 /// How many of the device's profiles show before "All profiles".
 pub const SHOWN_PRESETS: usize = 8;
@@ -489,5 +556,42 @@ mod tests {
         let names = vec!["Evening".to_string()];
         assert_eq!(Some("Evening"), existing_name(&names, "evening"));
         assert_eq!(None, existing_name(&names, "Morning"));
+    }
+
+    #[test]
+    fn the_modular_core_uses_the_visible_measured_bands() {
+        // The stored curve has the legacy family's ten bands; the page shows the measured eight of them.
+        let equalizer =
+            core_equalizer(ModelDriver::A3954).expect("the Liberty 4 Pro has a visible curve");
+        assert_eq!(COMMON_BAND_HZ.as_slice(), equalizer.band_hz.as_ref());
+        assert_eq!(
+            (-120, 134, 1),
+            (equalizer.min, equalizer.max, equalizer.fraction_digits)
+        );
+        // The Motion+ nine-band layout keeps all nine bands.
+        let motion = core_equalizer(ModelDriver::A3116);
+        assert_eq!(
+            None, motion,
+            "the whole-decibel legacy scale is not rebuilt here"
+        );
+        assert!(core_equalizer(ModelDriver::A3953).is_some());
+        let mut curve = EqualizerSetting {
+            preset_id: CUSTOM_PRESET_ID,
+            volume_adjustments: [10; EQUALIZER_BANDS],
+        };
+        curve.volume_adjustments[9] = -120;
+        assert_eq!(
+            vec![10; COMMON_BAND_HZ.len()],
+            visible_values(&curve, &equalizer)
+        );
+    }
+
+    #[test]
+    fn a_custom_curve_is_padded_to_the_stored_band_count() {
+        let curve = custom_curve(&[10, -20]);
+        assert_eq!(CUSTOM_PRESET_ID, curve.preset_id);
+        assert_eq!(10, curve.volume_adjustments.len());
+        assert_eq!(&[10, -20], &curve.volume_adjustments[..2]);
+        assert!(curve.volume_adjustments[2..].iter().all(|gain| *gain == 0));
     }
 }

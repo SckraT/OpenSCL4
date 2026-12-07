@@ -1,0 +1,694 @@
+//! The existing Equalizer page (`desktop/ui/pages/equalizer.slint`) on the modular session.
+//!
+//! The page is published only from the session's confirmed `DeviceState`: the curve, the visible band frequencies,
+//! the chart, the range and the availability come from the confirmed snapshot together with the core's own model
+//! rule and gain constants. A requested gain is never written into the page as a confirmed value. The band write is
+//! the session's live equalizer value ([`SessionHandle::set_eq_live_in_generation`]): the shown curve keeps the
+//! accepted position as pending until a fresh confirmed snapshot reports it, and a value the state cannot carry
+//! (an acknowledgement-only model) is reconciled with the confirmed curve after a bounded settle window. A typed
+//! admission refusal before any frame is shown by the page's localized result: the model does not support equalizer
+//! writes, the confirmed state does not admit one, the shown connection is not ready, or the core refuses the
+//! requested curve (the A3949's custom-curve refusal is the measured case).
+//!
+//! The typed refusal also uses the window's existing error banner, whose Retry re-submits the refused equalizer
+//! value — the banner context tells the retry which typed request it belongs to (a sound-mode failure keeps its own
+//! request). A successful equalizer write dismisses an equalizer banner; it leaves a sound-mode banner alone.
+//!
+//! Saved equalizer profiles, import/export and the device's own preset selection are not part of this milestone:
+//! the modular session has no typed command for them yet, so the page hides those panels instead of showing dead
+//! controls (`AppState.has-saved-profiles` stays false and `AppState.eq-presets` stays empty).
+
+use std::{
+    sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
+};
+
+use openscl4_models::{DeviceState, EqualizerSetting, ModelDriver, SoundModeSetting};
+use openscl4_session::{ConnectionState, DispatchError, SessionHandle, SessionView};
+use openscq30_i18n::Translate;
+use slint::{ComponentHandle, ModelRc, VecModel};
+
+use crate::{
+    Actions, AppState, AppWindow, EqOutcome,
+    equalizer::{self, Numbers},
+};
+
+/// How long after the last accepted live value the page stops showing it as pending.
+///
+/// A readable model clears the pending position as soon as a fresh confirmed snapshot reports the written curve. A
+/// model whose state cannot carry the curve (an acknowledgement-only custom curve) has no completion the pilot can
+/// observe, so this window covers the session's send timeout (2 s), its equalizer write interval (80 ms), its reply
+/// timeout (1.5 s) and read-back interval (100 ms) before the page returns to what the device reports. It is a
+/// bounded fallback, not an observation of the acknowledgement.
+const PENDING_SETTLE: Duration = Duration::from_secs(4);
+
+/// The request the window's Retry re-submits.
+///
+/// The banner belongs to one typed request, so a failed sound-mode change and a failed equalizer change keep
+/// separate context instead of one retrying the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RetryAction {
+    Mode(SoundModeSetting),
+    Equalizer(EqualizerSetting),
+}
+
+/// A live equalizer position shown until the session confirms it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Pending {
+    generation: u64,
+    setting: EqualizerSetting,
+}
+
+/// The equalizer state of the shown session snapshot; no session handle, so the page logic is testable without a
+/// window or a transport.
+pub(super) struct EqState {
+    generation: u64,
+    connected: bool,
+    confirmed: Option<DeviceState>,
+    pending: Option<Pending>,
+    outcome: EqOutcome,
+    settle: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl EqState {
+    fn new() -> Self {
+        Self {
+            generation: 0,
+            connected: false,
+            confirmed: None,
+            pending: None,
+            outcome: EqOutcome::None,
+            settle: None,
+        }
+    }
+
+    /// Takes the confirmed values of a new session snapshot.
+    ///
+    /// A lost or recovering link drops the pending position but keeps the last confirmed curve; a fresh confirmed
+    /// curve that reports the pending position clears it, so the page returns to the device's own snapshot.
+    fn apply_view(&mut self, view: &SessionView) {
+        self.generation = view.generation;
+        self.connected = matches!(view.connection, ConnectionState::Ready(_));
+        self.confirmed = view.last_confirmed;
+        if !self.connected {
+            self.pending = None;
+            self.abort_settle();
+        } else if let Some(pending) = self.pending
+            && (pending.generation != self.generation
+                || self.confirmed_curve().is_some_and(|curve| {
+                    curve.volume_adjustments == pending.setting.volume_adjustments
+                }))
+        {
+            self.pending = None;
+            self.abort_settle();
+        }
+    }
+
+    fn abort_settle(&mut self) {
+        if let Some(settle) = self.settle.take() {
+            settle.abort();
+        }
+    }
+
+    /// The confirmed curve the session reports: the first channel of the measured state.
+    fn confirmed_curve(&self) -> Option<EqualizerSetting> {
+        let state = self.confirmed.as_ref()?;
+        state.equalizer.or(state.equalizer_left)
+    }
+
+    /// The curve the page shows: the pending position, otherwise the confirmed curve as a user-defined edit.
+    fn shown_curve(&self) -> Option<EqualizerSetting> {
+        self.pending.map(|pending| pending.setting).or_else(|| {
+            let mut curve = self.confirmed_curve()?;
+            curve.preset_id = equalizer::CUSTOM_PRESET_ID;
+            Some(curve)
+        })
+    }
+
+    /// The shown curve with one band moved, as the session's live value.
+    fn curve_with(&self, band: usize, gain: i16) -> Option<EqualizerSetting> {
+        let mut curve = self.shown_curve()?;
+        *curve.volume_adjustments.get_mut(band)? = gain;
+        curve.preset_id = equalizer::CUSTOM_PRESET_ID;
+        Some(curve)
+    }
+
+    fn model(&self) -> Option<ModelDriver> {
+        self.confirmed.as_ref().map(|state| state.model)
+    }
+
+    fn one_earbud(&self) -> bool {
+        self.confirmed
+            .as_ref()
+            .and_then(|state| state.tws_connected)
+            == Some(false)
+    }
+
+    /// Whether the confirmed curve can be shown: the device reports one, the model has a measured visible band
+    /// layout and both earbuds are connected (the shared equalizer availability rule of the measured layouts).
+    fn available(&self) -> bool {
+        self.confirmed_curve().is_some()
+            && self.model().and_then(equalizer::core_equalizer).is_some()
+            && !self.one_earbud()
+    }
+
+    /// Whether the confirmed state admits an equalizer write; the page shows the curve read-only when it does not.
+    fn read_only(&self) -> bool {
+        self.confirmed
+            .as_ref()
+            .is_some_and(|state| !state.equalizer_write_available())
+    }
+}
+
+/// The typed localized result of an admission refusal, or `None` for a failure the window's existing error banner
+/// already reports (a closed session or a full queue, for example).
+fn refusal_outcome(error: &DispatchError) -> Option<EqOutcome> {
+    match error {
+        DispatchError::UnsupportedEqualizer => Some(EqOutcome::Unsupported),
+        DispatchError::EqualizerUnavailable => Some(EqOutcome::Unavailable),
+        DispatchError::NotReady => Some(EqOutcome::NotReady),
+        DispatchError::InvalidEqualizer => Some(EqOutcome::Invalid),
+        _ => None,
+    }
+}
+
+/// The Equalizer page's actions and publication, tied to one session handle.
+#[derive(Clone)]
+pub(super) struct EqBinding {
+    handle: SessionHandle,
+    runtime: tokio::runtime::Handle,
+    state: Arc<Mutex<EqState>>,
+    numbers: Numbers,
+    /// The last typed request the error banner's Retry belongs to; shared with the sound-mode actions.
+    retry: Arc<Mutex<Option<RetryAction>>>,
+}
+
+impl EqBinding {
+    pub(super) fn new(
+        handle: SessionHandle,
+        runtime: tokio::runtime::Handle,
+        numbers: Numbers,
+        retry: Arc<Mutex<Option<RetryAction>>>,
+    ) -> Self {
+        Self {
+            handle,
+            runtime,
+            state: Arc::new(Mutex::new(EqState::new())),
+            numbers,
+            retry,
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, EqState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// Installs the page's existing actions: the dragged band, its committed value, a typed value and Reset.
+    pub(super) fn install(&self, window: &AppWindow) {
+        let actions = window.global::<Actions>();
+
+        {
+            let weak = window.as_weak();
+            let binding = self.clone();
+            actions.on_eq_preview(move |index, gain| {
+                if let Some(window) = weak.upgrade() {
+                    binding.move_band(&window, index, gain);
+                }
+            });
+        }
+        {
+            let weak = window.as_weak();
+            let binding = self.clone();
+            actions.on_eq_commit(move |index, gain| {
+                if let Some(window) = weak.upgrade() {
+                    binding.move_band(&window, index, gain);
+                }
+            });
+        }
+        {
+            let weak = window.as_weak();
+            let binding = self.clone();
+            actions.on_eq_type(move |index, text| {
+                if let Some(window) = weak.upgrade() {
+                    binding.type_value(&window, index, text.as_str());
+                }
+            });
+        }
+        {
+            let weak = window.as_weak();
+            let binding = self.clone();
+            actions.on_eq_reset(move || {
+                if let Some(window) = weak.upgrade() {
+                    binding.reset(&window);
+                }
+            });
+        }
+    }
+
+    /// Publishes the page of the confirmed snapshot; called for every session view.
+    pub(super) fn publish(&self, window: &AppWindow, view: &SessionView) {
+        let mut state = self.lock();
+        state.apply_view(view);
+        publish_eq(window, &state, self.numbers);
+    }
+
+    fn republish(&self, window: &AppWindow) {
+        publish_eq(window, &self.lock(), self.numbers);
+    }
+
+    /// Submits one band position as the session's next live equalizer value.
+    fn move_band(&self, window: &AppWindow, index: i32, gain: i32) {
+        let Ok(band) = usize::try_from(index) else {
+            return;
+        };
+        let Ok(gain) = i16::try_from(gain) else {
+            return;
+        };
+        let Some(setting) = self.lock().curve_with(band, gain) else {
+            return;
+        };
+        self.submit(window, setting);
+    }
+
+    /// Reads a typed value as the shared client rule parses it, then submits it.
+    fn type_value(&self, window: &AppWindow, index: i32, text: &str) {
+        let Ok(band) = usize::try_from(index) else {
+            return;
+        };
+        let Some(equalizer) = self.lock().model().and_then(equalizer::core_equalizer) else {
+            return;
+        };
+        let Some(gain) = crate::model::equalizer::parse_equalizer_value(text, &equalizer) else {
+            // A value the shared rule does not accept never reaches the device; the page keeps its shown value and
+            // says why instead of silently replacing the typed one.
+            self.set_outcome(window, EqOutcome::Invalid);
+            return;
+        };
+        let Some(setting) = self.lock().curve_with(band, gain) else {
+            return;
+        };
+        self.submit(window, setting);
+    }
+
+    /// Writes a flat user-defined curve through the same live equalizer value.
+    fn reset(&self, window: &AppWindow) {
+        let Some(equalizer) = self.lock().model().and_then(equalizer::core_equalizer) else {
+            return;
+        };
+        let flat = vec![0; equalizer.band_hz.len()];
+        self.submit(window, equalizer::custom_curve(&flat));
+    }
+
+    /// Submits the equalizer value the error banner's Retry belongs to; `false` when the banner is not this page's.
+    pub(super) fn retry(&self, window: &AppWindow) -> bool {
+        let setting = {
+            let retry = self
+                .retry
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            match *retry {
+                Some(RetryAction::Equalizer(setting)) => setting,
+                _ => return false,
+            }
+        };
+        self.submit(window, setting);
+        true
+    }
+
+    fn set_outcome(&self, window: &AppWindow, outcome: EqOutcome) {
+        self.lock().outcome = outcome;
+        window.global::<AppState>().set_eq_outcome(outcome);
+    }
+
+    /// Publishes one live value and shows it as pending until a confirmed snapshot or the settle window reports it.
+    ///
+    /// The generation check and the publication happen under the session's submission order, so a value moved on a
+    /// connection the page no longer shows is refused with a typed `NotReady` before any frame.
+    fn submit(&self, window: &AppWindow, setting: EqualizerSetting) {
+        let generation = self.lock().generation;
+        match self.handle.set_eq_live_in_generation(setting, generation) {
+            Ok(()) => {
+                {
+                    let mut state = self.lock();
+                    state.pending = Some(Pending {
+                        generation,
+                        setting,
+                    });
+                    state.outcome = EqOutcome::None;
+                }
+                // A successful value resolves the equalizer banner it may have been retried from.
+                self.clear_equalizer_banner(window);
+                self.schedule_settle(window, generation, setting);
+            }
+            Err(error) => {
+                let outcome = refusal_outcome(&error);
+                {
+                    let mut state = self.lock();
+                    state.pending = None;
+                    state.outcome = outcome.unwrap_or(EqOutcome::None);
+                }
+                // The window's existing banner carries the retry for the refused value, exactly as a refused
+                // sound-mode change does; a typed cause the page has its own words for is shown by the page.
+                window
+                    .global::<AppState>()
+                    .set_error_label(equalizer_setting_label().into());
+                *self
+                    .retry
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner()) =
+                    Some(RetryAction::Equalizer(setting));
+                tracing::debug!("the pilot refused the equalizer value: {error:?}");
+            }
+        }
+        self.republish(window);
+    }
+
+    /// Dismisses the banner and the retry of a refused equalizer value, if the banner is this page's.
+    fn clear_equalizer_banner(&self, window: &AppWindow) {
+        let mut retry = self
+            .retry
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if matches!(*retry, Some(RetryAction::Equalizer(_))) {
+            *retry = None;
+            drop(retry);
+            window.global::<AppState>().set_error_label("".into());
+        }
+    }
+
+    /// Reconciles a pending position whose answer the confirmed state may never carry.
+    ///
+    /// This is the acknowledgement-only case: the session accepted the custom curve, but the state reports only the
+    /// preset id, so no confirmed snapshot ever matches the shown bands. After the settle window the page returns to
+    /// the confirmed curve instead of showing the request forever.
+    fn schedule_settle(&self, window: &AppWindow, generation: u64, setting: EqualizerSetting) {
+        if let Some(settle) = self.lock().settle.take() {
+            settle.abort();
+        }
+        let state = Arc::clone(&self.state);
+        let weak = window.as_weak();
+        let numbers = self.numbers;
+        let task = self.runtime.spawn(async move {
+            tokio::time::sleep(PENDING_SETTLE).await;
+            {
+                let mut state = state.lock().unwrap_or_else(|poison| poison.into_inner());
+                if state.pending
+                    != Some(Pending {
+                        generation,
+                        setting,
+                    })
+                {
+                    return;
+                }
+                state.pending = None;
+            }
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(window) = weak.upgrade() {
+                    let state = state.lock().unwrap_or_else(|poison| poison.into_inner());
+                    publish_eq(&window, &state, numbers);
+                }
+            });
+        });
+        self.lock().settle = Some(task);
+    }
+}
+
+/// The banner label of a refused equalizer value: the translated name of the equalizer setting.
+pub(super) fn equalizer_setting_label() -> String {
+    openscq30_lib::settings::SettingId::VolumeAdjustments.translate()
+}
+
+/// Publishes the page's `AppState.eq-*` values from the confirmed state; nothing here is a requested value.
+fn publish_eq(window: &AppWindow, state: &EqState, numbers: Numbers) {
+    let app = window.global::<AppState>();
+    let equalizer = state.model().and_then(equalizer::core_equalizer);
+    let curve = if state.available() {
+        state.shown_curve()
+    } else {
+        None
+    };
+    match (equalizer.as_ref(), curve) {
+        (Some(equalizer), Some(curve)) => {
+            let values = equalizer::visible_values(&curve, equalizer);
+            let bands = equalizer::bands(equalizer, &values, numbers);
+            let lines = equalizer::lines(equalizer, numbers);
+            let (line, area) = equalizer::chart(&values, equalizer.min, equalizer.max);
+            let mini = equalizer::mini_curve(&values, equalizer);
+            // The band and guide rows change in place where the model has as many, so a focused band slider keeps
+            // its focus and its element while the shown curve moves.
+            if let Some(model) = crate::models::updated(&app.get_eq_bands(), bands) {
+                app.set_eq_bands(model);
+            }
+            if let Some(model) = crate::models::updated(&app.get_eq_lines(), lines) {
+                app.set_eq_lines(model);
+            }
+            app.set_eq_chart_line(line.into());
+            app.set_eq_chart_area(area.into());
+            app.set_eq_curve(mini.into());
+            app.set_eq_band_count(i32::try_from(values.len()).unwrap_or_default());
+            app.set_eq_min(i32::from(equalizer.min));
+            app.set_eq_max(i32::from(equalizer.max));
+            app.set_eq_min_text(
+                numbers
+                    .signed(equalizer.min, equalizer.fraction_digits)
+                    .into(),
+            );
+            app.set_eq_max_text(
+                numbers
+                    .signed(equalizer.max, equalizer.fraction_digits)
+                    .into(),
+            );
+        }
+        _ => {
+            if let Some(model) = crate::models::updated(&app.get_eq_bands(), Vec::new()) {
+                app.set_eq_bands(model);
+            }
+            if let Some(model) = crate::models::updated(&app.get_eq_lines(), Vec::new()) {
+                app.set_eq_lines(model);
+            }
+            app.set_eq_chart_line("".into());
+            app.set_eq_chart_area("".into());
+            app.set_eq_curve("".into());
+            app.set_eq_band_count(0);
+            app.set_eq_min(i32::from(openscl4_models::EQUALIZER_MIN_GAIN));
+            app.set_eq_max(i32::from(openscl4_models::EQUALIZER_MAX_GAIN));
+            app.set_eq_min_text(
+                numbers
+                    .signed(openscl4_models::EQUALIZER_MIN_GAIN, DEFAULT_FRACTION_DIGITS)
+                    .into(),
+            );
+            app.set_eq_max_text(
+                numbers
+                    .signed(openscl4_models::EQUALIZER_MAX_GAIN, DEFAULT_FRACTION_DIGITS)
+                    .into(),
+            );
+        }
+    }
+    app.set_eq_available(state.available());
+    app.set_eq_read_only(state.read_only());
+    app.set_eq_outcome(state.outcome);
+    // The modular session has no typed command for the device's own preset selection: the chips stay hidden rather
+    // than offering a selection that would not reach the device.
+    app.set_eq_presets(ModelRc::new(VecModel::default()));
+    app.set_eq_preset("".into());
+    app.set_eq_preset_count(0);
+    app.set_eq_name("".into());
+    // Saved profiles, import/export and migration are not wired in this milestone; the page hides their panels.
+    app.set_has_saved_profiles(false);
+    app.set_eq_profiles(ModelRc::new(VecModel::default()));
+    app.set_eq_export_count(0);
+    app.set_eq_legacy(ModelRc::new(VecModel::default()));
+}
+
+/// The fraction digits of the confirmed curve, for the empty-state range text.
+const DEFAULT_FRACTION_DIGITS: i16 = 1;
+
+/// Publishes one snapshot's equalizer page without a session, for the window wiring test.
+#[cfg(test)]
+pub(super) fn publish_snapshot(window: &AppWindow, view: &SessionView, numbers: Numbers) {
+    let mut state = EqState::new();
+    state.apply_view(view);
+    publish_eq(window, &state, numbers);
+}
+
+#[cfg(test)]
+mod tests {
+    use openscl4_models::{EQUALIZER_BANDS, ModelDriver};
+    use openscl4_protocol::FrameDecoder;
+
+    use super::*;
+
+    fn a3954_state() -> DeviceState {
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../core/data/a3954-pilot-state.bin"
+        ));
+        let mut decoder = FrameDecoder::default();
+        decoder.push(bytes);
+        let frame = decoder
+            .next_frame()
+            .expect("the fixture frame decodes")
+            .expect("a complete frame");
+        ModelDriver::A3954
+            .decode_state(&frame.body)
+            .expect("the measured state is valid for the A3954 driver")
+    }
+
+    fn a3949_state() -> DeviceState {
+        let bytes = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../core/data/a3949-pilot-state.bin"
+        ));
+        let mut decoder = FrameDecoder::default();
+        decoder.push(bytes);
+        let frame = decoder
+            .next_frame()
+            .expect("the fixture frame decodes")
+            .expect("a complete frame");
+        ModelDriver::A3949
+            .decode_state(&frame.body)
+            .expect("the measured state is valid for the A3949 driver")
+    }
+
+    fn view(connection: ConnectionState, last_confirmed: Option<DeviceState>) -> SessionView {
+        SessionView {
+            revision: 1,
+            generation: 1,
+            connection,
+            last_confirmed,
+            peers: None,
+        }
+    }
+
+    fn ready(state: DeviceState) -> SessionView {
+        view(ConnectionState::Ready(state), Some(state))
+    }
+
+    #[test]
+    fn the_visible_curve_is_the_confirmed_one_and_starts_as_a_custom_edit() {
+        let state = a3954_state();
+        let mut eq = EqState::new();
+        eq.apply_view(&view(ConnectionState::Connecting, None));
+        assert!(!eq.available());
+        assert_eq!(None, eq.shown_curve());
+
+        eq.apply_view(&ready(state));
+        let shown = eq.shown_curve().expect("the confirmed curve is shown");
+        assert_eq!(EQUALIZER_BANDS, shown.volume_adjustments.len());
+        assert_eq!(equalizer::CUSTOM_PRESET_ID, shown.preset_id);
+        assert!(eq.available());
+        assert!(!eq.one_earbud());
+        assert!(!eq.read_only(), "the A3954 state admits an equalizer write");
+    }
+
+    #[test]
+    fn a_pending_value_is_shown_until_the_confirmed_curve_reports_it() {
+        let state = a3954_state();
+        let mut eq = EqState::new();
+        eq.apply_view(&ready(state));
+
+        let setting = eq.curve_with(0, 60).expect("the first band exists");
+        eq.pending = Some(Pending {
+            generation: 1,
+            setting,
+        });
+        assert_eq!(Some(setting), eq.shown_curve());
+
+        // A snapshot without the value keeps it; the value becomes confirmed only when the snapshot reports it.
+        eq.apply_view(&ready(state));
+        assert_eq!(
+            Some(setting),
+            eq.shown_curve(),
+            "a stale snapshot does not confirm the request"
+        );
+        let mut confirmed = state;
+        confirmed.equalizer = Some(setting);
+        confirmed.equalizer_left = Some(setting);
+        eq.apply_view(&ready(confirmed));
+        assert_eq!(None, eq.pending);
+        assert_eq!(
+            Some(setting.volume_adjustments),
+            eq.shown_curve().map(|curve| curve.volume_adjustments)
+        );
+
+        // A new connection generation cannot inherit the old pending value.
+        eq.pending = Some(Pending {
+            generation: 1,
+            setting,
+        });
+        let mut newer = ready(confirmed);
+        newer.generation = 2;
+        eq.apply_view(&newer);
+        assert_eq!(None, eq.pending);
+    }
+
+    #[test]
+    fn a_lost_link_drops_the_pending_value_and_keeps_the_confirmed_curve() {
+        let state = a3954_state();
+        let mut eq = EqState::new();
+        eq.apply_view(&ready(state));
+        let setting = eq.curve_with(1, -30).expect("the band exists");
+        eq.pending = Some(Pending {
+            generation: 1,
+            setting,
+        });
+        eq.apply_view(&view(
+            ConnectionState::Reconnecting {
+                last_confirmed: state,
+                reason: openscl4_session::SessionError::Closed,
+            },
+            Some(state),
+        ));
+        assert_eq!(None, eq.pending);
+        assert!(
+            eq.shown_curve().is_some(),
+            "the last confirmed curve stays on screen"
+        );
+        assert!(!eq.connected);
+    }
+
+    #[test]
+    fn a_typed_refusal_names_its_own_cause() {
+        assert_eq!(
+            Some(EqOutcome::Unsupported),
+            refusal_outcome(&DispatchError::UnsupportedEqualizer)
+        );
+        assert_eq!(
+            Some(EqOutcome::Unavailable),
+            refusal_outcome(&DispatchError::EqualizerUnavailable)
+        );
+        assert_eq!(
+            Some(EqOutcome::NotReady),
+            refusal_outcome(&DispatchError::NotReady)
+        );
+        assert_eq!(
+            Some(EqOutcome::Invalid),
+            refusal_outcome(&DispatchError::InvalidEqualizer)
+        );
+        // A closed session or a full queue is the window's existing banner, not a page-specific cause.
+        assert_eq!(None, refusal_outcome(&DispatchError::Closed));
+        assert_eq!(None, refusal_outcome(&DispatchError::QueueFull));
+    }
+
+    #[test]
+    fn the_a3949_custom_curve_is_refused_by_the_core_before_a_frame() {
+        // The page never invents the custom curve refusal: it builds the same user-defined curve and the core's own
+        // rule rejects it, which the session reports as the typed `InvalidEqualizer` the page shows.
+        let curve = equalizer::custom_curve(&[0; 8]);
+        assert!(
+            !ModelDriver::A3949.equalizer_is_writable(curve),
+            "the A3949 has no custom preset in its legacy registration"
+        );
+        let mut eq = EqState::new();
+        eq.apply_view(&ready(a3949_state()));
+        assert!(eq.available(), "the state reports the measured curve");
+        assert_eq!(Some(ModelDriver::A3949), eq.model());
+    }
+
+    #[test]
+    fn the_settle_window_covers_the_session_deadlines() {
+        assert!(PENDING_SETTLE >= Duration::from_secs(4));
+    }
+}

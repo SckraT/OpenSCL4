@@ -22,6 +22,7 @@ use openscl4_models::{DeviceState, ModelDriver, SoundMode, SoundModeSetting};
 use openscl4_session::{
     CommandError, CommandOutcome, ConnectionState, SessionCommand, SessionHandle, SessionView,
 };
+use openscl4_transport::TransportError;
 use openscq30_i18n::Translate;
 use openscq30_lib::{
     DeviceModel,
@@ -34,18 +35,28 @@ use openscq30_lib::{
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::config::{Accent, AppTheme, Config};
-use crate::model::device_art::art_color;
+use crate::model::device_art::{EarbudsColor, art_color};
 use crate::{
     Actions, AppState, AppWindow, Battery, Connection as ConnectionView, DeviceCard, FailureKind,
     Page, Theme,
 };
 
-use super::build_runtime;
+use super::{
+    app_eq::{EqBinding, RetryAction},
+    build_runtime,
+};
 
 /// The typed failure tone of the existing failure banner for a session error.
+///
+/// A device the transport did not find keeps the window's own "not found" words instead of the generic cause; every
+/// other non-timeout error is the typed `Other`, whose sentence the window shows from `FailureText.describe`.
 fn failure_kind_for(error: &openscl4_session::SessionError) -> FailureKind {
     match error {
         openscl4_session::SessionError::Timeout(_) => FailureKind::TimedOut,
+        openscl4_session::SessionError::Transport {
+            error: TransportError::DeviceNotFound,
+            ..
+        } => FailureKind::NotFound,
         _ => FailureKind::Other,
     }
 }
@@ -61,46 +72,57 @@ pub(super) fn run() -> anyhow::Result<()> {
     crate::linux_scale::init();
     let window = AppWindow::new()?;
     // The bundled translation can only be selected once the first Slint component exists.
-    let _language = crate::model::languages::apply(config.settings.language.as_deref());
+    let language = crate::model::languages::apply(config.settings.language.as_deref());
+    let numbers = crate::equalizer::Numbers {
+        comma: crate::model::languages::find(language)
+            .is_some_and(|language| language.decimal_comma),
+    };
     let dark = match config.settings.theme {
         AppTheme::Dark => true,
         AppTheme::Light => false,
         AppTheme::System => crate::window_chrome::system_prefers_dark(),
     };
+    // The card and the device art follow the chosen colour, or the theme when the user chose none.
+    let color = art_color(dark, config.settings.earbuds_color);
     apply_theme(&window, &config, dark);
-    seed_state(&window);
+    seed_state(&window, color);
 
     let handle = {
         let _entered = runtime.enter();
         super::lifecycle::start_virtual()
     };
     let generation = Arc::new(AtomicU64::new(1));
-    let last_request = Arc::new(Mutex::new(None::<SoundModeSetting>));
-    install_actions(
-        &window,
-        &handle,
-        runtime.handle(),
-        &generation,
-        &last_request,
+    // The error banner belongs to one typed request: Retry re-submits a refused sound-mode value or a refused
+    // equalizer value, never the other one.
+    let retry = Arc::new(Mutex::new(None::<RetryAction>));
+    let eq = EqBinding::new(
+        handle.clone(),
+        runtime.handle().clone(),
+        numbers,
+        Arc::clone(&retry),
     );
+    install_actions(&window, &handle, runtime.handle(), &generation, &retry, &eq);
+    eq.install(&window);
 
     let mut view = handle.subscribe();
     {
         let initial = Arc::clone(&view.borrow_and_update());
         generation.store(initial.generation, Ordering::Relaxed);
-        publish(&window, &initial);
+        publish(&window, &initial, &eq, color);
     }
     {
         let weak = window.as_weak();
         let generation = Arc::clone(&generation);
+        let eq = eq.clone();
         runtime.spawn(async move {
             while view.changed().await.is_ok() {
                 let snapshot = Arc::clone(&view.borrow_and_update());
                 generation.store(snapshot.generation, Ordering::Relaxed);
                 let weak = weak.clone();
+                let eq = eq.clone();
                 if slint::invoke_from_event_loop(move || {
                     if let Some(window) = weak.upgrade() {
-                        publish(&window, &snapshot);
+                        publish(&window, &snapshot, &eq, color);
                     }
                 })
                 .is_err()
@@ -141,7 +163,7 @@ fn apply_theme(window: &AppWindow, config: &Config, dark: bool) {
 
 /// What is known before the first snapshot: the window's own defaults, the scale the pilot's model uses, and the
 /// fact that the pages this milestone does not wire are not offered.
-fn seed_state(window: &AppWindow) {
+fn seed_state(window: &AppWindow, color: EarbudsColor) {
     let state = window.global::<AppState>();
     state.set_page(Page::Devices);
     state.set_connection(ConnectionView::Connecting);
@@ -150,7 +172,7 @@ fn seed_state(window: &AppWindow) {
     state.set_device_firmware("".into());
     state.set_device_art(crate::art::image(
         crate::model::device_art::DeviceArt::Headphones,
-        art_color(false, None),
+        color,
     ));
     state.set_device_is_speaker(false);
     state.set_devices(ModelRc::new(VecModel::default()));
@@ -161,7 +183,8 @@ fn seed_state(window: &AppWindow) {
     state.set_scale_position(-1);
     state.set_mode_rows(ModelRc::new(VecModel::default()));
     state.set_batteries(ModelRc::new(VecModel::default()));
-    state.set_sound_pages(ModelRc::new(VecModel::default()));
+    // The equalizer page is the one sound page this milestone wires; its bands come from the confirmed snapshot.
+    state.set_sound_pages(ModelRc::new(VecModel::from(vec![Page::Equalizer])));
     state.set_device_pages(ModelRc::new(VecModel::default()));
     state.set_overview_rows(ModelRc::new(VecModel::from(vec![crate::OverviewRow {
         shortcuts: false,
@@ -198,7 +221,8 @@ fn install_actions(
     handle: &SessionHandle,
     runtime: &tokio::runtime::Handle,
     generation: &Arc<AtomicU64>,
-    last_request: &Arc<Mutex<Option<SoundModeSetting>>>,
+    retry: &Arc<Mutex<Option<RetryAction>>>,
+    eq: &EqBinding,
 ) {
     let actions = window.global::<Actions>();
 
@@ -212,12 +236,15 @@ fn install_actions(
     }
     {
         let weak = window.as_weak();
+        let retry = Arc::clone(retry);
         actions.on_dismiss_error(move || {
             if let Some(window) = weak.upgrade() {
                 let state = window.global::<AppState>();
                 state.set_error_label("".into());
                 state.set_failure_text("".into());
                 state.set_failure_kind(FailureKind::None);
+                // Dismissing the banner abandons the request it belonged to; Retry must not re-submit it later.
+                *retry.lock().unwrap_or_else(|poison| poison.into_inner()) = None;
             }
         });
     }
@@ -226,19 +253,12 @@ fn install_actions(
         let handle = handle.clone();
         let runtime = runtime.clone();
         let generation = Arc::clone(generation);
-        let last_request = Arc::clone(last_request);
+        let retry = Arc::clone(retry);
         actions.on_set_scale(move |position| {
             let Some(setting) = scale_setting(position) else {
                 return;
             };
-            submit_mode(
-                &weak,
-                &handle,
-                &runtime,
-                &generation,
-                &last_request,
-                setting,
-            );
+            submit_mode(&weak, &handle, &runtime, &generation, &retry, setting);
         });
     }
     {
@@ -246,22 +266,28 @@ fn install_actions(
         let handle = handle.clone();
         let runtime = runtime.clone();
         let generation = Arc::clone(generation);
-        let last_request = Arc::clone(last_request);
+        let retry = Arc::clone(retry);
+        let eq = eq.clone();
         actions.on_retry(move || {
-            let Some(setting) = *last_request
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner())
-            else {
+            let Some(window) = weak.upgrade() else {
                 return;
             };
-            submit_mode(
-                &weak,
-                &handle,
-                &runtime,
-                &generation,
-                &last_request,
-                setting,
-            );
+            // Retry re-submits the typed request whose failure the banner shows; a connection that is not ready
+            // cannot take it, and a failed connection screen offers no Retry in the pilot (the pilot cannot reopen
+            // the virtual session from the window).
+            if window.global::<AppState>().get_connection() != ConnectionView::Connected {
+                return;
+            }
+            let action = *retry.lock().unwrap_or_else(|poison| poison.into_inner());
+            match action {
+                Some(RetryAction::Mode(setting)) => {
+                    submit_mode(&weak, &handle, &runtime, &generation, &retry, setting);
+                }
+                Some(RetryAction::Equalizer(_)) => {
+                    eq.retry(&window);
+                }
+                None => {}
+            }
         });
     }
 }
@@ -272,12 +298,10 @@ fn submit_mode(
     handle: &SessionHandle,
     runtime: &tokio::runtime::Handle,
     generation: &Arc<AtomicU64>,
-    last_request: &Arc<Mutex<Option<SoundModeSetting>>>,
+    retry: &Arc<Mutex<Option<RetryAction>>>,
     setting: SoundModeSetting,
 ) {
-    *last_request
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner()) = Some(setting);
+    *retry.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(RetryAction::Mode(setting));
     let outcome = handle.dispatch_in_generation(
         SessionCommand::SetSoundMode(setting),
         generation.load(Ordering::Relaxed),
@@ -405,13 +429,17 @@ fn ambient_sound_mode_label() -> String {
     SettingId::AmbientSoundMode.translate()
 }
 
-/// Publishes a session snapshot to the existing window. `last_confirmed` is the only source of device values.
-fn publish(window: &AppWindow, view: &SessionView) {
-    let state = window.global::<AppState>();
-    publish_connection(&state, &view.connection);
-    if let Some(confirmed) = view.last_confirmed.as_ref() {
-        publish_confirmed(&state, confirmed);
+/// Publishes a session snapshot to the existing window. `last_confirmed` is the only source of device values, and
+/// the equalizer page publishes from the same confirmed snapshot.
+fn publish(window: &AppWindow, view: &SessionView, eq: &EqBinding, color: EarbudsColor) {
+    {
+        let state = window.global::<AppState>();
+        publish_connection(&state, &view.connection);
+        if let Some(confirmed) = view.last_confirmed.as_ref() {
+            publish_confirmed(&state, confirmed, color);
+        }
     }
+    eq.publish(window, view);
 }
 
 fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
@@ -445,9 +473,8 @@ fn publish_connection(state: &AppState<'_>, connection: &ConnectionState) {
     }
 }
 
-fn publish_confirmed(state: &AppState<'_>, confirmed: &DeviceState) {
+fn publish_confirmed(state: &AppState<'_>, confirmed: &DeviceState, color: EarbudsColor) {
     let storage = storage_model(confirmed.model);
-    let color = art_color(false, None);
     if let Some(model) = storage {
         state.set_device_name(crate::view::model_name(model).into());
         state.set_device_code(crate::view::model_code(model).into());
@@ -510,6 +537,19 @@ mod tests {
         }
     }
 
+    /// Publishes the window from a snapshot without opening a session; the equalizer page reads its own state the
+    /// same way the live publication does.
+    fn publish_for_test(window: &AppWindow, view: &SessionView) {
+        {
+            let state = window.global::<AppState>();
+            publish_connection(&state, &view.connection);
+            if let Some(confirmed) = view.last_confirmed.as_ref() {
+                publish_confirmed(&state, confirmed, EarbudsColor::Silver);
+            }
+        }
+        super::super::app_eq::publish_snapshot(window, view, crate::equalizer::Numbers::default());
+    }
+
     #[test]
     fn a_scale_position_uses_the_shared_scale_rule() {
         assert_eq!(
@@ -545,11 +585,11 @@ mod tests {
         // The desktop has one process-wide Slint platform, bound to the thread that initializes it: all window
         // scenarios of this test run on one thread in one window.
         let window = AppWindow::new().expect("the release window opens in tests");
-        seed_state(&window);
+        seed_state(&window, EarbudsColor::Silver);
         let state = a3954_state();
 
-        // A view without a confirmed snapshot carries no device values.
-        publish(&window, &view(ConnectionState::Connecting, None));
+        // A view without a confirmed snapshot carries no device values, and the equalizer page has nothing to show.
+        publish_for_test(&window, &view(ConnectionState::Connecting, None));
         {
             let app = window.global::<AppState>();
             assert_eq!("", app.get_device_name().as_str());
@@ -558,10 +598,12 @@ mod tests {
             assert_eq!(-1, app.get_scale_position());
             assert_eq!(0, app.get_devices().row_count());
             assert_eq!(ConnectionView::Connecting, app.get_connection());
+            assert!(!app.get_eq_available());
+            assert_eq!(0, app.get_eq_bands().row_count());
         }
 
         // The confirmed snapshot publishes the release window's values.
-        publish(&window, &view(ConnectionState::Ready(state), Some(state)));
+        publish_for_test(&window, &view(ConnectionState::Ready(state), Some(state)));
         {
             let app = window.global::<AppState>();
             assert_eq!("Liberty 4 Pro", app.get_device_name().as_str());
@@ -572,6 +614,53 @@ mod tests {
             assert!(app.get_mode_scale());
             assert_eq!(app.get_devices().row_count(), 1);
             assert!(app.get_pilot_limited());
+            assert_eq!(
+                vec![Page::Equalizer],
+                (0..app.get_sound_pages().row_count())
+                    .map(|index| app.get_sound_pages().row_data(index).expect("the page"))
+                    .collect::<Vec<_>>()
+            );
+        }
+
+        // The equalizer page is the confirmed curve in the measured visible bands, not a requested value.
+        {
+            let app = window.global::<AppState>();
+            assert!(
+                app.get_eq_available(),
+                "the confirmed A3954 state reports a curve"
+            );
+            assert!(
+                !app.get_eq_read_only(),
+                "the confirmed state admits an equalizer write"
+            );
+            assert_eq!(crate::EqOutcome::None, app.get_eq_outcome());
+            let bands = app.get_eq_bands();
+            assert_eq!(
+                8,
+                bands.row_count(),
+                "the page shows the measured visible bands"
+            );
+            let confirmed = state
+                .equalizer
+                .or(state.equalizer_left)
+                .expect("the confirmed first channel");
+            for index in 0..8 {
+                let band = bands.row_data(index).expect("the band exists");
+                assert_eq!(
+                    confirmed.volume_adjustments[index] as i32, band.value,
+                    "the band shows the confirmed gain"
+                );
+            }
+            assert_eq!(-120, app.get_eq_min());
+            assert_eq!(134, app.get_eq_max());
+            assert_eq!("\u{2212}12.0", app.get_eq_min_text().as_str());
+            assert_eq!("+13.4", app.get_eq_max_text().as_str());
+            assert!(!app.get_eq_chart_line().is_empty());
+            assert!(!app.get_eq_chart_area().is_empty());
+            assert_eq!(8, app.get_eq_band_count());
+            assert_eq!(0, app.get_eq_presets().row_count());
+            assert!(!app.get_has_saved_profiles());
+            assert_eq!(0, app.get_eq_profiles().row_count());
         }
 
         // An unidentified device is a typed cause, without a debug dump of the internal state.
@@ -579,7 +668,7 @@ mod tests {
             model: None,
             reason: openscl4_session::UnidentifiedReason::UnknownIdentity,
         };
-        publish(
+        publish_for_test(
             &window,
             &view(ConnectionState::Unidentified(unidentified), None),
         );
@@ -591,7 +680,7 @@ mod tests {
         }
 
         // A timeout keeps a typed failure kind and no debug text.
-        publish(
+        publish_for_test(
             &window,
             &view(
                 ConnectionState::Failed(SessionError::Timeout(openscl4_session::IoStage::Receive)),
@@ -603,6 +692,31 @@ mod tests {
             assert_eq!(FailureKind::TimedOut, app.get_failure_kind());
             assert_eq!("", app.get_failure_text().as_str());
         }
+    }
+
+    #[test]
+    fn a_non_timeout_failure_keeps_a_typed_cause() {
+        // The device the transport did not find keeps the window's own "not found" words; every other cause is the
+        // typed `Other`, which the window describes with its generic connection advice instead of empty text.
+        assert_eq!(
+            FailureKind::NotFound,
+            failure_kind_for(&SessionError::Transport {
+                stage: openscl4_session::IoStage::Connect,
+                error: TransportError::DeviceNotFound,
+            })
+        );
+        assert_eq!(
+            FailureKind::Other,
+            failure_kind_for(&SessionError::Transport {
+                stage: openscl4_session::IoStage::Send,
+                error: TransportError::Io,
+            })
+        );
+        assert_eq!(FailureKind::Other, failure_kind_for(&SessionError::Closed));
+        assert_eq!(
+            FailureKind::TimedOut,
+            failure_kind_for(&SessionError::Timeout(openscl4_session::IoStage::Receive))
+        );
     }
 
     #[test]

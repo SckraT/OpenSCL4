@@ -5,10 +5,13 @@
 //!
 //! [`app_wiring`] owns the window backend: it forwards confirmed session snapshots to the existing `AppState`, maps
 //! the window's `Actions` to typed session commands, shows typed failures in the existing banner and hides the pages
-//! and controls this milestone does not wire. The previous separate pilot window (`ui/pilot.slint` and the modules
-//! below) is kept only as an internal comparison behind `OPENSCL4_PILOT_WINDOW`, together with its headless binding
-//! tests; it is not the interface `--desktop-pilot` presents.
+//! and controls this milestone does not wire. [`app_eq`] is the same backend for the existing Equalizer page: it
+//! publishes the confirmed curve and drives a band through the session's live equalizer value. The previous separate
+//! pilot window (`ui/pilot.slint` and the modules below) is kept only as an internal comparison behind
+//! `OPENSCL4_PILOT_WINDOW`, together with its headless binding tests; it is not the interface `--desktop-pilot`
+//! presents.
 
+mod app_eq;
 mod app_wiring;
 mod audio;
 mod connection;

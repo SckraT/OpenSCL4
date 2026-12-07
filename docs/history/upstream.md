@@ -21,8 +21,10 @@ limited to improvements of components that window already uses:
 - `desktop/ui/components/modes.slint` (`ModeTile`): the selected mode is exposed to assistive technology
   (`accessible-checkable`) and the tile label is translated by the protocol value, following the donor's
   `ModeTile` and `LocalizedText.mode-label` pattern;
-- `desktop/ui/components/basics.slint`: the shared button, chip, toggle and check row expose the accessibility
-  state they already draw (`accessible-enabled`, `accessible-checkable`), following the donor's `basics.slint`.
+- `desktop/ui/components/basics.slint`: `Chip` and `Toggle` expose `accessible-enabled` and
+  `accessible-checkable`, and `CheckRow` exposes `accessible-checkable`, so the state they already draw reaches
+  assistive technology. `Button` and the other shared primitives keep their existing `accessible-role`, label and
+  default action; this transfer does not add a state they do not draw.
 
 The donor's separate pilot-window components (`device_card.slint`, `sound_mode.slint`, `equalizer.slint` and its
 `pilot.slint` composition) are not part of this transfer; that earlier work was superseded by the window-level

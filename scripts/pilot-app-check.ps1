@@ -5,8 +5,8 @@ param(
 )
 
 # Drives the closed pilot's existing OpenSCL4 window (`AppWindow` from desktop/ui/app.slint) through the virtual
-# Liberty 4 Pro scenario with one modular session: the device card, the overview, and the sound-mode scale changed
-# by keyboard, with the existing window only.
+# Liberty 4 Pro scenario with one modular session: the device card, the overview, the sound-mode scale and the
+# equalizer changed by keyboard, with the existing window only.
 #
 # Procedure:
 #   1. start `openscl4 --desktop-pilot` with an isolated configuration and the requested language;
@@ -17,16 +17,22 @@ param(
 #      confirmed position, no unwired Edit device screen/Customize controls;
 #   5. focus the scale slider, press Left five times with the keyboard: after the session confirms it, the scale
 #      reports 6 (Normal) - a request alone never changes it; press Right five times: the scale returns to 11;
-#   6. use the sidebar keyboard entries to return to My devices and then to Overview (Space/Enter), proving the
+#   6. focus the sidebar's Equalizer entry and press Space: the existing Equalizer page opens in the same window;
+#   7. check the page shows the confirmed eight-band curve and range and hides the panels this milestone does not
+#      wire (saved profiles, import/export, device presets); take the page and focused-band screenshots;
+#   8. Tab from the sidebar into the page until a band slider has focus, press Down/Up twice: the slider reports the
+#      requested value, and the value is still the same after the pending-settle window - it came from a confirmed
+#      snapshot, not from the request; restore the band and check the restored value the same way;
+#   9. use the sidebar keyboard entries to return to My devices and then to Overview (Space/Enter), proving the
 #      keyboard navigates the existing window;
-#   7. capture the pages and write the UIA log.
+#  10. capture the pages and write the UIA log.
 #
-# Evidence is written to -OutDir; the committed copy for #272 lives in docs/evidence/272-<language>.txt and the
-# screenshots in docs/images/appwindow-*.png. Exits 1 on a failed check. Windows, PowerShell 7, a built desktop
-# binary and the Windows UI Automation assemblies are required.
+# Evidence is written to -OutDir; the committed copy for #272 lives in docs/evidence/272-app-check-<language>-*.txt
+# and the screenshots in docs/images/appwindow-*.png. Exits 1 on a failed check. Windows, PowerShell 7, a built
+# desktop binary and the Windows UI Automation assemblies are required.
 #
 # Example:
-#   pwsh scripts/pilot-app-check.ps1 -Language en
+#   pwsh scripts/pilot-app-check.ps1 -Language en -ExePath D:\OpenSCL4-target\272\debug\openscl4.exe
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -162,6 +168,69 @@ function Open-Named([string]$namePattern) {
     }
     return $false
 }
+function Focused-Element {
+    return [System.Windows.Automation.AutomationElement]::FocusedElement
+}
+function Element-Value($element) {
+    if ($null -eq $element) { return $null }
+    $pattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern, [ref]$pattern)) { return $pattern.Current.Value }
+    return $null
+}
+# The band field below a slider shows the same value as a number in the window's language; the field's text is read
+# through its value pattern, so the check does not depend on Slint parsing the accessible value into a decimal.
+function Field-Text([string]$sliderName) {
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $all) {
+        if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and $element.Current.Name.StartsWith($sliderName + ',')) {
+            $pattern = $null
+            if ($element.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
+                $value = $pattern.Current.Value
+                if (-not [string]::IsNullOrWhiteSpace($value)) { return $value }
+            }
+        }
+    }
+    return $null
+}
+function Parse-Value([string]$text) {
+    if ([string]::IsNullOrWhiteSpace($text)) { return $null }
+    return [double]($text.Replace(',', '.').Replace([string][char]0x2212, '-'))
+}
+function Wait-Field-Value([string]$sliderName, [double]$expected, [int]$timeoutSeconds = 20) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        $value = Parse-Value (Field-Text $sliderName)
+        if ($null -ne $value -and [math]::Abs($value - $expected) -lt 0.01) { return $true }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
+function Focused-Slider([string]$namePattern) {
+    $element = Focused-Element
+    if ($null -eq $element) { return $null }
+    if ($element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Slider -and $element.Current.Name -match $namePattern) { return $element }
+    return $null
+}
+function Tab-Until-Slider([string]$namePattern, [int]$times = 40) {
+    for ($index = 0; $index -lt $times; $index++) {
+        [PilotApp]::keybd_event(0x09, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 70
+        [PilotApp]::keybd_event(0x09, 0, 2, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 180
+        $slider = Focused-Slider $namePattern
+        if ($null -ne $slider) { return $slider }
+    }
+    return $null
+}
+function Wait-Element-Value($element, [double]$expected, [int]$timeoutSeconds = 20) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        $value = Element-Value $element
+        if ($null -ne $value -and [math]::Abs($value - $expected) -lt 0.01) { return $true }
+        Start-Sleep -Milliseconds 300
+    }
+    return $false
+}
 
 try {
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
@@ -240,6 +309,58 @@ try {
     Save-Screenshot 'mode-changed'
     Press-Key 0x27 5
     Check 'the previous noise-canceling position is confirmed again' (Wait-Slider 'Sound mode|Режим звука' 11)
+
+    # --- the Equalizer page: the same window's page, keyboard focus and a confirmed read-back ---
+    $eqName = if ($Language -eq 'ru') { 'Эквалайзер' } else { 'Equalizer' }
+    $bandsTitle = if ($Language -eq 'ru') { 'Полосы эквалайзера: 8' } else { 'Equalizer bands: 8' }
+    $rangeTitle = if ($Language -eq 'ru') { 'Значения в децибелах' } else { 'Values in decibels' }
+    $ownSettings = if ($Language -eq 'ru') { 'Свои настройки' } else { 'Your own settings' }
+    $myProfiles = if ($Language -eq 'ru') { 'Мои профили' } else { 'My profiles' }
+    $saveProfile = if ($Language -eq 'ru') { 'Сохранить профиль' } else { 'Save profile' }
+    $resetName = if ($Language -eq 'ru') { 'Сбросить' } else { 'Reset' }
+    Check 'the sidebar offers the confirmed Equalizer page' ($null -ne (Find-Element "^$eqName$"))
+    Check 'the Equalizer entry can be focused with the keyboard' (Focus-Named "^$eqName$")
+    Press-Key 0x20
+    Start-Sleep -Seconds 1
+    $equalizer = Dump-Tree 'Equalizer page'
+    Save-Screenshot 'equalizer'
+    Check 'the Equalizer page shows the confirmed eight visible bands' ($equalizer -match [regex]::Escape($bandsTitle))
+    $expectedRange = if ($Language -eq 'ru') { '−12,0 до +13,4' } else { '−12.0 to +13.4' }
+    Check 'the page shows the core equalizer range, not a hardcoded one' (($equalizer -match [regex]::Escape($rangeTitle)) -and ($equalizer -match [regex]::Escape($expectedRange)))
+    Check 'the page names the edited curve as the user-defined one' ($equalizer -match [regex]::Escape($ownSettings))
+    Check 'the eight confirmed bands are accessible sliders' (($equalizer -match "Slider name='") -and ($equalizer -match 'Hz|Гц'))
+    Check 'the wired Reset action is offered' ($equalizer -match [regex]::Escape($resetName))
+    Check 'the unwired saved-profile panel is hidden' (-not ($equalizer -match [regex]::Escape($myProfiles)))
+    Check 'the unwired Save profile action is hidden' (-not ($equalizer -match [regex]::Escape($saveProfile)))
+
+    # Tab from the sidebar into the page: the existing BandSlider FocusScope takes focus, arrows write the live value.
+    $bandName = if ($Language -eq 'ru') { 'Гц|кГц' } else { 'Hz|kHz' }
+    $focusedBand = Tab-Until-Slider $bandName
+    Check 'Tab reaches a band slider from the sidebar' ($null -ne $focusedBand)
+    if ($null -ne $focusedBand) {
+        $bandLabel = $focusedBand.Current.Name
+        Save-Screenshot 'equalizer-band'
+        # The band field shows the value in the window's language; one arrow step is one device unit, a tenth of a dB.
+        $initial = Parse-Value (Field-Text $bandLabel)
+        Check "the focused band $bandLabel shows a confirmed value" ($null -ne $initial)
+        $stepKey = 0x28
+        $change = -0.2
+        if ($null -ne $initial -and $initial -le -11.5) { $stepKey = 0x26; $change = 0.2 }
+        if ($null -eq $initial) { $initial = 0 }
+        $target = [math]::Round($initial + $change, 1)
+        Press-Key $stepKey 2
+        $moved = Wait-Field-Value $bandLabel $target 12
+        $afterMove = Dump-Tree "after the equalizer arrow keys on $bandLabel"
+        Save-Screenshot 'equalizer-key'
+        Check "the band $bandLabel reports the requested value $target after the live write" $moved
+        Start-Sleep -Seconds 6
+        $settled = Parse-Value (Field-Text $bandLabel)
+        Check 'the value is unchanged after the pending-settle window, so it came from the confirmed snapshot' ($null -ne $settled -and [math]::Abs($settled - $target) -lt 0.01)
+        $restoreKey = if ($stepKey -eq 0x28) { 0x26 } else { 0x28 }
+        Press-Key $restoreKey 2
+        Check 'the restored band value is confirmed again' (Wait-Field-Value $bandLabel $initial 12)
+        Save-Screenshot 'equalizer-restored'
+    }
 
     $myDevices = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
     Check 'the sidebar My devices entry can be focused' (Focus-Named "^$myDevices$")
