@@ -237,9 +237,11 @@ mod tests {
         let destination = directory.path().join("profiles.json");
         let connection = fixture(&source);
         connection
-            .execute(
-                "INSERT INTO equalizer_profile (device_model, name, volume_adjustments) VALUES ('FutureModel', 'Name', '[5]')",
-                [],
+            .execute_batch(
+                "INSERT INTO equalizer_profile (device_model, name, volume_adjustments) VALUES
+                    ('FutureModel', 'Name', '[5]'),
+                    ('SoundcoreUnknownModel', 'Name', '[6]'),
+                    ('SoundcoreDevelopment', 'Name', '[7]');",
             )
             .unwrap();
         drop(connection);
@@ -257,6 +259,20 @@ mod tests {
                 .expect("a record without the storage prefix is kept verbatim")
                 .volume_adjustments,
             [5]
+        );
+        assert_eq!(
+            snapshot
+                .equalizer_profile("SoundcoreUnknownModel", "Name")
+                .expect("a Soundcore-prefixed name the registry does not resolve is kept verbatim")
+                .volume_adjustments,
+            [6]
+        );
+        assert_eq!(
+            snapshot
+                .equalizer_profile("SoundcoreDevelopment", "Name")
+                .expect("a legacy-only model without a public code is kept verbatim")
+                .volume_adjustments,
+            [7]
         );
     }
 

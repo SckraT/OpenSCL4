@@ -77,6 +77,9 @@ pub(super) enum Error {
     Marker,
     /// The 1.x database could not be cached and read.
     Sqlite,
+    /// The retained snapshot cannot be read, so the import waits instead of replacing it. Removing the corrupt
+    /// `legacy-profiles.sqlite` lets the next start copy the source again; the source itself is untouched.
+    RetainedSnapshot,
     /// A 1.x record contains data the versioned store cannot represent.
     InvalidRecord,
     /// The versioned store could not be read or written.
@@ -91,6 +94,7 @@ impl Error {
             Self::Io => "ProfileMigration(Io)",
             Self::Marker => "ProfileMigration(Marker)",
             Self::Sqlite => "ProfileMigration(Sqlite)",
+            Self::RetainedSnapshot => "ProfileMigration(RetainedSnapshot)",
             Self::InvalidRecord => "ProfileMigration(InvalidRecord)",
             Self::Store => "ProfileMigration(Store)",
         }
@@ -169,7 +173,7 @@ pub(super) fn run(config_dir: &Path) -> Result<Outcome, Error> {
             tracing::warn!(
                 "the 1.x equalizer profiles and quick presets were not imported: {error}"
             );
-            Err(cause(&error))
+            Err(cause(&error, backup_exists))
         }
     }
 }
@@ -209,10 +213,14 @@ struct Marker {
 }
 
 /// The shared merge's typed cause, reduced to the stable variant the card shows.
-fn cause(error: &ProfileMigrationError) -> Error {
+///
+/// The shared import reads the retained snapshot before the source, so an unreadable database with a retained
+/// snapshot on disk is that snapshot: the source is left untouched and the reason names the retained copy.
+fn cause(error: &ProfileMigrationError, retained_exists: bool) -> Error {
     match error {
         ProfileMigrationError::OverlappingPaths => Error::OverlappingPaths,
         ProfileMigrationError::Io(_) => Error::Io,
+        ProfileMigrationError::Sqlite(_) if retained_exists => Error::RetainedSnapshot,
         ProfileMigrationError::Sqlite(_) => Error::Sqlite,
         ProfileMigrationError::InvalidRecord(_) => Error::InvalidRecord,
         ProfileMigrationError::Store(_) => Error::Store,
@@ -697,7 +705,13 @@ mod tests {
         fs::write(&backup, b"not the retained snapshot").expect("corrupt the retained copy");
         let original = fs::read(&backup).expect("read the corrupt retained copy");
 
-        assert_eq!(run(directory.path()), Err(Error::Sqlite));
+        let source_original = fs::read(&source).expect("read the source before the import");
+        // a corrupt retained snapshot is reported as its own cause, not as an unreadable source
+        assert_eq!(run(directory.path()), Err(Error::RetainedSnapshot));
+        assert_eq!(
+            Error::RetainedSnapshot.code(),
+            "ProfileMigration(RetainedSnapshot)"
+        );
         assert!(
             !destination(directory.path()).exists(),
             "a corrupt retained copy must not activate a store"
@@ -706,6 +720,11 @@ mod tests {
             fs::read(&backup).expect("the corrupt retained copy is kept"),
             original,
             "the retained copy is never silently replaced"
+        );
+        assert_eq!(
+            fs::read(&source).expect("the source is kept"),
+            source_original,
+            "a corrupt retained copy does not make the import touch the source"
         );
 
         // the user removes the broken retained snapshot and the next start copies the source again
@@ -738,29 +757,48 @@ mod tests {
     #[test]
     fn the_shared_cause_becomes_a_stable_card_code() {
         assert_eq!(
-            cause(&ProfileMigrationError::OverlappingPaths),
+            cause(&ProfileMigrationError::OverlappingPaths, false),
             Error::OverlappingPaths
         );
         assert_eq!(
-            cause(&ProfileMigrationError::Io(io::Error::other(
-                "retained copy"
-            ))),
+            cause(
+                &ProfileMigrationError::Io(io::Error::other("retained copy")),
+                false
+            ),
             Error::Io
         );
         assert_eq!(
-            cause(&ProfileMigrationError::InvalidRecord(
-                serde_json::from_str::<Vec<i16>>("{").expect_err("invalid record json")
-            )),
+            cause(
+                &ProfileMigrationError::InvalidRecord(
+                    serde_json::from_str::<Vec<i16>>("{").expect_err("invalid record json")
+                ),
+                false
+            ),
             Error::InvalidRecord
         );
         assert_eq!(
-            cause(&ProfileMigrationError::Store(
-                ProfileStoreError::MissingModel
-            )),
+            cause(
+                &ProfileMigrationError::Store(ProfileStoreError::MissingModel),
+                false
+            ),
             Error::Store
         );
+        assert_eq!(
+            cause(
+                &ProfileMigrationError::Store(ProfileStoreError::MissingModel),
+                true
+            ),
+            Error::Store,
+            "a store failure is not blamed on the retained snapshot"
+        );
+        // the Sqlite -> Sqlite/RetainedSnapshot split is exercised end to end: a corrupt source without a
+        // retained snapshot is reported as Sqlite, a corrupt retained snapshot as RetainedSnapshot.
         assert_eq!(Error::Marker.code(), "ProfileMigration(Marker)");
         assert_eq!(Error::Sqlite.code(), "ProfileMigration(Sqlite)");
+        assert_eq!(
+            Error::RetainedSnapshot.code(),
+            "ProfileMigration(RetainedSnapshot)"
+        );
     }
 }
 

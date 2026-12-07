@@ -1,5 +1,6 @@
 use std::{fs, io, path::Path};
 
+use openscl4_models::registry;
 use openscl4_profiles::{
     EqualizerProfile, ProfileKey, ProfileSnapshot, ProfileStore, ProfileStoreError, QuickPreset,
 };
@@ -44,8 +45,9 @@ pub enum ProfileMigrationError {
 /// can also exist before the migration (see [`merge_legacy_profiles`]). This function performs blocking
 /// filesystem and database operations.
 ///
-/// Imported keys name a model by the public code both clients use: a 1.x storage name is mapped to that
-/// code (`SoundcoreA3954` -> `A3954`).
+/// Imported keys name a model by the public code both clients resolve through [`registry::by_code`]: a 1.x
+/// storage name of a known model is mapped to that code (`SoundcoreA3954` -> `A3954`), while an unrecognized
+/// value is kept verbatim instead of being renamed.
 pub fn migrate_legacy_profiles(
     source: &Path,
     backup: &Path,
@@ -202,11 +204,17 @@ fn read_snapshot(path: &Path) -> Result<ProfileSnapshot, ProfileMigrationError> 
     Ok(snapshot)
 }
 
-/// The store names a model by the public code both clients use, while 1.x kept the storage enum name with
-/// its `Soundcore` prefix. A value without that prefix is kept verbatim.
+/// The store names a model by the public code both clients resolve through [`registry::by_code`], while 1.x
+/// kept the storage enum name with its `Soundcore` prefix. Only a known model gets that code; a value the
+/// registry does not resolve is kept verbatim, so a record of a model this build does not know is not renamed
+/// or dropped.
 fn model_key(model: String) -> String {
-    match model.strip_prefix("Soundcore") {
-        Some(code) if !code.is_empty() => code.to_owned(),
-        _ => model,
+    let Some(code) = model.strip_prefix("Soundcore") else {
+        return model;
+    };
+    if registry::by_code(code).is_some() {
+        code.to_owned()
+    } else {
+        model
     }
 }
