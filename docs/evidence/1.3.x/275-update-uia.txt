@@ -1,0 +1,222 @@
+=== My devices page on the prepared 1.x data ===
+  Button name='Liberty 4 Pro' rect=44,70,338x67
+  Image name='' rect=55,81,42x42
+  Text name='Liberty 4 Pro' rect=109,81,117x25
+  Text name='Connected' rect=122,110,103x16
+  TabItem name='Overview' rect=44,155,338x42
+  Image name='' rect=57,164,23x23
+  Text name='Overview' rect=94,155,90x42
+  Text name='SOUND' rect=44,201,338x35
+  TabItem name='Equalizer' rect=44,240,338x42
+  Image name='' rect=57,249,23x23
+  Text name='Equalizer' rect=94,240,87x42
+  Text name='DEVICE' rect=44,286,338x35
+  TabItem name='Controls' rect=44,325,338x42
+  Image name='' rect=57,334,23x23
+  Text name='Controls' rect=94,325,81x42
+  TabItem name='Connections' rect=44,371,338x42
+  Image name='' rect=57,381,23x23
+  Text name='Connections' rect=94,371,120x42
+  TabItem name='Case' rect=44,418,338x42
+  Image name='' rect=57,427,23x23
+  Text name='Case' rect=94,418,48x42
+  TabItem name='Sound and effects' rect=44,464,338x42
+  Image name='' rect=57,473,23x23
+  Text name='Sound and effects' rect=94,464,176x42
+  TabItem name='About the device' rect=44,510,338x42
+  Image name='' rect=57,519,23x23
+  Text name='About the device' rect=94,510,162x42
+  TabItem name='My devices' rect=44,1008,338x42
+  Image name='' rect=57,1017,23x23
+  Text name='My devices' rect=94,1008,110x42
+  Text name='My devices' rect=449,78,1104x30
+  Text name='Your devices.' rect=449,108,1104x60
+  Text name='All your familiar headphones in one place.' rect=449,168,1104x26
+  Text name='SOUNDCORE · A3954' rect=474,244,310x16
+  Image name='' rect=474,273,310x175
+  Text name='Liberty 4 Pro' rect=474,460,310x32
+  Text name='04.29 / 04.29 / 01.58' rect=474,505,310x22
+  Text name='Connected' rect=474,540,310x22
+  Button name='Open' rect=474,588,310x46
+  Image name='' rect=588,601,20x20
+  Text name='Open' rect=618,588,52x46
+  Text name='SOUNDCORE · A3954' rect=857,244,310x16
+  Image name='' rect=857,273,310x175
+  Text name='Liberty 4 Pro' rect=857,460,310x32
+  Text name='Saved device · Not connected' rect=857,505,310x22
+  Button name='Connect' rect=857,573,310x46
+  Image name='' rect=956,586,20x20
+  Text name='Connect' rect=986,573,82x46
+  Text name='Connected to Liberty 4 Pro' rect=435,1029,176x36
+saved update-devices.png
+=== Overview page at the saved 125 % scale ===
+  Button name='Liberty 4 Pro' rect=44,70,338x67
+  Image name='' rect=55,81,42x42
+  Text name='Liberty 4 Pro' rect=109,81,117x25
+  Text name='Connected' rect=122,110,103x16
+  TabItem name='Overview' rect=44,155,338x42
+  Image name='' rect=57,164,23x23
+  Text name='Overview' rect=94,155,92x42
+  Text name='SOUND' rect=44,201,338x35
+  TabItem name='Equalizer' rect=44,240,338x42
+  Image name='' rect=57,249,23x23
+  Text name='Equalizer' rect=94,240,87x42
+  Text name='DEVICE' rect=44,286,338x35
+  TabItem name='Controls' rect=44,325,338x42
+  Image name='' rect=57,334,23x23
+  Text name='Controls' rect=94,325,81x42
+  TabItem name='Connections' rect=44,371,338x42
+  Image name='' rect=57,381,23x23
+  Text name='Connections' rect=94,371,120x42
+  TabItem name='Case' rect=44,418,338x42
+  Image name='' rect=57,427,23x23
+  Text name='Case' rect=94,418,48x42
+  TabItem name='Sound and effects' rect=44,464,338x42
+  Image name='' rect=57,473,23x23
+  Text name='Sound and effects' rect=94,464,176x42
+  TabItem name='About the device' rect=44,510,338x42
+  Image name='' rect=57,519,23x23
+  Text name='About the device' rect=94,510,162x42
+  TabItem name='My devices' rect=44,1008,338x42
+  Image name='' rect=57,1017,23x23
+  Text name='My devices' rect=94,1008,107x42
+  Text name='Overview' rect=449,78,1104x30
+  Image name='' rect=476,155,120x120
+  Text name='SOUNDCORE · A3954' rect=610,155,553x16
+  Text name='Liberty 4 Pro' rect=610,179,553x38
+  Text name='04.29 / 04.29 / 01.58' rect=610,225,553x22
+  Text name='Connected' rect=636,255,65x30
+  Text name='Left: 96%' rect=1188,178,115x85
+  Text name='Left' rect=1200,190,90x21
+  Text name='96%' rect=1200,214,90x29
+  Text name='Right: 98%' rect=1310,178,115x85
+  Text name='Right' rect=1323,190,90x21
+  Text name='98%' rect=1323,214,90x29
+  Text name='Case: 100%' rect=1433,178,115x85
+  Text name='Case' rect=1445,190,90x21
+  Text name='100%' rect=1445,214,90x29
+  Image name='' rect=474,358,23x23
+  Text name='Quick presets' rect=509,353,468x35
+  Button name='Работа' rect=474,406,503x73
+  Image name='' rect=499,433,20x20
+  Text name='Работа' rect=544,417,384x26
+  Text name='Ambient Sound Mode · Manual Noise Canceling · Volume Adjustments' rect=544,447,384x22
+  Image name='' rect=942,433,20x20
+  Image name='' rect=1047,358,23x23
+  Text name='Your sound' rect=1082,353,468x35
+  Text name='Current profile' rect=1047,418,237x25
+  Text name='Your own settings' rect=1047,450,237x26
+  Text name='8 bands · −12.0…+13.4 dB' rect=1047,484,237x22
+  Text name='Low frequencies' rect=1314,501,135x16
+  Text name='High frequencies' rect=1450,501,100x16
+  Image name='' rect=474,593,23x23
+  Text name='Sound mode' rect=509,588,1041x35
+  Text name='Noise canceling, strength 5' rect=474,641,1076x22
+  Slider name='Sound mode from 1 to 11' rect=474,674,1076x30
+  Text name='1' rect=468,714,30x16
+  Text name='2' rect=574,714,30x16
+  Text name='3' rect=679,714,30x16
+  Text name='4' rect=785,714,30x16
+  Text name='5' rect=891,714,30x16
+  Text name='6' rect=997,714,30x16
+  Text name='7' rect=1103,714,30x16
+  Text name='8' rect=1208,714,30x16
+  Text name='9' rect=1314,714,30x16
+  Text name='10' rect=1420,714,30x16
+  Text name='11' rect=1526,714,30x16
+  Text name='Transparency' rect=474,741,368x18
+  Text name='Normal' rect=842,741,325x18
+  Text name='Noise Canceling' rect=1167,741,383x18
+  Button name='Controls' rect=449,805,272x107
+  Image name='' rect=467,824,25x25
+  Text name='Controls' rect=504,834,171x21
+  Text name='Presses and slides' rect=504,861,171x22
+  Image name='' rect=686,824,16x16
+  Button name='Sound and effects' rect=733,805,272x107
+  Image name='' rect=752,824,25x25
+  Text name='Sound and effects' rect=788,834,171x21
+  Text name='LDAC · on' rect=788,861,171x22
+  Image name='' rect=971,824,16x16
+  Button name='Connections' rect=1018,805,272x107
+  Image name='' rect=1037,824,25x25
+  Text name='Connections' rect=1073,834,171x21
+  Text name='Two devices at once' rect=1073,861,171x22
+  Image name='' rect=1255,824,16x16
+  Button name='Case' rect=1303,805,272x107
+  Image name='' rect=1322,824,25x25
+  Text name='Case' rect=1358,834,171x21
+  Text name='Case battery 100%' rect=1358,861,171x22
+  Image name='' rect=1540,824,16x16
+  Text name='Connected to Liberty 4 Pro' rect=435,1029,176x36
+saved update-overview-125.png
+=== overview card order at the saved 125 % scale ===
+  Quick presets left=509 top=353
+  Your sound left=1082 top=353
+  Sound mode left=509 top=588
+sidebar width at the saved 125 % scale: 338 physical px
+window background sample at the saved 125 % scale: rgb(35,31,41) brightness 36
+saved update-equalizer-125.png
+store contains the migrated profile name 2 time(s) and the quick preset name 1 time(s)
+=== My devices page on the second packaged start ===
+  Button name='Liberty 4 Pro' rect=44,70,338x67
+  Image name='' rect=55,81,42x42
+  Text name='Liberty 4 Pro' rect=109,81,117x25
+  Text name='Connected' rect=122,110,103x16
+  TabItem name='Overview' rect=44,155,338x42
+  Image name='' rect=57,164,23x23
+  Text name='Overview' rect=94,155,90x42
+  Text name='SOUND' rect=44,201,338x35
+  TabItem name='Equalizer' rect=44,240,338x42
+  Image name='' rect=57,249,23x23
+  Text name='Equalizer' rect=94,240,87x42
+  Text name='DEVICE' rect=44,286,338x35
+  TabItem name='Controls' rect=44,325,338x42
+  Image name='' rect=57,334,23x23
+  Text name='Controls' rect=94,325,81x42
+  TabItem name='Connections' rect=44,371,338x42
+  Image name='' rect=57,381,23x23
+  Text name='Connections' rect=94,371,120x42
+  TabItem name='Case' rect=44,418,338x42
+  Image name='' rect=57,427,23x23
+  Text name='Case' rect=94,418,48x42
+  TabItem name='Sound and effects' rect=44,464,338x42
+  Image name='' rect=57,473,23x23
+  Text name='Sound and effects' rect=94,464,176x42
+  TabItem name='About the device' rect=44,510,338x42
+  Image name='' rect=57,519,23x23
+  Text name='About the device' rect=94,510,162x42
+  TabItem name='My devices' rect=44,1008,338x42
+  Image name='' rect=57,1017,23x23
+  Text name='My devices' rect=94,1008,110x42
+  Text name='My devices' rect=449,78,1104x30
+  Text name='Your devices.' rect=449,108,1104x60
+  Text name='All your familiar headphones in one place.' rect=449,168,1104x26
+  Text name='SOUNDCORE · A3954' rect=474,244,310x16
+  Image name='' rect=474,273,310x175
+  Text name='Liberty 4 Pro' rect=474,460,310x32
+  Text name='04.29 / 04.29 / 01.58' rect=474,505,310x22
+  Text name='Connected' rect=474,540,310x22
+  Button name='Open' rect=474,588,310x46
+  Image name='' rect=588,601,20x20
+  Text name='Open' rect=618,588,52x46
+  Text name='SOUNDCORE · A3954' rect=857,244,310x16
+  Image name='' rect=857,273,310x175
+  Text name='Liberty 4 Pro' rect=857,460,310x32
+  Text name='Saved device · Not connected' rect=857,505,310x22
+  Button name='Connect' rect=857,573,310x46
+  Image name='' rect=956,586,20x20
+  Text name='Connect' rect=986,573,82x46
+  Text name='Connected to Liberty 4 Pro' rect=435,1029,176x36
+saved update-restart-125.png
+saved update-overview-100.png
+sidebar width at the saved 100 % scale: 265 physical px
+the saved content scale widened the sidebar by a factor of 1.275
+=== configuration files before the first start ===
+  database.sqlite 36864 2AC4BD50146BB48A4B820D4D75203B3B0693A0A86CD441135A34E83FE68C5751
+  openscl4-config.toml 154 3F70CA1D7BD0576DB94569141DC4204835B934C1058E72D2D3C9B5375A4356D7
+=== configuration files after both starts ===
+  database.sqlite 36864 2AC4BD50146BB48A4B820D4D75203B3B0693A0A86CD441135A34E83FE68C5751
+  legacy-profiles.sqlite 36864 4D4D35E4D30A54248CE327F34ACA5D31A47041D96E2504381A7D04862E47484A
+  openscl4-config.toml 154 3F70CA1D7BD0576DB94569141DC4204835B934C1058E72D2D3C9B5375A4356D7
+  profiles-migration.json 20 A9D5F6D002D956B8AF5787A05E0CA000D45C03977FFA54EE8FBED719FED5FD23
+  profiles.json 604 F1A8123D120ECB2930A1AFBD6788CEEBBF88F0BDDF693428FF357D3B9D9E5320

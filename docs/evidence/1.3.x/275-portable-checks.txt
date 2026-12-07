@@ -1,0 +1,31 @@
+PASS the portable EXE has the SHA-256 recorded by build-windows.json
+PASS the portable EXE carries the packaged release file name
+PASS --version exits 0
+PASS --version prints the product version
+PASS --version leaves stderr empty
+PASS --help exits 0
+PASS --help names the public command
+PASS --help describes the desktop window start
+PASS --help lists the subcommands
+PASS a subcommand help exits 0
+PASS an unrecognized subcommand exits 2
+PASS an unrecognized subcommand reports the usage error
+PASS an invalid argument value exits 2
+PASS list-models --json exits 0
+PASS the catalog output is JSON
+PASS the catalog carries the pilot model A3954
+PASS the packaged command line saves an isolated demo device
+PASS the packaged command line reads the virtual A3954 through the session
+PASS the packaged command line confirms a virtual write from a fresh state
+PASS a start without arguments opens the release window
+PASS the default window shows the app window content
+PASS the default window start closes with WM_CLOSE and exits
+PASS the default window start exits with code 0
+PASS --desktop-pilot opens the closed pilot window
+PASS the closed pilot shows the virtual Liberty 4 Pro entry
+PASS the closed pilot offers the My devices page
+PASS the closed pilot window start closes with WM_CLOSE and exits
+PASS the closed pilot window start exits with code 0
+PASS the run wrote nothing to the owner's configuration directory
+PASS the isolated configuration received the app log
+PASS the app log names the packaged version

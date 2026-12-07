@@ -1,0 +1,19 @@
+OpenSCL4 2.14.0 Windows acceptance environment (#275)
+captured: 2026-12-08 01:58:41 +03:00
+os: Майкрософт Windows 11 Pro 10.0.26300 build 26300
+display: 2560x1440, system DPI 120 (Windows scale 125%)
+HKU LogPixels: 
+rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
+cargo: cargo 1.99.1 (5f94df478 2026-08-27)
+python: Python 3.11.15
+shell: PowerShell 7.7.0
+
+Release artifact (run 47933147472, commit cab31d94e910eae93be043ef60ad313bd12f5431):
+openscl4-2.14.0-windows-x86_64.exe sha256 CE72AD75E646AB8B0155C5995E8918CB0818470FF095B4E8B7A6C8CAA4BAD9FD
+openscl4-2.14.0-windows-x86_64-setup.exe sha256 21304F9E36CD18FD2801A6C244380D3E246EB6D33B274AF68D708D998DACC34E
+
+Previous 1.x client (release v1.0.2, commit d8218d5d1e22fc4007dd6a62bbe2de437139ebf2):
+openscl4-1.0.2-windows-x86_64.exe sha256 9BCC716722860CF3313D24C664C1E0FA3E41067596AB336B6A5268A30E9CD726
+openscl4-1.0.2-windows-x86_64-setup.exe sha256 BA5F4F6E38DD1BAA428BC0685C41AFE7160921765CF49CCF8CF7AA208344EF46
+
+Note: 100% and 150% system scale were NOT tested: the system runs at 125% and changing it needs the owner and a session restart.
