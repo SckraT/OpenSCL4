@@ -81,8 +81,9 @@ pub(super) enum Error {
     Marker,
     /// The 1.x database could not be cached and read.
     Sqlite,
-    /// The retained snapshot cannot be read, so the import waits instead of replacing it. Removing the corrupt
-    /// `legacy-profiles.sqlite` lets the next start copy the source again; the source itself is untouched.
+    /// The retained snapshot cannot be read or contains invalid data, so the import waits instead of replacing
+    /// it. Removing the corrupt `legacy-profiles.sqlite` lets the next start copy the source again; the source
+    /// itself is untouched.
     RetainedSnapshot,
     /// A 1.x record contains data the versioned store cannot represent.
     InvalidRecord,
@@ -257,14 +258,16 @@ struct Marker {
 
 /// The shared merge's typed cause, reduced to the stable variant the card shows.
 ///
-/// The shared import reads the retained snapshot before the source, so an unreadable database with a retained
-/// snapshot on disk is that snapshot: the source is left untouched and the reason names the retained copy.
+/// The shared import reads the retained snapshot before the source, so an unreadable database or an invalid
+/// record with a retained snapshot on disk is that snapshot: the source is left untouched and the reason names
+/// the retained copy. Without a retained snapshot the cause is the source or the store it could not read.
 fn cause(error: &ProfileMigrationError, retained_exists: bool) -> Error {
     match error {
         ProfileMigrationError::OverlappingPaths => Error::OverlappingPaths,
         ProfileMigrationError::Io(_) => Error::Io,
         ProfileMigrationError::Sqlite(_) if retained_exists => Error::RetainedSnapshot,
         ProfileMigrationError::Sqlite(_) => Error::Sqlite,
+        ProfileMigrationError::InvalidRecord(_) if retained_exists => Error::RetainedSnapshot,
         ProfileMigrationError::InvalidRecord(_) => Error::InvalidRecord,
         ProfileMigrationError::Store(_) => Error::Store,
     }
@@ -938,6 +941,16 @@ mod tests {
                 false
             ),
             Error::InvalidRecord
+        );
+        assert_eq!(
+            cause(
+                &ProfileMigrationError::InvalidRecord(
+                    serde_json::from_str::<Vec<i16>>("{").expect_err("invalid record json")
+                ),
+                true
+            ),
+            Error::RetainedSnapshot,
+            "invalid data with a retained snapshot on disk is that snapshot"
         );
         assert_eq!(
             cause(
