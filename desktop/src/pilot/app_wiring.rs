@@ -601,7 +601,10 @@ mod tests {
 
     #[test]
     fn the_window_shows_only_confirmed_snapshots_and_typed_failures() {
-        // A window needs a display; the Linux CI runner has none, and the Windows CI job runs this test.
+        // A window needs a display; the Linux CI runner has none, and the Windows CI job runs this test. A headless
+        // version would need its own test binary: Slint's platform is process-wide, and the headless pilot tests
+        // already install the software platform in this test process. The session wiring itself is covered headless
+        // by `pilot::tests` and the equalizer tests; this is a documented limitation, not a passing stand-in.
         if cfg!(target_os = "linux")
             && std::env::var_os("DISPLAY").is_none()
             && std::env::var_os("WAYLAND_DISPLAY").is_none()

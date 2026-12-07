@@ -33,9 +33,8 @@ use openscq30_lib::settings::{
 };
 use palette::{Hsv, IntoColor, Srgb, rgb::Rgb};
 
-/// The measured band frequencies of the common eight-band curve.
-const EIGHT_BAND_HZ: [u16; 8] = [100, 200, 400, 800, 1600, 3200, 6400, 12800];
-/// The nine measured Motion+ bands.
+/// The measured band frequencies of the common eight-band curve and the legacy ten-band family are the shared table
+/// in `openscq30_lib::client::equalizer`; this module adds only the Motion+ nine-band layout it supports.
 const NINE_BAND_HZ: [u16; 9] = [80, 150, 300, 500, 700, 1000, 5000, 8000, 12000];
 
 /// The custom-profile marker the common equalizer registration writes.
@@ -1189,11 +1188,11 @@ impl std::error::Error for CommandTranslationError {}
 pub fn equalizer_bands(model: ModelDriver) -> Option<&'static [u16]> {
     // The stored curve carries the preset bands, while the user-facing setting
     // exposes the visible ones: eight on the common layout and nine on the
-    // Motion+.
+    // Motion+. The common table is shared with the desktop client; the Motion+
+    // layout is this client's own.
     match model.equalizer_bands() {
-        8 | 10 => Some(&EIGHT_BAND_HZ),
         9 => Some(&NINE_BAND_HZ),
-        _ => None,
+        stored => openscq30_lib::client::equalizer::visible_equalizer_bands(stored),
     }
 }
 

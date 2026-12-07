@@ -21,17 +21,6 @@ use crate::{
     overview,
 };
 
-/// The measured visible frequencies of the common curve.
-///
-/// The modular core keeps the device's stored band count ([`ModelDriver::equalizer_bands`]: eight for the eight-band
-/// layouts and ten for the legacy family, whose preset payload carries two bands it never shows), while the visible
-/// setting is the measured eight-band curve. The CLI's public setting contract exposes the same visible bands
-/// (`openscq30_cli::session::catalog`), but that module is private to the CLI binary crate and the shared home of the
-/// metadata would be `lib`; moving it there needs its own ticket. The desktop helper is documented as the
-/// desktop-side home of the same rule until then, and both clients read the band count from the core, not from a
-/// client-side model list.
-const COMMON_BAND_HZ: [u16; 8] = [100, 200, 400, 800, 1600, 3200, 6400, 12800];
-
 /// The legacy A3954 marker for user-defined equalizer gains.
 ///
 /// The common legacy equalizer module registers `custom_preset_id: Some(0xfefe)` for the Liberty 4 Pro, and the
@@ -43,20 +32,16 @@ pub const CUSTOM_PRESET_ID: u16 = 0xfefe;
 ///
 /// The release page's [`Equalizer`] comes from the legacy device object; the modular snapshot reports the curve and
 /// the model only, so the visible frequencies, the fraction digits and the range are rebuilt here from the core's
-/// own band rule and gain constants. `None` means the model's curve has no measured visible layout in this client
-/// (currently only the A3116's whole-decibel legacy scale), so the page has nothing to show.
+/// own band rule and gain constants. The visible band table is the shared
+/// [`openscq30_lib::client::equalizer::visible_equalizer_bands`] rule the CLI setting contract exposes as well, so the
+/// two clients cannot drift apart. `None` means the model's curve has no visible layout in this client (currently only
+/// the A3116's whole-decibel legacy scale), so the page has nothing to show.
 pub fn core_equalizer(model: ModelDriver) -> Option<Equalizer> {
-    let band_hz: &'static [u16] = match model.equalizer_bands() {
-        8 | 10 => &COMMON_BAND_HZ,
-        // The only nine-band registration is the A3116, whose whole-decibel legacy scale is refused below; a band
-        // layout the page cannot show has no visible curve instead of an invented one.
-        _ => return None,
-    };
-    // Only the A3116 uses whole decibels and another range in the legacy registration; the measured layouts share the
-    // core's tenths of a decibel and its measured bounds.
-    if model == ModelDriver::A3116 {
-        return None;
-    }
+    let band_hz: &'static [u16] =
+        openscq30_lib::client::equalizer::visible_equalizer_bands(model.equalizer_bands())?;
+    // Only the A3116 uses whole decibels and another range in the legacy registration; its nine-band stored curve is
+    // already refused by the shared band rule above. The measured layouts share the core's tenths of a decibel and
+    // its measured bounds.
     Some(Equalizer {
         band_hz: Cow::Borrowed(band_hz),
         fraction_digits: 1,
@@ -562,16 +547,21 @@ mod tests {
 
     #[test]
     fn the_modular_core_uses_the_visible_measured_bands() {
-        // The stored curve has the legacy family's ten bands; the page shows the measured eight of them.
+        // The stored curve has the legacy family's ten bands; the page shows the measured eight of them from the
+        // shared table both clients use.
         let equalizer =
             core_equalizer(ModelDriver::A3954).expect("the Liberty 4 Pro has a visible curve");
-        assert_eq!(COMMON_BAND_HZ.as_slice(), equalizer.band_hz.as_ref());
+        assert_eq!(
+            openscq30_lib::client::equalizer::visible_equalizer_bands(10)
+                .expect("the common curve"),
+            equalizer.band_hz.as_ref()
+        );
         assert_eq!(
             (-120, 134, 1),
             (equalizer.min, equalizer.max, equalizer.fraction_digits)
         );
         // The Motion+ (A3116) is the only nine-band registration, and its whole-decibel legacy scale is refused by
-        // the same rule: a nine-band model has no visible curve here rather than a Motion+ frequency table.
+        // the shared band rule: a nine-band model has no visible curve here rather than a Motion+ frequency table.
         let motion = core_equalizer(ModelDriver::A3116);
         assert_eq!(
             None, motion,
@@ -584,7 +574,7 @@ mod tests {
         };
         curve.volume_adjustments[9] = -120;
         assert_eq!(
-            vec![10; COMMON_BAND_HZ.len()],
+            vec![10; equalizer.band_hz.len()],
             visible_values(&curve, &equalizer)
         );
     }

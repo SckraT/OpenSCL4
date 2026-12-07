@@ -14,6 +14,7 @@ PASS the pilot offers no Connect action it does not install
 PASS the pilot offers no Connect again action it does not install
 PASS the pilot offers no Cancel action it does not install
 PASS the unwired Edit device screen action is hidden
+PASS the unwired Customize link is hidden
 PASS the unwired Settings page is hidden from the sidebar
 PASS the scale slider can be focused with the keyboard
 PASS the confirmed snapshot reports the Normal position after the keyboard change

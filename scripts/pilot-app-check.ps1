@@ -327,7 +327,8 @@ try {
     Check 'the pilot offers no Connect action it does not install' (-not ($overview -match [regex]::Escape("Button name='$connectName'")))
     Check 'the pilot offers no Connect again action it does not install' (-not ($overview -match [regex]::Escape("Button name='$connectAgainName'")))
     Check 'the pilot offers no Cancel action it does not install' (-not ($overview -match [regex]::Escape("Button name='$cancelName'")))
-    Check 'the unwired Edit device screen action is hidden' (-not ($overview -match [regex]::Escape($editName)))    Check 'the unwired Customize link is hidden' (-not ($overview -match [regex]::Escape($customizeName)))
+    Check 'the unwired Edit device screen action is hidden' (-not ($overview -match [regex]::Escape($editName)))
+    Check 'the unwired Customize link is hidden' (-not ($overview -match [regex]::Escape($customizeName)))
     Check 'the unwired Settings page is hidden from the sidebar' (-not ($overview -match "Tab name='$settingsName'"))
 
     Check 'the scale slider can be focused with the keyboard' (Focus-Slider 'Sound mode|Режим звука')
