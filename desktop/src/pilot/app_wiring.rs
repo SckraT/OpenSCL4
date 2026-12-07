@@ -534,6 +534,14 @@ mod tests {
 
     #[test]
     fn the_window_shows_only_confirmed_snapshots_and_typed_failures() {
+        // A window needs a display; the Linux CI runner has none, and the Windows CI job runs this test.
+        if cfg!(target_os = "linux")
+            && std::env::var_os("DISPLAY").is_none()
+            && std::env::var_os("WAYLAND_DISPLAY").is_none()
+        {
+            eprintln!("skipping the window test: no display");
+            return;
+        }
         // The desktop has one process-wide Slint platform, bound to the thread that initializes it: all window
         // scenarios of this test run on one thread in one window.
         let window = AppWindow::new().expect("the release window opens in tests");
