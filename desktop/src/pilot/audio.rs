@@ -126,6 +126,25 @@ struct Outcome {
     code: String,
 }
 
+/// The failed result of an unavailable library, as both library areas show it.
+fn library_failure(code: &str) -> Outcome {
+    Outcome {
+        kind: PilotOutcome::Failed,
+        code: code.to_owned(),
+    }
+}
+
+/// Publishes one result to both library areas, whose result fields have the same shape.
+///
+/// The per-view results stay per area ([`AudioBinding::publish_library`]): a save in one area must not replace
+/// the other area's result. Only the startup failure is shared by both.
+fn publish_library_result(outcome: &Outcome, profiles: &PilotProfiles, presets: &PilotPresets) {
+    profiles.set_outcome(outcome.kind);
+    profiles.set_outcome_code(outcome.code.clone().into());
+    presets.set_outcome(outcome.kind);
+    presets.set_outcome_code(outcome.code.clone().into());
+}
+
 /// The sound mode, equalizer, equalizer profile and quick preset actions of the open session.
 pub(super) struct AudioBinding {
     /// The open session, while the lifecycle worker has one. Writes are disabled without it.
@@ -186,10 +205,7 @@ impl AudioBinding {
             // The library itself is unavailable (an unreadable store or a failed first-start import of the
             // 1.x data): its reason is the first result of both library areas, so the card names the cause
             // before the user can act on it.
-            let failure = Outcome {
-                kind: PilotOutcome::Failed,
-                code: library_code.clone(),
-            };
+            let failure = library_failure(&library_code);
             outcomes[Area::Profiles.index()] = failure.clone();
             outcomes[Area::Presets.index()] = failure;
         }
@@ -225,15 +241,14 @@ impl AudioBinding {
         if self.library_code.is_empty() {
             return;
         }
+        let failure = library_failure(&self.library_code);
         let profiles = window.global::<PilotProfiles>();
         profiles.set_available(false);
-        profiles.set_outcome(PilotOutcome::Failed);
-        profiles.set_outcome_code(self.library_code.clone().into());
         let presets = window.global::<PilotPresets>();
         presets.set_available(false);
-        presets.set_outcome(PilotOutcome::Failed);
-        presets.set_outcome_code(self.library_code.clone().into());
+        publish_library_result(&failure, &profiles, &presets);
     }
+
     /// Takes the handle of the session the lifecycle worker just opened. The view that follows contains the
     /// confirmed state; attaching does not publish anything.
     pub(super) fn attach(&mut self, epoch: u64, handle: SessionHandle) {
