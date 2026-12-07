@@ -1,0 +1,234 @@
+package com.oppzippy.openscq30.features.modular
+
+import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.test.MainDispatcherRule
+import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Screen-level behavior of the quick presets migrated from the 1.x client.
+ *
+ * A migrated preset is resolved by the confirmed model and the stored name, so
+ * the same name on another model cannot be applied. The screen shows the
+ * session's typed result and how many stored 1.x fields stay outside the pilot.
+ */
+class ModularPilotStoredPresetsTest {
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val bridge = FakeModularSessionBridge()
+    private val service = ModularDeviceService(Dispatchers.IO) { bridge }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val coordinator = AutoConnectCoordinator(
+        session = service,
+        isAutoConnectEnabled = { true },
+        scope = scope,
+    )
+
+    @After
+    fun close() {
+        runBlocking {
+            coordinator.disconnectSession()
+            service.closeSession()
+        }
+        scope.cancel()
+    }
+
+    @Test
+    fun theMigratedPresetsOfTheConfirmedModelAreListed() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            namesResult = StoredQuickPresetNames.Available(listOf("В дороге", "Тихий")),
+        )
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+
+        val state = awaitState(viewModel) { it.storedPresets.isNotEmpty() }
+        assertEquals(listOf("В дороге", "Тихий"), state.storedPresets)
+    }
+
+    @Test
+    fun applyingAMigratedPresetUsesTheConfirmedModelAndName() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            namesResult = StoredQuickPresetNames.Available(listOf("В дороге")),
+            result = ModularPilotStoredPresetResult(
+                outcome = ModularPilotWriteOutcome.Applied(
+                    snapshot(
+                        mode = com.oppzippy.openscq30.lib.bindings.ModularSoundMode.NORMAL,
+                        position = 6,
+                    ).toPilotSnapshot(),
+                ),
+                omittedFields = 2,
+            ),
+        )
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+        awaitState(viewModel) { it.storedPresets.isNotEmpty() }
+
+        viewModel.applyStoredPreset("В дороге")
+        val state = awaitState(viewModel) { it.storedPresetResult != null }
+
+        assertEquals(listOf("A3954" to "В дороге"), storedPresets.applied)
+        assertEquals(2, state.storedPresetResult?.omittedFields)
+        assertTrue(state.storedPresetResult?.outcome is ModularPilotWriteOutcome.Applied)
+        assertEquals(
+            "the display model comes from the confirmed snapshot",
+            "A3954",
+            viewModel.uiState.value.snapshot?.model,
+        )
+    }
+
+    @Test
+    fun aRefusedStoredPresetKeepsItsTypedReason() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            namesResult = StoredQuickPresetNames.Available(listOf("Только детекция")),
+            result = ModularPilotStoredPresetResult(
+                outcome = ModularPilotWriteOutcome.Rejected(ModularPilotRejection.UNSUPPORTED_SETTING),
+                omittedFields = 1,
+            ),
+        )
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+        awaitState(viewModel) { it.storedPresets.isNotEmpty() }
+
+        viewModel.applyStoredPreset("Только детекция")
+        val state = awaitState(viewModel) { it.storedPresetResult != null }
+
+        assertEquals(
+            ModularPilotWriteOutcome.Rejected(ModularPilotRejection.UNSUPPORTED_SETTING),
+            state.storedPresetResult?.outcome,
+        )
+        assertEquals(1, state.storedPresetResult?.omittedFields)
+    }
+
+    @Test
+    fun aClosedSessionDoesNotOfferOrApplyStoredPresets() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            namesResult = StoredQuickPresetNames.Available(listOf("В дороге")),
+        )
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+        awaitState(viewModel) { it.storedPresets.isNotEmpty() }
+
+        viewModel.closeSession()
+        val closed = awaitState(viewModel) { it.isClosed }
+        assertFalse("a closed session cannot apply a stored preset", closed.canApplyStoredPreset)
+
+        viewModel.applyStoredPreset("В дороге")
+        assertTrue("no application may reach a closed session", storedPresets.applied.isEmpty())
+        assertNull(viewModel.uiState.value.storedPresetResult)
+    }
+
+    @Test
+    fun aStoreThatCannotBeReadKeepsItsTypedCause() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            namesResult = StoredQuickPresetNames.Failed(StoredQuickPresetFailure.INVALID_DATA),
+        )
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+
+        val state = awaitState(viewModel) { it.storedPresetsFailure != null }
+        assertEquals(StoredQuickPresetFailure.INVALID_DATA, state.storedPresetsFailure)
+        assertEquals(emptyList<String>(), state.storedPresets)
+    }
+
+    @Test
+    fun anIncompleteMigrationIsNotPresentedAsTheActivePresetLibrary() = runBlocking {
+        // The shared merge can publish the store before recording the completion
+        // fails. The screen keeps the typed cause and cannot apply a preset from
+        // the half-recorded library.
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            namesResult = StoredQuickPresetNames.Failed(StoredQuickPresetFailure.MIGRATION_INCOMPLETE),
+        )
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+
+        val state = awaitState(viewModel) { it.storedPresetsFailure != null }
+        assertEquals(StoredQuickPresetFailure.MIGRATION_INCOMPLETE, state.storedPresetsFailure)
+        assertEquals(emptyList<String>(), state.storedPresets)
+        assertFalse(state.canApplyStoredPreset)
+    }
+
+    @Test
+    fun aStoreThatCannotBeReadForAnUnexpectedReasonKeepsTheTypedUnexpectedCause() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary().apply {
+            namesFailure = IOException("the bridge failed outside its vocabulary")
+        }
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+
+        val state = awaitState(viewModel) { it.storedPresetsFailure != null }
+        assertEquals(StoredQuickPresetFailure.UNEXPECTED, state.storedPresetsFailure)
+    }
+
+    @Test
+    fun aMigrationThatFinishesAfterTheScreenOpenedReloadsThePresets() = runBlocking {
+        // The first read happens before the application start published the store:
+        // the screen is already open with an empty migrated library.
+        val storedPresets = FakeStoredQuickPresetLibrary()
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+        assertEquals(emptyList<String>(), viewModel.uiState.value.storedPresets)
+
+        // The migration publishes the store and the screen reloads it without a
+        // restart or a model change.
+        storedPresets.namesResult = StoredQuickPresetNames.Available(listOf("В дороге"))
+        storedPresets.emitStoreUpdate()
+
+        val state = awaitState(viewModel) { it.storedPresets.isNotEmpty() }
+        assertEquals(listOf("В дороге"), state.storedPresets)
+    }
+
+    @Test
+    fun aRetryAfterAFailedMigrationReloadsThePresets() = runBlocking {
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            namesResult = StoredQuickPresetNames.Failed(StoredQuickPresetFailure.UNREADABLE),
+        )
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+        awaitState(viewModel) { it.storedPresetsFailure != null }
+
+        // The explicit Retry publishes the store after the failure; the screen
+        // replaces the typed cause with the reloaded list.
+        storedPresets.namesResult = StoredQuickPresetNames.Available(listOf("В дороге"))
+        storedPresets.emitStoreUpdate()
+
+        val state = awaitState(viewModel) { it.storedPresets.isNotEmpty() }
+        assertNull(state.storedPresetsFailure)
+        assertEquals(listOf("В дороге"), state.storedPresets)
+    }
+
+    private fun viewModel(storedPresets: StoredQuickPresetLibrary): ModularPilotViewModel =
+        ModularPilotViewModel(service, coordinator, storedPresets)
+
+    private suspend fun awaitReady(viewModel: ModularPilotViewModel) {
+        withTimeout(30.seconds) {
+            while (bridge.subscribeCount == 0) {
+                delay(1)
+            }
+        }
+        bridge.emitReady()
+        awaitState(viewModel) { it.canChangeMode }
+    }
+
+    private suspend fun awaitState(
+        viewModel: ModularPilotViewModel,
+        predicate: (ModularPilotUiState) -> Boolean,
+    ): ModularPilotUiState = withTimeout(30.seconds) {
+        viewModel.uiState.first(predicate)
+    }
+}

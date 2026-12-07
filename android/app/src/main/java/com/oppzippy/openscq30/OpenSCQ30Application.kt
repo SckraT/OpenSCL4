@@ -2,6 +2,7 @@ package com.oppzippy.openscq30
 
 import android.app.Application
 import com.oppzippy.openscq30.features.autoconnect.startAutoConnectServiceIfEnabled
+import com.oppzippy.openscq30.features.migration.LegacyProfileMigration
 import com.oppzippy.openscq30.features.modular.ModularPilotSurfacePresenter
 import com.oppzippy.openscq30.features.preferences.Preferences
 import com.oppzippy.openscq30.lib.bindings.LanguageIdentifier
@@ -17,6 +18,9 @@ class OpenSCQ30Application : Application() {
     @Inject
     lateinit var modularPilotSurfacePresenter: ModularPilotSurfacePresenter
 
+    @Inject
+    lateinit var legacyProfileMigration: LegacyProfileMigration
+
     init {
         Native.initialize()
     }
@@ -24,6 +28,10 @@ class OpenSCQ30Application : Application() {
     override fun onCreate() {
         super.onCreate()
         initializeI18n()
+        // The first launch after the update imports the 1.x profiles and quick
+        // presets; the retained snapshot and the versioned store make a repeated
+        // start an idempotent activation of the same data.
+        legacyProfileMigration.start()
         // The pilot's notification, widget and tile follow the shared session state even when no pilot
         // screen was opened yet, for example after an allowed OS event opened the session.
         modularPilotSurfacePresenter.ensureStarted()

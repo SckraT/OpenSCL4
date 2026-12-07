@@ -151,6 +151,10 @@ android {
         @Suppress("UnstableApiUsage")
         generateLocaleConfig = true
     }
+    testOptions {
+        // Robolectric runs the Room quick-preset DAO tests on the host JVM.
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 ksp {
@@ -218,6 +222,9 @@ dependencies {
     testImplementation(libs.junit)
     testRuntimeOnly(libs.jna)
 
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.core.ktx)
+
     testImplementation(libs.mockk)
 //    androidTestImplementation(libs.mockk.android)
     androidTestImplementation(libs.androidx.runner)
@@ -249,6 +256,28 @@ tasks.withType<Test>().configureEach {
         },
     ).withPropertyName("hostNativeLibrary")
     systemProperty("jna.library.path", cargoTargetDirectory.resolve("debug").absolutePath)
+}
+
+// Robolectric loads the host UniFFI library inside its own sandbox classloader; a
+// plain-JVM modular session in the same process cannot reach the virtual device
+// afterwards. Run the Robolectric test class in its own test JVM so the native
+// session tests that share the worker are unaffected.
+val robolectricTest = tasks.register<Test>("testX86_64DebugUnitTestRobolectric") {
+    description = "Runs the app's Robolectric host-JVM tests."
+    group = "verification"
+    filter { includeTestsMatching("*MigratedRoomQuickPresetSlotTest") }
+}
+
+afterEvaluate {
+    val unitTest = tasks.named<Test>("testX86_64DebugUnitTest")
+    robolectricTest.configure {
+        testClassesDirs = unitTest.get().testClassesDirs
+        classpath = unitTest.get().classpath
+    }
+    unitTest.configure {
+        dependsOn(robolectricTest)
+        filter { excludeTestsMatching("*MigratedRoomQuickPresetSlotTest") }
+    }
 }
 
 // A connected run whose instrumentation crashes before the first test otherwise succeeds with zero tests.

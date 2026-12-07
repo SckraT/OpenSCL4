@@ -3,10 +3,12 @@ package com.oppzippy.openscq30.features.modular
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.oppzippy.openscq30.features.autoconnect.AutoConnectCoordinator
+import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
 import com.oppzippy.openscq30.lib.bindings.ModularServiceException
 import com.oppzippy.openscq30.lib.bindings.ModularSoundModeSetting
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +31,12 @@ data class ModularPilotUiState(
     val quickPreset: ModularPilotQuickPreset? = null,
     /** The session's typed result of applying [quickPreset]. */
     val quickPresetResult: ModularPilotWriteOutcome? = null,
+    /** Quick presets migrated from the 1.x profile store for the connected model. */
+    val storedPresets: List<String> = emptyList(),
+    /** Why the migrated preset library cannot be read; null while it reads normally. */
+    val storedPresetsFailure: StoredQuickPresetFailure? = null,
+    /** The session's typed result of applying one migrated quick preset. */
+    val storedPresetResult: ModularPilotStoredPresetResult? = null,
     /** Both writes of the change-and-restore equalizer action. */
     val equalizerCycle: ModularPilotCycle? = null,
     /**
@@ -79,6 +87,14 @@ data class ModularPilotUiState(
     val canApplyQuickPreset: Boolean
         get() = isWritable && quickPreset != null
 
+    /** A migrated preset can be applied while a fresh confirmed state of this session is shown. */
+    val canApplyStoredPreset: Boolean
+        get() = isWritable && storedPresets.isNotEmpty()
+
+    /** The preset card stays visible to report a store that cannot be read. */
+    val showsStoredPresetCard: Boolean
+        get() = storedPresets.isNotEmpty() || storedPresetsFailure != null
+
     val canCaptureQuickPreset: Boolean
         get() = !busy && view.connection is ModularPilotConnection.Ready && snapshot != null
 }
@@ -101,11 +117,15 @@ data class ModularPilotUiState(
 class ModularPilotViewModel @Inject constructor(
     private val service: ModularDeviceService,
     private val coordinator: AutoConnectCoordinator,
+    private val storedPresets: StoredQuickPresetLibrary,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(ModularPilotUiState())
     val uiState: StateFlow<ModularPilotUiState> = _uiState.asStateFlow()
 
     private var lastSequence = -1L
+
+    /** The model whose migrated presets are loaded, so revisions do not reread the store. */
+    private var storedPresetsModel: String? = null
 
     init {
         viewModelScope.launch {
@@ -115,7 +135,19 @@ class ModularPilotViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(view = state.view, sessionToken = state.sessionToken, sequence = state.sequence)
                     }
+                    (state.view.connection as? ModularPilotConnection.Ready)?.snapshot?.let { snapshot ->
+                        loadStoredPresets(snapshot.model)
+                    }
                 }
+            }
+        }
+        // The store is published at application start and again by the explicit
+        // Retry; a screen opened before either finishes reloads its list instead
+        // of keeping the empty result of its first read.
+        viewModelScope.launch {
+            storedPresets.storeUpdates.collect {
+                storedPresetsModel = null
+                _uiState.value.snapshot?.model?.let { model -> loadStoredPresets(model) }
             }
         }
         // A screen that shows a closed session asks for one on first entry; after an explicit Disconnect it
@@ -227,6 +259,57 @@ class ModularPilotViewModel @Inject constructor(
         )
     }
 
+    /**
+     * Applies one quick preset migrated from the 1.x profile store.
+     *
+     * The slot is resolved by the confirmed model and the stored name; the
+     * session writes the fields its projection expresses and reports how many
+     * stored fields stay untouched. The result is the session's typed outcome,
+     * never the requested values.
+     */
+    fun applyStoredPreset(name: String) {
+        val model = _uiState.value.snapshot?.model ?: return
+        runAction(
+            perform = { session -> storedPresets.apply(service, model, name, session) },
+            store = { state, result -> state.copy(storedPresetResult = result) },
+        )
+    }
+
+    /** Loads the migrated preset names of one model once per confirmed model and store update. */
+    private fun loadStoredPresets(model: String) {
+        if (storedPresetsModel == model) return
+        storedPresetsModel = model
+        viewModelScope.launch {
+            val result = try {
+                storedPresets.names(model)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Throwable) {
+                // The list is not silently empty: an unreadable store keeps its
+                // typed reason so the screen can report it next to the migration.
+                StoredQuickPresetNames.Failed(
+                    (failure as? ModularProfileStoreException)?.toStoreFailure()
+                        ?: StoredQuickPresetFailure.UNEXPECTED,
+                )
+            }
+            _uiState.update { state ->
+                // A replaced connection may have published another model meanwhile.
+                if (state.snapshot?.model != model) return@update state
+                when (result) {
+                    is StoredQuickPresetNames.Available -> state.copy(
+                        storedPresets = result.names,
+                        storedPresetsFailure = null,
+                    )
+
+                    is StoredQuickPresetNames.Failed -> state.copy(
+                        storedPresets = emptyList(),
+                        storedPresetsFailure = result.failure,
+                    )
+                }
+            }
+        }
+    }
+
     /** Toggles the reported LDAC flag and keeps the session's typed result. */
     fun toggleLdac() {
         val ldac = _uiState.value.snapshot?.ldac ?: return
@@ -255,6 +338,7 @@ class ModularPilotViewModel @Inject constructor(
                     equalizerCycle = null,
                     quickPreset = null,
                     quickPresetResult = null,
+                    storedPresetResult = null,
                 )
             }
             try {
@@ -309,6 +393,7 @@ class ModularPilotViewModel @Inject constructor(
                     lastWrite = null,
                     equalizerCycle = null,
                     quickPresetResult = null,
+                    storedPresetResult = null,
                 )
             }
             val result = try {

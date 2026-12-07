@@ -211,13 +211,23 @@ fn read_snapshot(path: &Path) -> Result<ProfileSnapshot, ProfileMigrationError> 
 /// kept the storage enum name with its `Soundcore` prefix. Only a known model gets that code; a value the
 /// registry does not resolve is kept verbatim, so a record of a model this build does not know is not renamed
 /// or dropped.
-fn model_key(model: String) -> String {
+///
+/// This is the same rule for every caller that persisted a model spelling: the import below writes its keys
+/// with it, and a client that stored a model name (the Android Room quick-preset slot) resolves that name
+/// against the store with it. Stripping the prefix is idempotent, so a key written before or after the
+/// normalization resolves the same way.
+pub fn stored_model_code(model: &str) -> &str {
     let Some(code) = model.strip_prefix("Soundcore") else {
         return model;
     };
     if registry::by_code(code).is_some() {
-        code.to_owned()
+        code
     } else {
         model
     }
+}
+
+/// The store key of a model spelling read from the legacy database.
+fn model_key(model: String) -> String {
+    stored_model_code(&model).to_owned()
 }

@@ -239,7 +239,8 @@ class ModularPilotSessionReplacementTest {
         Unit
     }
 
-    private fun viewModel(): ModularPilotViewModel = ModularPilotViewModel(service, coordinator)
+    private fun viewModel(): ModularPilotViewModel =
+        ModularPilotViewModel(service, coordinator, FakeStoredQuickPresetLibrary())
 
     private suspend fun awaitReady(viewModel: ModularPilotViewModel) {
         val bridge = awaitNewSubscription(expectedBridges = 1)

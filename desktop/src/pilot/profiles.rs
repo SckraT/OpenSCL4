@@ -19,8 +19,8 @@
 use std::borrow::Cow;
 
 use openscl4_models::{
-    EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting, ModelDriver,
-    SoundMode, SoundModeSetting,
+    EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting, ModelDriver, SoundMode,
+    SoundModeSetting,
 };
 use openscl4_profiles::{
     EqualizerProfile, PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, ProfileStoreError,
@@ -31,7 +31,8 @@ use openscq30_lib::{
     client::{
         SettingMap,
         presets::{PresetStatus, preset_summary},
-        sound_mode::{self, ambient_mode, scale_mode, scale_position, sound_mode_scale_settings},
+        saved_presets::{saved_curve, stored_mode, stored_position},
+        sound_mode::{self, ambient_mode, scale_mode, sound_mode_scale_settings},
     },
     settings::{Equalizer, Range, Setting, SettingId, Value},
     storage::{QuickPreset as SharedPreset, QuickPresetField as SharedField},
@@ -326,31 +327,13 @@ fn checked_name(name: &str) -> Result<&str, LibraryError> {
     Ok(name)
 }
 
-/// The equalizer write of a saved profile: the A3954 custom marker and the saved gains.
-///
-/// The shared curve has ten bands, so a profile saved with a shorter one is padded with flat bands and a longer
-/// one is cut to the visible bands. The gain values are written as saved: the wire range belongs to the session,
-/// which validates the requested curve with the model's own rule and refuses it before a frame instead of the
-/// pilot silently changing the saved value.
-fn saved_curve(gains: &[i16]) -> EqualizerSetting {
-    let mut volume_adjustments = [0; EQUALIZER_BANDS];
-    for (band, gain) in volume_adjustments.iter_mut().zip(gains) {
-        *band = *gain;
-    }
-    EqualizerSetting {
-        preset_id: CUSTOM_PRESET_ID,
-        volume_adjustments,
-    }
-}
-
 /// The enabled quick-preset fields that apply to the session.
 ///
 /// The shared scale positions decide what the mode fields mean; unknown ids, disabled fields and values of the
 /// wrong kind are skipped rather than turned into a device write. Each manual strength is kept separately, so
-/// a preset that carries both applies the one its mode uses. A strength outside the writable range is clamped
-/// here, in the client layer, so the shared scale keeps reading a measured device value exactly as it did
-/// before the pilot reused it. The equalizer field keeps the custom marker, which is the only curve a saved
-/// profile or preset carries.
+/// a preset that carries both applies the one its mode uses. The strength is clamped and the curve is padded
+/// by the shared [`openscq30_lib::client::saved_presets`] conversions, so the Desktop pilot and the Android
+/// bridge apply a stored 1.x preset the same way.
 fn preset_values(fields: &[QuickPresetField]) -> QuickPresetValues {
     let mut values = QuickPresetValues::default();
     let mut mode = None;
@@ -364,7 +347,7 @@ fn preset_values(fields: &[QuickPresetField]) -> QuickPresetValues {
                     PresetValue::OptionalString(Some(name)) => Some(name.as_str()),
                     _ => None,
                 };
-                mode = name.and_then(shared_mode);
+                mode = name.and_then(stored_mode);
             }
             Ok(SettingId::ManualNoiseCanceling) => {
                 if let PresetValue::I32(value) = field.value {
@@ -389,12 +372,10 @@ fn preset_values(fields: &[QuickPresetField]) -> QuickPresetValues {
             SoundMode::NoiseCanceling => noise_canceling,
             SoundMode::Transparency => transparency,
             SoundMode::Normal | SoundMode::AirplaneMode => None,
-        }
-        .map(|strength| strength.clamp(1, 5));
-        let position = scale_position(shared_mode_name(mode), strength)?;
+        };
         Some(SoundModeSetting {
             mode,
-            position: u8::try_from(position).ok()?,
+            position: stored_position(mode, strength)?,
         })
     });
     values
@@ -530,27 +511,6 @@ fn shared_ambient_select() -> openscq30_lib::settings::Select {
     }
 }
 
-/// The core mode a shared ambient mode name stands for. The airplane mode is not a mode the card selects or,
-/// therefore, applies from a preset.
-fn shared_mode(name: &str) -> Option<SoundMode> {
-    match name {
-        ambient_mode::NORMAL => Some(SoundMode::Normal),
-        ambient_mode::TRANSPARENCY => Some(SoundMode::Transparency),
-        ambient_mode::NOISE_CANCELING => Some(SoundMode::NoiseCanceling),
-        _ => None,
-    }
-}
-
-/// The shared name of a core mode.
-fn shared_mode_name(mode: SoundMode) -> &'static str {
-    match mode {
-        SoundMode::Normal => ambient_mode::NORMAL,
-        SoundMode::Transparency => ambient_mode::TRANSPARENCY,
-        SoundMode::NoiseCanceling => ambient_mode::NOISE_CANCELING,
-        SoundMode::AirplaneMode => ambient_mode::AIRPLANE,
-    }
-}
-
 /// The stable model key of a profile: the public code, as the store's examples use it.
 fn key_model(model: ModelDriver) -> &'static str {
     model.code()
@@ -566,6 +526,8 @@ fn key(model: ModelDriver, name: &str) -> ProfileKey {
 
 #[cfg(test)]
 mod tests {
+    use openscl4_models::EQUALIZER_BANDS;
+
     use super::*;
 
     fn store(directory: &tempfile::TempDir) -> ProfileStore {
@@ -768,7 +730,7 @@ mod tests {
             let (mode, _) = scale_mode(position).expect("every position is on the shared scale");
             let current = Current {
                 sound_mode: Some(SoundModeSetting {
-                    mode: shared_mode(mode).expect("the scale only names selectable modes"),
+                    mode: stored_mode(mode).expect("the scale only names selectable modes"),
                     position: u8::try_from(position).expect("the scale fits a byte"),
                 }),
                 equalizer: None,
