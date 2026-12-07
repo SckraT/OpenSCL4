@@ -240,10 +240,12 @@ export global PilotSettings {
     in property <string> blocked-code;
 
     // LDAC. The value stays visible while a write is unavailable; `ldac-writable` says whether the toggle
-    // changes it and `ldac-read-only-reason` carries the stable reason when it does not.
+    // changes it, `ldac-read-only-reason` carries the shared rule's stable variant and `ldac-read-only-text` its
+    // translated wording, both from lib/src/client/availability.rs.
     in property <bool> ldac-available;
     in property <bool> ldac-writable;
     in property <string> ldac-read-only-reason;
+    in property <string> ldac-read-only-text;
     in property <bool> ldac;
 
     // Charging-case feature toggles
@@ -331,12 +333,6 @@ export global PilotSettings {
         if action == 9 { return @tr("Gaming mode"); }
         if action == 15 { return @tr("Disabled"); }
         return @tr("Action {}", action);
-    }
-
-    // Why LDAC is read-only, in words; the stable reason comes from the session.
-    public pure function ldac-read-only-text(reason: string) -> string {
-        if reason == "RequiresBothEarbuds" { return @tr("Available when both earbuds are connected"); }
-        return reason;
     }
 
     // A confirmed case language's name, in the app language.
@@ -932,8 +928,8 @@ export component PilotWindow inherits Window {
                             toggled(value) => { PilotSettings.set-ldac(value); }
                         }
                     }
-                    if PilotSettings.ldac-read-only-reason != "" : Text {
-                        text: PilotSettings.ldac-read-only-text(PilotSettings.ldac-read-only-reason);
+                    if PilotSettings.ldac-read-only-text != "" : Text {
+                        text: PilotSettings.ldac-read-only-text;
                         color: Theme.muted;
                         font-size: Theme.font-caption;
                         wrap: word-wrap;

@@ -3288,6 +3288,20 @@ fn a_virtual_a3954_changes_ldac_case_features_a_button_and_the_remembered_source
             settings.get_ldac(),
             "the measured state starts with LDAC enabled"
         );
+        assert!(
+            settings.get_ldac_writable(),
+            "both connected earbuds admit an LDAC change"
+        );
+        assert_eq!(
+            settings.get_ldac_read_only_reason().as_str(),
+            "",
+            "an available LDAC has no read-only reason"
+        );
+        assert_eq!(
+            settings.get_ldac_read_only_text().as_str(),
+            "",
+            "an available LDAC has no read-only wording"
+        );
 
         // a submission while another command is in flight is refused with its typed reason, not dropped
         window.global::<PilotSettings>().invoke_set_ldac(false);
@@ -3794,7 +3808,12 @@ fn an_a3954_with_one_earbud_refuses_an_ldac_write_before_a_frame() {
         assert_eq!(
             settings.get_ldac_read_only_reason().as_str(),
             "RequiresBothEarbuds",
-            "the card shows why the write is unavailable"
+            "the stable read-only reason comes from the shared availability rule"
+        );
+        assert_eq!(
+            settings.get_ldac_read_only_text().as_str(),
+            "Changing is available when both earbuds are connected",
+            "the card shows the shared rule's own wording"
         );
         window.global::<PilotSettings>().invoke_set_ldac(true);
         wait(window, events, "the refused LDAC", |window| {

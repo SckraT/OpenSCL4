@@ -24,6 +24,8 @@ use openscl4_session::{
     DoublePressConfiguration, DualConnectionsPeer, FamilyButton, PeerId, SessionCommand,
     SessionHandle, SessionView,
 };
+use openscq30_i18n::Translate;
+use openscq30_lib::client::availability::{self, AvailabilityReason, SettingAvailability};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{
@@ -233,6 +235,7 @@ impl SettingsBinding {
         global.set_ldac_available(false);
         global.set_ldac_writable(false);
         global.set_ldac_read_only_reason(String::new().into());
+        global.set_ldac_read_only_text(String::new().into());
         global.set_ldac(false);
         global.set_case_available(false);
         global.set_atmospheric(false);
@@ -611,7 +614,17 @@ impl SettingsBinding {
         let ldac = state.and_then(|state| state.ldac_enabled());
         global.set_ldac_available(self.ldac_available());
         global.set_ldac_writable(self.ldac_writable());
-        global.set_ldac_read_only_reason(self.ldac_read_only_reason().unwrap_or_default().into());
+        let read_only = self.ldac_read_only_reason();
+        global.set_ldac_read_only_reason(
+            read_only
+                .map_or_else(String::new, |reason| format!("{reason:?}"))
+                .into(),
+        );
+        global.set_ldac_read_only_text(
+            read_only
+                .map_or_else(String::new, |reason| reason.translate())
+                .into(),
+        );
         global.set_ldac(ldac.unwrap_or(false));
         let features = state.and_then(|state| state.case_features);
         global.set_case_available(self.case_available());
@@ -720,35 +733,48 @@ impl SettingsBinding {
         self.blocked.is_none() && self.handle.is_some()
     }
 
+    /// The shared client's availability of the LDAC flag, from the confirmed facts.
+    ///
+    /// The modular core reports the same measured facts as the legacy setting map, so the read-only reason
+    /// and its wording come from the shared client rule (`lib/src/client/availability.rs`) instead of a
+    /// pilot-local copy.
+    fn ldac_availability(&self) -> SettingAvailability {
+        let (reports_value, write_available) = self.confirmed.map_or((false, false), |state| {
+            (
+                state.model.capabilities().ldac_write && state.ldac_enabled().is_some(),
+                state.ldac_write_available(),
+            )
+        });
+        availability::ldac_availability(reports_value, write_available)
+    }
+
     /// Whether the confirmed state reports the LDAC value.
     ///
     /// The value stays visible while a write is unavailable: with one earbud the shared client rule reports
     /// LDAC as read-only instead of hiding it.
     fn ldac_available(&self) -> bool {
-        self.confirmed.is_some_and(|state| {
-            state.model.capabilities().ldac_write && state.ldac_enabled().is_some()
-        })
+        matches!(
+            self.ldac_availability(),
+            SettingAvailability::Available | SettingAvailability::ReadOnly { .. }
+        )
     }
 
     /// Whether the confirmed state admits an LDAC write right now.
     fn ldac_writable(&self) -> bool {
-        self.ldac_available()
-            && self.write_ready()
-            && self
-                .confirmed
-                .is_some_and(|state| state.ldac_write_available())
+        self.write_ready() && matches!(self.ldac_availability(), SettingAvailability::Available)
     }
 
-    /// The stable reason LDAC is shown read-only, when it is.
+    /// The shared read-only reason of the confirmed LDAC value, when it cannot be changed.
     ///
-    /// The pilot models register LDAC as a writable setting that the shared client reports read-only while
-    /// only one earbud is connected (`lib/src/client/availability.rs`), so an unavailable write on a writable
-    /// model is exactly that reason.
-    fn ldac_read_only_reason(&self) -> Option<&'static str> {
-        if self.ldac_available() && !self.ldac_writable() && self.blocked.is_none() {
-            Some("RequiresBothEarbuds")
-        } else {
-            None
+    /// A blocked card shows the typed blocked reason instead: the read-only reason describes a confirmed
+    /// state, not a link that accepts no write at all.
+    fn ldac_read_only_reason(&self) -> Option<AvailabilityReason> {
+        if !self.write_ready() {
+            return None;
+        }
+        match self.ldac_availability() {
+            SettingAvailability::ReadOnly { reason } => Some(reason),
+            _ => None,
         }
     }
 
