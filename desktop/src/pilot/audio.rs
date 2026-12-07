@@ -218,8 +218,9 @@ impl AudioBinding {
         }
     }
 
-    /// Publishes a library that is unavailable before the first session exists, so its cause is visible
-    /// straight away. A healthy library publishes nothing here; the first confirmed view publishes it.
+    /// Publishes a library that is unavailable before the first session exists and whenever the card is
+    /// cleared for a different one, so its cause is visible straight away. A healthy library publishes
+    /// nothing here; the first confirmed view publishes it.
     pub(super) fn publish_library_startup(&self, window: &PilotWindow) {
         if self.library_code.is_empty() {
             return;
@@ -233,7 +234,6 @@ impl AudioBinding {
         presets.set_outcome(PilotOutcome::Failed);
         presets.set_outcome_code(self.library_code.clone().into());
     }
-
     /// Takes the handle of the session the lifecycle worker just opened. The view that follows contains the
     /// confirmed state; attaching does not publish anything.
     pub(super) fn attach(&mut self, epoch: u64, handle: SessionHandle) {
@@ -309,6 +309,9 @@ impl AudioBinding {
         presets.set_outcome(PilotOutcome::None);
         presets.set_outcome_code(String::new().into());
         presets.set_last_applied(String::new().into());
+        // The library failure is not session state: a failed first-start import or an unreadable store stays
+        // visible while a device is opened, so the reason is on the card before the first confirmed view.
+        self.publish_library_startup(window);
     }
 
     /// Publishes the confirmed snapshot, the availability from the core and the saved library entries.

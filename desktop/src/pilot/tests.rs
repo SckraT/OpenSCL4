@@ -17,6 +17,7 @@
 
 use std::{
     collections::HashMap,
+    fs,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
@@ -1795,34 +1796,61 @@ fn a_migrated_1_x_preset_is_applied_on_the_virtual_a3954() {
     });
 }
 
-/// A failed first-start import leaves the profile and preset areas unavailable and names the reason as their
-/// stable code before any device action, so a closed tester can report the cause instead of an empty library.
+/// A failed first-start import reaches the card through the production library path: `open_library` maps the
+/// shared cause to the library's stable code, and the card publishes it as the first library result of the
+/// startup open, before the first confirmed view, so a closed tester can report the cause instead of an empty
+/// library.
 #[test]
-fn a_failed_1_x_import_is_reported_on_the_card_without_activating_anything() {
+fn a_failed_1_x_import_is_reported_on_the_card_through_the_production_library_path() {
     let directory = tempfile::tempdir().expect("temporary configuration directory");
-    let library = Store::unavailable(
-        openscl4_profiles::ProfileStore::new(directory.path().join("profiles.json")),
-        "ProfileMigration(Sqlite)",
+    fs::write(
+        directory.path().join(super::migration::DATABASE_FILE),
+        b"this is not a sqlite database",
+    )
+    .expect("corrupt the 1.x database");
+
+    // the production mapping from the shared cause to the library code
+    let Store { error, .. } = super::open_library(directory.path());
+    assert_eq!(
+        error.expect("the failed import is reported").code(),
+        "ProfileMigration(Sqlite)"
     );
+    assert!(
+        !super::migration::destination(directory.path()).exists(),
+        "the failed import must not activate a store"
+    );
+
+    // and the card shows it before any confirmed session view was applied
+    let library = super::open_library(directory.path());
     let ledger = Arc::new(Ledger::default());
     let opener = TestOpener::new(Arc::clone(&ledger));
     with_headless_pilot_and_library(catalog(Vec::new()), opener, library, |window, events| {
-        wait_for_ready(window, events);
         let profiles = window.global::<PilotProfiles>();
         let presets = window.global::<PilotPresets>();
-        // the reason is on the card once the library section is published, and nothing was activated
-        assert!(!profiles.get_available() && !presets.get_available());
-        assert_eq!(profiles.get_outcome(), PilotOutcome::Failed);
+        assert_eq!(
+            profiles.get_outcome(),
+            PilotOutcome::Failed,
+            "the startup open publishes the library failure before a view arrives"
+        );
         assert_eq!(
             profiles.get_outcome_code().as_str(),
             "ProfileMigration(Sqlite)"
+        );
+        assert!(!profiles.get_available() && !presets.get_available());
+        assert!(library_names(profiles.get_items()).is_empty());
+        assert!(library_names(presets.get_items()).is_empty());
+
+        wait_for_ready(window, events);
+        assert_eq!(
+            profiles.get_outcome_code().as_str(),
+            "ProfileMigration(Sqlite)",
+            "the reason stays published after the first confirmed view"
         );
         assert_eq!(
             presets.get_outcome_code().as_str(),
             "ProfileMigration(Sqlite)"
         );
-        assert!(library_names(profiles.get_items()).is_empty());
-        assert!(library_names(presets.get_items()).is_empty());
+        assert!(!profiles.get_available() && !presets.get_available());
 
         super::stop();
         ledger.assert_released(1);

@@ -212,8 +212,6 @@ fn start_with_open_timeout(
     let devices = devices::DeviceBinding::new(catalog);
     let session_runtime = runtime.handle().clone();
     let audio = audio::AudioBinding::new(session_runtime.clone(), Arc::clone(&dispatch), setup);
-    // A library that could not be opened says so before the first session exists.
-    audio.publish_library_startup(window);
     let lifecycle = lifecycle::Lifecycle::spawn(
         &session_runtime,
         opener,
