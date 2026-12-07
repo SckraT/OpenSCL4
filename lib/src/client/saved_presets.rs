@@ -13,10 +13,11 @@ use super::sound_mode::{ambient_mode, scale_position};
 
 /// The 1.x marker for a user-defined equalizer curve.
 ///
-/// The common legacy equalizer module registered this id for the models that accept a custom curve; the
-/// measured write carries it in front of the shared bands. It is only used to build the write of a custom
+/// The value lives once in the modular core ([`openscl4_models::LEGACY_CUSTOM_PRESET_ID`]); this alias
+/// only names it for the saved-preset conversions, so the lib does not spell the marker literal. The
+/// measured write carries it in front of the shared bands; it is only used to build the write of a custom
 /// curve, not for availability, which the session decides.
-pub const LEGACY_CUSTOM_EQUALIZER_PRESET_ID: u16 = 0xfefe;
+pub use openscl4_models::LEGACY_CUSTOM_PRESET_ID as LEGACY_CUSTOM_EQUALIZER_PRESET_ID;
 
 /// The session write of a saved 1.x equalizer curve.
 ///
@@ -100,6 +101,14 @@ mod tests {
         let curve = saved_curve(&gains);
         assert_eq!(curve.volume_adjustments.len(), EQUALIZER_BANDS);
         assert_eq!(curve.volume_adjustments, [60; EQUALIZER_BANDS]);
+    }
+
+    #[test]
+    fn a_saved_curve_carries_the_core_custom_preset_marker() {
+        use openscl4_models::LEGACY_CUSTOM_PRESET_ID;
+
+        assert_eq!(LEGACY_CUSTOM_EQUALIZER_PRESET_ID, LEGACY_CUSTOM_PRESET_ID);
+        assert_eq!(saved_curve(&[60, -30]).preset_id, LEGACY_CUSTOM_PRESET_ID);
     }
 
     #[test]
