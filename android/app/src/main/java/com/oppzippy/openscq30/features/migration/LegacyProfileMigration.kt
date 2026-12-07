@@ -339,15 +339,7 @@ class LegacyProfileMigration private constructor(
     }
 
     /** Runs the shared merge when no completed migration is marked yet. */
-    private fun migrateUnmarked(): LegacyProfileMigrationState {
-        if (!sourceExists(paths) && !storeExists(paths) && !backupExists(paths)) {
-            // Fresh install: there is no 1.x database, no retained snapshot and
-            // no published store. A retained snapshot or an existing store is a
-            // retry the shared merge resumes.
-            return LegacyProfileMigrationState.NotNeeded
-        }
-        return mergeAndMark()
-    }
+    private fun migrateUnmarked(): LegacyProfileMigrationState = migrateFromAvailableData()
 
     /**
      * Runs the shared merge for a marker of the first format whose migration only
@@ -355,7 +347,63 @@ class LegacyProfileMigration private constructor(
      * records are merged from the retained snapshot and the marker is rewritten
      * in the current format.
      */
-    private fun migrateIncompleteMarker(): LegacyProfileMigrationState = mergeAndMark()
+    private fun migrateIncompleteMarker(): LegacyProfileMigrationState = migrateFromAvailableData()
+
+    /**
+     * Merges the 1.x records when the source or its retained snapshot exists, and
+     * otherwise treats a published store as the completed state it is.
+     *
+     * The shared merge needs the 1.x database or its retained snapshot. A store
+     * alone — the source was removed after a successful import, or the store was
+     * written before any 1.x data existed — has nothing left to merge: the store is
+     * the library the client already has. Reporting a merge failure there would hide
+     * the user's own presets behind `MIGRATION_INCOMPLETE` forever; the completed
+     * marker records the observed state instead.
+     */
+    private fun migrateFromAvailableData(): LegacyProfileMigrationState {
+        // A source or retained snapshot the client still has is attempted even when
+        // a store exists, so a corrupt database stays a typed cause with a Retry
+        // instead of being silently treated as completed.
+        if (sourceExists(paths) || backupExists(paths)) {
+            return mergeAndMark()
+        }
+        if (!storeExists(paths)) {
+            // Fresh install: neither 1.x data nor a published store exists, so there
+            // is nothing to import or activate.
+            return LegacyProfileMigrationState.NotNeeded
+        }
+        return when (storeState(paths)) {
+            // A restored data directory or a manual removal can lose the store while
+            // the marker stays; without 1.x data there is nothing to rebuild.
+            LegacyStoreState.Missing -> LegacyProfileMigrationState.NotNeeded
+
+            LegacyStoreState.Unreadable -> LegacyProfileMigrationState.Failed(
+                LegacyProfileMigrationFailure.STORE_UNREADABLE,
+            )
+
+            LegacyStoreState.Present -> completeFromStore()
+        }
+    }
+
+    /**
+     * Records a start that found only a published store as the completed state.
+     *
+     * The store may hold presets the user saved in a pilot build, and no 1.x data is
+     * left to merge into it, so the completed marker says that nothing was imported
+     * and the library reads normally without a Retry.
+     */
+    private fun completeFromStore(): LegacyProfileMigrationState {
+        try {
+            writeMarker(paths, false)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            return LegacyProfileMigrationState.Failed(
+                LegacyProfileMigrationFailure.MIGRATION_MARKER_IO,
+            )
+        }
+        return LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE)
+    }
 
     /** Builds a migration over controlled paths and a controlled shared migration for tests. */
     companion object {

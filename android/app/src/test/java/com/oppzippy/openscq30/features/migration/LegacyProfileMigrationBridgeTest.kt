@@ -253,6 +253,46 @@ class LegacyProfileMigrationBridgeTest {
         )
     }
 
+    @Test(timeout = 60_000)
+    fun a_store_that_lost_its_source_and_snapshot_is_a_completed_library() = runBlocking {
+        val root = temporaryFolder.newFolder("store-only")
+        val paths = paths(root)
+        val fixture = LegacyProfileFixture.create(paths.source)
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            manager(paths).ensureMigrated(),
+        )
+        // After the successful import the 1.x database, its retained snapshot and the
+        // marker are gone (a partial restore or a manual cleanup). The next start has
+        // to decide from the store alone instead of failing a merge it cannot run.
+        File(paths.source).delete()
+        File(paths.backup).delete()
+        File(paths.marker).delete()
+        val migration = manager(paths)
+        val library = MigratedStoredQuickPresets(
+            storePath = paths.destination,
+            dispatcher = Dispatchers.IO,
+            storeUpdates = emptyFlow(),
+            migrationState = { migration.state.value },
+        )
+
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            migration.ensureMigrated(),
+        )
+        assertTrue("the store-only state is marked complete", File(paths.marker).exists())
+        assertEquals(
+            "the user's presets stay readable and the migration is not left incomplete",
+            StoredQuickPresetNames.Available(listOf(fixture.preset)),
+            library.names(fixture.model),
+        )
+        assertEquals(
+            "a repeated start keeps the completed state",
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            migration.ensureMigrated(),
+        )
+    }
+
     private fun manager(
         paths: LegacyProfilePaths,
         writeMarker: (LegacyProfilePaths, Boolean) -> Unit = ::writeMarkerFile,

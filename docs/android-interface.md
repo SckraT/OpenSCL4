@@ -106,7 +106,10 @@ re-run and rewritten instead of being trusted. A marker write that fails after t
 store was published keeps the import failed with its typed cause and its Retry,
 and the migrated preset library reports the incomplete import instead of listing
 the store, so an unfinished import is never presented as active; a retained
-snapshot alone is retried without the source. A Room quick preset slot keeps
+snapshot alone is retried without the source. A start that finds only the published
+store, with neither the 1.x database nor its retained snapshot, is the completed
+state already on disk: it is marked and read normally instead of being reported as
+an incomplete import. A Room quick preset slot keeps
 resolving by the model and preset name it stored: the slot's 1.x spelling goes
 through the shared stored-model-code rule, which is the public code of a known
 model and the verbatim name of an unknown one, and the same rule wrote the store's

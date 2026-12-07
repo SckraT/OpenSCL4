@@ -262,6 +262,68 @@ class LegacyProfileMigrationTest {
     }
 
     @Test
+    fun aPublishedStoreWithoutLegacyDataIsACompletedState() = runBlocking {
+        // The source and its retained snapshot are gone (a partial restore or a
+        // manual cleanup), so there is nothing left to merge: the store a pilot build
+        // saved is the completed library the user already has.
+        val migration = migration(sourceExists = false, storeExists = true, backupExists = false)
+
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            migration.ensureMigrated(),
+        )
+        assertEquals("a store-only start does not run the shared merge", 0, migrationCalls.get())
+        assertEquals(
+            "the completed marker records that nothing was imported",
+            listOf(false),
+            markerImports,
+        )
+
+        // A repeated start keeps the completed state and does not rewrite the marker.
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            migration.ensureMigrated(),
+        )
+        assertEquals(1, markerWrites.get())
+    }
+
+    @Test
+    fun anIncompleteMarkerWithOnlyAPublishedStoreIsCompletedWithoutAMerge() = runBlocking {
+        // The first marker format said a store was activated but never merged; with
+        // no 1.x data left there is nothing to merge, so the store is the completed
+        // state and the marker is rewritten instead of leaving a permanent failure.
+        val migration = migration(
+            sourceExists = false,
+            storeExists = true,
+            backupExists = false,
+            marker = LegacyMigrationMarkerState.Incomplete,
+        )
+
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            migration.ensureMigrated(),
+        )
+        assertEquals("the v1 marker is rewritten without a merge", 0, migrationCalls.get())
+        assertEquals(listOf(false), markerImports)
+    }
+
+    @Test
+    fun aStoreOnlyStartDoesNotHideAnUnreadableStore() = runBlocking {
+        val migration = migration(
+            sourceExists = false,
+            storeExists = true,
+            backupExists = false,
+            storeState = LegacyStoreState.Unreadable,
+        )
+
+        assertEquals(
+            LegacyProfileMigrationState.Failed(LegacyProfileMigrationFailure.STORE_UNREADABLE),
+            migration.ensureMigrated(),
+        )
+        assertEquals(0, markerWrites.get())
+    }
+
+    @Test
     fun anUnsupportedMarkerIsATypedCauseWithoutAWrite() = runBlocking {
         val migration = migration(
             sourceExists = true,
