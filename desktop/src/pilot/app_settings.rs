@@ -609,17 +609,13 @@ impl SettingsBinding {
         None
     }
 
-    /// The wording under a disabled row: why the page cannot submit right now.
+    /// The wording under a disabled row.
+    ///
+    /// A connection that cannot accept writes is already named by the window's own localized recovering/connection
+    /// banner, so the rows themselves carry no second, hardcoded sentence: the release window's pages keep their
+    /// values and only their inputs are disabled while the session recovers.
     fn blocked_text(&self) -> &'static str {
-        match self.blocked {
-            None => "",
-            Some(Blocked::NoSession) => "no session",
-            Some(Blocked::ProfileUnconfirmed) => "the device did not confirm this profile",
-            Some(Blocked::ReadOnly) => "this device is read-only",
-            Some(Blocked::Recovering) => "the connection is being restored",
-            Some(Blocked::Disconnected) => "the device is disconnected",
-            Some(Blocked::NotReady) => "the device has not synchronized yet",
-        }
+        ""
     }
 
     /// Whether the shown connection has freshly synchronized and accepts writes at all.
