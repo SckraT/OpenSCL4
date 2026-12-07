@@ -608,6 +608,34 @@ fn with_headless_pilot_with(
     open_timeout: Duration,
     test: impl FnOnce(&PilotWindow, &Receiver<Event>),
 ) {
+    // Every test opens its own store in a temporary directory, so no test reads or writes the user's profiles.
+    let directory = tempfile::tempdir().expect("temporary profile directory");
+    let library = Store::open(openscl4_profiles::ProfileStore::new(
+        directory.path().join("profiles.json"),
+    ));
+    with_headless_pilot_and_library_with(catalog, opener, open_timeout, library, test);
+}
+
+/// Runs `test` against a headless pilot window with the given profile and preset library.
+///
+/// A test that starts from data written before the window exists (the first-start import of the 1.x profiles
+/// and presets) uses this instead of the empty store of [`with_headless_pilot`].
+fn with_headless_pilot_and_library(
+    catalog: Catalog,
+    opener: TestOpener,
+    library: Store,
+    test: impl FnOnce(&PilotWindow, &Receiver<Event>),
+) {
+    with_headless_pilot_and_library_with(catalog, opener, OPEN_ATTEMPT_TIMEOUT, library, test);
+}
+
+fn with_headless_pilot_and_library_with(
+    catalog: Catalog,
+    opener: TestOpener,
+    open_timeout: Duration,
+    library: Store,
+    test: impl FnOnce(&PilotWindow, &Receiver<Event>),
+) {
     struct Headless;
     impl Platform for Headless {
         fn create_window_adapter(&self) -> Result<std::rc::Rc<dyn WindowAdapter>, PlatformError> {
@@ -622,11 +650,6 @@ fn with_headless_pilot_with(
     let dispatch = Arc::new(move |event| {
         let _ = dispatch.send(event);
     });
-    // Every test opens its own store in a temporary directory, so no test reads or writes the user's profiles.
-    let directory = tempfile::tempdir().expect("temporary profile directory");
-    let library = Store::open(openscl4_profiles::ProfileStore::new(
-        directory.path().join("profiles.json"),
-    ));
     super::start_with_open_timeout(
         &window,
         runtime,
@@ -1715,6 +1738,93 @@ fn a_virtual_a3954_reads_changes_the_mode_saves_a_profile_and_applies_a_quick_pr
             ledger.mode_writes.load(SeqCst) >= 2,
             "the chosen modes and the preset's mode field reached the device"
         );
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// The accepted 1.x upgrade scenario: the first closed-pilot start imports the previous version's equalizer
+/// profiles and quick presets through the production library path, keeps the source and the platform data,
+/// and the migrated quick preset is applied to the virtual Liberty 4 Pro through `SessionHandle`.
+#[test]
+fn a_migrated_1_x_preset_is_applied_on_the_virtual_a3954() {
+    use super::migration::fixture::{PRESET, PRESET_GAINS, PROFILE, legacy_database};
+
+    let directory = tempfile::tempdir().expect("temporary configuration directory");
+    drop(legacy_database(
+        &directory.path().join(super::migration::DATABASE_FILE),
+    ));
+    // the production first-start path: the import runs before the window opens the store
+    let library = super::open_library(directory.path());
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot_and_library(catalog(Vec::new()), opener, library, |window, events| {
+        wait_for_ready(window, events);
+        let profiles = window.global::<PilotProfiles>();
+        let presets = window.global::<PilotPresets>();
+        assert_eq!(
+            library_names(profiles.get_items()),
+            [PROFILE],
+            "the imported equalizer profile is listed for the confirmed model"
+        );
+        assert_eq!(
+            library_names(presets.get_items()),
+            [PRESET],
+            "the imported quick preset is listed for the confirmed model"
+        );
+        assert!(profiles.get_available() && presets.get_available());
+
+        presets.invoke_apply(PRESET.into());
+        wait(window, events, "the migrated preset applied", |window| {
+            let presets = window.global::<PilotPresets>();
+            presets.get_outcome() == PilotOutcome::Applied
+                && window.global::<PilotMode>().get_current() == PilotModeKind::NoiseCanceling
+                && confirmed_gains(window) == PRESET_GAINS.map(i32::from).to_vec()
+        });
+        let presets = window.global::<PilotPresets>();
+        assert!(
+            library_item(presets.get_items(), 0).applied,
+            "the confirmed state carries the applied mark of the migrated preset"
+        );
+        assert_eq!(presets.get_last_applied().as_str(), PRESET);
+        assert_eq!(presets.get_outcome_code().as_str(), "Applied");
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
+/// A failed first-start import leaves the profile and preset areas unavailable and names the reason as their
+/// stable code before any device action, so a closed tester can report the cause instead of an empty library.
+#[test]
+fn a_failed_1_x_import_is_reported_on_the_card_without_activating_anything() {
+    let directory = tempfile::tempdir().expect("temporary configuration directory");
+    let library = Store::unavailable(
+        openscl4_profiles::ProfileStore::new(directory.path().join("profiles.json")),
+        "ProfileMigration(Sqlite)",
+    );
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot_and_library(catalog(Vec::new()), opener, library, |window, events| {
+        wait_for_ready(window, events);
+        let profiles = window.global::<PilotProfiles>();
+        let presets = window.global::<PilotPresets>();
+        // the reason is on the card once the library section is published, and nothing was activated
+        assert!(!profiles.get_available() && !presets.get_available());
+        assert_eq!(profiles.get_outcome(), PilotOutcome::Failed);
+        assert_eq!(
+            profiles.get_outcome_code().as_str(),
+            "ProfileMigration(Sqlite)"
+        );
+        assert_eq!(
+            presets.get_outcome_code().as_str(),
+            "ProfileMigration(Sqlite)"
+        );
+        assert!(library_names(profiles.get_items()).is_empty());
+        assert!(library_names(presets.get_items()).is_empty());
+
+        super::stop();
         ledger.assert_released(1);
         assert_dispatch_stopped(events);
     });

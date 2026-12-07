@@ -99,7 +99,7 @@ fn read_snapshot(path: &Path) -> Result<ProfileSnapshot, ProfileMigrationError> 
     while let Some(row) = profile_rows.next()? {
         snapshot.equalizer_profiles.push(EqualizerProfile {
             key: ProfileKey {
-                model: row.get(0)?,
+                model: model_key(row.get(0)?),
                 name: row.get(1)?,
             },
             volume_adjustments: serde_json::from_str(&row.get::<_, String>(2)?)?,
@@ -113,11 +113,21 @@ fn read_snapshot(path: &Path) -> Result<ProfileSnapshot, ProfileMigrationError> 
     while let Some(row) = preset_rows.next()? {
         snapshot.quick_presets.push(QuickPreset {
             key: ProfileKey {
-                model: row.get(0)?,
+                model: model_key(row.get(0)?),
                 name: row.get(1)?,
             },
             fields: serde_json::from_str(&row.get::<_, String>(2)?)?,
         });
     }
     Ok(snapshot)
+}
+
+/// The store names a model by the public code both clients use (`ModelDriver::code`), while 1.x kept the
+/// storage enum name with its `Soundcore` prefix. A value without that prefix is kept verbatim, so a record
+/// of a model this build does not know is not renamed or dropped.
+fn model_key(model: String) -> String {
+    match model.strip_prefix("Soundcore") {
+        Some(code) if !code.is_empty() => code.to_owned(),
+        _ => model,
+    }
 }

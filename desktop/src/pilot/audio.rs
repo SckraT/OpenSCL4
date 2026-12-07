@@ -180,6 +180,19 @@ impl AudioBinding {
     pub(super) fn new(runtime: tokio::runtime::Handle, dispatch: Dispatch, setup: Setup) -> Self {
         let Setup { library, numbers } = setup;
         let profiles::Store { library, error } = library;
+        let library_code = error.map_or_else(String::new, |error| error.code());
+        let mut outcomes: [Outcome; 4] = std::array::from_fn(|_| Outcome::default());
+        if !library_code.is_empty() {
+            // The library itself is unavailable (an unreadable store or a failed first-start import of the
+            // 1.x data): its reason is the first result of both library areas, so the card names the cause
+            // before the user can act on it.
+            let failure = Outcome {
+                kind: PilotOutcome::Failed,
+                code: library_code.clone(),
+            };
+            outcomes[Area::Profiles.index()] = failure.clone();
+            outcomes[Area::Presets.index()] = failure;
+        }
         Self {
             handle: None,
             epoch: 0,
@@ -193,7 +206,7 @@ impl AudioBinding {
             operation: None,
             settle: None,
             library,
-            library_code: error.map_or_else(String::new, |error| error.code()),
+            library_code,
             last_applied: None,
             revision: 0,
             numbers,
@@ -201,8 +214,24 @@ impl AudioBinding {
             waiting: None,
             runtime,
             dispatch,
-            outcomes: std::array::from_fn(|_| Outcome::default()),
+            outcomes,
         }
+    }
+
+    /// Publishes a library that is unavailable before the first session exists, so its cause is visible
+    /// straight away. A healthy library publishes nothing here; the first confirmed view publishes it.
+    pub(super) fn publish_library_startup(&self, window: &PilotWindow) {
+        if self.library_code.is_empty() {
+            return;
+        }
+        let profiles = window.global::<PilotProfiles>();
+        profiles.set_available(false);
+        profiles.set_outcome(PilotOutcome::Failed);
+        profiles.set_outcome_code(self.library_code.clone().into());
+        let presets = window.global::<PilotPresets>();
+        presets.set_available(false);
+        presets.set_outcome(PilotOutcome::Failed);
+        presets.set_outcome_code(self.library_code.clone().into());
     }
 
     /// Takes the handle of the session the lifecycle worker just opened. The view that follows contains the

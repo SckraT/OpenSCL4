@@ -34,21 +34,26 @@ mod tests {
             );
 
             let snapshot = ProfileStore::new(&destination).load().unwrap().unwrap();
+            // a store names a model by its public code, not by the 1.x storage name
             assert_eq!(
                 snapshot
-                    .equalizer_profile(MODEL, PROFILE)
+                    .equalizer_profile("A3954", PROFILE)
                     .unwrap()
                     .volume_adjustments,
                 [-120, 0, 135]
             );
             assert_eq!(
                 snapshot
-                    .equalizer_profile("SoundcoreA3062", PROFILE)
+                    .equalizer_profile("A3062", PROFILE)
                     .unwrap()
                     .volume_adjustments,
                 [0, 25]
             );
-            let fields = &snapshot.quick_preset(MODEL, PROFILE).unwrap().fields;
+            assert!(
+                snapshot.equalizer_profile(MODEL, PROFILE).is_none(),
+                "the legacy storage name is not the store's model key"
+            );
+            let fields = &snapshot.quick_preset("A3954", PROFILE).unwrap().fields;
             assert_eq!(fields[0].setting_id, fields[1].setting_id);
             assert_eq!(fields[0].value, PresetValue::String("normal".to_owned()));
             assert_eq!(
@@ -171,7 +176,7 @@ mod tests {
         let snapshot = ProfileStore::new(destination).load().unwrap().unwrap();
         assert_eq!(
             snapshot
-                .equalizer_profile(MODEL, PROFILE)
+                .equalizer_profile("A3954", PROFILE)
                 .unwrap()
                 .volume_adjustments,
             [22]
@@ -219,6 +224,37 @@ mod tests {
         let snapshot = ProfileStore::new(destination).load().unwrap().unwrap();
         assert_eq!(snapshot.equalizer_profiles.len(), 2);
         assert_eq!(snapshot.quick_presets.len(), 1);
+    }
+
+    #[test]
+    fn maps_known_storage_model_names_to_their_public_code_and_keeps_other_keys() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("database.sqlite");
+        let backup = directory.path().join("legacy-profiles.sqlite");
+        let destination = directory.path().join("profiles.json");
+        let connection = fixture(&source);
+        connection
+            .execute(
+                "INSERT INTO equalizer_profile (device_model, name, volume_adjustments) VALUES ('FutureModel', 'Name', '[5]')",
+                [],
+            )
+            .unwrap();
+        drop(connection);
+
+        assert_eq!(
+            migrate_legacy_profiles(&source, &backup, &destination).unwrap(),
+            ProfileMigrationOutcome::Imported
+        );
+        let snapshot = ProfileStore::new(destination).load().unwrap().unwrap();
+        assert!(snapshot.equalizer_profile("A3954", PROFILE).is_some());
+        assert!(snapshot.equalizer_profile("A3062", PROFILE).is_some());
+        assert_eq!(
+            snapshot
+                .equalizer_profile("FutureModel", "Name")
+                .expect("a record without the storage prefix is kept verbatim")
+                .volume_adjustments,
+            [5]
+        );
     }
 
     fn fixture(path: &Path) -> Connection {
