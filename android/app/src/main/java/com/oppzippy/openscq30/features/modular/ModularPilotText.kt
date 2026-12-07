@@ -201,6 +201,9 @@ internal fun StoredQuickPresetFailure.summaryRes(): Int = when (this) {
 
     StoredQuickPresetFailure.INVALID_DATA -> R.string.modular_pilot_presets_failure_invalid_data
 
+    StoredQuickPresetFailure.MIGRATION_INCOMPLETE ->
+        R.string.modular_pilot_presets_failure_migration_incomplete
+
     StoredQuickPresetFailure.UNEXPECTED -> R.string.modular_pilot_presets_failure_unexpected
 }
 

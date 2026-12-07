@@ -151,6 +151,10 @@ android {
         @Suppress("UnstableApiUsage")
         generateLocaleConfig = true
     }
+    testOptions {
+        // Robolectric runs the Room quick-preset DAO tests on the host JVM.
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 ksp {
@@ -217,6 +221,9 @@ dependencies {
 
     testImplementation(libs.junit)
     testRuntimeOnly(libs.jna)
+
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.core.ktx)
 
     testImplementation(libs.mockk)
 //    androidTestImplementation(libs.mockk.android)

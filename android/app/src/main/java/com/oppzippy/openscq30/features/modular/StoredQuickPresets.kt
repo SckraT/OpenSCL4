@@ -32,6 +32,12 @@ enum class StoredQuickPresetFailure {
     /** The store carries invalid profile or preset data. */
     INVALID_DATA,
 
+    /**
+     * The 1.x import did not complete, so the store it published is not the
+     * active migrated library even though the file exists.
+     */
+    MIGRATION_INCOMPLETE,
+
     /** The store could not be read for a reason outside the shared vocabulary. */
     UNEXPECTED,
 }
@@ -82,6 +88,9 @@ class MigratedStoredQuickPresets internal constructor(
     private val storePath: String,
     private val dispatcher: CoroutineDispatcher,
     override val storeUpdates: Flow<Unit>,
+    private val migrationState: () -> LegacyProfileMigrationState = {
+        LegacyProfileMigrationState.NotStarted
+    },
 ) : StoredQuickPresetLibrary {
     @Inject
     constructor(
@@ -100,9 +109,19 @@ class MigratedStoredQuickPresets internal constructor(
             }
             .map { }
             .onStart { emit(Unit) },
+        migrationState = { migration.state.value },
     )
 
     override suspend fun names(model: String): StoredQuickPresetNames = withContext(dispatcher) {
+        if (migrationState() is LegacyProfileMigrationState.Failed) {
+            // The merge may already have published the store before recording the
+            // completion failed. That is not a finished import: report the cause so
+            // the screen keeps the migration failure and its Retry, instead of
+            // presenting a half-recorded library as active.
+            return@withContext StoredQuickPresetNames.Failed(
+                StoredQuickPresetFailure.MIGRATION_INCOMPLETE,
+            )
+        }
         try {
             StoredQuickPresetNames.Available(storedQuickPresetNames(storePath, model))
         } catch (failure: ModularProfileStoreException) {

@@ -1,8 +1,13 @@
 package com.oppzippy.openscq30.features.migration
 
+import com.oppzippy.openscq30.features.modular.MigratedStoredQuickPresets
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetFailure
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetNames
 import com.oppzippy.openscq30.lib.bindings.newSession
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,8 +17,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * Production path of the first-launch migration: the exported bridge, its typed
- * error mapping and the completed-migration marker, without mocking either.
+ * Production path of the first-launch migration: the exported merge, its typed
+ * error mapping, the completed-merge marker and the library gate that keeps an
+ * incomplete import from being presented as active, without mocking either.
  */
 class LegacyProfileMigrationBridgeTest {
     @get:Rule
@@ -33,25 +39,28 @@ class LegacyProfileMigrationBridgeTest {
     }
 
     @Test(timeout = 30_000)
-    fun the_exported_migration_maps_its_outcome_and_marks_the_store() = runBlocking {
+    fun the_exported_merge_maps_its_outcome_and_marks_the_store() = runBlocking {
         val root = temporaryFolder.newFolder("outcome")
         val paths = paths(root)
         createLegacyDatabase(paths)
 
+        // An empty 1.x database adds no record: the shared merge still publishes
+        // the store, and the bridge reports that nothing was imported. A record
+        // import through the same bridge is covered by MigratedProfileStoreTest.
         assertEquals(
-            LegacyProfileMigrationResult.IMPORTED,
-            migrateThroughBridge(paths).getOrThrow(),
+            LegacyProfileMigrationResult.ALREADY_ACTIVE,
+            mergeThroughBridge(paths).getOrThrow(),
         )
         assertEquals(LegacyMigrationMarkerState.Absent, readMarkerFile(paths))
-        writeMarkerFile(paths, imported = true)
+        writeMarkerFile(paths, imported = false)
         assertEquals(
-            LegacyMigrationMarkerState.Complete(imported = true),
+            LegacyMigrationMarkerState.Complete(imported = false),
             readMarkerFile(paths),
         )
         assertEquals(
-            "a repeated start activates the published store",
+            "a repeated merge adds nothing and keeps the store",
             LegacyProfileMigrationResult.ALREADY_ACTIVE,
-            migrateThroughBridge(paths).getOrThrow(),
+            mergeThroughBridge(paths).getOrThrow(),
         )
     }
 
@@ -63,7 +72,7 @@ class LegacyProfileMigrationBridgeTest {
 
         assertEquals(
             LegacyProfileMigrationFailure.LEGACY_DATABASE,
-            migrateThroughBridge(paths).exceptionOrNull()?.asMigrationFailure(),
+            mergeThroughBridge(paths).exceptionOrNull()?.asMigrationFailure(),
         )
         assertFalse("a failed migration writes no marker", File(paths.marker).exists())
         assertFalse("a failed migration publishes no store", File(paths.destination).exists())
@@ -84,25 +93,14 @@ class LegacyProfileMigrationBridgeTest {
     }
 
     @Test(timeout = 30_000)
-    fun the_production_manager_migrates_once_and_resumes_from_the_marker() = runBlocking {
+    fun the_production_manager_merges_once_and_resumes_from_the_marker() = runBlocking {
         val root = temporaryFolder.newFolder("manager")
         val paths = paths(root)
         createLegacyDatabase(paths)
-        val manager = LegacyProfileMigration.forTest(
-            paths = paths,
-            dispatcher = Dispatchers.IO,
-            migrate = ::migrateThroughBridge,
-            sourceExists = { File(it.source).exists() },
-            storeExists = { File(it.destination).exists() },
-            backupExists = { File(it.backup).exists() },
-            storeState = ::readStoreState,
-            readMarker = ::readMarkerFile,
-            writeMarker = ::writeMarkerFile,
-        )
 
         assertEquals(
-            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
-            manager.ensureMigrated(),
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            manager(paths).ensureMigrated(),
         )
         assertTrue("the completed migration is marked", File(paths.marker).exists())
         assertTrue("the store is published", File(paths.destination).exists())
@@ -110,22 +108,79 @@ class LegacyProfileMigrationBridgeTest {
         // A process restart after the migration is marked does not run it again,
         // even when the 1.x database is already gone.
         File(paths.source).delete()
-        val restarted = LegacyProfileMigration.forTest(
-            paths = paths,
-            dispatcher = Dispatchers.IO,
-            migrate = ::migrateThroughBridge,
-            sourceExists = { File(it.source).exists() },
-            storeExists = { File(it.destination).exists() },
-            backupExists = { File(it.backup).exists() },
-            storeState = ::readStoreState,
-            readMarker = ::readMarkerFile,
-            writeMarker = ::writeMarkerFile,
+        assertEquals(
+            "a restart reports the completed merge from the marker",
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            manager(paths).ensureMigrated(),
+        )
+    }
+
+    @Test(timeout = 30_000)
+    fun a_first_format_marker_without_an_import_runs_the_merge() = runBlocking {
+        val root = temporaryFolder.newFolder("incomplete-marker")
+        val paths = paths(root)
+        createLegacyDatabase(paths)
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            manager(paths).ensureMigrated(),
+        )
+        // The first marker format could record a store that was activated without
+        // merging the 1.x records. Rewriting the marker to that state must make the
+        // next start merge again and record the completion in the current format.
+        File(paths.marker).writeText("""{"schemaVersion":1,"imported":false}""")
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            manager(paths).ensureMigrated(),
         )
         assertEquals(
-            "a restart reports the completed import from the marker",
-            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
-            restarted.ensureMigrated(),
+            LegacyMigrationMarkerState.Complete(imported = false),
+            readMarkerFile(paths),
         )
+        assertTrue(
+            "the marker is rewritten in the current format",
+            File(paths.marker).readText().contains("\"schemaVersion\":2"),
+        )
+    }
+
+    @Test(timeout = 30_000)
+    fun an_incomplete_import_is_not_presented_as_the_active_library() = runBlocking {
+        val root = temporaryFolder.newFolder("marker-failure")
+        val paths = paths(root)
+        createLegacyDatabase(paths)
+        var failMarker = true
+        val migration = manager(paths) { path, imported ->
+            if (failMarker) throw IOException("the data directory is read-only")
+            writeMarkerFile(path, imported)
+        }
+        val library = MigratedStoredQuickPresets(
+            storePath = paths.destination,
+            dispatcher = Dispatchers.IO,
+            storeUpdates = emptyFlow(),
+            migrationState = { migration.state.value },
+        )
+
+        assertEquals(
+            LegacyProfileMigrationState.Failed(LegacyProfileMigrationFailure.MIGRATION_MARKER_IO),
+            migration.ensureMigrated(),
+        )
+        assertTrue(
+            "the shared merge publishes the store before the marker fails",
+            File(paths.destination).exists(),
+        )
+        assertEquals(
+            "a published store behind a failed marker is not an active import",
+            StoredQuickPresetNames.Failed(StoredQuickPresetFailure.MIGRATION_INCOMPLETE),
+            library.names("A3954"),
+        )
+
+        // The explicit Retry repeats the merge (which adds nothing), records the
+        // completion and only then publishes the store as the migrated library.
+        failMarker = false
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            migration.ensureMigrated(),
+        )
+        assertEquals(StoredQuickPresetNames.Available(emptyList()), library.names("A3954"))
     }
 
     @Test(timeout = 30_000)
@@ -134,24 +189,23 @@ class LegacyProfileMigrationBridgeTest {
         val paths = paths(root)
         createLegacyDatabase(paths)
         assertEquals(
-            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
             manager(paths).ensureMigrated(),
         )
         assertEquals(
-            "the successful import is marked as imported",
-            LegacyMigrationMarkerState.Complete(imported = true),
+            LegacyMigrationMarkerState.Complete(imported = false),
             readMarkerFile(paths),
         )
 
         // A partial restore lost the store but kept the marker and the snapshot.
         File(paths.destination).delete()
         assertEquals(
-            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
             manager(paths).ensureMigrated(),
         )
         assertTrue("the repair publishes the store again", File(paths.destination).exists())
         assertEquals(
-            LegacyMigrationMarkerState.Complete(imported = true),
+            LegacyMigrationMarkerState.Complete(imported = false),
             readMarkerFile(paths),
         )
     }
@@ -162,17 +216,16 @@ class LegacyProfileMigrationBridgeTest {
         val paths = paths(root)
         createLegacyDatabase(paths)
         assertEquals(
-            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
             manager(paths).ensureMigrated(),
         )
         File(paths.destination).delete()
         File(paths.source).delete()
         File(paths.backup).delete()
 
-        val state = manager(paths).ensureMigrated()
         assertEquals(
             LegacyProfileMigrationState.Failed(LegacyProfileMigrationFailure.LEGACY_DATABASE),
-            state,
+            manager(paths).ensureMigrated(),
         )
         assertTrue("the failure keeps the marker", File(paths.marker).exists())
     }
@@ -183,12 +236,12 @@ class LegacyProfileMigrationBridgeTest {
         val paths = paths(root)
         createLegacyDatabase(paths)
         assertEquals(
-            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
             manager(paths).ensureMigrated(),
         )
         // A build that saved its own store first: the marker is absent while the
-        // store exists, so the shared activation reports an existing store and the
-        // marker records that no 1.x records were imported.
+        // store exists, so the merge adds nothing and the marker records that no
+        // 1.x records were imported.
         File(paths.marker).delete()
         assertEquals(
             LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
@@ -200,15 +253,18 @@ class LegacyProfileMigrationBridgeTest {
         )
     }
 
-    private fun manager(paths: LegacyProfilePaths): LegacyProfileMigration = LegacyProfileMigration.forTest(
+    private fun manager(
+        paths: LegacyProfilePaths,
+        writeMarker: (LegacyProfilePaths, Boolean) -> Unit = ::writeMarkerFile,
+    ): LegacyProfileMigration = LegacyProfileMigration.forTest(
         paths = paths,
         dispatcher = Dispatchers.IO,
-        migrate = ::migrateThroughBridge,
+        migrate = ::mergeThroughBridge,
         sourceExists = { File(it.source).exists() },
         storeExists = { File(it.destination).exists() },
         backupExists = { File(it.backup).exists() },
         storeState = ::readStoreState,
         readMarker = ::readMarkerFile,
-        writeMarker = ::writeMarkerFile,
+        writeMarker = writeMarker,
     )
 }

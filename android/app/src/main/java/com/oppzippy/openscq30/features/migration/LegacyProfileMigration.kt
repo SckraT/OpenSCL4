@@ -1,10 +1,10 @@
 package com.oppzippy.openscq30.features.migration
 
 import android.content.Context
+import com.oppzippy.openscq30.lib.bindings.ModularLegacyMergeOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMigrationException
-import com.oppzippy.openscq30.lib.bindings.ModularLegacyMigrationOutcome
 import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
-import com.oppzippy.openscq30.lib.bindings.migrateLegacyProfileStore
+import com.oppzippy.openscq30.lib.bindings.mergeLegacyProfileStore
 import com.oppzippy.openscq30.lib.bindings.storedProfileStoreSummary
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -114,11 +114,18 @@ internal sealed interface LegacyMigrationMarkerState {
     /**
      * The store was published by a completed migration.
      *
-     * [imported] records whether the migration actually imported 1.x records or
-     * only activated a store that already existed; a later merge can use this
-     * instead of treating every marked store as fully imported.
+     * [imported] records whether the merge actually added 1.x records or only left
+     * a store that already held every pair.
      */
     data class Complete(val imported: Boolean) : LegacyMigrationMarkerState
+
+    /**
+     * A marker of the first marker format whose migration only activated an
+     * existing store and never merged the 1.x records: it is not a completed
+     * import, so the shared merge still has to run (and the marker is rewritten
+     * in the current format).
+     */
+    data object Incomplete : LegacyMigrationMarkerState
 
     /** The marker carries a version this client does not know. */
     data class Unsupported(val version: Int) : LegacyMigrationMarkerState
@@ -140,34 +147,39 @@ internal sealed interface LegacyStoreState {
 }
 
 /** The version of the migration marker this client writes. */
-internal const val LEGACY_MIGRATION_MARKER_VERSION = 1
+internal const val LEGACY_MIGRATION_MARKER_VERSION = 2
+
+/** The first marker format: its completed state did not record a merge. */
+internal const val LEGACY_MIGRATION_MARKER_VERSION_WITHOUT_MERGE = 1
 
 @Serializable
 private data class MigrationMarker(
     val schemaVersion: Int,
-    // A marker written before the flag existed still parses as "not imported",
-    // which makes a future merge re-check the 1.x data instead of assuming it.
+    // The first marker format may omit the flag; a missing flag reads as "not
+    // imported", which makes the current client re-run the merge instead of
+    // trusting a marker that never recorded one.
     val imported: Boolean = false,
 )
 
 /**
- * Runs the shared 1.x profile migration once at application start.
+ * Runs the shared 1.x profile merge once at application start.
  *
  * The migration itself is owned by the shared storage layer and already covers
- * source retention, atomic versioned activation and the retry rules. This class
- * adds the Android sequencing: one attempt at a time, an idempotent start, a
- * retry only after a typed failure, a marker written only after the store is
- * published and a state the pilot screen can render. It never touches the UI
- * thread.
+ * source retention, the merge into an existing store, atomic versioned
+ * activation and the retry rules. This class adds the Android sequencing: one
+ * attempt at a time, an idempotent start, a retry only after a typed failure, a
+ * marker written only after the merge published the store and a state the pilot
+ * screen can render. It never touches the UI thread.
  *
  * An existing `profiles.json` is not by itself a completed migration: a pilot
- * build may have saved its own profiles before the 1.x data was imported. The
- * marker records that the shared migration finished and whether it imported 1.x
- * records, and the marker is cross-checked against the store: a lost or
- * unreadable store behind a live marker is a typed cause instead of a silently
- * empty library. This branch calls the shared activation as it exists on the
- * base revision; the merge into a store that already held pilot data is the
- * follow-up once #273 publishes `merge_legacy_profiles`.
+ * build may have saved its own profiles before the 1.x data was imported, and an
+ * earlier format of this marker recorded a store that was activated without
+ * merging. The current marker is written only after the shared merge finished,
+ * and it is cross-checked against the store: a lost or unreadable store behind a
+ * live marker is a typed cause instead of a silently empty library. A failed
+ * marker write keeps the migration failed with its typed cause, so an incomplete
+ * import is never reported as active; the explicit retry merges again (which adds
+ * nothing) and records the completion.
  */
 @Singleton
 class LegacyProfileMigration private constructor(
@@ -185,7 +197,7 @@ class LegacyProfileMigration private constructor(
     constructor(@ApplicationContext context: Context) : this(
         paths = LegacyProfilePaths.forAppDataDir(File(context.applicationInfo.dataDir)),
         dispatcher = Dispatchers.IO,
-        migrate = ::migrateThroughBridge,
+        migrate = ::mergeThroughBridge,
         sourceExists = { File(it.source).exists() },
         storeExists = { File(it.destination).exists() },
         backupExists = { File(it.backup).exists() },
@@ -223,8 +235,8 @@ class LegacyProfileMigration private constructor(
      * Runs the migration or returns the state it already reached.
      *
      * A failed attempt is retried by this call, so the explicit Retry action can
-     * reuse the same idempotent entry point. A successful attempt activates the
-     * existing store instead of importing again.
+     * reuse the same idempotent entry point. A successful attempt merges again
+     * (which adds nothing to a store that already has every pair).
      */
     suspend fun ensureMigrated(): LegacyProfileMigrationState = lock.withLock {
         when (val current = _state.value) {
@@ -263,6 +275,8 @@ class LegacyProfileMigration private constructor(
                 )
 
                 LegacyMigrationMarkerState.Absent -> migrateUnmarked()
+
+                LegacyMigrationMarkerState.Incomplete -> migrateIncompleteMarker()
             }
         } catch (cancellation: CancellationException) {
             // The application scope is not cancelled while the process lives; an
@@ -302,7 +316,10 @@ class LegacyProfileMigration private constructor(
         }
 
     /** Rebuilds a store a completed migration claims to have published. */
-    private fun repairMissingStore(): LegacyProfileMigrationState {
+    private fun repairMissingStore(): LegacyProfileMigrationState = mergeAndMark()
+
+    /** Runs the shared merge and records its completion. */
+    private fun mergeAndMark(): LegacyProfileMigrationState {
         val result = migrate(paths).getOrElse { failure ->
             return LegacyProfileMigrationState.Failed(failure.asMigrationFailure())
         }
@@ -311,6 +328,9 @@ class LegacyProfileMigration private constructor(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Throwable) {
+            // The store may be published, but the import is not recorded as
+            // complete: report the typed cause and keep the retry, so the pilot
+            // never presents a half-recorded import as the active library.
             return LegacyProfileMigrationState.Failed(
                 LegacyProfileMigrationFailure.MIGRATION_MARKER_IO,
             )
@@ -318,31 +338,24 @@ class LegacyProfileMigration private constructor(
         return LegacyProfileMigrationState.Completed(result)
     }
 
-    /** Runs the shared migration when no completed migration is marked yet. */
+    /** Runs the shared merge when no completed migration is marked yet. */
     private fun migrateUnmarked(): LegacyProfileMigrationState {
         if (!sourceExists(paths) && !storeExists(paths) && !backupExists(paths)) {
             // Fresh install: there is no 1.x database, no retained snapshot and
             // no published store. A retained snapshot or an existing store is a
-            // retry the shared migration resumes.
+            // retry the shared merge resumes.
             return LegacyProfileMigrationState.NotNeeded
         }
-        val result = migrate(paths).getOrElse { failure ->
-            return LegacyProfileMigrationState.Failed(failure.asMigrationFailure())
-        }
-        // The marker records whether the shared migration imported 1.x records or
-        // only activated an existing store. It is written only after the whole
-        // store is published, so a partial marker never marks a partial migration.
-        try {
-            writeMarker(paths, result == LegacyProfileMigrationResult.IMPORTED)
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (_: Throwable) {
-            return LegacyProfileMigrationState.Failed(
-                LegacyProfileMigrationFailure.MIGRATION_MARKER_IO,
-            )
-        }
-        return LegacyProfileMigrationState.Completed(result)
+        return mergeAndMark()
     }
+
+    /**
+     * Runs the shared merge for a marker of the first format whose migration only
+     * activated an existing store: that is not a completed import, so the 1.x
+     * records are merged from the retained snapshot and the marker is rewritten
+     * in the current format.
+     */
+    private fun migrateIncompleteMarker(): LegacyProfileMigrationState = mergeAndMark()
 
     /** Builds a migration over controlled paths and a controlled shared migration for tests. */
     companion object {
@@ -383,13 +396,18 @@ internal fun legacyProfileMigrationFailure(failure: LegacyProfileMigrationFailur
 internal fun Throwable.asMigrationFailure(): LegacyProfileMigrationFailure =
     (this as? LegacyProfileMigrationException)?.failure ?: LegacyProfileMigrationFailure.UNEXPECTED
 
-/** Runs the exported migration and maps its typed result onto the client vocabulary. */
-internal fun migrateThroughBridge(paths: LegacyProfilePaths): Result<LegacyProfileMigrationResult> = try {
-    val outcome = migrateLegacyProfileStore(paths.source, paths.backup, paths.destination)
+/** Runs the exported merge and maps its typed result onto the client vocabulary. */
+internal fun mergeThroughBridge(paths: LegacyProfilePaths): Result<LegacyProfileMigrationResult> = try {
+    val outcome: ModularLegacyMergeOutcome = mergeLegacyProfileStore(
+        paths.source,
+        paths.backup,
+        paths.destination,
+    )
     Result.success(
-        when (outcome) {
-            ModularLegacyMigrationOutcome.IMPORTED -> LegacyProfileMigrationResult.IMPORTED
-            ModularLegacyMigrationOutcome.ALREADY_ACTIVE -> LegacyProfileMigrationResult.ALREADY_ACTIVE
+        if (outcome.imported > 0u) {
+            LegacyProfileMigrationResult.IMPORTED
+        } else {
+            LegacyProfileMigrationResult.ALREADY_ACTIVE
         },
     )
 } catch (failure: ModularLegacyMigrationException) {
@@ -402,16 +420,27 @@ internal fun migrateThroughBridge(paths: LegacyProfilePaths): Result<LegacyProfi
     Result.failure(legacyProfileMigrationFailure(LegacyProfileMigrationFailure.UNEXPECTED))
 }
 
-/** Reads the completed-migration marker written after the shared migration. */
+/** Reads the completed-migration marker written after the shared merge. */
 internal fun readMarkerFile(paths: LegacyProfilePaths): LegacyMigrationMarkerState {
     val file = File(paths.marker)
     if (!file.exists()) return LegacyMigrationMarkerState.Absent
     return try {
         val marker = Json.decodeFromString<MigrationMarker>(file.readText())
-        if (marker.schemaVersion == LEGACY_MIGRATION_MARKER_VERSION) {
-            LegacyMigrationMarkerState.Complete(imported = marker.imported)
-        } else {
-            LegacyMigrationMarkerState.Unsupported(marker.schemaVersion)
+        when {
+            marker.schemaVersion > LEGACY_MIGRATION_MARKER_VERSION ->
+                LegacyMigrationMarkerState.Unsupported(marker.schemaVersion)
+
+            // The first format only recorded whether the shared activation created
+            // the store; `imported = false` meant the 1.x records were never
+            // merged. That is not a completed import.
+            marker.schemaVersion == LEGACY_MIGRATION_MARKER_VERSION_WITHOUT_MERGE &&
+                !marker.imported -> LegacyMigrationMarkerState.Incomplete
+
+            marker.schemaVersion == LEGACY_MIGRATION_MARKER_VERSION_WITHOUT_MERGE ||
+                marker.schemaVersion == LEGACY_MIGRATION_MARKER_VERSION ->
+                LegacyMigrationMarkerState.Complete(imported = marker.imported)
+
+            else -> LegacyMigrationMarkerState.Unsupported(marker.schemaVersion)
         }
     } catch (_: IOException) {
         LegacyMigrationMarkerState.Invalid

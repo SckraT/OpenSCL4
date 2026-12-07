@@ -147,6 +147,23 @@ class ModularPilotStoredPresetsTest {
     }
 
     @Test
+    fun anIncompleteMigrationIsNotPresentedAsTheActivePresetLibrary() = runBlocking {
+        // The shared merge can publish the store before recording the completion
+        // fails. The screen keeps the typed cause and cannot apply a preset from
+        // the half-recorded library.
+        val storedPresets = FakeStoredQuickPresetLibrary(
+            namesResult = StoredQuickPresetNames.Failed(StoredQuickPresetFailure.MIGRATION_INCOMPLETE),
+        )
+        val viewModel = viewModel(storedPresets)
+        awaitReady(viewModel)
+
+        val state = awaitState(viewModel) { it.storedPresetsFailure != null }
+        assertEquals(StoredQuickPresetFailure.MIGRATION_INCOMPLETE, state.storedPresetsFailure)
+        assertEquals(emptyList<String>(), state.storedPresets)
+        assertFalse(state.canApplyStoredPreset)
+    }
+
+    @Test
     fun aStoreThatCannotBeReadForAnUnexpectedReasonKeepsTheTypedUnexpectedCause() = runBlocking {
         val storedPresets = FakeStoredQuickPresetLibrary().apply {
             namesFailure = IOException("the bridge failed outside its vocabulary")

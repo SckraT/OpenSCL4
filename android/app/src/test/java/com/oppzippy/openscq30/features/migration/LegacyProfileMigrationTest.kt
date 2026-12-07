@@ -194,7 +194,10 @@ class LegacyProfileMigrationTest {
     }
 
     @Test
-    fun aMarkerWithoutTheImportedFlagReadsAsNotImported() {
+    fun aMarkerWithoutTheImportedFlagReadsAsIncomplete() {
+        // The first marker format wrote `imported = false` when the shared
+        // activation only found an existing store. That is not a completed
+        // import: the 1.x records were never merged.
         val directory = createTempDir("legacy-marker")
         try {
             val markerPaths = LegacyProfilePaths(
@@ -205,12 +208,57 @@ class LegacyProfileMigrationTest {
             )
             File(markerPaths.marker).writeText("""{"schemaVersion":1}""")
             assertEquals(
-                LegacyMigrationMarkerState.Complete(imported = false),
+                LegacyMigrationMarkerState.Incomplete,
+                readMarkerFile(markerPaths),
+            )
+            File(markerPaths.marker).writeText("""{"schemaVersion":1,"imported":true}""")
+            assertEquals(
+                LegacyMigrationMarkerState.Complete(imported = true),
                 readMarkerFile(markerPaths),
             )
         } finally {
             directory.deleteRecursively()
         }
+    }
+
+    @Test
+    fun anIncompleteFirstFormatMarkerRunsTheMergeAgain() = runBlocking {
+        // The old marker claimed completion without merging; the 1.x records are
+        // still merged from the retained snapshot and the current marker records it.
+        val migration = migration(
+            sourceExists = true,
+            storeExists = true,
+            marker = LegacyMigrationMarkerState.Incomplete,
+        )
+
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            migration.ensureMigrated(),
+        )
+        assertEquals("an incomplete marker is not trusted", 1, migrationCalls.get())
+        assertEquals(listOf(true), markerImports)
+    }
+
+    @Test
+    fun anIncompleteMarkerWithOnlyTheRetainedSnapshotAlsoMerges() = runBlocking {
+        val migration = migration(
+            sourceExists = false,
+            storeExists = true,
+            backupExists = true,
+            marker = LegacyMigrationMarkerState.Incomplete,
+            result = Result.success(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+        )
+
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            migration.ensureMigrated(),
+        )
+        assertEquals(1, migrationCalls.get())
+        assertEquals(
+            "a merge that added nothing is recorded in the current marker format",
+            listOf(false),
+            markerImports,
+        )
     }
 
     @Test

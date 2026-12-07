@@ -1,0 +1,132 @@
+package com.oppzippy.openscq30.features.migration
+
+import android.app.Application
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.oppzippy.openscq30.features.modular.MigratedStoredQuickPresets
+import com.oppzippy.openscq30.features.modular.ModularDeviceService
+import com.oppzippy.openscq30.features.modular.ModularPilotMode
+import com.oppzippy.openscq30.features.modular.ModularPilotWriteOutcome
+import com.oppzippy.openscq30.features.modular.StoredQuickPresetNames
+import com.oppzippy.openscq30.features.statusnotification.storage.QuickPresetSlot
+import com.oppzippy.openscq30.lib.bindings.ModularConnection
+import com.oppzippy.openscq30.lib.bindings.ModularLegacyMergeOutcome
+import com.oppzippy.openscq30.lib.bindings.mergeLegacyProfileStore
+import com.oppzippy.openscq30.room.AppDatabase
+import java.io.File
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Update scenario of the Android pilot with the real Room database.
+ *
+ * The 1.x quick-preset slot is written and read through the real
+ * `QuickPresetSlotDao` (an in-memory Room database on the host JVM through
+ * Robolectric, the same generated DAO implementation the app uses), resolved by
+ * the model and name it stored against the migrated `ProfileStore`, and applied
+ * through the real modular session on the virtual A3954.
+ */
+@RunWith(RobolectricTestRunner::class)
+// API 33 keeps the generated UniFFI binding on its JNA cleaner path: the
+// API 34 AndroidSystemCleaner needs a JDK internal package the host JVM does
+// not export to Robolectric.
+@Config(sdk = [33], application = Application::class)
+class MigratedRoomQuickPresetSlotTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private lateinit var database: AppDatabase
+
+    @Before
+    fun setUp() {
+        database = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            AppDatabase::class.java,
+        ).allowMainThreadQueries().build()
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test(timeout = 60_000)
+    fun aSavedRoomSlotResolvesTheMigratedPresetAndAppliesItToTheVirtualA3954() = runBlocking {
+        val root = temporaryFolder.newFolder("room-update")
+        val paths = LegacyProfilePaths(
+            source = File(root, "openscq30_lib.sqlite").path,
+            backup = File(root, "legacy-profiles.sqlite").path,
+            destination = File(root, "profiles.json").path,
+            marker = File(root, "profiles-migration.json").path,
+        )
+        val fixture = LegacyProfileFixture.create(paths.source)
+        assertEquals(
+            "the shared merge imports the 1.x profile and quick preset",
+            ModularLegacyMergeOutcome(imported = 2u),
+            mergeLegacyProfileStore(paths.source, paths.backup, paths.destination),
+        )
+
+        // The slot is a real Room row: written through the DAO and read back
+        // through the DAO, exactly as the notification slots keep it.
+        val dao = database.quickPresetSlotDao()
+        dao.upsert(QuickPresetSlot(deviceModel = fixture.model, slotIndex = 0, name = fixture.preset))
+        val slot = dao.all(fixture.model).first().single()
+        assertEquals(fixture.preset, slot.name)
+
+        val storedPresets = MigratedStoredQuickPresets(
+            storePath = paths.destination,
+            dispatcher = Dispatchers.IO,
+            storeUpdates = emptyFlow(),
+        )
+        assertEquals(
+            "the Room slot resolves by its stored model and name",
+            listOf(fixture.preset),
+            (storedPresets.names(slot.deviceModel) as StoredQuickPresetNames.Available).names,
+        )
+
+        val modularDeviceService = ModularDeviceService()
+        try {
+            modularDeviceService.openSession()
+            val ready = withTimeout(30.seconds) {
+                modularDeviceService.publishedSession.first {
+                    it.view.connection is ModularConnection.Ready
+                }
+            }
+            val applied = storedPresets.apply(
+                modularDeviceService,
+                slot.deviceModel,
+                slot.name,
+                requireNotNull(ready.token),
+            )
+            assertTrue(
+                "the migrated preset is confirmed: ${applied.outcome}",
+                applied.outcome is ModularPilotWriteOutcome.Applied,
+            )
+            val snapshot = (applied.outcome as ModularPilotWriteOutcome.Applied).snapshot
+            assertEquals(ModularPilotMode.NORMAL, snapshot.mode)
+            assertEquals(6, snapshot.modePosition)
+            assertEquals(fixture.expectedModularGains(), snapshot.equalizer?.gainsTenths)
+            assertEquals(
+                "the applied fields are the stored mode and curve",
+                0,
+                applied.omittedFields,
+            )
+        } finally {
+            runBlocking { modularDeviceService.closeSession() }
+        }
+    }
+}

@@ -283,6 +283,7 @@
     <string name="modular_pilot_presets_failure_unreadable">the profile store cannot be read</string>
     <string name="modular_pilot_presets_failure_unsupported_version">the profile store version is not supported</string>
     <string name="modular_pilot_presets_failure_invalid_data">the profile store contains invalid data</string>
+    <string name="modular_pilot_presets_failure_migration_incomplete">the 1.x import is not complete; retry the migration</string>
     <string name="modular_pilot_presets_failure_unexpected">the profile store could not be read</string>
     <string name="modular_pilot_error_profile_store_unavailable">The migrated profile store cannot be read</string>
     <string name="modular_pilot_error_stored_preset_not_found">The migrated quick preset cannot be found</string>
