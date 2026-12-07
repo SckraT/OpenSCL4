@@ -1195,3 +1195,15 @@ msgstr "Tasten auf Standardeinstellungen zurücksetzen"
 
 msgid "Device {}"
 msgstr "Gerät {}"
+
+msgid "Case language"
+msgstr "Sprache des Ladeetuis"
+
+msgid "Japanese"
+msgstr "Japanisch"
+
+msgid "English"
+msgstr "Englisch"
+
+msgid "Chinese"
+msgstr "Chinesisch"

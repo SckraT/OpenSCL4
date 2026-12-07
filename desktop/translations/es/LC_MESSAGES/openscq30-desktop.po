@@ -1195,3 +1195,15 @@ msgstr "Restablecer los botones a la configuración predeterminada"
 
 msgid "Device {}"
 msgstr "Dispositivo {}"
+
+msgid "Case language"
+msgstr "Idioma del estuche"
+
+msgid "Japanese"
+msgstr "Japonés"
+
+msgid "English"
+msgstr "Inglés"
+
+msgid "Chinese"
+msgstr "Chino"

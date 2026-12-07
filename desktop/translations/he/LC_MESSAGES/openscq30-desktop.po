@@ -1195,3 +1195,15 @@ msgstr "אפס לחצנים לברירת מחדל"
 
 msgid "Device {}"
 msgstr "מכשיר {}"
+
+msgid "Case language"
+msgstr "שפת הנרתיק"
+
+msgid "Japanese"
+msgstr "יפנית"
+
+msgid "English"
+msgstr "אנגלית"
+
+msgid "Chinese"
+msgstr "סינית"

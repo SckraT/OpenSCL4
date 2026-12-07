@@ -1192,3 +1192,15 @@ msgstr "Reset Tombol ke Default"
 
 msgid "Device {}"
 msgstr "Perangkat {}"
+
+msgid "Case language"
+msgstr "Bahasa casing"
+
+msgid "Japanese"
+msgstr "Jepang"
+
+msgid "English"
+msgstr "Inggris"
+
+msgid "Chinese"
+msgstr "Tionghoa"

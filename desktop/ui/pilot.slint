@@ -3,10 +3,10 @@
 // separate issue. Five modules drive the card's globals: src/pilot/devices.rs offers the virtual test device and the
 // saved Liberty 4 Pro records and publishes the result of each transport open, src/pilot/connection.rs publishes the
 // confirmed session state and its typed failures only, src/pilot/audio.rs owns PilotMode, PilotEq, PilotProfiles and
-// PilotPresets, src/pilot/settings.rs owns PilotSettings with the buttons, LDAC, case features, multipoint flag and
-// remembered sources, and src/pilot/diagnostics.rs owns PilotDiagnostics with the opt-in local capture and its ZIP
-// export. Session ownership stays in src/pilot/lifecycle.rs, which closes the previous session before opening the
-// next one.
+// PilotPresets, src/pilot/settings.rs owns PilotSettings with the buttons, LDAC, case features and prompt language,
+// multipoint flag and remembered sources, and src/pilot/diagnostics.rs owns PilotDiagnostics with the opt-in local
+// capture and its ZIP export. Session ownership stays in src/pilot/lifecycle.rs, which closes the previous session
+// before opening the next one.
 //
 // Only the model and firmware may appear; the session never publishes device, case or peer identifiers here, the
 // remembered sources are addressed by a session-local ordinal, and the device selector shows model names only.
@@ -30,6 +30,10 @@ export enum PilotOutcome { none, pending, applied, already-in-state, accepted, s
 // The sound modes the card names. Only normal and noise canceling can be chosen; the other values are shown when the
 // device confirms them.
 export enum PilotModeKind { none, normal, transparency, noise-canceling }
+
+// The charging case's prompt language, as the confirmed A3954 state reports it. It is independent of the app
+// language and is written through the session like any other confirmed setting.
+export enum PilotCaseLanguage { japanese, english, chinese }
 
 // One selectable device: the virtual Liberty 4 Pro used by the reproducible contract tests, or one saved Liberty 4
 // Pro record. The label is data (a model name, with an ordinal digit for duplicate records); only the demo marker
@@ -226,9 +230,9 @@ export struct PilotSourceRow {
     forgettable: bool,
 }
 
-// The buttons, LDAC, charging-case features, multipoint flag and remembered sources, as src/pilot/settings.rs
-// publishes them. Availability and the typed result both come from the session; a setting the state reports but
-// cannot change stays visible with its confirmed value and the reason (`read-only`).
+// The buttons, LDAC, charging-case features and prompt language, multipoint flag and remembered sources, as
+// src/pilot/settings.rs publishes them. Availability and the typed result both come from the session; a setting
+// the state reports but cannot change stays visible with its confirmed value and the reason (`read-only`).
 export global PilotSettings {
     in property <bool> writable;
     in property <bool> busy;
@@ -248,6 +252,13 @@ export global PilotSettings {
     in property <bool> remote-camera;
     in property <bool> find-device;
     in property <bool> case-spatial-audio;
+
+    // The charging case's prompt language. As with LDAC, the confirmed value stays visible while a write is
+    // unavailable: `case-language-available` says the state reports it, `case-language-writable` says a change
+    // is admitted right now.
+    in property <bool> case-language-available;
+    in property <bool> case-language-writable;
+    in property <PilotCaseLanguage> case-language: PilotCaseLanguage.english;
 
     // Simultaneous connections to two devices
     in property <bool> connections-available;
@@ -271,6 +282,8 @@ export global PilotSettings {
     callback set-remote-camera(bool);
     callback set-find-device(bool);
     callback set-case-spatial-audio(bool);
+    // moves the charging case's prompt language one step through the measured order; +1 or -1
+    callback cycle-case-language(int);
     // moves one gesture to the next action of the model's legacy table; +1 or -1
     callback cycle-button(int, int);
     // resets every gesture to the device defaults; the session reports only an acknowledgement for it
@@ -324,6 +337,14 @@ export global PilotSettings {
     public pure function ldac-read-only-text(reason: string) -> string {
         if reason == "RequiresBothEarbuds" { return @tr("Available when both earbuds are connected"); }
         return reason;
+    }
+
+    // A confirmed case language's name, in the app language.
+    public pure function case-language-name(language: PilotCaseLanguage) -> string {
+        if language == PilotCaseLanguage.japanese { return @tr("Japanese"); }
+        if language == PilotCaseLanguage.english { return @tr("English"); }
+        if language == PilotCaseLanguage.chinese { return @tr("Chinese"); }
+        return "";
     }
 
     // A remembered source's label: the session-local ordinal, never an address or a name.
@@ -883,7 +904,7 @@ export component PilotWindow inherits Window {
                         // the device acknowledgement is the only confirmation, so its result is Accepted
                         text: @tr("Reset buttons");
                         kind: ButtonKind.soft;
-                        enabled: PilotSettings.reset-available && !PilotSettings.busy;
+                        enabled: PilotSettings.writable && PilotSettings.reset-available && !PilotSettings.busy;
                         clicked => { PilotSettings.reset-buttons(); }
                     }
                 }
@@ -1046,6 +1067,35 @@ export component PilotWindow inherits Window {
                             label: @tr("Spatial audio on the case");
                             toggled(value) => { PilotSettings.set-case-spatial-audio(value); }
                         }
+                    }
+                }
+
+                // the charging case's prompt language; the confirmed value stays on screen after a link loss and
+                // only the change buttons are disabled while a write is not admitted
+                if PilotSettings.case-language-available : HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: @tr("Case language");
+                        color: Theme.text;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    Button {
+                        text: "‹";
+                        kind: ButtonKind.soft;
+                        enabled: PilotSettings.case-language-writable && !PilotSettings.busy;
+                        clicked => { PilotSettings.cycle-case-language(-1); }
+                    }
+                    Text {
+                        text: PilotSettings.case-language-name(PilotSettings.case-language);
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                    Button {
+                        text: "›";
+                        kind: ButtonKind.soft;
+                        enabled: PilotSettings.case-language-writable && !PilotSettings.busy;
+                        clicked => { PilotSettings.cycle-case-language(1); }
                     }
                 }
 

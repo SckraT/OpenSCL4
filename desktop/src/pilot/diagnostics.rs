@@ -10,6 +10,11 @@
 //! on a blocking thread, while the headless tests supply the temporary directory they inspect. Neither the
 //! published result nor the archive carries a device address, a serial number or a peer name; the export
 //! errors are published by their stable type only.
+//!
+//! Every export belongs to the selection and session it was submitted for. The binding bumps its selection
+//! token whenever it is attached or detached, so an export that finishes after a device switch — while the next
+//! profile is opening or after its open failed — is dropped instead of publishing its path or result into the
+//! next selection. A lost link alone keeps the same token, so the export of that same connection still works.
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -42,8 +47,8 @@ pub(super) enum End {
 
 /// One finished export.
 pub(super) struct Report {
-    /// The open attempt the export was submitted for.
-    pub(super) epoch: u64,
+    /// The selection and session the export was submitted for. A report of a replaced one changes nothing.
+    pub(super) selection: u64,
     pub(super) end: End,
 }
 
@@ -51,8 +56,8 @@ pub(super) struct Report {
 pub(super) struct DiagnosticsBinding {
     /// The open session, while the lifecycle worker has one.
     handle: Option<SessionHandle>,
-    /// The attempt the handle belongs to, so a report of a closed session is ignored.
-    epoch: u64,
+    /// Identifies the current selection and session, so an export of a replaced one is dropped.
+    selection: u64,
     /// Whether the session records captured frames. It starts disabled for every new session.
     capturing: bool,
     busy: bool,
@@ -70,7 +75,7 @@ impl DiagnosticsBinding {
         let Setup { chooser } = setup;
         Self {
             handle: None,
-            epoch: 0,
+            selection: 0,
             capturing: false,
             busy: false,
             code: String::new(),
@@ -81,11 +86,11 @@ impl DiagnosticsBinding {
         }
     }
 
-    /// Takes the handle of the session the lifecycle worker just opened. Capture starts disabled for it.
-    pub(super) fn attach(&mut self, epoch: u64, handle: SessionHandle) {
+    /// Takes the handle of the session the lifecycle worker just opened. Capture starts disabled for it, and an
+    /// export of the previous selection can no longer publish its result.
+    pub(super) fn attach(&mut self, handle: SessionHandle) {
         self.forget_session();
         self.handle = Some(handle);
-        self.epoch = epoch;
     }
 
     /// Forgets the session before the worker closes it or a new one is opened.
@@ -100,6 +105,9 @@ impl DiagnosticsBinding {
     }
 
     fn forget_session(&mut self) {
+        // The next selection and session invalidate an export still in flight: its result must not change the
+        // panel of what the user selected instead.
+        self.selection = self.selection.wrapping_add(1);
         self.handle = None;
         self.capturing = false;
         self.busy = false;
@@ -156,7 +164,7 @@ impl DiagnosticsBinding {
         self.saved_path.clear();
         self.publish(window);
         let dispatch = self.dispatch.clone();
-        let epoch = self.epoch;
+        let selection = self.selection;
         let chooser = Arc::clone(&self.chooser);
         self.runtime.spawn(async move {
             let chosen = tokio::task::spawn_blocking(move || chooser()).await;
@@ -170,14 +178,14 @@ impl DiagnosticsBinding {
                 Ok(None) | Err(_) => End::Cancelled,
             };
             dispatch(Event::DiagnosticsFinished {
-                report: Report { epoch, end },
+                report: Report { selection, end },
             });
         });
     }
 
-    /// Publishes the typed end of the export.
+    /// Publishes the typed end of the export of the current selection; a result of a replaced one changes nothing.
     pub(super) fn apply_report(&mut self, window: &PilotWindow, report: Report) {
-        if report.epoch != self.epoch {
+        if report.selection != self.selection {
             return;
         }
         self.busy = false;

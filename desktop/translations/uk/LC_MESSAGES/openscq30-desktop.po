@@ -1198,3 +1198,15 @@ msgstr "Скинути кнопки до стандартних"
 
 msgid "Device {}"
 msgstr "Пристрій {}"
+
+msgid "Case language"
+msgstr "Мова кейса"
+
+msgid "Japanese"
+msgstr "Японська"
+
+msgid "English"
+msgstr "Англійська"
+
+msgid "Chinese"
+msgstr "Китайська"

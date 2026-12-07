@@ -1195,3 +1195,15 @@ msgstr "Redefinir a configuração de botões"
 
 msgid "Device {}"
 msgstr "Dispositivo {}"
+
+msgid "Case language"
+msgstr "Idioma do estojo"
+
+msgid "Japanese"
+msgstr "Japonês"
+
+msgid "English"
+msgstr "Inglês"
+
+msgid "Chinese"
+msgstr "Chinês"

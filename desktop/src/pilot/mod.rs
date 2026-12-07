@@ -320,7 +320,7 @@ impl Pilot {
                 self.devices.opened(&window, &entry);
                 self.audio.attach(self.epoch, handle.clone());
                 self.settings.attach(self.epoch, handle.clone());
-                self.diagnostics.attach(self.epoch, handle);
+                self.diagnostics.attach(handle);
             }
             Event::OpenFailed {
                 epoch,
@@ -519,6 +519,14 @@ fn install_actions(window: &PilotWindow) {
                 settings::CaseFeature::CaseSpatialAudio,
                 enabled,
             );
+        });
+    });
+    settings.on_cycle_case_language(|direction| {
+        with_pilot(|pilot| {
+            let Some(window) = pilot.window() else {
+                return;
+            };
+            pilot.settings.cycle_case_language(&window, direction);
         });
     });
     settings.on_cycle_button(|id, direction| {

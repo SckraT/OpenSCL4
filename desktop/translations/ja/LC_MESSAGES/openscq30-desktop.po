@@ -1192,3 +1192,15 @@ msgstr "Reset buttons"
 
 msgid "Device {}"
 msgstr "デバイス {}"
+
+msgid "Case language"
+msgstr "ケースの言語"
+
+msgid "Japanese"
+msgstr "日本語"
+
+msgid "English"
+msgstr "英語"
+
+msgid "Chinese"
+msgstr "中国語"

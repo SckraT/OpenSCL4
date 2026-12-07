@@ -1195,3 +1195,15 @@ msgstr "Reset buttons"
 
 msgid "Device {}"
 msgstr "Appareil {}"
+
+msgid "Case language"
+msgstr "Langue de l’étui"
+
+msgid "Japanese"
+msgstr "Japonais"
+
+msgid "English"
+msgstr "Anglais"
+
+msgid "Chinese"
+msgstr "Chinois"

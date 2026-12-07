@@ -1207,3 +1207,15 @@ msgstr "Reset buttons"
 
 msgid "Device {}"
 msgstr "الجهاز {}"
+
+msgid "Case language"
+msgstr "لغة الكيس"
+
+msgid "Japanese"
+msgstr "اليابانية"
+
+msgid "English"
+msgstr "الإنجليزية"
+
+msgid "Chinese"
+msgstr "الصينية"

@@ -1,4 +1,5 @@
-//! The pilot's device-settings binding: buttons, LDAC, case features, multipoint and remembered sources.
+//! The pilot's device-settings binding: buttons, LDAC, case features and prompt language, multipoint and
+//! remembered sources.
 //!
 //! The binding publishes only what the session confirms and submits every change as a typed
 //! [`SessionCommand`]. Capabilities and availability come from the core's `ModelDriver::capabilities()` and the
@@ -17,7 +18,7 @@
 //! its settings, and all of them share the same session handle and generation. The command completion contract
 //! itself is shared with the audio binding in [`super::commands`].
 
-use openscl4_models::{CaseFeatures, DISABLED_ACTION};
+use openscl4_models::{CaseFeatures, CaseLanguage, DISABLED_ACTION};
 use openscl4_session::{
     A3954_BUTTONS, ButtonAction, ConnectionState, DeviceState, DispatchError,
     DoublePressConfiguration, DualConnectionsPeer, FamilyButton, PeerId, SessionCommand,
@@ -28,7 +29,9 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use super::{
     Dispatch, Event,
     commands::{self, End, Operation, Outcome},
-    ui::{PilotButtonRow, PilotOutcome, PilotSettings, PilotSourceRow, PilotWindow},
+    ui::{
+        PilotButtonRow, PilotCaseLanguage, PilotOutcome, PilotSettings, PilotSourceRow, PilotWindow,
+    },
 };
 
 /// Which part of this binding an action or its result belongs to.
@@ -37,6 +40,7 @@ pub(super) enum Area {
     Buttons,
     Ldac,
     CaseFeatures,
+    CaseLanguage,
     Connections,
     Sources,
 }
@@ -95,6 +99,8 @@ enum Refusal {
     Blocked(BlockedReason),
     /// The source list no longer holds the ordinal the window selected.
     StaleSource,
+    /// The confirmed state does not report the charging case's prompt language, so no write could be confirmed.
+    CaseLanguageUnavailable,
     /// The session refused the command in its own admission before it entered the queue.
     Dispatch(DispatchError),
 }
@@ -106,6 +112,7 @@ impl Refusal {
             Self::Busy => "Rejected(Busy)".to_string(),
             Self::Blocked(reason) => format!("Rejected({})", reason.code()),
             Self::StaleSource => "Rejected(StaleSource)".to_string(),
+            Self::CaseLanguageUnavailable => "Rejected(CaseLanguageUnavailable)".to_string(),
             Self::Dispatch(error) => commands::dispatch_code(error),
         }
     }
@@ -232,6 +239,9 @@ impl SettingsBinding {
         global.set_remote_camera(false);
         global.set_find_device(false);
         global.set_case_spatial_audio(false);
+        global.set_case_language_available(false);
+        global.set_case_language_writable(false);
+        global.set_case_language(PilotCaseLanguage::English);
         global.set_connections_available(false);
         global.set_dual_connections(false);
         global.set_buttons_available(false);
@@ -257,8 +267,26 @@ impl SettingsBinding {
         self.connection_ready = matches!(view.connection, ConnectionState::Ready(_));
         self.blocked = self.blocked_reason(view);
         self.confirmed = view.last_confirmed;
-        self.sync_sources(view.peers.as_deref());
+        // A confirmed multipoint-off state has no peer list by the session's contract: the remembered sources
+        // belong to the previous state and are dropped. Any other view without a list (a lost link, an action
+        // re-reading the list) keeps the remembered sources on screen, with their actions disabled.
+        if self.multipoint_confirmed_off(view) {
+            self.sources.clear();
+            self.peers_published = false;
+            self.next_source = 0;
+        } else {
+            self.sync_sources(view.peers.as_deref());
+        }
         self.publish(window);
+    }
+
+    /// Whether this view confirms that multipoint is off, which is the only state that has no peer list.
+    fn multipoint_confirmed_off(&self, view: &SessionView) -> bool {
+        matches!(view.connection, ConnectionState::Ready(_))
+            && view
+                .last_confirmed
+                .and_then(|state| state.dual_connections_enabled())
+                == Some(false)
     }
 
     /// The reason the card cannot submit a settings change for this view, or none when it can.
@@ -339,6 +367,28 @@ impl SettingsBinding {
             window,
             Area::CaseFeatures,
             SessionCommand::SetCaseFeatures(requested),
+        );
+    }
+
+    /// Cycles the charging case's prompt language through the measured order, one step per request.
+    ///
+    /// The language is a confirmed state value: the session writes `SetCaseLanguage` and the card shows the
+    /// requested language only once a fresh state read reports it. A model or state that does not report the
+    /// language gets a typed refusal instead of a command the session could not confirm.
+    pub(super) fn cycle_case_language(&mut self, window: &PilotWindow, direction: i32) {
+        if direction == 0 {
+            return;
+        }
+        let Some(language) = self.case_language() else {
+            let refusal = self
+                .blocked
+                .map_or(Refusal::CaseLanguageUnavailable, Refusal::Blocked);
+            return self.reject(window, refusal);
+        };
+        self.submit(
+            window,
+            Area::CaseLanguage,
+            SessionCommand::SetCaseLanguage(next_case_language(language, direction)),
         );
     }
 
@@ -569,6 +619,10 @@ impl SettingsBinding {
         global.set_remote_camera(features.is_some_and(|features| features.remote_camera));
         global.set_find_device(features.is_some_and(|features| features.find_device));
         global.set_case_spatial_audio(features.is_some_and(|features| features.case_spatial_audio));
+        let language = self.case_language();
+        global.set_case_language_available(language.is_some());
+        global.set_case_language_writable(language.is_some() && self.write_ready());
+        global.set_case_language(language.map_or(PilotCaseLanguage::Japanese, language_view));
         global.set_connections_available(self.connections_available());
         global.set_dual_connections(
             state
@@ -589,15 +643,15 @@ impl SettingsBinding {
     /// The reported button gestures and their confirmed actions, in canonical family order.
     ///
     /// The A3954 reports a per-button block; the A3062 reports one double-press configuration byte. Both are
-    /// published through the same row model, so the window shows one section for either layout.
+    /// published through the same row model, so the window shows one section for either layout. The rows are
+    /// published whenever the confirmed state reports them, so a lost link disables the change buttons instead
+    /// of hiding the section.
     fn button_rows(&self) -> Vec<PilotButtonRow> {
         let Some(state) = self.confirmed else {
             return Vec::new();
         };
         let capabilities = state.model.capabilities();
-        if !self.write_ready()
-            || (!capabilities.button_configuration_write && !capabilities.button_double_press_write)
-        {
+        if !capabilities.button_configuration_write && !capabilities.button_double_press_write {
             return Vec::new();
         }
         if let (Some(buttons), Some(tws_connected)) = (state.family_buttons, state.tws_connected) {
@@ -636,15 +690,15 @@ impl SettingsBinding {
     }
 
     /// The confirmed sources with the actions the model admits for their current flag.
+    ///
+    /// A remembered row stays visible while the current view has no list (a lost link or an action re-reading
+    /// the list); only the actions are withheld until the session publishes the list again.
     fn source_rows(&self) -> Vec<PilotSourceRow> {
-        if !self.peers_published {
-            return Vec::new();
-        }
         let Some(state) = self.confirmed else {
             return Vec::new();
         };
         let capabilities = state.model.capabilities();
-        let writable = self.write_ready();
+        let writable = self.write_ready() && self.peers_published;
         self.sources
             .iter()
             .map(|slot| PilotSourceRow {
@@ -699,28 +753,38 @@ impl SettingsBinding {
     }
 
     /// Whether the confirmed state reports the case-feature toggles.
+    ///
+    /// The availability is the reported value alone: a lost link keeps the section visible with its confirmed
+    /// values and the inputs disabled, instead of emptying it.
     fn case_available(&self) -> bool {
-        self.write_ready()
-            && self.confirmed.is_some_and(|state| {
-                state.model.capabilities().case_features_write && state.case_features.is_some()
-            })
+        self.confirmed.is_some_and(|state| {
+            state.model.capabilities().case_features_write && state.case_features.is_some()
+        })
+    }
+
+    /// The confirmed charging case prompt language, when the model reports it and admits its write.
+    fn case_language(&self) -> Option<CaseLanguage> {
+        let state = self
+            .confirmed
+            .filter(|state| state.model.capabilities().case_language_write)?;
+        state.case_language
     }
 
     /// Whether the confirmed state reports the multipoint flag.
+    ///
+    /// As with the case toggles, the availability follows the reported value; a lost link disables the toggle
+    /// instead of hiding it.
     fn connections_available(&self) -> bool {
-        self.write_ready()
-            && self.confirmed.is_some_and(|state| {
-                state.model.capabilities().dual_connections_write
-                    && state.dual_connections_enabled().is_some()
-            })
+        self.confirmed.is_some_and(|state| {
+            state.model.capabilities().dual_connections_write
+                && state.dual_connections_enabled().is_some()
+        })
     }
 
     /// Whether the confirmed model offers the accepted-acknowledgement button reset.
     fn reset_available(&self) -> bool {
-        self.write_ready()
-            && self
-                .confirmed
-                .is_some_and(|state| state.model.capabilities().button_reset)
+        self.confirmed
+            .is_some_and(|state| state.model.capabilities().button_reset)
     }
 
     /// Replaces the binding's one result.
@@ -747,6 +811,30 @@ impl CaseFeature {
             Self::FindDevice => features.find_device = enabled,
             Self::CaseSpatialAudio => features.case_spatial_audio = enabled,
         }
+    }
+}
+
+/// The next confirmed prompt language of the measured order, one step in `direction`.
+fn next_case_language(language: CaseLanguage, direction: i32) -> CaseLanguage {
+    const ORDER: [CaseLanguage; 3] = [
+        CaseLanguage::Japanese,
+        CaseLanguage::English,
+        CaseLanguage::Chinese,
+    ];
+    let position = ORDER
+        .iter()
+        .position(|candidate| *candidate == language)
+        .unwrap_or(0);
+    let length = i32::try_from(ORDER.len()).unwrap_or(1);
+    ORDER[(position as i32 + direction).rem_euclid(length) as usize]
+}
+
+/// The window's variant of a confirmed prompt language.
+const fn language_view(language: CaseLanguage) -> PilotCaseLanguage {
+    match language {
+        CaseLanguage::Japanese => PilotCaseLanguage::Japanese,
+        CaseLanguage::English => PilotCaseLanguage::English,
+        CaseLanguage::Chinese => PilotCaseLanguage::Chinese,
     }
 }
 

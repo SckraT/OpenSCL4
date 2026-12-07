@@ -1195,3 +1195,15 @@ msgstr "Reimposta i comandi predefiniti"
 
 msgid "Device {}"
 msgstr "Dispositivo {}"
+
+msgid "Case language"
+msgstr "Lingua della custodia"
+
+msgid "Japanese"
+msgstr "Giapponese"
+
+msgid "English"
+msgstr "Inglese"
+
+msgid "Chinese"
+msgstr "Cinese"

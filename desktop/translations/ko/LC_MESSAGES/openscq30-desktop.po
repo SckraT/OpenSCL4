@@ -1192,3 +1192,15 @@ msgstr "버튼을 기본값으로 초기화"
 
 msgid "Device {}"
 msgstr "기기 {}"
+
+msgid "Case language"
+msgstr "케이스 언어"
+
+msgid "Japanese"
+msgstr "일본어"
+
+msgid "English"
+msgstr "영어"
+
+msgid "Chinese"
+msgstr "중국어"

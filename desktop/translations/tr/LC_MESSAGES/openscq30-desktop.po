@@ -1195,3 +1195,15 @@ msgstr "Butonları Varsayılana Sıfırla"
 
 msgid "Device {}"
 msgstr "Cihaz {}"
+
+msgid "Case language"
+msgstr "Kılıf dili"
+
+msgid "Japanese"
+msgstr "Japonca"
+
+msgid "English"
+msgstr "İngilizce"
+
+msgid "Chinese"
+msgstr "Çince"

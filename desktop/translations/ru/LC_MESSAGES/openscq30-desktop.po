@@ -1198,3 +1198,15 @@ msgstr "Сбросить настройки кнопок"
 
 msgid "Device {}"
 msgstr "Устройство {}"
+
+msgid "Case language"
+msgstr "Язык кейса"
+
+msgid "Japanese"
+msgstr "Японский"
+
+msgid "English"
+msgstr "Английский"
+
+msgid "Chinese"
+msgstr "Китайский"

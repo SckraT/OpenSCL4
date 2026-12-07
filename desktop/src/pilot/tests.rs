@@ -17,7 +17,7 @@
 
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
@@ -31,7 +31,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use openscl4_models::{
     A3909_EQUALIZER_COMMAND, A3949_EQUALIZER_COMMAND, BUTTON_CONFIGURATION_COMMAND,
-    BUTTON_RESET_COMMAND, CASE_FEATURES_COMMAND, DUAL_CONNECTIONS_COMMAND,
+    BUTTON_RESET_COMMAND, CASE_FEATURES_COMMAND, CASE_LANGUAGE_COMMAND, DUAL_CONNECTIONS_COMMAND,
     DUAL_CONNECTIONS_CONNECT_COMMAND, DUAL_CONNECTIONS_DISCONNECT_COMMAND, EQUALIZER_COMMAND,
     LDAC_COMMAND, ModelDriver, SOUND_MODE_COMMAND,
 };
@@ -56,9 +56,9 @@ use super::{
     lifecycle::{OPEN_ATTEMPT_TIMEOUT, OpenError, OpenFuture, SessionOpener},
     profiles::Store,
     ui::{
-        PilotButtonRow, PilotConnection, PilotConnectionState, PilotDevices, PilotDiagnostics,
-        PilotEq, PilotLibraryItem, PilotMode, PilotModeKind, PilotOutcome, PilotPresets,
-        PilotProfiles, PilotSettings, PilotSourceRow, PilotWindow,
+        PilotButtonRow, PilotCaseLanguage, PilotConnection, PilotConnectionState, PilotDevices,
+        PilotDiagnostics, PilotEq, PilotLibraryItem, PilotMode, PilotModeKind, PilotOutcome,
+        PilotPresets, PilotProfiles, PilotSettings, PilotSourceRow, PilotWindow,
     },
 };
 
@@ -805,6 +805,10 @@ fn frame(data: &[u8]) -> Option<([u8; 2], Vec<u8>)> {
 
 /// A made-up saved address. The tests only need it to tell two records apart.
 const SAVED_ADDRESS: [u8; 6] = [0x02, 0x11, 0x22, 0x33, 0x44, 0x55];
+/// A second made-up saved address, for a switch away from the virtual device.
+const SAVED_ADDRESS_B: [u8; 6] = [0x02, 0x11, 0x22, 0x33, 0x44, 0x65];
+/// A third made-up saved address, for a switch whose open fails before a session exists.
+const SAVED_ADDRESS_C: [u8; 6] = [0x02, 0x11, 0x22, 0x33, 0x44, 0x66];
 
 fn saved_entry(address: [u8; 6]) -> DeviceEntry {
     DeviceEntry::saved_a3954(
@@ -918,6 +922,28 @@ fn with_headless_pilot_with(
     open_timeout: Duration,
     test: impl FnOnce(&PilotWindow, &Receiver<Event>, &Path),
 ) {
+    let directory = tempfile::tempdir().expect("temporary export directory");
+    let export = directory.path().join("diagnostics.zip");
+    let chosen = export.clone();
+    with_headless_pilot_and_chooser(
+        catalog,
+        opener,
+        open_timeout,
+        Arc::new(move || Some(chosen.clone())),
+        |window, events| test(window, events, &export),
+    );
+}
+
+/// Runs `test` against a headless pilot window whose save dialog is `chooser`.
+///
+/// A chooser the caller controls lets a test hold one export open while the selection changes.
+fn with_headless_pilot_and_chooser(
+    catalog: Catalog,
+    opener: TestOpener,
+    open_timeout: Duration,
+    chooser: Arc<dyn Fn() -> Option<PathBuf> + Send + Sync>,
+    test: impl FnOnce(&PilotWindow, &Receiver<Event>),
+) {
     struct Headless;
     impl Platform for Headless {
         fn create_window_adapter(&self) -> Result<std::rc::Rc<dyn WindowAdapter>, PlatformError> {
@@ -937,8 +963,6 @@ fn with_headless_pilot_with(
     let library = Store::open(openscl4_profiles::ProfileStore::new(
         directory.path().join("profiles.json"),
     ));
-    let export = directory.path().join("diagnostics.zip");
-    let chosen = export.clone();
     super::start_with_open_timeout(
         &window,
         runtime,
@@ -950,12 +974,10 @@ fn with_headless_pilot_with(
             library,
             numbers: crate::equalizer::Numbers::default(),
         },
-        super::diagnostics::Setup {
-            chooser: Arc::new(move || Some(chosen.clone())),
-        },
+        super::diagnostics::Setup { chooser },
     )
     .expect("the pilot starts");
-    test(&window, &events, &export);
+    test(&window, &events);
 }
 
 /// Applies the pilot's background events until `ready` holds for the window.
@@ -1070,6 +1092,29 @@ fn wait_for_settings(window: &PilotWindow, events: &Receiver<Event>, description
         !window.global::<PilotSettings>().get_busy()
             && window.global::<PilotSettings>().get_outcome() != PilotOutcome::Pending
     });
+}
+
+/// Asserts the diagnostics panel shows no export result: a result of a replaced selection must not change it.
+fn assert_no_export_result(window: &PilotWindow) {
+    let diagnostics = window.global::<PilotDiagnostics>();
+    assert!(
+        !diagnostics.get_busy(),
+        "the replaced selection has no export in progress"
+    );
+    assert_eq!(
+        diagnostics.get_outcome(),
+        PilotOutcome::None,
+        "the previous selection's export result is not published"
+    );
+    assert_eq!(
+        diagnostics.get_saved_path().as_str(),
+        "",
+        "the previous selection's export path is not shown"
+    );
+    assert!(
+        !diagnostics.get_available(),
+        "the opening or failed selection has no session to export"
+    );
 }
 
 /// Waits for a source action to complete and for the refreshed list to publish the source's new flag.
@@ -1580,7 +1625,7 @@ fn a_dropped_link_recovers_with_the_last_snapshot_and_a_typed_write_result() {
 }
 
 #[test]
-fn a_missed_confirmation_keeps_the_last_confirmed_mode_and_a_typed_result() {
+fn a_missed_confirmation_keeps_the_last_confirmed_mode_and_settings_with_a_typed_result() {
     let ledger = Arc::new(Ledger::default());
     let opener = TestOpener::new(Arc::clone(&ledger));
     opener
@@ -1589,6 +1634,16 @@ fn a_missed_confirmation_keeps_the_last_confirmed_mode_and_a_typed_result() {
         .store(true, SeqCst);
     with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
         wait_for_ready(window, events);
+        wait(window, events, "the remembered sources", |window| {
+            source_rows(window).len() == 4
+        });
+        // confirmed non-default settings, so a refused request could not pass for the confirmed value
+        window
+            .global::<PilotSettings>()
+            .invoke_set_atmospheric(true);
+        wait_for_settings(window, events, "the original atmospheric toggle");
+        assert!(window.global::<PilotSettings>().get_atmospheric());
+
         window
             .global::<PilotMode>()
             .invoke_choose(PilotModeKind::Normal);
@@ -1625,6 +1680,72 @@ fn a_missed_confirmation_keeps_the_last_confirmed_mode_and_a_typed_result() {
         );
         assert_eq!(connection.get_left_battery(), 96);
         assert_eq!(connection.get_right_battery(), 98);
+
+        // the failed connection keeps the confirmed settings on screen and disables their inputs with the typed
+        // reason instead of emptying or hiding the sections
+        let settings = window.global::<PilotSettings>();
+        assert!(!settings.get_writable(), "a failed link accepts no write");
+        assert_eq!(
+            settings.get_blocked_code().as_str(),
+            "Connection::Disconnected",
+            "the card names why the settings are read-only"
+        );
+        assert_eq!(
+            button_rows(window).len(),
+            12,
+            "the confirmed gestures stay visible after the failure"
+        );
+        assert!(
+            settings.get_case_available() && settings.get_atmospheric(),
+            "the confirmed case value stays visible after the failure"
+        );
+        assert!(
+            settings.get_case_language_available()
+                && settings.get_case_language() == PilotCaseLanguage::English,
+            "the confirmed case language stays visible after the failure"
+        );
+        assert!(
+            !settings.get_case_language_writable(),
+            "the failed link offers no case-language change"
+        );
+        assert!(
+            settings.get_connections_available() && settings.get_dual_connections(),
+            "the confirmed multipoint flag stays visible after the failure"
+        );
+        assert_eq!(
+            source_rows(window).len(),
+            4,
+            "the remembered sources stay visible after the failure"
+        );
+        assert!(
+            source_rows(window)
+                .iter()
+                .all(|row| !row.connectable && !row.disconnectable && !row.forgettable),
+            "no source action is offered after the failure"
+        );
+        let case_frames = ledger.frame_bodies(CASE_FEATURES_COMMAND).len();
+        window
+            .global::<PilotSettings>()
+            .invoke_set_atmospheric(false);
+        assert_eq!(
+            settings.get_outcome(),
+            PilotOutcome::Rejected,
+            "a submission on the failed card is answered, not dropped"
+        );
+        assert_eq!(
+            settings.get_outcome_code().as_str(),
+            "Rejected(Connection::Disconnected)",
+            "the refusal carries the typed failure reason"
+        );
+        assert!(
+            settings.get_atmospheric(),
+            "the requested value is never shown as the confirmed one"
+        );
+        assert_eq!(
+            ledger.frame_bodies(CASE_FEATURES_COMMAND).len(),
+            case_frames,
+            "a blocked submission sends no frame"
+        );
 
         super::stop();
         ledger.assert_released(1);
@@ -3403,6 +3524,74 @@ fn a_virtual_a3954_changes_ldac_case_features_a_button_and_the_remembered_source
     });
 }
 
+/// The A3954's case language is a confirmed state value written through the session's own
+/// `SessionCommand::SetCaseLanguage`: the card shows the confirmed language, a submitted change is not shown as
+/// confirmed before a fresh state read reports it, and the session builds the wire frame.
+#[test]
+fn a_virtual_a3954_reads_and_changes_its_case_language_through_the_session() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    with_headless_pilot(catalog(Vec::new()), opener, |window, events| {
+        wait_for_ready(window, events);
+        let settings = window.global::<PilotSettings>();
+        assert!(
+            settings.get_case_language_available(),
+            "the measured A3954 state reports its case language"
+        );
+        assert!(
+            settings.get_case_language_writable(),
+            "a confirmed case language of a writable model is admitted"
+        );
+        assert_eq!(
+            settings.get_case_language(),
+            PilotCaseLanguage::English,
+            "the card shows the confirmed case language"
+        );
+
+        // read -> change: the requested language is never shown as confirmed, only a fresh read is
+        window
+            .global::<PilotSettings>()
+            .invoke_cycle_case_language(1);
+        assert_eq!(
+            settings.get_case_language(),
+            PilotCaseLanguage::English,
+            "the requested language is not substituted for the confirmed one"
+        );
+        wait(window, events, "the applied case language", |window| {
+            let settings = window.global::<PilotSettings>();
+            !settings.get_busy() && settings.get_outcome() == PilotOutcome::Applied
+        });
+        assert_eq!(
+            settings.get_case_language(),
+            PilotCaseLanguage::Chinese,
+            "the fresh read confirms the requested language"
+        );
+        assert_eq!(
+            ledger.frame_bodies(CASE_LANGUAGE_COMMAND),
+            vec![vec![2]],
+            "the session writes the measured wire byte of the requested language"
+        );
+
+        // the next step wraps to the first measured language
+        window
+            .global::<PilotSettings>()
+            .invoke_cycle_case_language(1);
+        wait(window, events, "the wrapped case language", |window| {
+            let settings = window.global::<PilotSettings>();
+            !settings.get_busy() && settings.get_outcome() == PilotOutcome::Applied
+        });
+        assert_eq!(
+            settings.get_case_language(),
+            PilotCaseLanguage::Japanese,
+            "the cycle wraps through the measured language order"
+        );
+
+        super::stop();
+        ledger.assert_released(1);
+        assert_dispatch_stopped(events);
+    });
+}
+
 /// The A3062 acceptance scenario: an extra button control, LDAC, the multipoint flag and the source actions.
 /// The source list keeps a session-local ordinal with the peer identity across a device-side reorder, and the
 /// action frame addresses the remembered source rather than whatever moved into its position.
@@ -3453,6 +3642,32 @@ fn an_a3062_keeps_its_source_identity_across_a_reorder_and_changes_its_extra_set
             assert!(
                 !window.global::<PilotSettings>().get_reset_available(),
                 "the A3062 registers no reset action"
+            );
+            // the A3062 reports no case language: no control and no command the session could not confirm
+            assert!(
+                !window
+                    .global::<PilotSettings>()
+                    .get_case_language_available(),
+                "the A3062 state reports no case language"
+            );
+            let language_frames = ledger.frame_bodies(CASE_LANGUAGE_COMMAND).len();
+            window
+                .global::<PilotSettings>()
+                .invoke_cycle_case_language(1);
+            assert_eq!(
+                window.global::<PilotSettings>().get_outcome(),
+                PilotOutcome::Rejected,
+                "a case-language change on a model without one is answered, not dropped"
+            );
+            assert_eq!(
+                window.global::<PilotSettings>().get_outcome_code().as_str(),
+                "Rejected(CaseLanguageUnavailable)",
+                "the refusal names the missing confirmed value"
+            );
+            assert_eq!(
+                ledger.frame_bodies(CASE_LANGUAGE_COMMAND).len(),
+                language_frames,
+                "an unavailable case language sends no frame"
             );
             let initial = buttons[0].action;
             window
@@ -3606,10 +3821,12 @@ fn an_a3954_with_one_earbud_refuses_an_ldac_write_before_a_frame() {
     });
 }
 
-/// A lost link blocks the settings section for a typed reason instead of silently emptying it: the card shows
-/// the reason, and a submission made meanwhile is refused with that reason without a frame.
+/// A lost link blocks the settings section for a typed reason without emptying it: the last confirmed gestures,
+/// case values, prompt language, multipoint flag and remembered sources stay visible, every input is disabled, a
+/// submission made meanwhile is refused with the reason and never replaces a confirmed value, and a fresh
+/// synchronization admits writes again.
 #[test]
-fn the_pilot_reports_why_settings_are_unavailable_after_a_link_loss() {
+fn a_lost_link_keeps_the_confirmed_settings_visible_and_disables_their_inputs() {
     let ledger = Arc::new(Ledger::default());
     let opener = TestOpener::new(Arc::clone(&ledger));
     let behavior = opener.behavior(EntryKey::Virtual);
@@ -3619,25 +3836,83 @@ fn the_pilot_reports_why_settings_are_unavailable_after_a_link_loss() {
         .expect("the behavior is not poisoned") = Duration::from_secs(5);
     with_headless_pilot(catalog(Vec::new()), opener, move |window, events| {
         wait_for_ready(window, events);
+        wait(window, events, "the remembered sources", |window| {
+            source_rows(window).len() == 4
+        });
+        // confirmed non-default settings, so a refused request could not pass for the confirmed value
+        window
+            .global::<PilotSettings>()
+            .invoke_set_atmospheric(true);
+        wait_for_settings(window, events, "the original atmospheric toggle");
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome(),
+            PilotOutcome::Applied
+        );
+        assert!(window.global::<PilotSettings>().get_atmospheric());
         assert_eq!(
             window.global::<PilotSettings>().get_blocked_code().as_str(),
             "",
             "a confirmed session has no blocked reason"
         );
+
         behavior.disconnect();
         wait(window, events, "the recovering settings reason", |window| {
             window.global::<PilotSettings>().get_blocked_code().as_str() == "Connection::Recovering"
         });
-        assert!(
-            !window.global::<PilotSettings>().get_writable(),
-            "a recovering link accepts no write"
-        );
-        assert!(
-            !window.global::<PilotSettings>().get_ldac_writable(),
-            "the read-only LDAC value cannot be changed while recovering"
-        );
-        let before = ledger.frame_bodies(LDAC_COMMAND).len();
-        window.global::<PilotSettings>().invoke_set_ldac(true);
+        {
+            let settings = window.global::<PilotSettings>();
+            assert!(
+                !settings.get_writable(),
+                "a recovering link accepts no write"
+            );
+            assert!(
+                !settings.get_ldac_writable(),
+                "the read-only LDAC value cannot be changed while recovering"
+            );
+            // the confirmed values stay visible; only the inputs are disabled
+            assert_eq!(
+                button_rows(window).len(),
+                12,
+                "the confirmed gestures stay visible through the loss"
+            );
+            assert!(
+                settings.get_case_available() && settings.get_atmospheric(),
+                "the confirmed case value stays visible through the loss"
+            );
+            assert!(
+                settings.get_case_language_available()
+                    && settings.get_case_language() == PilotCaseLanguage::English,
+                "the confirmed case language stays visible through the loss"
+            );
+            assert!(
+                !settings.get_case_language_writable(),
+                "the recovering link offers no case-language change"
+            );
+            assert!(
+                settings.get_connections_available() && settings.get_dual_connections(),
+                "the confirmed multipoint flag stays visible through the loss"
+            );
+            assert_eq!(
+                source_rows(window).len(),
+                4,
+                "the remembered sources stay visible through the loss"
+            );
+            assert!(
+                source_rows(window)
+                    .iter()
+                    .all(|row| !row.connectable && !row.disconnectable && !row.forgettable),
+                "no source action is offered while the link is lost"
+            );
+            assert!(
+                settings.get_ldac(),
+                "the confirmed LDAC value is the captured initial one"
+            );
+        }
+
+        // a submission on a disabled input is refused with the typed reason and never becomes the shown value
+        let case_frames = ledger.frame_bodies(CASE_FEATURES_COMMAND).len();
+        let ldac_frames = ledger.frame_bodies(LDAC_COMMAND).len();
+        window.global::<PilotSettings>().invoke_set_ldac(false);
         assert_eq!(
             window.global::<PilotSettings>().get_outcome(),
             PilotOutcome::Rejected,
@@ -3648,14 +3923,88 @@ fn the_pilot_reports_why_settings_are_unavailable_after_a_link_loss() {
             "Rejected(Connection::Recovering)",
             "the refusal carries the typed blocked reason"
         );
+        assert!(
+            window.global::<PilotSettings>().get_ldac(),
+            "the requested LDAC value is not shown as the confirmed one"
+        );
+        window
+            .global::<PilotSettings>()
+            .invoke_set_atmospheric(false);
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome_code().as_str(),
+            "Rejected(Connection::Recovering)"
+        );
+        assert!(
+            window.global::<PilotSettings>().get_atmospheric(),
+            "the requested case value is not shown as the confirmed one"
+        );
+        assert_eq!(
+            ledger.frame_bodies(CASE_FEATURES_COMMAND).len(),
+            case_frames,
+            "a blocked case submission sends no frame"
+        );
         assert_eq!(
             ledger.frame_bodies(LDAC_COMMAND).len(),
-            before,
-            "a blocked submission sends no frame"
+            ldac_frames,
+            "a blocked LDAC submission sends no frame"
         );
 
+        // the session reconnects, synchronizes fresh state and only then offers writes again
+        wait(window, events, "the recovered writable session", |window| {
+            window.global::<PilotConnection>().get_ready()
+                && window.global::<PilotSettings>().get_writable()
+        });
+        wait(
+            window,
+            events,
+            "the source actions after the recovery",
+            |window| {
+                source_rows(window)
+                    .iter()
+                    .any(|row| row.connectable || row.disconnectable)
+            },
+        );
+        {
+            let settings = window.global::<PilotSettings>();
+            assert_eq!(
+                settings.get_blocked_code().as_str(),
+                "",
+                "a freshly synchronized session has no blocked reason"
+            );
+            assert_eq!(
+                button_rows(window).len(),
+                12,
+                "the gestures stay visible after the recovery"
+            );
+            assert!(
+                settings.get_case_available(),
+                "the case toggles stay visible after the recovery"
+            );
+            assert!(
+                settings.get_case_language_available() && settings.get_case_language_writable(),
+                "a freshly synchronized case language accepts changes again"
+            );
+            assert!(
+                settings.get_connections_available(),
+                "the multipoint flag stays visible after the recovery"
+            );
+            assert_eq!(
+                source_rows(window).len(),
+                4,
+                "the remembered sources are shown again after the recovery"
+            );
+        }
+        // and a change submitted now is applied
+        window.global::<PilotSettings>().invoke_set_ldac(false);
+        wait_for_settings(window, events, "the LDAC after the recovery");
+        assert_eq!(
+            window.global::<PilotSettings>().get_outcome(),
+            PilotOutcome::Applied
+        );
+        assert!(!window.global::<PilotSettings>().get_ldac());
+
         super::stop();
-        ledger.assert_released(1);
+        ledger.assert_released(2);
         assert_dispatch_stopped(events);
     });
 }
@@ -3834,6 +4183,105 @@ fn the_pilot_exports_a_redacted_archive_after_a_link_loss() {
 
             // leaving the pilot while the link is still lost closes the session without waiting for the
             // pending recovery, and both links opened before the loss are released
+            super::stop();
+            ledger.assert_released(2);
+            assert_dispatch_stopped(events);
+        },
+    );
+}
+
+/// An export in flight belongs to the selection and session it was started for: a device switch — while the
+/// next profile opens or after it failed to open — never publishes the previous selection's result or path,
+/// while an export of the same connection after its link was lost still belongs to it. No control identifier
+/// of the device, the case or a remembered source reaches the window or the logs.
+#[test]
+fn an_export_of_the_previous_selection_never_changes_the_new_one() {
+    let ledger = Arc::new(Ledger::default());
+    let opener = TestOpener::new(Arc::clone(&ledger));
+    respond_as(
+        &opener,
+        EntryKey::Virtual,
+        TestDevice::A3954ControlIdentifiers,
+    );
+    // B never answers its discovery, so the window stays in the opening state while the export finishes.
+    opener
+        .behavior(EntryKey::Saved(SAVED_ADDRESS_B[5]))
+        .hang_open
+        .store(true, SeqCst);
+    // C fails before a session exists, the other state a stale result must not change.
+    *opener
+        .behavior(EntryKey::Saved(SAVED_ADDRESS_C[5]))
+        .fail_open
+        .lock()
+        .expect("the behavior is not poisoned") = Some(TransportError::Busy);
+    // installs the process-wide log capture; the assertion reads the buffer through `log_text`
+    let _logs = captured_logs();
+    let directory = tempfile::tempdir().expect("temporary export directory");
+    let export = directory.path().join("diagnostics.zip");
+    let (release, release_rx) = mpsc::channel::<()>();
+    let release_rx = Arc::new(Mutex::new(release_rx));
+    let chosen = export.clone();
+    let chooser = Arc::new(move || {
+        release_rx
+            .lock()
+            .expect("the chooser is not poisoned")
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the test releases the chooser");
+        Some(chosen.clone())
+    });
+    with_headless_pilot_and_chooser(
+        catalog(vec![
+            saved_entry(SAVED_ADDRESS_B),
+            saved_entry(SAVED_ADDRESS_C),
+        ]),
+        opener,
+        OPEN_ATTEMPT_TIMEOUT,
+        chooser,
+        move |window, events| {
+            wait_for_ready(window, events);
+            assert!(window.global::<PilotDiagnostics>().get_available());
+
+            // an export on the virtual device is held open in the save dialog, then the selection moves to a
+            // profile that is still opening
+            window.global::<PilotDiagnostics>().invoke_export();
+            assert!(window.global::<PilotDiagnostics>().get_busy());
+            window.global::<PilotDevices>().invoke_choose(1);
+            assert!(window.global::<PilotDevices>().get_opening());
+            release.send(()).expect("the chooser waits for the release");
+            let stale = wait_for_event(events, "the stale export result", |event| {
+                matches!(event, Event::DiagnosticsFinished { .. })
+            });
+            super::dispatch(stale);
+            assert_no_export_result(window);
+
+            // the profile fails to open: a queued open replaces the hung discovery
+            window.global::<PilotDevices>().invoke_choose(2);
+            wait(window, events, "the failed open", |window| {
+                window.global::<PilotDevices>().get_open_failed()
+            });
+            assert_no_export_result(window);
+
+            // a second export runs on the virtual device until C fails to open
+            window.global::<PilotDevices>().invoke_choose(0);
+            wait_for_ready(window, events);
+            window.global::<PilotDiagnostics>().invoke_export();
+            assert!(window.global::<PilotDiagnostics>().get_busy());
+            window.global::<PilotDevices>().invoke_choose(2);
+            wait(window, events, "the second failed open", |window| {
+                window.global::<PilotDevices>().get_open_failed()
+            });
+            release.send(()).expect("the chooser waits for the release");
+            let stale = wait_for_event(events, "the second stale export result", |event| {
+                matches!(event, Event::DiagnosticsFinished { .. })
+            });
+            super::dispatch(stale);
+            assert_no_export_result(window);
+
+            // the opening and failed selections never published a device, case or peer identifier
+            assert_markers_absent(&window_text(window), "the window");
+            assert_markers_absent(&log_text(), "the logs");
+
+            // both virtual links were released; the hung and the failed opens never opened one
             super::stop();
             ledger.assert_released(2);
             assert_dispatch_stopped(events);
