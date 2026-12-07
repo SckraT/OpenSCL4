@@ -116,11 +116,7 @@ impl DiagnosticsBinding {
                     kind: RowKind::Toggle,
                     label: texts.invoke_text("capture-frames".into()),
                     enabled: available,
-                    reason: if available {
-                        "".into()
-                    } else {
-                        "no session".into()
-                    },
+                    reason: slint::SharedString::default(),
                     checked: self.capturing,
                     options: ModelRc::new(VecModel::default()),
                     index: 0,
@@ -135,11 +131,7 @@ impl DiagnosticsBinding {
                     kind: RowKind::Action,
                     label: texts.invoke_text("export".into()),
                     enabled: available && !self.busy,
-                    reason: if available {
-                        "".into()
-                    } else {
-                        "no session".into()
-                    },
+                    reason: slint::SharedString::default(),
                     checked: false,
                     options: ModelRc::new(VecModel::default()),
                     index: 0,
