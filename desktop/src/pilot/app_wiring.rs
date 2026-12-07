@@ -2651,6 +2651,25 @@ mod tests {
         // The migrated profile itself still applies and marks itself in effect: the library rows and the matched
         // name are republished by LibraryBinding from the new confirmed curve instead of being owned by EqBinding.
         window.global::<Actions>().invoke_eq_apply(PROFILE.into());
+        wait(&window, &events, "the migrated profile applied", |window| {
+            let state = window.global::<AppState>();
+            state.get_eq_name().as_str() == PROFILE
+                && state
+                    .get_eq_profiles()
+                    .row_data(0)
+                    .is_some_and(|profile| profile.in_effect)
+        });
+        {
+            let state = window.global::<AppState>();
+            assert_eq!(PROFILE, state.get_eq_name().as_str());
+            assert!(
+                state
+                    .get_eq_profiles()
+                    .row_data(0)
+                    .is_some_and(|profile| profile.in_effect),
+                "the applied profile is marked in effect"
+            );
+        }
         assert_eq!(1, opener.opens(), "the preset uses the one open session");
         super::stop();
     }
@@ -2819,6 +2838,57 @@ mod tests {
                 old_curve,
                 row.curve.to_string(),
                 "the row is the new model's entry, not the replaced model's entry"
+            );
+        }
+        assert_eq!(1, opener.opens(), "the session change used the one session");
+        super::stop();
+    }
+
+    /// Reopening the same model must publish the same library again after the old models were cleared.
+    #[test]
+    fn the_library_republishes_an_unchanged_model_after_a_session_change() {
+        use crate::pilot::migration::fixture::PRESET;
+
+        let (_directory, window, _events, opener) = migrated_window();
+        with_backend(|backend| backend.library.detach(&window));
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(0, app.get_eq_profiles().row_count());
+            assert_eq!(0, app.get_preset_cards().row_count());
+            assert_eq!(0, app.get_presets().row_count());
+        }
+        let confirmed = a3954_state();
+        let next = view(ConnectionState::Ready(confirmed), Some(confirmed));
+        with_backend(|backend| backend.library.apply_view(&window, &next, true));
+        {
+            let app = window.global::<AppState>();
+            assert!(app.get_has_saved_profiles());
+            assert_eq!(1, app.get_eq_profiles().row_count());
+            assert_eq!(
+                PROFILE,
+                app.get_eq_profiles()
+                    .row_data(0)
+                    .expect("the unchanged profile is published again")
+                    .name
+                    .as_str()
+            );
+            assert_eq!(1, app.get_preset_cards().row_count());
+            assert_eq!(
+                PRESET,
+                app.get_preset_cards()
+                    .row_data(0)
+                    .expect("the unchanged preset card is published again")
+                    .name
+                    .as_str()
+            );
+            assert_eq!(1, app.get_presets().row_count());
+            assert_eq!(
+                PRESET,
+                app.get_presets()
+                    .row_data(0)
+                    .expect("the unchanged overview preset is published again")
+                    .name
+                    .as_str()
             );
         }
         assert_eq!(1, opener.opens(), "the session change used the one session");

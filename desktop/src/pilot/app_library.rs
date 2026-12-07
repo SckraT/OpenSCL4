@@ -134,7 +134,10 @@ impl LibraryBinding {
     }
 
     /// Clears the pages' library models while the next session opens.
-    fn clear_published(&self, window: &AppWindow) {
+    fn clear_published(&mut self, window: &AppWindow) {
+        // The next session must publish its models even when its library has the same fingerprints.
+        self.profiles_fingerprint.clear();
+        self.cards_fingerprint.clear();
         let state = window.global::<AppState>();
         state.set_has_saved_profiles(false);
         state.set_eq_profiles(ModelRc::new(VecModel::default()));

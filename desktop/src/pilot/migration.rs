@@ -1212,7 +1212,8 @@ pub(super) mod fixture {
 
     pub(in crate::pilot) const PROFILE: &str = "В дороге";
     pub(in crate::pilot) const PRESET: &str = "Работа";
-    pub(in crate::pilot) const PROFILE_GAINS: [i16; 10] = [-120, 0, 135, 0, 0, 0, 0, 0, 0, 0];
+    // The AppWindow test applies this profile, so its extreme gains stay within the measured writable range.
+    pub(in crate::pilot) const PROFILE_GAINS: [i16; 10] = [-120, 0, 134, 0, 0, 0, 0, 0, 0, 0];
     pub(in crate::pilot) const PRESET_GAINS: [i16; 10] = [60, 0, -30, 15, 0, 45, -60, 30, 0, -15];
 
     /// Creates the 1.x database at `path` as the release client of the previous version left it.
