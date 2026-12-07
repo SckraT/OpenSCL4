@@ -3,7 +3,9 @@ package com.oppzippy.openscq30.features.migration
 import android.content.Context
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMigrationException
 import com.oppzippy.openscq30.lib.bindings.ModularLegacyMigrationOutcome
+import com.oppzippy.openscq30.lib.bindings.ModularProfileStoreException
 import com.oppzippy.openscq30.lib.bindings.migrateLegacyProfileStore
+import com.oppzippy.openscq30.lib.bindings.storedProfileStoreSummary
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -109,8 +111,14 @@ internal sealed interface LegacyMigrationMarkerState {
     /** No completed migration was marked yet. */
     data object Absent : LegacyMigrationMarkerState
 
-    /** The store was published by a completed migration. */
-    data object Complete : LegacyMigrationMarkerState
+    /**
+     * The store was published by a completed migration.
+     *
+     * [imported] records whether the migration actually imported 1.x records or
+     * only activated a store that already existed; a later merge can use this
+     * instead of treating every marked store as fully imported.
+     */
+    data class Complete(val imported: Boolean) : LegacyMigrationMarkerState
 
     /** The marker carries a version this client does not know. */
     data class Unsupported(val version: Int) : LegacyMigrationMarkerState
@@ -119,11 +127,28 @@ internal sealed interface LegacyMigrationMarkerState {
     data object Invalid : LegacyMigrationMarkerState
 }
 
+/** The state of the store a completed migration claims it published. */
+internal sealed interface LegacyStoreState {
+    /** The store exists and is readable. */
+    data object Present : LegacyStoreState
+
+    /** The store is missing, for example after a partial restore. */
+    data object Missing : LegacyStoreState
+
+    /** The store exists but cannot be read; a repair must not overwrite it. */
+    data object Unreadable : LegacyStoreState
+}
+
 /** The version of the migration marker this client writes. */
 internal const val LEGACY_MIGRATION_MARKER_VERSION = 1
 
 @Serializable
-private data class MigrationMarker(val schemaVersion: Int)
+private data class MigrationMarker(
+    val schemaVersion: Int,
+    // A marker written before the flag existed still parses as "not imported",
+    // which makes a future merge re-check the 1.x data instead of assuming it.
+    val imported: Boolean = false,
+)
 
 /**
  * Runs the shared 1.x profile migration once at application start.
@@ -137,10 +162,12 @@ private data class MigrationMarker(val schemaVersion: Int)
  *
  * An existing `profiles.json` is not by itself a completed migration: a pilot
  * build may have saved its own profiles before the 1.x data was imported. The
- * marker records that the shared migration finished, so a store without a marker
- * is still merged by the shared layer once that API lands; this branch calls the
- * shared activation as it exists on the base revision and records the follow-up
- * in the pull request.
+ * marker records that the shared migration finished and whether it imported 1.x
+ * records, and the marker is cross-checked against the store: a lost or
+ * unreadable store behind a live marker is a typed cause instead of a silently
+ * empty library. This branch calls the shared activation as it exists on the
+ * base revision; the merge into a store that already held pilot data is the
+ * follow-up once #273 publishes `merge_legacy_profiles`.
  */
 @Singleton
 class LegacyProfileMigration private constructor(
@@ -150,8 +177,9 @@ class LegacyProfileMigration private constructor(
     private val sourceExists: (LegacyProfilePaths) -> Boolean,
     private val storeExists: (LegacyProfilePaths) -> Boolean,
     private val backupExists: (LegacyProfilePaths) -> Boolean,
+    private val storeState: (LegacyProfilePaths) -> LegacyStoreState,
     private val readMarker: (LegacyProfilePaths) -> LegacyMigrationMarkerState,
-    private val writeMarker: (LegacyProfilePaths) -> Unit,
+    private val writeMarker: (LegacyProfilePaths, Boolean) -> Unit,
 ) {
     @Inject
     constructor(@ApplicationContext context: Context) : this(
@@ -161,6 +189,7 @@ class LegacyProfileMigration private constructor(
         sourceExists = { File(it.source).exists() },
         storeExists = { File(it.destination).exists() },
         backupExists = { File(it.backup).exists() },
+        storeState = ::readStoreState,
         readMarker = ::readMarkerFile,
         writeMarker = ::writeMarkerFile,
     )
@@ -223,8 +252,7 @@ class LegacyProfileMigration private constructor(
         _state.value = LegacyProfileMigrationState.Running
         val state = try {
             when (val marker = readMarker(paths)) {
-                LegacyMigrationMarkerState.Complete ->
-                    LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE)
+                is LegacyMigrationMarkerState.Complete -> markerCompleted(marker)
 
                 is LegacyMigrationMarkerState.Unsupported -> LegacyProfileMigrationState.Failed(
                     LegacyProfileMigrationFailure.MIGRATION_MARKER_UNSUPPORTED,
@@ -250,6 +278,46 @@ class LegacyProfileMigration private constructor(
         state
     }
 
+    /** Reports a completed migration only while its store is still there. */
+    private fun markerCompleted(marker: LegacyMigrationMarkerState.Complete): LegacyProfileMigrationState =
+        when (storeState(paths)) {
+            LegacyStoreState.Present -> LegacyProfileMigrationState.Completed(
+                if (marker.imported) {
+                    LegacyProfileMigrationResult.IMPORTED
+                } else {
+                    LegacyProfileMigrationResult.ALREADY_ACTIVE
+                },
+            )
+
+            // A restored data directory or a manual removal can lose the store while
+            // the marker stays. The retained snapshot (or the source) still rebuilds
+            // it, and the marker is rewritten with the observed outcome.
+            LegacyStoreState.Missing -> repairMissingStore()
+
+            // A damaged store is reported, not overwritten: the user can restore it
+            // and press Retry.
+            LegacyStoreState.Unreadable -> LegacyProfileMigrationState.Failed(
+                LegacyProfileMigrationFailure.STORE_UNREADABLE,
+            )
+        }
+
+    /** Rebuilds a store a completed migration claims to have published. */
+    private fun repairMissingStore(): LegacyProfileMigrationState {
+        val result = migrate(paths).getOrElse { failure ->
+            return LegacyProfileMigrationState.Failed(failure.asMigrationFailure())
+        }
+        try {
+            writeMarker(paths, result == LegacyProfileMigrationResult.IMPORTED)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            return LegacyProfileMigrationState.Failed(
+                LegacyProfileMigrationFailure.MIGRATION_MARKER_IO,
+            )
+        }
+        return LegacyProfileMigrationState.Completed(result)
+    }
+
     /** Runs the shared migration when no completed migration is marked yet. */
     private fun migrateUnmarked(): LegacyProfileMigrationState {
         if (!sourceExists(paths) && !storeExists(paths) && !backupExists(paths)) {
@@ -261,11 +329,11 @@ class LegacyProfileMigration private constructor(
         val result = migrate(paths).getOrElse { failure ->
             return LegacyProfileMigrationState.Failed(failure.asMigrationFailure())
         }
-        // The marker is written only after the shared migration published the
-        // whole store, so a partial marker never marks a partial migration. A
-        // retry repeats the shared activation and then the marker.
+        // The marker records whether the shared migration imported 1.x records or
+        // only activated an existing store. It is written only after the whole
+        // store is published, so a partial marker never marks a partial migration.
         try {
-            writeMarker(paths)
+            writeMarker(paths, result == LegacyProfileMigrationResult.IMPORTED)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Throwable) {
@@ -285,10 +353,11 @@ class LegacyProfileMigration private constructor(
             sourceExists: (LegacyProfilePaths) -> Boolean,
             storeExists: (LegacyProfilePaths) -> Boolean,
             backupExists: (LegacyProfilePaths) -> Boolean = { false },
+            storeState: (LegacyProfilePaths) -> LegacyStoreState = { LegacyStoreState.Present },
             readMarker: (LegacyProfilePaths) -> LegacyMigrationMarkerState = {
                 LegacyMigrationMarkerState.Absent
             },
-            writeMarker: (LegacyProfilePaths) -> Unit = {},
+            writeMarker: (LegacyProfilePaths, Boolean) -> Unit = { _, _ -> },
         ): LegacyProfileMigration = LegacyProfileMigration(
             paths = paths,
             dispatcher = dispatcher,
@@ -296,6 +365,7 @@ class LegacyProfileMigration private constructor(
             sourceExists = sourceExists,
             storeExists = storeExists,
             backupExists = backupExists,
+            storeState = storeState,
             readMarker = readMarker,
             writeMarker = writeMarker,
         )
@@ -339,7 +409,7 @@ internal fun readMarkerFile(paths: LegacyProfilePaths): LegacyMigrationMarkerSta
     return try {
         val marker = Json.decodeFromString<MigrationMarker>(file.readText())
         if (marker.schemaVersion == LEGACY_MIGRATION_MARKER_VERSION) {
-            LegacyMigrationMarkerState.Complete
+            LegacyMigrationMarkerState.Complete(imported = marker.imported)
         } else {
             LegacyMigrationMarkerState.Unsupported(marker.schemaVersion)
         }
@@ -352,7 +422,7 @@ internal fun readMarkerFile(paths: LegacyProfilePaths): LegacyMigrationMarkerSta
 }
 
 /** Publishes the completed-migration marker with one atomic rename. */
-internal fun writeMarkerFile(paths: LegacyProfilePaths) {
+internal fun writeMarkerFile(paths: LegacyProfilePaths, imported: Boolean) {
     val file = File(paths.marker)
     val directory = file.parentFile ?: File(".")
     if (!directory.exists()) {
@@ -361,7 +431,12 @@ internal fun writeMarkerFile(paths: LegacyProfilePaths) {
     val temporary = File.createTempFile("profiles-migration", ".tmp", directory)
     try {
         temporary.writeText(
-            Json.encodeToString(MigrationMarker(LEGACY_MIGRATION_MARKER_VERSION)),
+            Json.encodeToString(
+                MigrationMarker(
+                    schemaVersion = LEGACY_MIGRATION_MARKER_VERSION,
+                    imported = imported,
+                ),
+            ),
         )
         Files.move(
             temporary.toPath(),
@@ -372,6 +447,16 @@ internal fun writeMarkerFile(paths: LegacyProfilePaths) {
     } finally {
         if (temporary.exists()) temporary.delete()
     }
+}
+
+/** Reads the store a completed migration claims to have published. */
+internal fun readStoreState(paths: LegacyProfilePaths): LegacyStoreState = try {
+    storedProfileStoreSummary(paths.destination)
+    LegacyStoreState.Present
+} catch (_: ModularProfileStoreException.Missing) {
+    LegacyStoreState.Missing
+} catch (_: ModularProfileStoreException) {
+    LegacyStoreState.Unreadable
 }
 
 /** Maps every typed migration error of the bridge onto the client failure vocabulary. */

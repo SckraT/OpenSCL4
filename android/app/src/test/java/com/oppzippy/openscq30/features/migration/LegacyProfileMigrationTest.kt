@@ -32,6 +32,7 @@ class LegacyProfileMigrationTest {
 
     private val migrationCalls = AtomicInteger(0)
     private val markerWrites = AtomicInteger(0)
+    private val markerImports = mutableListOf<Boolean>()
 
     private fun migration(
         sourceExists: Boolean = true,
@@ -42,6 +43,7 @@ class LegacyProfileMigrationTest {
             LegacyProfileMigrationResult.IMPORTED,
         ),
         markerWriteFailure: Throwable? = null,
+        storeState: LegacyStoreState = LegacyStoreState.Present,
     ): LegacyProfileMigration = LegacyProfileMigration.forTest(
         paths = paths,
         dispatcher = Dispatchers.Default,
@@ -52,10 +54,12 @@ class LegacyProfileMigrationTest {
         sourceExists = { sourceExists },
         storeExists = { storeExists },
         backupExists = { backupExists },
+        storeState = { storeState },
         readMarker = { marker },
-        writeMarker = {
+        writeMarker = { _, imported ->
             markerWriteFailure?.let { throw it }
             markerWrites.incrementAndGet()
+            markerImports += imported
         },
     )
 
@@ -102,15 +106,111 @@ class LegacyProfileMigrationTest {
         val migration = migration(
             sourceExists = true,
             storeExists = true,
-            marker = LegacyMigrationMarkerState.Complete,
+            marker = LegacyMigrationMarkerState.Complete(imported = true),
+        )
+
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            migration.ensureMigrated(),
+        )
+        assertEquals("a marked migration must not run again", 0, migrationCalls.get())
+        assertEquals(0, markerWrites.get())
+    }
+
+    @Test
+    fun aCompletedMarkerWithALostStoreRepairsItFromTheRetainedData() = runBlocking {
+        val migration = migration(
+            sourceExists = false,
+            storeExists = false,
+            backupExists = true,
+            marker = LegacyMigrationMarkerState.Complete(imported = true),
+            storeState = LegacyStoreState.Missing,
+        )
+
+        // The marker says the migration finished, but the store was lost in a
+        // partial restore; the retained snapshot rebuilds it and the marker keeps
+        // the imported outcome.
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            migration.ensureMigrated(),
+        )
+        assertEquals(1, migrationCalls.get())
+        assertEquals(listOf(true), markerImports)
+    }
+
+    @Test
+    fun aCompletedMarkerWithALostStoreAndNoRetainedDataIsATypedCause() = runBlocking {
+        val migration = migration(
+            sourceExists = false,
+            storeExists = false,
+            backupExists = false,
+            marker = LegacyMigrationMarkerState.Complete(imported = true),
+            storeState = LegacyStoreState.Missing,
+            result = Result.failure(
+                legacyProfileMigrationFailure(LegacyProfileMigrationFailure.LEGACY_DATABASE),
+            ),
+        )
+
+        assertEquals(
+            LegacyProfileMigrationState.Failed(LegacyProfileMigrationFailure.LEGACY_DATABASE),
+            migration.ensureMigrated(),
+        )
+        assertEquals("the repair was attempted", 1, migrationCalls.get())
+        assertEquals("a failed repair writes no marker", 0, markerWrites.get())
+    }
+
+    @Test
+    fun aCompletedMarkerWithAnUnreadableStoreIsATypedCause() = runBlocking {
+        val migration = migration(
+            sourceExists = true,
+            storeExists = true,
+            marker = LegacyMigrationMarkerState.Complete(imported = false),
+            storeState = LegacyStoreState.Unreadable,
+        )
+
+        assertEquals(
+            LegacyProfileMigrationState.Failed(LegacyProfileMigrationFailure.STORE_UNREADABLE),
+            migration.ensureMigrated(),
+        )
+        assertEquals("a damaged store is reported, not overwritten", 0, migrationCalls.get())
+        assertEquals(0, markerWrites.get())
+    }
+
+    @Test
+    fun anActivatedExistingStoreIsMarkedAsNotImported() = runBlocking {
+        val migration = migration(
+            result = Result.success(LegacyProfileMigrationResult.ALREADY_ACTIVE),
         )
 
         assertEquals(
             LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
             migration.ensureMigrated(),
         )
-        assertEquals("a marked migration must not run again", 0, migrationCalls.get())
-        assertEquals(0, markerWrites.get())
+        assertEquals(
+            "the marker records that no 1.x records were imported",
+            listOf(false),
+            markerImports,
+        )
+    }
+
+    @Test
+    fun aMarkerWithoutTheImportedFlagReadsAsNotImported() {
+        val directory = createTempDir("legacy-marker")
+        try {
+            val markerPaths = LegacyProfilePaths(
+                source = File(directory, "openscq30_lib.sqlite").path,
+                backup = File(directory, "legacy-profiles.sqlite").path,
+                destination = File(directory, "profiles.json").path,
+                marker = File(directory, "profiles-migration.json").path,
+            )
+            File(markerPaths.marker).writeText("""{"schemaVersion":1}""")
+            assertEquals(
+                LegacyMigrationMarkerState.Complete(imported = false),
+                readMarkerFile(markerPaths),
+            )
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 
     @Test
@@ -156,10 +256,12 @@ class LegacyProfileMigrationTest {
             sourceExists = { true },
             storeExists = { false },
             backupExists = { false },
+            storeState = { LegacyStoreState.Present },
             readMarker = { LegacyMigrationMarkerState.Absent },
-            writeMarker = {
+            writeMarker = { _, imported ->
                 writeFailure?.let { throw it }
                 markerWrites.incrementAndGet()
+                markerImports += imported
             },
         )
 
@@ -224,8 +326,12 @@ class LegacyProfileMigrationTest {
             sourceExists = { true },
             storeExists = { false },
             backupExists = { false },
+            storeState = { LegacyStoreState.Present },
             readMarker = { LegacyMigrationMarkerState.Absent },
-            writeMarker = { markerWrites.incrementAndGet() },
+            writeMarker = { _, imported ->
+                markerWrites.incrementAndGet()
+                markerImports += imported
+            },
         )
 
         assertEquals(
@@ -259,8 +365,12 @@ class LegacyProfileMigrationTest {
             sourceExists = { true },
             storeExists = { false },
             backupExists = { false },
+            storeState = { LegacyStoreState.Present },
             readMarker = { LegacyMigrationMarkerState.Absent },
-            writeMarker = { markerWrites.incrementAndGet() },
+            writeMarker = { _, imported ->
+                markerWrites.incrementAndGet()
+                markerImports += imported
+            },
         )
 
         assertEquals(
@@ -284,8 +394,12 @@ class LegacyProfileMigrationTest {
             sourceExists = { true },
             storeExists = { false },
             backupExists = { false },
+            storeState = { LegacyStoreState.Present },
             readMarker = { LegacyMigrationMarkerState.Absent },
-            writeMarker = { markerWrites.incrementAndGet() },
+            writeMarker = { _, imported ->
+                markerWrites.incrementAndGet()
+                markerImports += imported
+            },
         )
 
         val first = async(Dispatchers.Default) { migration.ensureMigrated() }
@@ -322,8 +436,16 @@ class LegacyProfileMigrationTest {
             )
             assertEquals(LegacyMigrationMarkerState.Absent, readMarkerFile(markerPaths))
 
-            writeMarkerFile(markerPaths)
-            assertEquals(LegacyMigrationMarkerState.Complete, readMarkerFile(markerPaths))
+            writeMarkerFile(markerPaths, imported = true)
+            assertEquals(
+                LegacyMigrationMarkerState.Complete(imported = true),
+                readMarkerFile(markerPaths),
+            )
+            writeMarkerFile(markerPaths, imported = false)
+            assertEquals(
+                LegacyMigrationMarkerState.Complete(imported = false),
+                readMarkerFile(markerPaths),
+            )
 
             File(markerPaths.marker).writeText("""{"schemaVersion":7}""")
             assertEquals(

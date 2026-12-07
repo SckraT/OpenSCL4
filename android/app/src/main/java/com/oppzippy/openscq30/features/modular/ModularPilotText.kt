@@ -192,6 +192,8 @@ internal fun LegacyProfileMigrationState.summaryRes(): Int = when (this) {
 /** Resource of the typed cause of an unreadable migrated preset library. */
 @StringRes
 internal fun StoredQuickPresetFailure.summaryRes(): Int = when (this) {
+    StoredQuickPresetFailure.MISSING -> R.string.modular_pilot_presets_failure_missing
+
     StoredQuickPresetFailure.UNREADABLE -> R.string.modular_pilot_presets_failure_unreadable
 
     StoredQuickPresetFailure.UNSUPPORTED_VERSION ->

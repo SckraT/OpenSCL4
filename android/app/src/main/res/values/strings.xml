@@ -279,6 +279,7 @@
     <string name="modular_pilot_stored_preset_result">Migrated preset</string>
     <string name="modular_pilot_stored_preset_omitted">%1$d further 1.x settings stay saved but are outside the pilot</string>
     <string name="modular_pilot_stored_presets_failure">Migrated presets are unavailable: %1$s</string>
+    <string name="modular_pilot_presets_failure_missing">the profile store does not exist</string>
     <string name="modular_pilot_presets_failure_unreadable">the profile store cannot be read</string>
     <string name="modular_pilot_presets_failure_unsupported_version">the profile store version is not supported</string>
     <string name="modular_pilot_presets_failure_invalid_data">the profile store contains invalid data</string>

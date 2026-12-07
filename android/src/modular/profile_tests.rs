@@ -19,7 +19,7 @@ use rusqlite::Connection;
 use super::{
     profiles::{
         ModularLegacyMigrationError, ModularLegacyMigrationOutcome, ModularProfileStoreError,
-        migrate_legacy_profile_store, stored_quick_preset_names,
+        migrate_legacy_profile_store, stored_profile_store_summary, stored_quick_preset_names,
     },
     service::ModularSessionService,
     types::{
@@ -190,9 +190,10 @@ fn source_bytes(paths: &Paths) -> Vec<u8> {
 
 /// The stored profile of a public model code.
 ///
-/// The shared migration normalizes `ProfileKey.model` to the public code; a store
-/// written before that change keeps the 1.x name, so the assertion goes through
-/// the same public code the resolver uses instead of pinning either spelling.
+/// The shared contract after #273 normalizes a known `ProfileKey.model` to the
+/// public code; the base revision copies the 1.x name verbatim. The assertion
+/// goes through the same model mapping the resolver uses instead of pinning
+/// either spelling, so it holds before and after the #273 merge.
 fn profile_of<'a>(
     snapshot: &'a ProfileSnapshot,
     public_code: &str,
@@ -518,7 +519,7 @@ fn a_slot_resolves_by_model_and_name_across_both_model_spellings() {
 fn a_store_written_with_the_raw_1_x_model_keys_still_resolves() {
     let paths = Paths::new();
     let store = ProfileStore::new(&paths.destination);
-    // A store written before the shared normalization keeps the 1.x model name.
+    // On the base revision the shared migration copies the 1.x model name\n    // verbatim; the known-only contract after #273 writes the public code. This\n    // compatibility test pins the raw spelling the base revision produces.
     store
         .replace(&ProfileSnapshot {
             equalizer_profiles: Vec::new(),
@@ -633,8 +634,7 @@ fn a_slot_resolves_after_the_shared_model_normalization() {
         Some(super::types::ModularSoundMode::NoiseCanceling)
     );
 
-    // The store carries the public model code the shared migration writes after
-    // its normalization; a Room slot still stores the 1.x model name.
+    // After #273 the store carries the public model code; a Room slot still\n    // stores the 1.x model name, and the base-revision store keeps that name too.
     let applied = service
         .apply_stored_quick_preset(
             paths.destination.display().to_string(),
@@ -932,4 +932,172 @@ fn the_retained_snapshot_includes_committed_wal_updates() {
         )
         .expect("the retained snapshot has the committed update");
     assert_eq!(gains, "[22]");
+}
+
+/// The completed-migration marker check reads the store it claims was published.
+#[test]
+fn the_store_summary_distinguishes_a_missing_store_from_a_readable_one() {
+    let paths = Paths::new();
+    assert!(matches!(
+        stored_profile_store_summary(paths.destination.display().to_string()),
+        Err(ModularProfileStoreError::Missing)
+    ));
+
+    drop(legacy_fixture(&paths.source));
+    paths.migrate().expect("the 1.x data migrates");
+    let summary = stored_profile_store_summary(paths.destination.display().to_string())
+        .expect("the published store is readable");
+    assert_eq!(summary.equalizer_profiles, 2);
+    assert_eq!(summary.quick_presets, 2);
+
+    std::fs::write(&paths.destination, b"{not a profile store}").expect("the store is corrupt");
+    assert!(matches!(
+        stored_profile_store_summary(paths.destination.display().to_string()),
+        Err(ModularProfileStoreError::Unreadable)
+    ));
+}
+
+/// A strength whose mode is disabled cannot be expressed as a measured write.
+#[test]
+fn a_strength_without_its_mode_is_a_typed_refusal() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![super::profiles::test_quick_preset(
+                "A3954",
+                "Только сила",
+                vec![super::profiles::test_preset_field(
+                    "manualNoiseCanceling",
+                    PresetValue::I32(3),
+                    true,
+                )],
+            )],
+        })
+        .expect("the store is published");
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service.open().expect("the virtual A3954 session opens");
+    let ready = wait_for_ready(&updates);
+    let before = ready_snapshot(&ready);
+
+    let refused = service
+        .apply_stored_quick_preset(
+            paths.destination.display().to_string(),
+            "A3954".to_owned(),
+            "Только сила".to_owned(),
+        )
+        .expect("the refusal is a typed result");
+    assert_eq!(
+        refused.omitted_fields, 1,
+        "the unapplied strength is counted as omitted"
+    );
+    assert!(matches!(
+        refused.result,
+        ModularWriteResult::Rejected {
+            reason: ModularRejection::UnsupportedSetting,
+        }
+    ));
+    assert_eq!(
+        ready_snapshot(&service.current_view()),
+        before,
+        "the refusal must not confirm the current state as applied"
+    );
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+/// A strength that belongs to another mode is stored data outside the applied mode.
+#[test]
+fn a_strength_of_another_mode_is_counted_as_omitted() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![super::profiles::test_quick_preset(
+                "A3954",
+                "Нормальный с чужой силой",
+                vec![
+                    super::profiles::test_preset_field(
+                        "ambientSoundMode",
+                        PresetValue::String("Normal".to_owned()),
+                        true,
+                    ),
+                    super::profiles::test_preset_field(
+                        "manualNoiseCanceling",
+                        PresetValue::I32(3),
+                        true,
+                    ),
+                ],
+            )],
+        })
+        .expect("the store is published");
+    let service = ModularSessionService::new();
+    let (recorder, updates) = Recorder::new();
+    let subscription = service.subscribe(recorder);
+    service.open().expect("the virtual A3954 session opens");
+    wait_for_ready(&updates);
+
+    let applied = service
+        .apply_stored_quick_preset(
+            paths.destination.display().to_string(),
+            "A3954".to_owned(),
+            "Нормальный с чужой силой".to_owned(),
+        )
+        .expect("the stored mode applies");
+    assert_eq!(applied.omitted_fields, 1);
+    let ModularWriteResult::Applied { snapshot } = applied.result else {
+        panic!("the normal mode should be confirmed: {:?}", applied.result);
+    };
+    assert_eq!(snapshot.mode, Some(super::types::ModularSoundMode::Normal));
+    assert_eq!(snapshot.mode_position, Some(6));
+
+    subscription.unsubscribe();
+    let _ = service.close_session();
+}
+
+/// An unknown or legacy-only model keeps its stored spelling verbatim.
+#[test]
+fn an_unknown_model_key_resolves_only_with_its_own_spelling() {
+    let paths = Paths::new();
+    let store = ProfileStore::new(&paths.destination);
+    store
+        .replace(&ProfileSnapshot {
+            equalizer_profiles: Vec::new(),
+            quick_presets: vec![
+                quick_preset("SoundcoreDevelopment", PRESET),
+                quick_preset("SoundcoreUnknownModel", "Другой"),
+            ],
+        })
+        .expect("the store is published");
+
+    assert_eq!(
+        stored_quick_preset_names(
+            paths.destination.display().to_string(),
+            "SoundcoreDevelopment".to_owned()
+        )
+        .expect("the store is readable"),
+        [PRESET],
+    );
+    assert!(
+        stored_quick_preset_names(
+            paths.destination.display().to_string(),
+            "Development".to_owned()
+        )
+        .expect("the store is readable")
+        .is_empty(),
+        "a stripped spelling of an unknown model is a different key",
+    );
+    assert_eq!(
+        stored_quick_preset_names(
+            paths.destination.display().to_string(),
+            "SoundcoreUnknownModel".to_owned()
+        )
+        .expect("the store is readable"),
+        ["Другой"],
+    );
 }

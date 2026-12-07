@@ -9,6 +9,10 @@ class StoredQuickPresetMappingTest {
     @Test
     fun everyTypedStoreErrorMapsToAClientCause() {
         assertEquals(
+            StoredQuickPresetFailure.MISSING,
+            ModularProfileStoreException.Missing().toStoreFailure(),
+        )
+        assertEquals(
             StoredQuickPresetFailure.UNREADABLE,
             ModularProfileStoreException.Unreadable().toStoreFailure(),
         )

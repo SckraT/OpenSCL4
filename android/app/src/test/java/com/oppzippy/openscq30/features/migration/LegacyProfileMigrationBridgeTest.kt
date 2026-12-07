@@ -43,8 +43,11 @@ class LegacyProfileMigrationBridgeTest {
             migrateThroughBridge(paths).getOrThrow(),
         )
         assertEquals(LegacyMigrationMarkerState.Absent, readMarkerFile(paths))
-        writeMarkerFile(paths)
-        assertEquals(LegacyMigrationMarkerState.Complete, readMarkerFile(paths))
+        writeMarkerFile(paths, imported = true)
+        assertEquals(
+            LegacyMigrationMarkerState.Complete(imported = true),
+            readMarkerFile(paths),
+        )
         assertEquals(
             "a repeated start activates the published store",
             LegacyProfileMigrationResult.ALREADY_ACTIVE,
@@ -92,6 +95,7 @@ class LegacyProfileMigrationBridgeTest {
             sourceExists = { File(it.source).exists() },
             storeExists = { File(it.destination).exists() },
             backupExists = { File(it.backup).exists() },
+            storeState = ::readStoreState,
             readMarker = ::readMarkerFile,
             writeMarker = ::writeMarkerFile,
         )
@@ -113,12 +117,98 @@ class LegacyProfileMigrationBridgeTest {
             sourceExists = { File(it.source).exists() },
             storeExists = { File(it.destination).exists() },
             backupExists = { File(it.backup).exists() },
+            storeState = ::readStoreState,
             readMarker = ::readMarkerFile,
             writeMarker = ::writeMarkerFile,
         )
         assertEquals(
-            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            "a restart reports the completed import from the marker",
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
             restarted.ensureMigrated(),
         )
     }
+
+    @Test(timeout = 30_000)
+    fun a_lost_store_behind_a_live_marker_is_rebuilt_from_the_retained_snapshot() = runBlocking {
+        val root = temporaryFolder.newFolder("lost-store")
+        val paths = paths(root)
+        createLegacyDatabase(paths)
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            manager(paths).ensureMigrated(),
+        )
+        assertEquals(
+            "the successful import is marked as imported",
+            LegacyMigrationMarkerState.Complete(imported = true),
+            readMarkerFile(paths),
+        )
+
+        // A partial restore lost the store but kept the marker and the snapshot.
+        File(paths.destination).delete()
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            manager(paths).ensureMigrated(),
+        )
+        assertTrue("the repair publishes the store again", File(paths.destination).exists())
+        assertEquals(
+            LegacyMigrationMarkerState.Complete(imported = true),
+            readMarkerFile(paths),
+        )
+    }
+
+    @Test(timeout = 30_000)
+    fun a_lost_store_without_retained_data_is_a_typed_retryable_cause() = runBlocking {
+        val root = temporaryFolder.newFolder("lost-store-without-data")
+        val paths = paths(root)
+        createLegacyDatabase(paths)
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            manager(paths).ensureMigrated(),
+        )
+        File(paths.destination).delete()
+        File(paths.source).delete()
+        File(paths.backup).delete()
+
+        val state = manager(paths).ensureMigrated()
+        assertEquals(
+            LegacyProfileMigrationState.Failed(LegacyProfileMigrationFailure.LEGACY_DATABASE),
+            state,
+        )
+        assertTrue("the failure keeps the marker", File(paths.marker).exists())
+    }
+
+    @Test(timeout = 30_000)
+    fun an_activated_existing_store_is_marked_as_not_imported() = runBlocking {
+        val root = temporaryFolder.newFolder("already-active")
+        val paths = paths(root)
+        createLegacyDatabase(paths)
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.IMPORTED),
+            manager(paths).ensureMigrated(),
+        )
+        // A build that saved its own store first: the marker is absent while the
+        // store exists, so the shared activation reports an existing store and the
+        // marker records that no 1.x records were imported.
+        File(paths.marker).delete()
+        assertEquals(
+            LegacyProfileMigrationState.Completed(LegacyProfileMigrationResult.ALREADY_ACTIVE),
+            manager(paths).ensureMigrated(),
+        )
+        assertEquals(
+            LegacyMigrationMarkerState.Complete(imported = false),
+            readMarkerFile(paths),
+        )
+    }
+
+    private fun manager(paths: LegacyProfilePaths): LegacyProfileMigration = LegacyProfileMigration.forTest(
+        paths = paths,
+        dispatcher = Dispatchers.IO,
+        migrate = ::migrateThroughBridge,
+        sourceExists = { File(it.source).exists() },
+        storeExists = { File(it.destination).exists() },
+        backupExists = { File(it.backup).exists() },
+        storeState = ::readStoreState,
+        readMarker = ::readMarkerFile,
+        writeMarker = ::writeMarkerFile,
+    )
 }

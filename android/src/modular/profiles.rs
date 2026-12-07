@@ -95,7 +95,10 @@ impl From<ProfileMigrationError> for ModularLegacyMigrationError {
 /// Why the active profile store could not be read for the preset library.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum ModularProfileStoreError {
-    /// The store file is missing or unreadable.
+    /// The store file does not exist yet.
+    #[error("the profile store does not exist")]
+    Missing,
+    /// The store file exists but cannot be read.
     #[error("the profile store could not be read")]
     Unreadable,
     /// The store carries an unknown schema version.
@@ -165,10 +168,11 @@ pub fn migrate_legacy_profile_store(
 /// The names of the quick presets a migrated store holds for one model.
 ///
 /// The model may be a 1.x model name (`SoundcoreA3954`) or a public model code
-/// (`A3954`); both resolve to the same entries so a Room slot stored by the 1.x
-/// client keeps resolving after the migration started publishing public codes.
-/// A missing store is an empty library, not an error: the migration may not have
-/// run yet.
+/// (`A3954`); both resolve to the same entries through [`stored_model_code`], so
+/// a Room slot stored by the 1.x client keeps resolving on the base revision and
+/// after #273 normalizes the stored keys. A missing store is an empty library,
+/// not an error: the migration may not have run yet; the completed-migration
+/// marker check is what reports a lost store.
 #[uniffi::export]
 pub fn stored_quick_preset_names(
     store: String,
@@ -193,16 +197,49 @@ fn load_snapshot(store: &str) -> Result<Option<ProfileSnapshot>, ModularProfileS
     ProfileStore::new(store).load().map_err(Into::into)
 }
 
+/// Loads the active snapshot of a store that must already exist.
+fn load_required_snapshot(store: &str) -> Result<ProfileSnapshot, ModularProfileStoreError> {
+    load_snapshot(store)?.ok_or(ModularProfileStoreError::Missing)
+}
+
+/// The number of stored profiles and quick presets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModularProfileStoreSummary {
+    /// Stored equalizer profiles.
+    pub equalizer_profiles: u32,
+    /// Stored quick presets.
+    pub quick_presets: u32,
+}
+
+/// Reads a store that a completed migration must have published.
+///
+/// The completed-migration marker is not enough on its own: a restored data
+/// directory or a manual removal can lose the store while the marker stays. The
+/// platform client checks this before it reports the migration as active, so a
+/// missing or unreadable store becomes a typed cause with a repair retry instead
+/// of a silently empty library.
+#[uniffi::export]
+pub fn stored_profile_store_summary(
+    store: String,
+) -> Result<ModularProfileStoreSummary, ModularProfileStoreError> {
+    let snapshot = load_required_snapshot(&store)?;
+    Ok(ModularProfileStoreSummary {
+        equalizer_profiles: snapshot.equalizer_profiles.len() as u32,
+        quick_presets: snapshot.quick_presets.len() as u32,
+    })
+}
+
 /// The known-only model code of a model spelling stored by a client.
 ///
-/// The shared migration contract writes `ProfileKey.model` as the public code of
-/// a known model (`SoundcoreA3954` -> `A3954`) and keeps any other value
-/// verbatim: an unknown model or a legacy-only name such as
+/// The shared migration contract **after #273** writes `ProfileKey.model` as the
+/// public code of a known model (`SoundcoreA3954` -> `A3954`) and keeps any other
+/// value verbatim: an unknown model or a legacy-only name such as
 /// `SoundcoreDevelopment` is not renamed into a code the core does not
-/// recognize. A Room slot saved by the 1.x client always carries the 1.x
-/// spelling, so this is the single rule that maps a slot or a stored key onto
-/// the shared model key. Stripping the prefix is idempotent, so a store written
-/// before the shared normalization resolves through the same rule.
+/// recognize. On the current base revision the shared migration still copies the
+/// 1.x `device_model` verbatim, and a Room slot saved by the 1.x client always
+/// carries that 1.x spelling, so this is the single rule that maps a slot or a
+/// stored key onto the shared model key: stripping the prefix is idempotent, so
+/// the same rule resolves a store written before #273 and one written after it.
 pub fn stored_model_code(model: &str) -> &str {
     let code = model.strip_prefix("Soundcore").unwrap_or(model);
     if registry::by_code(code).is_some() {
@@ -260,6 +297,7 @@ pub fn quick_preset_values(
     let mut mode = None;
     let mut noise_canceling = None;
     let mut transparency = None;
+    let mut strength_fields = 0_u32;
     for field in preset.fields.iter().filter(|field| field.is_enabled) {
         match field.setting_id.as_str() {
             // A 1.x preset stores the mode as its enum name, for example
@@ -269,11 +307,17 @@ pub fn quick_preset_values(
                 None => omitted += 1,
             },
             "manualNoiseCanceling" => match field.value {
-                PresetValue::I32(strength) => noise_canceling = Some(strength),
+                PresetValue::I32(strength) => {
+                    noise_canceling = Some(strength);
+                    strength_fields += 1;
+                }
                 _ => omitted += 1,
             },
             "manualTransparency" => match field.value {
-                PresetValue::I32(strength) => transparency = Some(strength),
+                PresetValue::I32(strength) => {
+                    transparency = Some(strength);
+                    strength_fields += 1;
+                }
                 _ => omitted += 1,
             },
             "volumeAdjustments" => match equalizer(&field.value, state.model) {
@@ -292,23 +336,44 @@ pub fn quick_preset_values(
         // A client accepted a stored strength may be out of the writable range;
         // clamping belongs to the client layer, exactly as in the desktop pilot.
         .map(|strength| strength.clamp(1, 5));
+        // A strength that belongs to another mode than the stored one is not
+        // applied; it is stored data outside this preset's mode and counts as
+        // omitted instead of disappearing from the projection.
+        let unused_strengths = match mode {
+            SoundMode::NoiseCanceling => strength_fields - u32::from(noise_canceling.is_some()),
+            SoundMode::Transparency => strength_fields - u32::from(transparency.is_some()),
+            SoundMode::Normal | SoundMode::AirplaneMode => strength_fields,
+        };
         let position = shared_mode_name(mode).and_then(|name| scale_position(name, strength));
-        match (position, state.model.capabilities()) {
+        let applied = match (position, state.model.capabilities()) {
             (Some(position), capabilities) if capabilities.positioned_sound_mode_write => {
                 match u8::try_from(position) {
                     Ok(position) => {
                         values.sound_mode = Some(SoundModeSetting { mode, position });
+                        true
                     }
-                    Err(_) => omitted += 1,
+                    Err(_) => false,
                 }
             }
             (_, capabilities) if capabilities.ambient_sound_mode_write => {
                 values.ambient_sound_mode = Some(mode);
+                true
             }
             // A mode the shared scale does not show and the model does not write
             // through the ambient setting stays stored and is reported as omitted.
-            _ => omitted += 1,
+            _ => false,
+        };
+        if applied {
+            omitted += unused_strengths;
+        } else {
+            // The mode itself is outside the projection, so its strength fields
+            // are not applied either.
+            omitted += 1 + strength_fields;
         }
+    } else if strength_fields > 0 {
+        // A strength without its mode cannot be expressed as a measured write:
+        // the preset is refused instead of confirming the current state.
+        omitted += strength_fields;
     }
     (values, omitted)
 }

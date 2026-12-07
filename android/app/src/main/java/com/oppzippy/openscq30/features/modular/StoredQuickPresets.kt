@@ -20,7 +20,10 @@ import kotlinx.coroutines.withContext
 
 /** Why the migrated preset library cannot be read. */
 enum class StoredQuickPresetFailure {
-    /** The store file is missing or unreadable. */
+    /** The store file does not exist yet. */
+    MISSING,
+
+    /** The store file exists but cannot be read. */
     UNREADABLE,
 
     /** The store carries a schema version this client does not know. */
@@ -120,6 +123,7 @@ class MigratedStoredQuickPresets internal constructor(
 
 /** Maps every typed profile-store error of the bridge onto the client failure vocabulary. */
 internal fun ModularProfileStoreException.toStoreFailure(): StoredQuickPresetFailure = when (this) {
+    is ModularProfileStoreException.Missing -> StoredQuickPresetFailure.MISSING
     is ModularProfileStoreException.Unreadable -> StoredQuickPresetFailure.UNREADABLE
     is ModularProfileStoreException.UnsupportedVersion -> StoredQuickPresetFailure.UNSUPPORTED_VERSION
     is ModularProfileStoreException.InvalidData -> StoredQuickPresetFailure.INVALID_DATA

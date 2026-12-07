@@ -101,10 +101,12 @@ marked with a versioned `profiles-migration.json` next to the store, so an
 existing `profiles.json` that a pilot build saved first is not mistaken for a
 finished migration; a retained snapshot alone is retried without the source. A
 Room quick preset slot keeps resolving by the model and preset name it stored: the
-slot's 1.x spelling is mapped to the known-only model code the shared migration
-writes, unknown names stay verbatim, the bridge applies the stored sound mode and
-equalizer through the modular session, and the pilot reports how many stored 1.x
-fields stay outside its projection. The retained 1.x database keeps the saved
+slot's 1.x spelling is mapped to the shared model key, which after #273 is the
+public code of a known model and the verbatim name of an unknown one, and before
+that merge the same idempotent mapping accepts a store that still carries the 1.x
+`device_model`; the bridge applies the stored sound mode and equalizer through the
+modular session, and the pilot reports how many stored 1.x fields stay outside its
+projection. The retained 1.x database keeps the saved
 devices and the manual equalizer-profile import, and the widget, tile and
 preference files are untouched.
 
