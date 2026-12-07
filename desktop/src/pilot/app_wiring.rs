@@ -28,22 +28,21 @@ use openscq30_lib::{
     DeviceModel,
     client::{
         battery::{BatteryLabel, DeviceBattery, with_missing_earbud},
-        sound_mode::scale_mode,
+        sound_mode::{ambient_mode, ambient_mode_label, scale_mode},
     },
     settings::SettingId,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
+use super::{
+    app_eq::{EqBinding, RetryAction},
+    build_runtime,
+};
 use crate::config::{Accent, AppTheme, Config};
 use crate::model::device_art::{EarbudsColor, art_color};
 use crate::{
     Actions, AppState, AppWindow, Battery, Connection as ConnectionView, DeviceCard, FailureKind,
     Page, Theme,
-};
-
-use super::{
-    app_eq::{EqBinding, RetryAction},
-    build_runtime,
 };
 
 /// The typed failure tone of the existing failure banner for a session error.
@@ -349,10 +348,35 @@ fn scale_setting(position: i32) -> Option<SoundModeSetting> {
 }
 
 /// The confirmed scale position of a snapshot.
+///
+/// Airplane mode is not a position on the 1-11 scale, and the release window's `ModeView.position` is `0` while the
+/// device is in a mode the scale does not show. The measured device keeps its last slider position while in airplane
+/// mode, so the raw position must not be published as if the scale still applied.
 fn confirmed_scale_position(state: &DeviceState) -> i32 {
+    if state.sound_mode == Some(SoundMode::AirplaneMode) {
+        return 0;
+    }
     state
         .sound_mode_setting()
         .map_or(-1, |setting| i32::from(setting.position))
+}
+
+/// The window's own words for the sound modes, from the shared catalog the release window translates them with.
+///
+/// The release window reads them from the legacy settings snapshot's localized options; the modular state reports only
+/// the current value, so the shared [`ambient_mode_label`] rule supplies the same words from the same catalog. The
+/// scale's mode text and its three labels stay empty only before the first confirmed snapshot.
+fn publish_mode_labels(state: &AppState<'_>) {
+    let label = |mode: &str| ambient_mode_label(mode).unwrap_or_default();
+    state.set_normal_label(label(ambient_mode::NORMAL).into());
+    state.set_transparency_label(label(ambient_mode::TRANSPARENCY).into());
+    state.set_noise_canceling_label(label(ambient_mode::NOISE_CANCELING).into());
+    state.set_airplane_label(label(ambient_mode::AIRPLANE).into());
+    // The pilot cannot select airplane mode: the only typed sound-mode command positions the 1-11 scale, whose
+    // positions are Normal, Transparency and Noise canceling, and the core has no positioned airplane write. The
+    // scale therefore keeps the airplane chip hidden (`airplane-index` -1) instead of offering a control that would
+    // not reach the device; the airplane words above still name the mode when the device reports it.
+    state.set_airplane_index(-1);
 }
 
 /// The battery tiles of a confirmed snapshot, with the missing-earbud dash rule from `lib/src/client/battery.rs`.
@@ -493,6 +517,7 @@ fn publish_confirmed(state: &AppState<'_>, confirmed: &DeviceState, color: Earbu
         }])));
     }
     state.set_batteries(ModelRc::new(VecModel::from(battery_tiles(confirmed))));
+    publish_mode_labels(state);
     state.set_scale_position(confirmed_scale_position(confirmed));
     state.set_one_earbud(confirmed.tws_connected == Some(false));
 }
@@ -507,6 +532,8 @@ mod tests {
     use openscq30_lib::client::sound_mode::SCALE_NORMAL;
 
     use slint::{ComponentHandle, Model};
+
+    use crate::ConnectionActions;
 
     use super::*;
 
@@ -602,6 +629,36 @@ mod tests {
             assert_eq!(0, app.get_eq_bands().row_count());
         }
 
+        // The pilot offers no connection action: it starts its one virtual session itself and cannot reopen it, so
+        // the window's gate hides Connect and Cancel in every state. The gate is one pure function, so the states a
+        // virtual link cannot produce (lost, recovering) are covered without a real fault.
+        {
+            let gates = window.global::<ConnectionActions>();
+            assert!(
+                gates.invoke_offers_connect(false, false),
+                "the release window offers Connect on a card that is not live"
+            );
+            assert!(!gates.invoke_offers_connect(true, false));
+            assert!(!gates.invoke_offers_connect(false, true));
+            assert!(!gates.invoke_offers_connect(true, true));
+            for connection in [
+                ConnectionView::Connecting,
+                ConnectionView::Recovering,
+                ConnectionView::Lost,
+                ConnectionView::Failed,
+                ConnectionView::Connected,
+            ] {
+                assert!(
+                    !gates.invoke_offers_cancel(connection, true),
+                    "the pilot offers no Cancel action in {connection:?}"
+                );
+            }
+            assert!(gates.invoke_offers_cancel(ConnectionView::Connecting, false));
+            assert!(gates.invoke_offers_cancel(ConnectionView::Recovering, false));
+            assert!(!gates.invoke_offers_cancel(ConnectionView::Lost, false));
+            assert!(!gates.invoke_offers_cancel(ConnectionView::Connected, false));
+        }
+
         // The confirmed snapshot publishes the release window's values.
         publish_for_test(&window, &view(ConnectionState::Ready(state), Some(state)));
         {
@@ -611,6 +668,27 @@ mod tests {
             assert_eq!(firmware_text(&state), app.get_device_firmware().to_string());
             assert_eq!(3, app.get_batteries().row_count());
             assert_eq!(confirmed_scale_position(&state), app.get_scale_position());
+            // The confirmed snapshot names the scale in the window's own words, not with an empty label.
+            for (mode, label) in [
+                (ambient_mode::NORMAL, app.get_normal_label()),
+                (ambient_mode::TRANSPARENCY, app.get_transparency_label()),
+                (
+                    ambient_mode::NOISE_CANCELING,
+                    app.get_noise_canceling_label(),
+                ),
+                (ambient_mode::AIRPLANE, app.get_airplane_label()),
+            ] {
+                assert_eq!(
+                    openscq30_lib::client::sound_mode::ambient_mode_label(mode).as_deref(),
+                    Some(label.as_str()),
+                    "{mode}"
+                );
+            }
+            assert_eq!(
+                -1,
+                app.get_airplane_index(),
+                "the pilot has no typed airplane write, so it offers no airplane chip"
+            );
             assert!(app.get_mode_scale());
             assert_eq!(app.get_devices().row_count(), 1);
             assert!(app.get_pilot_limited());
@@ -692,6 +770,25 @@ mod tests {
             assert_eq!(FailureKind::TimedOut, app.get_failure_kind());
             assert_eq!("", app.get_failure_text().as_str());
         }
+    }
+
+    #[test]
+    fn an_airplane_mode_snapshot_is_off_the_scale() {
+        let mut state = a3954_state();
+        let measured = i32::from(
+            state
+                .sound_mode_setting()
+                .expect("the measured position")
+                .position,
+        );
+        state.sound_mode = Some(SoundMode::AirplaneMode);
+        assert_eq!(
+            0,
+            confirmed_scale_position(&state),
+            "the release window has no position for airplane mode"
+        );
+        state.sound_mode = Some(SoundMode::Normal);
+        assert_eq!(measured, confirmed_scale_position(&state));
     }
 
     #[test]

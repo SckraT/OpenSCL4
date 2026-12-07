@@ -1,7 +1,7 @@
 // My devices: the saved devices, adding one, and what is shown while no device is connected.
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { AppState, Actions, Page, Connection, DeviceCard, FailureKind, SystemPage } from "../types.slint";
+import { AppState, Actions, ConnectionActions, Page, Connection, DeviceCard, FailureKind, SystemPage } from "../types.slint";
 
 // what went wrong, in words
 export global FailureText {
@@ -11,7 +11,10 @@ export global FailureText {
         if kind == FailureKind.unidentified { return @tr("This device could not be identified. It may not be supported by this release."); }
         // The generic session failure is a typed cause too: the window gives it its own connection advice instead of
         // leaving the failure row without words.
+        // The pilot's session errors are typed causes without the library words the release controller puts into
+        // failure-text (the pilot does not run that controller); the release window still shows those words.
         if kind == FailureKind.other {
+            if !AppState.pilot-limited { return details; }
             return AppState.device-is-speaker
                 ? @tr("Check that your speaker is nearby and connected to this computer by Bluetooth.")
                 : @tr("Check that your headphones are nearby and connected to this computer by Bluetooth.");
@@ -84,7 +87,7 @@ component DeviceCardView inherits Rectangle {
             icon: Icons.chevron;
             clicked => { Actions.navigate(Page.overview); }
         }
-        if !root.live: Button {
+        if ConnectionActions.offers-connect(root.live, AppState.pilot-limited): Button {
             text: root.connecting ? @tr("Connecting…") : @tr("Connect");
             enabled: !root.connecting;
             has-icon: true;
@@ -265,7 +268,7 @@ export component ConnectionState inherits VerticalLayout {
     HorizontalLayout {
         alignment: center;
         spacing: 8px;
-        if AppState.connection == Connection.connecting || AppState.connection == Connection.recovering: Button {
+        if ConnectionActions.offers-cancel(AppState.connection, AppState.pilot-limited): Button {
             text: @tr("Cancel");
             clicked => { Actions.cancel-connect(); }
         }

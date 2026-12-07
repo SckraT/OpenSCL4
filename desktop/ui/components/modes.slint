@@ -13,15 +13,6 @@ export global ModeText {
         return Icons.headphones;
     }
 
-    // The tile labels are protocol data from the controller; the window translates the names it knows, as the
-    // SoundcoreNext UI kit does for the same tiles.
-    public pure function label(value: string, fallback: string) -> string {
-        if value == "NoiseCanceling" { return @tr("Noise canceling"); }
-        if value == "Transparency" { return @tr("Transparency"); }
-        if value == "Normal" { return @tr("Normal"); }
-        return fallback;
-    }
-
     public pure function position(position: int) -> string {
         if position == 0 { return AppState.airplane-label; }
         if position < 6 { return @tr("Transparency, strength {}", 6 - position); }
@@ -38,7 +29,7 @@ component ModeTile inherits Rectangle {
     border-radius: 17px;
     background: selected ? Theme.primary : touch.has-hover ? Theme.high : Theme.container;
     accessible-role: button;
-    accessible-label: ModeText.label(mode.value, mode.label);
+    accessible-label: root.mode.label;
     // Slint exposes a checked state only on an item marked checkable; without this line a screen reader sees
     // the tiles as stateless. Ported from the SoundcoreNext UI kit's ModeTile (GPL-3.0-or-later); see
     // docs/history/upstream.md.
@@ -85,7 +76,7 @@ component ModeTile inherits Rectangle {
         x: 14px;
         y: parent.height - self.height - 13px;
         width: parent.width - 28px;
-        text: ModeText.label(root.mode.value, root.mode.label);
+        text: root.mode.label;
         color: root.selected ? Theme.on-primary : Theme.text;
         font-size: root.compact ? 12px : 13px;
         wrap: word-wrap;

@@ -22,6 +22,20 @@ export enum Page {
 
 export enum Connection { no-device, off, connecting, connected, recovering, lost, bluetooth-off, failed }
 
+// Which connection actions the window offers. The pilot starts its one virtual session by itself and cannot reopen
+// it from the window, so it offers neither Connect nor Cancel in any state; the release window offers both.
+export global ConnectionActions {
+    // Whether a device card offers Connect. A live card opens the device page instead, and a pilot card has no
+    // connection action to offer.
+    public pure function offers-connect(live: bool, pilot-limited: bool) -> bool {
+        return !live && !pilot-limited;
+    }
+    // Whether the connection screen offers Cancel. A pilot session has no cancellation the window could ask for.
+    public pure function offers-cancel(connection: Connection, pilot-limited: bool) -> bool {
+        return !pilot-limited && (connection == Connection.connecting || connection == Connection.recovering);
+    }
+}
+
 // the earbud whose controls the controls page shows
 export enum ControlSide { left, right }
 
@@ -286,6 +300,10 @@ export global AppState {
     in property <int> eq-preset-count;
     in property <bool> eq-expanded;
     in property <[EqBand]> eq-bands;
+    // The accepted live position the device has not confirmed yet; empty when there is none. The bands, the chart
+    // and the curve above are always the confirmed state, never this position.
+    in property <[EqBand]> eq-pending-bands;
+    in property <bool> eq-pending;
     in property <[EqLine]> eq-lines;
     in property <string> eq-chart-line;
     in property <string> eq-chart-area;

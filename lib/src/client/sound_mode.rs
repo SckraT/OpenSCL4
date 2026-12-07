@@ -22,6 +22,22 @@ pub mod ambient_mode {
     pub const ALL: &[&str] = &[NOISE_CANCELING, TRANSPARENCY, NORMAL, AIRPLANE];
 }
 
+/// The localized name of an ambient sound mode value a device reports.
+///
+/// The words come from the same catalogs the release clients translate their sound-mode options from (the
+/// `Translate` derive of the legacy enums uses these ids), so a client that reads only the modular confirmed state,
+/// without the legacy settings snapshot, still shows the window's words instead of an empty label or an English
+/// literal. `None` for a value no measured device uses.
+pub fn ambient_mode_label(mode: &str) -> Option<String> {
+    Some(match mode {
+        ambient_mode::NOISE_CANCELING => fl!("noise-canceling"),
+        ambient_mode::TRANSPARENCY => fl!("transparency"),
+        ambient_mode::NORMAL => fl!("normal"),
+        ambient_mode::AIRPLANE => fl!("airplane-mode"),
+        _ => return None,
+    })
+}
+
 /// The names a device gives its noise canceling mode. The mode whose strength the user sets is called `Manual` on
 /// some devices and `Custom` on others, and both mean the same thing to a client: the device is not choosing.
 pub mod noise_canceling_mode {
@@ -292,6 +308,18 @@ mod tests {
     fn without(mut settings: SettingMap, id: SettingId) -> SettingMap {
         settings.remove(&id);
         settings
+    }
+
+    #[test]
+    fn every_ambient_mode_has_a_localized_label() {
+        for mode in ambient_mode::ALL {
+            let label = ambient_mode_label(mode);
+            assert!(
+                label.as_deref().is_some_and(|label| !label.is_empty()),
+                "{mode} has a label"
+            );
+        }
+        assert_eq!(None, ambient_mode_label("SomeModeNoDeviceUses"));
     }
 
     #[test]

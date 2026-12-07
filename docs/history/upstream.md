@@ -19,8 +19,9 @@ modular session. The transfer from SoundcoreNext `v2.0.0`
 limited to improvements of components that window already uses:
 
 - `desktop/ui/components/modes.slint` (`ModeTile`): the selected mode is exposed to assistive technology
-  (`accessible-checkable`) and the tile label is translated by the protocol value, following the donor's
-  `ModeTile` and `LocalizedText.mode-label` pattern;
+  (`accessible-checkable` and `accessible-checked`), following the donor's `ModeTile` pattern. The tile label stays
+  the window's own localized settings option: the protocol values already reach the page localized, so no
+  protocol-to-text mapping was added;
 - `desktop/ui/components/basics.slint`: `Chip` and `Toggle` expose `accessible-enabled` and
   `accessible-checkable`, and `CheckRow` exposes `accessible-checkable`, so the state they already draw reaches
   assistive technology. `Button` and the other shared primitives keep their existing `accessible-role`, label and
