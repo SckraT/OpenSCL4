@@ -13,16 +13,19 @@ param(
 #   2. check the My devices page: the card names the connected Liberty 4 Pro, shows the firmware, offers Open, and
 #      the actions this milestone does not support are absent (no Add device/Forget device while pilot-limited);
 #   3. focus the card's Open button with UI Automation and press Enter: the Overview page of the same window opens;
-#   4. check the Overview: confirmed model/name/firmware/batteries and the existing 1-11 sound-mode scale with the
-#      confirmed position, no unwired Edit device screen/Customize controls;
+#   4. check the Overview: confirmed model/name/firmware/batteries, the existing 1-11 sound-mode scale with the
+#      confirmed position and the window's own mode labels and mode text, no unwired Edit device screen/Customize
+#      controls, and no Connect/Cancel action the pilot does not install;
 #   5. focus the scale slider, press Left five times with the keyboard: after the session confirms it, the scale
-#      reports 6 (Normal) - a request alone never changes it; press Right five times: the scale returns to 11;
+#      reports 6 (Normal) and the Overview names that mode - a request alone never changes it; press Right five
+#      times: the scale returns to 11 and names the noise-canceling strength;
 #   6. focus the sidebar's Equalizer entry and press Space: the existing Equalizer page opens in the same window;
 #   7. check the page shows the confirmed eight-band curve and range and hides the panels this milestone does not
 #      wire (saved profiles, import/export, device presets); take the page and focused-band screenshots;
 #   8. Tab from the sidebar into the page until a band slider has focus, press Down/Up twice: the slider reports the
-#      requested value, and the value is still the same after the pending-settle window - it came from a confirmed
-#      snapshot, not from the request; restore the band and check the restored value the same way;
+#      requested value, and after the pending-settle window the field still reports it - the request was confirmed
+#      by a fresh snapshot instead of only echoed; restore the band and read the restored value the same way, after
+#      the settle window;
 #   9. use the sidebar keyboard entries to return to My devices and then to Overview (Space/Enter), proving the
 #      keyboard navigates the existing window;
 #  10. capture the pages and write the UIA log.
@@ -92,6 +95,19 @@ function Dump-Tree([string]$title) {
     $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
     foreach ($element in $all) { $log.Add('  ' + (Describe $element)) }
     return ($all | ForEach-Object { Describe $_ }) -join "`n"
+}
+# Waits until the window's automation tree contains the pattern; the polls are not logged, the caller records the
+# tree its checks read. A fixed sleep is not enough on a loaded machine: the page is ready when its controls appear.
+function Wait-Tree([string]$namePattern, [int]$timeoutSeconds = 15) {
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    $tree = ''
+    while ((Get-Date) -lt $deadline) {
+        $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        $tree = ($all | ForEach-Object { Describe $_ }) -join "`n"
+        if ($tree -match $namePattern) { return $tree }
+        Start-Sleep -Milliseconds 250
+    }
+    return $tree
 }
 function Save-Screenshot([string]$name) {
     $rectangle = New-Object PilotApp+Rect
@@ -281,14 +297,19 @@ try {
     $openName = if ($Language -eq 'ru') { 'Открыть' } else { 'Open' }
     $addName = if ($Language -eq 'ru') { 'Добавить устройство' } else { 'Add device' }
     $forgetName = if ($Language -eq 'ru') { 'Забыть устройство' } else { 'Forget device' }
+    $connectName = if ($Language -eq 'ru') { 'Подключить' } else { 'Connect' }
+    $connectAgainName = if ($Language -eq 'ru') { 'Подключить снова' } else { 'Connect again' }
+    $cancelName = if ($Language -eq 'ru') { 'Отменить' } else { 'Cancel' }
     Check 'the connected Liberty 4 Pro card offers Open' (($devices -match "Button name='$openName'") -and ($devices -match 'Liberty 4 Pro'))
     Check 'the card shows the confirmed firmware' ($devices -match '04\.29 / 04\.29 / 01\.58')
     Check 'the unwired Add device action is hidden' (-not ($devices -match "Button name='$addName'"))
     Check 'the unwired Forget action is hidden' (-not ($devices -match "Button name='$forgetName'"))
+    Check 'the pilot card offers no Connect action it does not install' (-not ($devices -match [regex]::Escape("Button name='$connectName'")))
+    Check 'the pilot card offers no Cancel action it does not install' (-not ($devices -match [regex]::Escape("Button name='$cancelName'")))
 
     Check 'Open can be focused with the keyboard' (Focus-Named "^$openName$")
     Press-Key 0x0D
-    Start-Sleep -Seconds 1
+    $null = Wait-Tree 'Sound mode|Режим звука'
     $overview = Dump-Tree 'Overview page'
     Save-Screenshot 'overview'
     $settingsName = if ($Language -eq 'ru') { 'Настройки' } else { 'Settings' }
@@ -297,8 +318,16 @@ try {
     Check 'the Overview page shows the confirmed model and firmware' (($overview -match 'Liberty 4 Pro') -and ($overview -match '04\.29 / 04\.29 / 01\.58'))
     Check 'the Overview page shows the confirmed batteries' (($overview -match "Text name='96%'") -and ($overview -match "Text name='98%'") -and ($overview -match "Text name='100%'"))
     Check 'the existing 1-11 sound-mode scale is shown with the confirmed position' (($overview -match 'Slider') -and ((Slider-Value 'Sound mode|Режим звука') -eq 11))
-    Check 'the unwired Edit device screen action is hidden' (-not ($overview -match [regex]::Escape($editName)))
-    Check 'the unwired Customize link is hidden' (-not ($overview -match [regex]::Escape($customizeName)))
+    $normalLabel = if ($Language -eq 'ru') { 'Обычный' } else { 'Normal' }
+    $transparencyLabel = if ($Language -eq 'ru') { 'Прозрачность' } else { 'Transparency' }
+    $noiseLabel = if ($Language -eq 'ru') { 'Шумоподавление' } else { 'Noise canceling' }
+    $noiseStrength = if ($Language -eq 'ru') { 'Шумоподавление, сила 5' } else { 'Noise canceling, strength 5' }
+    Check 'the confirmed Noise canceling position is named above the scale' ($overview -match [regex]::Escape("Text name='$noiseStrength'"))
+    Check 'the scale shows its localized mode labels' (($overview -match [regex]::Escape("Text name='$normalLabel'")) -and ($overview -match [regex]::Escape("Text name='$transparencyLabel'")) -and ($overview -match [regex]::Escape("Text name='$noiseLabel'")))
+    Check 'the pilot offers no Connect action it does not install' (-not ($overview -match [regex]::Escape("Button name='$connectName'")))
+    Check 'the pilot offers no Connect again action it does not install' (-not ($overview -match [regex]::Escape("Button name='$connectAgainName'")))
+    Check 'the pilot offers no Cancel action it does not install' (-not ($overview -match [regex]::Escape("Button name='$cancelName'")))
+    Check 'the unwired Edit device screen action is hidden' (-not ($overview -match [regex]::Escape($editName)))    Check 'the unwired Customize link is hidden' (-not ($overview -match [regex]::Escape($customizeName)))
     Check 'the unwired Settings page is hidden from the sidebar' (-not ($overview -match "Tab name='$settingsName'"))
 
     Check 'the scale slider can be focused with the keyboard' (Focus-Slider 'Sound mode|Режим звука')
@@ -306,9 +335,13 @@ try {
     $normalConfirmed = Wait-Slider 'Sound mode|Режим звука' 6
     $afterDown = Dump-Tree 'after Left five times'
     Check 'the confirmed snapshot reports the Normal position after the keyboard change' ($normalConfirmed -and ((Slider-Value 'Sound mode|Режим звука') -eq 6))
+    Check 'the confirmed Normal mode is named above the scale' ($afterDown -match [regex]::Escape("Text name='$normalLabel'"))
+    Check 'the scale keeps its other mode labels after the change' (($afterDown -match [regex]::Escape("Text name='$transparencyLabel'")) -and ($afterDown -match [regex]::Escape("Text name='$noiseLabel'")))
     Save-Screenshot 'mode-changed'
     Press-Key 0x27 5
     Check 'the previous noise-canceling position is confirmed again' (Wait-Slider 'Sound mode|Режим звука' 11)
+    $restoredMode = Dump-Tree 'after restoring the noise-canceling position'
+    Check 'the confirmed noise-canceling position is named again' ($restoredMode -match [regex]::Escape("Text name='$noiseStrength'"))
 
     # --- the Equalizer page: the same window's page, keyboard focus and a confirmed read-back ---
     $eqName = if ($Language -eq 'ru') { 'Эквалайзер' } else { 'Equalizer' }
@@ -321,7 +354,7 @@ try {
     Check 'the sidebar offers the confirmed Equalizer page' ($null -ne (Find-Element "^$eqName$"))
     Check 'the Equalizer entry can be focused with the keyboard' (Focus-Named "^$eqName$")
     Press-Key 0x20
-    Start-Sleep -Seconds 1
+    $null = Wait-Tree 'Equalizer bands|Полосы эквалайзера'
     $equalizer = Dump-Tree 'Equalizer page'
     Save-Screenshot 'equalizer'
     Check 'the Equalizer page shows the confirmed eight visible bands' ($equalizer -match [regex]::Escape($bandsTitle))
@@ -358,20 +391,25 @@ try {
         Check 'the value is unchanged after the pending-settle window, so it came from the confirmed snapshot' ($null -ne $settled -and [math]::Abs($settled - $target) -lt 0.01)
         $restoreKey = if ($stepKey -eq 0x28) { 0x26 } else { 0x28 }
         Press-Key $restoreKey 2
-        Check 'the restored band value is confirmed again' (Wait-Field-Value $bandLabel $initial 12)
+        # The value right after the keys is only the pending request. The restore is checked after the same settle
+        # window as the change, so only a value the device confirmed can pass.
+        $restoredEcho = Wait-Field-Value $bandLabel $initial 12
+        Start-Sleep -Seconds 6
+        $restored = Parse-Value (Field-Text $bandLabel)
+        Check 'the restored band value is confirmed again' ($restoredEcho -and $null -ne $restored -and [math]::Abs($restored - $initial) -lt 0.01)
         Save-Screenshot 'equalizer-restored'
     }
 
     $myDevices = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
     Check 'the sidebar My devices entry can be focused' (Focus-Named "^$myDevices$")
     Press-Key 0x20
-    Start-Sleep -Seconds 1
+    $null = Wait-Tree "Button name='$openName'"
     $backToDevices = Dump-Tree 'keyboard navigation back to My devices'
     Check 'Space on the sidebar entry navigates to My devices' ($backToDevices -match "Button name='$openName'")
     $overviewName = if ($Language -eq 'ru') { 'Обзор' } else { 'Overview' }
     Check 'the sidebar Overview entry can be focused' (Focus-Named "^$overviewName$")
     Press-Key 0x20
-    Start-Sleep -Seconds 1
+    $null = Wait-Tree 'Sound mode|Режим звука'
     $backToOverview = Dump-Tree 'keyboard navigation back to Overview'
     Check 'Enter on the sidebar entry navigates to Overview' ($backToOverview -match 'Sound mode|Режим звука')
 

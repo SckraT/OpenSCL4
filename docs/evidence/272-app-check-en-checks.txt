@@ -2,16 +2,25 @@ PASS the connected Liberty 4 Pro card offers Open
 PASS the card shows the confirmed firmware
 PASS the unwired Add device action is hidden
 PASS the unwired Forget action is hidden
+PASS the pilot card offers no Connect action it does not install
+PASS the pilot card offers no Cancel action it does not install
 PASS Open can be focused with the keyboard
 PASS the Overview page shows the confirmed model and firmware
 PASS the Overview page shows the confirmed batteries
 PASS the existing 1-11 sound-mode scale is shown with the confirmed position
+PASS the confirmed Noise canceling position is named above the scale
+PASS the scale shows its localized mode labels
+PASS the pilot offers no Connect action it does not install
+PASS the pilot offers no Connect again action it does not install
+PASS the pilot offers no Cancel action it does not install
 PASS the unwired Edit device screen action is hidden
-PASS the unwired Customize link is hidden
 PASS the unwired Settings page is hidden from the sidebar
 PASS the scale slider can be focused with the keyboard
 PASS the confirmed snapshot reports the Normal position after the keyboard change
+PASS the confirmed Normal mode is named above the scale
+PASS the scale keeps its other mode labels after the change
 PASS the previous noise-canceling position is confirmed again
+PASS the confirmed noise-canceling position is named again
 PASS the sidebar offers the confirmed Equalizer page
 PASS the Equalizer entry can be focused with the keyboard
 PASS the Equalizer page shows the confirmed eight visible bands
