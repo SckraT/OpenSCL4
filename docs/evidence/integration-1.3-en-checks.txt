@@ -19,9 +19,9 @@ PASS the scale shows its localized mode labels
 PASS the connected device page offers no Connect action
 PASS the connected device page offers no Connect again action
 PASS the connected device page offers no Cancel action
-PASS the unwired Edit device screen action is hidden
+PASS the wired Edit device screen action is offered
 PASS the unwired Customize link is hidden
-PASS the unwired Settings page is hidden from the sidebar
+PASS the wired Settings page is offered in the sidebar
 PASS the scale slider can be focused with the keyboard
 PASS the confirmed snapshot reports the Normal position after the keyboard change
 PASS the confirmed Normal mode is named above the scale
@@ -81,12 +81,46 @@ PASS the sidebar My devices entry can be focused
 PASS Space on the sidebar entry navigates to My devices
 PASS the sidebar Overview entry can be focused
 PASS Enter on the sidebar entry navigates to Overview
+PASS the sidebar offers the wired Settings page
+PASS the Settings entry can be focused with the keyboard
+PASS the Settings page shows the wired appearance panel
+PASS the theme choices have accessible names
+PASS the pilot offers no tray-menu choices it has no menu for
+PASS the pilot offers no tiles/scale choice it does not answer
+PASS Tab from the sidebar reaches the Theme choice
+PASS Tab reaches the next theme option
+PASS Space on the Theme choice saves the light theme
+PASS the next Theme option saves the dark theme
+PASS Space on the content scale saves 125%
+PASS Space on an accent swatch saves the accent
+PASS Tab reaches the notification area choice
+PASS Space turns the notification area icon on and saves it
+PASS the icon choice is saved off again
+PASS the Settings page offers the wired home-screen editor
+PASS the home-screen editor can be focused with the keyboard
+PASS the home-screen editor opens from the Settings page
+PASS the editor offers the ready-made sets
+PASS moving a card saves the new order
+PASS the editor lists Sound and effects, Connections and Case
+PASS the Connections row hides Connections, not Sound and effects
+PASS the editor shows the Connections card hidden and Sound and effects visible
+PASS the Case row hides Case, not the Power card the saved order keeps hidden
+PASS moving row 4 moves the Sound and effects card in the saved full order
+PASS the Sound and effects card moves past the next listed card, Connections
+PASS the moved card keeps the cards the device does not have where the saved order put them
+PASS the editor closes with Done
+PASS no settings change opened a second session
 PASS the window stayed open through the scenario
 PASS the pilot is still the same single process
 PASS closing the window ends the pilot process
 PASS the pilot exits with success after its window closes
 PASS the session log shows one session opened at a time
 PASS the session log shows the last session closed before the process exited
+PASS a start on a saved 1.x configuration opens its window
+PASS the saved language reaches the window at start
+PASS the saved configuration opens the Overview entry
+PASS the saved card order puts the equalizer before the sound mode
+PASS the start on a saved configuration does not rewrite the file
 PASS the tray phase opened its window
 PASS closing with a hosted tray keeps the app running
 PASS closing with a hosted tray hides the window
