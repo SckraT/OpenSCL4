@@ -10,7 +10,8 @@ param(
 # equalizer changed by keyboard - all in the existing window, and the process exits with its session released.
 #
 # The saved-record path needs no Bluetooth: `OPENSCL4_PILOT_TEST_OPENER=virtual` makes the debug backend add one saved
-# record to the existing catalog and answer every entry with the virtual responder. A release build ignores it.
+# record to the existing catalog and answer every entry with the virtual responder of the entry's own model (the saved
+# Liberty 4 Pro record answers as the Liberty 4 Pro). A release build ignores it.
 #
 # Procedure:
 #   1. start `openscl4 --desktop-pilot` with an isolated configuration, the requested language and the test opener;
@@ -353,7 +354,7 @@ try {
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
     $env:SLINT_BACKEND = 'winit-software'
     # The debug-only seam: one saved Liberty 4 Pro record is added to the existing catalog and every entry answers as
-    # the virtual responder, so the saved-record card path runs without Bluetooth.
+    # the virtual responder of its own model, so the saved-record card path runs without Bluetooth.
     $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
     # The diagnostics export uses this path instead of a save dialog the scenario could not drive.
     # The seam is given a file name, not an absolute path: the window's result row (and so the committed screenshot

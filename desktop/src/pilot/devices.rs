@@ -23,6 +23,11 @@
 //! reaches the window, the published open result or the trace output: entries are labelled with the model name
 //! (and a ordinal digit when two records would otherwise look alike), while [`RedactedMac`] hides the address
 //! in every formatting context.
+//!
+//! Offering every registered code instead of the Liberty 4 Pro release gate follows the switching conditions
+//! agreed in [#142].
+//!
+//! [#142]: https://github.com/SckraT/OpenSCL4/issues/142
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -517,6 +522,14 @@ impl DeviceBinding {
     }
 }
 
+/// How many public codes the core registry is expected to carry.
+///
+/// It is a deliberate tripwire rather than a second list: the catalog tests derive their records from
+/// `registry::DRIVERS`, and this number makes a driver added to or removed from that registry fail the tests
+/// that assume the current set, so the expected size is changed here once instead of in each assertion.
+#[cfg(test)]
+pub(super) const REGISTERED_DRIVERS: usize = 40;
+
 #[cfg(test)]
 mod tests {
     use macaddr::MacAddr6;
@@ -548,11 +561,15 @@ mod tests {
             .into_iter()
             .enumerate()
             .map(|(index, driver)| {
-                let octet = u8::try_from(index + 1).expect("forty codes fit one octet");
+                let octet = u8::try_from(index + 1).expect("the registered codes fit one octet");
                 record([0, 0, 0, 0, 0, octet], storage_model(driver), false)
             })
             .collect();
-        assert_eq!(40, records.len(), "the core registry has forty drivers");
+        assert_eq!(
+            REGISTERED_DRIVERS,
+            records.len(),
+            "the core registry has the expected number of drivers"
+        );
 
         let (entries, unavailable) = saved_records(&records);
         assert_eq!(records.len(), entries.len());
