@@ -95,8 +95,6 @@ pub(super) struct LibraryBinding {
     /// The enabled fields of the preset being applied, so a partial stop can name the fields the confirmed
     /// snapshot carries instead of re-reading the saved preset.
     pending_values: Option<QuickPresetValues>,
-    /// The enabled fields of the preset being applied that the model cannot write.
-    pending_skipped: u32,
     busy: bool,
     pending: Option<CommandToken>,
     waiting: Option<tokio::task::JoinHandle<()>>,
@@ -138,7 +136,6 @@ impl LibraryBinding {
             partial: false,
             preset_confirmed: Vec::new(),
             pending_values: None,
-            pending_skipped: 0,
             busy: false,
             pending: None,
             waiting: None,
@@ -178,7 +175,6 @@ impl LibraryBinding {
         self.partial = false;
         self.preset_confirmed.clear();
         self.pending_values = None;
-        self.pending_skipped = 0;
         self.busy = false;
         self.pending = None;
         if let Some(waiting) = self.waiting.take() {
