@@ -376,6 +376,10 @@ export global AppState {
     in property <string> preset-existing;
     in property <string> editing-preset;
     in property <[PresetGroup]> preset-groups;
+    // how many enabled settings of the edited or last applied preset this pilot cannot write
+    in property <int> preset-skipped;
+    // the last preset application stopped before the device confirmed every setting
+    in property <bool> preset-partial;
     in-out property <bool> loading-preset;
     in-out property <string> deleting-preset;
 

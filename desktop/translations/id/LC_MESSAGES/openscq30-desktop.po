@@ -1213,3 +1213,9 @@ msgstr "Tionghoa"
 
 msgid "This device could not be identified. It may not be supported by this release."
 msgstr "Perangkat ini tidak dapat dikenali. Perangkat ini mungkin tidak didukung oleh versi ini."
+
+msgid "Settings not applied: {}."
+msgstr "Pengaturan yang tidak diterapkan: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "Preset tidak diterapkan sepenuhnya: perangkat tidak mengonfirmasi semua pengaturan."

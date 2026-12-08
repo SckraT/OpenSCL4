@@ -1228,3 +1228,9 @@ msgstr "الصينية"
 
 msgid "This device could not be identified. It may not be supported by this release."
 msgstr "الجهاز ده مش معروف. ممكن يكون مش مدعوم في الإصدار ده."
+
+msgid "Settings not applied: {}."
+msgstr "إعدادات ما اتطبقتش: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "البرست ما اتطبقش بالكامل: الجهاز ما أكدش كل الإعدادات."

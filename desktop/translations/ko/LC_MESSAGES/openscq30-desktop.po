@@ -1213,3 +1213,9 @@ msgstr "중국어"
 
 msgid "This device could not be identified. It may not be supported by this release."
 msgstr "이 기기를 식별할 수 없습니다. 이 릴리스에서 지원되지 않을 수 있습니다."
+
+msgid "Settings not applied: {}."
+msgstr "적용되지 않은 설정: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "프리셋이 완전히 적용되지 않았습니다. 기기가 모든 설정을 확인하지 못했습니다."

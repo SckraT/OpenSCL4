@@ -24,6 +24,7 @@ mod app_eq;
 mod app_library;
 mod app_session;
 mod app_settings;
+mod app_transfer;
 mod app_wiring;
 mod audio;
 mod banner;
@@ -95,6 +96,12 @@ enum Event {
     },
     /// A submitted local export reached its typed end.
     DiagnosticsFinished { report: diagnostics::Report },
+    /// A local profile import or export reached its typed end. The result belongs to the open attempt that
+    /// submitted it, so a file read or write that finishes after a device switch changes nothing.
+    ProfileTransferFinished {
+        epoch: u64,
+        report: app_transfer::Report,
+    },
     /// The last live equalizer attempt has had its time to finish; the card reconciles the shown position with
     /// the confirmed curve. A readable value already cleared its pending position when the curve arrived.
     EqSettled {
@@ -688,6 +695,9 @@ impl Pilot {
             Event::DiagnosticsFinished { report } => {
                 self.diagnostics.apply_report(&window, report);
             }
+            // The previous pilot window has no local profile store, so only the release-window backend submits
+            // profile imports and exports; its own tests drive those through the release-window binding.
+            Event::ProfileTransferFinished { .. } => {}
             Event::EqSettled {
                 epoch,
                 generation,

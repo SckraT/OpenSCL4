@@ -30,10 +30,12 @@ use openscl4_session::QuickPresetValues;
 use openscq30_lib::{
     client::{
         SettingMap,
+        equalizer::TransferProfile,
         presets::{PresetStatus, preset_summary},
         saved_presets::{saved_curve, stored_mode, stored_position},
         sound_mode::{self, ambient_mode, scale_mode, sound_mode_scale_settings},
     },
+    equalizer_profiles::{ProfileConstraints, validate_profile},
     settings::{Equalizer, Range, Setting, SettingId, Value},
     storage::{QuickPreset as SharedPreset, QuickPresetField as SharedField},
 };
@@ -64,6 +66,12 @@ pub(super) enum LibraryError {
     EmptyName,
     /// The confirmed state has neither a sound mode nor a curve to save.
     EmptyPreset,
+    /// A profile in an imported file is not usable with the confirmed model.
+    InvalidProfile,
+    /// The preset an editor action names is not stored.
+    UnknownPreset,
+    /// The confirmed model has no visible equalizer curve, so profiles cannot be imported or exported.
+    NoEqualizer,
 }
 
 impl LibraryError {
@@ -75,6 +83,9 @@ impl LibraryError {
             Self::Migration(code) => (*code).to_string(),
             Self::EmptyName => "ProfileStore(EmptyName)".to_string(),
             Self::EmptyPreset => "ProfileStore(EmptyPreset)".to_string(),
+            Self::InvalidProfile => "ProfileStore(InvalidProfile)".to_string(),
+            Self::UnknownPreset => "ProfileStore(UnknownPreset)".to_string(),
+            Self::NoEqualizer => "ProfileStore(NoEqualizer)".to_string(),
         }
     }
 }
@@ -247,14 +258,177 @@ impl Library {
         })
     }
 
-    /// The session request of a saved quick preset, if the preset exists for `model`.
-    pub(super) fn preset_values(
+    /// The session request of a saved quick preset, if the preset exists for `model`, with how many of its enabled
+    /// fields this model cannot write.
+    ///
+    /// Only the supported enabled fields enter the request: an unsupported field stays in the profile store and is
+    /// counted, so the window can say what the preset leaves out instead of failing the whole application.
+    pub(super) fn preset_apply(
         &self,
         model: ModelDriver,
         name: &str,
-    ) -> Option<QuickPresetValues> {
+    ) -> Option<(QuickPresetValues, u32)> {
         let preset = self.snapshot.quick_preset(key_model(model), name)?;
-        Some(preset_values(&preset.fields))
+        Some(preset_plan(&preset.fields, model))
+    }
+
+    /// The stored quick preset of `model` with this exact name, for the editor.
+    pub(super) fn preset(&self, model: ModelDriver, name: &str) -> Option<&QuickPreset> {
+        self.snapshot.quick_preset(key_model(model), name)
+    }
+
+    /// The stored equalizer profiles chosen for export, as their names and measured gain values.
+    ///
+    /// The values are the model's measured visible bands: a migrated 1.x profile keeps its leading bands, and the
+    /// exported file imports back as the same visible profile.
+    pub(super) fn export_values(
+        &self,
+        model: ModelDriver,
+        selected: &[String],
+    ) -> Vec<(String, Vec<i16>)> {
+        let Some(equalizer) = crate::equalizer::core_equalizer(model) else {
+            return Vec::new();
+        };
+        let bands = equalizer.band_hz.len();
+        self.profiles(model)
+            .into_iter()
+            .filter(|profile| selected.contains(&profile.key.name))
+            .map(|profile| {
+                (
+                    profile.key.name.clone(),
+                    profile
+                        .volume_adjustments
+                        .iter()
+                        .copied()
+                        .take(bands)
+                        .collect(),
+                )
+            })
+            .collect()
+    }
+
+    /// Imports the profiles of a 1.x profiles file into the store of `model`.
+    ///
+    /// Every profile is validated with the shared client rule against the model's measured curve before the store is
+    /// touched: one unusable profile refuses the whole file and leaves every stored record as it was. A name the
+    /// store already has is replaced, so importing the same file twice leaves the same records. Returns how many
+    /// profiles the file carried.
+    pub(super) fn import_profiles(
+        &mut self,
+        model: ModelDriver,
+        profiles: &[TransferProfile],
+    ) -> Result<usize, LibraryError> {
+        if self.unreadable {
+            return Err(LibraryError::Unreadable);
+        }
+        let Some(equalizer) = crate::equalizer::core_equalizer(model) else {
+            return Err(LibraryError::NoEqualizer);
+        };
+        let constraints = ProfileConstraints::from(&equalizer);
+        let mut validated = Vec::with_capacity(profiles.len());
+        for profile in profiles {
+            let name = checked_name(&profile.name)?;
+            let gains = validate_profile(profile, &constraints)
+                .map_err(|_| LibraryError::InvalidProfile)?;
+            validated.push((name.to_owned(), gains));
+        }
+        let mut snapshot = self.snapshot.clone();
+        for (name, gains) in &validated {
+            let key = key(model, name);
+            let profile = EqualizerProfile {
+                key: key.clone(),
+                volume_adjustments: gains.clone(),
+            };
+            match snapshot
+                .equalizer_profiles
+                .iter_mut()
+                .find(|saved| saved.key == key)
+            {
+                Some(saved) => *saved = profile,
+                None => snapshot.equalizer_profiles.push(profile),
+            }
+        }
+        self.commit(snapshot)?;
+        Ok(validated.len())
+    }
+
+    /// Replaces the saved values of an existing preset with the confirmed settings, keeping its enabled fields.
+    ///
+    /// The editor's "Load current settings" reads this: the fields the preset already has take the confirmed value
+    /// where the pilot can read one, every other stored field is left as it was (a setting that is unavailable right
+    /// now must not lose its saved value), and the enabled flags stay exactly as the user chose them. A field the
+    /// preset does not have yet is added disabled, so the choice of applied settings is still the user's.
+    pub(super) fn reload_preset(
+        &mut self,
+        model: ModelDriver,
+        name: &str,
+        current: Current,
+    ) -> Result<(), LibraryError> {
+        let Some(existing) = self.snapshot.quick_preset(key_model(model), name).cloned() else {
+            return Err(LibraryError::UnknownPreset);
+        };
+        let updates = fields_of(current);
+        if updates.is_empty() {
+            return Err(LibraryError::EmptyPreset);
+        }
+        let mut snapshot = self.snapshot.clone();
+        let Some(preset) = snapshot
+            .quick_presets
+            .iter_mut()
+            .find(|preset| preset.key == existing.key)
+        else {
+            return Err(LibraryError::UnknownPreset);
+        };
+        for update in updates {
+            let mut found = false;
+            for field in &mut preset.fields {
+                if field.setting_id == update.setting_id {
+                    // Every occurrence of a legacy duplicate takes the new value; the flags stay as stored.
+                    field.value = update.value.clone();
+                    found = true;
+                }
+            }
+            if !found {
+                preset.fields.push(QuickPresetField {
+                    is_enabled: false,
+                    ..update
+                });
+            }
+        }
+        self.commit(snapshot)
+    }
+
+    /// Enables or disables one stored field of a preset, keeping every value and every other field.
+    ///
+    /// Old captures can repeat a setting; every occurrence is toggled together, exactly as the release client's
+    /// stored toggle does, so the editor has one row per setting and applying reads one decision per setting.
+    pub(super) fn set_preset_field_enabled(
+        &mut self,
+        model: ModelDriver,
+        name: &str,
+        setting_id: SettingId,
+        enabled: bool,
+    ) -> Result<(), LibraryError> {
+        let id: &'static str = setting_id.into();
+        let mut snapshot = self.snapshot.clone();
+        let Some(preset) = snapshot
+            .quick_presets
+            .iter_mut()
+            .find(|preset| preset.key == key(model, name))
+        else {
+            return Err(LibraryError::UnknownPreset);
+        };
+        let mut found = false;
+        for field in &mut preset.fields {
+            if field.setting_id == id {
+                field.is_enabled = enabled;
+                found = true;
+            }
+        }
+        if !found {
+            return Err(LibraryError::UnknownPreset);
+        }
+        self.commit(snapshot)
     }
 
     /// Whether the confirmed sound mode and curve still match a saved preset's enabled fields. This is the
@@ -267,7 +441,7 @@ impl Library {
         let Some(preset) = self.snapshot.quick_preset(key_model(model), name) else {
             return false;
         };
-        let Some(applied) = shared_preset(preset_values(&preset.fields)) else {
+        let Some(applied) = shared_preset(preset_plan(&preset.fields, model).0) else {
             return false;
         };
         preset_summary(&applied, &shared_settings(current), None).status != PresetStatus::NotApplied
@@ -327,18 +501,26 @@ fn checked_name(name: &str) -> Result<&str, LibraryError> {
     Ok(name)
 }
 
-/// The enabled quick-preset fields that apply to the session.
+/// The enabled quick-preset fields that apply to the session, and how many of them stay in the store.
 ///
 /// The shared scale positions decide what the mode fields mean; unknown ids, disabled fields and values of the
 /// wrong kind are skipped rather than turned into a device write. Each manual strength is kept separately, so
 /// a preset that carries both applies the one its mode uses. The strength is clamped and the curve is padded
 /// by the shared [`openscq30_lib::client::saved_presets`] conversions, so the Desktop pilot and the Android
 /// bridge apply a stored 1.x preset the same way.
-fn preset_values(fields: &[QuickPresetField]) -> QuickPresetValues {
+///
+/// Only what the confirmed model's measured writes can express enters the request: a mode on a model without the
+/// positioned scale becomes the ambient-mode write, a stored strength stays in the store and is counted as omitted,
+/// and a model that cannot confirm an equalizer write keeps its saved curve without a request. The count is what the
+/// window reports as skipped, so a partially expressed preset is visible instead of silently narrowed.
+fn preset_plan(fields: &[QuickPresetField], model: ModelDriver) -> (QuickPresetValues, u32) {
+    let capabilities = model.capabilities();
     let mut values = QuickPresetValues::default();
+    let mut omitted = 0_u32;
     let mut mode = None;
     let mut noise_canceling = None;
     let mut transparency = None;
+    let mut strength_fields = 0_u32;
     for field in fields.iter().filter(|field| field.is_enabled) {
         match field.setting_id.parse::<SettingId>() {
             Ok(SettingId::AmbientSoundMode) => {
@@ -348,37 +530,62 @@ fn preset_values(fields: &[QuickPresetField]) -> QuickPresetValues {
                     _ => None,
                 };
                 mode = name.and_then(stored_mode);
+                if mode.is_none() {
+                    omitted += 1;
+                }
             }
             Ok(SettingId::ManualNoiseCanceling) => {
                 if let PresetValue::I32(value) = field.value {
                     noise_canceling = Some(value);
+                    strength_fields += 1;
+                } else {
+                    omitted += 1;
                 }
             }
             Ok(SettingId::ManualTransparency) => {
                 if let PresetValue::I32(value) = field.value {
                     transparency = Some(value);
+                    strength_fields += 1;
+                } else {
+                    omitted += 1;
                 }
             }
-            Ok(SettingId::VolumeAdjustments) => {
-                if let PresetValue::I16Vec(gains) = &field.value {
+            Ok(SettingId::VolumeAdjustments) => match &field.value {
+                // The A3116 writes its own whole-decibel legacy curve; the pilot's stored curve is the measured one.
+                PresetValue::I16Vec(gains)
+                    if model != ModelDriver::A3116 && capabilities.equalizer_write =>
+                {
                     values.equalizer = Some(saved_curve(gains));
                 }
-            }
-            _ => {}
+                _ => omitted += 1,
+            },
+            _ => omitted += 1,
         }
     }
-    values.sound_mode = mode.and_then(|mode| {
+    if let Some(mode) = mode {
         let strength = match mode {
             SoundMode::NoiseCanceling => noise_canceling,
             SoundMode::Transparency => transparency,
             SoundMode::Normal | SoundMode::AirplaneMode => None,
         };
-        Some(SoundModeSetting {
-            mode,
-            position: stored_position(mode, strength)?,
-        })
-    });
-    values
+        if capabilities.positioned_sound_mode_write
+            && let Some(position) = stored_position(mode, strength)
+        {
+            values.sound_mode = Some(SoundModeSetting { mode, position });
+            // The strength of the other stored mode (or of a mode that has none) is not part of the write.
+            omitted += strength_fields - u32::from(strength.is_some());
+        } else if capabilities.ambient_sound_mode_write {
+            values.ambient_sound_mode = Some(mode);
+            // The mode-only write cannot confirm a level, so every stored strength stays outside it.
+            omitted += strength_fields;
+        } else {
+            omitted += 1 + strength_fields;
+        }
+    } else if strength_fields > 0 {
+        // A strength without its mode cannot be expressed as a measured write.
+        omitted += strength_fields;
+    }
+    (values, omitted)
 }
 
 /// The 1.x quick-preset fields of the current sound mode and curve, as the shared scale names them.
@@ -647,8 +854,9 @@ mod tests {
         let presets = reopened.presets(ModelDriver::A3954);
         assert_eq!(presets.len(), 1);
         let values = reopened
-            .preset_values(ModelDriver::A3954, "Работа")
-            .expect("the saved preset is appliable");
+            .preset_apply(ModelDriver::A3954, "Работа")
+            .expect("the saved preset is appliable")
+            .0;
         assert_eq!(
             values.sound_mode,
             Some(SoundModeSetting {
@@ -685,8 +893,9 @@ mod tests {
             .expect("save the curve-only preset");
 
         let values = library
-            .preset_values(ModelDriver::A3909, "Тихий")
-            .expect("the saved preset is appliable");
+            .preset_apply(ModelDriver::A3909, "Тихий")
+            .expect("the saved preset is appliable")
+            .0;
         assert_eq!(values.sound_mode, None);
         assert_eq!(values.ambient_sound_mode, None);
         assert_eq!(values.equalizer, current.equalizer);
@@ -713,7 +922,7 @@ mod tests {
         assert_eq!(fields[2].value, PresetValue::I16Vec(gains(60).to_vec()));
         assert!(fields.iter().all(|field| field.is_enabled));
 
-        let values = preset_values(&fields);
+        let values = preset_plan(&fields, ModelDriver::A3954).0;
         assert_eq!(
             values.sound_mode,
             Some(SoundModeSetting {
@@ -735,7 +944,7 @@ mod tests {
                 }),
                 equalizer: None,
             };
-            let values = preset_values(&fields_of(current));
+            let values = preset_plan(&fields_of(current), ModelDriver::A3954).0;
             let expected = current.sound_mode;
             assert_eq!(values.sound_mode, expected, "position {position}");
         }
@@ -744,13 +953,17 @@ mod tests {
     #[test]
     fn a_migrated_1_x_preset_uses_the_shared_mode_names() {
         // the 1.x quick presets store the legacy enum names, not the lower-case ids the pilot writes
-        let values = preset_values(&[
-            field(
-                SettingId::AmbientSoundMode,
-                PresetValue::String(ambient_mode::NOISE_CANCELING.into()),
-            ),
-            field(SettingId::ManualNoiseCanceling, PresetValue::I32(3)),
-        ]);
+        let values = preset_plan(
+            &[
+                field(
+                    SettingId::AmbientSoundMode,
+                    PresetValue::String(ambient_mode::NOISE_CANCELING.into()),
+                ),
+                field(SettingId::ManualNoiseCanceling, PresetValue::I32(3)),
+            ],
+            ModelDriver::A3954,
+        )
+        .0;
         assert_eq!(
             values.sound_mode,
             Some(SoundModeSetting {
@@ -772,7 +985,7 @@ mod tests {
             field(SettingId::ManualTransparency, PresetValue::I32(5)),
         ];
         assert_eq!(
-            preset_values(&fields).sound_mode,
+            preset_plan(&fields, ModelDriver::A3954).0.sound_mode,
             Some(SoundModeSetting {
                 mode: SoundMode::NoiseCanceling,
                 position: 8,
@@ -787,7 +1000,7 @@ mod tests {
             field(SettingId::ManualNoiseCanceling, PresetValue::I32(2)),
         ];
         assert_eq!(
-            preset_values(&fields).sound_mode,
+            preset_plan(&fields, ModelDriver::A3954).0.sound_mode,
             Some(SoundModeSetting {
                 mode: SoundMode::Transparency,
                 position: 1,
@@ -807,7 +1020,7 @@ mod tests {
             field(SettingId::ManualNoiseCanceling, PresetValue::I32(9)),
         ];
         assert_eq!(
-            preset_values(&fields).sound_mode,
+            preset_plan(&fields, ModelDriver::A3954).0.sound_mode,
             Some(SoundModeSetting {
                 mode: SoundMode::NoiseCanceling,
                 position: 11,
@@ -821,7 +1034,7 @@ mod tests {
             field(SettingId::ManualTransparency, PresetValue::I32(0)),
         ];
         assert_eq!(
-            preset_values(&fields).sound_mode,
+            preset_plan(&fields, ModelDriver::A3954).0.sound_mode,
             Some(SoundModeSetting {
                 mode: SoundMode::Transparency,
                 position: 5,
@@ -832,11 +1045,15 @@ mod tests {
     #[test]
     fn an_unknown_field_is_ignored_and_an_airplane_mode_is_not_saved() {
         assert_eq!(
-            preset_values(&[QuickPresetField {
-                setting_id: "somethingElse".to_owned(),
-                value: PresetValue::Bool(true),
-                is_enabled: true,
-            }]),
+            preset_plan(
+                &[QuickPresetField {
+                    setting_id: "somethingElse".to_owned(),
+                    value: PresetValue::Bool(true),
+                    is_enabled: true,
+                }],
+                ModelDriver::A3954
+            )
+            .0,
             QuickPresetValues::default(),
             "an unknown setting is not turned into a device write"
         );
@@ -866,7 +1083,8 @@ mod tests {
             equalizer: Some(saved_curve(&gains(60))),
         };
         let fields = fields_of(current);
-        let applied = shared_preset(preset_values(&fields)).expect("the preset has fields");
+        let applied = shared_preset(preset_plan(&fields, ModelDriver::A3954).0)
+            .expect("the preset has fields");
 
         // the rule the release clients use says the same thing about the same state
         assert_eq!(
@@ -1011,5 +1229,293 @@ mod tests {
             ),
             Err(LibraryError::EmptyPreset)
         ));
+    }
+
+    /// A profiles file's profile, in the client's own export format.
+    fn imported(name: &str, values: &[f64]) -> TransferProfile {
+        TransferProfile {
+            name: name.to_owned(),
+            volume_adjustments: values.to_vec(),
+        }
+    }
+
+    /// The A3954's measured bands: the exported file carries exactly these eight.
+    const VISIBLE_GAINS: [f64; 8] = [-12.0, 0.0, 13.4, 0.0, 0.0, 0.0, 0.0, 0.0];
+
+    #[test]
+    fn an_imported_profiles_file_round_trips_through_the_store() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let mut library = library(&directory);
+        let count = library
+            .import_profiles(ModelDriver::A3954, &[imported("В дороге", &VISIBLE_GAINS)])
+            .expect("a usable file imports");
+        assert_eq!(1, count);
+        assert_eq!(
+            library
+                .profiles(ModelDriver::A3954)
+                .first()
+                .expect("the imported profile is stored")
+                .volume_adjustments,
+            vec![-120, 0, 134, 0, 0, 0, 0, 0],
+            "the file's decibels are stored as tenths of a decibel"
+        );
+
+        // The exported values are the measured visible bands, and re-importing the same file leaves the same record.
+        let exported = library.export_values(ModelDriver::A3954, &["В дороге".to_owned()]);
+        assert_eq!(
+            vec![("В дороге".to_owned(), vec![-120_i16, 0, 134, 0, 0, 0, 0, 0])],
+            exported
+        );
+        library
+            .import_profiles(ModelDriver::A3954, &[imported("В дороге", &VISIBLE_GAINS)])
+            .expect("the same file imports again");
+        assert_eq!(
+            1,
+            library.profiles(ModelDriver::A3954).len(),
+            "one record per name"
+        );
+
+        // The store on disk keeps the record across a reopen.
+        let reopened = Library::open(store(&directory)).0;
+        assert_eq!(
+            reopened
+                .profiles(ModelDriver::A3954)
+                .first()
+                .expect("the imported profile is still stored")
+                .volume_adjustments,
+            vec![-120, 0, 134, 0, 0, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn an_invalid_import_refuses_the_whole_file_and_keeps_the_library() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let mut library = library(&directory);
+        library
+            .save_profile(ModelDriver::A3954, "Сохранённый", &gains(60))
+            .expect("save the existing profile");
+        for (name, values) in [
+            // The model measures eight bands; the file's two are not a curve this device can take.
+            ("Короткий", vec![1.0, 2.0]),
+            // Out of the measured -12.0..=+13.4 dB range.
+            ("Громкий", vec![20.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+            ("Безымянный", vec![0.0; 8]),
+        ] {
+            let name = if name == "Безымянный" {
+                "  "
+            } else {
+                name
+            };
+            let result = library.import_profiles(
+                ModelDriver::A3954,
+                &[
+                    imported("Должен сохраниться", &VISIBLE_GAINS),
+                    imported(name, &values),
+                ],
+            );
+            assert!(
+                result.is_err(),
+                "an unusable profile refuses the whole file"
+            );
+            let names: Vec<&str> = library
+                .profiles(ModelDriver::A3954)
+                .iter()
+                .map(|profile| profile.key.name.as_str())
+                .collect();
+            assert_eq!(
+                vec!["Сохранённый"],
+                names,
+                "a refused file neither adds nor replaces a record"
+            );
+            assert!(
+                library.profiles(ModelDriver::A3954)[0].volume_adjustments == gains(60).to_vec(),
+                "the existing values are untouched"
+            );
+        }
+    }
+
+    #[test]
+    fn an_import_of_a_model_without_a_visible_curve_is_refused() {
+        // The Motion+ writes its own whole-decibel legacy curve, which this pilot does not store: no file is taken.
+        let mut library = library(&tempfile::tempdir().expect("temporary directory"));
+        assert!(matches!(
+            library.import_profiles(ModelDriver::A3116, &[imported("Мой", &VISIBLE_GAINS)]),
+            Err(LibraryError::NoEqualizer)
+        ));
+    }
+
+    #[test]
+    fn the_export_carries_only_the_measured_visible_bands() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let mut library = library(&directory);
+        // A migrated 1.x record keeps the legacy ten bands; the file carries the eight this device measures.
+        library
+            .save_profile(ModelDriver::A3954, "Старый", &{
+                let mut legacy = [0_i16; 10];
+                legacy[0] = -120;
+                legacy[2] = 134;
+                legacy[8] = 60;
+                legacy[9] = -30;
+                legacy
+            })
+            .expect("save the migrated profile");
+        assert_eq!(
+            library.export_values(ModelDriver::A3954, &["Старый".to_owned()]),
+            vec![("Старый".to_owned(), vec![-120_i16, 0, 134, 0, 0, 0, 0, 0])]
+        );
+        assert!(
+            library
+                .export_values(ModelDriver::A3954, &["Другой".to_owned()])
+                .is_empty(),
+            "only the chosen profiles are exported"
+        );
+    }
+
+    #[test]
+    fn the_editor_loads_the_current_settings_and_keeps_the_enabled_fields() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let mut library = library(&directory);
+        let before = Current {
+            sound_mode: Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 9,
+            }),
+            equalizer: Some(saved_curve(&gains(60))),
+        };
+        library
+            .save_preset(ModelDriver::A3954, "Работа", before)
+            .expect("save the preset");
+        let field = |library: &mut Library, id: SettingId, enabled: bool| {
+            library
+                .set_preset_field_enabled(ModelDriver::A3954, "Работа", id, enabled)
+                .expect("the editor toggles a stored field");
+        };
+        // The user chooses only the mode, not the curve.
+        field(&mut library, SettingId::VolumeAdjustments, false);
+        let after = Current {
+            sound_mode: Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 8,
+            }),
+            equalizer: Some(saved_curve(&gains(-60))),
+        };
+        library
+            .reload_preset(ModelDriver::A3954, "Работа", after)
+            .expect("the editor loads the confirmed settings");
+        let stored = library
+            .preset(ModelDriver::A3954, "Работа")
+            .expect("the preset is still stored");
+        let enabled: Vec<(&str, bool)> = stored
+            .fields
+            .iter()
+            .map(|field| (field.setting_id.as_str(), field.is_enabled))
+            .collect();
+        assert!(
+            enabled
+                .iter()
+                .any(|(id, is_enabled)| *id == "volumeAdjustments" && !*is_enabled),
+            "the disabled field stays disabled: {enabled:?}"
+        );
+        let values = library
+            .preset_apply(ModelDriver::A3954, "Работа")
+            .expect("the reloaded preset is appliable")
+            .0;
+        assert_eq!(
+            values.sound_mode,
+            Some(SoundModeSetting {
+                mode: SoundMode::NoiseCanceling,
+                position: 8,
+            }),
+            "the confirmed mode replaces the stored value"
+        );
+        assert!(
+            values.equalizer.is_none(),
+            "a disabled field is not part of the application"
+        );
+
+        // The toggle and the reloaded values survive the store's reopen.
+        let reopened = Library::open(store(&directory)).0;
+        let stored = reopened
+            .preset(ModelDriver::A3954, "Работа")
+            .expect("the preset was committed");
+        assert!(
+            stored
+                .fields
+                .iter()
+                .any(|field| field.setting_id == "volumeAdjustments" && !field.is_enabled)
+        );
+    }
+
+    #[test]
+    fn an_editor_action_on_a_missing_preset_is_a_typed_refusal() {
+        let mut library = library(&tempfile::tempdir().expect("temporary directory"));
+        assert!(matches!(
+            library.set_preset_field_enabled(
+                ModelDriver::A3954,
+                "Нет",
+                SettingId::VolumeAdjustments,
+                true
+            ),
+            Err(LibraryError::UnknownPreset)
+        ));
+        assert!(matches!(
+            library.reload_preset(
+                ModelDriver::A3954,
+                "Нет",
+                Current {
+                    sound_mode: Some(SoundModeSetting::NORMAL),
+                    equalizer: None,
+                }
+            ),
+            Err(LibraryError::UnknownPreset)
+        ));
+    }
+
+    #[test]
+    fn the_plan_writes_only_what_the_confirmed_model_can_confirm() {
+        let fields = [
+            field(
+                SettingId::AmbientSoundMode,
+                PresetValue::String(ambient_mode::NOISE_CANCELING.into()),
+            ),
+            field(SettingId::ManualNoiseCanceling, PresetValue::I32(3)),
+            field(
+                SettingId::VolumeAdjustments,
+                PresetValue::I16Vec(gains(60).to_vec()),
+            ),
+            field(SettingId::Ldac, PresetValue::Bool(true)),
+        ];
+        let (values, omitted) = preset_plan(&fields, ModelDriver::A3954);
+        assert!(
+            values.sound_mode.is_some(),
+            "the positioned mode is written"
+        );
+        assert!(values.equalizer.is_some(), "the curve is written");
+        assert_eq!(
+            1, omitted,
+            "the LDAC field is outside the pilot's preset write"
+        );
+
+        // The A3062 confirms the ambient mode but no position: the stored strength stays in the store.
+        let (values, omitted) = preset_plan(&fields, ModelDriver::A3062);
+        assert_eq!(values.sound_mode, None);
+        assert_eq!(values.ambient_sound_mode, Some(SoundMode::NoiseCanceling));
+        assert_eq!(
+            2, omitted,
+            "the mode-only write cannot confirm the stored level, and LDAC stays outside"
+        );
+
+        // A disabled field is not counted: the user did not select it.
+        let disabled = [
+            QuickPresetField {
+                is_enabled: false,
+                ..field(SettingId::Ldac, PresetValue::Bool(true))
+            },
+            field(
+                SettingId::VolumeAdjustments,
+                PresetValue::I16Vec(gains(0).to_vec()),
+            ),
+        ];
+        assert_eq!(0, preset_plan(&disabled, ModelDriver::A3954).1);
     }
 }

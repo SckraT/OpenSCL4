@@ -1219,3 +1219,9 @@ msgstr "Китайська"
 
 msgid "This device could not be identified. It may not be supported by this release."
 msgstr "Не вдалося визначити цей пристрій. Можливо, ця версія його не підтримує."
+
+msgid "Settings not applied: {}."
+msgstr "Не застосовано налаштувань: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "Пресет застосовано не повністю: пристрій не підтвердив усі налаштування."

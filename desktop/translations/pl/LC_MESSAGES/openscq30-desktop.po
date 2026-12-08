@@ -1219,3 +1219,9 @@ msgstr "Chiński"
 
 msgid "This device could not be identified. It may not be supported by this release."
 msgstr "Nie udało się zidentyfikować tego urządzenia. Może nie być obsługiwane przez tę wersję."
+
+msgid "Settings not applied: {}."
+msgstr "Nie zastosowane ustawienia: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "Preset nie został zastosowany w pełni: urządzenie nie potwierdziło wszystkich ustawień."
