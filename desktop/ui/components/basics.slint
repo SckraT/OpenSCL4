@@ -1,6 +1,7 @@
 // Small building blocks in the mockup's style, on the Android color tokens.
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
+import { AppState } from "../types.slint";
 
 export enum ButtonKind { normal, primary, soft, ghost, danger }
 
@@ -208,7 +209,7 @@ export component Toggle inherits Rectangle {
     accessible-action-default => { if enabled { toggled(!checked); } }
     forward-focus: focus;
     focus := FocusScope {
-        enabled: root.enabled;
+        enabled: root.enabled && AppState.app-controls-focusable;
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" { root.toggled(!root.checked); return accept; }
             reject
@@ -427,6 +428,7 @@ export component CheckRow inherits Rectangle {
     accessible-action-default => { toggled(!checked); }
     forward-focus: focus;
     focus := FocusScope {
+        enabled: AppState.app-controls-focusable;
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" { toggled(!checked); return accept; }
             reject

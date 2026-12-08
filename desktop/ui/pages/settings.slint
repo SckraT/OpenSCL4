@@ -55,6 +55,7 @@ component Swatch inherits Rectangle {
     accessible-action-default => { clicked(); }
     forward-focus: focus;
     focus := FocusScope {
+        enabled: AppState.app-controls-focusable;
         key-pressed(event) => {
             if event.text == " " || event.text == "\n" { clicked(); return accept; }
             reject

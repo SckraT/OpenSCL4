@@ -85,7 +85,7 @@ export component Segmented inherits Rectangle {
             accessible-action-default => { root.chosen(i); }
             forward-focus: option-focus;
             option-focus := FocusScope {
-                enabled: root.enabled;
+                enabled: root.enabled && AppState.app-controls-focusable;
                 key-pressed(event) => {
                     if event.text == " " || event.text == "\n" { root.chosen(i); return accept; }
                     reject

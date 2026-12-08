@@ -278,6 +278,11 @@ impl BannerBinding {
         }
     }
 
+    /// Fills the shown banner's words again after the window's language changed; the request it belongs to stays.
+    pub(super) fn retranslate(&self, window: &AppWindow) {
+        publish(window, &self.lock());
+    }
+
     /// The command Retry repeats, or `None` when the shown banner is already resolved or from another generation.
     pub(super) fn retry(&self, generation: u64) -> Option<CommandToken> {
         self.lock().retry(generation)
