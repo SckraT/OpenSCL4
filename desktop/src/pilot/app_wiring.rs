@@ -5782,7 +5782,8 @@ mod tests {
                     ReconnectPolicy::Internal,
                 )
             } else {
-                lifecycle::start_virtual()
+                lifecycle::start_virtual_session(entry.model)
+                    .expect("the test model has a virtual responder")
             };
             Box::pin(async move { Ok(handle) })
         }
@@ -5846,7 +5847,7 @@ mod tests {
             Arc::new(VirtualTestOpener::new()),
             TestSeams::default().setup_with_transfer(
                 TrayBinding::presence(false, false, true),
-                Presentation::resolve(&crate::config::Settings::default(), || false),
+                test_config(),
                 library,
                 seams.setup(),
                 app_diagnostics::Setup {
@@ -5959,7 +5960,7 @@ mod tests {
             p30i_catalog(),
             TestSeams::default().setup(
                 TrayBinding::presence(false, false, true),
-                Presentation::resolve(&crate::config::Settings::default(), || false),
+                test_config(),
                 library,
                 app_diagnostics::Setup {
                     chooser: Arc::new(|| None),
