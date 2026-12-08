@@ -1061,6 +1061,7 @@ fn headless_window() -> HeadlessWindow {
             Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
         }
     }
+    crate::test_window::hold_window();
     slint::platform::set_platform(Box::new(Headless))
         .expect("this test thread's Slint context is free");
     let window = PilotWindow::new().expect("the pilot window compiles");

@@ -1849,6 +1849,7 @@ mod tests {
     use crate::ConnectionActions;
     use crate::model::overview::OverviewLayout;
     use crate::pilot::migration::fixture::PROFILE;
+    use crate::test_window::hold_window;
 
     /// The measured virtual Liberty 4 Pro state from `core/data`, decoded by its own driver.
     fn a3954_state() -> DeviceState {
@@ -2522,35 +2523,6 @@ mod tests {
             Some(banner::FailureTone::Refused),
             tone_of_outcome(&Err(CommandError::QueueTimeout))
         );
-    }
-
-    /// The window tests run one at a time, because the app's language is process-wide: the language test selects one
-    /// translation for the library's words and Slint's `@tr` bindings for the whole process, and another test's
-    /// window would publish the words it selected. Every test that starts a window holds this lock until its own test
-    /// thread ends, so a window test never observes another test's language.
-    static WINDOW: Mutex<()> = Mutex::new(());
-
-    thread_local! {
-        /// This test thread's lock, taken by the first window it opens and released when the test thread ends. A
-        /// test that opens a second window (a restart) reuses it instead of locking the same mutex twice.
-        static WINDOW_GUARD: std::cell::RefCell<Option<std::sync::MutexGuard<'static, ()>>> =
-            const { std::cell::RefCell::new(None) };
-    }
-
-    /// Takes the window lock for this test thread, or keeps the one it already holds.
-    ///
-    /// A test thread that panicked while holding the lock poisons it; the guard is taken anyway, because it only
-    /// serializes the tests and carries no state a panicking test could have left inconsistent.
-    fn hold_window() {
-        WINDOW_GUARD.with(|guard| {
-            if guard.borrow().is_some() {
-                return;
-            }
-            let held = WINDOW
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            *guard.borrow_mut() = Some(held);
-        });
     }
 
     /// A window on the software platform, so the backend tests need no display and no window manager.

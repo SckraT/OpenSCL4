@@ -24,6 +24,8 @@ mod presets;
 mod rows;
 mod single_instance;
 mod system_settings;
+#[cfg(test)]
+mod test_window;
 mod view;
 mod window_chrome;
 

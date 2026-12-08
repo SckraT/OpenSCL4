@@ -62,7 +62,8 @@ param(
 #
 # Evidence is written to -OutDir. The committed copy for the integration branch is
 # docs/evidence/integration-1.3-<language>-*.txt with the docs/images/integration-1.3-*.png screenshots; #272 owns its
-# own appwindow-* evidence on its branch. Exits 1 on a failed check. Windows, PowerShell 7, a built desktop binary and
+# own appwindow-* evidence on its branch, and #299 owns docs/evidence/299-app-check-<language>-*.txt with the
+# docs/images/app-settings-*.png screenshots on its own. Exits 1 on a failed check. Windows, PowerShell 7, a built desktop binary and
 # the Windows UI Automation assemblies are required. The debug-only `OPENSCL4_PILOT_TEST_EXPORT_PATH` names the
 # diagnostics archive instead of opening the platform save dialog.
 #
