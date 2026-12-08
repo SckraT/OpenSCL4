@@ -1219,3 +1219,9 @@ msgstr "この保存済みモデルはこのリリースではサポートされ
 
 msgid "The connected device is {}, not the saved {}."
 msgstr "接続されたデバイスは{}で、保存された{}ではありません。"
+
+msgid "Settings not applied: {}."
+msgstr "適用されない設定: {}。"
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "プリセットは完全には適用されませんでした。デバイスがすべての設定を確認できませんでした。"

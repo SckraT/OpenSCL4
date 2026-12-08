@@ -1225,3 +1225,9 @@ msgstr "Эта версия не поддерживает эту сохранё�
 
 msgid "The connected device is {}, not the saved {}."
 msgstr "Подключённое устройство — {}, а не сохранённое {}."
+
+msgid "Settings not applied: {}."
+msgstr "Не применено настроек: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "Пресет применён не полностью: устройство не подтвердило все настройки."

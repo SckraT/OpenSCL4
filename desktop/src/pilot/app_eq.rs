@@ -553,10 +553,9 @@ fn publish_eq(window: &AppWindow, state: &EqState, numbers: Numbers) {
     app.set_eq_presets(ModelRc::new(VecModel::default()));
     app.set_eq_preset("".into());
     app.set_eq_preset_count(0);
-    // `eq-name`, `has-saved-profiles` and `eq-profiles` belong to LibraryBinding; this publication runs after live
-    // equalizer values and a settle as well as on every confirmed snapshot, and must not clear the saved library.
-    app.set_eq_export_count(0);
-    app.set_eq_legacy(ModelRc::new(VecModel::default()));
+    // `eq-name`, `has-saved-profiles`, `eq-profiles`, `eq-export-count` and `eq-legacy` belong to LibraryBinding; this
+    // publication runs after live equalizer values and a settle as well as on every confirmed snapshot, and must not
+    // clear the saved library or the user's export selection.
 }
 
 /// The fraction digits of the confirmed curve, for the empty-state range text.

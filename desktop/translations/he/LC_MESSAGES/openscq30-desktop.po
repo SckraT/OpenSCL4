@@ -1222,3 +1222,9 @@ msgstr "הדגם השמור הזה אינו נתמך בגרסה הזו."
 
 msgid "The connected device is {}, not the saved {}."
 msgstr "המכשיר המחובר הוא {}, ולא ה{} השמור."
+
+msgid "Settings not applied: {}."
+msgstr "הגדרות שלא הוחלו: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "הפריסט לא הוחל במלואו: המכשיר לא אישר את כל ההגדרות."

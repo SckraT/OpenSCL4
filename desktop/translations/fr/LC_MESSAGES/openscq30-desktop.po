@@ -1222,3 +1222,9 @@ msgstr "Cette version ne prend pas en charge ce modèle enregistré."
 
 msgid "The connected device is {}, not the saved {}."
 msgstr "L’appareil connecté est {}, et non le {} enregistré."
+
+msgid "Settings not applied: {}."
+msgstr "Réglages non appliqués : {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "Le préréglage n'a pas été appliqué entièrement : l'appareil n'a pas confirmé tous les réglages."

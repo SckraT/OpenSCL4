@@ -1222,3 +1222,9 @@ msgstr "Bu sürüm bu kayıtlı modeli desteklemiyor."
 
 msgid "The connected device is {}, not the saved {}."
 msgstr "Bağlı cihaz {}, kayıtlı {} değil."
+
+msgid "Settings not applied: {}."
+msgstr "Uygulanmayan ayarlar: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "Ön ayar tam olarak uygulanmadı: cihaz tüm ayarları doğrulamadı."

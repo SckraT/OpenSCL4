@@ -617,7 +617,7 @@ impl AudioBinding {
         let Some(model) = self.confirmed.as_ref().map(|state| state.model) else {
             return;
         };
-        let Some(values) = self.library.preset_values(model, name) else {
+        let Some((values, _)) = self.library.preset_apply(model, name) else {
             return;
         };
         // A preset that writes the curve replaces the earlier unsent live position; one that does not keeps

@@ -1222,3 +1222,9 @@ msgstr "Esta versão não oferece suporte a este modelo salvo."
 
 msgid "The connected device is {}, not the saved {}."
 msgstr "O dispositivo conectado é {}, não o {} salvo."
+
+msgid "Settings not applied: {}."
+msgstr "Configurações não aplicadas: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "A predefinição não foi aplicada por completo: o dispositivo não confirmou todas as configurações."

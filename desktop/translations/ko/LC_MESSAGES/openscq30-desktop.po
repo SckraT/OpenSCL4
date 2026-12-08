@@ -1219,3 +1219,9 @@ msgstr "이 저장된 모델은 이 릴리스에서 지원되지 않습니다."
 
 msgid "The connected device is {}, not the saved {}."
 msgstr "연결된 기기는 {}이며 저장된 {}이 아닙니다."
+
+msgid "Settings not applied: {}."
+msgstr "적용되지 않은 설정: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "프리셋이 완전히 적용되지 않았습니다. 기기가 모든 설정을 확인하지 못했습니다."

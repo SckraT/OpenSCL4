@@ -1222,3 +1222,9 @@ msgstr "এই সংরক্ষিত মডেলটি এই সংস্�
 
 msgid "The connected device is {}, not the saved {}."
 msgstr "সংযুক্ত ডিভাইসটি {}, সংরক্ষিত {} নয়।"
+
+msgid "Settings not applied: {}."
+msgstr "প্রয়োগ হয়নি এমন সেটিংস: {}।"
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "প্রিসেটটি সম্পূর্ণভাবে প্রয়োগ হয়নি: ডিভাইসটি সমস্ত সেটিংস নিশ্চিত করেনি।"

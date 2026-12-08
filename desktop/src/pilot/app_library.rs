@@ -6,24 +6,34 @@
 //! filled from the store and their existing actions map to typed session commands, so a saved profile or preset is
 //! applied through the same `ApplyQuickPreset` command the rest of the window uses, never through a second path.
 //!
+//! The existing Equalizer page's import and export panels move profiles in and out of that store in the release
+//! client's own 1.x file format ([`app_transfer`]): a preview is checked with the shared client rule before a single
+//! record is written, so a bad file is a typed note and the library stays as it was. The existing Quick presets page's
+//! editor toggles which stored fields a preset applies and reloads a preset's values from the confirmed state while
+//! keeping the user's choice of fields; applying writes only the supported enabled fields, and the skipped and
+//! partially confirmed fields are published for the page to name.
+//!
 //! An applied preset and a preset matching the current settings are different marks: the applied one lasts for the
 //! shown connection, the matching one is the shared client rule on the confirmed snapshot. A lost link keeps the
 //! saved entries listed; only the actions are withheld until the session synchronizes again.
+
+use std::{sync::Arc, time::Duration};
 
 use openscl4_models::{
     DeviceState, EQUALIZER_BANDS, EQUALIZER_MAX_GAIN, EQUALIZER_MIN_GAIN, EqualizerSetting,
     ModelDriver,
 };
-use openscl4_session::{SessionCommand, SessionView};
+use openscl4_session::{CommandError, PresetFieldMismatch, SessionCommand, SessionView};
 use openscq30_i18n::Translate;
 use openscq30_lib::settings::SettingId;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-use crate::{AppState, AppWindow, EqProfile, PresetCard, PresetItem};
+use crate::{AppState, AppWindow, EqProfile, PresetCard, PresetItem, ToastKind, TransferNote};
 
 use super::{
     Dispatch, Event,
     app_session::SessionRef,
+    app_transfer::{self, ImportPreview},
     audio::{self, Area},
     banner::{BannerBinding, CommandToken, RetryAction},
     commands::{self, End},
@@ -44,6 +54,8 @@ pub(super) struct LibraryBinding {
     runtime: tokio::runtime::Handle,
     dispatch: Dispatch,
     banner: BannerBinding,
+    /// The platform dialogs and clipboard of the transfer panels.
+    transfer: app_transfer::Setup,
     epoch: u64,
     generation: u64,
     revision: u64,
@@ -64,6 +76,20 @@ pub(super) struct LibraryBinding {
     profiles_fingerprint: String,
     /// The shape of the preset models last published, for the same reason.
     cards_fingerprint: String,
+    /// The profile import waiting for its confirmation, with the text it was previewed from.
+    import: Option<ImportPreview>,
+    /// The import/export panel's last typed note and its count.
+    note: Option<(TransferNote, i32)>,
+    /// Saved profiles the user cleared in the export list; every profile starts selected.
+    export_unchecked: Vec<String>,
+    /// The preset the editor is open for.
+    editing: Option<String>,
+    /// How many enabled fields of the edited or last applied preset are outside the pilot's write.
+    skipped: i32,
+    /// The last preset application stopped before confirming every field.
+    partial: bool,
+    /// The enabled fields of the preset being applied that the model cannot write.
+    pending_skipped: u32,
     busy: bool,
     pending: Option<CommandToken>,
     waiting: Option<tokio::task::JoinHandle<()>>,
@@ -76,6 +102,7 @@ impl LibraryBinding {
         runtime: tokio::runtime::Handle,
         dispatch: Dispatch,
         banner: BannerBinding,
+        transfer: app_transfer::Setup,
     ) -> Self {
         let profiles::Store { library, error } = store;
         Self {
@@ -83,6 +110,7 @@ impl LibraryBinding {
             runtime,
             dispatch,
             banner,
+            transfer,
             epoch: 0,
             generation: 0,
             revision: 0,
@@ -95,6 +123,13 @@ impl LibraryBinding {
             last_applied: None,
             profiles_fingerprint: String::new(),
             cards_fingerprint: String::new(),
+            import: None,
+            note: None,
+            export_unchecked: Vec::new(),
+            editing: None,
+            skipped: 0,
+            partial: false,
+            pending_skipped: 0,
             busy: false,
             pending: None,
             waiting: None,
@@ -126,6 +161,13 @@ impl LibraryBinding {
         self.model = None;
         self.confirmed = None;
         self.last_applied = None;
+        self.import = None;
+        self.note = None;
+        self.export_unchecked.clear();
+        self.editing = None;
+        self.skipped = 0;
+        self.partial = false;
+        self.pending_skipped = 0;
         self.busy = false;
         self.pending = None;
         if let Some(waiting) = self.waiting.take() {
@@ -142,9 +184,20 @@ impl LibraryBinding {
         state.set_has_saved_profiles(false);
         state.set_eq_profiles(ModelRc::new(VecModel::default()));
         state.set_eq_name("".into());
+        state.set_eq_export_count(0);
+        state.set_eq_legacy(ModelRc::new(VecModel::default()));
         state.set_preset_cards(ModelRc::new(VecModel::default()));
         state.set_presets(ModelRc::new(VecModel::default()));
         state.set_presets_need_both_earbuds(false);
+        state.set_transfer_note(TransferNote::None);
+        state.set_transfer_count(0);
+        state.set_import_items(ModelRc::new(VecModel::default()));
+        state.set_importing(false);
+        state.set_import_blocked(false);
+        state.set_editing_preset("".into());
+        state.set_preset_groups(ModelRc::new(VecModel::default()));
+        state.set_preset_skipped(0);
+        state.set_preset_partial(false);
     }
 
     /// Applies one session snapshot and republishes the saved entries with their marks.
@@ -193,13 +246,24 @@ impl LibraryBinding {
     pub(super) fn publish(&mut self, window: &AppWindow) {
         let state = window.global::<AppState>();
         let ready = self.available();
-        state.set_has_saved_profiles(ready);
-        let Some(model) = self.model else {
+        // The transfer and editor panels act on a confirmed model whose curve this client can show; before that
+        // there is nothing they could name, so they stay out of the page instead of offering a no-op.
+        let model = self
+            .model
+            .filter(|model| crate::equalizer::core_equalizer(*model).is_some());
+        state.set_has_saved_profiles(ready && model.is_some());
+        state.set_eq_export_count(0);
+        state.set_eq_legacy(ModelRc::new(VecModel::default()));
+        state.set_preset_skipped(self.skipped);
+        state.set_preset_partial(self.partial);
+        self.publish_transfer(window);
+        let Some(model) = model else {
             state.set_eq_profiles(ModelRc::new(VecModel::default()));
             state.set_eq_name("".into());
             state.set_preset_cards(ModelRc::new(VecModel::default()));
             state.set_presets(ModelRc::new(VecModel::default()));
             state.set_presets_need_both_earbuds(false);
+            self.publish_editor(window);
             return;
         };
         let current = self.current();
@@ -219,7 +283,7 @@ impl LibraryBinding {
                     curve: curve_text(&profile.volume_adjustments),
                     bands: i32::try_from(profile.volume_adjustments.len()).unwrap_or_default(),
                     in_effect,
-                    export: false,
+                    export: !self.export_unchecked.contains(&profile.key.name),
                 }
             })
             .collect();
@@ -232,6 +296,8 @@ impl LibraryBinding {
                 )
             })
             .collect::<String>();
+        let selected = profiles.iter().filter(|profile| profile.export).count();
+        state.set_eq_export_count(i32::try_from(selected).unwrap_or(i32::MAX));
         if profiles_fingerprint != self.profiles_fingerprint {
             self.profiles_fingerprint = profiles_fingerprint;
             state.set_eq_profiles(ModelRc::new(VecModel::from(profiles)));
@@ -259,10 +325,13 @@ impl LibraryBinding {
                     .take(3)
                     .map(|field| field_label(&field.setting_id).into())
                     .collect();
-                let applied = applied_now(&preset.key.name);
                 let matches = self
                     .library
                     .preset_matches(model, &preset.key.name, current);
+                // "Applied" is the preset the user applied last **and** the confirmed settings still have its
+                // values. Once any of its settings changes, the device no longer matches it and only the
+                // "matches the current settings" mark can remain (for a preset that does match).
+                let applied = applied_now(&preset.key.name) && matches;
                 PresetCard {
                     name: preset.key.name.clone().into(),
                     status: if applied {
@@ -317,6 +386,47 @@ impl LibraryBinding {
             })
             .collect();
         state.set_presets(ModelRc::new(VecModel::from(items)));
+        self.publish_editor(window);
+    }
+
+    /// Publishes the editor's rows for the preset whose editor is open, and closes it when it cannot be shown.
+    fn publish_editor(&mut self, window: &AppWindow) {
+        let state = window.global::<AppState>();
+        let Some((model, name)) = self.model.zip(self.editing.clone()) else {
+            state.set_editing_preset("".into());
+            state.set_preset_groups(ModelRc::new(VecModel::default()));
+            return;
+        };
+        let Some(preset) = self.library.preset(model, &name) else {
+            // The preset was replaced or removed under the open editor: close it instead of showing stale rows.
+            self.editing = None;
+            state.set_editing_preset("".into());
+            state.set_preset_groups(ModelRc::new(VecModel::default()));
+            return;
+        };
+        let words = window.global::<crate::Strings>();
+        let (on, off) = (words.get_on(), words.get_off());
+        let groups = app_transfer::editor_groups(
+            preset,
+            crate::equalizer::core_equalizer(model).as_ref(),
+            on.as_str(),
+            off.as_str(),
+        );
+        // The editor names the stored fields this device cannot write for the edited preset.
+        if let Some((_, omitted)) = self.library.preset_apply(model, &name) {
+            self.skipped = i32::try_from(omitted).unwrap_or(i32::MAX);
+        }
+        state.set_preset_skipped(self.skipped);
+        state.set_editing_preset(name.into());
+        state.set_preset_groups(ModelRc::new(VecModel::from(groups)));
+    }
+
+    /// Publishes the import and export panels' last note.
+    fn publish_transfer(&self, window: &AppWindow) {
+        let state = window.global::<AppState>();
+        let (note, count) = self.note.unwrap_or((TransferNote::None, 0));
+        state.set_transfer_note(note);
+        state.set_transfer_count(count);
     }
 
     /// Applies a saved quick preset through the session.
@@ -349,18 +459,18 @@ impl LibraryBinding {
         let Some(handle) = self.session.handle() else {
             return;
         };
-        let (area, name, values) = match &request {
+        let (area, name, values, skipped) = match &request {
             LibraryRequest::Preset(name) => {
-                let Some(values) = self.library.preset_values(model, name) else {
+                let Some((values, skipped)) = self.library.preset_apply(model, name) else {
                     return;
                 };
-                (Area::Presets, name.clone(), values)
+                (Area::Presets, name.clone(), values, skipped)
             }
             LibraryRequest::Profile(name) => {
                 let Some(values) = self.library.profile_values(model, name) else {
                     return;
                 };
-                (Area::Profiles, name.clone(), values)
+                (Area::Profiles, name.clone(), values, 0)
             }
         };
         let generation = self.generation;
@@ -401,6 +511,10 @@ impl LibraryBinding {
         self.busy = true;
         self.pending = Some(token);
         self.waiting = Some(waiting);
+        // The page names the fields this application leaves out while the session confirms the rest.
+        self.skipped = i32::try_from(skipped).unwrap_or(i32::MAX);
+        self.partial = false;
+        self.publish(window);
     }
 
     /// Publishes the typed end of one library command.
@@ -413,6 +527,11 @@ impl LibraryBinding {
         if report.generation != self.generation {
             return;
         }
+        if report.area == Area::Presets {
+            // A preset that stopped at a field still carries the fields it confirmed before it; the page says the
+            // application was partial instead of claiming it was not applied at all.
+            self.partial = partial_application(&report.end);
+        }
         let tone = tone_of_end(&report.end);
         match tone {
             None => {
@@ -420,11 +539,21 @@ impl LibraryBinding {
                 if report.area == Area::Presets
                     && let Some(name) = report.name
                 {
-                    self.last_applied = Some(name);
+                    self.last_applied = Some(name.clone());
+                    toast_preset_applied(window, &name);
                     self.publish(window);
                 }
             }
-            Some(tone) => self.banner.fail(window, token, tone),
+            Some(tone) => {
+                self.banner.fail(window, token, tone);
+                // The banner names the preset; the failed field is the more useful cause when it is known.
+                if let Some(label) = failed_field(&report.end) {
+                    window.global::<AppState>().set_error_label(label.into());
+                }
+                if self.partial {
+                    self.publish(window);
+                }
+            }
         }
     }
 
@@ -467,7 +596,12 @@ impl LibraryBinding {
             return;
         };
         match self.library.delete_preset(model, name) {
-            Ok(_) => self.publish(window),
+            Ok(_) => {
+                if self.editing.as_deref() == Some(name) {
+                    self.editing = None;
+                }
+                self.publish(window);
+            }
             Err(error) => self.show_store_error(&window.global::<AppState>(), &error),
         }
     }
@@ -515,6 +649,255 @@ impl LibraryBinding {
         }
     }
 
+    /// Opens the release window's file dialog and previews the profiles file it names.
+    ///
+    /// The dialog and the file read block, so they run off the window's thread and dispatch their typed result. A
+    /// cancelled dialog dispatches nothing, so the page keeps exactly what it showed.
+    pub(super) fn import_file(&mut self) {
+        let Some(model) = self.model else {
+            return;
+        };
+        if crate::equalizer::core_equalizer(model).is_none() {
+            return;
+        }
+        let chooser = Arc::clone(&self.transfer.open);
+        let epoch = self.epoch;
+        let dispatch = self.dispatch.clone();
+        self.runtime.spawn(async move {
+            let chosen = tokio::task::spawn_blocking(move || chooser()).await;
+            let Ok(Some(path)) = chosen else {
+                return;
+            };
+            let result = app_transfer::read_profiles_file(&path);
+            dispatch(Event::ProfileTransferFinished {
+                epoch,
+                report: app_transfer::Report::ImportText(result),
+            });
+        });
+    }
+
+    /// Previews the clipboard's text as a profiles file.
+    pub(super) fn import_paste(&mut self, window: &AppWindow) {
+        match (self.transfer.clipboard_text)() {
+            Some(text) if !text.trim().is_empty() => self.preview_import(window, &text),
+            _ => self.set_note(window, TransferNote::ClipboardEmpty, 0),
+        }
+    }
+
+    /// Publishes the typed end of a file read or write the transfer panel asked for.
+    pub(super) fn transfer_report(&mut self, window: &AppWindow, report: app_transfer::Report) {
+        match report {
+            app_transfer::Report::ImportText(Ok(text)) => self.preview_import(window, &text),
+            app_transfer::Report::ImportText(Err(note)) => self.set_note(window, note, 0),
+            app_transfer::Report::Exported(Ok((_, count))) => {
+                self.set_note(
+                    window,
+                    TransferNote::FileSaved,
+                    i32::try_from(count).unwrap_or(i32::MAX),
+                );
+                toast(window, ToastKind::FileSaved);
+            }
+            app_transfer::Report::Exported(Err(note)) => self.set_note(window, note, 0),
+        }
+    }
+
+    /// Writes the profiles chosen for export to the file the user names.
+    pub(super) fn export_file(&mut self) {
+        let Some(model) = self.model else {
+            return;
+        };
+        let profiles = self.export_profiles(model, &self.export_selection(model));
+        self.save_export(profiles);
+    }
+
+    /// Writes one saved profile to the file the user names, whatever its export selection is.
+    pub(super) fn export_one(&mut self, name: &str) {
+        let Some(model) = self.model else {
+            return;
+        };
+        let profiles = self.export_profiles(model, &[name.to_owned()]);
+        self.save_export(profiles);
+    }
+
+    /// Copies the profiles chosen for export to the clipboard in the client's own file format.
+    pub(super) fn export_copy(&mut self, window: &AppWindow) {
+        let Some(model) = self.model else {
+            return;
+        };
+        let profiles = self.export_profiles(model, &self.export_selection(model));
+        if profiles.is_empty() {
+            return;
+        }
+        (self.transfer.set_clipboard_text)(&app_transfer::export_text(&profiles));
+        toast(window, ToastKind::Copied);
+    }
+
+    /// Marks the saved profiles the export panel's checkbox list selects.
+    pub(super) fn export_choose(&mut self, window: &AppWindow, name: &str, chosen: bool) {
+        let Some(model) = self.model else {
+            return;
+        };
+        let names: Vec<String> = self
+            .library
+            .profiles(model)
+            .iter()
+            .map(|profile| profile.key.name.clone())
+            .collect();
+        match (name, chosen) {
+            ("", true) => self.export_unchecked.clear(),
+            ("", false) => self.export_unchecked = names,
+            (name, true) => self.export_unchecked.retain(|saved| saved != name),
+            (name, false) => {
+                if !self.export_unchecked.iter().any(|saved| saved == name) {
+                    self.export_unchecked.push(name.to_owned());
+                }
+            }
+        }
+        self.publish(window);
+    }
+
+    /// Opens or closes the preset editor; an empty name closes it.
+    pub(super) fn edit_preset(&mut self, window: &AppWindow, name: &str) {
+        self.editing = (!name.is_empty()).then(|| name.to_owned());
+        self.publish(window);
+    }
+
+    /// Enables or disables one stored field in the open preset and commits the store.
+    pub(super) fn toggle_preset_field(
+        &mut self,
+        window: &AppWindow,
+        name: &str,
+        setting_id: &str,
+        enabled: bool,
+    ) {
+        let Some(model) = self.model else {
+            return;
+        };
+        let Ok(setting_id) = setting_id.parse::<SettingId>() else {
+            return;
+        };
+        match self
+            .library
+            .set_preset_field_enabled(model, name, setting_id, enabled)
+        {
+            Ok(()) => self.publish(window),
+            Err(error) => self.show_store_error(&window.global::<AppState>(), &error),
+        }
+    }
+
+    /// Replaces the open preset's saved values with the confirmed settings, keeping its enabled fields.
+    pub(super) fn load_preset(&mut self, window: &AppWindow, name: &str) {
+        let Some(model) = self.model else {
+            return;
+        };
+        match self.library.reload_preset(model, name, self.current()) {
+            Ok(()) => {
+                toast(window, ToastKind::PresetLoaded);
+                self.publish(window);
+            }
+            Err(error) => self.show_store_error(&window.global::<AppState>(), &error),
+        }
+    }
+
+    /// The profiles chosen for export, in the client's own file format.
+    fn export_profiles(
+        &self,
+        model: ModelDriver,
+        selected: &[String],
+    ) -> Vec<openscq30_lib::client::equalizer::TransferProfile> {
+        let Some(equalizer) = crate::equalizer::core_equalizer(model) else {
+            return Vec::new();
+        };
+        app_transfer::exported_profiles(self.library.export_values(model, selected), &equalizer)
+    }
+
+    /// The saved profile names the export panel has selected.
+    fn export_selection(&self, model: ModelDriver) -> Vec<String> {
+        self.library
+            .profiles(model)
+            .iter()
+            .filter(|profile| !self.export_unchecked.contains(&profile.key.name))
+            .map(|profile| profile.key.name.clone())
+            .collect()
+    }
+
+    /// Asks where to save the profiles and writes them off the window's thread.
+    fn save_export(&mut self, profiles: Vec<openscq30_lib::client::equalizer::TransferProfile>) {
+        if profiles.is_empty() {
+            return;
+        }
+        let chooser = Arc::clone(&self.transfer.save);
+        let epoch = self.epoch;
+        let dispatch = self.dispatch.clone();
+        self.runtime.spawn(async move {
+            let chosen = tokio::task::spawn_blocking(move || chooser()).await;
+            let Ok(Some(path)) = chosen else {
+                return;
+            };
+            let count = profiles.len();
+            let result =
+                app_transfer::write_profiles_file(&path, &profiles).map(|()| (path, count));
+            dispatch(Event::ProfileTransferFinished {
+                epoch,
+                report: app_transfer::Report::Exported(result),
+            });
+        });
+    }
+
+    /// Previews a profiles text and opens the import dialog, or shows why it is not a profiles file.
+    fn preview_import(&mut self, window: &AppWindow, text: &str) {
+        let Some(model) = self.model else {
+            return;
+        };
+        let equalizer = crate::equalizer::core_equalizer(model);
+        let saved_names: Vec<String> = self
+            .library
+            .profiles(model)
+            .iter()
+            .map(|profile| profile.key.name.clone())
+            .collect();
+        match app_transfer::import_preview(text, equalizer.as_ref(), &saved_names) {
+            Some(preview) => {
+                let state = window.global::<AppState>();
+                state.set_import_blocked(preview.blocked);
+                state.set_import_items(ModelRc::new(VecModel::from(preview.items.clone())));
+                state.set_importing(true);
+                self.import = Some(preview);
+            }
+            None => self.set_note(window, TransferNote::NotProfiles, 0),
+        }
+    }
+
+    /// Confirms the previewed import: every profile of the file is committed in one store write.
+    pub(super) fn confirm_import(&mut self, window: &AppWindow) {
+        let Some(preview) = self.import.take() else {
+            return;
+        };
+        window.global::<AppState>().set_importing(false);
+        if preview.blocked {
+            self.set_note(window, TransferNote::NotProfiles, 0);
+            return;
+        }
+        let Some(model) = self.model else {
+            return;
+        };
+        match self.library.import_profiles(model, &preview.profiles) {
+            Ok(count) => {
+                let count = i32::try_from(count).unwrap_or(i32::MAX);
+                self.set_note(window, TransferNote::Imported, count);
+                toast(window, ToastKind::Imported);
+                self.publish(window);
+            }
+            Err(error) => self.show_store_error(&window.global::<AppState>(), &error),
+        }
+    }
+
+    /// Shows one transfer note on the import/export panel.
+    fn set_note(&mut self, window: &AppWindow, note: TransferNote, count: i32) {
+        self.note = Some((note, count));
+        self.publish_transfer(window);
+    }
+
     /// Whether a preset of `name` is already saved for the confirmed model, or `None` when no model is confirmed.
     fn existing_preset(&self, model: ModelDriver, name: &str) -> Option<bool> {
         self.model?;
@@ -545,9 +928,55 @@ fn tone_of_end(end: &End) -> Option<super::banner::FailureTone> {
 
 /// The shared catalog's name of a preset field's setting, so the card's tags are in the app language.
 fn field_label(setting_id: &str) -> String {
-    setting_id
-        .parse::<SettingId>()
-        .map_or_else(|_| setting_id.to_owned(), |setting| setting.translate())
+    app_transfer::field_label(setting_id)
+}
+
+/// Whether the typed end of a preset application confirmed only part of the preset.
+///
+/// The session reports the fields it confirmed before the failing one with the failure, so the window can say that
+/// the application was partial instead of claiming it was refused or fully applied.
+fn partial_application(end: &End) -> bool {
+    matches!(
+        end,
+        End::Command(CommandError::PresetMismatch { .. } | CommandError::PresetInterrupted { .. })
+    )
+}
+
+/// The field a partial preset application stopped at, named as the banner names a setting.
+fn failed_field(end: &End) -> Option<String> {
+    let End::Command(CommandError::PresetMismatch { field, .. }) = end else {
+        return None;
+    };
+    Some(match field {
+        PresetFieldMismatch::SoundMode { .. } | PresetFieldMismatch::AmbientMode { .. } => {
+            SettingId::AmbientSoundMode.translate()
+        }
+        PresetFieldMismatch::Equalizer { .. } | PresetFieldMismatch::StereoEqualizer { .. } => {
+            SettingId::VolumeAdjustments.translate()
+        }
+    })
+}
+
+/// Shows one short message at the bottom of the window and clears it after a few seconds.
+fn toast(window: &AppWindow, kind: ToastKind) {
+    let state = window.global::<AppState>();
+    state.set_toast(kind);
+    let weak = window.as_weak();
+    slint::Timer::single_shot(Duration::from_secs(3), move || {
+        if let Some(window) = weak.upgrade() {
+            let state = window.global::<AppState>();
+            if state.get_toast() == kind {
+                state.set_toast(ToastKind::None);
+            }
+        }
+    });
+}
+
+/// The toast of a preset the session confirmed as applied, naming it.
+fn toast_preset_applied(window: &AppWindow, name: &str) {
+    let state = window.global::<AppState>();
+    state.set_toast_name(name.into());
+    toast(window, ToastKind::PresetApplied);
 }
 
 /// The saved curve as the page's chart path, at the size the existing views draw it.

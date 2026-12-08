@@ -1219,3 +1219,9 @@ msgstr "Versi ini tidak mendukung model tersimpan ini."
 
 msgid "The connected device is {}, not the saved {}."
 msgstr "Perangkat yang terhubung adalah {}, bukan {} yang tersimpan."
+
+msgid "Settings not applied: {}."
+msgstr "Pengaturan yang tidak diterapkan: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "Preset tidak diterapkan sepenuhnya: perangkat tidak mengonfirmasi semua pengaturan."

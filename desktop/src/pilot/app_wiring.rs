@@ -74,6 +74,7 @@ use super::{
     app_preferences::{Preferences, Republish, TrayFactory},
     app_session::SessionRef,
     app_settings::{CaseFeature, SettingsBinding},
+    app_transfer,
     banner::{self, BannerBinding, CommandToken, RetryAction, tone_of_outcome},
     build_runtime,
     devices::{self, Catalog, DeviceEntry},
@@ -211,6 +212,7 @@ pub(super) fn run() -> anyhow::Result<()> {
             tray,
             make_tray,
             library,
+            transfer: app_transfer::Setup::platform(),
             diagnostics: app_diagnostics::Setup {
                 chooser: Arc::new(app_diagnostics::choose_path),
             },
@@ -272,6 +274,8 @@ struct Setup {
     make_tray: TrayFactory,
     /// The profile and preset library the first-start import wrote.
     library: super::profiles::Store,
+    /// The platform dialogs and clipboard of the equalizer page's import and export panels.
+    transfer: app_transfer::Setup,
     /// The local diagnostics panel's save-dialog seam.
     diagnostics: app_diagnostics::Setup,
     /// Ends the Slint event loop when the app quits.
@@ -299,6 +303,7 @@ fn start(
         tray,
         make_tray,
         library,
+        transfer,
         diagnostics: diagnostics_setup,
         end_event_loop,
         present,
@@ -328,6 +333,7 @@ fn start(
         runtime.handle().clone(),
         dispatch.clone(),
         banner.clone(),
+        transfer,
     );
     let diagnostics = DiagnosticsBinding::new(
         session.clone(),
@@ -737,6 +743,16 @@ impl Backend {
                 self.diagnostics.apply_report(report);
                 self.publish_panels();
             }
+            // A profile import or export the local transfer panels submitted. A result of a superseded open
+            // attempt is dropped, exactly like a session result of that attempt.
+            Event::ProfileTransferFinished { epoch, report } => {
+                if epoch == self.epoch
+                    && let Some(window) = self.window()
+                {
+                    self.library.transfer_report(&window, report);
+                    self.publish_overview();
+                }
+            }
             Event::EqSettled { .. } => {}
             // The shell stopped showing the icon: only a window the pilot hid into the notification area has nowhere
             // to come back from, so only that window is shown again. A visible, background or hand-minimized window
@@ -846,7 +862,7 @@ impl Backend {
             state.set_failure_kind(FailureKind::Unidentified);
             state.set_failure_text("".into());
         }
-        self.devices.publish(&window, self.color);
+        self.devices.publish(&window, self.preferences.color());
         self.publish_overview();
         self.publish_panels();
         self.render_tray();
@@ -1457,6 +1473,68 @@ fn install_actions(window: &AppWindow) {
     actions.on_copy_logs(|| with_backend(Backend::copy_logs));
     actions.on_open_uri(|uri| with_backend(|backend| backend.open_uri(uri.as_str())));
     actions.on_quit_app(|| with_backend(Backend::quit));
+    actions.on_eq_import_file(|| {
+        with_backend(|backend| backend.library().import_file());
+    });
+    actions.on_eq_import_paste(|| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().import_paste(&window);
+            }
+        });
+    });
+    actions.on_eq_import(|| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().confirm_import(&window);
+            }
+        });
+    });
+    actions.on_eq_export_choose(|name, chosen| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend
+                    .library()
+                    .export_choose(&window, name.as_str(), chosen);
+            }
+        });
+    });
+    actions.on_eq_export_file(|| {
+        with_backend(|backend| backend.library().export_file());
+    });
+    actions.on_eq_export_one(|name| {
+        with_backend(|backend| backend.library().export_one(name.as_str()));
+    });
+    actions.on_eq_export_copy(|| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().export_copy(&window);
+            }
+        });
+    });
+    actions.on_preset_edit(|name| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().edit_preset(&window, name.as_str());
+            }
+        });
+    });
+    actions.on_preset_toggle(|name, id, enabled| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend
+                    .library()
+                    .toggle_preset_field(&window, name.as_str(), id.as_str(), enabled);
+            }
+        });
+    });
+    actions.on_preset_load(|name| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().load_preset(&window, name.as_str());
+            }
+        });
+    });
 }
 
 /// Keeps the closed pilot window's system title bar on the saved theme; `window_chrome` calls this after each round
@@ -1499,6 +1577,15 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_has_saved_profiles(false);
     state.set_preset_cards(ModelRc::new(VecModel::default()));
     state.set_presets(ModelRc::new(VecModel::default()));
+    state.set_presets_need_both_earbuds(false);
+    state.set_preset_skipped(0);
+    state.set_preset_partial(false);
+    state.set_transfer_note(crate::TransferNote::None);
+    state.set_transfer_count(0);
+    state.set_import_items(ModelRc::new(VecModel::default()));
+    state.set_importing(false);
+    state.set_import_blocked(false);
+    state.set_toast(crate::ToastKind::None);
     state.set_error_label("".into());
     state.set_error_unconfirmed(false);
     state.set_linux(cfg!(target_os = "linux"));
@@ -1919,8 +2006,11 @@ mod tests {
     use openscl4_models::ModelDriver;
     use openscl4_protocol::FrameDecoder;
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, SessionError, SessionHandle, SessionView,
+        CommandError, CommandOutcome, ConnectionState, ReconnectPolicy, SessionError,
+        SessionHandle, SessionRunner, SessionView,
     };
+    use openscl4_transport::ConnectTarget;
+    use openscl4_transport_mock::VirtualSoundcoreDevice;
     use openscq30_i18n::Translate;
     use openscq30_lib::{client::sound_mode::SCALE_NORMAL, settings::SettingId};
 
@@ -1928,7 +2018,8 @@ mod tests {
 
     use super::*;
     use crate::ConnectionActions;
-    use crate::pilot::migration::fixture::PROFILE;
+    use crate::TransferNote;
+    use crate::pilot::migration::fixture::{PRESET, PRESET_GAINS, PROFILE};
 
     /// The measured virtual Liberty 4 Pro state from `core/data`, decoded by its own driver.
     fn a3954_state() -> DeviceState {
@@ -1972,27 +2063,45 @@ mod tests {
         std::sync::mpsc::Receiver<Event>,
         Arc<VirtualTestOpener>,
     ) {
+        let opener = Arc::new(VirtualTestOpener::new());
+        let (directory, window, events) = migrated_window_with(
+            silent_transfer(),
+            Arc::clone(&opener) as Arc<dyn SessionOpener>,
+        );
+        (directory, window, events, opener)
+    }
+
+    /// An AppWindow on the production first-start library, the virtual A3954 already connected, with the caller's
+    /// own opener and transfer seams.
+    fn migrated_window_with(
+        transfer: app_transfer::Setup,
+        opener: Arc<dyn SessionOpener>,
+    ) -> (
+        tempfile::TempDir,
+        AppWindow,
+        std::sync::mpsc::Receiver<Event>,
+    ) {
         use crate::pilot::migration::{DATABASE_FILE, fixture::legacy_database};
 
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
         let library = crate::pilot::open_library(directory.path());
         let window = headless_window();
-        let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test_with(
             &window,
-            opener.clone(),
-            TestSeams::default().setup(
+            opener,
+            TestSeams::default().setup_with_transfer(
                 TrayBinding::presence(false, false, true),
                 test_config(),
                 library,
+                transfer,
                 app_diagnostics::Setup {
                     chooser: Arc::new(|| None),
                 },
             ),
         );
         wait_for_connected(&window, &events);
-        (directory, window, events, opener)
+        (directory, window, events)
     }
 
     fn view(connection: ConnectionState, last_confirmed: Option<DeviceState>) -> SessionView {
@@ -2234,6 +2343,15 @@ mod tests {
         Config::load(path)
     }
 
+    /// Transfer seams that open no dialog and read an empty clipboard, for the tests that do not use them.
+    fn silent_transfer() -> app_transfer::Setup {
+        app_transfer::Setup {
+            open: Arc::new(|| None),
+            save: Arc::new(|| None),
+            clipboard_text: Arc::new(|| None),
+            set_clipboard_text: Arc::new(|_text| {}),
+        }
+    }
     /// The test seams of a backend started without a display: the event-loop end and the window presentation are
     /// recorded instead of reaching a platform window manager, so the tray lifecycle is observable headlessly.
     #[derive(Default)]
@@ -2258,6 +2376,18 @@ mod tests {
             library: super::super::profiles::Store,
             diagnostics: app_diagnostics::Setup,
         ) -> Setup {
+            self.setup_with_transfer(tray, config, library, silent_transfer(), diagnostics)
+        }
+
+        /// The setup of a test that reads or writes profile files: the dialogs and clipboard are its own seams.
+        fn setup_with_transfer(
+            &self,
+            tray: TrayBinding,
+            config: Config,
+            library: super::super::profiles::Store,
+            transfer: app_transfer::Setup,
+            diagnostics: app_diagnostics::Setup,
+        ) -> Setup {
             Setup {
                 numbers: Numbers::default(),
                 open_timeout: OPEN_ATTEMPT_TIMEOUT,
@@ -2270,6 +2400,7 @@ mod tests {
                     TrayBinding::presence(false, false, settings.close_to_tray)
                 }),
                 library,
+                transfer,
                 diagnostics,
                 end_event_loop: {
                     let requests = Arc::clone(&self.end_requests);
@@ -2303,7 +2434,7 @@ mod tests {
     /// Starts the backend on the window and returns the event channel its worker dispatches into.
     fn start_for_test(
         window: &AppWindow,
-        opener: Arc<VirtualTestOpener>,
+        opener: Arc<dyn SessionOpener>,
     ) -> std::sync::mpsc::Receiver<Event> {
         start_for_test_with(window, opener, test_setup())
     }
@@ -2312,7 +2443,7 @@ mod tests {
     /// wiring.
     fn start_for_test_with(
         window: &AppWindow,
-        opener: Arc<VirtualTestOpener>,
+        opener: Arc<dyn SessionOpener>,
         setup: Setup,
     ) -> std::sync::mpsc::Receiver<Event> {
         start_for_test_catalog_with(window, test_catalog(), opener, setup)
@@ -2322,7 +2453,7 @@ mod tests {
     fn start_for_test_catalog_with(
         window: &AppWindow,
         catalog: Catalog,
-        opener: Arc<VirtualTestOpener>,
+        opener: Arc<dyn SessionOpener>,
         setup: Setup,
     ) -> std::sync::mpsc::Receiver<Event> {
         let runtime = build_runtime().expect("the pilot runtime starts");
@@ -2542,7 +2673,7 @@ mod tests {
         // The live backend starts on the virtual entry; the catalog also publishes the saved records, which the
         // window offers to connect. The worker opens exactly one session at a time.
         let opener = Arc::new(VirtualTestOpener::new());
-        let events = start_for_test(&window, Arc::clone(&opener));
+        let events = start_for_test(&window, Arc::clone(&opener) as Arc<dyn SessionOpener>);
         wait_for_connected(&window, &events);
         {
             let app = window.global::<AppState>();
@@ -4418,5 +4549,597 @@ mod tests {
                 "leaving the window releases the open session"
             );
         }
+    }
+
+    /// The transfer panels' test seams: the chosen import path, the chosen export path and an in-memory clipboard.
+    struct TransferSeams {
+        import: Arc<Mutex<Option<std::path::PathBuf>>>,
+        export: std::path::PathBuf,
+        clipboard: Arc<Mutex<Option<String>>>,
+    }
+
+    impl TransferSeams {
+        fn new(directory: &std::path::Path) -> Self {
+            Self {
+                import: Arc::new(Mutex::new(None)),
+                export: directory.join("export.json"),
+                clipboard: Arc::new(Mutex::new(None)),
+            }
+        }
+
+        fn choose_import(&self, path: impl Into<std::path::PathBuf>) {
+            *self.import.lock().expect("the import path is not poisoned") = Some(path.into());
+        }
+
+        fn export_path(&self) -> &std::path::Path {
+            &self.export
+        }
+
+        fn setup(&self) -> app_transfer::Setup {
+            let import = Arc::clone(&self.import);
+            let export = self.export.clone();
+            let clipboard_read = Arc::clone(&self.clipboard);
+            let clipboard_write = Arc::clone(&self.clipboard);
+            app_transfer::Setup {
+                open: Arc::new(move || {
+                    import
+                        .lock()
+                        .expect("the import path is not poisoned")
+                        .clone()
+                }),
+                save: Arc::new(move || Some(export.clone())),
+                clipboard_text: Arc::new(move || {
+                    clipboard_read
+                        .lock()
+                        .expect("the clipboard is not poisoned")
+                        .clone()
+                }),
+                set_clipboard_text: Arc::new(move |text: &str| {
+                    *clipboard_write
+                        .lock()
+                        .expect("the clipboard is not poisoned") = Some(text.to_owned());
+                }),
+            }
+        }
+    }
+
+    /// An opener that answers with the virtual A3954 whose first sound-mode write is acknowledged but not applied;
+    /// the equalizer writes are never applied either, so one application stops at a field while the link is up.
+    struct MismatchOpener;
+
+    impl SessionOpener for MismatchOpener {
+        fn open(&self, _entry: &DeviceEntry) -> lifecycle::OpenFuture {
+            Box::pin(async {
+                Ok(SessionRunner::start_with_policy(
+                    VirtualSoundcoreDevice::with_first_sound_mode_mismatch(
+                        SoundModeSetting {
+                            mode: SoundMode::NoiseCanceling,
+                            position: 10,
+                        },
+                        SoundModeSetting {
+                            mode: SoundMode::NoiseCanceling,
+                            position: 8,
+                        },
+                    ),
+                    ConnectTarget {
+                        mac: RedactedMac::from_octets([0; 6]),
+                        service: None,
+                    },
+                    ReconnectPolicy::Internal,
+                ))
+            })
+        }
+    }
+
+    /// The names of the saved profiles the window publishes.
+    fn saved_profile_names(window: &AppWindow) -> Vec<String> {
+        window
+            .global::<AppState>()
+            .get_eq_profiles()
+            .iter()
+            .map(|profile| profile.name.to_string())
+            .collect()
+    }
+
+    /// The published preset cards as their names and marks.
+    fn preset_marks(window: &AppWindow) -> Vec<(String, i32)> {
+        window
+            .global::<AppState>()
+            .get_preset_cards()
+            .iter()
+            .map(|card| (card.name.to_string(), card.status))
+            .collect()
+    }
+
+    #[test]
+    fn a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow() {
+        use crate::pilot::migration::{DATABASE_FILE, destination, fixture::legacy_database};
+        use openscl4_profiles::ProfileStore;
+        use openscq30_lib::client::equalizer::{TransferProfile, parse_profiles, profiles_json};
+
+        // The ordinary start opens the existing OpenSCL4 window; no developer variable selects the old pilot window.
+        assert_eq!(Interface::Window, interface_from(false));
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        drop(legacy_database(&directory.path().join(DATABASE_FILE)));
+        let seams = TransferSeams::new(directory.path());
+        let import_path = directory.path().join("import.json");
+        let corrupt_path = directory.path().join("corrupt.json");
+        let imported = TransferProfile {
+            name: "Импорт".to_owned(),
+            volume_adjustments: vec![-12.0, 0.0, 13.4, 0.0, 0.0, 0.0, 0.0, 0.0],
+        };
+        std::fs::write(&import_path, profiles_json(std::slice::from_ref(&imported)))
+            .expect("the test writes the profiles file");
+        std::fs::write(&corrupt_path, "not a profiles file")
+            .expect("the test writes the corrupt file");
+        seams.choose_import(&import_path);
+
+        // The production first-start path: the 1.x import runs before the window opens the store.
+        let library = crate::pilot::open_library(directory.path());
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener,
+            TestSeams::default().setup_with_transfer(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                library,
+                seams.setup(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        assert_eq!(vec![PROFILE.to_owned()], saved_profile_names(&window));
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_eq_export_count(),
+            "the migrated profile starts selected for export"
+        );
+
+        // A live equalizer value is published by EqBinding alone; its republish must not reset the user's export
+        // selection (that regression is why the export count belongs to LibraryBinding alone).
+        let gain = {
+            let app = window.global::<AppState>();
+            let band = app.get_eq_bands().row_data(0).expect("the first band");
+            if band.value < app.get_eq_max() - 10 {
+                band.value + 10
+            } else {
+                band.value - 10
+            }
+        };
+        actions.invoke_eq_preview(0, gain);
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_eq_export_count(),
+            "the live equalizer publication keeps the export selection"
+        );
+        wait(
+            &window,
+            &events,
+            "the live equalizer value confirmed",
+            |window| {
+                let app = window.global::<AppState>();
+                !app.get_eq_pending()
+                    && app
+                        .get_eq_bands()
+                        .row_data(0)
+                        .is_some_and(|band| band.value == gain)
+            },
+        );
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_eq_export_count(),
+            "a confirmed snapshot keeps the export selection too"
+        );
+
+        // Import the file: the preview names the profile, and confirming writes it to the versioned store.
+        actions.invoke_eq_import_file();
+        wait(&window, &events, "the import preview", |window| {
+            let app = window.global::<AppState>();
+            app.get_importing() && app.get_import_items().row_count() == 1
+        });
+        {
+            let app = window.global::<AppState>();
+            let item = app
+                .get_import_items()
+                .row_data(0)
+                .expect("the preview item");
+            assert_eq!(0, item.status, "a new profile of the measured bands");
+            assert!(!app.get_import_blocked());
+        }
+        actions.invoke_eq_import();
+        wait(&window, &events, "the imported profile", |window| {
+            let app = window.global::<AppState>();
+            app.get_eq_profiles().row_count() == 2
+                && app.get_transfer_note() == TransferNote::Imported
+                && app.get_transfer_count() == 1
+        });
+        assert_eq!(
+            vec![PROFILE.to_owned(), "Импорт".to_owned()],
+            saved_profile_names(&window)
+        );
+        // The committed store already holds the imported profile, before any restart.
+        let snapshot = ProfileStore::new(destination(directory.path()))
+            .load()
+            .expect("the store reads")
+            .expect("the store exists");
+        assert_eq!(
+            vec![-120, 0, 134, 0, 0, 0, 0, 0],
+            snapshot
+                .equalizer_profile("A3954", "Импорт")
+                .expect("the imported profile is stored")
+                .volume_adjustments
+        );
+
+        // Export the selection; the file is the client's own format and carries the same decibels.
+        actions.invoke_eq_export_file();
+        wait(&window, &events, "the exported file", |window| {
+            window.global::<AppState>().get_transfer_note() == TransferNote::FileSaved
+        });
+        let exported =
+            std::fs::read_to_string(seams.export_path()).expect("the export wrote its file");
+        let exported_profiles = parse_profiles(&exported).expect("the export is a profiles file");
+        assert_eq!(2, exported_profiles.len());
+        assert_eq!(
+            Some(imported),
+            exported_profiles
+                .iter()
+                .find(|profile| profile.name == "Импорт")
+                .cloned()
+        );
+        assert!(
+            exported_profiles
+                .iter()
+                .any(|profile| profile.name == PROFILE)
+        );
+
+        // Re-importing the file the window exported leaves one record per name instead of duplicating them.
+        seams.choose_import(seams.export_path());
+        actions.invoke_eq_import_file();
+        wait(&window, &events, "the re-import preview", |window| {
+            let app = window.global::<AppState>();
+            app.get_importing() && app.get_import_items().row_count() == 2
+        });
+        actions.invoke_eq_import();
+        wait(&window, &events, "the re-imported profiles", |window| {
+            let app = window.global::<AppState>();
+            app.get_eq_profiles().row_count() == 2
+                && app.get_transfer_note() == TransferNote::Imported
+                && app.get_transfer_count() == 2
+        });
+
+        // A file that is not a profiles file is a typed note and leaves the library as it was.
+        seams.choose_import(&corrupt_path);
+        actions.invoke_eq_import_file();
+        wait(&window, &events, "the not-a-profiles-file note", |window| {
+            window.global::<AppState>().get_transfer_note() == TransferNote::NotProfiles
+        });
+        assert_eq!(
+            vec![PROFILE.to_owned(), "Импорт".to_owned()],
+            saved_profile_names(&window),
+            "a bad file changes no saved profile"
+        );
+
+        super::stop();
+        let reopened = ProfileStore::new(destination(directory.path()))
+            .load()
+            .expect("the reopened store reads")
+            .expect("the reopened store exists");
+        let names: Vec<&str> = reopened
+            .equalizer_profiles
+            .iter()
+            .filter(|profile| profile.key.model == "A3954")
+            .map(|profile| profile.key.name.as_str())
+            .collect();
+        assert_eq!(vec![PROFILE, "Импорт"], {
+            let mut names = names.clone();
+            names.sort_unstable();
+            names
+        });
+        assert!(
+            reopened.equalizer_profile("A3954", "Импорт").is_some(),
+            "the imported profile is still there after the window left"
+        );
+    }
+
+    #[test]
+    fn the_preset_editor_saves_its_flags_and_the_applied_mark_clears_when_values_change() {
+        let (_directory, window, events, opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_preset_cards().row_count()
+        );
+        assert!(
+            preset_marks(&window).iter().all(|(_, status)| *status != 2),
+            "nothing was applied on this connection yet"
+        );
+
+        // The editor lists the migrated preset's stored fields with their enabled flags.
+        actions.invoke_preset_edit(PRESET.into());
+        assert_eq!(
+            PRESET,
+            window.global::<AppState>().get_editing_preset().as_str()
+        );
+        let rows: Vec<crate::PresetFieldRow> = window
+            .global::<AppState>()
+            .get_preset_groups()
+            .iter()
+            .flat_map(|group| group.fields.iter().collect::<Vec<_>>())
+            .collect();
+        let ids: Vec<String> = rows.iter().map(|row| row.id.to_string()).collect();
+        for id in [
+            "ambientSoundMode",
+            "manualNoiseCanceling",
+            "volumeAdjustments",
+        ] {
+            assert!(
+                ids.iter().any(|known| known == id),
+                "{id} is editable: {ids:?}"
+            );
+        }
+        assert!(
+            rows.iter().all(|row| row.enabled),
+            "the migrated fields start enabled"
+        );
+        // The stored level has no place in the confirmed Normal mode, so applying it leaves that field out.
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_preset_skipped(),
+            "the editor names the field the application would skip"
+        );
+
+        // The user's choice is saved immediately and is part of the preset the session would apply.
+        actions.invoke_preset_toggle(PRESET.into(), "manualNoiseCanceling".into(), false);
+        assert_eq!(0, window.global::<AppState>().get_preset_skipped());
+        let rows: Vec<crate::PresetFieldRow> = window
+            .global::<AppState>()
+            .get_preset_groups()
+            .iter()
+            .flat_map(|group| group.fields.iter().collect::<Vec<_>>())
+            .collect();
+        assert!(
+            rows.iter()
+                .any(|row| row.id == "manualNoiseCanceling" && !row.enabled),
+            "the cleared field is published as cleared"
+        );
+
+        // "Load current settings" takes the confirmed values and keeps the choice of fields.
+        actions.invoke_preset_load(PRESET.into());
+        actions.invoke_preset_edit("".into());
+        assert_eq!(
+            "",
+            window.global::<AppState>().get_editing_preset().as_str()
+        );
+
+        // Applying the preset confirms its mode and curve through the one session.
+        actions.invoke_apply_preset(PRESET.into());
+        wait(&window, &events, "the applied preset", |window| {
+            preset_marks(window)
+                .iter()
+                .any(|(name, status)| name == PRESET && *status == 2)
+        });
+
+        // A preset created from the confirmed values matches them without having been applied: one mark each.
+        actions.invoke_preset_create("Второй".into(), false);
+        wait(&window, &events, "the second preset card", |window| {
+            window.global::<AppState>().get_preset_cards().row_count() == 2
+        });
+        let marks = preset_marks(&window);
+        assert!(
+            marks.contains(&(PRESET.to_owned(), 2)),
+            "the applied preset is marked applied: {marks:?}"
+        );
+        assert!(
+            marks.contains(&("Второй".to_owned(), 1)),
+            "the preset with the same values matches without being applied: {marks:?}"
+        );
+
+        // Changing a value the applied preset wrote clears its applied mark: it no longer matches the device.
+        let gain = {
+            let app = window.global::<AppState>();
+            let band = app.get_eq_bands().row_data(0).expect("the first band");
+            if band.value < app.get_eq_max() - 10 {
+                band.value + 10
+            } else {
+                band.value - 10
+            }
+        };
+        actions.invoke_eq_preview(0, gain);
+        wait(
+            &window,
+            &events,
+            "the changed curve clears the applied mark",
+            |window| {
+                let app = window.global::<AppState>();
+                !app.get_eq_pending() && preset_marks(window).iter().all(|(_, status)| *status != 2)
+            },
+        );
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the editor and the application use the one open session"
+        );
+
+        // The editor's flags are committed to the versioned store.
+        super::stop();
+        drop(window);
+        let reopened = crate::pilot::open_library(_directory.path());
+        let stored = reopened
+            .library
+            .preset(ModelDriver::A3954, PRESET)
+            .expect("the edited preset was committed");
+        assert!(
+            stored
+                .fields
+                .iter()
+                .any(|field| field.setting_id == "manualNoiseCanceling" && !field.is_enabled),
+            "the cleared field is still cleared after the restart"
+        );
+        assert!(
+            stored
+                .fields
+                .iter()
+                .any(|field| field.setting_id == "volumeAdjustments" && field.is_enabled),
+            "the other fields keep their flags"
+        );
+    }
+
+    #[test]
+    fn a_partial_preset_application_is_visible_and_is_not_the_applied_mark() {
+        let (_directory, window, events) =
+            migrated_window_with(silent_transfer(), Arc::new(MismatchOpener));
+        let actions = window.global::<Actions>();
+        assert_eq!(
+            10,
+            window.global::<AppState>().get_scale_position(),
+            "the virtual device confirms noise canceling at position 10"
+        );
+        assert!(
+            preset_marks(&window).iter().all(|(_, status)| *status != 2),
+            "nothing was applied on this connection yet"
+        );
+
+        // The preset asks for the normal mode; the device acknowledges the write but reports noise canceling at
+        // another position, so the session reports the field it could not confirm.
+        actions.invoke_apply_preset(PRESET.into());
+        wait(&window, &events, "the partial preset result", |window| {
+            window.global::<AppState>().get_preset_partial()
+        });
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(
+                SettingId::AmbientSoundMode.translate(),
+                app.get_error_label().to_string(),
+                "the banner names the field that was not confirmed"
+            );
+            assert!(
+                app.get_error_unconfirmed(),
+                "the write was sent and not confirmed, so its current value is unknown"
+            );
+            assert_eq!(
+                1,
+                app.get_preset_skipped(),
+                "the stored level the pilot cannot write stays reported as skipped"
+            );
+            assert!(
+                preset_marks(&window).iter().all(|(_, status)| *status != 2),
+                "a partial application is not the applied mark"
+            );
+            assert!(
+                app.get_eq_bands()
+                    .row_data(0)
+                    .is_some_and(|band| band.value != i32::from(PRESET_GAINS[0])),
+                "the unconfirmed curve is not published as confirmed"
+            );
+        }
+        super::stop();
+    }
+
+    /// The three feature branches meet on one ordinary window: a saved record opens through the test opener, an app
+    /// setting changes live, and an imported profile plus an edited preset are applied through the one session.
+    #[test]
+    fn the_joint_appwindow_smoke_opens_a_saved_record_changes_a_setting_and_applies_an_imported_preset()
+     {
+        use openscq30_lib::client::equalizer::{TransferProfile, profiles_json};
+
+        // The ordinary start opens the existing window; the developer opt-in never selects the old pilot window.
+        assert_eq!(Interface::Window, interface_from(false));
+
+        let transfer_directory = tempfile::tempdir().expect("temporary transfer directory");
+        let seams = TransferSeams::new(transfer_directory.path());
+        let import_path = transfer_directory.path().join("joint.json");
+        let imported = TransferProfile {
+            name: "Совместный".to_owned(),
+            volume_adjustments: vec![-12.0, 0.0, 13.4, 0.0, 0.0, 0.0, 0.0, 0.0],
+        };
+        std::fs::write(&import_path, profiles_json(std::slice::from_ref(&imported)))
+            .expect("the test writes the profiles file");
+        seams.choose_import(&import_path);
+
+        let opener = Arc::new(VirtualTestOpener::new());
+        let (_directory, window, events) =
+            migrated_window_with(seams.setup(), Arc::clone(&opener) as Arc<dyn SessionOpener>);
+        let actions = window.global::<Actions>();
+        assert_eq!(vec![PROFILE.to_owned()], saved_profile_names(&window));
+        assert_eq!(1, opener.opens(), "the virtual entry opened once");
+
+        // The saved record is selected through the existing card and confirmed by its own session.
+        actions.invoke_connect("1".to_string().into());
+        wait(&window, &events, "the joint saved record", |window| {
+            card(window, 1).current
+                && window.global::<AppState>().get_connection() == ConnectionView::Connected
+        });
+        assert_eq!(2, opener.opens(), "one open per selection");
+        assert!(
+            opener.handles()[0]
+                .subscribe()
+                .borrow()
+                .connection
+                .is_terminal()
+        );
+
+        // A live application setting changes without opening another session.
+        let before_theme = window.global::<AppState>().get_app_theme();
+        let next_theme = if before_theme == 0 { 2 } else { 0 };
+        actions.invoke_set_app_theme(next_theme);
+        assert_eq!(
+            next_theme,
+            window.global::<AppState>().get_app_theme(),
+            "the page shows the changed theme"
+        );
+        assert_eq!(2, opener.opens(), "a live setting keeps the one session");
+
+        // The imported equalizer profile is written to the active store and published on the same page.
+        actions.invoke_eq_import_file();
+        wait(&window, &events, "the joint import preview", |window| {
+            let app = window.global::<AppState>();
+            app.get_importing() && app.get_import_items().row_count() == 1
+        });
+        actions.invoke_eq_import();
+        wait(&window, &events, "the joint imported profile", |window| {
+            let app = window.global::<AppState>();
+            app.get_transfer_note() == TransferNote::Imported
+                && app.get_eq_profiles().row_count() == 2
+        });
+        assert_eq!(
+            vec![PROFILE.to_owned(), "Совместный".to_owned()],
+            saved_profile_names(&window)
+        );
+
+        // The migrated preset's stored field is edited and the preset is applied through the same session.
+        actions.invoke_preset_edit(PRESET.into());
+        actions.invoke_preset_toggle(PRESET.into(), "manualNoiseCanceling".into(), false);
+        actions.invoke_preset_load(PRESET.into());
+        actions.invoke_preset_edit("".into());
+        actions.invoke_apply_preset(PRESET.into());
+        wait(&window, &events, "the joint applied preset", |window| {
+            preset_marks(window)
+                .iter()
+                .any(|(name, status)| name == PRESET && *status == 2)
+        });
+
+        // All three changes are still on the one window and its one active session.
+        let app = window.global::<AppState>();
+        assert_eq!(next_theme, app.get_app_theme());
+        assert_eq!(
+            vec![PROFILE.to_owned(), "Совместный".to_owned()],
+            saved_profile_names(&window)
+        );
+        assert_eq!(
+            2,
+            opener.opens(),
+            "the joint scenario opened no extra session"
+        );
+        let handles = opener.handles();
+        assert!(handles[0].subscribe().borrow().connection.is_terminal());
+        assert!(!handles[1].subscribe().borrow().connection.is_terminal());
+
+        super::stop();
     }
 }
