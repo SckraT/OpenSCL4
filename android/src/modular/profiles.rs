@@ -17,12 +17,12 @@
 
 use std::path::Path;
 
-use openscl4_models::{ModelDriver, SoundMode, SoundModeSetting};
-use openscl4_profiles::{
-    PresetValue, ProfileSnapshot, ProfileStore, ProfileStoreError, QuickPreset,
-};
+use openscl4_models::ModelDriver;
+#[cfg(test)]
+use openscl4_profiles::PresetValue;
+use openscl4_profiles::{ProfileSnapshot, ProfileStore, ProfileStoreError, QuickPreset};
 use openscq30_lib::{
-    client::saved_presets::{saved_curve, stored_mode, stored_position},
+    client::saved_presets::quick_preset_values as shared_preset_values,
     storage::{
         ProfileMergeOutcome, ProfileMigrationError, merge_legacy_profiles,
         stored_model_code as shared_model_code,
@@ -270,102 +270,17 @@ pub fn stored_quick_preset(
     }))
 }
 
-/// The fields of one stored quick preset the pilot's session projection can write.
+/// The session request of a stored quick preset, and how many enabled fields stay in the store.
 ///
-/// The stored mode, its manual strength and the equalizer curve are converted by the shared
-/// [`openscq30_lib::client::saved_presets`] helpers, the same conversions the Desktop pilot uses; the
-/// pilot only decides which of the model's measured writes can express them. A 1.x preset also stores
-/// every other setting; those fields stay in the profile store but are not part of this projection, so
-/// they are counted in `omitted` instead of being silently dropped from the store.
-///
-/// A driver that can write only the mode cannot confirm a level: every stored strength, including the
-/// one of the projected mode, stays outside the confirmed write and is counted as omitted rather than
-/// being reported as applied.
+/// The projection itself is the shared [`openscq30_lib::client::saved_presets::quick_preset_values`]
+/// rule, so the Android bridge and the Desktop pilot apply a stored 1.x preset the same way: the stored
+/// mode, its manual strength and the equalizer curve become the one measured write the model can confirm,
+/// and every other or unsupported stored field stays in the profile store counted in `omitted`.
 pub fn quick_preset_values(
     preset: &QuickPreset,
     model: ModelDriver,
 ) -> (openscl4_session::QuickPresetValues, u32) {
-    let mut values = openscl4_session::QuickPresetValues::default();
-    let mut omitted = 0_u32;
-    let mut mode = None;
-    let mut noise_canceling = None;
-    let mut transparency = None;
-    let mut strength_fields = 0_u32;
-    for field in preset.fields.iter().filter(|field| field.is_enabled) {
-        match field.setting_id.as_str() {
-            // A 1.x preset stores the mode as its enum name, for example
-            // `"NoiseCanceling"`; older captures may hold a lower-case variant.
-            "ambientSoundMode" => {
-                let name = match &field.value {
-                    PresetValue::String(name) => Some(name.as_str()),
-                    PresetValue::OptionalString(Some(name)) => Some(name.as_str()),
-                    _ => None,
-                };
-                mode = name.and_then(stored_mode);
-                if mode.is_none() {
-                    omitted += 1;
-                }
-            }
-            "manualNoiseCanceling" => match field.value {
-                PresetValue::I32(strength) => {
-                    noise_canceling = Some(strength);
-                    strength_fields += 1;
-                }
-                _ => omitted += 1,
-            },
-            "manualTransparency" => match field.value {
-                PresetValue::I32(strength) => {
-                    transparency = Some(strength);
-                    strength_fields += 1;
-                }
-                _ => omitted += 1,
-            },
-            "volumeAdjustments" => match &field.value {
-                PresetValue::I16Vec(gains) if model != ModelDriver::A3116 => {
-                    if model.capabilities().equalizer_write {
-                        // The A3116 writes a custom curve with its own marker and is
-                        // outside the pilot's supported models; every other model
-                        // uses the shared custom-curve write.
-                        values.equalizer = Some(saved_curve(gains));
-                    } else {
-                        omitted += 1;
-                    }
-                }
-                _ => omitted += 1,
-            },
-            _ => omitted += 1,
-        }
-    }
-    if let Some(mode) = mode {
-        // The strength the stored mode uses; a strength of another stored mode is
-        // not applied and is reported as omitted below.
-        let strength = match mode {
-            SoundMode::NoiseCanceling => noise_canceling,
-            SoundMode::Transparency => transparency,
-            SoundMode::Normal | SoundMode::AirplaneMode => None,
-        };
-        let position = stored_position(mode, strength);
-        if position.is_some() && model.capabilities().positioned_sound_mode_write {
-            if let Some(position) = position {
-                values.sound_mode = Some(SoundModeSetting { mode, position });
-            }
-            omitted += strength_fields - u32::from(strength.is_some());
-        } else if model.capabilities().ambient_sound_mode_write {
-            values.ambient_sound_mode = Some(mode);
-            // The mode-only write cannot confirm a level, so every stored strength
-            // stays outside the confirmed write.
-            omitted += strength_fields;
-        } else {
-            // The mode itself is outside the projection, so its strength fields are
-            // not applied either.
-            omitted += 1 + strength_fields;
-        }
-    } else if strength_fields > 0 {
-        // A strength without its mode cannot be expressed as a measured write:
-        // the preset is refused instead of confirming the current state.
-        omitted += strength_fields;
-    }
-    (values, omitted)
+    shared_preset_values(&preset.fields, model)
 }
 
 /// Builds one quick preset for the bridge tests.
@@ -400,6 +315,8 @@ pub fn test_preset_field(
 
 #[cfg(test)]
 mod tests {
+    use openscl4_models::{SoundMode, SoundModeSetting};
+
     use super::*;
 
     #[test]
@@ -517,5 +434,63 @@ mod tests {
             })
         );
         assert_eq!(omitted, 1, "the normal mode ignores the stored strength");
+    }
+
+    /// The bridge reports the shared rule's exact values and omitted count, including the models whose
+    /// writes cannot express the stored mode or curve.
+    #[test]
+    fn the_bridge_keeps_the_shared_projection_values_for_its_models() {
+        let preset = test_quick_preset(
+            "A3954",
+            "Работа",
+            vec![
+                test_preset_field(
+                    "ambientSoundMode",
+                    PresetValue::String("NoiseCanceling".to_owned()),
+                    true,
+                ),
+                test_preset_field("manualNoiseCanceling", PresetValue::I32(3), true),
+                test_preset_field(
+                    "volumeAdjustments",
+                    PresetValue::I16Vec(vec![60, 0, -30, 15, 0, 45, -60, 30, 0, -15]),
+                    true,
+                ),
+            ],
+        );
+        let curve = openscq30_lib::client::saved_presets::saved_curve(&[
+            60, 0, -30, 15, 0, 45, -60, 30, 0, -15,
+        ]);
+
+        let (values, omitted) = quick_preset_values(&preset, ModelDriver::A3954);
+        assert_eq!(
+            values,
+            openscl4_session::QuickPresetValues {
+                sound_mode: Some(SoundModeSetting {
+                    mode: SoundMode::NoiseCanceling,
+                    position: 9,
+                }),
+                ambient_sound_mode: None,
+                equalizer: Some(curve),
+            }
+        );
+        assert_eq!(omitted, 0);
+
+        let (values, omitted) = quick_preset_values(&preset, ModelDriver::A3909);
+        assert_eq!(
+            values,
+            openscl4_session::QuickPresetValues {
+                equalizer: Some(curve),
+                ..openscl4_session::QuickPresetValues::default()
+            },
+            "the acknowledgement-only model keeps only the curve"
+        );
+        assert_eq!(omitted, 2, "the mode and its strength stay in the store");
+
+        let (values, omitted) = quick_preset_values(&preset, ModelDriver::A3116);
+        assert_eq!(values, openscl4_session::QuickPresetValues::default());
+        assert_eq!(
+            omitted, 3,
+            "the Motion+ keeps its mode, strength and legacy curve out of the measured write"
+        );
     }
 }

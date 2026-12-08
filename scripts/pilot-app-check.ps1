@@ -10,7 +10,8 @@ param(
 # equalizer changed by keyboard - all in the existing window, and the process exits with its session released.
 #
 # The saved-record path needs no Bluetooth: `OPENSCL4_PILOT_TEST_OPENER=virtual` makes the debug backend add one saved
-# record to the existing catalog and answer every entry with the virtual responder. A release build ignores it.
+# record to the existing catalog and answer every entry with the virtual responder of the entry's own model (the saved
+# Liberty 4 Pro record answers as the Liberty 4 Pro). A release build ignores it.
 #
 # Procedure:
 #   1. start `openscl4 --desktop-pilot` with an isolated configuration, the requested language and the test opener;
@@ -41,6 +42,16 @@ param(
 #      by a fresh snapshot instead of only echoed; restore the band and read the restored value the same way;
 #  10. use the sidebar keyboard entries to return to My devices and then to Overview (Space/Enter), proving the
 #      keyboard navigates the existing window; the same window and process stay throughout;
+#  10a. open the wired Settings page from the sidebar with the keyboard and drive it: Tab reaches the Theme options,
+#      Space saves the choice to openscl4-config.toml, the content scale and accent are saved the same way, the
+#      notification area icon is turned on and off, and the home-screen editor moves a card and changes rows 4-6
+#      (Sound and effects, Connections and Case) - the rows whose filtered position differs from the saved order's,
+#      because that order also carries the Comfort and Power cards this device has none of; the session log shows
+#      no second session opened by any of those changes, and the tray-menu choices and the tiles/scale view are not
+#      offered while #268 owns those menu sections;
+#  10b. start once more on a saved 1.x configuration (dark, rose, 125%, a moved card and the requested language, no
+#      tray): the window opens in that language and shows the saved card order, and the start does not rewrite the
+#      file;
 #  11. close the window with WM_CLOSE; the pilot exits with success, and the app's own log file
 #      (`<config>/logs/openscl4.log`) shows exactly one session opened at a time (open, close, open, close) and the
 #      last session closed before the process left. The UIA tree alone cannot show session ownership, so that part
@@ -52,7 +63,8 @@ param(
 #
 # Evidence is written to -OutDir. The committed copy for the integration branch is
 # docs/evidence/integration-1.3-<language>-*.txt with the docs/images/integration-1.3-*.png screenshots; #272 owns its
-# own appwindow-* evidence on its branch. Exits 1 on a failed check. Windows, PowerShell 7, a built desktop binary and
+# own appwindow-* evidence on its branch, and #299 owns docs/evidence/299-app-check-<language>-*.txt with the
+# docs/images/app-settings-*.png screenshots on its own. Exits 1 on a failed check. Windows, PowerShell 7, a built desktop binary and
 # the Windows UI Automation assemblies are required. The debug-only `OPENSCL4_PILOT_TEST_EXPORT_PATH` names the
 # diagnostics archive instead of opening the platform save dialog.
 #
@@ -250,6 +262,35 @@ function Find-Pattern-Element([string]$namePattern, $patternType) {
     }
     return $null
 }
+# Every matching element in the window's automation tree order, so a check can name a repeated control by its row.
+function Find-Pattern-Elements([string]$namePattern, $patternType) {
+    $found = New-Object System.Collections.Generic.List[object]
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($element in $all) {
+        if ($element.Current.Name -notmatch $namePattern) { continue }
+        $pattern = $null
+        if ($element.TryGetCurrentPattern($patternType, [ref]$pattern)) { $found.Add($element) }
+    }
+    return $found
+}
+# Invokes the element at a zero-based position among the matches, as the layout editor's per-row buttons repeat.
+function Invoke-Named-At([string]$namePattern, [int]$position) {
+    $elements = @(Find-Pattern-Elements $namePattern ([System.Windows.Automation.InvokePattern]::Pattern))
+    if ($elements.Count -le $position) { return $false }
+    $pattern = $null
+    if ($elements[$position].TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+        $pattern.Invoke(); Start-Sleep -Milliseconds 500; return $true
+    }
+    return $false
+}
+# The home-screen order saved in openscl4-config.toml: block ids in order, hidden ones prefixed with "!". A start
+# that saved no edit has no entry, so the caller sees an empty list rather than a stale default.
+function Saved-Layout([string]$Path) {
+    $text = Get-Content -LiteralPath $Path -Raw
+    $match = [regex]::Match($text, 'overviewLayout = "([^"]*)"')
+    if (-not $match.Success) { return @() }
+    return @($match.Groups[1].Value.Split(','))
+}
 function Toggle-Named([string]$namePattern) {
     $element = Find-Pattern-Element $namePattern ([System.Windows.Automation.TogglePattern]::Pattern)
     if ($null -eq $element) { return $false }
@@ -345,7 +386,7 @@ try {
     $env:OPENSCL4_CONFIG_DIR = $configDirectory
     $env:SLINT_BACKEND = 'winit-software'
     # The debug-only seam: one saved Liberty 4 Pro record is added to the existing catalog and every entry answers as
-    # the virtual responder, so the saved-record card path runs without Bluetooth.
+    # the virtual responder of its own model, so the saved-record card path runs without Bluetooth.
     $env:OPENSCL4_PILOT_TEST_OPENER = 'virtual'
     # The diagnostics export uses this path instead of a save dialog the scenario could not drive.
     # The seam is given a file name, not an absolute path: the window's result row (and so the committed screenshot
@@ -451,9 +492,9 @@ try {
     Check 'the connected device page offers no Connect action' (-not ($overview -match [regex]::Escape("Button name='$connectName'")))
     Check 'the connected device page offers no Connect again action' (-not ($overview -match [regex]::Escape("Button name='$connectAgainName'")))
     Check 'the connected device page offers no Cancel action' (-not ($overview -match [regex]::Escape("Button name='$cancelName'")))
-    Check 'the unwired Edit device screen action is hidden' (-not ($overview -match [regex]::Escape($editName)))
+    Check 'the wired Edit device screen action is offered' ($overview -match [regex]::Escape($editName))
     Check 'the unwired Customize link is hidden' (-not ($overview -match [regex]::Escape($customizeName)))
-    Check 'the unwired Settings page is hidden from the sidebar' (-not ($overview -match "Tab name='$settingsName'"))
+    Check 'the wired Settings page is offered in the sidebar' ($overview -match [regex]::Escape("TabItem name='$settingsName'"))
 
     Check 'the scale slider can be focused with the keyboard' (Focus-Slider 'Sound mode|Режим звука')
     Press-Key 0x25 5
@@ -624,6 +665,137 @@ try {
     $backToOverview = Dump-Tree 'keyboard navigation back to Overview'
     Check 'Enter on the sidebar entry navigates to Overview' ($backToOverview -match 'Sound mode|Режим звука')
 
+    # --- the app's own Settings page: wired to the same configuration, applied without a second session ---
+    $appearance = if ($Language -eq 'ru') { 'Внешний вид' } else { 'Appearance' }
+    $themeTitle = if ($Language -eq 'ru') { 'Тема' } else { 'Theme' }
+    $followSystem = if ($Language -eq 'ru') { 'Как в системе' } else { 'Follow system' }
+    $lightName = if ($Language -eq 'ru') { 'Светлая' } else { 'Light' }
+    $darkName = if ($Language -eq 'ru') { 'Тёмная' } else { 'Dark' }
+    $scaleTitle = if ($Language -eq 'ru') { 'Масштаб содержимого' } else { 'Content scale' }
+    $paletteTitle = if ($Language -eq 'ru') { 'Палитра' } else { 'Palette' }
+    $roseName = if ($Language -eq 'ru') { 'Розовая' } else { 'Rose' }
+    $trayTitle = if ($Language -eq 'ru') { 'Значок в области уведомлений' } else { 'Notification area icon' }
+    $editHome = if ($Language -eq 'ru') { 'Изменить главный экран' } else { 'Edit home screen' }
+    $layoutTitle = if ($Language -eq 'ru') { 'Ваш главный экран.' } else { 'Your device screen.' }
+    $doneName = if ($Language -eq 'ru') { 'Готово' } else { 'Done' }
+    $moveDownName = if ($Language -eq 'ru') { 'Переместить ниже' } else { 'Move down' }
+    $readySets = if ($Language -eq 'ru') { 'Готовые наборы' } else { 'Ready-made sets' }
+    # The layout editor's row names, the card titles: the same words the sidebar's device entries use.
+    $layoutEffects = if ($Language -eq 'ru') { 'Звук и эффекты' } else { 'Sound and effects' }
+    $layoutConnections = if ($Language -eq 'ru') { 'Подключения' } else { 'Connections' }
+    $layoutCase = if ($Language -eq 'ru') { 'Кейс' } else { 'Case' }
+    $tilesName = if ($Language -eq 'ru') { 'Плитки' } else { 'Tiles' }
+    $batteryItem = if ($Language -eq 'ru') { 'Заряд' } else { 'Battery' }
+    $quickPresetItem = if ($Language -eq 'ru') { 'Быстрые пресеты' } else { 'Quick presets' }
+    $settingsConfig = Join-Path $configDirectory 'openscl4-config.toml'
+    $settingsLog = Join-Path $configDirectory 'logs/openscl4.log'
+    $sessionEventsBefore = @(Get-Content -LiteralPath $settingsLog | Where-Object { $_ -match 'the pilot session (opened|closed)' })
+    $settingsTreeBefore = Read-Tree
+    Check 'the sidebar offers the wired Settings page' ($settingsTreeBefore -match [regex]::Escape("TabItem name='$settingsName'"))
+    Check 'the Settings entry can be focused with the keyboard' (Focus-Named "^$settingsName$")
+    Press-Key 0x20
+    $settingsTree = Wait-Tree ([regex]::Escape($appearance))
+    $null = Dump-Tree 'Settings page'
+    Save-Screenshot 'settings'
+    Check 'the Settings page shows the wired appearance panel' (($settingsTree -match [regex]::Escape($appearance)) -and ($settingsTree -match [regex]::Escape($themeTitle)) -and ($settingsTree -match [regex]::Escape($scaleTitle)) -and ($settingsTree -match [regex]::Escape($paletteTitle)))
+    Check 'the theme choices have accessible names' (($settingsTree -match [regex]::Escape("Button name='$followSystem'")) -and ($settingsTree -match [regex]::Escape("Button name='$lightName'")) -and ($settingsTree -match [regex]::Escape("Button name='$darkName'")))
+    Check 'the pilot offers no tray-menu choices it has no menu for' (-not (($settingsTree -match "CheckBox name='$batteryItem'") -or ($settingsTree -match "CheckBox name='$quickPresetItem'")))
+    Check 'the pilot offers no tiles/scale choice it does not answer' (-not ($settingsTree -match [regex]::Escape("Button name='$tilesName'")))
+
+    # Tab from the sidebar's Settings entry into the page: the first control is the Theme choice.
+    Press-Key 0x09
+    $focusedTheme = Focused-Element
+    Check 'Tab from the sidebar reaches the Theme choice' ($null -ne $focusedTheme -and $focusedTheme.Current.Name -eq $followSystem)
+    Press-Key 0x09
+    $focusedLight = Focused-Element
+    Check 'Tab reaches the next theme option' ($null -ne $focusedLight -and $focusedLight.Current.Name -eq $lightName)
+    Press-Key 0x20
+    Start-Sleep -Seconds 1
+    Check 'Space on the Theme choice saves the light theme' ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'theme = "light"')
+    Press-Key 0x09
+    Press-Key 0x20
+    Start-Sleep -Seconds 1
+    Save-Screenshot 'settings-dark'
+    Check 'the next Theme option saves the dark theme' ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'theme = "dark"')
+    # the content scale follows the theme options: 100%, 110%, 125%
+    Press-Key 0x09 3
+    Press-Key 0x20
+    Start-Sleep -Seconds 1
+    Check 'Space on the content scale saves 125%' ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'contentScale = "125"')
+    # the accent swatches follow the content scale: purple, sage, rose
+    Press-Key 0x09 3
+    Press-Key 0x20
+    Start-Sleep -Seconds 1
+    Check 'Space on an accent swatch saves the accent' ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'accent = "rose"')
+    # the notification area icon follows the accent and the device colour choices
+    Press-Key 0x09 6
+    $focusedTray = Focused-Element
+    Check 'Tab reaches the notification area choice' ($null -ne $focusedTray -and $focusedTray.Current.Name -eq $trayTitle)
+    Press-Key 0x20
+    Start-Sleep -Seconds 2
+    Check 'Space turns the notification area icon on and saves it' ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'tray = true')
+    Press-Key 0x20
+    Start-Sleep -Seconds 2
+    Check 'the icon choice is saved off again' ((Get-Content -LiteralPath $settingsConfig -Raw) -match 'tray = false')
+    # the home-screen editor is wired: it is reachable from the page by name and opens its dialog
+    Check 'the Settings page offers the wired home-screen editor' ($null -ne (Find-Element "^$editHome$"))
+    Check 'the home-screen editor can be focused with the keyboard' (Focus-Named "^$editHome$")
+    $null = Dump-Tree 'Settings page before the home-screen editor'
+    $layoutBefore = Get-Content -LiteralPath $settingsConfig -Raw
+    Press-Key 0x20
+    $layoutTree = Wait-Tree ([regex]::Escape($layoutTitle))
+    Save-Screenshot 'settings-layout'
+    Check 'the home-screen editor opens from the Settings page' ($layoutTree -match [regex]::Escape($layoutTitle))
+    Check 'the editor offers the ready-made sets' ($layoutTree -match [regex]::Escape($readySets))
+    $moved = Invoke-Named "^$moveDownName$"
+    Start-Sleep -Seconds 1
+    $layoutAfter = Get-Content -LiteralPath $settingsConfig -Raw
+    Check 'moving a card saves the new order' ($moved -and ($layoutAfter -ne $layoutBefore) -and ($layoutAfter -match 'overviewLayout = "equalizer'))
+    # The editor lists only the cards the device has. After the move its rows are the equalizer, the sound mode, the
+    # quick presets, the controls, Sound and effects (4), Connections (5) and Case (6); the saved order also carries
+    # Comfort and Power, which this backend does not fill, so from row 4 on a row index is not a saved position.
+    $null = Dump-Tree 'Home-screen editor'
+    Check 'the editor lists Sound and effects, Connections and Case' (
+        ($layoutTree -match [regex]::Escape("name='$layoutEffects'")) -and
+        ($layoutTree -match [regex]::Escape("name='$layoutConnections'")) -and
+        ($layoutTree -match [regex]::Escape("name='$layoutCase'")))
+    $connectionsToggled = Toggle-Named "^$layoutConnections$"
+    Start-Sleep -Seconds 1
+    $connectionsTree = Dump-Tree 'Home-screen editor after hiding Connections'
+    $layoutTokens = @(Saved-Layout $settingsConfig)
+    Check 'the Connections row hides Connections, not Sound and effects' (
+        $connectionsToggled -and ($layoutTokens -contains '!connections') -and
+        ($layoutTokens -contains 'spatial') -and ($layoutTokens -notcontains '!spatial'))
+    Check 'the editor shows the Connections card hidden and Sound and effects visible' (
+        ($connectionsTree -match [regex]::Escape("name='$layoutConnections' toggle=Off")) -and
+        ($connectionsTree -match [regex]::Escape("name='$layoutEffects' toggle=On")))
+    $caseToggled = Toggle-Named "^$layoutCase$"
+    Start-Sleep -Seconds 1
+    $layoutTokens = @(Saved-Layout $settingsConfig)
+    Check 'the Case row hides Case, not the Power card the saved order keeps hidden' (
+        $caseToggled -and ($layoutTokens -contains '!case') -and ($layoutTokens -contains '!power') -and
+        ($layoutTokens -contains '!connections'))
+    # Row 4 moves Sound and effects past the next listed card, Connections, and the blocks the device does not have
+    # keep their saved places: Comfort and the hidden Power card stay before both.
+    $layoutBeforeMove = @(Saved-Layout $settingsConfig)
+    $effectsBefore = [array]::IndexOf($layoutBeforeMove, 'spatial')
+    $movedEffects = Invoke-Named-At "^$moveDownName$" 4
+    Start-Sleep -Seconds 1
+    $layoutAfterMove = @(Saved-Layout $settingsConfig)
+    $effectsAfter = [array]::IndexOf($layoutAfterMove, 'spatial')
+    $movedTree = Dump-Tree 'Home-screen editor after moving Sound and effects'
+    $dialogTree = $movedTree.Substring($movedTree.IndexOf($layoutTitle))
+    Check 'moving row 4 moves the Sound and effects card in the saved full order' (
+        $movedEffects -and ($effectsBefore -eq 5) -and ($effectsAfter -eq 7))
+    Check 'the Sound and effects card moves past the next listed card, Connections' (
+        ($layoutAfterMove[6] -eq '!connections') -and ($layoutAfterMove[7] -eq 'spatial') -and
+        ($dialogTree.IndexOf("name='$layoutConnections'") -lt $dialogTree.IndexOf("name='$layoutEffects'")))
+    Check 'the moved card keeps the cards the device does not have where the saved order put them' (
+        ($layoutAfterMove -join ',') -eq 'equalizer,soundMode,!quickPresets,controls,comfort,!power,!connections,spatial,!case')
+    Check 'the editor closes with Done' (Invoke-Named "^$doneName$")
+    $sessionEventsAfter = @(Get-Content -LiteralPath $settingsLog | Where-Object { $_ -match 'the pilot session (opened|closed)' })
+    Check 'no settings change opened a second session' (($sessionEventsAfter -join ',') -eq ($sessionEventsBefore -join ','))
+
     Check 'the window stayed open through the scenario' ([PilotApp]::IsWindowVisible($handle))
     Check 'the pilot is still the same single process' (-not $process.HasExited)
 
@@ -650,6 +822,66 @@ try {
     $log.Add('session events: ' + ($sessionEvents -join ','))
     Check 'the session log shows one session opened at a time' (($sessionEvents -join ',') -eq 'opened,closed,opened,closed')
     Check 'the session log shows the last session closed before the process exited' ($closed -and $sessionEvents.Count -ge 2 -and $sessionEvents[-1] -eq 'closed')
+
+    # --- a start on a saved 1.x configuration: the window opens in it and the start does not rewrite the file ---
+    $savedConfigDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-saved-" + [guid]::NewGuid().ToString('n'))
+    New-Item -ItemType Directory -Force $savedConfigDirectory | Out-Null
+    $savedConfigPath = Join-Path $savedConfigDirectory 'openscl4-config.toml'
+    $savedConfigText = @"
+theme = "dark"
+accent = "rose"
+contentScale = "125"
+overviewLayout = "equalizer,soundMode,!quickPresets"
+language = "$Language"
+tray = false
+closeToTray = false
+"@
+    Set-Content -Path $savedConfigPath -Value $savedConfigText -Encoding utf8
+    $env:OPENSCL4_CONFIG_DIR = $savedConfigDirectory
+    $savedProcess = Start-Process -FilePath $ExePath -ArgumentList '--desktop-pilot' -PassThru
+    $savedHandle = [IntPtr]::Zero
+    for ($attempt = 0; $attempt -lt 120; $attempt++) {
+        Start-Sleep -Milliseconds 250
+        if ($savedProcess.HasExited) { throw 'the pilot on a saved configuration exited before its window opened' }
+        $script:foundWindow = [IntPtr]::Zero
+        $savedTarget = $savedProcess.Id
+        $savedCallback = [PilotApp+EnumWindowsProc]{
+            param($window, $parameter)
+            $savedWindowProcessId = 0
+            [PilotApp]::GetWindowThreadProcessId($window, [ref]$savedWindowProcessId) | Out-Null
+            if ($savedWindowProcessId -eq $savedTarget -and [PilotApp]::IsWindowVisible($window)) {
+                $title = New-Object System.Text.StringBuilder 256
+                [PilotApp]::GetWindowTextW($window, $title, 256) | Out-Null
+                if ($title.ToString() -like '*OpenSCL4*') { $script:foundWindow = $window; return $false }
+            }
+            return $true
+        }
+        [PilotApp]::EnumWindows($savedCallback, [IntPtr]::Zero) | Out-Null
+        if ($script:foundWindow -ne [IntPtr]::Zero) { $savedHandle = $script:foundWindow; break }
+    }
+    Check 'a start on a saved 1.x configuration opens its window' ($savedHandle -ne [IntPtr]::Zero)
+    Start-Sleep -Seconds 8
+    if ($savedHandle -ne [IntPtr]::Zero) {
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($savedHandle)
+        $savedDevices = Dump-Tree 'My devices page of the saved 1.x configuration'
+        $myDevicesSaved = if ($Language -eq 'ru') { 'Мои устройства' } else { 'My devices' }
+        Check 'the saved language reaches the window at start' ($savedDevices -match [regex]::Escape($myDevicesSaved))
+        $overviewSaved = if ($Language -eq 'ru') { 'Обзор' } else { 'Overview' }
+        Check 'the saved configuration opens the Overview entry' (Focus-Named "^$overviewSaved$")
+        Press-Key 0x20
+        $savedOverview = Wait-Tree 'Sound mode|Режим звука'
+        $equalizerBlock = if ($Language -eq 'ru') { 'Ваше звучание' } else { 'Your sound' }
+        $soundModeBlock = if ($Language -eq 'ru') { 'Режим звука' } else { 'Sound mode' }
+        $equalizerAt = $savedOverview.IndexOf($equalizerBlock)
+        $soundModeAt = $savedOverview.IndexOf($soundModeBlock)
+        Check 'the saved card order puts the equalizer before the sound mode' (($equalizerAt -ge 0) -and ($soundModeAt -gt $equalizerAt))
+        Save-Screenshot 'saved-config-overview' $savedHandle
+        Check 'the start on a saved configuration does not rewrite the file' ((Get-Content -LiteralPath $savedConfigPath -Raw).Trim() -eq $savedConfigText.Trim())
+    }
+    $savedProcess.Kill()
+    $savedProcess.WaitForExit(5000) | Out-Null
+    Remove-Item -Recurse -Force $savedConfigDirectory -ErrorAction SilentlyContinue
+    $env:OPENSCL4_CONFIG_DIR = $configDirectory
 
     # --- the notification area: closing hides, the second start restores, no second session appears ---
     $trayConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("openscl4-pilot-tray-" + [guid]::NewGuid().ToString('n'))

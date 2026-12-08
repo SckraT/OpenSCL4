@@ -22,14 +22,18 @@ export enum Page {
 
 export enum Connection { no-device, off, connecting, connected, recovering, lost, bluetooth-off, failed }
 
+// Why a saved-device card cannot be opened. The reason is shown in the card's status instead of a Connect action.
+export enum DeviceUnavailable { none, unsupported-model, profile-mismatch }
+
 // Which connection actions the window offers. A card that is not live offers Connect, and the window that installs
 // the action (release window and pilot alike) can open that entry; a live card opens the device page instead. The
 // pilot starts its own session but can open another catalog entry, so Connect is a real action there; Cancel stays
 // pilot-only-hidden because the pilot has no cancellation the window could ask for.
 export global ConnectionActions {
-    // Whether a device card offers Connect. A live card opens the device page instead.
-    public pure function offers-connect(live: bool) -> bool {
-        return !live;
+    // Whether a device card offers Connect. A live card opens the device page instead; a saved record the modular
+    // core cannot open at all offers no action, while a record blocked by a profile mismatch can be retried.
+    public pure function offers-connect(live: bool, unavailable: DeviceUnavailable) -> bool {
+        return !live && unavailable != DeviceUnavailable.unsupported-model;
     }
     // Whether the connection screen offers Cancel. A pilot session has no cancellation the window could ask for.
     public pure function offers-cancel(connection: Connection, pilot-limited: bool) -> bool {
@@ -93,7 +97,7 @@ export enum ToastKind { none, copied, profile-saved, profile-deleted, file-saved
 export enum SystemPage { bluetooth, sound }
 
 // what the import and export panel last did
-export enum TransferNote { none, file-saved, file-save-failed, not-profiles, clipboard-empty, too-large, read-failed, imported }
+export enum TransferNote { none, file-saved, file-save-failed, not-profiles, incompatible-profiles, clipboard-empty, too-large, read-failed, imported, store-failed }
 
 export struct DeviceCard {
     mac: string,
@@ -104,6 +108,11 @@ export struct DeviceCard {
     art: image,
     current: bool,
     demo: bool,
+    // why the card cannot be opened, empty while it can; the codes below name the saved model and, for a profile
+    // mismatch, the model the session confirmed. Public codes only, never an address or serial number.
+    unavailable: DeviceUnavailable,
+    unavailable-saved: string,
+    unavailable-detected: string,
 }
 
 // 1 earbuds, 2 over-ear headphones, 3 open earbuds, 4 speakers
@@ -376,6 +385,12 @@ export global AppState {
     in property <string> preset-existing;
     in property <string> editing-preset;
     in property <[PresetGroup]> preset-groups;
+    // how many enabled settings of the edited or last applied preset this pilot cannot write
+    in property <int> preset-skipped;
+    // the last preset application stopped before the device confirmed every setting
+    in property <bool> preset-partial;
+    // the fields the confirmed device state carries after such a stop, so the page can name what did apply
+    in property <string> preset-confirmed;
     in-out property <bool> loading-preset;
     in-out property <string> deleting-preset;
 
@@ -394,6 +409,11 @@ export global AppState {
     in property <bool> app-tray;
     in property <bool> app-tray-available;
     in property <bool> app-close-to-tray;
+    // whether this window's notification area has the menu sections those choices drive
+    in property <bool> app-tray-items-available;
+    // Whether the shared controls (Toggle, CheckRow, Segmented options, Swatch) take keyboard focus. The release
+    // window keeps its previous focus chain; the closed pilot opts in where its keyboard pass covers them.
+    in property <bool> app-controls-focusable;
     in property <bool> tray-battery;
     in property <bool> tray-modes;
     in property <bool> tray-presets;

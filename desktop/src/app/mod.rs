@@ -1295,6 +1295,7 @@ mod tests {
                 Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
             }
         }
+        crate::test_window::hold_window();
         slint::platform::set_platform(Box::new(Headless)).unwrap();
         let window = AppWindow::new().unwrap();
         let dir = tempfile::tempdir().unwrap();

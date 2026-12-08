@@ -5,8 +5,11 @@
 //!
 //! [`app_wiring`] owns the window backend: it forwards confirmed session snapshots to the existing `AppState`, maps
 //! the window's `Actions` to typed session commands, shows typed failures in the existing banner and hides the pages
-//! and controls this milestone does not wire. [`app_eq`] is the same backend for the existing Equalizer page: it
-//! publishes the confirmed curve and drives a band through the session's live equalizer value. The previous separate
+//! and controls this milestone does not wire. [`app_preferences`] owns the app's own settings page in that window:
+//! the saved appearance, language, home-screen order and notification area, applied through the release client's own
+//! `Config`/`Presentation` and saved to the same `openscl4-config.toml`. [`app_eq`] is the same backend for the
+//! existing Equalizer page: it publishes the confirmed curve and drives a band through the session's live equalizer
+//! value. The previous separate
 //! pilot window (`ui/pilot.slint` and the modules below) is kept only as an internal comparison behind
 //! `OPENSCL4_PILOT_WINDOW`, together with its headless binding tests; it is not the interface `--desktop-pilot`
 //! presents.
@@ -22,8 +25,10 @@
 mod app_diagnostics;
 mod app_eq;
 mod app_library;
+mod app_preferences;
 mod app_session;
 mod app_settings;
+mod app_transfer;
 mod app_wiring;
 mod audio;
 mod banner;
@@ -95,6 +100,12 @@ enum Event {
     },
     /// A submitted local export reached its typed end.
     DiagnosticsFinished { report: diagnostics::Report },
+    /// A local profile import or export reached its typed end. The result belongs to the open attempt that
+    /// submitted it, so a file read or write that finishes after a device switch changes nothing.
+    ProfileTransferFinished {
+        epoch: u64,
+        report: app_transfer::Report,
+    },
     /// The last live equalizer attempt has had its time to finish; the card reconciles the shown position with
     /// the confirmed curve. A readable value already cleared its pending position when the curve arrived.
     EqSettled {
@@ -155,9 +166,9 @@ fn with_pilot(f: impl FnOnce(&mut Pilot)) {
 
 /// Opens the closed pilot window and runs it until it is closed.
 ///
-/// The selector always offers the virtual Liberty 4 Pro, which needs no Bluetooth, and every saved Liberty 4
-/// Pro the release client knows about. The pilot starts on the virtual device so the contract scenario is
-/// reproducible without hardware.
+/// The selector always offers the virtual Liberty 4 Pro, which needs no Bluetooth, and every saved record of the
+/// release client whose model the modular core implements; a record without a driver is listed with its reason. The
+/// pilot starts on the virtual device so the contract scenario is reproducible without hardware.
 pub fn run() -> anyhow::Result<()> {
     // The default `--desktop-pilot` start opens the existing release window through the modular session. The
     // previous pilot window is reachable only through the explicit developer opt-in while it is being retired, so a
@@ -688,6 +699,9 @@ impl Pilot {
             Event::DiagnosticsFinished { report } => {
                 self.diagnostics.apply_report(&window, report);
             }
+            // The previous pilot window has no local profile store, so only the release-window backend submits
+            // profile imports and exports; its own tests drive those through the release-window binding.
+            Event::ProfileTransferFinished { .. } => {}
             Event::EqSettled {
                 epoch,
                 generation,

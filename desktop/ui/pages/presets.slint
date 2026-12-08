@@ -212,6 +212,16 @@ export component PresetsPage inherits VerticalLayout {
             text: @tr("Settings in these presets are unavailable now, so they will not be applied.");
             warm: true;
         }
+        if AppState.preset-skipped > 0: Note {
+            text: @tr("Settings not applied: {}.", AppState.preset-skipped);
+        }
+        if AppState.preset-partial: Note {
+            text: @tr("The preset was not applied in full: the device did not confirm every setting.");
+            warm: true;
+        }
+        if AppState.preset-partial && AppState.preset-confirmed != "": Note {
+            text: @tr("The device confirmed these settings before the application stopped: {}.", AppState.preset-confirmed);
+        }
         if AppState.preset-cards.length == 0: EmptyPresets { }
         // set widths: the cards wrap, and need to know their width to know their height
         if AppState.preset-cards.length > 0: cards := FlexboxLayout {
@@ -330,6 +340,12 @@ export component PresetEditorDialog inherits DialogFrame {
     description: @tr("Only selected settings are applied with this preset. Changes to this selection are saved immediately.");
     dialog-width: 600px;
     close => { Actions.preset-edit(""); }
+    if AppState.preset-skipped > 0: Text {
+        text: @tr("Settings not applied: {}.", AppState.preset-skipped);
+        color: Theme.muted;
+        font-size: Theme.font-small;
+        wrap: word-wrap;
+    }
     if AppState.preset-groups.length == 0: Text {
         text: @tr("No saved settings yet. Load the current device settings to get started.");
         color: Theme.muted;

@@ -1216,3 +1216,24 @@ msgstr "Chinesisch"
 
 msgid "This device could not be identified. It may not be supported by this release."
 msgstr "Dieses Gerät konnte nicht identifiziert werden. Es wird von dieser Version möglicherweise nicht unterstützt."
+
+msgid "This saved model is not supported by this release."
+msgstr "Dieses gespeicherte Modell wird von dieser Version nicht unterstützt."
+
+msgid "The connected device is {}, not the saved {}."
+msgstr "Das verbundene Gerät ist {}, nicht das gespeicherte {}."
+
+msgid "Settings not applied: {}."
+msgstr "Nicht angewendete Einstellungen: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "Das Preset wurde nicht vollständig angewendet: Das Gerät hat nicht jede Einstellung bestätigt."
+
+msgid "This file contains profiles this device cannot use"
+msgstr "Diese Datei enthält Profile, die dieses Gerät nicht verwenden kann"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "Die Profilbibliothek konnte nicht aktualisiert werden. Die gespeicherten Einträge sind unverändert."
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "Das Gerät hat diese Einstellungen bestätigt, bevor die Anwendung abgebrochen ist: {}."

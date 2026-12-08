@@ -53,6 +53,23 @@ component Swatch inherits Rectangle {
     accessible-label: label;
     accessible-checked: selected;
     accessible-action-default => { clicked(); }
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: AppState.app-controls-focusable;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { clicked(); return accept; }
+            reject
+        }
+    }
+    if focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: root.border-radius + 3px;
+        border-width: 2px;
+        border-color: Theme.primary;
+    }
     Rectangle {
         width: 22px;
         height: 22px;
@@ -177,7 +194,7 @@ component TrayPanel inherits Panel {
             toggled(on) => { Actions.set-tray(on); }
         }
     }
-    if AppState.app-tray: VerticalLayout {
+    if AppState.app-tray && AppState.app-tray-items-available: VerticalLayout {
         padding-bottom: 12px;
         CheckRow {
             text: @tr("Battery");

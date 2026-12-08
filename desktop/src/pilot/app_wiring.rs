@@ -3,11 +3,20 @@
 //!
 //! The legacy controller in `src/app/` is not started, so no second connection is opened and the legacy release
 //! path is untouched. The window presents the same catalog the release clients present ([`devices::Catalog`]): the
-//! virtual Liberty 4 Pro used by the reproducible contract tests, then the saved Liberty 4 Pro records of the
-//! release client. A card's Connect opens that entry through one serialized [`Lifecycle`] worker, which closes the
-//! previous session and waits for its transport release before starting the next one; there is one `SessionRunner`,
-//! one `SessionHandle` and one snapshot subscription at a time ([`SessionRef`]). The device cards, the connection
-//! state and the confirmed values are published from the session's own snapshots.
+//! virtual Liberty 4 Pro used by the reproducible contract tests, then every saved record of the release client whose
+//! model the modular core implements (all forty registered codes, mapped through the shared registry). A saved record
+//! without a driver is a card that names its unavailability instead of disappearing. A card's Connect opens that
+//! entry through one serialized [`Lifecycle`] worker, which closes the previous session and waits for its transport
+//! release before starting the next one; there is one `SessionRunner`, one `SessionHandle` and one snapshot
+//! subscription at a time ([`SessionRef`]). The device cards, the connection state and the confirmed values are
+//! published from the session's own snapshots.
+//!
+//! The session, not the saved record, confirms the model: the snapshot of an attempt belongs to the record only when
+//! the session identified that record's public code. A session that answers as another model is not the saved
+//! device, so the record stays blocked (its card says which models did not match), none of that session's state is
+//! published under the record, and the worker closes the session and waits for its transport release. Only a later
+//! attempt for the same record can clear the block. A snapshot of an attempt the window already replaced belongs to
+//! its own epoch and is ignored, so a late result of a previous selection never changes the shown record's state.
 //!
 //! Only confirmed session snapshots reach `AppState`: a requested sound-mode scale position is submitted as a typed
 //! `SessionCommand`, and the scale, the mode text, the batteries, the firmware and the device card change when a fresh
@@ -34,8 +43,10 @@
 //!   only a window the user closed into the tray. The same rule is the closed pilot window's (#268).
 //!
 //! The saved-record path runs without Bluetooth in debug builds through `OPENSCL4_PILOT_TEST_OPENER`: the test opener
-//! answers every entry with the virtual Liberty 4 Pro and the catalog gains one saved record, so the UI Automation
-//! scenario can select the saved card and connect it without hardware. A release build ignores the variable.
+//! answers every entry with the virtual responder of the entry's own model (the Liberty 4 Pro, the Space One Pro, the
+//! P20i/P25i/R50i and the two P31i/R60i family codes), and the catalog gains one saved record, so the UI Automation
+//! scenario can select the saved card and connect it without hardware. A model without a virtual responder is a typed
+//! refusal, never another model answering for it. A release build ignores the variable.
 //!
 //! The release default launch stays with #278; this module only provides the `--desktop-pilot` backend. The previous
 //! pilot window (`ui/pilot.slint`, behind `OPENSCL4_PILOT_WINDOW`) stays only as the comparison stand for its own
@@ -62,8 +73,10 @@ use super::{
     app_diagnostics::{self, DiagnosticsBinding},
     app_eq::EqBinding,
     app_library::LibraryBinding,
+    app_preferences::{Preferences, Republish, TrayFactory},
     app_session::SessionRef,
     app_settings::{CaseFeature, SettingsBinding},
+    app_transfer,
     banner::{self, BannerBinding, CommandToken, RetryAction, tone_of_outcome},
     build_runtime,
     devices::{self, Catalog, DeviceEntry},
@@ -71,15 +84,16 @@ use super::{
 };
 use crate::{
     Actions, AppState, AppWindow, Battery, BlockKind, Connection as ConnectionView, ControlSide,
-    DeviceCard, FailureKind, LayoutBlock, OverviewBlockData, OverviewRow, Page, SettingsPanel,
+    DeviceCard, DeviceUnavailable, FailureKind, LayoutBlock, OverviewBlockData, OverviewRow, Page,
+    SettingsPanel,
     app::tray::{TrayBinding, TrayHandlers, TraySession},
     config::Config,
     equalizer::Numbers,
     model::{
-        device_art::{EarbudsColor, art_color},
-        overview::{OverviewBlock, OverviewLayout, OverviewPreset},
+        device_art::EarbudsColor,
+        overview::{OverviewBlock, OverviewPreset},
     },
-    presentation::Presentation,
+    window_chrome::TitleBar,
 };
 
 /// Which interface `--desktop-pilot` opens.
@@ -134,7 +148,7 @@ pub(super) fn run() -> anyhow::Result<()> {
     // Same startup order as the release window in `lib.rs::run`: window chrome and Linux scale before the window.
     #[cfg(target_os = "linux")]
     crate::linux_scale::init();
-    crate::window_chrome::init(crate::app::keep_title_bar)?;
+    crate::window_chrome::init(keep_title_bar)?;
     let window = AppWindow::new()?;
     // The bundled translation can only be selected once the first Slint component exists.
     let language = crate::model::languages::apply(config.settings.language.as_deref());
@@ -142,12 +156,6 @@ pub(super) fn run() -> anyhow::Result<()> {
         comma: crate::model::languages::find(language)
             .is_some_and(|language| language.decimal_comma),
     };
-    let presentation =
-        Presentation::resolve(&config.settings, crate::window_chrome::system_prefers_dark);
-    presentation.apply(&window);
-    let mut title_bar = crate::window_chrome::TitleBar::default();
-    presentation.apply_title_bar(&window, &mut title_bar);
-    let color = art_color(presentation.dark(), config.settings.earbuds_color);
 
     // One app for one config folder, and only that app writes the first-start import: a later start asks the running
     // window to show and ends before it opens the store or the migration marker, so the single writer rule of #268
@@ -162,8 +170,9 @@ pub(super) fn run() -> anyhow::Result<()> {
     };
     let mut catalog = runtime.block_on(devices::load(&config_dir));
     let opener: Arc<dyn SessionOpener> = if test_opener_enabled() {
-        // Debug-only UI Automation seam: a saved record opens through the virtual responder, so the saved-record
-        // scenario needs no Bluetooth. The synthetic record makes that path reachable in a fresh config directory.
+        // Debug-only UI Automation seam: a saved record opens through the virtual responder of its own model, so the
+        // saved-record scenario needs no Bluetooth. The synthetic record makes that path reachable in a fresh config
+        // directory.
         catalog = catalog.with_saved(DeviceEntry::saved_a3954(
             "Liberty 4 Pro · test".to_owned(),
             RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
@@ -173,21 +182,24 @@ pub(super) fn run() -> anyhow::Result<()> {
         Arc::new(PlatformOpener)
     };
     // The notification area for the saved settings. Whether a host shows the icon is asked before the window may
-    // hide; the platform's answer stays in the tray binding.
-    let tray = TrayBinding::platform(
-        &config.settings,
-        TrayHandlers {
-            open: Box::new(show_from_elsewhere),
-            quit: Box::new(quit_from_tray),
-            connect: Some(Box::new(reconnect_from_tray)),
-        },
-    );
-    let mut watching = None;
-    if config.settings.tray {
-        watching = crate::app::tray::watch_host(runtime.handle(), move |status| {
-            dispatch_to_ui(Event::TrayStatus(status));
-        });
-    }
+    // hide; the platform's answer stays in the tray binding. The Settings page can turn the icon on or take it away
+    // while the window runs, so the factory rebuilds the same binding from the new settings.
+    let make_tray: TrayFactory = Box::new(|settings| {
+        TrayBinding::platform(
+            settings,
+            TrayHandlers {
+                open: Box::new(show_from_elsewhere),
+                quit: Box::new(quit_from_tray),
+                connect: Some(Box::new(reconnect_from_tray)),
+            },
+        )
+    });
+    let tray = make_tray(&config.settings);
+    // The host's reports are always watched: the icon can be turned on in the Settings page at any time, and the
+    // binding needs the platform's answer then to decide what closing the window means.
+    let watching = crate::app::tray::watch_host(runtime.handle(), move |status| {
+        dispatch_to_ui(Event::TrayStatus(status));
+    });
 
     start(
         &window,
@@ -197,11 +209,13 @@ pub(super) fn run() -> anyhow::Result<()> {
         Arc::new(dispatch_to_ui),
         Setup {
             numbers,
-            color,
             open_timeout: OPEN_ATTEMPT_TIMEOUT,
-            presentation: presentation.clone(),
+            config,
+            title_bar: TitleBar::default(),
             tray,
+            make_tray,
             library,
+            transfer: app_transfer::Setup::platform(),
             diagnostics: app_diagnostics::Setup {
                 chooser: Arc::new(app_diagnostics::choose_path),
             },
@@ -223,8 +237,7 @@ pub(super) fn run() -> anyhow::Result<()> {
         Ok(())
     })();
     stop();
-    drop(watching.take());
-    let _ = title_bar;
+    drop(watching);
     result
 }
 
@@ -252,15 +265,20 @@ fn test_opener_enabled() -> bool {
 /// The values the window backend needs that do not come from the catalog or the session.
 struct Setup {
     numbers: Numbers,
-    color: EarbudsColor,
     /// The bound on each transport-open attempt, so a hung discovery cannot block the worker's queue.
     open_timeout: Duration,
-    /// The saved window presentation: theme, accent, content scale and overview card order.
-    presentation: Presentation,
+    /// The app's own saved settings, which the window's Settings page shows, changes and saves.
+    config: Config,
+    /// The system title bar's theme, kept while the window runs.
+    title_bar: TitleBar,
     /// The notification area, with its menu wired to this module's handlers.
     tray: TrayBinding,
+    /// Builds the notification area again from the settings when the page changes the icon or `closeToTray`.
+    make_tray: TrayFactory,
     /// The profile and preset library the first-start import wrote.
     library: super::profiles::Store,
+    /// The platform dialogs and clipboard of the equalizer page's import and export panels.
+    transfer: app_transfer::Setup,
     /// The local diagnostics panel's save-dialog seam.
     diagnostics: app_diagnostics::Setup,
     /// Ends the Slint event loop when the app quits.
@@ -282,16 +300,22 @@ fn start(
 ) -> anyhow::Result<()> {
     let Setup {
         numbers,
-        color,
         open_timeout,
-        presentation,
+        config,
+        title_bar,
         tray,
+        make_tray,
         library,
+        transfer,
         diagnostics: diagnostics_setup,
         end_event_loop,
         present,
     } = setup;
-    seed_state(window, color);
+    let mut preferences = Preferences::new(config, title_bar, tray, make_tray);
+    seed_state(window, preferences.color());
+    // The saved appearance reaches the window before its first snapshot, so an update from OpenSCL4 1.x opens the
+    // window the user saved rather than the defaults of a fresh one (#139, #273).
+    preferences.start(window);
     let session = SessionRef::new();
     let banner = BannerBinding::new();
     let eq = EqBinding::new(
@@ -312,6 +336,7 @@ fn start(
         runtime.handle().clone(),
         dispatch.clone(),
         banner.clone(),
+        transfer,
     );
     let diagnostics = DiagnosticsBinding::new(
         session.clone(),
@@ -330,19 +355,18 @@ fn start(
         settings,
         library,
         diagnostics,
-        layout: presentation.layout().clone(),
+        preferences,
         overview_fingerprint: String::new(),
         panels_fingerprint: String::new(),
-        tray,
         end_event_loop,
         present,
         exiting: false,
         hidden_to_tray: false,
         generation: 0,
         epoch: 0,
+        attempt_rejected: false,
         runtime,
         lifecycle,
-        color,
     };
     BACKEND.with(|cell| *cell.borrow_mut() = Some(backend));
     install_actions(window);
@@ -411,18 +435,33 @@ fn present_window(window: &AppWindow) {
 /// The catalog behind the device cards and the active entry.
 struct AppDevices {
     entries: Vec<DeviceEntry>,
+    /// Saved records the modular core cannot open; they stay visible as cards with their reason.
+    unavailable: Vec<devices::UnavailableRecord>,
     /// The entry the session is being opened for, or is open for.
     active: Option<usize>,
-    /// The last confirmed snapshot, for the active card's firmware.
+    /// The last confirmed snapshot of the active entry, for the active card's firmware.
     confirmed: Option<DeviceState>,
+    /// Saved records whose address answered as another model. The record stays blocked until it is opened again.
+    blocked: Vec<(usize, ProfileMismatch)>,
+}
+
+/// A session identified another model at a saved record's address, so the record cannot be confirmed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct ProfileMismatch {
+    /// The saved record's driver.
+    expected: ModelDriver,
+    /// The model the session confirmed instead.
+    actual: ModelDriver,
 }
 
 impl AppDevices {
     fn new(catalog: Catalog) -> Self {
         Self {
             entries: catalog.entries().to_vec(),
+            unavailable: catalog.unavailable().to_vec(),
             active: None,
             confirmed: None,
+            blocked: Vec::new(),
         }
     }
 
@@ -437,7 +476,8 @@ impl AppDevices {
     /// The catalog entry a card's opaque `mac` field names.
     ///
     /// The release window puts the device's address there; the pilot puts the entry's position instead, so no
-    /// address reaches the window and the card still identifies exactly one catalog entry.
+    /// address reaches the window and the card still identifies exactly one catalog entry. A card of an
+    /// unavailable record has no position to parse, so its Connect action opens nothing.
     fn entry_for_card(&self, mac: &str) -> Option<DeviceEntry> {
         let id = mac.parse::<usize>().ok()?;
         self.entry(id)
@@ -453,13 +493,35 @@ impl AppDevices {
         self.active.and_then(|id| self.entries.get(id)).cloned()
     }
 
+    /// Starts a new attempt: the previous confirmed state is dropped and this record is no longer blocked.
     fn opening(&mut self, id: usize) {
         self.active = Some(id);
         self.confirmed = None;
+        // A new attempt with the selected record is the way out of a blocked record.
+        self.blocked.retain(|(blocked, _)| *blocked != id);
+    }
+
+    /// Blocks the record: its address answered as another model, so its session is not the saved device.
+    fn block(&mut self, id: usize, expected: ModelDriver, actual: ModelDriver) {
+        self.active = None;
+        self.confirmed = None;
+        let mismatch = ProfileMismatch { expected, actual };
+        match self.blocked.iter_mut().find(|(blocked, _)| *blocked == id) {
+            Some((_, blocked)) => *blocked = mismatch,
+            None => self.blocked.push((id, mismatch)),
+        }
+    }
+
+    /// Why a record stays blocked, if it does.
+    fn blocked(&self, id: usize) -> Option<ProfileMismatch> {
+        self.blocked
+            .iter()
+            .find(|(blocked, _)| *blocked == id)
+            .map(|(_, mismatch)| *mismatch)
     }
 
     fn publish(&self, window: &AppWindow, color: EarbudsColor) {
-        let cards = self
+        let mut cards = self
             .entries
             .iter()
             .map(|entry| {
@@ -472,11 +534,12 @@ impl AppDevices {
                 } else {
                     String::new()
                 };
+                let block = self.blocked(entry.id);
                 DeviceCard {
                     mac: entry.id.to_string().into(),
-                    name: storage
-                        .map_or_else(|| entry.label.clone(), crate::view::model_name)
-                        .into(),
+                    // The catalog's label carries the model name and, for duplicate records, the ordinal that keeps
+                    // two saved records of one model apart. It is never an identifier.
+                    name: entry.label.clone().into(),
                     code: storage
                         .map_or_else(|| entry.model.code().to_string(), crate::view::model_code)
                         .into(),
@@ -492,9 +555,36 @@ impl AppDevices {
                     ),
                     current: Some(entry.id) == self.active,
                     demo: entry.demo,
+                    unavailable: block.map_or(DeviceUnavailable::None, |_| {
+                        DeviceUnavailable::ProfileMismatch
+                    }),
+                    unavailable_saved: block
+                        .map_or_else(String::new, |mismatch| mismatch.expected.code().to_owned())
+                        .into(),
+                    unavailable_detected: block
+                        .map_or_else(String::new, |mismatch| mismatch.actual.code().to_owned())
+                        .into(),
                 }
             })
             .collect::<Vec<_>>();
+        cards.extend(
+            self.unavailable
+                .iter()
+                .enumerate()
+                .map(|(position, record)| DeviceCard {
+                    // Not a selectable position: the card's Connect action resolves no catalog entry.
+                    mac: format!("unavailable:{position}").into(),
+                    name: crate::view::model_name(record.model).into(),
+                    code: crate::view::model_code(record.model).into(),
+                    firmware: "".into(),
+                    art: crate::view::art_image(record.model, color),
+                    current: false,
+                    demo: false,
+                    unavailable: DeviceUnavailable::UnsupportedModel,
+                    unavailable_saved: "".into(),
+                    unavailable_detected: "".into(),
+                }),
+        );
         window
             .global::<AppState>()
             .set_devices(ModelRc::new(VecModel::from(cards)));
@@ -511,15 +601,14 @@ struct Backend {
     settings: SettingsBinding,
     library: LibraryBinding,
     diagnostics: DiagnosticsBinding,
-    /// The saved overview card order and visibility.
-    layout: OverviewLayout,
+    /// The app's own settings page: the saved appearance, card order, language and notification area, and the
+    /// handlers its choices call.
+    preferences: Preferences,
     /// The shape of the overview models last published, so a confirmed snapshot that changes nothing visible does
     /// not rebuild them: rebuilding takes the keyboard focus out of the scale's slider on every confirmation.
     overview_fingerprint: String,
     /// The shape of the panels last published, for the same reason: a row keeps its focus while a write confirms.
     panels_fingerprint: String,
-    /// The notification area: whether closing the window may leave the app there, and what its menu asks for.
-    tray: TrayBinding,
     /// Ends the Slint event loop. The production one calls `slint::quit_event_loop`; the tests record the request.
     end_event_loop: Box<dyn Fn()>,
     /// Shows and raises the window once the app restores it from the notification area.
@@ -532,9 +621,11 @@ struct Backend {
     generation: u64,
     /// The open attempt the window currently shows; events of any other attempt are stale.
     epoch: u64,
+    /// The attempt's session identified another model than the selected record, so the record is blocked and the
+    /// rest of this attempt's snapshots are ignored.
+    attempt_rejected: bool,
     runtime: tokio::runtime::Runtime,
     lifecycle: Lifecycle,
-    color: EarbudsColor,
 }
 
 impl Backend {
@@ -550,7 +641,7 @@ impl Backend {
         window
             .global::<AppState>()
             .set_connection(ConnectionView::Connecting);
-        self.devices.publish(&window, self.color);
+        self.devices.publish(&window, self.preferences.color());
         if let Some(entry) = self.devices.first() {
             self.open(entry);
         }
@@ -563,6 +654,7 @@ impl Backend {
         };
         self.epoch += 1;
         self.generation = 0;
+        self.attempt_rejected = false;
         self.session.clear();
         self.devices.opening(entry.id);
         // The banner, the equalizer page and the library marks belong to the session that is being replaced.
@@ -575,7 +667,7 @@ impl Backend {
         window
             .global::<AppState>()
             .set_connection(ConnectionView::Connecting);
-        self.devices.publish(&window, self.color);
+        self.devices.publish(&window, self.preferences.color());
         self.publish_overview();
         self.publish_panels();
         self.render_tray();
@@ -589,7 +681,7 @@ impl Backend {
                     && let Some(window) = self.window()
                 {
                     self.devices.opening(entry.id);
-                    self.devices.publish(&window, self.color);
+                    self.devices.publish(&window, self.preferences.color());
                     self.publish_overview();
                 }
             }
@@ -619,7 +711,7 @@ impl Backend {
                     return;
                 };
                 self.devices.opening(entry.id);
-                self.devices.publish(&window, self.color);
+                self.devices.publish(&window, self.preferences.color());
                 let state = window.global::<AppState>();
                 state.set_connection(ConnectionView::Failed);
                 state.set_failure_kind(failure_kind_for_open(error));
@@ -654,14 +746,28 @@ impl Backend {
                 self.diagnostics.apply_report(report);
                 self.publish_panels();
             }
+            // A profile import or export the local transfer panels submitted. A result of a superseded open
+            // attempt is dropped, exactly like a session result of that attempt.
+            Event::ProfileTransferFinished { epoch, report } => {
+                if epoch == self.epoch
+                    && let Some(window) = self.window()
+                {
+                    self.library.transfer_report(&window, report);
+                    self.publish_overview();
+                }
+            }
             Event::EqSettled { .. } => {}
             // The shell stopped showing the icon: only a window the pilot hid into the notification area has nowhere
             // to come back from, so only that window is shown again. A visible, background or hand-minimized window
             // keeps its state and focus. The session is not touched, so the restore never opens a second connection.
             Event::TrayStatus(status) => {
-                let lost = self.tray.apply(status);
+                let lost = self.preferences.apply_tray_status(status);
                 if lost && self.hidden_to_tray && !self.exiting {
                     self.show_window();
+                }
+                // The page says whether the icon is hosted, which decides what closing the window means.
+                if let Some(window) = self.window() {
+                    self.preferences.publish(&window);
                 }
             }
         }
@@ -674,6 +780,19 @@ impl Backend {
         let Some(window) = self.window() else {
             return;
         };
+        if self.attempt_rejected {
+            // The attempt was blocked for answering as another model; its later snapshots cannot change that.
+            return;
+        }
+        // The model is confirmed by the session itself, and the snapshot belongs to the selected record only when
+        // the session identified the record's model. Anything else is another device: the record is blocked and
+        // none of the state on this attempt is published under it.
+        if let Some(actual) = devices::confirmed_model(view)
+            && Some(actual) != self.devices.active_model()
+        {
+            self.reject_attempt(actual);
+            return;
+        }
         self.generation = view.generation;
         self.devices.confirmed = view.last_confirmed;
         let profile_ready = matches!(
@@ -696,16 +815,58 @@ impl Backend {
             if let Some(confirmed) = view.last_confirmed.as_ref()
                 && Some(confirmed.model) == expected
             {
-                publish_confirmed(&state, confirmed, self.color);
+                publish_confirmed(&state, confirmed, self.preferences.color());
             }
         }
-        self.devices.publish(&window, self.color);
+        self.devices.publish(&window, self.preferences.color());
         self.eq.publish(&window, view);
         self.settings.apply_view(&window, view, profile_ready);
         self.library.apply_view(&window, view, profile_ready);
         self.publish_overview();
         self.publish_panels();
         self.banner.apply_generation(&window, view.generation);
+    }
+
+    /// Ends the attempt whose session identified another model than the selected record.
+    ///
+    /// The saved record stays blocked: its address answered as a different public code, so this session is not the
+    /// saved device and no confirmed state of it may be shown under the record's card. Its transport is released
+    /// with the session, and only the next attempt for that record can clear the block.
+    fn reject_attempt(&mut self, actual: ModelDriver) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.attempt_rejected = true;
+        let expected = self.devices.active_model();
+        if let (Some(id), Some(expected)) = (self.devices.active, expected) {
+            tracing::warn!(
+                "the session identified {} at the saved {} record; the record stays blocked",
+                actual.code(),
+                expected.code()
+            );
+            self.devices.block(id, expected, actual);
+        }
+        // Release the transport of the session that is not the selected record. The worker that opened the session
+        // is its only closer: it closes the session and waits until its transport is released, so the window never
+        // closes a session it only observes and the next attempt cannot start behind a live transport.
+        self.lifecycle.close();
+        self.session.clear();
+        self.banner.dismiss(&window);
+        self.eq.reset_for_open(&window);
+        self.settings.detach();
+        self.library.detach(&window);
+        self.diagnostics.detach();
+        clear_confirmed(&window);
+        {
+            let state = window.global::<AppState>();
+            state.set_connection(ConnectionView::Failed);
+            state.set_failure_kind(FailureKind::Unidentified);
+            state.set_failure_text("".into());
+        }
+        self.devices.publish(&window, self.preferences.color());
+        self.publish_overview();
+        self.publish_panels();
+        self.render_tray();
     }
 
     /// The confirmation a release action may read: only a confirmed state from the shown connection.
@@ -742,17 +903,16 @@ impl Backend {
         };
         let state = window.global::<AppState>();
         let confirmed = self.devices.confirmed;
+        let layout = self.preferences.layout().clone();
         let supported =
             |block: OverviewBlock| block_supported(block, confirmed.as_ref(), self.library_ready());
-        let blocks: Vec<OverviewBlock> = self
-            .layout
+        let blocks: Vec<OverviewBlock> = layout
             .visible_blocks()
             .into_iter()
             .filter(|block| supported(*block))
             .collect();
         let rows = overview_rows(&blocks, confirmed.as_ref());
-        let layout: Vec<LayoutBlock> = self
-            .layout
+        let blocks: Vec<LayoutBlock> = layout
             .blocks
             .iter()
             .filter(|(block, _)| supported(*block))
@@ -761,8 +921,7 @@ impl Backend {
                 visible: *visible,
             })
             .collect();
-        let preset = self
-            .layout
+        let preset = layout
             .preset()
             .and_then(|preset| {
                 OverviewPreset::ALL
@@ -770,13 +929,13 @@ impl Backend {
                     .position(|known| *known == preset)
             })
             .map_or(-1, |index| index as i32);
-        let fingerprint = overview_fingerprint(&rows, &layout, preset, &state);
+        let fingerprint = overview_fingerprint(&rows, &blocks, preset, &state);
         if fingerprint == self.overview_fingerprint {
             return;
         }
         self.overview_fingerprint = fingerprint;
         state.set_overview_rows(ModelRc::new(VecModel::from(rows)));
-        state.set_layout_blocks(ModelRc::new(VecModel::from(layout)));
+        state.set_layout_blocks(ModelRc::new(VecModel::from(blocks)));
         state.set_layout_preset(preset);
     }
 
@@ -786,12 +945,213 @@ impl Backend {
             .is_some_and(|window| window.global::<AppState>().get_has_saved_profiles())
     }
 
+    /// The blocks the layout editor lists, in the saved order: the cards this backend fills, as
+    /// [`Backend::publish_overview`] filters them for the dialog.
+    ///
+    /// The dialog's row numbers are positions in this list, while a card's saved position is its index in the full
+    /// [`OverviewLayout`](crate::model::overview::OverviewLayout); the two differ by the blocks this backend leaves
+    /// out (Comfort and Power), so a row must be mapped to its block before the saved order is changed.
+    fn listed_layout_blocks(&self) -> Vec<OverviewBlock> {
+        let confirmed = self.devices.confirmed;
+        self.preferences
+            .layout()
+            .blocks
+            .iter()
+            .map(|(block, _)| *block)
+            .filter(|block| block_supported(*block, confirmed.as_ref(), self.library_ready()))
+            .collect()
+    }
+
     /// Submits one scale position as a typed sound-mode command and shows its typed result in the existing banner.
     fn set_scale(&mut self, position: i32) {
         let Some(setting) = scale_setting(position) else {
             return;
         };
         self.submit_mode(setting, None);
+    }
+
+    /// The Settings page's theme choice: saved, applied to the window and the system title bar, and the device art
+    /// is filled again in the colour the theme draws. The open session is not touched.
+    fn set_app_theme(&mut self, index: i32) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        if self.preferences.set_theme(&window, index) == Republish::Art {
+            self.republish_art();
+        }
+    }
+
+    /// The Settings page's accent choice: saved and applied to the window's palette. The session is not touched.
+    fn set_app_palette(&mut self, index: i32) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let _ = self.preferences.set_palette(&window, index);
+    }
+
+    /// The Settings page's content scale: saved and applied to the window. The session is not touched.
+    fn set_app_content_scale(&mut self, index: i32) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let _ = self.preferences.set_content_scale(&window, index);
+    }
+
+    /// The Settings page's device colour: saved, and the art is filled again in it. The session is not touched.
+    fn set_app_device_color(&mut self, index: i32) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        if self.preferences.set_device_color(&window, index) == Republish::Art {
+            self.republish_art();
+        }
+    }
+
+    /// The Settings page's one-earbud badge choice: saved and shown at once. The session is not touched.
+    fn set_app_badge(&mut self, on: bool) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.set_badge(&window, on);
+    }
+
+    /// The Settings page's language choice: the release client's live language change. The bundled translation is
+    /// selected at once, so Slint re-evaluates every `@tr` binding, and every word the bindings materialized from the
+    /// library is filled again in the new language. The open session is not touched.
+    fn set_app_language(&mut self, index: i32) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let language = self.preferences.set_language(&window, index);
+        self.retranslate(&window, language);
+    }
+
+    /// Fills the language-dependent words this backend published again, as the release window's render does after
+    /// its language change (its library re-read is this window's typed snapshot, already in hand). Only the text
+    /// changes; the session, its generation and every confirmed value stay.
+    fn retranslate(&mut self, window: &AppWindow, language: &'static str) {
+        let numbers = Numbers {
+            comma: crate::model::languages::find(language)
+                .is_some_and(|language| language.decimal_comma),
+        };
+        let color = self.preferences.color();
+        self.devices.publish(window, color);
+        if let Some(confirmed) = self.devices.confirmed {
+            publish_confirmed(&window.global::<AppState>(), &confirmed, color);
+        }
+        self.eq.retranslate(window, numbers);
+        self.library.publish(window);
+        self.publish_overview();
+        self.publish_panels();
+        self.banner.retranslate(window);
+        self.render_tray();
+    }
+
+    /// The Settings page's notification-area icon: shown or taken away at once, without touching the session.
+    fn set_app_tray(&mut self, on: bool) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.set_tray(&window, on);
+        self.render_tray();
+    }
+
+    /// One section of the notification area's menu: kept with the other saved settings.
+    fn set_app_tray_item(&mut self, index: i32, on: bool) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.set_tray_item(&window, index, on);
+    }
+
+    /// Whether closing the window keeps the app in the notification area: saved and used by the close rule at once.
+    fn set_app_close_to_tray(&mut self, on: bool) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.set_close_to_tray(&window, on);
+        self.render_tray();
+    }
+
+    /// Opens the home-screen layout editor; the saved order it changes is published by the layout actions.
+    fn edit_layout(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.edit_layout(&window);
+    }
+
+    /// Shows or hides one home-screen block and saves the order.
+    ///
+    /// `index` is the row the layout editor lists; the block it names is changed at its position in the full saved
+    /// order, past the blocks the device does not have.
+    fn layout_visible(&mut self, index: i32, visible: bool) {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let Some(block) = self.listed_layout_blocks().get(index).copied() else {
+            return;
+        };
+        self.preferences.layout_visible(block, visible);
+        self.publish_overview();
+    }
+
+    /// Moves one home-screen block and saves the order.
+    ///
+    /// The two rows are mapped to the blocks they list, and the move happens between those blocks' positions in the
+    /// full saved order.
+    fn layout_move(&mut self, index: i32, delta: i32) {
+        let (Ok(from), Ok(to)) = (usize::try_from(index), usize::try_from(index + delta)) else {
+            return;
+        };
+        let listed = self.listed_layout_blocks();
+        let (Some(from), Some(to)) = (listed.get(from).copied(), listed.get(to).copied()) else {
+            return;
+        };
+        if self.preferences.layout_move(from, to) {
+            self.publish_overview();
+        }
+    }
+
+    /// Replaces the home screen with a ready-made set and saves it.
+    fn layout_use(&mut self, preset: i32) {
+        if self.preferences.layout_use(preset) {
+            self.publish_overview();
+        }
+    }
+
+    /// Copies the recent log entries, as the release window's Diagnostics panel does.
+    fn copy_logs(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.copy_logs(&window);
+    }
+
+    /// Opens a link in the system's browser, as the release window's About panel does.
+    fn open_uri(&mut self, uri: &str) {
+        Preferences::open_uri(uri);
+    }
+
+    /// Keeps the system title bar on the saved theme, for the platform that calls this after each round of events.
+    fn keep_title_bar(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.preferences.keep_title_bar(&window);
+    }
+
+    /// Fills the device cards, the device hero and the overview again after the saved appearance changed the art.
+    fn republish_art(&mut self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let color = self.preferences.color();
+        self.devices.publish(&window, color);
+        if let Some(confirmed) = self.devices.confirmed {
+            publish_confirmed(&window.global::<AppState>(), &confirmed, color);
+        }
+        self.publish_overview();
     }
 
     /// Dismisses the shown banner; the request it belonged to is abandoned.
@@ -986,7 +1346,7 @@ impl Backend {
     /// The user closed the window. While the notification area hosts the icon the app and its session stay there;
     /// otherwise the app ends and [`stop`] closes the session once the event loop returns.
     fn close_requested(&mut self) {
-        if self.tray.can_hide() {
+        if self.preferences.tray().can_hide() {
             // Only a window the platform actually hid is in the notification area. A failed hide leaves the app on
             // screen, and a tray report has nothing to restore.
             if self.hide_window() {
@@ -1036,7 +1396,7 @@ impl Backend {
             state.get_connection() == ConnectionView::Connected,
             connecting,
         );
-        self.tray.show_session(session);
+        self.preferences.tray_mut().show_session(session);
     }
 
     /// Ends the app from the notification area's Quit item: the icon goes, then the event loop, after which [`stop`]
@@ -1048,7 +1408,7 @@ impl Backend {
         }
         self.exiting = true;
         self.hidden_to_tray = false;
-        self.tray.remove();
+        self.preferences.tray_mut().remove();
         self.hide_window();
         (self.end_event_loop)();
     }
@@ -1064,7 +1424,7 @@ impl Backend {
                 .global::<AppState>()
                 .set_connection(ConnectionView::Off);
         }
-        self.tray.remove();
+        self.preferences.tray_mut().remove();
         self.session.clear();
         // The lifecycle worker closes the session and waits for its transport release; the window's runtime stops
         // after it, so no session task outlives the process's window.
@@ -1143,6 +1503,103 @@ fn install_actions(window: &AppWindow) {
             }
         });
     });
+
+    // The app's own Settings page: its choices are saved with the release client's own configuration and applied
+    // without touching the one open session (`app_preferences`).
+    actions.on_set_app_theme(|index| with_backend(|backend| backend.set_app_theme(index)));
+    actions.on_set_palette(|index| with_backend(|backend| backend.set_app_palette(index)));
+    actions.on_set_content_scale(|index| {
+        with_backend(|backend| backend.set_app_content_scale(index));
+    });
+    actions.on_set_device_color(|index| {
+        with_backend(|backend| backend.set_app_device_color(index));
+    });
+    actions.on_set_badge(|on| with_backend(|backend| backend.set_app_badge(on)));
+    actions.on_set_language(|index| with_backend(|backend| backend.set_app_language(index)));
+    actions.on_set_tray(|on| with_backend(|backend| backend.set_app_tray(on)));
+    actions.on_set_tray_item(|index, on| {
+        with_backend(|backend| backend.set_app_tray_item(index, on));
+    });
+    actions.on_set_close_to_tray(|on| with_backend(|backend| backend.set_app_close_to_tray(on)));
+    actions.on_edit_layout(|| with_backend(Backend::edit_layout));
+    actions.on_layout_visible(|index, visible| {
+        with_backend(|backend| backend.layout_visible(index, visible));
+    });
+    actions.on_layout_move(|index, delta| {
+        with_backend(|backend| backend.layout_move(index, delta));
+    });
+    actions.on_layout_use(|preset| with_backend(|backend| backend.layout_use(preset)));
+    actions.on_copy_logs(|| with_backend(Backend::copy_logs));
+    actions.on_open_uri(|uri| with_backend(|backend| backend.open_uri(uri.as_str())));
+    actions.on_quit_app(|| with_backend(Backend::quit));
+    actions.on_eq_import_file(|| {
+        with_backend(|backend| backend.library().import_file());
+    });
+    actions.on_eq_import_paste(|| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().import_paste(&window);
+            }
+        });
+    });
+    actions.on_eq_import(|| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().confirm_import(&window);
+            }
+        });
+    });
+    actions.on_eq_export_choose(|name, chosen| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend
+                    .library()
+                    .export_choose(&window, name.as_str(), chosen);
+            }
+        });
+    });
+    actions.on_eq_export_file(|| {
+        with_backend(|backend| backend.library().export_file());
+    });
+    actions.on_eq_export_one(|name| {
+        with_backend(|backend| backend.library().export_one(name.as_str()));
+    });
+    actions.on_eq_export_copy(|| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().export_copy(&window);
+            }
+        });
+    });
+    actions.on_preset_edit(|name| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().edit_preset(&window, name.as_str());
+            }
+        });
+    });
+    actions.on_preset_toggle(|name, id, enabled| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend
+                    .library()
+                    .toggle_preset_field(&window, name.as_str(), id.as_str(), enabled);
+            }
+        });
+    });
+    actions.on_preset_load(|name| {
+        with_backend(|backend| {
+            if let Some(window) = backend.window_state() {
+                backend.library().load_preset(&window, name.as_str());
+            }
+        });
+    });
+}
+
+/// Keeps the closed pilot window's system title bar on the saved theme; `window_chrome` calls this after each round
+/// of events on the platform that lets Slint set the desktop's own.
+fn keep_title_bar() {
+    with_backend(Backend::keep_title_bar);
 }
 
 /// What is known before the first snapshot: the window's own defaults, the scale the pilot's model uses, and the
@@ -1179,6 +1636,16 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_has_saved_profiles(false);
     state.set_preset_cards(ModelRc::new(VecModel::default()));
     state.set_presets(ModelRc::new(VecModel::default()));
+    state.set_presets_need_both_earbuds(false);
+    state.set_preset_skipped(0);
+    state.set_preset_partial(false);
+    state.set_preset_confirmed("".into());
+    state.set_transfer_note(crate::TransferNote::None);
+    state.set_transfer_count(0);
+    state.set_import_items(ModelRc::new(VecModel::default()));
+    state.set_importing(false);
+    state.set_import_blocked(false);
+    state.set_toast(crate::ToastKind::None);
     state.set_error_label("".into());
     state.set_error_unconfirmed(false);
     state.set_linux(cfg!(target_os = "linux"));
@@ -1188,8 +1655,9 @@ fn seed_state(window: &AppWindow, color: EarbudsColor) {
     state.set_connection_reason("".into());
     state.set_failure_kind(FailureKind::None);
     state.set_failure_text("".into());
-    // The release app's Settings page (appearance, language, tray, logs) is not this backend's surface: it stays
-    // hidden rather than presenting controls the pilot does not answer.
+    // The device pages and actions this backend does not fill or install stay hidden behind this limit. The release
+    // window's own Settings page is this backend's surface (`app_preferences`), so the sidebar entry, the
+    // home-screen editor and that page's controls are not gated by it.
     state.set_pilot_limited(true);
 }
 
@@ -1202,6 +1670,7 @@ fn clear_confirmed(window: &AppWindow) {
     state.set_batteries(ModelRc::new(VecModel::default()));
     state.set_scale_position(-1);
     state.set_one_earbud(false);
+    state.set_one_earbud_badge_applies(false);
     state.set_failure_kind(FailureKind::None);
     state.set_failure_text("".into());
 }
@@ -1324,11 +1793,12 @@ pub(super) fn firmware_text(state: &DeviceState) -> String {
 }
 
 /// The element of `DeviceModel` for a pilot driver, for the release window's name, code and art helpers.
+///
+/// The storage enum and the core's driver list name the same forty public codes, so the mapping is the code the
+/// registry gave the driver rather than a second table. An unknown code maps to no storage model instead of
+/// panicking; the card then falls back to the driver's own code.
 pub(super) fn storage_model(driver: ModelDriver) -> Option<DeviceModel> {
-    match driver {
-        ModelDriver::A3954 => Some(DeviceModel::SoundcoreA3954),
-        _ => None,
-    }
+    format!("Soundcore{}", driver.code()).parse().ok()
 }
 
 /// Publishes a session snapshot's connection state into the existing `AppState`.
@@ -1372,6 +1842,8 @@ fn publish_confirmed(state: &AppState<'_>, confirmed: &DeviceState, color: Earbu
     publish_mode_labels(state);
     state.set_scale_position(confirmed_scale_position(confirmed));
     state.set_one_earbud(confirmed.tws_connected == Some(false));
+    // Only a pair of earbuds can be down to one of them, so the badge choice is offered for those alone.
+    state.set_one_earbud_badge_applies(confirmed.tws_connected.is_some());
 }
 
 /// The window's block kind of a saved overview block.
@@ -1594,8 +2066,11 @@ mod tests {
     use openscl4_models::ModelDriver;
     use openscl4_protocol::FrameDecoder;
     use openscl4_session::{
-        CommandError, CommandOutcome, ConnectionState, SessionError, SessionHandle, SessionView,
+        CommandError, CommandOutcome, ConnectionState, ReconnectPolicy, SessionError,
+        SessionHandle, SessionRunner, SessionView,
     };
+    use openscl4_transport::ConnectTarget;
+    use openscl4_transport_mock::VirtualSoundcoreDevice;
     use openscq30_i18n::Translate;
     use openscq30_lib::{client::sound_mode::SCALE_NORMAL, settings::SettingId};
 
@@ -1603,7 +2078,10 @@ mod tests {
 
     use super::*;
     use crate::ConnectionActions;
-    use crate::pilot::migration::fixture::PROFILE;
+    use crate::TransferNote;
+    use crate::model::overview::OverviewLayout;
+    use crate::pilot::migration::fixture::{PRESET, PRESET_GAINS, PROFILE};
+    use crate::test_window::hold_window;
 
     /// The measured virtual Liberty 4 Pro state from `core/data`, decoded by its own driver.
     fn a3954_state() -> DeviceState {
@@ -1647,27 +2125,45 @@ mod tests {
         std::sync::mpsc::Receiver<Event>,
         Arc<VirtualTestOpener>,
     ) {
+        let opener = Arc::new(VirtualTestOpener::new());
+        let (directory, window, events) = migrated_window_with(
+            silent_transfer(),
+            Arc::clone(&opener) as Arc<dyn SessionOpener>,
+        );
+        (directory, window, events, opener)
+    }
+
+    /// An AppWindow on the production first-start library, the virtual A3954 already connected, with the caller's
+    /// own opener and transfer seams.
+    fn migrated_window_with(
+        transfer: app_transfer::Setup,
+        opener: Arc<dyn SessionOpener>,
+    ) -> (
+        tempfile::TempDir,
+        AppWindow,
+        std::sync::mpsc::Receiver<Event>,
+    ) {
         use crate::pilot::migration::{DATABASE_FILE, fixture::legacy_database};
 
         let directory = tempfile::tempdir().expect("temporary configuration directory");
         drop(legacy_database(&directory.path().join(DATABASE_FILE)));
         let library = crate::pilot::open_library(directory.path());
         let window = headless_window();
-        let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test_with(
             &window,
-            opener.clone(),
-            TestSeams::default().setup(
+            opener,
+            TestSeams::default().setup_with_transfer(
                 TrayBinding::presence(false, false, true),
-                Presentation::resolve(&crate::config::Settings::default(), || false),
+                test_config(),
                 library,
+                transfer,
                 app_diagnostics::Setup {
                     chooser: Arc::new(|| None),
                 },
             ),
         );
         wait_for_connected(&window, &events);
-        (directory, window, events, opener)
+        (directory, window, events)
     }
 
     fn view(connection: ConnectionState, last_confirmed: Option<DeviceState>) -> SessionView {
@@ -1693,10 +2189,12 @@ mod tests {
         crate::pilot::app_eq::publish_snapshot(window, view, Numbers::default());
     }
 
-    /// An opener that answers every entry with the virtual Liberty 4 Pro and records what it opened.
+    /// An opener that answers every entry with the virtual responder for the entry's model, records what it opened
+    /// and lets a test make one entry answer as another model (a mismatch the window must block).
     struct VirtualTestOpener {
         opens: AtomicUsize,
         handles: Mutex<Vec<SessionHandle>>,
+        answers: Mutex<std::collections::HashMap<usize, ModelDriver>>,
     }
 
     impl VirtualTestOpener {
@@ -1704,6 +2202,7 @@ mod tests {
             Self {
                 opens: AtomicUsize::new(0),
                 handles: Mutex::new(Vec::new()),
+                answers: Mutex::new(std::collections::HashMap::new()),
             }
         }
 
@@ -1717,30 +2216,68 @@ mod tests {
                 .expect("the handles are not poisoned")
                 .clone()
         }
-    }
 
-    impl SessionOpener for VirtualTestOpener {
-        fn open(&self, _entry: &DeviceEntry) -> lifecycle::OpenFuture {
-            self.opens.fetch_add(1, SeqCst);
-            let handle = lifecycle::start_virtual();
-            self.handles
+        /// Makes the entry at `id` answer as `model` instead of its saved model.
+        fn answer_as(&self, id: usize, model: ModelDriver) {
+            self.answers
                 .lock()
-                .expect("the handles are not poisoned")
-                .push(handle.clone());
-            Box::pin(async move { Ok(handle) })
+                .expect("the answers are not poisoned")
+                .insert(id, model);
+        }
+
+        /// Restores the entry's own model as its answer.
+        fn answer_as_saved(&self, id: usize) {
+            self.answers
+                .lock()
+                .expect("the answers are not poisoned")
+                .remove(&id);
+        }
+
+        fn answer(&self, entry: &DeviceEntry) -> ModelDriver {
+            self.answers
+                .lock()
+                .expect("the answers are not poisoned")
+                .get(&entry.id)
+                .copied()
+                .unwrap_or(entry.model)
         }
     }
 
-    /// A saved record the catalog offers next to the virtual device. Its address is made up and reaches no window.
-    fn saved_entry() -> DeviceEntry {
-        DeviceEntry::saved_a3954(
-            "Liberty 4 Pro · saved".to_owned(),
-            RedactedMac::from_octets([0, 0, 0, 0, 0, 1]),
+    impl SessionOpener for VirtualTestOpener {
+        fn open(&self, entry: &DeviceEntry) -> lifecycle::OpenFuture {
+            self.opens.fetch_add(1, SeqCst);
+            // The same responder set the debug-only seam uses, so the test window and the UI Automation scenario
+            // open a record's model through one mapping.
+            let result = lifecycle::start_virtual_session(self.answer(entry));
+            if let Ok(handle) = &result {
+                self.handles
+                    .lock()
+                    .expect("the handles are not poisoned")
+                    .push(handle.clone());
+            }
+            Box::pin(async move { result })
+        }
+    }
+
+    /// One saved record the catalog offers next to the virtual device. Its address is made up and reaches no window.
+    fn saved_entry(model: ModelDriver, label: &str, last: u8) -> DeviceEntry {
+        DeviceEntry::saved(
+            model,
+            label.to_owned(),
+            RedactedMac::from_octets([0, 0, 0, 0, 0, last]),
         )
     }
 
+    /// The records the window starts next to the virtual device: the three models the virtual scenario opens.
     fn test_catalog() -> Catalog {
-        Catalog::new(vec![saved_entry()], None)
+        Catalog::new(
+            vec![
+                saved_entry(ModelDriver::A3954, "Liberty 4 Pro · saved", 1),
+                saved_entry(ModelDriver::A3062, "Space One Pro · saved", 2),
+                saved_entry(ModelDriver::A3949, "P20i / P25i / R50i · saved", 3),
+            ],
+            None,
+        )
     }
 
     /// The card the window shows, by the position the catalog gave it.
@@ -1790,6 +2327,42 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         super::super::profiles::Store::open(openscl4_profiles::ProfileStore::new(path))
     }
+
+    /// A path for one test's `openscl4-config.toml`, so a settings write never touches the user's own file.
+    fn test_config_path() -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        std::env::temp_dir().join(format!(
+            "openscl4-app-wiring-config-{}-{}.toml",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        ))
+    }
+
+    /// The settings a fresh app starts with, in the window's own language so the words a test reads are stable.
+    fn test_config() -> Config {
+        let path = test_config_path();
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, "language = \"en\"\n").expect("the test settings are writable");
+        Config::load(path)
+    }
+
+    /// A configuration a saved file gives, as an update from OpenSCL4 1.x leaves it.
+    fn saved_config(text: &str) -> Config {
+        let path = test_config_path();
+        std::fs::write(&path, text).expect("the saved settings are writable");
+        Config::load(path)
+    }
+
+    /// Transfer seams that open no dialog and read an empty clipboard, for the tests that do not use them.
+    fn silent_transfer() -> app_transfer::Setup {
+        app_transfer::Setup {
+            open: Arc::new(|| None),
+            save: Arc::new(|| None),
+            clipboard_text: Arc::new(|| None),
+            set_clipboard_text: Arc::new(|_text| {}),
+        }
+    }
     /// The test seams of a backend started without a display: the event-loop end and the window presentation are
     /// recorded instead of reaching a platform window manager, so the tray lifecycle is observable headlessly.
     #[derive(Default)]
@@ -1810,17 +2383,35 @@ mod tests {
         fn setup(
             &self,
             tray: TrayBinding,
-            presentation: Presentation,
+            config: Config,
             library: super::super::profiles::Store,
+            diagnostics: app_diagnostics::Setup,
+        ) -> Setup {
+            self.setup_with_transfer(tray, config, library, silent_transfer(), diagnostics)
+        }
+
+        /// The setup of a test that reads or writes profile files: the dialogs and clipboard are its own seams.
+        fn setup_with_transfer(
+            &self,
+            tray: TrayBinding,
+            config: Config,
+            library: super::super::profiles::Store,
+            transfer: app_transfer::Setup,
             diagnostics: app_diagnostics::Setup,
         ) -> Setup {
             Setup {
                 numbers: Numbers::default(),
-                color: EarbudsColor::Silver,
                 open_timeout: OPEN_ATTEMPT_TIMEOUT,
-                presentation,
+                config,
+                title_bar: TitleBar::default(),
                 tray,
+                // A settings test that turns the notification area on or off sees a binding of its own, which
+                // carries the saved `closeToTray` the close rule reads.
+                make_tray: Box::new(|settings| {
+                    TrayBinding::presence(false, false, settings.close_to_tray)
+                }),
                 library,
+                transfer,
                 diagnostics,
                 end_event_loop: {
                     let requests = Arc::clone(&self.end_requests);
@@ -1838,12 +2429,12 @@ mod tests {
         }
     }
 
-    /// The setup every test starts with: no notification-area host, the default presentation, an empty library and
-    /// a diagnostics save dialog that writes nowhere.
+    /// The setup every test starts with: no notification-area host, the default settings, an empty library and a
+    /// diagnostics save dialog that writes nowhere.
     fn test_setup() -> Setup {
         TestSeams::default().setup(
             TrayBinding::presence(false, false, true),
-            Presentation::resolve(&crate::config::Settings::default(), || false),
+            test_config(),
             test_library(),
             app_diagnostics::Setup {
                 chooser: Arc::new(|| None),
@@ -1854,7 +2445,7 @@ mod tests {
     /// Starts the backend on the window and returns the event channel its worker dispatches into.
     fn start_for_test(
         window: &AppWindow,
-        opener: Arc<VirtualTestOpener>,
+        opener: Arc<dyn SessionOpener>,
     ) -> std::sync::mpsc::Receiver<Event> {
         start_for_test_with(window, opener, test_setup())
     }
@@ -1863,7 +2454,29 @@ mod tests {
     /// wiring.
     fn start_for_test_with(
         window: &AppWindow,
-        opener: Arc<VirtualTestOpener>,
+        opener: Arc<dyn SessionOpener>,
+        setup: Setup,
+    ) -> std::sync::mpsc::Receiver<Event> {
+        start_for_test_with_catalog(window, opener, test_catalog(), setup)
+    }
+
+    /// Starts the backend on an explicit catalog, for a test of the unavailable or blocked cards. `opener` is the
+    /// seam under test: the recording [`VirtualTestOpener`], or the debug-only [`lifecycle::VirtualOpener`] the UI
+    /// Automation scenario selects.
+    fn start_for_test_catalog_with(
+        window: &AppWindow,
+        catalog: Catalog,
+        opener: Arc<dyn SessionOpener>,
+        setup: Setup,
+    ) -> std::sync::mpsc::Receiver<Event> {
+        start_for_test_with_catalog(window, opener, catalog, setup)
+    }
+
+    /// Starts the backend with an explicit catalog, for a scenario whose entry is not the virtual Liberty 4 Pro.
+    fn start_for_test_with_catalog(
+        window: &AppWindow,
+        opener: Arc<dyn SessionOpener>,
+        catalog: Catalog,
         setup: Setup,
     ) -> std::sync::mpsc::Receiver<Event> {
         let runtime = build_runtime().expect("the pilot runtime starts");
@@ -1871,7 +2484,7 @@ mod tests {
         start(
             window,
             runtime,
-            test_catalog(),
+            catalog,
             opener,
             Arc::new(move |event| {
                 let _ = sender.send(event);
@@ -1880,6 +2493,16 @@ mod tests {
         )
         .expect("the pilot backend starts");
         events
+    }
+
+    /// The open attempt the window currently shows.
+    fn current_epoch() -> u64 {
+        BACKEND.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .expect("the pilot backend runs")
+                .epoch
+        })
     }
 
     #[test]
@@ -1917,6 +2540,7 @@ mod tests {
             eprintln!("skipping the window test: no display");
             return;
         }
+        hold_window();
         let window = AppWindow::new().expect("the release window opens in tests");
         seed_state(&window, EarbudsColor::Silver);
         let state = a3954_state();
@@ -1935,12 +2559,15 @@ mod tests {
             assert_eq!(0, app.get_eq_bands().row_count());
         }
 
-        // The window offers Connect on a card it can open; a live card offers Open instead. Cancel is a pilot-only
-        // hidden action because the pilot has no cancellation the window could ask for.
+        // The window offers Connect on a card it can open; a live card offers Open instead, a blocked
+        // profile-mismatch record offers the retry of its own card, and a model the core cannot open offers nothing.
+        // Cancel is a pilot-only hidden action because the pilot has no cancellation the window could ask for.
         {
             let gates = window.global::<ConnectionActions>();
-            assert!(gates.invoke_offers_connect(false));
-            assert!(!gates.invoke_offers_connect(true));
+            assert!(gates.invoke_offers_connect(false, DeviceUnavailable::None));
+            assert!(!gates.invoke_offers_connect(true, DeviceUnavailable::None));
+            assert!(gates.invoke_offers_connect(false, DeviceUnavailable::ProfileMismatch));
+            assert!(!gates.invoke_offers_connect(false, DeviceUnavailable::UnsupportedModel));
             for connection in [
                 ConnectionView::Connecting,
                 ConnectionView::Recovering,
@@ -2070,24 +2697,27 @@ mod tests {
             assert_eq!("", app.get_failure_text().as_str());
         }
 
-        // The live backend starts on the virtual entry; the catalog also publishes the saved record, which the
+        // The live backend starts on the virtual entry; the catalog also publishes the saved records, which the
         // window offers to connect. The worker opens exactly one session at a time.
         let opener = Arc::new(VirtualTestOpener::new());
-        let events = start_for_test(&window, Arc::clone(&opener));
+        let events = start_for_test(&window, Arc::clone(&opener) as Arc<dyn SessionOpener>);
         wait_for_connected(&window, &events);
         {
             let app = window.global::<AppState>();
-            assert_eq!(2, app.get_devices().row_count());
+            assert_eq!(4, app.get_devices().row_count());
             assert_eq!("Liberty 4 Pro", app.get_device_name().as_str());
             assert_ne!("", app.get_device_firmware().as_str());
             let virtual_card = card(&window, 0);
             assert_eq!("0", virtual_card.mac.as_str());
             assert!(virtual_card.current);
             assert!(virtual_card.demo);
-            let saved = card(&window, 1);
-            assert_eq!("1", saved.mac.as_str());
-            assert!(!saved.current);
-            assert!(!saved.demo);
+            for index in 1..4 {
+                let saved = card(&window, index);
+                assert_eq!(index.to_string(), saved.mac.as_str());
+                assert!(!saved.current);
+                assert!(!saved.demo);
+                assert_eq!(DeviceUnavailable::None, saved.unavailable);
+            }
         }
         assert_eq!(1, opener.opens());
         assert!(matches!(
@@ -2245,8 +2875,10 @@ mod tests {
             tone_of_outcome(&Err(CommandError::QueueTimeout))
         );
     }
+
     /// A window on the software platform, so the backend tests need no display and no window manager.
     fn headless_window() -> AppWindow {
+        hold_window();
         use slint::platform::{
             Platform, PlatformError, WindowAdapter,
             software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
@@ -2280,36 +2912,32 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_saved_presentation_reaches_the_appwindow_and_its_overview_order() {
-        let window = headless_window();
-        let settings = crate::config::Settings {
-            theme: crate::config::AppTheme::Dark,
-            accent: crate::config::Accent::Rose,
-            content_scale: crate::config::ContentScale::Percent125,
-            overview_layout: Some("equalizer,soundMode,!quickPresets".to_owned()),
-            ..crate::config::Settings::default()
-        };
-        let presentation = Presentation::resolve(&settings, || false);
-        presentation.apply(&window);
-        {
-            let theme = window.global::<crate::Theme>();
-            assert!(theme.get_dark(), "the saved dark theme reaches the window");
-            assert_eq!(
-                1.25,
-                theme.get_content_scale(),
-                "the saved content scale reaches the window"
-            );
-            assert_eq!(crate::PaletteChoice::Rose, theme.get_palette());
-        }
+    /// The configuration an update from OpenSCL4 1.x leaves in `openscl4-config.toml`: a dark, larger and
+    /// accent-coloured window, a moved and hidden card, the app language, and a notification area the user turned
+    /// off. The release window resolves the same file through `crate::presentation`, so both entries show it.
+    const SAVED_1X_SETTINGS: &str = "theme = \"dark\"\n\
+         accent = \"rose\"\n\
+         contentScale = \"125\"\n\
+         overviewLayout = \"equalizer,soundMode,!quickPresets\"\n\
+         language = \"ru\"\n\
+         tray = false\n\
+         closeToTray = false\n\
+         [trayItems]\n\
+         battery = false\n\
+         modes = true\n\
+         presets = false\n\
+         ldac = true\n";
 
+    #[test]
+    fn a_saved_1x_configuration_reaches_the_window_and_its_settings_page() {
+        let window = headless_window();
         let opener = Arc::new(VirtualTestOpener::new());
         let events = start_for_test_with(
             &window,
-            opener,
+            opener.clone(),
             TestSeams::default().setup(
-                TrayBinding::presence(false, false, true),
-                presentation,
+                TrayBinding::presence(false, false, false),
+                saved_config(SAVED_1X_SETTINGS),
                 test_library(),
                 app_diagnostics::Setup {
                     chooser: Arc::new(|| None),
@@ -2317,7 +2945,67 @@ mod tests {
             ),
         );
         wait_for_connected(&window, &events);
+
+        // The saved appearance reaches the window itself: an update from 1.x opens the window the user saved.
+        {
+            let theme = window.global::<crate::Theme>();
+            assert!(theme.get_dark(), "theme = \"dark\" reaches the window");
+            assert_eq!(
+                1.25,
+                theme.get_content_scale(),
+                "contentScale = \"125\" reaches the window"
+            );
+            assert_eq!(
+                crate::PaletteChoice::Rose,
+                theme.get_palette(),
+                "accent = \"rose\" reaches the window"
+            );
+        }
+
         let state = window.global::<AppState>();
+        // every choice the Settings page shows is the saved one
+        assert_eq!(2, state.get_app_theme(), "the page shows the dark theme");
+        assert_eq!(2, state.get_app_palette(), "the page shows the rose accent");
+        assert_eq!(2, state.get_app_content_scale(), "the page shows 125%");
+        let ru = crate::model::languages::LANGUAGES
+            .iter()
+            .position(|language| language.code == "ru")
+            .expect("the bundled Russian translation") as i32
+            + 1;
+        assert_eq!(ru, state.get_app_language(), "the page shows Russian");
+        assert_eq!(
+            crate::model::languages::LANGUAGES.len() + 1,
+            state.get_language_names().row_count(),
+            "the system's language and every bundled one are offered by their own names"
+        );
+        assert_ne!(
+            "Follow system",
+            state
+                .get_language_names()
+                .row_data(0)
+                .expect("the system's language")
+                .as_str(),
+            "the first choice is worded in the language the saved settings selected"
+        );
+        assert!(!state.get_app_tray(), "tray = false reaches the page");
+        assert!(
+            !state.get_app_tray_available(),
+            "no hosted icon, so the close-to-tray choice is off"
+        );
+        assert!(!state.get_app_close_to_tray());
+        assert!(!state.get_tray_battery());
+        assert!(state.get_tray_modes());
+        assert!(!state.get_tray_presets());
+        assert!(state.get_tray_ldac());
+        // The pilot has no tray-menu sections and no tiles/scale view: it does not offer choices it does not answer.
+        assert!(!state.get_app_tray_items_available());
+        assert!(!state.get_app_mode_view_applies());
+        assert!(
+            state.get_one_earbud_badge_applies(),
+            "the confirmed A3954 is a pair of earbuds, so the badge choice applies"
+        );
+
+        // The saved card order and visibility follow the same file.
         let rows = state.get_overview_rows();
         let first: Vec<BlockKind> = rows
             .row_data(0)
@@ -2332,13 +3020,13 @@ mod tests {
             "the saved card order puts the equalizer before the sound mode"
         );
         let layout = state.get_layout_blocks();
-        let hidden: Vec<(BlockKind, bool)> = layout
+        let blocks: Vec<(BlockKind, bool)> = layout
             .iter()
             .map(|block| (block.kind, block.visible))
             .collect();
         assert!(
-            hidden.contains(&(BlockKind::QuickPresets, false)),
-            "the saved layout hides the quick-preset card: {hidden:?}"
+            blocks.contains(&(BlockKind::QuickPresets, false)),
+            "the saved layout hides the quick-preset card: {blocks:?}"
         );
         assert_eq!(
             Some(0),
@@ -2347,6 +3035,728 @@ mod tests {
                 .position(|block| block.kind == BlockKind::Equalizer),
             "the equalizer is the first saved block"
         );
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the saved settings opened the one session"
+        );
+        super::stop();
+    }
+
+    /// A second window on the same headless platform, as the next start opens one after the previous one left.
+    fn reopened_window() -> AppWindow {
+        hold_window();
+        let window = AppWindow::new().expect("the release window opens again");
+        seed_state(&window, EarbudsColor::Silver);
+        window
+    }
+
+    /// Dispatches one key press, as a user's keyboard gives it to the window.
+    fn press_key(window: &AppWindow, text: &str) {
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.into() });
+    }
+
+    #[test]
+    fn the_settings_changes_apply_at_once_and_keep_the_one_session() {
+        let window = headless_window();
+        let path = test_config_path();
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, "language = \"en\"\n").expect("the test settings are writable");
+        let opener = Arc::new(VirtualTestOpener::new());
+        let mut setup = TestSeams::default().setup(
+            TrayBinding::presence(false, false, true),
+            Config::load(path.clone()),
+            test_library(),
+            app_diagnostics::Setup {
+                chooser: Arc::new(|| None),
+            },
+        );
+        // What the page asks the notification area for, so a changed icon or close rule is observable headlessly.
+        let made: Arc<std::sync::Mutex<Vec<(bool, bool)>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let made_by_factory = Arc::clone(&made);
+        setup.make_tray = Box::new(move |settings: &crate::config::Settings| {
+            made_by_factory
+                .lock()
+                .expect("the factory's list")
+                .push((settings.tray, settings.close_to_tray));
+            TrayBinding::presence(false, false, settings.close_to_tray)
+        });
+        let events = start_for_test_with(&window, opener.clone(), setup);
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        assert_eq!(1, opener.opens());
+
+        // The theme: chosen in the window, dark on the window at once and saved with the release client's file.
+        actions.invoke_set_app_theme(2);
+        assert!(window.global::<crate::Theme>().get_dark());
+        assert_eq!(2, state.get_app_theme());
+        // The accent.
+        actions.invoke_set_palette(2);
+        assert_eq!(
+            crate::PaletteChoice::Rose,
+            window.global::<crate::Theme>().get_palette()
+        );
+        assert_eq!(2, state.get_app_palette());
+        // The content scale.
+        actions.invoke_set_content_scale(2);
+        assert_eq!(1.25, window.global::<crate::Theme>().get_content_scale());
+        assert_eq!(2, state.get_app_content_scale());
+        // The device colour in pictures.
+        actions.invoke_set_device_color(2);
+        assert_eq!(2, state.get_app_device_color());
+        // The one-earbud badge.
+        actions.invoke_set_badge(false);
+        assert!(!state.get_show_one_earbud_badge());
+        {
+            let saved = Config::load(path.clone()).settings;
+            assert_eq!(crate::config::AppTheme::Dark, saved.theme);
+            assert_eq!(crate::config::Accent::Rose, saved.accent);
+            assert_eq!(crate::config::ContentScale::Percent125, saved.content_scale);
+            assert_eq!(Some(EarbudsColor::Black), saved.earbuds_color);
+            assert!(!saved.one_earbud_badge);
+        }
+
+        // The notification area's icon and close rule are rebuilt from the settings at once.
+        actions.invoke_set_tray(false);
+        assert!(!state.get_app_tray());
+        actions.invoke_set_close_to_tray(false);
+        assert!(!state.get_app_close_to_tray());
+        assert_eq!(
+            2,
+            made.lock().expect("the factory's list").len(),
+            "the icon and the close rule rebuilt the notification area"
+        );
+        assert_eq!(
+            Some((false, false)),
+            made.lock().expect("the factory's list").last().copied()
+        );
+        {
+            let saved = Config::load(path.clone()).settings;
+            assert!(!saved.tray);
+            assert!(!saved.close_to_tray);
+        }
+
+        // The language is saved now and applied on the next start; the running window keeps its words.
+        let ru = crate::model::languages::LANGUAGES
+            .iter()
+            .position(|language| language.code == "ru")
+            .expect("the bundled Russian translation") as i32
+            + 1;
+        actions.invoke_set_language(ru);
+        assert_eq!(ru, state.get_app_language());
+        assert_eq!(
+            Some("ru".to_owned()),
+            Config::load(path.clone()).settings.language
+        );
+        assert_eq!(
+            "Liberty 4 Pro",
+            state.get_device_name().as_str(),
+            "the running window keeps the language it started in"
+        );
+
+        // The home screen's order: the editor opens, a block moves and a hidden one is shown, and both are saved.
+        // A row names the card it lists, so the first move swaps the first two listed cards.
+        actions.invoke_edit_layout();
+        assert!(state.get_editing_layout(), "the layout editor opens");
+        let before: Vec<BlockKind> = state
+            .get_layout_blocks()
+            .iter()
+            .map(|block| block.kind)
+            .collect();
+        assert_eq!(
+            [BlockKind::SoundMode, BlockKind::Equalizer],
+            [before[0], before[1]],
+            "the dialog lists the sound mode before the equalizer"
+        );
+        actions.invoke_layout_move(0, 1);
+        let moved: Vec<BlockKind> = state
+            .get_layout_blocks()
+            .iter()
+            .map(|block| block.kind)
+            .collect();
+        assert_ne!(before, moved, "the moved block is published again");
+        assert_eq!(
+            [BlockKind::Equalizer, BlockKind::SoundMode],
+            [moved[0], moved[1]],
+            "the row moved its own card"
+        );
+        let hidden = state
+            .get_layout_blocks()
+            .iter()
+            .position(|block| !block.visible);
+        if let Some(index) = hidden {
+            let kind = state
+                .get_layout_blocks()
+                .row_data(index)
+                .expect("the block stays listed")
+                .kind;
+            actions.invoke_layout_visible(index as i32, true);
+            let shown = state
+                .get_layout_blocks()
+                .row_data(index)
+                .expect("the block stays listed");
+            assert_eq!(kind, shown.kind, "the row kept its card");
+            assert!(shown.visible, "a hidden block can be shown again");
+        }
+        {
+            let saved = Config::load(path.clone())
+                .settings
+                .overview_layout
+                .expect("the edited order is saved");
+            assert!(
+                saved.contains("soundMode") && saved.contains("equalizer"),
+                "the saved order carries the edited blocks: {saved}"
+            );
+        }
+
+        // Throughout, the window kept the one session it opened.
+        assert_eq!(
+            1,
+            opener.opens(),
+            "no settings change opened a second session"
+        );
+        assert_eq!(
+            1,
+            opener.handles().len(),
+            "one SessionHandle owned the changes"
+        );
+        assert_eq!(ConnectionView::Connected, state.get_connection());
+        super::stop();
+    }
+
+    /// The home-screen editor lists only the cards this device has, while the saved order also carries the blocks it
+    /// does not (Comfort and Power). A row therefore acts on the block it lists, not on the full order's position with
+    /// the same index: the dialog's rows 4-6 are the test device's Sound and effects, Connections and Case, and their
+    /// saved positions are 5, 7 and 8.
+    #[test]
+    fn the_layout_editor_changes_the_card_it_lists() {
+        let window = headless_window();
+        let path = test_config_path();
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, "language = \"en\"\n").expect("the test settings are writable");
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                Config::load(path.clone()),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        actions.invoke_edit_layout();
+
+        let listed = || -> Vec<BlockKind> {
+            state
+                .get_layout_blocks()
+                .iter()
+                .map(|block| block.kind)
+                .collect()
+        };
+        // The dialog's own cards: "Sound mode", "Equalizer", "Quick presets", "Controls", "Sound and effects",
+        // "Connections" and "Case". Comfort and Power are not listed because this backend does not fill them.
+        assert_eq!(
+            vec![
+                BlockKind::SoundMode,
+                BlockKind::Equalizer,
+                BlockKind::QuickPresets,
+                BlockKind::Controls,
+                BlockKind::Spatial,
+                BlockKind::Connections,
+                BlockKind::Case,
+            ],
+            listed(),
+            "the dialog lists only the cards the device has"
+        );
+        let row = |kind: BlockKind| {
+            listed()
+                .iter()
+                .position(|listed| *listed == kind)
+                .expect("the card is listed")
+        };
+        let spatial = row(BlockKind::Spatial);
+        let connections = row(BlockKind::Connections);
+        assert_eq!(
+            (4, 5, 6),
+            (spatial, connections, row(BlockKind::Case)),
+            "rows 4-6 are the Sound and effects, Connections and Case cards"
+        );
+
+        // The Connections row lies at the full order's position 5 ("Sound and effects") and the Case row at 6
+        // (Power): each row must change its own card.
+        actions.invoke_layout_visible(connections as i32, false);
+        let published = |kind: BlockKind| {
+            state
+                .get_layout_blocks()
+                .iter()
+                .find(|block| block.kind == kind)
+                .map(|block| block.visible)
+        };
+        assert_eq!(
+            Some(false),
+            published(BlockKind::Connections),
+            "the Connections row hides Connections"
+        );
+        assert_eq!(
+            Some(true),
+            published(BlockKind::Spatial),
+            "the Connections row leaves Sound and effects visible"
+        );
+        let saved = Config::load(path.clone())
+            .settings
+            .overview_layout
+            .expect("the edited visibility is saved");
+        let tokens: Vec<&str> = saved.split(',').collect();
+        assert!(
+            tokens.contains(&"!connections"),
+            "the saved order hides Connections: {saved}"
+        );
+        assert!(
+            tokens.contains(&"spatial") && !tokens.contains(&"!spatial"),
+            "the saved order keeps Sound and effects visible: {saved}"
+        );
+
+        // Sound and effects moves past the next listed card, Connections, and the blocks the device does not have
+        // keep their saved places.
+        actions.invoke_layout_move(spatial as i32, 1);
+        let saved = Config::load(path.clone())
+            .settings
+            .overview_layout
+            .expect("the edited order is saved");
+        let layout = OverviewLayout::parse(Some(&saved));
+        let position = |block: OverviewBlock| {
+            layout
+                .blocks
+                .iter()
+                .position(|(known, _)| *known == block)
+                .expect("a full order lists every block")
+        };
+        assert_eq!(
+            7,
+            position(OverviewBlock::Spatial),
+            "Sound and effects moved to the position of the next listed card: {saved}"
+        );
+        assert_eq!(
+            6,
+            position(OverviewBlock::Connections),
+            "Connections took the position Sound and effects left: {saved}"
+        );
+        assert_eq!(
+            (4, 5),
+            (
+                position(OverviewBlock::Comfort),
+                position(OverviewBlock::Power)
+            ),
+            "the blocks the device does not have keep their saved places: {saved}"
+        );
+        let listed = listed();
+        assert_eq!(
+            (
+                listed
+                    .iter()
+                    .position(|kind| *kind == BlockKind::Connections),
+                listed.iter().position(|kind| *kind == BlockKind::Spatial),
+            ),
+            (Some(4), Some(5)),
+            "the dialog lists Connections before Sound and effects: {listed:?}"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_app_language_changes_live_in_the_same_window_and_session() {
+        let window = headless_window();
+        let path = test_config_path();
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, "language = \"en\"\n").expect("the test settings are writable");
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                Config::load(path.clone()),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        let strings = window.global::<crate::Strings>();
+        let bundled = |code: &str| {
+            crate::model::languages::LANGUAGES
+                .iter()
+                .position(|language| language.code == code)
+                .expect("the bundled translation") as i32
+                + 1
+        };
+        let ru = bundled("ru");
+        let en = bundled("en");
+
+        // The window starts in the saved English words: the confirmed mode labels, the page's own words and the rows
+        // the device pages materialized from the library.
+        assert_eq!("Normal", state.get_normal_label().as_str());
+        assert_eq!("Settings", strings.invoke_title(Page::Settings).as_str());
+        assert_eq!(
+            "Follow system",
+            state
+                .get_language_names()
+                .row_data(0)
+                .expect("the system's language")
+                .as_str()
+        );
+        actions.invoke_navigate(Page::About);
+        assert_eq!(
+            Some("Firmware Version".to_owned()),
+            published_label(&window, "firmwareVersion")
+        );
+
+        // The handler the App language Select calls selects the bundled translation at once, publishes the page's
+        // own values in it and fills every word the bindings materialized again.
+        actions.invoke_set_language(ru);
+        assert_eq!(ru, state.get_app_language());
+        assert_eq!(
+            "Обычный",
+            state.get_normal_label().as_str(),
+            "the confirmed mode label is published again in Russian"
+        );
+        assert_eq!(
+            "Настройки",
+            strings.invoke_title(Page::Settings).as_str(),
+            "the page's own words are re-evaluated in Russian"
+        );
+        assert_eq!(
+            "Как в системе",
+            state
+                .get_language_names()
+                .row_data(0)
+                .expect("the system's language")
+                .as_str()
+        );
+        assert_eq!(
+            Some("Версия прошивки".to_owned()),
+            published_label(&window, "firmwareVersion"),
+            "the rows the device pages materialized are filled again in Russian"
+        );
+        assert_eq!(
+            Some("ru".to_owned()),
+            Config::load(path.clone()).settings.language
+        );
+        // Only the words changed: the same window still shows the same one session and connection.
+        assert_eq!(1, opener.opens());
+        assert_eq!(1, opener.handles().len());
+        assert_eq!(ConnectionView::Connected, state.get_connection());
+
+        // Back to English through the same handler.
+        actions.invoke_set_language(en);
+        assert_eq!(en, state.get_app_language());
+        assert_eq!("Normal", state.get_normal_label().as_str());
+        assert_eq!("Settings", strings.invoke_title(Page::Settings).as_str());
+        assert_eq!(
+            Some("Firmware Version".to_owned()),
+            published_label(&window, "firmwareVersion")
+        );
+        assert_eq!(
+            Some("en".to_owned()),
+            Config::load(path.clone()).settings.language
+        );
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the language change reused the one session"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_shared_controls_take_keyboard_focus_only_when_the_window_opts_in() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        window.show().expect("the headless window shows");
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1280.0, 820.0));
+        let actions = window.global::<Actions>();
+        let state = window.global::<AppState>();
+        // The closed pilot opts in; the release window leaves the property at its default, false.
+        assert!(state.get_app_controls_focusable());
+
+        // A window that does not opt in keeps its previous focus chain: the Theme options are not Tab stops, so
+        // Space cannot reach or change them. This is what the release window does while it does not opt in.
+        state.set_app_controls_focusable(false);
+        actions.invoke_navigate(Page::Settings);
+        for _ in 0..24 {
+            if state.get_page() != Page::Settings {
+                actions.invoke_navigate(Page::Settings);
+            }
+            press_key(&window, "\t");
+            press_key(&window, " ");
+            assert_eq!(
+                0,
+                state.get_app_theme(),
+                "without the opt-in the Theme choice is not on the Tab chain"
+            );
+        }
+        // The gate changes the keyboard chain only: the page and its published values are the same.
+        actions.invoke_navigate(Page::Settings);
+        assert_eq!(Page::Settings, state.get_page());
+        assert_eq!(
+            crate::model::languages::LANGUAGES.len() + 1,
+            state.get_language_names().row_count()
+        );
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    #[test]
+    fn the_settings_saved_in_the_window_are_applied_after_a_restart() {
+        let ru = crate::model::languages::LANGUAGES
+            .iter()
+            .position(|language| language.code == "ru")
+            .expect("the bundled Russian translation") as i32
+            + 1;
+        let window = headless_window();
+        let path = test_config_path();
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, "language = \"en\"\n").expect("the test settings are writable");
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                Config::load(path.clone()),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        {
+            let actions = window.global::<Actions>();
+            actions.invoke_set_app_theme(2);
+            actions.invoke_set_palette(1);
+            actions.invoke_set_content_scale(1);
+            actions.invoke_set_badge(false);
+            // the live language change is saved with them
+            actions.invoke_set_language(ru);
+        }
+        super::stop();
+
+        // The next start reads the same file, as `run()` does before the window opens.
+        let window = reopened_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener.clone(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                Config::load(path.clone()),
+                test_library(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let state = window.global::<AppState>();
+        assert!(
+            window.global::<crate::Theme>().get_dark(),
+            "the theme saved by the previous window reaches the next one"
+        );
+        assert_eq!(
+            crate::PaletteChoice::Sage,
+            window.global::<crate::Theme>().get_palette(),
+            "the saved accent reaches the next window"
+        );
+        assert_eq!(
+            1.1,
+            window.global::<crate::Theme>().get_content_scale(),
+            "the saved content scale reaches the next window"
+        );
+        assert_eq!(2, state.get_app_theme());
+        assert_eq!(1, state.get_app_palette());
+        assert_eq!(1, state.get_app_content_scale());
+        assert!(
+            !state.get_show_one_earbud_badge(),
+            "the saved badge choice reaches the next window"
+        );
+        assert_eq!(
+            ru,
+            state.get_app_language(),
+            "the language saved by the previous window reaches the next one"
+        );
+        assert_eq!(
+            "Обычный",
+            state.get_normal_label().as_str(),
+            "the next window is worded in the saved language"
+        );
+        assert_eq!(
+            "Настройки",
+            window
+                .global::<crate::Strings>()
+                .invoke_title(Page::Settings)
+                .as_str()
+        );
+        assert_eq!(1, opener.opens());
+        super::stop();
+    }
+
+    #[test]
+    fn closing_the_window_follows_the_close_to_tray_choice_saved_in_the_settings_page() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let seams = TestSeams::default();
+        let mut setup = seams.setup(
+            TrayBinding::presence(true, true, true),
+            test_config(),
+            test_library(),
+            app_diagnostics::Setup {
+                chooser: Arc::new(|| None),
+            },
+        );
+        // The icon stays hosted while the page changes only whether closing keeps the app there.
+        setup.make_tray =
+            Box::new(|settings| TrayBinding::presence(true, true, settings.close_to_tray));
+        let events = start_for_test_with(&window, opener.clone(), setup);
+        wait_for_connected(&window, &events);
+
+        // A hosted icon with closeToTray on hides the window instead of ending the app.
+        with_backend(Backend::close_requested);
+        assert_eq!(0, seams.end_requests(), "a hosted tray keeps the app");
+        // The settings page turns closeToTray off: the close rule uses it at once, so the next close ends the app.
+        window.global::<Actions>().invoke_set_close_to_tray(false);
+        assert!(!window.global::<AppState>().get_app_close_to_tray());
+        with_backend(Backend::close_requested);
+        assert_eq!(
+            1,
+            seams.end_requests(),
+            "without closeToTray closing asks the event loop to end"
+        );
+        assert_eq!(1, opener.opens(), "the close rule never opened a session");
+        super::stop();
+    }
+
+    #[test]
+    fn the_settings_page_and_its_choices_are_reachable_with_the_keyboard() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        // A software window needs its size before its layout makes the page's controls focusable, as a shown window
+        // has one.
+        window.show().expect("the headless window shows");
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1280.0, 820.0));
+        let state = window.global::<AppState>();
+        let actions = window.global::<Actions>();
+
+        // The sidebar's Settings entry is a keyboard destination: Tab reaches it and Space opens it. The page is not
+        // hidden behind the pilot limit any more.
+        actions.invoke_navigate(Page::Devices);
+        let mut opened = false;
+        for _ in 0..64 {
+            if state.get_page() != Page::Devices {
+                actions.invoke_navigate(Page::Devices);
+            }
+            press_key(&window, "\t");
+            press_key(&window, " ");
+            if state.get_page() == Page::Settings {
+                opened = true;
+                break;
+            }
+        }
+        assert!(
+            opened,
+            "Tab reaches the sidebar's Settings entry and Space opens the page"
+        );
+
+        // The page's controls are keyboard destinations too: Tab reaches the Theme choice and Space picks another
+        // option, exactly what the Segmented control's focus scope handles.
+        let mut changed = false;
+        for _ in 0..32 {
+            if state.get_page() != Page::Settings {
+                actions.invoke_navigate(Page::Settings);
+            }
+            press_key(&window, "\t");
+            let before = state.get_app_theme();
+            press_key(&window, " ");
+            if state.get_page() == Page::Settings && state.get_app_theme() != before {
+                changed = true;
+                break;
+            }
+        }
+        assert!(
+            changed,
+            "Tab reaches the Theme choice and Space picks another option"
+        );
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the keyboard changes used the one session"
+        );
+        super::stop();
+    }
+
+    #[test]
+    fn the_pilot_offers_only_the_settings_actions_it_answers() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        let state = window.global::<AppState>();
+
+        // The actions the pilot does not install stay hidden behind the pilot limit, which still covers the device
+        // pages' Add/Forget/Cancel.
+        assert!(state.get_pilot_limited());
+        let gates = window.global::<ConnectionActions>();
+        assert!(
+            !gates.invoke_offers_cancel(ConnectionView::Connecting, state.get_pilot_limited()),
+            "the pilot offers no Cancel action"
+        );
+        // The Settings page's own values are published even with the limit on, so its visibility no longer depends on
+        // it: the page is part of this backend's surface.
+        assert!(!state.get_app_version().is_empty());
+        assert_eq!(
+            crate::model::languages::LANGUAGES.len() + 1,
+            state.get_language_names().row_count()
+        );
+        assert!(
+            !state.get_app_tray_items_available(),
+            "the pilot has no tray menu sections, so it offers no choice checkboxes for them"
+        );
+        assert!(
+            !state.get_app_mode_view_applies(),
+            "the pilot shows only the 1-11 scale, so it offers no tiles/scale choice"
+        );
+
+        // The hidden device actions have no handler: invoking them from a stale tree changes nothing.
+        let actions = window.global::<Actions>();
+        actions.invoke_open_add_device();
+        assert!(!state.get_adding(), "the pilot has no Add device flow");
+        actions.invoke_forget("0".into());
+        assert!(
+            state.get_confirm_forget_mac().is_empty(),
+            "the pilot has no Forget flow"
+        );
+        assert_eq!(1, opener.opens());
         super::stop();
     }
 
@@ -2511,7 +3921,7 @@ mod tests {
             opener,
             TestSeams::default().setup(
                 TrayBinding::presence(false, false, true),
-                Presentation::resolve(&crate::config::Settings::default(), || false),
+                test_config(),
                 test_library(),
                 app_diagnostics::Setup {
                     chooser: Arc::new(move || Some(chosen.clone())),
@@ -2584,7 +3994,7 @@ mod tests {
             opener.clone(),
             TestSeams::default().setup(
                 TrayBinding::presence(false, false, true),
-                Presentation::resolve(&crate::config::Settings::default(), || false),
+                test_config(),
                 library,
                 app_diagnostics::Setup {
                     chooser: Arc::new(|| None),
@@ -2905,7 +4315,7 @@ mod tests {
             opener.clone(),
             seams.setup(
                 TrayBinding::presence(true, true, true),
-                Presentation::resolve(&crate::config::Settings::default(), || false),
+                test_config(),
                 test_library(),
                 app_diagnostics::Setup {
                     chooser: Arc::new(|| None),
@@ -2971,6 +4381,17 @@ mod tests {
             .iter()
             .flat_map(|panel| panel.rows.iter().collect::<Vec<_>>())
             .collect()
+    }
+
+    /// One published row's label, without changing the page, so a republish is observed where it happened.
+    fn published_label(window: &AppWindow, id: &str) -> Option<String> {
+        window
+            .global::<AppState>()
+            .get_panels()
+            .iter()
+            .flat_map(|panel| panel.rows.iter().collect::<Vec<_>>())
+            .find(|row| row.id.as_str() == id)
+            .map(|row| row.label.to_string())
     }
 
     #[test]
@@ -3191,6 +4612,1434 @@ mod tests {
             confirmed.ldac_enabled(),
             Some(row.checked),
             "the refused request never becomes the confirmed value"
+        );
+        super::stop();
+    }
+
+    /// Waits until `ready` holds, for a background effect that publishes no window event of its own.
+    fn wait_until(description: &str, ready: impl Fn() -> bool) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while !ready() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "waiting for {description}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Dispatches queued events until the opener reports its typed failure, and returns that error.
+    ///
+    /// The window shows an open failure as a `Failed` connection, so the typed cause the seam produced is only
+    /// observable here, in the event the worker dispatched.
+    fn wait_for_open_failure(events: &std::sync::mpsc::Receiver<Event>) -> OpenError {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            let event = events
+                .recv_timeout(remaining)
+                .unwrap_or_else(|error| panic!("waiting for the typed open failure: {error}"));
+            let failure = match &event {
+                Event::OpenFailed { error, .. } => Some(*error),
+                _ => None,
+            };
+            dispatch(event);
+            if let Some(error) = failure {
+                return error;
+            }
+        }
+    }
+
+    #[test]
+    fn every_registered_driver_has_a_storage_model() {
+        use openscl4_models::registry;
+
+        // The storage enum and the core registry name the same registered codes; the mapping is the code itself.
+        for driver in registry::DRIVERS {
+            assert!(
+                storage_model(driver).is_some(),
+                "{} has a storage model",
+                driver.code()
+            );
+        }
+        assert_eq!(
+            crate::pilot::devices::REGISTERED_DRIVERS,
+            registry::DRIVERS.len()
+        );
+    }
+
+    #[test]
+    fn a_saved_model_without_a_driver_is_a_card_with_its_reason_and_no_connect() {
+        use openscq30_lib::DeviceModel;
+
+        let window = headless_window();
+        let catalog = test_catalog().with_unavailable(vec![devices::UnavailableRecord::no_driver(
+            DeviceModel::SoundcoreDevelopment,
+        )]);
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_catalog_with(&window, catalog, opener.clone(), test_setup());
+        wait_for_connected(&window, &events);
+        assert_eq!(5, window.global::<AppState>().get_devices().row_count());
+        {
+            let record = card(&window, 4);
+            assert_eq!(DeviceUnavailable::UnsupportedModel, record.unavailable);
+            assert!(!record.current);
+            assert!(!record.demo);
+            assert!(record.firmware.is_empty());
+            assert_eq!(
+                crate::view::model_name(DeviceModel::SoundcoreDevelopment),
+                record.name.to_string()
+            );
+            assert_eq!(
+                crate::view::model_code(DeviceModel::SoundcoreDevelopment),
+                record.code.to_string()
+            );
+            assert!(
+                record.mac.parse::<usize>().is_err(),
+                "an unavailable card is not a selectable position"
+            );
+        }
+        assert!(
+            !window
+                .global::<ConnectionActions>()
+                .invoke_offers_connect(false, card(&window, 4).unavailable),
+            "a model without a driver offers no Connect action"
+        );
+        // The card's Connect resolves no catalog entry, so it opens nothing.
+        let mac = card(&window, 4).mac;
+        window.global::<Actions>().invoke_connect(mac);
+        assert_eq!(1, opener.opens(), "the unsupported record opens nothing");
+        super::stop();
+    }
+
+    #[test]
+    fn duplicate_saved_records_are_distinguishable_cards_without_identifiers() {
+        use macaddr::MacAddr6;
+        use openscq30_lib::storage::{OpenSCQ30Database, PairedDevice};
+
+        use crate::pilot::migration::DATABASE_FILE;
+
+        // Two saved records of one model: the catalog labels them with an ordinal, the cards keep it, and the opaque
+        // position still hides every address.
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let path = directory.path().join(DATABASE_FILE);
+        let runtime = build_runtime().expect("the test runtime starts");
+        runtime.block_on(async {
+            let database = OpenSCQ30Database::new_file(path)
+                .await
+                .expect("open the saved device database");
+            for octet in [1u8, 2] {
+                database
+                    .upsert_paired_device(PairedDevice {
+                        mac_address: MacAddr6::from([2, 17, 34, 51, 68, octet]),
+                        model: openscq30_lib::DeviceModel::SoundcoreA3954,
+                        is_demo: false,
+                    })
+                    .await
+                    .expect("save a Liberty 4 Pro record");
+            }
+        });
+        let catalog = runtime.block_on(devices::load(directory.path()));
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_catalog_with(&window, catalog, opener, test_setup());
+        wait_for_connected(&window, &events);
+
+        let cards = window.global::<AppState>().get_devices();
+        assert_eq!(
+            3,
+            cards.row_count(),
+            "the virtual entry and both saved records"
+        );
+        let mut saved: Vec<String> = (1..cards.row_count())
+            .map(|index| {
+                cards
+                    .row_data(index)
+                    .expect("the card exists")
+                    .name
+                    .to_string()
+            })
+            .collect();
+        saved.sort();
+        assert_eq!(
+            vec![
+                "Liberty 4 Pro · 1".to_string(),
+                "Liberty 4 Pro · 2".to_string()
+            ],
+            saved,
+            "two records of one model are distinguishable cards"
+        );
+        for index in 0..cards.row_count() {
+            let card = cards.row_data(index).expect("the card exists");
+            assert_eq!(
+                index.to_string(),
+                card.mac.to_string(),
+                "a card carries its catalog position, not an address"
+            );
+            for text in [card.name.to_string(), card.code.to_string()] {
+                assert!(
+                    !text.contains("02:11:22:33:44:01") && !text.contains("02:11:22:33:44:02"),
+                    "no saved address reaches the card: {text}"
+                );
+            }
+        }
+        super::stop();
+    }
+
+    #[test]
+    fn a_saved_record_answered_as_another_model_stays_blocked_and_releases_its_session() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        // The saved A3062 record's address answers as the A3954 responder: the session confirms another model.
+        opener.answer_as(2, ModelDriver::A3954);
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        window
+            .global::<Actions>()
+            .invoke_connect("2".to_string().into());
+        wait(&window, &events, "the blocked saved record", |window| {
+            card(window, 2).unavailable == DeviceUnavailable::ProfileMismatch
+        });
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(ConnectionView::Failed, app.get_connection());
+            assert_eq!(FailureKind::Unidentified, app.get_failure_kind());
+            assert_eq!("", app.get_device_name().as_str());
+            assert_eq!("", app.get_device_code().as_str());
+            assert_eq!(0, app.get_batteries().row_count());
+            let blocked = card(&window, 2);
+            assert_eq!("A3062", blocked.unavailable_saved.as_str());
+            assert_eq!("A3954", blocked.unavailable_detected.as_str());
+            assert!(!blocked.current);
+            assert!(blocked.firmware.is_empty());
+        }
+        // The session that answered as another model is closed instead of holding the transport. The worker that
+        // opened it is its only closer: the release happens without a newer open request, and the session ends
+        // through a clean close instead of a failure.
+        wait_until("the mismatched session to be released", || {
+            opener.handles()[1]
+                .subscribe()
+                .borrow()
+                .connection
+                .is_terminal()
+        });
+        assert_eq!(
+            2,
+            opener.opens(),
+            "the window released the rejected session through the worker, not by opening another entry"
+        );
+        assert!(
+            matches!(
+                opener.handles()[1].subscribe().borrow().connection,
+                ConnectionState::Closed | ConnectionState::PoweredOff
+            ),
+            "the rejected session closed cleanly: {:?}",
+            opener.handles()[1].subscribe().borrow().connection
+        );
+        // A late snapshot of the rejected attempt cannot clear the block or publish the other device's state.
+        let late = a3954_state();
+        let rejected_epoch = current_epoch();
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch: rejected_epoch,
+                view: Arc::new(SessionView {
+                    revision: 2,
+                    generation: 1,
+                    connection: ConnectionState::Ready(late),
+                    last_confirmed: Some(late),
+                    peers: None,
+                }),
+            });
+        });
+        {
+            let app = window.global::<AppState>();
+            assert_eq!("", app.get_device_name().as_str());
+            assert_eq!(
+                DeviceUnavailable::ProfileMismatch,
+                card(&window, 2).unavailable
+            );
+        }
+        // Opening another record does not clear the block: the record stays blocked until its own next attempt.
+        window
+            .global::<Actions>()
+            .invoke_connect("3".to_string().into());
+        wait(&window, &events, "the next saved record", |window| {
+            window.global::<AppState>().get_connection() == ConnectionView::Connected
+                && card(window, 3).current
+                && card(window, 2).unavailable == DeviceUnavailable::ProfileMismatch
+        });
+        // The next attempt of a different record opened only after the rejected transport was released.
+        assert!(
+            opener.handles()[1]
+                .subscribe()
+                .borrow()
+                .connection
+                .is_terminal(),
+            "the previous transport stays released when the next record opens"
+        );
+        assert_eq!(3, opener.opens(), "one attempt per selection");
+        // The blocked card keeps a Connect action: its next attempt is the way out of the block, as the card's own
+        // action (not another record's) is used here.
+        let blocked_card = card(&window, 2);
+        assert!(
+            window
+                .global::<ConnectionActions>()
+                .invoke_offers_connect(false, blocked_card.unavailable),
+            "a profile-mismatch record offers the retry of its own card"
+        );
+        opener.answer_as_saved(2);
+        window
+            .global::<Actions>()
+            .invoke_connect(blocked_card.mac.clone());
+        wait(&window, &events, "the retried saved record", |window| {
+            let app = window.global::<AppState>();
+            card(window, 2).current
+                && card(window, 2).unavailable == DeviceUnavailable::None
+                && app.get_connection() == ConnectionView::Connected
+                && app.get_device_code().as_str() == "A3062"
+        });
+        assert_eq!(4, opener.opens(), "one attempt per selection");
+        super::stop();
+    }
+
+    #[test]
+    fn the_debug_seam_answers_a_saved_record_with_its_own_model_and_refuses_a_model_without_a_responder()
+     {
+        // The seam the UI Automation scenario runs (`OPENSCL4_PILOT_TEST_OPENER=virtual`): an entry opens the
+        // virtual responder of its own model instead of one fixed device, so a saved record can be confirmed as the
+        // record it is. A registered model without a virtual responder is a typed refusal, never another model
+        // answering for it.
+        let window = headless_window();
+        let catalog = Catalog::new(
+            vec![
+                saved_entry(ModelDriver::A3062, "Space One Pro · saved", 2),
+                saved_entry(ModelDriver::A3116, "Motion+ · saved", 7),
+            ],
+            None,
+        );
+        let events = start_for_test_catalog_with(
+            &window,
+            catalog,
+            Arc::new(lifecycle::VirtualOpener),
+            test_setup(),
+        );
+        wait_for_connected(&window, &events);
+
+        // The saved A3062 record is confirmed as A3062, not blocked as the virtual Liberty 4 Pro.
+        window
+            .global::<Actions>()
+            .invoke_connect("1".to_string().into());
+        wait(
+            &window,
+            &events,
+            "the saved A3062 through the seam",
+            |window| {
+                window.global::<AppState>().get_connection() == ConnectionView::Connected
+                    && card(window, 1).current
+                    && card(window, 1).unavailable == DeviceUnavailable::None
+                    && window.global::<AppState>().get_device_code().as_str() == "A3062"
+            },
+        );
+        assert!(
+            !card(&window, 1).firmware.is_empty(),
+            "the seam's A3062 session confirms its firmware"
+        );
+
+        // A model the seam has no virtual responder for is refused with its typed cause; no other model's state
+        // is published under the record.
+        window
+            .global::<Actions>()
+            .invoke_connect("2".to_string().into());
+        let error = wait_for_open_failure(&events);
+        assert_eq!(
+            OpenError::NoVirtualResponder(ModelDriver::A3116),
+            error,
+            "a model without a virtual responder is a typed refusal"
+        );
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(ConnectionView::Failed, app.get_connection());
+            assert_eq!("", app.get_device_code().as_str());
+        }
+        assert_eq!(
+            DeviceUnavailable::None,
+            card(&window, 2).unavailable,
+            "a refusal is not a profile mismatch of another model"
+        );
+        assert!(card(&window, 2).firmware.is_empty());
+        super::stop();
+    }
+
+    #[test]
+    fn a_d1202_record_answered_as_its_family_alias_stays_blocked() {
+        // The core identifies the D1202 and D1202C as public codes selected by the discovered service UUID; it
+        // exposes no family-equivalence rule that would let a D1202C answer confirm a D1202 record. Following the
+        // ticket's strict rule, a differing public code blocks the record. The check below names that decision.
+        assert_ne!(
+            openscl4_session::registry::by_code("D1202").map(ModelDriver::code),
+            openscl4_session::registry::by_code("D1202C").map(ModelDriver::code),
+            "the two public codes stay distinct in the shared registry"
+        );
+
+        let window = headless_window();
+        let catalog = Catalog::new(
+            vec![saved_entry(ModelDriver::D1202, "P31i · saved", 5)],
+            None,
+        );
+        let opener = Arc::new(VirtualTestOpener::new());
+        opener.answer_as(1, ModelDriver::D1202C);
+        let events = start_for_test_catalog_with(&window, catalog, opener.clone(), test_setup());
+        wait_for_connected(&window, &events);
+        window
+            .global::<Actions>()
+            .invoke_connect("1".to_string().into());
+        wait(&window, &events, "the blocked family record", |window| {
+            card(window, 1).unavailable == DeviceUnavailable::ProfileMismatch
+        });
+        {
+            let blocked = card(&window, 1);
+            assert_eq!("D1202", blocked.unavailable_saved.as_str());
+            assert_eq!("D1202C", blocked.unavailable_detected.as_str());
+        }
+        // The same public code as the record confirms it and clears the block.
+        opener.answer_as(1, ModelDriver::D1202);
+        window
+            .global::<Actions>()
+            .invoke_connect("1".to_string().into());
+        wait(&window, &events, "the confirmed family record", |window| {
+            let app = window.global::<AppState>();
+            card(window, 1).current
+                && card(window, 1).unavailable == DeviceUnavailable::None
+                && app.get_connection() == ConnectionView::Connected
+                && app.get_device_code().as_str() == "D1202"
+        });
+        super::stop();
+    }
+
+    #[test]
+    fn saved_records_of_three_models_switch_one_at_a_time_and_ignore_a_late_snapshot() {
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test(&window, opener.clone());
+        wait_for_connected(&window, &events);
+        assert_eq!(1, opener.opens());
+        assert_eq!(
+            "Liberty 4 Pro",
+            window.global::<AppState>().get_device_name().as_str()
+        );
+
+        let mut previous_epoch = current_epoch();
+        let mut expected_opens = 1;
+        for (id, model) in [
+            (1usize, ModelDriver::A3954),
+            (2, ModelDriver::A3062),
+            (3, ModelDriver::A3949),
+        ] {
+            let storage = storage_model(model).expect("the storage model of a registered driver");
+            let name = crate::view::model_name(storage);
+            let code = crate::view::model_code(storage);
+            // The attempt this switch replaces; its late snapshot must not reach the new record.
+            previous_epoch = current_epoch();
+            window
+                .global::<Actions>()
+                .invoke_connect(id.to_string().into());
+            wait(&window, &events, "the next saved record", |window| {
+                let app = window.global::<AppState>();
+                card(window, id).current
+                    && app.get_connection() == ConnectionView::Connected
+                    && app.get_device_name().as_str() == name
+                    && app.get_device_code().as_str() == code
+            });
+            expected_opens += 1;
+            assert_eq!(expected_opens, opener.opens(), "one open per switch");
+            // The previous transport is released before this session is the one the window shows.
+            let handles = opener.handles();
+            for handle in &handles[..handles.len() - 1] {
+                assert!(
+                    handle.subscribe().borrow().connection.is_terminal(),
+                    "the previous transport is released before the next open"
+                );
+            }
+            assert!(
+                !handles
+                    .last()
+                    .expect("the open session")
+                    .subscribe()
+                    .borrow()
+                    .connection
+                    .is_terminal()
+            );
+            let epoch = current_epoch();
+            assert!(epoch > previous_epoch, "each switch is a new attempt");
+            // Only the shown record's card is current and carries the confirmed firmware.
+            let cards = window.global::<AppState>().get_devices();
+            for index in 0..cards.row_count() {
+                let shown = cards.row_data(index).expect("the card exists");
+                assert!(
+                    shown.mac.parse::<usize>().is_ok(),
+                    "a card carries a catalog position, not an address"
+                );
+                if index == id {
+                    continue;
+                }
+                assert!(!shown.current);
+                assert!(
+                    shown.firmware.is_empty(),
+                    "a confirmed state belongs only to the record it was confirmed for"
+                );
+            }
+            // No address, serial or Bluetooth name of a saved record reaches the card.
+            for text in [card(&window, id).name, card(&window, id).code] {
+                assert!(!text.contains("00:00:00:00:00:01"));
+                assert!(!text.contains("00:00:00:00:00:02"));
+                assert!(!text.contains("00:00:00:00:00:03"));
+            }
+        }
+
+        // A snapshot of the attempt before the last switch cannot replace the shown record's confirmed state.
+        let late = a3954_state();
+        let stale = SessionView {
+            revision: 42,
+            generation: 1,
+            connection: ConnectionState::Ready(late),
+            last_confirmed: Some(late),
+            peers: None,
+        };
+        with_backend(|backend| {
+            backend.on_event(Event::ViewChanged {
+                epoch: previous_epoch,
+                view: Arc::new(stale),
+            });
+        });
+        {
+            let app = window.global::<AppState>();
+            assert_eq!("A3949", app.get_device_code().as_str());
+            assert_eq!(
+                crate::view::model_name(
+                    storage_model(ModelDriver::A3949).expect("the A3949 storage model")
+                ),
+                app.get_device_name().to_string()
+            );
+            assert!(card(&window, 1).firmware.is_empty());
+        }
+
+        super::stop();
+        for handle in opener.handles() {
+            assert!(
+                handle.subscribe().borrow().connection.is_terminal(),
+                "leaving the window releases the open session"
+            );
+        }
+    }
+
+    /// The transfer panels' test seams: the chosen import path, the chosen export path and an in-memory clipboard.
+    struct TransferSeams {
+        import: Arc<Mutex<Option<std::path::PathBuf>>>,
+        export: std::path::PathBuf,
+        clipboard: Arc<Mutex<Option<String>>>,
+    }
+
+    impl TransferSeams {
+        fn new(directory: &std::path::Path) -> Self {
+            Self {
+                import: Arc::new(Mutex::new(None)),
+                export: directory.join("export.json"),
+                clipboard: Arc::new(Mutex::new(None)),
+            }
+        }
+
+        fn choose_import(&self, path: impl Into<std::path::PathBuf>) {
+            *self.import.lock().expect("the import path is not poisoned") = Some(path.into());
+        }
+
+        fn export_path(&self) -> &std::path::Path {
+            &self.export
+        }
+
+        fn setup(&self) -> app_transfer::Setup {
+            let import = Arc::clone(&self.import);
+            let export = self.export.clone();
+            let clipboard_read = Arc::clone(&self.clipboard);
+            let clipboard_write = Arc::clone(&self.clipboard);
+            app_transfer::Setup {
+                open: Arc::new(move || {
+                    import
+                        .lock()
+                        .expect("the import path is not poisoned")
+                        .clone()
+                }),
+                save: Arc::new(move || Some(export.clone())),
+                clipboard_text: Arc::new(move || {
+                    clipboard_read
+                        .lock()
+                        .expect("the clipboard is not poisoned")
+                        .clone()
+                }),
+                set_clipboard_text: Arc::new(move |text: &str| {
+                    *clipboard_write
+                        .lock()
+                        .expect("the clipboard is not poisoned") = Some(text.to_owned());
+                }),
+            }
+        }
+    }
+
+    /// An opener that answers with the virtual A3954 whose first sound-mode write is acknowledged but not applied;
+    /// the equalizer writes are never applied either, so one application stops at a field while the link is up.
+    struct MismatchOpener;
+
+    impl SessionOpener for MismatchOpener {
+        fn open(&self, _entry: &DeviceEntry) -> lifecycle::OpenFuture {
+            Box::pin(async {
+                Ok(SessionRunner::start_with_policy(
+                    VirtualSoundcoreDevice::with_first_sound_mode_mismatch(
+                        SoundModeSetting {
+                            mode: SoundMode::NoiseCanceling,
+                            position: 10,
+                        },
+                        SoundModeSetting {
+                            mode: SoundMode::NoiseCanceling,
+                            position: 8,
+                        },
+                    ),
+                    ConnectTarget {
+                        mac: RedactedMac::from_octets([0; 6]),
+                        service: None,
+                    },
+                    ReconnectPolicy::Internal,
+                ))
+            })
+        }
+    }
+
+    /// The names of the saved profiles the window publishes.
+    fn saved_profile_names(window: &AppWindow) -> Vec<String> {
+        window
+            .global::<AppState>()
+            .get_eq_profiles()
+            .iter()
+            .map(|profile| profile.name.to_string())
+            .collect()
+    }
+
+    /// The published preset cards as their names and marks.
+    fn preset_marks(window: &AppWindow) -> Vec<(String, i32)> {
+        window
+            .global::<AppState>()
+            .get_preset_cards()
+            .iter()
+            .map(|card| (card.name.to_string(), card.status))
+            .collect()
+    }
+
+    #[test]
+    fn a_profiles_file_imports_exports_and_survives_reopening_through_the_appwindow() {
+        use crate::pilot::migration::{DATABASE_FILE, destination, fixture::legacy_database};
+        use openscl4_profiles::ProfileStore;
+        use openscq30_lib::client::equalizer::{TransferProfile, parse_profiles, profiles_json};
+
+        // The ordinary start opens the existing OpenSCL4 window; no developer variable selects the old pilot window.
+        assert_eq!(Interface::Window, interface_from(false));
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        drop(legacy_database(&directory.path().join(DATABASE_FILE)));
+        let seams = TransferSeams::new(directory.path());
+        let import_path = directory.path().join("import.json");
+        let corrupt_path = directory.path().join("corrupt.json");
+        let imported = TransferProfile {
+            name: "Импорт".to_owned(),
+            volume_adjustments: vec![-12.0, 0.0, 13.4, 0.0, 0.0, 0.0, 0.0, 0.0],
+        };
+        std::fs::write(&import_path, profiles_json(std::slice::from_ref(&imported)))
+            .expect("the test writes the profiles file");
+        std::fs::write(&corrupt_path, "not a profiles file")
+            .expect("the test writes the corrupt file");
+        seams.choose_import(&import_path);
+
+        // The production first-start path: the 1.x import runs before the window opens the store.
+        let library = crate::pilot::open_library(directory.path());
+        let window = headless_window();
+        let opener = Arc::new(VirtualTestOpener::new());
+        let events = start_for_test_with(
+            &window,
+            opener,
+            TestSeams::default().setup_with_transfer(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                library,
+                seams.setup(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let actions = window.global::<Actions>();
+        assert_eq!(vec![PROFILE.to_owned()], saved_profile_names(&window));
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_eq_export_count(),
+            "the migrated profile starts selected for export"
+        );
+
+        // A live equalizer value is published by EqBinding alone; its republish must not reset the user's export
+        // selection (that regression is why the export count belongs to LibraryBinding alone).
+        let gain = {
+            let app = window.global::<AppState>();
+            let band = app.get_eq_bands().row_data(0).expect("the first band");
+            if band.value < app.get_eq_max() - 10 {
+                band.value + 10
+            } else {
+                band.value - 10
+            }
+        };
+        actions.invoke_eq_preview(0, gain);
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_eq_export_count(),
+            "the live equalizer publication keeps the export selection"
+        );
+        wait(
+            &window,
+            &events,
+            "the live equalizer value confirmed",
+            |window| {
+                let app = window.global::<AppState>();
+                !app.get_eq_pending()
+                    && app
+                        .get_eq_bands()
+                        .row_data(0)
+                        .is_some_and(|band| band.value == gain)
+            },
+        );
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_eq_export_count(),
+            "a confirmed snapshot keeps the export selection too"
+        );
+
+        // Import the file: the preview names the profile, and confirming writes it to the versioned store.
+        actions.invoke_eq_import_file();
+        wait(&window, &events, "the import preview", |window| {
+            let app = window.global::<AppState>();
+            app.get_importing() && app.get_import_items().row_count() == 1
+        });
+        {
+            let app = window.global::<AppState>();
+            let item = app
+                .get_import_items()
+                .row_data(0)
+                .expect("the preview item");
+            assert_eq!(0, item.status, "a new profile of the measured bands");
+            assert!(!app.get_import_blocked());
+        }
+        actions.invoke_eq_import();
+        wait(&window, &events, "the imported profile", |window| {
+            let app = window.global::<AppState>();
+            app.get_eq_profiles().row_count() == 2
+                && app.get_transfer_note() == TransferNote::Imported
+                && app.get_transfer_count() == 1
+        });
+        assert_eq!(
+            vec![PROFILE.to_owned(), "Импорт".to_owned()],
+            saved_profile_names(&window)
+        );
+        // The committed store already holds the imported profile, before any restart.
+        let snapshot = ProfileStore::new(destination(directory.path()))
+            .load()
+            .expect("the store reads")
+            .expect("the store exists");
+        assert_eq!(
+            vec![-120, 0, 134, 0, 0, 0, 0, 0],
+            snapshot
+                .equalizer_profile("A3954", "Импорт")
+                .expect("the imported profile is stored")
+                .volume_adjustments
+        );
+
+        // Export the selection; the file is the client's own format and carries the same decibels.
+        actions.invoke_eq_export_file();
+        wait(&window, &events, "the exported file", |window| {
+            window.global::<AppState>().get_transfer_note() == TransferNote::FileSaved
+        });
+        let exported =
+            std::fs::read_to_string(seams.export_path()).expect("the export wrote its file");
+        let exported_profiles = parse_profiles(&exported).expect("the export is a profiles file");
+        assert_eq!(2, exported_profiles.len());
+        assert_eq!(
+            Some(imported),
+            exported_profiles
+                .iter()
+                .find(|profile| profile.name == "Импорт")
+                .cloned()
+        );
+        assert!(
+            exported_profiles
+                .iter()
+                .any(|profile| profile.name == PROFILE)
+        );
+
+        // Re-importing the file the window exported leaves one record per name instead of duplicating them.
+        seams.choose_import(seams.export_path());
+        actions.invoke_eq_import_file();
+        wait(&window, &events, "the re-import preview", |window| {
+            let app = window.global::<AppState>();
+            app.get_importing() && app.get_import_items().row_count() == 2
+        });
+        actions.invoke_eq_import();
+        wait(&window, &events, "the re-imported profiles", |window| {
+            let app = window.global::<AppState>();
+            app.get_eq_profiles().row_count() == 2
+                && app.get_transfer_note() == TransferNote::Imported
+                && app.get_transfer_count() == 2
+        });
+
+        // A file that is not a profiles file is a typed note and leaves the library as it was.
+        seams.choose_import(&corrupt_path);
+        actions.invoke_eq_import_file();
+        wait(&window, &events, "the not-a-profiles-file note", |window| {
+            window.global::<AppState>().get_transfer_note() == TransferNote::NotProfiles
+        });
+        assert_eq!(
+            vec![PROFILE.to_owned(), "Импорт".to_owned()],
+            saved_profile_names(&window),
+            "a bad file changes no saved profile"
+        );
+
+        super::stop();
+        let reopened = ProfileStore::new(destination(directory.path()))
+            .load()
+            .expect("the reopened store reads")
+            .expect("the reopened store exists");
+        let names: Vec<&str> = reopened
+            .equalizer_profiles
+            .iter()
+            .filter(|profile| profile.key.model == "A3954")
+            .map(|profile| profile.key.name.as_str())
+            .collect();
+        assert_eq!(vec![PROFILE, "Импорт"], {
+            let mut names = names.clone();
+            names.sort_unstable();
+            names
+        });
+        assert!(
+            reopened.equalizer_profile("A3954", "Импорт").is_some(),
+            "the imported profile is still there after the window left"
+        );
+    }
+
+    #[test]
+    fn the_preset_editor_saves_its_flags_and_the_applied_mark_clears_when_values_change() {
+        let (_directory, window, events, opener) = migrated_window();
+        let actions = window.global::<Actions>();
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_preset_cards().row_count()
+        );
+        assert!(
+            preset_marks(&window).iter().all(|(_, status)| *status != 2),
+            "nothing was applied on this connection yet"
+        );
+
+        // The editor lists the migrated preset's stored fields with their enabled flags.
+        actions.invoke_preset_edit(PRESET.into());
+        assert_eq!(
+            PRESET,
+            window.global::<AppState>().get_editing_preset().as_str()
+        );
+        let rows: Vec<crate::PresetFieldRow> = window
+            .global::<AppState>()
+            .get_preset_groups()
+            .iter()
+            .flat_map(|group| group.fields.iter().collect::<Vec<_>>())
+            .collect();
+        let ids: Vec<String> = rows.iter().map(|row| row.id.to_string()).collect();
+        for id in [
+            "ambientSoundMode",
+            "manualNoiseCanceling",
+            "volumeAdjustments",
+        ] {
+            assert!(
+                ids.iter().any(|known| known == id),
+                "{id} is editable: {ids:?}"
+            );
+        }
+        assert!(
+            rows.iter().all(|row| row.enabled),
+            "the migrated fields start enabled"
+        );
+        // The stored level has no place in the confirmed Normal mode, so applying it leaves that field out.
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_preset_skipped(),
+            "the editor names the field the application would skip"
+        );
+
+        // The user's choice is saved immediately and is part of the preset the session would apply.
+        actions.invoke_preset_toggle(PRESET.into(), "manualNoiseCanceling".into(), false);
+        assert_eq!(0, window.global::<AppState>().get_preset_skipped());
+        let rows: Vec<crate::PresetFieldRow> = window
+            .global::<AppState>()
+            .get_preset_groups()
+            .iter()
+            .flat_map(|group| group.fields.iter().collect::<Vec<_>>())
+            .collect();
+        assert!(
+            rows.iter()
+                .any(|row| row.id == "manualNoiseCanceling" && !row.enabled),
+            "the cleared field is published as cleared"
+        );
+
+        // "Load current settings" takes the confirmed values and keeps the choice of fields.
+        actions.invoke_preset_load(PRESET.into());
+        actions.invoke_preset_edit("".into());
+        assert_eq!(
+            "",
+            window.global::<AppState>().get_editing_preset().as_str()
+        );
+
+        // Applying the preset confirms its mode and curve through the one session.
+        actions.invoke_apply_preset(PRESET.into());
+        wait(&window, &events, "the applied preset", |window| {
+            preset_marks(window)
+                .iter()
+                .any(|(name, status)| name == PRESET && *status == 2)
+        });
+
+        // A preset created from the confirmed values matches them without having been applied: one mark each.
+        actions.invoke_preset_create("Второй".into(), false);
+        wait(&window, &events, "the second preset card", |window| {
+            window.global::<AppState>().get_preset_cards().row_count() == 2
+        });
+        let marks = preset_marks(&window);
+        assert!(
+            marks.contains(&(PRESET.to_owned(), 2)),
+            "the applied preset is marked applied: {marks:?}"
+        );
+        assert!(
+            marks.contains(&("Второй".to_owned(), 1)),
+            "the preset with the same values matches without being applied: {marks:?}"
+        );
+
+        // Changing a value the applied preset wrote clears its applied mark: it no longer matches the device.
+        let gain = {
+            let app = window.global::<AppState>();
+            let band = app.get_eq_bands().row_data(0).expect("the first band");
+            if band.value < app.get_eq_max() - 10 {
+                band.value + 10
+            } else {
+                band.value - 10
+            }
+        };
+        actions.invoke_eq_preview(0, gain);
+        wait(
+            &window,
+            &events,
+            "the changed curve clears the applied mark",
+            |window| {
+                let app = window.global::<AppState>();
+                !app.get_eq_pending() && preset_marks(window).iter().all(|(_, status)| *status != 2)
+            },
+        );
+        assert_eq!(
+            1,
+            opener.opens(),
+            "the editor and the application use the one open session"
+        );
+
+        // The editor's flags are committed to the versioned store.
+        super::stop();
+        drop(window);
+        let reopened = crate::pilot::open_library(_directory.path());
+        let stored = reopened
+            .library
+            .preset(ModelDriver::A3954, PRESET)
+            .expect("the edited preset was committed");
+        assert!(
+            stored
+                .fields
+                .iter()
+                .any(|field| field.setting_id == "manualNoiseCanceling" && !field.is_enabled),
+            "the cleared field is still cleared after the restart"
+        );
+        assert!(
+            stored
+                .fields
+                .iter()
+                .any(|field| field.setting_id == "volumeAdjustments" && field.is_enabled),
+            "the other fields keep their flags"
+        );
+    }
+
+    #[test]
+    fn a_partial_preset_application_is_visible_and_is_not_the_applied_mark() {
+        let (_directory, window, events) =
+            migrated_window_with(silent_transfer(), Arc::new(MismatchOpener));
+        let actions = window.global::<Actions>();
+        assert_eq!(
+            10,
+            window.global::<AppState>().get_scale_position(),
+            "the virtual device confirms noise canceling at position 10"
+        );
+        assert!(
+            preset_marks(&window).iter().all(|(_, status)| *status != 2),
+            "nothing was applied on this connection yet"
+        );
+
+        // The preset asks for the normal mode; the device acknowledges the write but reports noise canceling at
+        // another position, so the session reports the field it could not confirm.
+        actions.invoke_apply_preset(PRESET.into());
+        wait(&window, &events, "the partial preset result", |window| {
+            window.global::<AppState>().get_preset_partial()
+        });
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(
+                SettingId::AmbientSoundMode.translate(),
+                app.get_error_label().to_string(),
+                "the banner names the field that was not confirmed"
+            );
+            assert!(
+                app.get_error_unconfirmed(),
+                "the write was sent and not confirmed, so its current value is unknown"
+            );
+            assert_eq!(
+                1,
+                app.get_preset_skipped(),
+                "the stored level the pilot cannot write stays reported as skipped"
+            );
+            assert!(
+                preset_marks(&window).iter().all(|(_, status)| *status != 2),
+                "a partial application is not the applied mark"
+            );
+            assert!(
+                app.get_eq_bands()
+                    .row_data(0)
+                    .is_some_and(|band| band.value != i32::from(PRESET_GAINS[0])),
+                "the unconfirmed curve is not published as confirmed"
+            );
+        }
+        super::stop();
+    }
+
+    /// The three feature branches meet on one ordinary window: a saved record opens through the test opener, an app
+    /// setting changes live, and an imported profile plus an edited preset are applied through the one session.
+    #[test]
+    fn the_joint_appwindow_smoke_opens_a_saved_record_changes_a_setting_and_applies_an_imported_preset()
+     {
+        use openscq30_lib::client::equalizer::{TransferProfile, profiles_json};
+
+        // The ordinary start opens the existing window; the developer opt-in never selects the old pilot window.
+        assert_eq!(Interface::Window, interface_from(false));
+
+        let transfer_directory = tempfile::tempdir().expect("temporary transfer directory");
+        let seams = TransferSeams::new(transfer_directory.path());
+        let import_path = transfer_directory.path().join("joint.json");
+        let imported = TransferProfile {
+            name: "Совместный".to_owned(),
+            volume_adjustments: vec![-12.0, 0.0, 13.4, 0.0, 0.0, 0.0, 0.0, 0.0],
+        };
+        std::fs::write(&import_path, profiles_json(std::slice::from_ref(&imported)))
+            .expect("the test writes the profiles file");
+        seams.choose_import(&import_path);
+
+        let opener = Arc::new(VirtualTestOpener::new());
+        let (_directory, window, events) =
+            migrated_window_with(seams.setup(), Arc::clone(&opener) as Arc<dyn SessionOpener>);
+        let actions = window.global::<Actions>();
+        assert_eq!(vec![PROFILE.to_owned()], saved_profile_names(&window));
+        assert_eq!(1, opener.opens(), "the virtual entry opened once");
+
+        // The saved record is selected through the existing card and confirmed by its own session.
+        actions.invoke_connect("1".to_string().into());
+        wait(&window, &events, "the joint saved record", |window| {
+            card(window, 1).current
+                && window.global::<AppState>().get_connection() == ConnectionView::Connected
+        });
+        assert_eq!(2, opener.opens(), "one open per selection");
+        assert!(
+            opener.handles()[0]
+                .subscribe()
+                .borrow()
+                .connection
+                .is_terminal()
+        );
+
+        // A live application setting changes without opening another session.
+        let before_theme = window.global::<AppState>().get_app_theme();
+        let next_theme = if before_theme == 0 { 2 } else { 0 };
+        actions.invoke_set_app_theme(next_theme);
+        assert_eq!(
+            next_theme,
+            window.global::<AppState>().get_app_theme(),
+            "the page shows the changed theme"
+        );
+        assert_eq!(2, opener.opens(), "a live setting keeps the one session");
+
+        // The imported equalizer profile is written to the active store and published on the same page.
+        actions.invoke_eq_import_file();
+        wait(&window, &events, "the joint import preview", |window| {
+            let app = window.global::<AppState>();
+            app.get_importing() && app.get_import_items().row_count() == 1
+        });
+        actions.invoke_eq_import();
+        wait(&window, &events, "the joint imported profile", |window| {
+            let app = window.global::<AppState>();
+            app.get_transfer_note() == TransferNote::Imported
+                && app.get_eq_profiles().row_count() == 2
+        });
+        assert_eq!(
+            vec![PROFILE.to_owned(), "Совместный".to_owned()],
+            saved_profile_names(&window)
+        );
+
+        // The migrated preset's stored field is edited and the preset is applied through the same session.
+        actions.invoke_preset_edit(PRESET.into());
+        actions.invoke_preset_toggle(PRESET.into(), "manualNoiseCanceling".into(), false);
+        actions.invoke_preset_load(PRESET.into());
+        actions.invoke_preset_edit("".into());
+        actions.invoke_apply_preset(PRESET.into());
+        wait(&window, &events, "the joint applied preset", |window| {
+            preset_marks(window)
+                .iter()
+                .any(|(name, status)| name == PRESET && *status == 2)
+        });
+
+        // All three changes are still on the one window and its one active session.
+        let app = window.global::<AppState>();
+        assert_eq!(next_theme, app.get_app_theme());
+        assert_eq!(
+            vec![PROFILE.to_owned(), "Совместный".to_owned()],
+            saved_profile_names(&window)
+        );
+        assert_eq!(
+            2,
+            opener.opens(),
+            "the joint scenario opened no extra session"
+        );
+        let handles = opener.handles();
+        assert!(handles[0].subscribe().borrow().connection.is_terminal());
+        assert!(!handles[1].subscribe().borrow().connection.is_terminal());
+
+        super::stop();
+    }
+
+    /// Applies queued background events until `ready` holds and collects every confirmed snapshot a published view
+    /// carried, so a test can assert a partial application against the device state the session confirmed.
+    fn wait_with_confirmed_views(
+        window: &AppWindow,
+        events: &std::sync::mpsc::Receiver<Event>,
+        description: &str,
+        ready: impl Fn(&AppWindow) -> bool,
+    ) -> Vec<DeviceState> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut confirmed = Vec::new();
+        loop {
+            if ready(window) {
+                return confirmed;
+            }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            let event = events
+                .recv_timeout(remaining)
+                .unwrap_or_else(|error| panic!("waiting for {description}: {error}"));
+            if let Event::ViewChanged { view, .. } = &event
+                && let Some(state) = &view.last_confirmed
+            {
+                confirmed.push(*state);
+            }
+            dispatch(event);
+        }
+    }
+
+    /// The catalog of the partial-application regression: the virtual Liberty 4 Pro and a saved P30i. The
+    /// regression needs the A3936 driver, whose mode write the virtual device applies while its curve write is
+    /// acknowledged but not applied.
+    fn p30i_catalog() -> Catalog {
+        Catalog::new(
+            vec![DeviceEntry {
+                id: 0,
+                label: "P30i".to_owned(),
+                model: ModelDriver::A3936,
+                demo: false,
+                source: devices::DeviceSource::Virtual,
+            }],
+            None,
+        )
+    }
+
+    /// An opener that answers the catalog's entries with their models' virtual devices.
+    struct ModelsOpener;
+
+    impl SessionOpener for ModelsOpener {
+        fn open(&self, entry: &DeviceEntry) -> lifecycle::OpenFuture {
+            let handle = if entry.model == ModelDriver::A3936 {
+                SessionRunner::start_with_policy(
+                    openscl4_transport_mock::VirtualA3936,
+                    ConnectTarget {
+                        mac: RedactedMac::from_octets([0; 6]),
+                        service: None,
+                    },
+                    ReconnectPolicy::Internal,
+                )
+            } else {
+                lifecycle::start_virtual_session(entry.model)
+                    .expect("the test model has a virtual responder")
+            };
+            Box::pin(async move { Ok(handle) })
+        }
+    }
+
+    /// The stored P30i preset and its store path. The preset's mode is not the fixture's Normal state, so the mode
+    /// write has to be confirmed before the curve write stops the application.
+    fn p30i_library(
+        directory: &std::path::Path,
+    ) -> (super::super::profiles::Store, std::path::PathBuf) {
+        use openscl4_profiles::{
+            PresetValue, ProfileKey, ProfileSnapshot, ProfileStore, QuickPreset, QuickPresetField,
+        };
+
+        let path = directory.join("p30i-profiles.json");
+        let preset = QuickPreset {
+            key: ProfileKey {
+                model: "A3936".to_owned(),
+                name: "Работа".to_owned(),
+            },
+            fields: vec![
+                QuickPresetField {
+                    setting_id: "ambientSoundMode".to_owned(),
+                    value: PresetValue::String("NoiseCanceling".to_owned()),
+                    is_enabled: true,
+                },
+                QuickPresetField {
+                    setting_id: "volumeAdjustments".to_owned(),
+                    value: PresetValue::I16Vec(vec![-120, 0, 134, 0, 0, 0, 0, 0, 0, 0]),
+                    is_enabled: true,
+                },
+            ],
+        };
+        ProfileStore::new(path.clone())
+            .replace(&ProfileSnapshot {
+                quick_presets: vec![preset],
+                ..ProfileSnapshot::default()
+            })
+            .expect("the test stores the P30i preset");
+        (
+            super::super::profiles::Store::open(ProfileStore::new(path.clone())),
+            path,
+        )
+    }
+
+    /// A file whose profiles were parsed but cannot be used with the confirmed model is a typed note, and the
+    /// import writes nothing even though it was confirmed.
+    #[test]
+    fn a_file_with_profiles_the_device_cannot_use_is_a_typed_note_and_keeps_the_library() {
+        use crate::pilot::migration::{DATABASE_FILE, destination, fixture::legacy_database};
+        use openscl4_profiles::ProfileStore;
+        use openscq30_lib::client::equalizer::{TransferProfile, profiles_json};
+
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        drop(legacy_database(&directory.path().join(DATABASE_FILE)));
+        let seams = TransferSeams::new(directory.path());
+        let library = crate::pilot::open_library(directory.path());
+        let window = headless_window();
+        let events = start_for_test_with(
+            &window,
+            Arc::new(VirtualTestOpener::new()),
+            TestSeams::default().setup_with_transfer(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                library,
+                seams.setup(),
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        wait_for_connected(&window, &events);
+        let store_path = destination(directory.path());
+        let before = ProfileStore::new(store_path.clone())
+            .load()
+            .expect("the migrated store reads")
+            .expect("the migrated store exists");
+        assert_eq!(vec![PROFILE.to_owned()], saved_profile_names(&window));
+
+        for (name, gains) in [
+            ("Чужие полосы", vec![1.0, 2.0]),
+            (
+                "Вне диапазона",
+                vec![20.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            ),
+        ] {
+            let path = directory.path().join(format!("{name}.json"));
+            std::fs::write(
+                &path,
+                profiles_json(&[TransferProfile {
+                    name: name.to_owned(),
+                    volume_adjustments: gains,
+                }]),
+            )
+            .expect("the test writes the profiles file");
+            seams.choose_import(&path);
+            window.global::<Actions>().invoke_eq_import_file();
+            wait(&window, &events, "the blocked import preview", |window| {
+                let app = window.global::<AppState>();
+                app.get_importing()
+                    && app.get_import_blocked()
+                    && app.get_import_items().row_count() == 1
+            });
+            // The dialog disables its Import button for a blocked file; confirming it anyway must still be a
+            // typed cause and must not write the parseable profiles of the file.
+            window
+                .global::<AppState>()
+                .set_transfer_note(TransferNote::None);
+            window.global::<Actions>().invoke_eq_import();
+            wait(&window, &events, "the blocked-file note", |window| {
+                window.global::<AppState>().get_transfer_note()
+                    == TransferNote::IncompatibleProfiles
+            });
+            assert_eq!(
+                vec![PROFILE.to_owned()],
+                saved_profile_names(&window),
+                "a blocked file adds no profile"
+            );
+        }
+
+        let after = ProfileStore::new(store_path)
+            .load()
+            .expect("the store still reads")
+            .expect("the store still exists");
+        assert_eq!(before, after, "a blocked import changes no stored record");
+        super::stop();
+    }
+
+    /// A store refusal is a localized transfer note, not the device error banner, and the store keeps its records.
+    #[test]
+    fn a_store_refusal_is_a_transfer_note_and_not_a_device_error() {
+        let (_directory, window, _events, _opener) = migrated_window();
+        assert_eq!("", window.global::<AppState>().get_error_label().as_str());
+
+        window
+            .global::<Actions>()
+            .invoke_eq_save("   ".into(), false);
+
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(
+                TransferNote::StoreFailed,
+                app.get_transfer_note(),
+                "the refused save is a typed transfer note"
+            );
+            assert_eq!(
+                "",
+                app.get_error_label().as_str(),
+                "a store refusal is not shown as a device write"
+            );
+            assert!(
+                !app.get_error_unconfirmed(),
+                "a store refusal leaves the device untouched"
+            );
+        }
+        assert_eq!(
+            vec![PROFILE.to_owned()],
+            saved_profile_names(&window),
+            "the store keeps its saved profile"
+        );
+        super::stop();
+    }
+
+    /// A preset that stops at its curve still reports the mode field the confirmed device state carries, and the
+    /// confirmed names are derived from that snapshot rather than from re-reading the saved preset.
+    #[test]
+    fn a_partial_preset_names_the_fields_its_confirmed_snapshot_carries() {
+        let directory = tempfile::tempdir().expect("temporary configuration directory");
+        let (library, store_path) = p30i_library(directory.path());
+        let window = headless_window();
+        let events = start_for_test_with_catalog(
+            &window,
+            Arc::new(ModelsOpener),
+            p30i_catalog(),
+            TestSeams::default().setup(
+                TrayBinding::presence(false, false, true),
+                test_config(),
+                library,
+                app_diagnostics::Setup {
+                    chooser: Arc::new(|| None),
+                },
+            ),
+        );
+        // The window starts on the virtual Liberty 4 Pro; the P30i is the saved card beside it.
+        wait_for_connected(&window, &events);
+        window.global::<Actions>().invoke_connect("1".into());
+        wait(&window, &events, "the P30i session", |window| {
+            let app = window.global::<AppState>();
+            app.get_connection() == ConnectionView::Connected
+                && app.get_preset_cards().row_count() == 1
+        });
+
+        window
+            .global::<Actions>()
+            .invoke_apply_preset("Работа".into());
+        let confirmed = wait_with_confirmed_views(
+            &window,
+            &events,
+            "the partially applied P30i preset",
+            |window| window.global::<AppState>().get_preset_partial(),
+        );
+
+        // The mode write was confirmed before the curve write stopped the application; the curve stays the
+        // device's own, so the confirmed fields are derived from this device state.
+        let state = confirmed
+            .iter()
+            .rev()
+            .find(|state| state.sound_mode == Some(SoundMode::NoiseCanceling))
+            .copied()
+            .expect("the confirmed device state carries the requested mode");
+        let requested_curve =
+            openscq30_lib::client::saved_presets::saved_curve(&[-120, 0, 134, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(
+            state.equalizer_left != Some(requested_curve)
+                && state.equalizer_right != Some(requested_curve),
+            "the unconfirmed curve stays the device's own"
+        );
+        let mut expected = Vec::new();
+        if state.sound_mode == Some(SoundMode::NoiseCanceling) {
+            expected.push(SettingId::AmbientSoundMode.translate());
+        }
+        if state.equalizer_left == Some(requested_curve)
+            && state.equalizer_right == Some(requested_curve)
+        {
+            expected.push(SettingId::VolumeAdjustments.translate());
+        }
+        {
+            let app = window.global::<AppState>();
+            assert_eq!(
+                expected.join(", "),
+                app.get_preset_confirmed().to_string(),
+                "the published fields are the ones the confirmed snapshot carries"
+            );
+            assert_eq!(
+                SettingId::AmbientSoundMode.translate(),
+                app.get_preset_confirmed().to_string(),
+                "the confirmed mode is named and the unconfirmed curve is not"
+            );
+            assert!(
+                preset_marks(&window).iter().all(|(_, status)| *status != 2),
+                "a partial application is not the applied mark"
+            );
+        }
+
+        // Nothing was confirmed as applied, and the saved preset stays in the library and in the store.
+        assert_eq!(
+            1,
+            window.global::<AppState>().get_preset_cards().row_count()
+        );
+        let stored = openscl4_profiles::ProfileStore::new(store_path)
+            .load()
+            .expect("the store still reads")
+            .expect("the store still exists");
+        assert!(
+            stored.quick_preset("A3936", "Работа").is_some(),
+            "the saved preset survives a partial application"
         );
         super::stop();
     }

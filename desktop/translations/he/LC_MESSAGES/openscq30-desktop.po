@@ -1216,3 +1216,24 @@ msgstr "סינית"
 
 msgid "This device could not be identified. It may not be supported by this release."
 msgstr "לא ניתן היה לזהות את המכשיר. ייתכן שהוא אינו נתמך בגרסה זו."
+
+msgid "This saved model is not supported by this release."
+msgstr "הדגם השמור הזה אינו נתמך בגרסה הזו."
+
+msgid "The connected device is {}, not the saved {}."
+msgstr "המכשיר המחובר הוא {}, ולא ה{} השמור."
+
+msgid "Settings not applied: {}."
+msgstr "הגדרות שלא הוחלו: {}."
+
+msgid "The preset was not applied in full: the device did not confirm every setting."
+msgstr "הפריסט לא הוחל במלואו: המכשיר לא אישר את כל ההגדרות."
+
+msgid "This file contains profiles this device cannot use"
+msgstr "קובץ זה מכיל פרופילים שהמכשיר הזה לא יכול להשתמש בהם"
+
+msgid "The profile library could not be updated. The saved entries are unchanged."
+msgstr "לא ניתן היה לעדכן את ספריית הפרופילים. הרשומות השמורות לא השתנו."
+
+msgid "The device confirmed these settings before the application stopped: {}."
+msgstr "המכשיר אישר את ההגדרות האלה לפני שההחלה נעצרה: {}."

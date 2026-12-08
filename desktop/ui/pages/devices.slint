@@ -1,7 +1,7 @@
 // My devices: the saved devices, adding one, and what is shown while no device is connected.
 import { Theme } from "../theme.slint";
 import { Icons } from "../icons.slint";
-import { AppState, Actions, ConnectionActions, Page, Connection, DeviceCard, FailureKind, SystemPage } from "../types.slint";
+import { AppState, Actions, ConnectionActions, Page, Connection, DeviceCard, DeviceUnavailable, FailureKind, SystemPage } from "../types.slint";
 
 // what went wrong, in words
 export global FailureText {
@@ -74,10 +74,16 @@ component DeviceCardView inherits Rectangle {
             font-size: Theme.font-caption;
         }
         Text {
-            text: root.live ? @tr("Connected") : root.connecting ? @tr("Connecting…")
+            // A saved record the window cannot open says why instead of pretending to be merely disconnected.
+            text: root.card.unavailable == DeviceUnavailable.unsupported-model
+                ? @tr("This saved model is not supported by this release.")
+                : root.card.unavailable == DeviceUnavailable.profile-mismatch
+                ? @tr("The connected device is {}, not the saved {}.", root.card.unavailable-detected, root.card.unavailable-saved)
+                : root.live ? @tr("Connected") : root.connecting ? @tr("Connecting…")
                 : root.card.demo ? @tr("Demo device · Not connected") : @tr("Saved device · Not connected");
             color: root.live ? Theme.on-sage : Theme.muted;
             font-size: Theme.font-caption;
+            wrap: word-wrap;
         }
         Rectangle { vertical-stretch: 1; }
         if root.live: Button {
@@ -87,7 +93,9 @@ component DeviceCardView inherits Rectangle {
             icon: Icons.chevron;
             clicked => { Actions.navigate(Page.overview); }
         }
-        if ConnectionActions.offers-connect(root.live): Button {
+        // A profile-mismatch record keeps Connect: the next attempt for the same record can confirm it again. A
+        // record the core has no driver for offers no action at all.
+        if ConnectionActions.offers-connect(root.live, root.card.unavailable): Button {
             text: root.connecting ? @tr("Connecting…") : @tr("Connect");
             enabled: !root.connecting;
             has-icon: true;
