@@ -3442,7 +3442,7 @@ mod tests {
     fn every_registered_driver_has_a_storage_model() {
         use openscl4_models::registry;
 
-        // The storage enum and the core registry name the same forty codes; the mapping is the code itself.
+        // The storage enum and the core registry name the same registered codes; the mapping is the code itself.
         for driver in registry::DRIVERS {
             assert!(
                 storage_model(driver).is_some(),
@@ -3450,7 +3450,10 @@ mod tests {
                 driver.code()
             );
         }
-        assert_eq!(40, registry::DRIVERS.len());
+        assert_eq!(
+            crate::pilot::devices::REGISTERED_DRIVERS,
+            registry::DRIVERS.len()
+        );
     }
 
     #[test]
