@@ -1,8 +1,7 @@
 CI job linux прогона https://github.com/SckraT/OpenSCL4/actions/runs/47933147472
 https://github.com/SckraT/OpenSCL4/actions/runs/47933147472/job/147026754337
 
-Выдержка из лога задания (отпечатки пакетов напечатала сама сборка). Все шаги задания
-завершились успешно.
+Выдержка из лога задания (отпечатки пакетов напечатала сама сборка). Все шаги задания linux завершились успешно.
 
 Шаги задания:
 - actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -40,3 +39,4 @@ cargo test -p openscq30-lib -p openscq30-desktop -p openscq30-android:
 - 7beb0a6954df4a3d6a9740bdb308682de258746f94e575e950b186ce176ba45c  openscl4_2.14.0_amd64.deb
 
 desktop-file-validate packaging/linux/io.github.sckrat.openscl4.desktop — успешно.
+
